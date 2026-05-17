@@ -433,3 +433,29 @@ class PostgresAdapter:
             )
             rows = await cur.fetchall()
         return sorted(ItemId(r["blocked_id"]) for r in rows)  # type: ignore[call-overload]
+
+    async def search(self, text: str, limit: int = 50) -> list[Item]:
+        pool = self._require_pool()
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                """
+                SELECT items.*,
+                       COALESCE(array_agg(item_tags.tag_id)
+                                FILTER (WHERE item_tags.tag_id IS NOT NULL),
+                                ARRAY[]::text[]) AS tag_ids,
+                       ts_rank(search_tsv, plainto_tsquery('english', %(q)s)) AS rank
+                FROM items
+                LEFT JOIN item_tags ON item_tags.item_id = items.id
+                WHERE search_tsv @@ plainto_tsquery('english', %(q)s)
+                  AND NOT items.archived
+                GROUP BY items.id
+                ORDER BY rank DESC
+                LIMIT %(limit)s
+                """,
+                {"q": text, "limit": limit},
+            )
+            rows = await cur.fetchall()
+        return [
+            row_to_item(r, frozenset(TagId(t) for t in r["tag_ids"]))  # type: ignore[arg-type,call-overload]
+            for r in rows
+        ]
