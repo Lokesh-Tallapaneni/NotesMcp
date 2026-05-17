@@ -10,10 +10,10 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from notesmcp.adapters.postgres._row import item_to_params, row_to_item, row_to_project
+from notesmcp.adapters.postgres._row import item_to_params, row_to_item, row_to_project, row_to_tag
 from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
-from notesmcp.core.ids import ItemId, ProjectId, TagId
-from notesmcp.core.models import Item, ItemQuery, Project
+from notesmcp.core.ids import ItemId, ProjectId, TagId, new_tag_id
+from notesmcp.core.models import Item, ItemQuery, Project, Tag
 
 logger = logging.getLogger(__name__)
 
@@ -342,3 +342,94 @@ class PostgresAdapter:
             await cur.execute(sql)
             rows = await cur.fetchall()
         return [row_to_project(r) for r in rows]  # type: ignore[arg-type]
+
+    async def get_or_create_tag(self, name: str) -> Tag:
+        pool = self._require_pool()
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                "INSERT INTO tags(id, name) VALUES(%s, %s) "
+                "ON CONFLICT(name) DO NOTHING "
+                "RETURNING id, name",
+                (new_tag_id(), name),
+            )
+            row = await cur.fetchone()
+            if row is None:
+                await cur.execute("SELECT id, name FROM tags WHERE name = %s", (name,))
+                row = await cur.fetchone()
+            assert row is not None
+            return row_to_tag(row)  # type: ignore[arg-type]
+
+    async def list_tags(self) -> list[Tag]:
+        pool = self._require_pool()
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute("SELECT * FROM tags ORDER BY name")
+            rows = await cur.fetchall()
+        return [row_to_tag(r) for r in rows]  # type: ignore[arg-type]
+
+    async def add_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
+        if blocker == blocked:
+            raise CycleError("item cannot block itself")
+        if await self._dep_cycle(blocker=blocker, blocked=blocked):
+            raise CycleError(f"dependency {blocker}->{blocked} would create cycle")
+        pool = self._require_pool()
+        async with pool.connection() as conn:
+            try:
+                await conn.execute(
+                    "INSERT INTO dependencies(blocker_id, blocked_id) VALUES(%s, %s)",
+                    (blocker, blocked),
+                )
+            except psycopg.errors.ForeignKeyViolation as e:
+                raise NotFoundError(f"item not found: {e}") from e
+            except psycopg.errors.CheckViolation as e:
+                # belt-and-braces; we already rejected self-loops in Python above
+                raise CycleError("item cannot block itself") from e
+
+    async def _dep_cycle(self, *, blocker: ItemId, blocked: ItemId) -> bool:
+        pool = self._require_pool()
+        stack: list[str] = [blocked]
+        seen: set[str] = set()
+        async with pool.connection() as conn:
+            while stack:
+                current = stack.pop()
+                if current == blocker:
+                    return True
+                if current in seen:
+                    continue
+                seen.add(current)
+                async with conn.cursor() as cur:
+                    await cur.execute(
+                        "SELECT blocked_id FROM dependencies WHERE blocker_id = %s",
+                        (current,),
+                    )
+                    rows = await cur.fetchall()
+                    for r in rows:
+                        stack.append(r["blocked_id"])  # type: ignore[call-overload]
+        return False
+
+    async def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
+        pool = self._require_pool()
+        async with pool.connection() as conn:
+            await conn.execute(
+                "DELETE FROM dependencies WHERE blocker_id = %s AND blocked_id = %s",
+                (blocker, blocked),
+            )
+
+    async def list_blockers(self, item_id: ItemId) -> list[ItemId]:
+        pool = self._require_pool()
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                "SELECT blocker_id FROM dependencies WHERE blocked_id = %s",
+                (item_id,),
+            )
+            rows = await cur.fetchall()
+        return sorted(ItemId(r["blocker_id"]) for r in rows)  # type: ignore[call-overload]
+
+    async def list_blocked_by_item(self, item_id: ItemId) -> list[ItemId]:
+        pool = self._require_pool()
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(
+                "SELECT blocked_id FROM dependencies WHERE blocker_id = %s",
+                (item_id,),
+            )
+            rows = await cur.fetchall()
+        return sorted(ItemId(r["blocked_id"]) for r in rows)  # type: ignore[call-overload]
