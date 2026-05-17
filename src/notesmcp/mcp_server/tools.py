@@ -15,7 +15,7 @@ from notesmcp.core.errors import (
     NotFoundError,
     ValidationError,
 )
-from notesmcp.core.models import Item, Project
+from notesmcp.core.models import Item, ItemQuery, Project
 from notesmcp.core.services import ItemService
 from notesmcp.mcp_server.dates import parse_when
 
@@ -196,6 +196,62 @@ class Tools:
             _serialize_project(p)
             for p in self._svc.list_projects(include_archived=include_archived)
         ]
+
+    @_wrap_errors
+    def find_items(self, **kwargs: Any) -> dict[str, Any]:
+        for k in ("due_before", "due_after"):
+            if k in kwargs:
+                kwargs[k] = parse_when(kwargs[k])
+        tag_ids = frozenset(kwargs.pop("tag_ids", ()) or ())
+        query = ItemQuery(tag_ids=tag_ids, **kwargs)
+        items = self._svc.find_items(query)
+        return {
+            "items": [_serialize_item(i) for i in items],
+            "truncated": len(items) >= query.limit,
+        }
+
+    @_wrap_errors
+    def get_item(self, *, item_id: str) -> dict[str, Any]:
+        view = self._svc.get_item(item_id)  # type: ignore[arg-type]
+        return {
+            "item": _serialize_item(view.item),
+            "project_name": view.project_name,
+            "tag_names": list(view.tag_names),
+            "blockers": list(view.blockers),
+            "blocked_by": list(view.blocked_by),
+            "id": view.item.id,
+            "title": view.item.title,
+        }
+
+    @_wrap_errors
+    def search(self, *, text: str, limit: int = 50) -> list[dict[str, Any]]:
+        return [_serialize_item(i) for i in self._svc.search(text, limit=limit)]
+
+    @_wrap_errors
+    def today(self) -> dict[str, Any]:
+        buckets = self._svc.today()
+        return {
+            "overdue": [_serialize_item(i) for i in buckets.overdue],
+            "due_today": [_serialize_item(i) for i in buckets.due_today],
+            "snoozed_waking_today": [_serialize_item(i) for i in buckets.snoozed_waking_today],
+            "recently_done": [_serialize_item(i) for i in buckets.recently_done],
+        }
+
+    @_wrap_errors
+    def inbox(self) -> list[dict[str, Any]]:
+        return [_serialize_item(i) for i in self._svc.inbox()]
+
+    @_wrap_errors
+    def review(self, *, since: str) -> dict[str, Any]:
+        when = parse_when(since)
+        assert when is not None
+        b = self._svc.review(since=when)
+        return {
+            "created": [_serialize_item(i) for i in b.created],
+            "completed": [_serialize_item(i) for i in b.completed],
+            "still_open": [_serialize_item(i) for i in b.still_open],
+            "stale": [_serialize_item(i) for i in b.stale],
+        }
 
 
 def build_tools(service: ItemService) -> Tools:
