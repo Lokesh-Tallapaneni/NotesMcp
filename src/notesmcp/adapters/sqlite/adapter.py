@@ -1,4 +1,4 @@
-"""SQLite-backed StorageAdapter — lifecycle and migrations."""
+"""SQLite-backed StorageAdapter — lifecycle, migrations, and item CRUD."""
 
 from __future__ import annotations
 
@@ -6,8 +6,12 @@ import logging
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
-from notesmcp.core.errors import AdapterError
+from notesmcp.adapters.sqlite._row import item_to_params, row_to_item
+from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
+from notesmcp.core.ids import ItemId, TagId
+from notesmcp.core.models import Item, ItemQuery
 
 logger = logging.getLogger(__name__)
 
@@ -81,3 +85,128 @@ class SQLiteAdapter:
         if self._conn is None:
             raise AdapterError(backend=_BACKEND, message="adapter not opened")
         return self._conn
+
+    # items --------------------------------------------------------------
+
+    def get_item(self, item_id: ItemId) -> Item:
+        conn = self._require_conn()
+        row = conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+        if row is None:
+            raise NotFoundError(f"item {item_id} not found")
+        tag_ids = frozenset(
+            TagId(r[0])
+            for r in conn.execute("SELECT tag_id FROM item_tags WHERE item_id = ?", (item_id,))
+        )
+        return row_to_item(row, tag_ids)
+
+    def create_item(self, item: Item) -> None:
+        conn = self._require_conn()
+        try:
+            conn.execute(
+                "INSERT INTO items (id, title, body, is_task, done, done_at, due_at, "
+                "snoozed_until, project_id, created_at, updated_at, archived) "
+                "VALUES (:id, :title, :body, :is_task, :done, :done_at, :due_at, "
+                ":snoozed_until, :project_id, :created_at, :updated_at, :archived)",
+                item_to_params(item),
+            )
+        except sqlite3.IntegrityError as e:
+            raise ConflictError(f"item {item.id} already exists") from e
+        self._sync_item_tags(item.id, item.tag_ids)
+
+    def update_item(self, item: Item) -> None:
+        conn = self._require_conn()
+        cur = conn.execute(
+            "UPDATE items SET title=:title, body=:body, is_task=:is_task, done=:done, "
+            "done_at=:done_at, due_at=:due_at, snoozed_until=:snoozed_until, "
+            "project_id=:project_id, created_at=:created_at, updated_at=:updated_at, "
+            "archived=:archived WHERE id=:id",
+            item_to_params(item),
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(f"item {item.id} not found")
+        self._sync_item_tags(item.id, item.tag_ids)
+
+    def _sync_item_tags(self, item_id: ItemId, tag_ids: frozenset[TagId]) -> None:
+        conn = self._require_conn()
+        conn.execute("DELETE FROM item_tags WHERE item_id = ?", (item_id,))
+        conn.executemany(
+            "INSERT INTO item_tags(item_id, tag_id) VALUES (?, ?)",
+            [(item_id, tid) for tid in tag_ids],
+        )
+
+    def archive_item(self, item_id: ItemId) -> None:
+        conn = self._require_conn()
+        cur = conn.execute(
+            "UPDATE items SET archived = 1, updated_at = ? WHERE id = ?",
+            (datetime.now(UTC).isoformat(), item_id),
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(f"item {item_id} not found")
+
+    def find_items(self, query: ItemQuery) -> list[Item]:
+        conn = self._require_conn()
+        sql: list[str] = ["SELECT items.* FROM items"]
+        params: list[Any] = []
+        wheres: list[str] = []
+
+        if not query.include_archived:
+            wheres.append("items.archived = 0")
+            wheres.append(
+                "(items.project_id IS NULL OR items.project_id NOT IN "
+                "(SELECT id FROM projects WHERE archived = 1))"
+            )
+        if not query.include_snoozed:
+            wheres.append("(items.snoozed_until IS NULL OR items.snoozed_until <= ?)")
+            params.append(datetime.now(UTC).isoformat())
+        if query.project_id is not None:
+            wheres.append("items.project_id = ?")
+            params.append(query.project_id)
+        if query.is_task is not None:
+            wheres.append("items.is_task = ?")
+            params.append(int(query.is_task))
+        if query.done is not None:
+            wheres.append("items.done = ?")
+            params.append(int(query.done))
+        if query.due_before is not None:
+            wheres.append("items.due_at < ?")
+            params.append(query.due_before.isoformat())
+        if query.due_after is not None:
+            wheres.append("items.due_at >= ?")
+            params.append(query.due_after.isoformat())
+        if query.tag_ids:
+            placeholders = ",".join("?" * len(query.tag_ids))
+            wheres.append(
+                f"items.id IN (SELECT item_id FROM item_tags "
+                f"WHERE tag_id IN ({placeholders}) "
+                f"GROUP BY item_id HAVING COUNT(DISTINCT tag_id) = ?)"
+            )
+            params.extend(list(query.tag_ids))
+            params.append(len(query.tag_ids))
+        if query.ready_only:
+            wheres.append(
+                "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
+                "WHERE d.blocked_id = items.id AND (b.done = 0 OR b.archived = 1))"
+            )
+        if wheres:
+            sql.append("WHERE " + " AND ".join(wheres))
+        order_col = {
+            "created": "created_at",
+            "updated": "updated_at",
+            "due": "due_at",
+            "title": "title",
+        }[query.order_by]
+        sql.append(f"ORDER BY items.{order_col} {'DESC' if query.order == 'desc' else 'ASC'}")
+        sql.append("LIMIT ? OFFSET ?")
+        params.extend([query.limit, query.offset])
+
+        rows = conn.execute(" ".join(sql), params).fetchall()
+        results = []
+        for row in rows:
+            tag_ids = frozenset(
+                TagId(r[0])
+                for r in conn.execute(
+                    "SELECT tag_id FROM item_tags WHERE item_id = ?", (row["id"],)
+                )
+            )
+            results.append(row_to_item(row, tag_ids))
+        return results
