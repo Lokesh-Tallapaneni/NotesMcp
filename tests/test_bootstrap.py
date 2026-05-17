@@ -17,5 +17,6 @@ async def test_unknown_backend_raises(tmp_path: Path) -> None:
     s = Settings(sqlite_path=tmp_path / "notes.db")
     object.__setattr__(s, "storage_backend", "unknown")
     from notesmcp.core.errors import ConfigError
+
     with pytest.raises(ConfigError):
         await build_service(s)

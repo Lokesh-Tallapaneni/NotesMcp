@@ -21,7 +21,7 @@ def _error_payload(e: ToolError) -> dict[str, Any]:
 async def _run() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
-    service = build_service(settings)
+    service = await build_service(settings)
     tools = build_tools(service)
 
     from mcp import types
@@ -47,7 +47,7 @@ async def _run() -> None:
         if handler is None or name.startswith("_"):
             return _error_payload(ToolError("not_found", f"unknown tool: {name}"))
         try:
-            return handler(**arguments)
+            return await handler(**arguments)
         except ToolError as e:
             logger.warning(
                 "tool error",

@@ -211,10 +211,21 @@ def _register_routes(app: FastAPI) -> None:
 
 
 def main() -> None:
+    import asyncio
+
     import uvicorn
 
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
-    service = build_service(settings)
-    app = create_app(service=service, settings=settings)
-    uvicorn.run(app, host=settings.web_host, port=settings.web_port, log_config=None)
+
+    async def _serve() -> None:
+        # Build adapter + service inside the running event loop so aiosqlite/psycopg
+        # connections are tied to the loop that will actually drive them.
+        service = await build_service(settings)
+        app = create_app(service=service, settings=settings)
+        config = uvicorn.Config(
+            app, host=settings.web_host, port=settings.web_port, log_config=None
+        )
+        await uvicorn.Server(config).serve()
+
+    asyncio.run(_serve())
