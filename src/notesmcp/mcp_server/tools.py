@@ -17,6 +17,7 @@ from notesmcp.core.errors import (
 )
 from notesmcp.core.models import Item
 from notesmcp.core.services import ItemService
+from notesmcp.mcp_server.dates import parse_when
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +124,29 @@ class Tools:
     @_wrap_errors
     def archive_item(self, *, item_id: str) -> dict[str, Any]:
         self._svc.archive_item(item_id)  # type: ignore[arg-type]
+        return {"ok": True}
+
+    @_wrap_errors
+    def mark_done(self, *, item_id: str, force: bool = False) -> dict[str, Any]:
+        return _serialize_item(self._svc.mark_done(item_id, force=force))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def mark_undone(self, *, item_id: str) -> dict[str, Any]:
+        return _serialize_item(self._svc.mark_undone(item_id))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def snooze(self, *, item_id: str, until: str) -> dict[str, Any]:
+        when = parse_when(until)
+        assert when is not None
+        return _serialize_item(self._svc.snooze(item_id, when))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def set_due(self, *, item_id: str, due: str | None) -> dict[str, Any]:
+        return _serialize_item(self._svc.set_due(item_id, parse_when(due)))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def add_dependency(self, *, blocker_id: str, blocked_id: str) -> dict[str, Any]:
+        self._svc.add_dependency(blocker_id, blocked_id)  # type: ignore[arg-type]
         return {"ok": True}
 
 
