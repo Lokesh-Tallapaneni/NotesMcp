@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import BlockedByDependenciesError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, new_item_id
 from notesmcp.core.models import Item
 from notesmcp.core.ports import StorageAdapter
@@ -118,3 +118,47 @@ class ItemService:
 
     def archive_item(self, item_id: ItemId) -> None:
         self._adapter.archive_item(item_id)
+
+    # task state ---------------------------------------------------------
+    def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
+        current = self._adapter.get_item(item_id)
+        if not current.is_task:
+            raise ValidationError(field="is_task", reason="item is a note, not a task")
+        if not force:
+            unresolved = tuple(
+                bid
+                for bid in self._adapter.list_blockers(item_id)
+                if not self._adapter.get_item(bid).done
+            )
+            if unresolved:
+                raise BlockedByDependenciesError(blocker_ids=unresolved)
+        now = self._clock()
+        updated = replace(current, done=True, done_at=now, updated_at=now)
+        self._adapter.update_item(updated)
+        return updated
+
+    def mark_undone(self, item_id: ItemId) -> Item:
+        current = self._adapter.get_item(item_id)
+        updated = replace(current, done=False, done_at=None, updated_at=self._clock())
+        self._adapter.update_item(updated)
+        return updated
+
+    def snooze(self, item_id: ItemId, until: datetime) -> Item:
+        if until <= self._clock():
+            raise ValidationError(field="snoozed_until", reason="must be in the future")
+        current = self._adapter.get_item(item_id)
+        updated = replace(current, snoozed_until=until, updated_at=self._clock())
+        self._adapter.update_item(updated)
+        return updated
+
+    def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
+        current = self._adapter.get_item(item_id)
+        updated = replace(current, due_at=due, updated_at=self._clock())
+        self._adapter.update_item(updated)
+        return updated
+
+    def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
+        # ensures both exist
+        self._adapter.get_item(blocker_id)
+        self._adapter.get_item(blocked_id)
+        self._adapter.add_dependency(blocker=blocker_id, blocked=blocked_id)
