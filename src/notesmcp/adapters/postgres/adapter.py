@@ -10,10 +10,10 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from notesmcp.adapters.postgres._row import item_to_params, row_to_item
-from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
-from notesmcp.core.ids import ItemId, TagId
-from notesmcp.core.models import Item, ItemQuery
+from notesmcp.adapters.postgres._row import item_to_params, row_to_item, row_to_project
+from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
+from notesmcp.core.ids import ItemId, ProjectId, TagId
+from notesmcp.core.models import Item, ItemQuery, Project
 
 logger = logging.getLogger(__name__)
 
@@ -254,3 +254,91 @@ class PostgresAdapter:
             row_to_item(r, frozenset(TagId(t) for t in r["tag_ids"]))  # type: ignore[arg-type,call-overload]
             for r in rows
         ]
+
+    async def get_project(self, project_id: ProjectId) -> Project:
+        pool = self._require_pool()
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute("SELECT * FROM projects WHERE id = %s", (project_id,))
+            row = await cur.fetchone()
+        if row is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return row_to_project(row)  # type: ignore[arg-type]
+
+    async def create_project(self, project: Project) -> None:
+        pool = self._require_pool()
+        async with pool.connection() as conn:
+            try:
+                await conn.execute(
+                    "INSERT INTO projects(id, name, parent_id, archived, created_at, updated_at) "
+                    "VALUES(%s, %s, %s, %s, %s, %s)",
+                    (
+                        project.id, project.name, project.parent_id, project.archived,
+                        project.created_at, project.updated_at,
+                    ),
+                )
+            except psycopg.errors.UniqueViolation as e:
+                raise ConflictError(f"project {project.id} already exists") from e
+            except psycopg.errors.ForeignKeyViolation as e:
+                raise NotFoundError(
+                    f"parent project {project.parent_id} not found"
+                ) from e
+
+    async def update_project(self, project: Project) -> None:
+        pool = self._require_pool()
+        if project.parent_id is not None and await self._project_cycle(
+            project.id, project.parent_id
+        ):
+            raise CycleError(f"project {project.id} parent would create cycle")
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE projects SET name=%s, parent_id=%s, archived=%s, updated_at=%s "
+                "WHERE id=%s",
+                (
+                    project.name, project.parent_id, project.archived,
+                    project.updated_at, project.id,
+                ),
+            )
+            if cur.rowcount == 0:
+                raise NotFoundError(f"project {project.id} not found")
+
+    async def _project_cycle(
+        self, project_id: ProjectId, new_parent_id: ProjectId
+    ) -> bool:
+        pool = self._require_pool()
+        cursor_id: str | None = new_parent_id
+        seen: set[str] = set()
+        async with pool.connection() as conn:
+            while cursor_id is not None:
+                if cursor_id == project_id:
+                    return True
+                if cursor_id in seen:
+                    return False
+                seen.add(cursor_id)
+                async with conn.cursor() as c:
+                    await c.execute(
+                        "SELECT parent_id FROM projects WHERE id = %s", (cursor_id,)
+                    )
+                    row = await c.fetchone()
+                cursor_id = row["parent_id"] if row else None  # type: ignore[call-overload]
+        return False
+
+    async def archive_project(self, project_id: ProjectId) -> None:
+        pool = self._require_pool()
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "UPDATE projects SET archived = TRUE, updated_at = %s WHERE id = %s",
+                (datetime.now(UTC), project_id),
+            )
+            if cur.rowcount == 0:
+                raise NotFoundError(f"project {project_id} not found")
+
+    async def list_projects(self, include_archived: bool = False) -> list[Project]:
+        pool = self._require_pool()
+        sql = "SELECT * FROM projects"
+        if not include_archived:
+            sql += " WHERE NOT archived"
+        sql += " ORDER BY LOWER(name)"
+        async with pool.connection() as conn, conn.cursor() as cur:
+            await cur.execute(sql)
+            rows = await cur.fetchall()
+        return [row_to_project(r) for r in rows]  # type: ignore[arg-type]
