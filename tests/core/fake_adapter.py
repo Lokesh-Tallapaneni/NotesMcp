@@ -60,7 +60,8 @@ class FakeAdapter:
         if not query.include_archived:
             archived_projects = {p.id for p in self._projects.values() if p.archived}
             items = [
-                i for i in items
+                i
+                for i in items
                 if not i.archived
                 and (i.project_id is None or i.project_id not in archived_projects)
             ]
@@ -184,7 +185,8 @@ class FakeAdapter:
     async def search(self, text: str, limit: int = 50) -> list[Item]:
         needle = text.lower()
         matches = [
-            i for i in self._items.values()
+            i
+            for i in self._items.values()
             if not i.archived and (needle in i.title.lower() or needle in i.body.lower())
         ]
         return matches[:limit]
@@ -199,4 +201,5 @@ def _sort_key(order_by: str) -> Callable[[Item], Any]:
         if order_by == "title":
             return item.title.lower()
         return item.updated_at
+
     return key

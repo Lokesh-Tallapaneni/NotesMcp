@@ -191,8 +191,12 @@ class SQLiteAdapter:
         if wheres:
             sql.append("WHERE " + " AND ".join(wheres))
         sql.append("GROUP BY items.id")
-        order_col = {"created": "created_at", "updated": "updated_at",
-                     "due": "due_at", "title": "title"}[query.order_by]
+        order_col = {
+            "created": "created_at",
+            "updated": "updated_at",
+            "due": "due_at",
+            "title": "title",
+        }[query.order_by]
         sql.append(f"ORDER BY items.{order_col} {'DESC' if query.order == 'desc' else 'ASC'}")
         sql.append("LIMIT ? OFFSET ?")
         params.extend([query.limit, query.offset])
@@ -216,8 +220,14 @@ class SQLiteAdapter:
             await conn.execute(
                 "INSERT INTO projects(id, name, parent_id, archived, created_at, updated_at) "
                 "VALUES(?,?,?,?,?,?)",
-                (project.id, project.name, project.parent_id, int(project.archived),
-                 project.created_at.isoformat(), project.updated_at.isoformat()),
+                (
+                    project.id,
+                    project.name,
+                    project.parent_id,
+                    int(project.archived),
+                    project.created_at.isoformat(),
+                    project.updated_at.isoformat(),
+                ),
             )
         except sqlite3.IntegrityError as e:
             msg = str(e).upper()
@@ -234,8 +244,13 @@ class SQLiteAdapter:
             raise CycleError(f"project {project.id} parent would create cycle")
         cur = await conn.execute(
             "UPDATE projects SET name=?, parent_id=?, archived=?, updated_at=? WHERE id=?",
-            (project.name, project.parent_id, int(project.archived),
-             project.updated_at.isoformat(), project.id),
+            (
+                project.name,
+                project.parent_id,
+                int(project.archived),
+                project.updated_at.isoformat(),
+                project.id,
+            ),
         )
         if cur.rowcount == 0:
             raise NotFoundError(f"project {project.id} not found")
@@ -250,9 +265,7 @@ class SQLiteAdapter:
             if cursor in seen:
                 return False
             seen.add(cursor)
-            async with conn.execute(
-                "SELECT parent_id FROM projects WHERE id = ?", (cursor,)
-            ) as c:
+            async with conn.execute("SELECT parent_id FROM projects WHERE id = ?", (cursor,)) as c:
                 row = await c.fetchone()
             cursor = row[0] if row else None
         return False

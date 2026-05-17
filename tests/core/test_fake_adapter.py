@@ -86,18 +86,30 @@ async def test_dependency_cycle_rejected() -> None:
 async def test_project_cycle_rejected_on_update() -> None:
     adapter = FakeAdapter()
     parent = Project(
-        id=new_project_id(), name="p", parent_id=None, archived=False,
-        created_at=_now(), updated_at=_now(),
+        id=new_project_id(),
+        name="p",
+        parent_id=None,
+        archived=False,
+        created_at=_now(),
+        updated_at=_now(),
     )
     child = Project(
-        id=new_project_id(), name="c", parent_id=parent.id, archived=False,
-        created_at=_now(), updated_at=_now(),
+        id=new_project_id(),
+        name="c",
+        parent_id=parent.id,
+        archived=False,
+        created_at=_now(),
+        updated_at=_now(),
     )
     await adapter.create_project(parent)
     await adapter.create_project(child)
     cycled = Project(
-        id=parent.id, name=parent.name, parent_id=child.id, archived=False,
-        created_at=parent.created_at, updated_at=_now(),
+        id=parent.id,
+        name=parent.name,
+        parent_id=child.id,
+        archived=False,
+        created_at=parent.created_at,
+        updated_at=_now(),
     )
     with pytest.raises(CycleError):
         await adapter.update_project(cycled)

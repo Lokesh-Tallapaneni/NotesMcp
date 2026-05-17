@@ -1,4 +1,5 @@
 """Conformance contract every StorageAdapter implementation must satisfy."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -18,9 +19,19 @@ def _now() -> datetime:
 
 def _item(**kw: Any) -> Item:
     base: dict[str, Any] = dict(
-        id=new_item_id(), title="t", body="", is_task=False, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=False,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(kw)
     return Item(**base)
@@ -28,8 +39,12 @@ def _item(**kw: Any) -> Item:
 
 def _project(**kw: Any) -> Project:
     base: dict[str, Any] = dict(
-        id=new_project_id(), name="p", parent_id=None, archived=False,
-        created_at=_now(), updated_at=_now(),
+        id=new_project_id(),
+        name="p",
+        parent_id=None,
+        archived=False,
+        created_at=_now(),
+        updated_at=_now(),
     )
     base.update(kw)
     return Project(**base)
@@ -76,8 +91,14 @@ class ConformanceTests:
         child = _project(parent_id=parent.id)
         await adapter.create_project(parent)
         await adapter.create_project(child)
-        cycled = Project(id=parent.id, name=parent.name, parent_id=child.id, archived=False,
-                         created_at=parent.created_at, updated_at=_now())
+        cycled = Project(
+            id=parent.id,
+            name=parent.name,
+            parent_id=child.id,
+            archived=False,
+            created_at=parent.created_at,
+            updated_at=_now(),
+        )
         with pytest.raises(CycleError):
             await adapter.update_project(cycled)
 

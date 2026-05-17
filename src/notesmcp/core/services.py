@@ -296,14 +296,12 @@ class ItemService:
         )
         snoozed_all = await self._adapter.find_items(ItemQuery(include_snoozed=True))
         snoozed_waking_today = [
-            i for i in snoozed_all
+            i
+            for i in snoozed_all
             if i.snoozed_until is not None and start <= i.snoozed_until < tomorrow
         ]
         recent_done = await self._adapter.find_items(ItemQuery(is_task=True, done=True))
-        recently_done = [
-            i for i in recent_done
-            if i.done_at is not None and i.done_at >= yesterday
-        ]
+        recently_done = [i for i in recent_done if i.done_at is not None and i.done_at >= yesterday]
         return TodayBuckets(
             overdue=tuple(overdue),
             due_today=tuple(due_today),
