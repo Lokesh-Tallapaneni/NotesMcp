@@ -1,3 +1,93 @@
 # NotesMCP
 
-Personal task/notes MCP server with local web view.
+Personal task/notes system. Use it primarily through Claude (Code or Desktop) via an MCP server, with a small local web view on the side.
+
+## Install
+
+```bash
+uv tool install .
+```
+
+This installs three commands globally:
+
+- `notesmcp` — the MCP server (run via your MCP client).
+- `notesmcp-web` — the local web view at http://127.0.0.1:8765.
+- `notesmcp-doctor` — prints config and migrates the DB.
+
+## Configuration
+
+Settings load (later wins): defaults → `~/.config/notesmcp/config.toml` (or `%APPDATA%\notesmcp\config.toml`) → `.env` in CWD → `NOTESMCP_*` env vars.
+
+Common values:
+
+- `NOTESMCP_SQLITE_PATH` (default: platform user-data dir).
+- `NOTESMCP_DISPLAY_TIMEZONE` (default: auto-detect via `tzlocal`; falls back to UTC).
+- `NOTESMCP_WEB_HOST` / `NOTESMCP_WEB_PORT` (defaults: `127.0.0.1` / `8765`).
+- `NOTESMCP_LOG_LEVEL` (`DEBUG`/`INFO`/`WARNING`/`ERROR`; default `INFO`).
+- `NOTESMCP_LOG_FORMAT` (`text` or `json`; default `text`).
+
+See `.env.example` for the full list.
+
+## Claude Code wiring
+
+Add to your Claude Code MCP config:
+
+```json
+{
+  "mcpServers": {
+    "notesmcp": { "command": "notesmcp" }
+  }
+}
+```
+
+## Claude Desktop wiring
+
+Edit `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "notesmcp": { "command": "notesmcp" }
+  }
+}
+```
+
+## Web view
+
+```bash
+notesmcp-web
+```
+
+Opens at http://127.0.0.1:8765. **Loopback only** — never reverse-proxy this without adding authentication.
+
+Pages: `/today`, `/inbox`, `/project/{id}`, `/tag/{name}`, `/search?q=...`, `/item/{id}`. Keyboard shortcuts: `j`/`k` move selection, `x` mark done, `e` snooze, `/` focus search.
+
+## Working with item IDs
+
+In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response includes the ID — copy it back into subsequent calls. Short-ID prefix resolution is shipped as a helper module (`notesmcp.mcp_server.ids.resolve_item_id`) but not wired into the tool surface; a v2 spec will add it when a non-Claude UI needs to accept short prefixes.
+
+## Data store
+
+A single SQLite file at `NOTESMCP_SQLITE_PATH`. Back it up by copying the file when nothing is running (or copy `*.db` + `*.db-wal` + `*.db-shm` together).
+
+`notesmcp-doctor` prints the resolved config (with secret-named fields redacted) and runs migrations. It's the first thing to run when something looks off.
+
+## Architecture
+
+Ports-and-adapters. The domain core in `src/notesmcp/core/` does not import anything from `adapters/`, `mcp_server/`, or `web/`. Delivery layers — MCP server and FastAPI web — both consume the same `ItemService` constructed by `bootstrap.py`. Storage is pluggable via the `StorageAdapter` Protocol; SQLite is the only v1 implementation. Future backends (Notion, Supabase, etc.) drop into the same Protocol and must pass the conformance suite in `tests/adapters/_conformance.py`.
+
+## Development
+
+```bash
+uv sync --extra dev
+uv run pre-commit install
+uv run pytest
+uv run ruff check .
+uv run mypy
+```
+
+Pre-commit runs ruff (with `--fix`), ruff-format, mypy on `src/`, and detect-secrets.
+
+## License
+
+Private. No license declared.
