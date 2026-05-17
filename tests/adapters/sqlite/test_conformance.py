@@ -1,17 +1,17 @@
-from collections.abc import Generator
+from collections.abc import AsyncIterator
 from pathlib import Path
 
-import pytest
+import pytest_asyncio
 
 from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
 from tests.adapters._conformance import ConformanceTests
 
 
 class TestSQLiteConformance(ConformanceTests):
-    @pytest.fixture
-    def adapter(self, tmp_path: Path) -> Generator[SQLiteAdapter, None, None]:
+    @pytest_asyncio.fixture
+    async def adapter(self, tmp_path: Path) -> AsyncIterator[SQLiteAdapter]:
         a = SQLiteAdapter(path=tmp_path / "notes.db")
-        a.open()
-        a.migrate()
+        await a.open()
+        await a.migrate()
         yield a
-        a.close()
+        await a.close()
