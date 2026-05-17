@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any, TypeVar
@@ -49,14 +49,14 @@ def _serialize_item(item: Item) -> dict[str, Any]:
     return d
 
 
-F = TypeVar("F", bound=Callable[..., Any])
+F = TypeVar("F", bound=Callable[..., Awaitable[Any]])
 
 
 def _wrap_errors(func: F) -> F:
     @functools.wraps(func)
-    def inner(*args: Any, **kwargs: Any) -> Any:
+    async def inner(*args: Any, **kwargs: Any) -> Any:
         try:
-            return func(*args, **kwargs)
+            return await func(*args, **kwargs)
         except ValidationError as e:
             raise ToolError("validation", str(e), {"field": e.field, "reason": e.reason}) from e
         except NotFoundError as e:
@@ -89,7 +89,7 @@ class Tools:
         self._svc = service
 
     @_wrap_errors
-    def add_item(
+    async def add_item(
         self,
         *,
         title: str | None = None,
@@ -98,7 +98,7 @@ class Tools:
         tags: Iterable[str] = (),
         is_task: bool = False,
     ) -> dict[str, Any]:
-        item = self._svc.add_item(
+        item = await self._svc.add_item(
             title=title,
             body=body,
             project_id=project_id,  # type: ignore[arg-type]
@@ -108,7 +108,7 @@ class Tools:
         return _serialize_item(item)
 
     @_wrap_errors
-    def update_item(
+    async def update_item(
         self,
         *,
         item_id: str,
@@ -116,7 +116,7 @@ class Tools:
         body: str | None = None,
         is_task: bool | None = None,
     ) -> dict[str, Any]:
-        item = self._svc.update_item(
+        item = await self._svc.update_item(
             item_id,  # type: ignore[arg-type]
             title=title,
             body=body,
@@ -125,96 +125,96 @@ class Tools:
         return _serialize_item(item)
 
     @_wrap_errors
-    def set_body(self, *, item_id: str, body: str) -> dict[str, Any]:
-        return _serialize_item(self._svc.set_body(item_id, body))  # type: ignore[arg-type]
+    async def set_body(self, *, item_id: str, body: str) -> dict[str, Any]:
+        return _serialize_item(await self._svc.set_body(item_id, body))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def archive_item(self, *, item_id: str) -> dict[str, Any]:
-        self._svc.archive_item(item_id)  # type: ignore[arg-type]
+    async def archive_item(self, *, item_id: str) -> dict[str, Any]:
+        await self._svc.archive_item(item_id)  # type: ignore[arg-type]
         return {"ok": True}
 
     @_wrap_errors
-    def mark_done(self, *, item_id: str, force: bool = False) -> dict[str, Any]:
-        return _serialize_item(self._svc.mark_done(item_id, force=force))  # type: ignore[arg-type]
+    async def mark_done(self, *, item_id: str, force: bool = False) -> dict[str, Any]:
+        return _serialize_item(await self._svc.mark_done(item_id, force=force))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def mark_undone(self, *, item_id: str) -> dict[str, Any]:
-        return _serialize_item(self._svc.mark_undone(item_id))  # type: ignore[arg-type]
+    async def mark_undone(self, *, item_id: str) -> dict[str, Any]:
+        return _serialize_item(await self._svc.mark_undone(item_id))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def snooze(self, *, item_id: str, until: str) -> dict[str, Any]:
+    async def snooze(self, *, item_id: str, until: str) -> dict[str, Any]:
         when = parse_when(until)
         assert when is not None
-        return _serialize_item(self._svc.snooze(item_id, when))  # type: ignore[arg-type]
+        return _serialize_item(await self._svc.snooze(item_id, when))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def set_due(self, *, item_id: str, due: str | None) -> dict[str, Any]:
-        return _serialize_item(self._svc.set_due(item_id, parse_when(due)))  # type: ignore[arg-type]
+    async def set_due(self, *, item_id: str, due: str | None) -> dict[str, Any]:
+        return _serialize_item(await self._svc.set_due(item_id, parse_when(due)))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def add_dependency(self, *, blocker_id: str, blocked_id: str) -> dict[str, Any]:
-        self._svc.add_dependency(blocker_id, blocked_id)  # type: ignore[arg-type]
+    async def add_dependency(self, *, blocker_id: str, blocked_id: str) -> dict[str, Any]:
+        await self._svc.add_dependency(blocker_id, blocked_id)  # type: ignore[arg-type]
         return {"ok": True}
 
     @_wrap_errors
-    def set_project(self, *, item_id: str, project_id: str | None) -> dict[str, Any]:
-        return _serialize_item(self._svc.set_project(item_id, project_id))  # type: ignore[arg-type]
+    async def set_project(self, *, item_id: str, project_id: str | None) -> dict[str, Any]:
+        return _serialize_item(await self._svc.set_project(item_id, project_id))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def add_tags(self, *, item_id: str, tags: Iterable[str]) -> dict[str, Any]:
-        return _serialize_item(self._svc.add_tags(item_id, list(tags)))  # type: ignore[arg-type]
+    async def add_tags(self, *, item_id: str, tags: Iterable[str]) -> dict[str, Any]:
+        return _serialize_item(await self._svc.add_tags(item_id, list(tags)))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def remove_tags(self, *, item_id: str, tags: Iterable[str]) -> dict[str, Any]:
-        return _serialize_item(self._svc.remove_tags(item_id, list(tags)))  # type: ignore[arg-type]
+    async def remove_tags(self, *, item_id: str, tags: Iterable[str]) -> dict[str, Any]:
+        return _serialize_item(await self._svc.remove_tags(item_id, list(tags)))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> dict[str, Any]:
-        self._svc.remove_dependency(blocker_id, blocked_id)  # type: ignore[arg-type]
+    async def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> dict[str, Any]:
+        await self._svc.remove_dependency(blocker_id, blocked_id)  # type: ignore[arg-type]
         return {"ok": True}
 
     @_wrap_errors
-    def create_project(self, *, name: str, parent_id: str | None = None) -> dict[str, Any]:
-        return _serialize_project(self._svc.create_project(name, parent_id))  # type: ignore[arg-type]
+    async def create_project(self, *, name: str, parent_id: str | None = None) -> dict[str, Any]:
+        return _serialize_project(await self._svc.create_project(name, parent_id))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def rename_project(self, *, project_id: str, name: str) -> dict[str, Any]:
-        return _serialize_project(self._svc.rename_project(project_id, name))  # type: ignore[arg-type]
+    async def rename_project(self, *, project_id: str, name: str) -> dict[str, Any]:
+        return _serialize_project(await self._svc.rename_project(project_id, name))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def move_project(self, *, project_id: str, parent_id: str | None) -> dict[str, Any]:
-        return _serialize_project(self._svc.move_project(project_id, parent_id))  # type: ignore[arg-type]
+    async def move_project(self, *, project_id: str, parent_id: str | None) -> dict[str, Any]:
+        return _serialize_project(await self._svc.move_project(project_id, parent_id))  # type: ignore[arg-type]
 
     @_wrap_errors
-    def archive_project(self, *, project_id: str) -> dict[str, Any]:
-        self._svc.archive_project(project_id)  # type: ignore[arg-type]
+    async def archive_project(self, *, project_id: str) -> dict[str, Any]:
+        await self._svc.archive_project(project_id)  # type: ignore[arg-type]
         return {"ok": True}
 
     @_wrap_errors
-    def list_projects(self, *, include_archived: bool = False) -> dict[str, Any]:
+    async def list_projects(self, *, include_archived: bool = False) -> dict[str, Any]:
         return {
             "projects": [
                 _serialize_project(p)
-                for p in self._svc.list_projects(include_archived=include_archived)
+                for p in await self._svc.list_projects(include_archived=include_archived)
             ],
         }
 
     @_wrap_errors
-    def find_items(self, **kwargs: Any) -> dict[str, Any]:
+    async def find_items(self, **kwargs: Any) -> dict[str, Any]:
         for k in ("due_before", "due_after"):
             if k in kwargs:
                 kwargs[k] = parse_when(kwargs[k])
         tag_ids = frozenset(kwargs.pop("tag_ids", ()) or ())
         query = ItemQuery(tag_ids=tag_ids, **kwargs)
-        items = self._svc.find_items(query)
+        items = await self._svc.find_items(query)
         return {
             "items": [_serialize_item(i) for i in items],
             "truncated": len(items) >= query.limit,
         }
 
     @_wrap_errors
-    def get_item(self, *, item_id: str) -> dict[str, Any]:
-        view = self._svc.get_item(item_id)  # type: ignore[arg-type]
+    async def get_item(self, *, item_id: str) -> dict[str, Any]:
+        view = await self._svc.get_item(item_id)  # type: ignore[arg-type]
         return {
             "item": _serialize_item(view.item),
             "project_name": view.project_name,
@@ -226,12 +226,12 @@ class Tools:
         }
 
     @_wrap_errors
-    def search(self, *, text: str, limit: int = 50) -> dict[str, Any]:
-        return {"items": [_serialize_item(i) for i in self._svc.search(text, limit=limit)]}
+    async def search(self, *, text: str, limit: int = 50) -> dict[str, Any]:
+        return {"items": [_serialize_item(i) for i in await self._svc.search(text, limit=limit)]}
 
     @_wrap_errors
-    def today(self) -> dict[str, Any]:
-        buckets = self._svc.today()
+    async def today(self) -> dict[str, Any]:
+        buckets = await self._svc.today()
         return {
             "overdue": [_serialize_item(i) for i in buckets.overdue],
             "due_today": [_serialize_item(i) for i in buckets.due_today],
@@ -240,14 +240,14 @@ class Tools:
         }
 
     @_wrap_errors
-    def inbox(self) -> dict[str, Any]:
-        return {"items": [_serialize_item(i) for i in self._svc.inbox()]}
+    async def inbox(self) -> dict[str, Any]:
+        return {"items": [_serialize_item(i) for i in await self._svc.inbox()]}
 
     @_wrap_errors
-    def review(self, *, since: str) -> dict[str, Any]:
+    async def review(self, *, since: str) -> dict[str, Any]:
         when = parse_when(since)
         assert when is not None
-        b = self._svc.review(since=when)
+        b = await self._svc.review(since=when)
         return {
             "created": [_serialize_item(i) for i in b.created],
             "completed": [_serialize_item(i) for i in b.completed],
