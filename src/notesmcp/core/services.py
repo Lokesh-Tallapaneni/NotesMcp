@@ -6,8 +6,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from notesmcp.core.errors import BlockedByDependenciesError, ValidationError
-from notesmcp.core.ids import ItemId, ProjectId, new_item_id, new_project_id
+from notesmcp.core.errors import (
+    BlockedByDependenciesError,
+    ValidationError,
+)
+from notesmcp.core.ids import ItemId, ProjectId, TagId, new_item_id, new_project_id
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 from notesmcp.core.ports import StorageAdapter
 from notesmcp.core.views import ItemView, ReviewBuckets, TodayBuckets
@@ -43,7 +46,7 @@ class ItemService:
         self._clock = clock
 
     # capture & edit ------------------------------------------------------
-    def add_item(
+    async def add_item(
         self,
         *,
         title: str | None = None,
@@ -61,13 +64,16 @@ class ItemService:
         if len(title) > MAX_TITLE_LEN:
             raise ValidationError(field="title", reason=f"must be <= {MAX_TITLE_LEN} chars")
         if project_id is not None:
-            self._adapter.get_project(project_id)  # raises NotFoundError if missing
+            await self._adapter.get_project(project_id)
         if snoozed_until is not None and snoozed_until <= self._clock():
             raise ValidationError(field="snoozed_until", reason="must be in the future")
 
-        tag_ids = frozenset(
-            self._adapter.get_or_create_tag(_normalize_tag_name(t)).id for t in tags
-        )
+        tag_ids_list: list[TagId] = []
+        for t in tags:
+            tag = await self._adapter.get_or_create_tag(_normalize_tag_name(t))
+            tag_ids_list.append(tag.id)
+        tag_ids = frozenset(tag_ids_list)
+
         now = self._clock()
         item = Item(
             id=new_item_id(),
@@ -84,10 +90,10 @@ class ItemService:
             updated_at=now,
             archived=False,
         )
-        self._adapter.create_item(item)
+        await self._adapter.create_item(item)
         return item
 
-    def update_item(
+    async def update_item(
         self,
         item_id: ItemId,
         *,
@@ -95,7 +101,7 @@ class ItemService:
         body: str | None = None,
         is_task: bool | None = None,
     ) -> Item:
-        current = self._adapter.get_item(item_id)
+        current = await self._adapter.get_item(item_id)
         new_title = current.title if title is None else title.strip()
         if not new_title:
             raise ValidationError(field="title", reason="must not be empty")
@@ -108,98 +114,101 @@ class ItemService:
             is_task=current.is_task if is_task is None else is_task,
             updated_at=self._clock(),
         )
-        self._adapter.update_item(updated)
+        await self._adapter.update_item(updated)
         return updated
 
-    def set_body(self, item_id: ItemId, body: str) -> Item:
-        current = self._adapter.get_item(item_id)
+    async def set_body(self, item_id: ItemId, body: str) -> Item:
+        current = await self._adapter.get_item(item_id)
         updated = replace(current, body=body, updated_at=self._clock())
-        self._adapter.update_item(updated)
+        await self._adapter.update_item(updated)
         return updated
 
-    def archive_item(self, item_id: ItemId) -> None:
-        self._adapter.archive_item(item_id)
+    async def archive_item(self, item_id: ItemId) -> None:
+        await self._adapter.archive_item(item_id)
 
     # task state ---------------------------------------------------------
-    def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
-        current = self._adapter.get_item(item_id)
+    async def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
+        current = await self._adapter.get_item(item_id)
         if not current.is_task:
             raise ValidationError(field="is_task", reason="item is a note, not a task")
         if not force:
-            unresolved = tuple(
-                bid
-                for bid in self._adapter.list_blockers(item_id)
-                if not self._adapter.get_item(bid).done
-            )
-            if unresolved:
-                raise BlockedByDependenciesError(blocker_ids=unresolved)
+            unresolved_list: list[ItemId] = []
+            for bid in await self._adapter.list_blockers(item_id):
+                blocker = await self._adapter.get_item(bid)
+                if not blocker.done:
+                    unresolved_list.append(bid)
+            if unresolved_list:
+                raise BlockedByDependenciesError(blocker_ids=tuple(unresolved_list))
         now = self._clock()
         updated = replace(current, done=True, done_at=now, updated_at=now)
-        self._adapter.update_item(updated)
+        await self._adapter.update_item(updated)
         return updated
 
-    def mark_undone(self, item_id: ItemId) -> Item:
-        current = self._adapter.get_item(item_id)
+    async def mark_undone(self, item_id: ItemId) -> Item:
+        current = await self._adapter.get_item(item_id)
         updated = replace(current, done=False, done_at=None, updated_at=self._clock())
-        self._adapter.update_item(updated)
+        await self._adapter.update_item(updated)
         return updated
 
-    def snooze(self, item_id: ItemId, until: datetime) -> Item:
+    async def snooze(self, item_id: ItemId, until: datetime) -> Item:
         if until <= self._clock():
             raise ValidationError(field="snoozed_until", reason="must be in the future")
-        current = self._adapter.get_item(item_id)
+        current = await self._adapter.get_item(item_id)
         updated = replace(current, snoozed_until=until, updated_at=self._clock())
-        self._adapter.update_item(updated)
+        await self._adapter.update_item(updated)
         return updated
 
-    def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
-        current = self._adapter.get_item(item_id)
+    async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
+        current = await self._adapter.get_item(item_id)
         updated = replace(current, due_at=due, updated_at=self._clock())
-        self._adapter.update_item(updated)
+        await self._adapter.update_item(updated)
         return updated
 
-    def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
-        # ensures both exist
-        self._adapter.get_item(blocker_id)
-        self._adapter.get_item(blocked_id)
-        self._adapter.add_dependency(blocker=blocker_id, blocked=blocked_id)
+    async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
+        await self._adapter.get_item(blocker_id)
+        await self._adapter.get_item(blocked_id)
+        await self._adapter.add_dependency(blocker=blocker_id, blocked=blocked_id)
 
     # organize -----------------------------------------------------------
-    def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item:
-        current = self._adapter.get_item(item_id)
+    async def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item:
+        current = await self._adapter.get_item(item_id)
         if project_id is not None:
-            self._adapter.get_project(project_id)
+            await self._adapter.get_project(project_id)
         updated = replace(current, project_id=project_id, updated_at=self._clock())
-        self._adapter.update_item(updated)
+        await self._adapter.update_item(updated)
         return updated
 
-    def add_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
-        current = self._adapter.get_item(item_id)
-        new_ids = frozenset(
-            self._adapter.get_or_create_tag(_normalize_tag_name(n)).id for n in names
-        )
+    async def add_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
+        current = await self._adapter.get_item(item_id)
+        new_ids_list: list[TagId] = []
+        for n in names:
+            tag = await self._adapter.get_or_create_tag(_normalize_tag_name(n))
+            new_ids_list.append(tag.id)
+        new_ids = frozenset(new_ids_list)
         updated = replace(current, tag_ids=current.tag_ids | new_ids, updated_at=self._clock())
-        self._adapter.update_item(updated)
+        await self._adapter.update_item(updated)
         return updated
 
-    def remove_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
-        current = self._adapter.get_item(item_id)
-        drop_ids = frozenset(
-            self._adapter.get_or_create_tag(_normalize_tag_name(n)).id for n in names
-        )
+    async def remove_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
+        current = await self._adapter.get_item(item_id)
+        drop_ids_list: list[TagId] = []
+        for n in names:
+            tag = await self._adapter.get_or_create_tag(_normalize_tag_name(n))
+            drop_ids_list.append(tag.id)
+        drop_ids = frozenset(drop_ids_list)
         updated = replace(current, tag_ids=current.tag_ids - drop_ids, updated_at=self._clock())
-        self._adapter.update_item(updated)
+        await self._adapter.update_item(updated)
         return updated
 
-    def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
-        self._adapter.remove_dependency(blocker=blocker_id, blocked=blocked_id)
+    async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
+        await self._adapter.remove_dependency(blocker=blocker_id, blocked=blocked_id)
 
     # projects -----------------------------------------------------------
-    def create_project(self, name: str, parent_id: ProjectId | None = None) -> Project:
+    async def create_project(self, name: str, parent_id: ProjectId | None = None) -> Project:
         if not name.strip():
             raise ValidationError(field="name", reason="must not be empty")
         if parent_id is not None:
-            self._adapter.get_project(parent_id)
+            await self._adapter.get_project(parent_id)
         now = self._clock()
         project = Project(
             id=new_project_id(),
@@ -209,50 +218,53 @@ class ItemService:
             created_at=now,
             updated_at=now,
         )
-        self._adapter.create_project(project)
+        await self._adapter.create_project(project)
         return project
 
-    def rename_project(self, project_id: ProjectId, name: str) -> Project:
+    async def rename_project(self, project_id: ProjectId, name: str) -> Project:
         if not name.strip():
             raise ValidationError(field="name", reason="must not be empty")
-        current = self._adapter.get_project(project_id)
+        current = await self._adapter.get_project(project_id)
         updated = replace(current, name=name.strip(), updated_at=self._clock())
-        self._adapter.update_project(updated)
+        await self._adapter.update_project(updated)
         return updated
 
-    def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
-        current = self._adapter.get_project(project_id)
+    async def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
+        current = await self._adapter.get_project(project_id)
         if new_parent_id is not None:
-            self._adapter.get_project(new_parent_id)
+            await self._adapter.get_project(new_parent_id)
         updated = replace(current, parent_id=new_parent_id, updated_at=self._clock())
-        self._adapter.update_project(updated)  # adapter enforces cycle
+        await self._adapter.update_project(updated)
         return updated
 
-    def archive_project(self, project_id: ProjectId) -> None:
-        self._adapter.archive_project(project_id)
+    async def archive_project(self, project_id: ProjectId) -> None:
+        await self._adapter.archive_project(project_id)
 
-    def get_project(self, project_id: ProjectId) -> Project:
-        return self._adapter.get_project(project_id)
+    async def get_project(self, project_id: ProjectId) -> Project:
+        return await self._adapter.get_project(project_id)
 
-    def list_projects(self, *, include_archived: bool = False) -> list[Project]:
-        return self._adapter.list_projects(include_archived=include_archived)
+    async def list_projects(self, *, include_archived: bool = False) -> list[Project]:
+        return await self._adapter.list_projects(include_archived=include_archived)
 
-    def list_tags(self) -> list[Tag]:
-        return self._adapter.list_tags()
+    async def list_tags(self) -> list[Tag]:
+        return await self._adapter.list_tags()
 
     # read & review ------------------------------------------------------
-    def find_items(self, query: ItemQuery) -> list[Item]:
-        return self._adapter.find_items(query)
+    async def find_items(self, query: ItemQuery) -> list[Item]:
+        return await self._adapter.find_items(query)
 
-    def get_item(self, item_id: ItemId) -> ItemView:
-        item = self._adapter.get_item(item_id)
+    async def get_item(self, item_id: ItemId) -> ItemView:
+        item = await self._adapter.get_item(item_id)
         project_name = (
-            self._adapter.get_project(item.project_id).name if item.project_id is not None else None
+            (await self._adapter.get_project(item.project_id)).name
+            if item.project_id is not None
+            else None
         )
-        tags_by_id = {t.id: t.name for t in self._adapter.list_tags()}
+        all_tags = await self._adapter.list_tags()
+        tags_by_id = {t.id: t.name for t in all_tags}
         tag_names = tuple(sorted(tags_by_id[tid] for tid in item.tag_ids if tid in tags_by_id))
-        blockers = tuple(self._adapter.list_blockers(item_id))
-        blocked_by = tuple(self._adapter.list_blocked_by_item(item_id))
+        blockers = tuple(await self._adapter.list_blockers(item_id))
+        blocked_by = tuple(await self._adapter.list_blocked_by_item(item_id))
         return ItemView(
             item=item,
             project_name=project_name,
@@ -261,18 +273,18 @@ class ItemService:
             blocked_by=blocked_by,
         )
 
-    def search(self, text: str, limit: int = 50) -> list[Item]:
-        return self._adapter.search(text, limit=limit)
+    async def search(self, text: str, limit: int = 50) -> list[Item]:
+        return await self._adapter.search(text, limit=limit)
 
-    def today(self) -> TodayBuckets:
+    async def today(self) -> TodayBuckets:
         now = self._clock()
         start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         tomorrow = start + timedelta(days=1)
         yesterday = start - timedelta(days=1)
-        overdue = self._adapter.find_items(
+        overdue = await self._adapter.find_items(
             ItemQuery(is_task=True, done=False, due_before=start, order_by="due", order="asc")
         )
-        due_today = self._adapter.find_items(
+        due_today = await self._adapter.find_items(
             ItemQuery(
                 is_task=True,
                 done=False,
@@ -282,14 +294,14 @@ class ItemService:
                 order="asc",
             )
         )
+        snoozed_all = await self._adapter.find_items(ItemQuery(include_snoozed=True))
         snoozed_waking_today = [
-            i
-            for i in self._adapter.find_items(ItemQuery(include_snoozed=True))
+            i for i in snoozed_all
             if i.snoozed_until is not None and start <= i.snoozed_until < tomorrow
         ]
+        recent_done = await self._adapter.find_items(ItemQuery(is_task=True, done=True))
         recently_done = [
-            i
-            for i in self._adapter.find_items(ItemQuery(is_task=True, done=True))
+            i for i in recent_done
             if i.done_at is not None and i.done_at >= yesterday
         ]
         return TodayBuckets(
@@ -299,11 +311,12 @@ class ItemService:
             recently_done=tuple(recently_done),
         )
 
-    def inbox(self) -> list[Item]:
-        return [i for i in self._adapter.find_items(ItemQuery()) if i.project_id is None]
+    async def inbox(self) -> list[Item]:
+        items = await self._adapter.find_items(ItemQuery())
+        return [i for i in items if i.project_id is None]
 
-    def review(self, since: datetime) -> ReviewBuckets:
-        all_items = self._adapter.find_items(ItemQuery(limit=10_000))
+    async def review(self, since: datetime) -> ReviewBuckets:
+        all_items = await self._adapter.find_items(ItemQuery(limit=10_000))
         created = [i for i in all_items if i.created_at >= since]
         completed = [
             i for i in all_items if i.done and i.done_at is not None and i.done_at >= since
