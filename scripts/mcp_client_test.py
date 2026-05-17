@@ -1,14 +1,18 @@
 """End-to-end MCP client smoke test against the locally-installed notesmcp server.
 
 Tests the wire protocol (JSON-RPC 2.0 over stdio) without importing any notesmcp modules.
-Uses a temporary SQLite DB that is cleaned up on exit.
+Uses a temporary SQLite DB (default) or a caller-supplied Postgres URL.
 
 Usage:
-    python scripts/mcp_client_test.py
+    python scripts/mcp_client_test.py                                 # SQLite (default)
+    python scripts/mcp_client_test.py --backend sqlite                # explicit
+    python scripts/mcp_client_test.py --backend postgres \\
+        --postgres-url postgresql://postgres:test@127.0.0.1:5432/postgres
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import pathlib
@@ -24,6 +28,9 @@ TEMP_DIR = pathlib.Path(os.environ.get("TEMP", os.environ.get("TMPDIR", "/tmp"))
 DB_PATH = TEMP_DIR / "notesmcp-client-test.db"
 SERVER_CMD = "notesmcp"
 
+_BACKEND: str = "sqlite"
+_POSTGRES_URL: str | None = None
+
 # ---------------------------------------------------------------------------
 # Protocol helpers
 # ---------------------------------------------------------------------------
@@ -35,7 +42,12 @@ _req_id = 10  # start after the handshake IDs
 def _start_server() -> None:
     global _proc
     env = dict(os.environ)
-    env["NOTESMCP_SQLITE_PATH"] = str(DB_PATH)
+    env["NOTESMCP_STORAGE_BACKEND"] = _BACKEND
+    if _BACKEND == "sqlite":
+        env["NOTESMCP_SQLITE_PATH"] = str(DB_PATH)
+    elif _BACKEND == "postgres":
+        assert _POSTGRES_URL is not None
+        env["NOTESMCP_POSTGRES_URL"] = _POSTGRES_URL
     _proc = subprocess.Popen(
         [SERVER_CMD],
         stdin=subprocess.PIPE,
@@ -774,7 +786,21 @@ def run_scenario() -> None:
 
 
 def main() -> int:
-    global _tool_count
+    global _tool_count, _BACKEND, _POSTGRES_URL
+
+    parser = argparse.ArgumentParser(description="notesmcp end-to-end MCP client smoke")
+    parser.add_argument("--backend", choices=["sqlite", "postgres"], default="sqlite")
+    parser.add_argument(
+        "--postgres-url",
+        default=None,
+        help="Required when --backend=postgres",
+    )
+    args = parser.parse_args()
+    _BACKEND = args.backend
+    _POSTGRES_URL = args.postgres_url
+    if _BACKEND == "postgres" and not _POSTGRES_URL:
+        print("--postgres-url required when --backend=postgres", file=sys.stderr)
+        return 2
 
     # Ensure stdout is line-buffered and handles encoding gracefully
     try:
@@ -784,7 +810,16 @@ def main() -> int:
 
     _print("=" * 60)
     _print("notesmcp MCP client smoke test")
-    _print(f"DB path: {DB_PATH}")
+    _print(f"Backend: {_BACKEND}")
+    if _BACKEND == "sqlite":
+        _print(f"DB path: {DB_PATH}")
+    else:
+        # Redact password in URL display
+        from urllib.parse import urlsplit, urlunsplit
+
+        u = urlsplit(_POSTGRES_URL or "")
+        netloc = f"{u.username}:***@{u.hostname}:{u.port}" if u.password else u.netloc
+        _print(f"Postgres: {urlunsplit((u.scheme, netloc, u.path, u.query, u.fragment))}")
     _print("=" * 60)
 
     _start_server()
