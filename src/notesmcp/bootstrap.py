@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 
+from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
@@ -14,6 +15,13 @@ logger = logging.getLogger(__name__)
 async def build_adapter(settings: Settings) -> StorageAdapter:
     if settings.storage_backend == "sqlite":
         adapter: StorageAdapter = SQLiteAdapter(path=settings.sqlite_path)
+    elif settings.storage_backend == "postgres":
+        assert settings.postgres_url is not None  # validated by Settings
+        adapter = PostgresAdapter(
+            url=settings.postgres_url,
+            pool_min=settings.postgres_pool_min,
+            pool_max=settings.postgres_pool_max,
+        )
     else:
         raise ConfigError(f"unknown storage_backend: {settings.storage_backend!r}")
     await adapter.open()

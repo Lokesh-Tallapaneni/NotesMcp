@@ -42,3 +42,25 @@ def test_resolves_display_timezone_default(monkeypatch: pytest.MonkeyPatch, tmp_
     monkeypatch.chdir(tmp_path)
     s = Settings()
     assert s.display_timezone  # something gets resolved; never empty
+
+
+async def test_postgres_requires_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "postgres")
+    monkeypatch.delenv("NOTESMCP_POSTGRES_URL", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+async def test_postgres_pool_min_le_max(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "postgres")
+    monkeypatch.setenv("NOTESMCP_POSTGRES_URL", "postgresql://a:b@h/d")
+    monkeypatch.setenv("NOTESMCP_POSTGRES_POOL_MIN", "5")
+    monkeypatch.setenv("NOTESMCP_POSTGRES_POOL_MAX", "2")
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Settings()

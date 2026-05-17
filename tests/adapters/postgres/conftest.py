@@ -1,32 +1,10 @@
-import asyncio
-import os
-import sys
 import uuid
 from collections.abc import AsyncIterator
 
 import psycopg
-import pytest
 import pytest_asyncio
-from testcontainers.postgres import PostgresContainer
 
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
-
-_SKIP = os.environ.get("NOTESMCP_SKIP_POSTGRES") == "1"
-
-# psycopg3 async requires SelectorEventLoop on Windows (ProactorEventLoop not supported).
-if sys.platform == "win32":
-
-    @pytest.fixture(scope="session")
-    def event_loop_policy():
-        return asyncio.WindowsSelectorEventLoopPolicy()
-
-
-@pytest.fixture(scope="session")
-def postgres_container():
-    if _SKIP:
-        pytest.skip("NOTESMCP_SKIP_POSTGRES=1")
-    with PostgresContainer("postgres:16-alpine") as pg:
-        yield pg
 
 
 @pytest_asyncio.fixture
