@@ -5,9 +5,9 @@ from notesmcp.web.app import create_app
 from tests.core.fake_adapter import FakeAdapter
 
 
-def test_item_page_renders_body() -> None:
+async def test_item_page_renders_body() -> None:
     svc = ItemService(adapter=FakeAdapter())
-    item = svc.add_item(title="title", body="# heading\n\ncontent")
+    item = await svc.add_item(title="title", body="# heading\n\ncontent")
     client = TestClient(create_app(service=svc))
     r = client.get(f"/item/{item.id}")
     assert r.status_code == 200
