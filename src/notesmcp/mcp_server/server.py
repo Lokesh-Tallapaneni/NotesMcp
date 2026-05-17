@@ -8,13 +8,14 @@ from typing import Any
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.logging_setup import configure_logging
+from notesmcp.mcp_server.schemas import tool_catalog
 from notesmcp.mcp_server.tools import ToolError, build_tools
 
 logger = logging.getLogger(__name__)
 
 
-def _to_mcp_error(e: ToolError) -> dict[str, Any]:
-    return {"code": e.code, "message": e.message, "details": e.details}
+def _error_payload(e: ToolError) -> dict[str, Any]:
+    return {"error": {"code": e.code, "message": e.message, "details": e.details}}
 
 
 async def _run() -> None:
@@ -23,26 +24,33 @@ async def _run() -> None:
     service = build_service(settings)
     tools = build_tools(service)
 
+    from mcp import types
     from mcp.server import Server
     from mcp.server.stdio import stdio_server
 
-    server = Server("notesmcp")
+    server: Server = Server("notesmcp")
+    catalog = tool_catalog()
 
+    @server.list_tools()  # type: ignore[no-untyped-call,untyped-decorator]
+    async def list_tools() -> list[types.Tool]:
+        return catalog
+
+    # SDK validates arguments against inputSchema before reaching us.
     @server.call_tool()  # type: ignore[untyped-decorator]
     async def call_tool(name: str, arguments: dict[str, Any]) -> Any:
-        request_id = str(uuid.uuid4())[:8]
+        request_id = uuid.uuid4().hex[:8]
         logger.info("tool dispatch", extra={"tool": name, "request_id": request_id})
+        handler = getattr(tools, name, None)
+        if handler is None or name.startswith("_"):
+            return _error_payload(ToolError("not_found", f"unknown tool: {name}"))
         try:
-            handler = getattr(tools, name, None)
-            if handler is None:
-                raise ToolError("not_found", f"unknown tool: {name}")
             return handler(**arguments)
         except ToolError as e:
             logger.warning(
                 "tool error",
                 extra={"tool": name, "request_id": request_id, "code": e.code},
             )
-            return {"error": _to_mcp_error(e)}
+            return _error_payload(e)
 
     async with stdio_server() as (read_stream, write_stream):
         init_opts = server.create_initialization_options()
