@@ -76,9 +76,9 @@ def _recv(timeout: float = 10.0) -> dict[str, Any]:
     t.start()
     t.join(timeout=timeout)
     if t.is_alive():
-        raise RuntimeError("Timed out waiting for server response after {}s".format(timeout))
+        raise RuntimeError(f"Timed out waiting for server response after {timeout}s")
     if error_holder[0] is not None:
-        raise RuntimeError("Error reading server response: {}".format(error_holder[0]))
+        raise RuntimeError(f"Error reading server response: {error_holder[0]}")
     line = result_holder[0]
     if not line:
         raise RuntimeError("Server closed stdout unexpectedly")
@@ -166,11 +166,7 @@ def handshake() -> None:
     )
     init_resp = _recv()
     server_info = init_resp.get("result", {}).get("serverInfo", {})
-    _print(
-        "  Server: {} v{}".format(
-            server_info.get("name", "?"), server_info.get("version", "?")
-        )
-    )
+    _print("  Server: {} v{}".format(server_info.get("name", "?"), server_info.get("version", "?")))
     # Notification -- no response expected
     _send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
@@ -206,6 +202,7 @@ def cleanup() -> None:
     # Remove temp DB files.
     # On Windows, allow extra time for the OS to release file handles after kill().
     import time as _time
+
     _time.sleep(1.5)
     for suffix in ["", "-wal", "-shm"]:
         p = pathlib.Path(str(DB_PATH) + suffix)
@@ -213,11 +210,11 @@ def cleanup() -> None:
             try:
                 if p.exists():
                     p.unlink()
-                    _print("  Removed {}".format(p))
+                    _print(f"  Removed {p}")
                 break
             except Exception as exc:
                 if _attempt == 2:
-                    _print("  Warning: could not remove {}: {}".format(p, exc))
+                    _print(f"  Warning: could not remove {p}: {exc}")
                 else:
                     _time.sleep(0.3)
 
@@ -241,12 +238,12 @@ _tool_count: int = 0
 
 
 def ok(step: str, detail: str) -> None:
-    _print("OK {}: {}".format(step, detail))
+    _print(f"OK {step}: {detail}")
     _results.append((step, True, detail))
 
 
 def fail(step: str, why: str) -> None:
-    _print("FAIL {}: {}".format(step, why))
+    _print(f"FAIL {step}: {why}")
     _results.append((step, False, why))
 
 
@@ -272,13 +269,13 @@ def run_scenario() -> None:
         )
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             NOTE_ID = result["id"]
-            assert isinstance(NOTE_ID, str) and len(NOTE_ID) == 26, "bad id: {!r}".format(NOTE_ID)
+            assert isinstance(NOTE_ID, str) and len(NOTE_ID) == 26, f"bad id: {NOTE_ID!r}"
             assert result["title"] == "Q2 planning"
-            ok(step, "note created id={}...".format(NOTE_ID[:8]))
+            ok(step, f"note created id={NOTE_ID[:8]}...")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -288,12 +285,12 @@ def run_scenario() -> None:
         resp = call_tool("create_project", {"name": "Work"})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             PROJ_ID = result["id"]
             assert isinstance(PROJ_ID, str) and len(PROJ_ID) == 26
-            ok(step, "project 'Work' id={}...".format(PROJ_ID[:8]))
+            ok(step, f"project 'Work' id={PROJ_ID[:8]}...")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -311,7 +308,7 @@ def run_scenario() -> None:
         )
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             TASK_ID = result["id"]
@@ -319,8 +316,8 @@ def run_scenario() -> None:
             assert result["is_task"] is True
             assert result["project_id"] == PROJ_ID
             tag_count = len(result["tag_ids"])
-            assert tag_count == 2, "expected 2 tags, got {}".format(tag_count)
-            ok(step, "task created id={}... tags={}".format(TASK_ID[:8], tag_count))
+            assert tag_count == 2, f"expected 2 tags, got {tag_count}"
+            ok(step, f"task created id={TASK_ID[:8]}... tags={tag_count}")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -330,28 +327,26 @@ def run_scenario() -> None:
         resp = call_tool("add_item", {"title": "Get exec approval", "is_task": True})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             BLOCKER_ID = result["id"]
             assert isinstance(BLOCKER_ID, str) and len(BLOCKER_ID) == 26
             assert result["is_task"] is True
-            ok(step, "blocker task id={}...".format(BLOCKER_ID[:8]))
+            ok(step, f"blocker task id={BLOCKER_ID[:8]}...")
     except Exception as exc:
         fail(step, str(exc))
 
     # ---- Step d: add dependency --------------------------------------------
     step = "d"
     try:
-        resp = call_tool(
-            "add_dependency", {"blocker_id": BLOCKER_ID, "blocked_id": TASK_ID}
-        )
+        resp = call_tool("add_dependency", {"blocker_id": BLOCKER_ID, "blocked_id": TASK_ID})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
-            assert result.get("ok") is True, "expected ok=true, got {}".format(result)
+            assert result.get("ok") is True, f"expected ok=true, got {result}"
             ok(step, "dependency added ok=true")
     except Exception as exc:
         fail(step, str(exc))
@@ -381,13 +376,11 @@ def run_scenario() -> None:
         resp = call_tool("mark_done", {"item_id": BLOCKER_ID})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
-            assert result["done"] is True, "expected done=true, got {}".format(
-                result.get("done")
-            )
-            ok(step, "blocker marked done id={}...".format(BLOCKER_ID[:8]))
+            assert result["done"] is True, "expected done=true, got {}".format(result.get("done"))
+            ok(step, f"blocker marked done id={BLOCKER_ID[:8]}...")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -397,13 +390,11 @@ def run_scenario() -> None:
         resp = call_tool("mark_done", {"item_id": TASK_ID})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
-            assert result["done"] is True, "expected done=true, got {}".format(
-                result.get("done")
-            )
-            ok(step, "task now marked done id={}...".format(TASK_ID[:8]))
+            assert result["done"] is True, "expected done=true, got {}".format(result.get("done"))
+            ok(step, f"task now marked done id={TASK_ID[:8]}...")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -413,30 +404,28 @@ def run_scenario() -> None:
         resp = call_tool("set_due", {"item_id": TASK_ID, "due": "tomorrow 5pm"})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             due_at = result.get("due_at")
-            assert due_at is not None, "due_at is null: {}".format(result)
-            ok(step, "due_at={}".format(due_at))
+            assert due_at is not None, f"due_at is null: {result}"
+            ok(step, f"due_at={due_at}")
     except Exception as exc:
         fail(step, str(exc))
 
     # ---- Step i: snooze note -----------------------------------------------
     step = "i"
     try:
-        resp = call_tool(
-            "snooze", {"item_id": NOTE_ID, "until": "2099-01-01T00:00:00+00:00"}
-        )
+        resp = call_tool("snooze", {"item_id": NOTE_ID, "until": "2099-01-01T00:00:00+00:00"})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             snoozed_until = result.get("snoozed_until")
-            assert snoozed_until is not None, "snoozed_until is null: {}".format(result)
-            assert "2099" in snoozed_until, "unexpected date: {}".format(snoozed_until)
-            ok(step, "snoozed_until={}".format(snoozed_until))
+            assert snoozed_until is not None, f"snoozed_until is null: {result}"
+            assert "2099" in snoozed_until, f"unexpected date: {snoozed_until}"
+            ok(step, f"snoozed_until={snoozed_until}")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -446,14 +435,14 @@ def run_scenario() -> None:
         resp = call_tool("add_tags", {"item_id": TASK_ID, "tags": ["urgent", "review"]})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             tag_count = len(result.get("tag_ids", []))
             assert tag_count == 4, "expected 4 tags, got {}: {}".format(
                 tag_count, result.get("tag_ids")
             )
-            ok(step, "tag count 2->4 confirmed (tag_ids={})".format(tag_count))
+            ok(step, f"tag count 2->4 confirmed (tag_ids={tag_count})")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -461,12 +450,10 @@ def run_scenario() -> None:
     step = "k"
     try:
         # include_snoozed=True to catch all tasks regardless of snooze state
-        resp = call_tool(
-            "find_items", {"is_task": True, "limit": 50, "include_snoozed": True}
-        )
+        resp = call_tool("find_items", {"is_task": True, "limit": 50, "include_snoozed": True})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             items = result.get("items", [])
@@ -487,10 +474,8 @@ def run_scenario() -> None:
             else:
                 fail(
                     step,
-                    "expected >=2 tasks all is_task=true, got {} items; "
-                    "all_tasks={}; TASK_ID_found={}; BLOCKER_ID_found={}".format(
-                        count, all_are_tasks, found_task, found_blocker
-                    ),
+                    f"expected >=2 tasks all is_task=true, got {count} items; "
+                    f"all_tasks={all_are_tasks}; TASK_ID_found={found_task}; BLOCKER_ID_found={found_blocker}",
                 )
     except Exception as exc:
         fail(step, str(exc))
@@ -512,20 +497,18 @@ def run_scenario() -> None:
                 "SERVER BUG: search() returns bare list[dict]; MCP SDK cannot serialize "
                 "it into CallToolResult.content (isError=true, pydantic validation "
                 "error). Fix: wrap return value in a dict or as JSON text content. "
-                "Error snippet: {}".format(err_text[:120]),
+                f"Error snippet: {err_text[:120]}",
             )
         else:
             err = get_tool_error(resp)
             if err:
-                fail(step, "unexpected tool error: {}".format(err))
+                fail(step, f"unexpected tool error: {err}")
             else:
                 result = get_result(resp)
                 hits = result if isinstance(result, list) else result.get("items", [])
-                assert len(hits) >= 1, "expected >=1 hit for 'Q2', got {}".format(
-                    len(hits)
-                )
+                assert len(hits) >= 1, f"expected >=1 hit for 'Q2', got {len(hits)}"
                 titles = [h.get("title", "") for h in hits]
-                ok(step, "{} hit(s): {}".format(len(hits), titles))
+                ok(step, f"{len(hits)} hit(s): {titles}")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -535,20 +518,16 @@ def run_scenario() -> None:
         resp = call_tool("get_item", {"item_id": TASK_ID})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             project_name = result.get("project_name")
             tag_names = result.get("tag_names", [])
-            assert project_name == "Work", "expected project_name='Work', got {!r}".format(
-                project_name
-            )
-            assert len(tag_names) == 4, "expected 4 tag_names, got {}: {}".format(
-                len(tag_names), tag_names
-            )
+            assert project_name == "Work", f"expected project_name='Work', got {project_name!r}"
+            assert len(tag_names) == 4, f"expected 4 tag_names, got {len(tag_names)}: {tag_names}"
             ok(
                 step,
-                "project='{}', tag_names={}".format(project_name, sorted(tag_names)),
+                f"project='{project_name}', tag_names={sorted(tag_names)}",
             )
     except Exception as exc:
         fail(step, str(exc))
@@ -559,11 +538,11 @@ def run_scenario() -> None:
         resp = call_tool("today", {})
         if is_protocol_error(resp):
             err_text = get_protocol_error_text(resp)
-            fail(step, "SERVER BUG: today() protocol error: {}".format(err_text[:120]))
+            fail(step, f"SERVER BUG: today() protocol error: {err_text[:120]}")
         else:
             err = get_tool_error(resp)
             if err:
-                fail(step, "unexpected error: {}".format(err))
+                fail(step, f"unexpected error: {err}")
             else:
                 result = get_result(resp)
                 recently_done = result.get("recently_done", [])
@@ -571,20 +550,14 @@ def run_scenario() -> None:
                 due_today = result.get("due_today", [])
                 snoozed = result.get("snoozed_waking_today", [])
                 detail = (
-                    "overdue={} due_today={} snoozed_waking={} recently_done={} "
-                    "(recently_done>=2: {})".format(
-                        len(overdue),
-                        len(due_today),
-                        len(snoozed),
-                        len(recently_done),
-                        len(recently_done) >= 2,
-                    )
+                    f"overdue={len(overdue)} due_today={len(due_today)} snoozed_waking={len(snoozed)} recently_done={len(recently_done)} "
+                    f"(recently_done>=2: {len(recently_done) >= 2})"
                 )
                 ok(step, detail)
                 if len(recently_done) < 2:
                     _print(
-                        "  NOTE: recently_done={} (expected >=2, "
-                        "may depend on timing)".format(len(recently_done))
+                        f"  NOTE: recently_done={len(recently_done)} (expected >=2, "
+                        "may depend on timing)"
                     )
     except Exception as exc:
         fail(step, str(exc))
@@ -601,12 +574,12 @@ def run_scenario() -> None:
                 "SERVER BUG: inbox() returns bare list[dict]; MCP SDK cannot serialize "
                 "it into CallToolResult.content (isError=true). "
                 "Fix: wrap return value in a dict. "
-                "Error snippet: {}".format(err_text[:120]),
+                f"Error snippet: {err_text[:120]}",
             )
         else:
             err = get_tool_error(resp)
             if err:
-                fail(step, "unexpected tool error: {}".format(err))
+                fail(step, f"unexpected tool error: {err}")
             else:
                 result = get_result(resp)
                 inbox_items = result if isinstance(result, list) else result.get("items", [])
@@ -616,17 +589,15 @@ def run_scenario() -> None:
                 if task_not_in_inbox and blocker_in_inbox:
                     ok(
                         step,
-                        "{} inbox items; TASK_ID absent (has project); "
-                        "BLOCKER_ID present".format(len(inbox_items)),
+                        f"{len(inbox_items)} inbox items; TASK_ID absent (has project); "
+                        "BLOCKER_ID present",
                     )
                 else:
                     fail(
                         step,
-                        "TASK_ID_in_inbox={} (should be False); "
-                        "BLOCKER_ID_in_inbox={} (should be True); "
-                        "inbox ids={}".format(
-                            not task_not_in_inbox, blocker_in_inbox, inbox_ids
-                        ),
+                        f"TASK_ID_in_inbox={not task_not_in_inbox} (should be False); "
+                        f"BLOCKER_ID_in_inbox={blocker_in_inbox} (should be True); "
+                        f"inbox ids={inbox_ids}",
                     )
     except Exception as exc:
         fail(step, str(exc))
@@ -637,11 +608,11 @@ def run_scenario() -> None:
         resp = call_tool("review", {"since": "2020-01-01T00:00:00+00:00"})
         if is_protocol_error(resp):
             err_text = get_protocol_error_text(resp)
-            fail(step, "SERVER BUG: review() protocol error: {}".format(err_text[:120]))
+            fail(step, f"SERVER BUG: review() protocol error: {err_text[:120]}")
         else:
             err = get_tool_error(resp)
             if err:
-                fail(step, "unexpected error: {}".format(err))
+                fail(step, f"unexpected error: {err}")
             else:
                 result = get_result(resp)
                 created = result.get("created", [])
@@ -650,9 +621,7 @@ def run_scenario() -> None:
                 stale = result.get("stale", [])
                 ok(
                     step,
-                    "created={} completed={} still_open={} stale={}".format(
-                        len(created), len(completed), len(still_open), len(stale)
-                    ),
+                    f"created={len(created)} completed={len(completed)} still_open={len(still_open)} stale={len(stale)}",
                 )
     except Exception as exc:
         fail(step, str(exc))
@@ -669,18 +638,18 @@ def run_scenario() -> None:
                 "SERVER BUG: list_projects() returns bare list[dict]; MCP SDK cannot "
                 "serialize it into CallToolResult.content (isError=true). "
                 "Fix: wrap return value in a dict. "
-                "Error snippet: {}".format(err_text[:120]),
+                f"Error snippet: {err_text[:120]}",
             )
         else:
             err = get_tool_error(resp)
             if err:
-                fail(step, "unexpected tool error: {}".format(err))
+                fail(step, f"unexpected tool error: {err}")
             else:
                 result = get_result(resp)
                 projects = result if isinstance(result, list) else result.get("projects", [])
                 names = {p["name"] for p in projects}
-                assert "Work" in names, "'Work' not in projects: {}".format(names)
-                ok(step, "{} project(s): {}".format(len(projects), sorted(names)))
+                assert "Work" in names, f"'Work' not in projects: {names}"
+                ok(step, f"{len(projects)} project(s): {sorted(names)}")
     except Exception as exc:
         fail(step, str(exc))
 
@@ -690,10 +659,10 @@ def run_scenario() -> None:
         resp = call_tool("archive_item", {"item_id": NOTE_ID})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
-            assert result == {"ok": True}, "expected {{ok: true}}, got {}".format(result)
+            assert result == {"ok": True}, f"expected {{ok: true}}, got {result}"
             ok(step, "archive_item returned {ok: true}")
     except Exception as exc:
         fail(step, str(exc))
@@ -704,7 +673,7 @@ def run_scenario() -> None:
         resp = call_tool("find_items", {})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             items = result.get("items", [])
@@ -712,7 +681,7 @@ def run_scenario() -> None:
             if NOTE_ID not in ids:
                 ok(
                     step,
-                    "NOTE_ID absent from default find_items ({} items)".format(len(items)),
+                    f"NOTE_ID absent from default find_items ({len(items)} items)",
                 )
             else:
                 fail(step, "NOTE_ID unexpectedly present in default find_items")
@@ -726,7 +695,7 @@ def run_scenario() -> None:
         resp = call_tool("find_items", {"include_archived": True, "include_snoozed": True})
         err = get_tool_error(resp)
         if err:
-            fail(step, "unexpected error: {}".format(err))
+            fail(step, f"unexpected error: {err}")
         else:
             result = get_result(resp)
             items = result.get("items", [])
@@ -734,9 +703,7 @@ def run_scenario() -> None:
             if NOTE_ID in ids:
                 ok(
                     step,
-                    "NOTE_ID present in include_archived=true ({} items)".format(
-                        len(items)
-                    ),
+                    f"NOTE_ID present in include_archived=true ({len(items)} items)",
                 )
             else:
                 fail(
@@ -754,23 +721,19 @@ def run_scenario() -> None:
             content = get_protocol_error_text(resp)
             ok(
                 step,
-                "protocol validation error (isError=true): {}".format(content[:100]),
+                f"protocol validation error (isError=true): {content[:100]}",
             )
         else:
             err = get_tool_error(resp)
             if err:
                 ok(
                     step,
-                    "tool error: code={!r} msg={!r}".format(
-                        err.get("code"), err.get("message")
-                    ),
+                    "tool error: code={!r} msg={!r}".format(err.get("code"), err.get("message")),
                 )
             else:
                 fail(
                     step,
-                    "expected an error for bogus field but got success: {}".format(
-                        get_result(resp)
-                    ),
+                    f"expected an error for bogus field but got success: {get_result(resp)}",
                 )
     except Exception as exc:
         fail(step, str(exc))
@@ -787,23 +750,19 @@ def run_scenario() -> None:
             content = get_protocol_error_text(resp)
             ok(
                 step,
-                "protocol validation error (isError=true): {}".format(content[:100]),
+                f"protocol validation error (isError=true): {content[:100]}",
             )
         else:
             err = get_tool_error(resp)
             if err:
                 ok(
                     step,
-                    "tool error: code={!r} msg={!r}".format(
-                        err.get("code"), err.get("message")
-                    ),
+                    "tool error: code={!r} msg={!r}".format(err.get("code"), err.get("message")),
                 )
             else:
                 fail(
                     step,
-                    "expected an error for short ULID but got success: {}".format(
-                        get_result(resp)
-                    ),
+                    f"expected an error for short ULID but got success: {get_result(resp)}",
                 )
     except Exception as exc:
         fail(step, str(exc))
@@ -825,7 +784,7 @@ def main() -> int:
 
     _print("=" * 60)
     _print("notesmcp MCP client smoke test")
-    _print("DB path: {}".format(DB_PATH))
+    _print(f"DB path: {DB_PATH}")
     _print("=" * 60)
 
     _start_server()
@@ -838,13 +797,13 @@ def main() -> int:
         tools = tools_list()
         tool_names = [t["name"] for t in tools]
         _tool_count = len(tool_names)
-        _print("  {} tools advertised:".format(_tool_count))
+        _print(f"  {_tool_count} tools advertised:")
         for name in tool_names:
-            _print("    - {}".format(name))
+            _print(f"    - {name}")
         if _tool_count == 24:
             _print("  PASS: exactly 24 tools")
         else:
-            _print("  FAIL: expected 24, got {}".format(_tool_count))
+            _print(f"  FAIL: expected 24, got {_tool_count}")
 
         _print("\n[Scenario]")
         run_scenario()
@@ -859,12 +818,12 @@ def main() -> int:
     failed = total - passed
 
     _print("\n" + "=" * 60)
-    _print("SUMMARY: {}/{} passed".format(passed, total))
+    _print(f"SUMMARY: {passed}/{total} passed")
     if failed:
         _print("FAILED steps:")
         for step, ok_flag, detail in _results:
             if not ok_flag:
-                _print("  FAIL {}: {}".format(step, detail[:200]))
+                _print(f"  FAIL {step}: {detail[:200]}")
     _print("=" * 60)
 
     tools_ok = _tool_count == 24
@@ -874,7 +833,7 @@ def main() -> int:
     lettered_pass = sum(1 for s, ok_flag, _ in _results if s not in ("b-project",) and ok_flag)
     lettered_total = len(lettered_steps)
 
-    _print("{}/{} passed".format(lettered_pass, lettered_total))
+    _print(f"{lettered_pass}/{lettered_total} passed")
 
     all_passed = tools_ok and lettered_pass == lettered_total and lettered_total == 22
 
@@ -883,15 +842,9 @@ def main() -> int:
         return 0
     else:
         if not tools_ok:
-            _print(
-                "BLOCKED: tools/list returned {} tools, expected 24".format(_tool_count)
-            )
+            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 24")
         if lettered_pass != lettered_total:
-            _print(
-                "BLOCKED: {}/{} lettered steps passed".format(
-                    lettered_pass, lettered_total
-                )
-            )
+            _print(f"BLOCKED: {lettered_pass}/{lettered_total} lettered steps passed")
         return 1
 
 

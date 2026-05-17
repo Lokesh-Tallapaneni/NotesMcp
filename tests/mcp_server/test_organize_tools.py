@@ -42,8 +42,8 @@ def test_archive_project(tools: Tools) -> None:
 def test_list_projects(tools: Tools) -> None:
     tools.create_project(name="A")
     tools.create_project(name="B")
-    items = tools.list_projects()
-    assert {p["name"] for p in items} == {"A", "B"}
+    out = tools.list_projects()
+    assert {p["name"] for p in out["projects"]} == {"A", "B"}
 
 
 def test_remove_dependency(tools: Tools) -> None:

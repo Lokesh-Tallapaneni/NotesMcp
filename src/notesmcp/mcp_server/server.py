@@ -39,7 +39,10 @@ async def _run() -> None:
     @server.call_tool()  # type: ignore[untyped-decorator]
     async def call_tool(name: str, arguments: dict[str, Any]) -> Any:
         request_id = uuid.uuid4().hex[:8]
-        logger.info("tool dispatch", extra={"tool": name, "request_id": request_id})
+        # DEBUG: stdio clients on Windows can have small (~4KB) stderr pipe
+        # buffers. Logging every tool dispatch at INFO will fill the pipe and
+        # block the server after ~22 calls. Lifecycle events stay at INFO.
+        logger.debug("tool dispatch", extra={"tool": name, "request_id": request_id})
         handler = getattr(tools, name, None)
         if handler is None or name.startswith("_"):
             return _error_payload(ToolError("not_found", f"unknown tool: {name}"))

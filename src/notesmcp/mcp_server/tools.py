@@ -191,11 +191,13 @@ class Tools:
         return {"ok": True}
 
     @_wrap_errors
-    def list_projects(self, *, include_archived: bool = False) -> list[dict[str, Any]]:
-        return [
-            _serialize_project(p)
-            for p in self._svc.list_projects(include_archived=include_archived)
-        ]
+    def list_projects(self, *, include_archived: bool = False) -> dict[str, Any]:
+        return {
+            "projects": [
+                _serialize_project(p)
+                for p in self._svc.list_projects(include_archived=include_archived)
+            ],
+        }
 
     @_wrap_errors
     def find_items(self, **kwargs: Any) -> dict[str, Any]:
@@ -224,8 +226,8 @@ class Tools:
         }
 
     @_wrap_errors
-    def search(self, *, text: str, limit: int = 50) -> list[dict[str, Any]]:
-        return [_serialize_item(i) for i in self._svc.search(text, limit=limit)]
+    def search(self, *, text: str, limit: int = 50) -> dict[str, Any]:
+        return {"items": [_serialize_item(i) for i in self._svc.search(text, limit=limit)]}
 
     @_wrap_errors
     def today(self) -> dict[str, Any]:
@@ -238,8 +240,8 @@ class Tools:
         }
 
     @_wrap_errors
-    def inbox(self) -> list[dict[str, Any]]:
-        return [_serialize_item(i) for i in self._svc.inbox()]
+    def inbox(self) -> dict[str, Any]:
+        return {"items": [_serialize_item(i) for i in self._svc.inbox()]}
 
     @_wrap_errors
     def review(self, *, since: str) -> dict[str, Any]:

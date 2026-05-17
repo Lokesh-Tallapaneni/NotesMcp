@@ -38,7 +38,7 @@ def test_search(tools: Tools) -> None:
     tools.add_item(title="apple")
     tools.add_item(title="banana")
     out = tools.search(text="apple")
-    assert len(out) == 1
+    assert len(out["items"]) == 1
 
 
 def test_today_shape(tools: Tools) -> None:
@@ -49,7 +49,7 @@ def test_today_shape(tools: Tools) -> None:
 def test_inbox(tools: Tools) -> None:
     tools.add_item(title="orphan")
     out = tools.inbox()
-    assert len(out) == 1
+    assert len(out["items"]) == 1
 
 
 def test_review_shape(tools: Tools) -> None:
