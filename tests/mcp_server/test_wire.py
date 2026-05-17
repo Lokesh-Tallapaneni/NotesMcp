@@ -31,7 +31,7 @@ def _build_server() -> Server:
     async def _call(name: str, arguments: dict[str, Any]) -> Any:
         handler = getattr(tools, name, None)
         assert handler is not None and not name.startswith("_")
-        return handler(**arguments)
+        return await handler(**arguments)
 
     return server
 

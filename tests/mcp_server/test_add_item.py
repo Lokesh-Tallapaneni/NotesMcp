@@ -9,25 +9,25 @@ def _service() -> ItemService:
     return ItemService(adapter=FakeAdapter())
 
 
-def test_add_item_tool_creates_and_returns() -> None:
+async def test_add_item_tool_creates_and_returns() -> None:
     svc = _service()
     tools = build_tools(svc)
-    out = tools.add_item(title="x")
+    out = await tools.add_item(title="x")
     assert out["title"] == "x"
     assert "id" in out
     assert out["is_task"] is False
 
 
-def test_add_item_tool_with_is_task() -> None:
+async def test_add_item_tool_with_is_task() -> None:
     svc = _service()
     tools = build_tools(svc)
-    out = tools.add_item(title="t", is_task=True)
+    out = await tools.add_item(title="t", is_task=True)
     assert out["is_task"] is True
 
 
-def test_add_item_tool_validation_error_maps_to_code() -> None:
+async def test_add_item_tool_validation_error_maps_to_code() -> None:
     svc = _service()
     tools = build_tools(svc)
     with pytest.raises(ToolError) as ctx:
-        tools.add_item(title="x" * 500)
+        await tools.add_item(title="x" * 500)
     assert ctx.value.code == "validation"
