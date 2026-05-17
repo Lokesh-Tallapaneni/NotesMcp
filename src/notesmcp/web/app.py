@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
@@ -23,7 +24,19 @@ _STATIC_DIR = Path(__file__).parent / "static"
 
 def create_app(*, service: ItemService, settings: Settings | None = None) -> FastAPI:
     """Factory that wires middleware, error handlers, and routes onto a FastAPI instance."""
-    app = FastAPI(title="NotesMCP")
+
+    @asynccontextmanager
+    async def _lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
+        try:
+            yield
+        finally:
+            svc = getattr(app.state, "service", None)
+            if svc is not None:
+                adapter = getattr(svc, "_adapter", None)
+                if adapter is not None:
+                    await adapter.close()
+
+    app = FastAPI(title="NotesMCP", lifespan=_lifespan)
     app.state.service = service
     app.state.settings = settings or Settings()
     app.state.templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
@@ -63,14 +76,14 @@ def _register_routes(app: FastAPI) -> None:
 
     @app.get("/today")
     async def _today(request: Request):  # type: ignore[no-untyped-def]
-        buckets = svc.today()
+        buckets = await svc.today()
         return templates.TemplateResponse(
             request,
             "index.html",
             {
                 "view_title": "Today",
                 "items": list(buckets.overdue) + list(buckets.due_today),
-                "projects": svc.list_projects(),
+                "projects": await svc.list_projects(),
             },
         )
 
@@ -81,50 +94,50 @@ def _register_routes(app: FastAPI) -> None:
             "index.html",
             {
                 "view_title": "Inbox",
-                "items": svc.inbox(),
-                "projects": svc.list_projects(),
+                "items": await svc.inbox(),
+                "projects": await svc.list_projects(),
             },
         )
 
     @app.get("/project/{project_id}")
     async def _project(request: Request, project_id: str):  # type: ignore[no-untyped-def]
-        project = svc.get_project(project_id)  # type: ignore[arg-type]
+        project = await svc.get_project(project_id)  # type: ignore[arg-type]
         return templates.TemplateResponse(
             request,
             "index.html",
             {
                 "view_title": project.name,
-                "items": svc.find_items(ItemQuery(project_id=project_id)),  # type: ignore[arg-type]
-                "projects": svc.list_projects(),
+                "items": await svc.find_items(ItemQuery(project_id=project_id)),  # type: ignore[arg-type]
+                "projects": await svc.list_projects(),
             },
         )
 
     @app.get("/tag/{name}")
     async def _tag(request: Request, name: str):  # type: ignore[no-untyped-def]
-        tags = {t.name: t.id for t in svc.list_tags()}
+        tags = {t.name: t.id for t in await svc.list_tags()}
         items = []
         if name in tags:
-            items = svc.find_items(ItemQuery(tag_ids=frozenset([tags[name]])))
+            items = await svc.find_items(ItemQuery(tag_ids=frozenset([tags[name]])))
         return templates.TemplateResponse(
             request,
             "index.html",
             {
                 "view_title": f"Tag: {name}",
                 "items": items,
-                "projects": svc.list_projects(),
+                "projects": await svc.list_projects(),
             },
         )
 
     @app.get("/search")
     async def _search(request: Request, q: str = ""):  # type: ignore[no-untyped-def]
-        items = svc.search(q) if q else []
+        items = await svc.search(q) if q else []
         return templates.TemplateResponse(
             request,
             "index.html",
             {
                 "view_title": f"Search: {q}",
                 "items": items,
-                "projects": svc.list_projects(),
+                "projects": await svc.list_projects(),
             },
         )
 
@@ -132,7 +145,7 @@ def _register_routes(app: FastAPI) -> None:
     async def _item_page(request: Request, item_id: str):  # type: ignore[no-untyped-def]
         from notesmcp.web.markdown import render_markdown
 
-        view = svc.get_item(item_id)  # type: ignore[arg-type]
+        view = await svc.get_item(item_id)  # type: ignore[arg-type]
         return templates.TemplateResponse(
             request,
             "item.html",
@@ -148,7 +161,7 @@ def _register_routes(app: FastAPI) -> None:
 
     @app.get("/api/items/{item_id}")
     async def _get_item(item_id: str) -> JSONResponse:
-        view = svc.get_item(item_id)  # type: ignore[arg-type]
+        view = await svc.get_item(item_id)  # type: ignore[arg-type]
         return JSONResponse(
             {"id": view.item.id, "title": view.item.title, "project_name": view.project_name}
         )
@@ -157,7 +170,7 @@ def _register_routes(app: FastAPI) -> None:
     async def _create_item(payload: Annotated[dict, Body()]) -> JSONResponse:  # type: ignore[type-arg]
         from notesmcp.mcp_server.tools import _serialize_item
 
-        item = svc.add_item(
+        item = await svc.add_item(
             title=payload.get("title"),
             body=payload.get("body"),
             is_task=bool(payload.get("is_task", False)),
@@ -168,13 +181,13 @@ def _register_routes(app: FastAPI) -> None:
     async def _done(item_id: str) -> JSONResponse:
         from notesmcp.mcp_server.tools import _serialize_item
 
-        return JSONResponse(_serialize_item(svc.mark_done(item_id)))  # type: ignore[arg-type]
+        return JSONResponse(_serialize_item(await svc.mark_done(item_id)))  # type: ignore[arg-type]
 
     @app.post("/api/items/{item_id}/undone")
     async def _undone(item_id: str) -> JSONResponse:
         from notesmcp.mcp_server.tools import _serialize_item
 
-        return JSONResponse(_serialize_item(svc.mark_undone(item_id)))  # type: ignore[arg-type]
+        return JSONResponse(_serialize_item(await svc.mark_undone(item_id)))  # type: ignore[arg-type]
 
     @app.post("/api/items/{item_id}/snooze")
     async def _snooze(item_id: str, payload: Annotated[dict, Body()]) -> JSONResponse:  # type: ignore[type-arg]
@@ -183,17 +196,17 @@ def _register_routes(app: FastAPI) -> None:
 
         when = parse_when(payload["until"])
         assert when is not None
-        return JSONResponse(_serialize_item(svc.snooze(item_id, when)))  # type: ignore[arg-type]
+        return JSONResponse(_serialize_item(await svc.snooze(item_id, when)))  # type: ignore[arg-type]
 
     @app.patch("/api/items/{item_id}/body")
     async def _body(item_id: str, payload: Annotated[dict, Body()]) -> JSONResponse:  # type: ignore[type-arg]
         from notesmcp.mcp_server.tools import _serialize_item
 
-        return JSONResponse(_serialize_item(svc.set_body(item_id, payload["body"])))  # type: ignore[arg-type]
+        return JSONResponse(_serialize_item(await svc.set_body(item_id, payload["body"])))  # type: ignore[arg-type]
 
     @app.post("/api/items/{item_id}/archive")
     async def _archive(item_id: str) -> JSONResponse:
-        svc.archive_item(item_id)  # type: ignore[arg-type]
+        await svc.archive_item(item_id)  # type: ignore[arg-type]
         return JSONResponse({"ok": True})
 
 
