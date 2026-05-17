@@ -200,9 +200,7 @@ class PostgresAdapter:
                 "(SELECT id FROM projects WHERE archived))"
             )
         if not query.include_snoozed:
-            wheres.append(
-                "(items.snoozed_until IS NULL OR items.snoozed_until <= %(snooze_cut)s)"
-            )
+            wheres.append("(items.snoozed_until IS NULL OR items.snoozed_until <= %(snooze_cut)s)")
             params["snooze_cut"] = datetime.now(UTC)
         if query.project_id is not None:
             wheres.append("items.project_id = %(project_id)s")
@@ -240,9 +238,7 @@ class PostgresAdapter:
             "due": "due_at",
             "title": "title",
         }[query.order_by]
-        sql.append(
-            f"ORDER BY items.{order_col} {'DESC' if query.order == 'desc' else 'ASC'}"
-        )
+        sql.append(f"ORDER BY items.{order_col} {'DESC' if query.order == 'desc' else 'ASC'}")
         sql.append("LIMIT %(limit)s OFFSET %(offset)s")
         params["limit"] = query.limit
         params["offset"] = query.offset
@@ -272,16 +268,18 @@ class PostgresAdapter:
                     "INSERT INTO projects(id, name, parent_id, archived, created_at, updated_at) "
                     "VALUES(%s, %s, %s, %s, %s, %s)",
                     (
-                        project.id, project.name, project.parent_id, project.archived,
-                        project.created_at, project.updated_at,
+                        project.id,
+                        project.name,
+                        project.parent_id,
+                        project.archived,
+                        project.created_at,
+                        project.updated_at,
                     ),
                 )
             except psycopg.errors.UniqueViolation as e:
                 raise ConflictError(f"project {project.id} already exists") from e
             except psycopg.errors.ForeignKeyViolation as e:
-                raise NotFoundError(
-                    f"parent project {project.parent_id} not found"
-                ) from e
+                raise NotFoundError(f"parent project {project.parent_id} not found") from e
 
     async def update_project(self, project: Project) -> None:
         pool = self._require_pool()
@@ -291,19 +289,19 @@ class PostgresAdapter:
             raise CycleError(f"project {project.id} parent would create cycle")
         async with pool.connection() as conn:
             cur = await conn.execute(
-                "UPDATE projects SET name=%s, parent_id=%s, archived=%s, updated_at=%s "
-                "WHERE id=%s",
+                "UPDATE projects SET name=%s, parent_id=%s, archived=%s, updated_at=%s WHERE id=%s",
                 (
-                    project.name, project.parent_id, project.archived,
-                    project.updated_at, project.id,
+                    project.name,
+                    project.parent_id,
+                    project.archived,
+                    project.updated_at,
+                    project.id,
                 ),
             )
             if cur.rowcount == 0:
                 raise NotFoundError(f"project {project.id} not found")
 
-    async def _project_cycle(
-        self, project_id: ProjectId, new_parent_id: ProjectId
-    ) -> bool:
+    async def _project_cycle(self, project_id: ProjectId, new_parent_id: ProjectId) -> bool:
         pool = self._require_pool()
         cursor_id: str | None = new_parent_id
         seen: set[str] = set()
@@ -315,9 +313,7 @@ class PostgresAdapter:
                     return False
                 seen.add(cursor_id)
                 async with conn.cursor() as c:
-                    await c.execute(
-                        "SELECT parent_id FROM projects WHERE id = %s", (cursor_id,)
-                    )
+                    await c.execute("SELECT parent_id FROM projects WHERE id = %s", (cursor_id,))
                     row = await c.fetchone()
                 cursor_id = row["parent_id"] if row else None  # type: ignore[call-overload]
         return False

@@ -15,9 +15,19 @@ def _now() -> datetime:
 
 def _item(**kw: Any) -> Item:
     base: dict[str, Any] = dict(
-        id=new_item_id(), title="t", body="", is_task=False, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=False,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(kw)
     return Item(**base)

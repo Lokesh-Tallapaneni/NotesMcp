@@ -65,6 +65,11 @@ def configure_logging(*, level: str = "INFO", fmt: Literal["text", "json"] = "te
     root.addHandler(handler)
     root.setLevel(level)
     _installed_handler = handler
-    logging.getLogger("notesmcp.adapters.sqlite").setLevel(
-        max(logging.WARNING, logging.getLevelName(level))
+    quiet_loggers = (
+        "notesmcp.adapters.sqlite",
+        "notesmcp.adapters.postgres",
+        "psycopg",
+        "psycopg.pool",
     )
+    for name in quiet_loggers:
+        logging.getLogger(name).setLevel(max(logging.WARNING, logging.getLevelName(level)))

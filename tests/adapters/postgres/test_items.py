@@ -16,9 +16,19 @@ def _now() -> datetime:
 
 def _item(**overrides: Any) -> Item:
     base: dict[str, Any] = dict(
-        id=new_item_id(), title="t", body="", is_task=False, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=False,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -66,7 +76,8 @@ async def test_find_items_filters(adapter: PostgresAdapter) -> None:
         await adapter.create_item(it)
     ids_default = {i.id for i in await adapter.find_items(ItemQuery())}
     assert archived.id not in ids_default
-    ids_due_window = {i.id for i in await adapter.find_items(
-        ItemQuery(due_before=_now() + timedelta(days=1)))}
+    ids_due_window = {
+        i.id for i in await adapter.find_items(ItemQuery(due_before=_now() + timedelta(days=1)))
+    }
     assert soon.id in ids_due_window
     assert later.id not in ids_due_window

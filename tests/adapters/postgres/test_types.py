@@ -8,8 +8,15 @@ from notesmcp.core.models import Item
 
 def _item(**kw: Any) -> Item:
     base: dict[str, Any] = dict(
-        id=new_item_id(), title="t", body="", is_task=False, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=False,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
         tag_ids=frozenset(),
         created_at=datetime(2026, 5, 17, 12, 0, 30, 123456, tzinfo=UTC),
         updated_at=datetime(2026, 5, 17, 12, 0, 30, 123456, tzinfo=UTC),

@@ -15,8 +15,12 @@ def _now() -> datetime:
 
 def _project(**kw: Any) -> Project:
     base: dict[str, Any] = dict(
-        id=new_project_id(), name="p", parent_id=None, archived=False,
-        created_at=_now(), updated_at=_now(),
+        id=new_project_id(),
+        name="p",
+        parent_id=None,
+        archived=False,
+        created_at=_now(),
+        updated_at=_now(),
     )
     base.update(kw)
     return Project(**base)
@@ -57,8 +61,12 @@ async def test_update_project_cycle_rejected(adapter: PostgresAdapter) -> None:
     await adapter.create_project(parent)
     await adapter.create_project(child)
     cycled = Project(
-        id=parent.id, name=parent.name, parent_id=child.id, archived=False,
-        created_at=parent.created_at, updated_at=_now(),
+        id=parent.id,
+        name=parent.name,
+        parent_id=child.id,
+        archived=False,
+        created_at=parent.created_at,
+        updated_at=_now(),
     )
     with pytest.raises(CycleError):
         await adapter.update_project(cycled)
