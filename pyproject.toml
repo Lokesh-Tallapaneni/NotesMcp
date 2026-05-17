@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 readme = "README.md"
 dependencies = [
     "mcp>=1.0.0",
+    "aiosqlite>=0.20",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.27",
     "jinja2>=3.1",
@@ -18,6 +19,7 @@ dependencies = [
     "pygments>=2.17",
     "tzlocal>=5.2",
     "platformdirs>=4.2",
+    "psycopg[binary,pool]>=3.2",
 ]
 
 [project.optional-dependencies]
@@ -31,6 +33,7 @@ dev = [
     "mypy>=1.10",
     "types-dateparser",
     "pre-commit>=3.7",
+    "testcontainers[postgres]>=4.0",
 ]
 
 [project.scripts]
