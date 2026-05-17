@@ -28,6 +28,40 @@ Common values:
 
 See `.env.example` for the full list.
 
+## Postgres / Supabase backend
+
+To use Postgres instead of SQLite, set:
+
+```bash
+NOTESMCP_STORAGE_BACKEND=postgres
+NOTESMCP_POSTGRES_URL=postgresql://user:password@host:5432/dbname?sslmode=require
+```
+
+Supabase, Neon, Amazon RDS, Turso (via libSQL HTTP) and self-hosted Postgres all
+work. **The URL is the credential** — encode SSL preferences via `?sslmode=...`
+in the URL itself (hosted providers' copy-paste connection strings already
+include `sslmode=require`).
+
+### Pool sizing (optional)
+
+```bash
+NOTESMCP_POSTGRES_POOL_MIN=1     # default
+NOTESMCP_POSTGRES_POOL_MAX=10    # default
+```
+
+### Schema
+
+Migrations apply automatically the first time the adapter opens. Run
+`notesmcp-doctor` to verify the schema version landed and that the redacted
+config matches what you expect. The `NOTESMCP_POSTGRES_URL` is redacted in
+`notesmcp-doctor` output so passwords never leak.
+
+### Validation
+
+If you set `NOTESMCP_STORAGE_BACKEND=postgres` without `NOTESMCP_POSTGRES_URL`,
+the process fails fast at startup with a clear message. No lazy-fail on first
+query.
+
 ## Claude Code wiring
 
 Add to your Claude Code MCP config:
