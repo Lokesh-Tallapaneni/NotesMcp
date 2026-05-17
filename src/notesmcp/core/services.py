@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from notesmcp.core.errors import BlockedByDependenciesError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, new_item_id, new_project_id
-from notesmcp.core.models import Item, Project
+from notesmcp.core.models import Item, ItemQuery, Project
 from notesmcp.core.ports import StorageAdapter
+from notesmcp.core.views import ItemView, ReviewBuckets, TodayBuckets
 
 MAX_TITLE_LEN = 200
 Clock = Callable[[], datetime]
@@ -229,3 +230,80 @@ class ItemService:
 
     def archive_project(self, project_id: ProjectId) -> None:
         self._adapter.archive_project(project_id)
+
+    # read & review ------------------------------------------------------
+    def find_items(self, query: ItemQuery) -> list[Item]:
+        return self._adapter.find_items(query)
+
+    def get_item(self, item_id: ItemId) -> ItemView:
+        item = self._adapter.get_item(item_id)
+        project_name = (
+            self._adapter.get_project(item.project_id).name if item.project_id is not None else None
+        )
+        tags_by_id = {t.id: t.name for t in self._adapter.list_tags()}
+        tag_names = tuple(sorted(tags_by_id[tid] for tid in item.tag_ids if tid in tags_by_id))
+        blockers = tuple(self._adapter.list_blockers(item_id))
+        blocked_by = tuple(self._adapter.list_blocked_by_item(item_id))
+        return ItemView(
+            item=item,
+            project_name=project_name,
+            tag_names=tag_names,
+            blockers=blockers,
+            blocked_by=blocked_by,
+        )
+
+    def search(self, text: str, limit: int = 50) -> list[Item]:
+        return self._adapter.search(text, limit=limit)
+
+    def today(self) -> TodayBuckets:
+        now = self._clock()
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        tomorrow = start + timedelta(days=1)
+        yesterday = start - timedelta(days=1)
+        overdue = self._adapter.find_items(
+            ItemQuery(is_task=True, done=False, due_before=start, order_by="due", order="asc")
+        )
+        due_today = self._adapter.find_items(
+            ItemQuery(
+                is_task=True,
+                done=False,
+                due_after=start,
+                due_before=tomorrow,
+                order_by="due",
+                order="asc",
+            )
+        )
+        snoozed_waking_today = [
+            i
+            for i in self._adapter.find_items(ItemQuery(include_snoozed=True))
+            if i.snoozed_until is not None and start <= i.snoozed_until < tomorrow
+        ]
+        recently_done = [
+            i
+            for i in self._adapter.find_items(ItemQuery(is_task=True, done=True))
+            if i.done_at is not None and i.done_at >= yesterday
+        ]
+        return TodayBuckets(
+            overdue=tuple(overdue),
+            due_today=tuple(due_today),
+            snoozed_waking_today=tuple(snoozed_waking_today),
+            recently_done=tuple(recently_done),
+        )
+
+    def inbox(self) -> list[Item]:
+        return [i for i in self._adapter.find_items(ItemQuery()) if i.project_id is None]
+
+    def review(self, since: datetime) -> ReviewBuckets:
+        all_items = self._adapter.find_items(ItemQuery(limit=10_000))
+        created = [i for i in all_items if i.created_at >= since]
+        completed = [
+            i for i in all_items if i.done and i.done_at is not None and i.done_at >= since
+        ]
+        still_open = [i for i in all_items if i.is_task and not i.done]
+        stale = [i for i in still_open if i.updated_at < since]
+        return ReviewBuckets(
+            created=tuple(created),
+            completed=tuple(completed),
+            still_open=tuple(still_open),
+            stale=tuple(stale),
+        )
