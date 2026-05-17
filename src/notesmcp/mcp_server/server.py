@@ -61,6 +61,12 @@ async def _run() -> None:
 
 
 def main() -> None:
+    # Note on Windows: psycopg3 async requires SelectorEventLoop, but the MCP
+    # SDK's stdio_server (which reads from sys.stdin via anyio) requires
+    # ProactorEventLoop. The two are mutually exclusive. As a result, the
+    # Postgres backend is NOT supported on Windows when using the stdio MCP
+    # server — Postgres works fine on Linux/macOS, and SQLite works everywhere.
+    # Documented in README.
     asyncio.run(_run())
 
 

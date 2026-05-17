@@ -212,8 +212,17 @@ def _register_routes(app: FastAPI) -> None:
 
 def main() -> None:
     import asyncio
+    import sys
 
     import uvicorn
+
+    # On Windows, psycopg3 async requires SelectorEventLoop; uvicorn/anyio
+    # works on either. Setting the policy here only affects the web view —
+    # the MCP stdio server (server.py) keeps the default Proactor loop
+    # because stdin handling requires it. Postgres backend not supported on
+    # Windows for the MCP server; web view works fine either way.
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)

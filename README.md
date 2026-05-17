@@ -42,6 +42,16 @@ work. **The URL is the credential** — encode SSL preferences via `?sslmode=...
 in the URL itself (hosted providers' copy-paste connection strings already
 include `sslmode=require`).
 
+### Platform note
+
+The Postgres backend works on Linux and macOS. **On Windows it is unsupported
+for the MCP stdio server** because `psycopg3` async requires Python's
+`SelectorEventLoop`, while the MCP SDK's stdio transport requires
+`ProactorEventLoop` for stdin handling — the two loop policies are mutually
+exclusive on Windows. The web view (`notesmcp-web`) works with Postgres on
+Windows because it doesn't read from stdin. If you need Postgres + MCP on
+Windows, run inside WSL2.
+
 ### Pool sizing (optional)
 
 ```bash
