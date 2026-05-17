@@ -99,6 +99,32 @@ class Tools:
         )
         return _serialize_item(item)
 
+    @_wrap_errors
+    def update_item(
+        self,
+        *,
+        item_id: str,
+        title: str | None = None,
+        body: str | None = None,
+        is_task: bool | None = None,
+    ) -> dict[str, Any]:
+        item = self._svc.update_item(
+            item_id,  # type: ignore[arg-type]
+            title=title,
+            body=body,
+            is_task=is_task,
+        )
+        return _serialize_item(item)
+
+    @_wrap_errors
+    def set_body(self, *, item_id: str, body: str) -> dict[str, Any]:
+        return _serialize_item(self._svc.set_body(item_id, body))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def archive_item(self, *, item_id: str) -> dict[str, Any]:
+        self._svc.archive_item(item_id)  # type: ignore[arg-type]
+        return {"ok": True}
+
 
 def build_tools(service: ItemService) -> Tools:
     """Construct a Tools instance bound to the given service."""
