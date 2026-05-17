@@ -74,3 +74,26 @@ def test_tag_name_validation(service: ItemService) -> None:
     item = service.add_item(title="t")
     with pytest.raises(ValidationError):
         service.add_tags(item.id, ["   "])
+
+
+def test_get_project_returns_project(service: ItemService) -> None:
+    p = service.create_project(name="Alpha")
+    fetched = service.get_project(p.id)
+    assert fetched.id == p.id
+    assert fetched.name == "Alpha"
+
+
+def test_get_project_raises_not_found(service: ItemService) -> None:
+    with pytest.raises(NotFoundError):
+        service.get_project("01" + "Z" * 24)  # type: ignore[arg-type]
+
+
+def test_list_tags_returns_created_tags(service: ItemService) -> None:
+    service.add_item(title="t", tags=["beta", "alpha"])
+    names = [t.name for t in service.list_tags()]
+    assert "alpha" in names
+    assert "beta" in names
+
+
+def test_list_tags_empty_when_none(service: ItemService) -> None:
+    assert service.list_tags() == []

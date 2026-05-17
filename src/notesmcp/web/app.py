@@ -46,8 +46,83 @@ def create_app(*, service: ItemService, settings: Settings | None = None) -> Fas
 
 
 def _register_routes(app: FastAPI) -> None:
-    # Pages and JSON actions are added in Tasks 28, 29.
+    from fastapi.responses import RedirectResponse
+
+    from notesmcp.core.models import ItemQuery
+
     svc: ItemService = app.state.service
+    templates = app.state.templates
+
+    @app.get("/")
+    async def _root() -> RedirectResponse:
+        return RedirectResponse("/today", status_code=307)
+
+    @app.get("/today")
+    async def _today(request: Request):  # type: ignore[no-untyped-def]
+        buckets = svc.today()
+        return templates.TemplateResponse(
+            request,
+            "index.html",
+            {
+                "view_title": "Today",
+                "items": list(buckets.overdue) + list(buckets.due_today),
+                "projects": svc.list_projects(),
+            },
+        )
+
+    @app.get("/inbox")
+    async def _inbox(request: Request):  # type: ignore[no-untyped-def]
+        return templates.TemplateResponse(
+            request,
+            "index.html",
+            {
+                "view_title": "Inbox",
+                "items": svc.inbox(),
+                "projects": svc.list_projects(),
+            },
+        )
+
+    @app.get("/project/{project_id}")
+    async def _project(request: Request, project_id: str):  # type: ignore[no-untyped-def]
+        project = svc.get_project(project_id)  # type: ignore[arg-type]
+        return templates.TemplateResponse(
+            request,
+            "index.html",
+            {
+                "view_title": project.name,
+                "items": svc.find_items(ItemQuery(project_id=project_id)),  # type: ignore[arg-type]
+                "projects": svc.list_projects(),
+            },
+        )
+
+    @app.get("/tag/{name}")
+    async def _tag(request: Request, name: str):  # type: ignore[no-untyped-def]
+        tags = {t.name: t.id for t in svc.list_tags()}
+        items = []
+        if name in tags:
+            items = svc.find_items(ItemQuery(tag_ids=frozenset([tags[name]])))
+        return templates.TemplateResponse(
+            request,
+            "index.html",
+            {
+                "view_title": f"Tag: {name}",
+                "items": items,
+                "projects": svc.list_projects(),
+            },
+        )
+
+    @app.get("/search")
+    async def _search(request: Request, q: str = ""):  # type: ignore[no-untyped-def]
+        items = svc.search(q) if q else []
+        return templates.TemplateResponse(
+            request,
+            "index.html",
+            {
+                "view_title": f"Search: {q}",
+                "items": items,
+                "projects": svc.list_projects(),
+            },
+        )
 
     @app.get("/api/items/{item_id}")
     async def _get_item(item_id: str) -> JSONResponse:

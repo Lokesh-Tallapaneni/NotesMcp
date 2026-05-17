@@ -1,1 +1,41 @@
-<!doctype html><html><body><h1>NotesMCP</h1></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NotesMCP — {{ view_title }}</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; }
+  .sidebar { float: left; width: 200px; }
+  .main { margin-left: 220px; }
+  ul.items { list-style: none; padding: 0; }
+  .item { padding: .5rem; border-bottom: 1px solid #eee; }
+  .item.done { opacity: .5; text-decoration: line-through; }
+  .meta { font-size: .8rem; color: #666; }
+</style>
+<script src="https://unpkg.com/htmx.org@1.9.10"></script>
+</head>
+<body>
+<div class="sidebar">
+  <ul>
+    <li><a href="/today">Today</a></li>
+    <li><a href="/inbox">Inbox</a></li>
+    <li><form action="/search" method="get"><input name="q" placeholder="search"></form></li>
+  </ul>
+  <h3>Projects</h3>
+  <ul>{% for p in projects %}<li><a href="/project/{{ p.id }}">{{ p.name }}</a></li>{% endfor %}</ul>
+</div>
+<div class="main">
+  <h1>{{ view_title }}</h1>
+  <ul class="items">
+    {% for item in items %}
+    <li class="item {% if item.done %}done{% endif %}" data-id="{{ item.id }}">
+      <span class="title">{{ item.title }}</span>
+      <div class="meta">
+        {% if item.due_at %}due {{ item.due_at }}{% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</div>
+</body>
+</html>
