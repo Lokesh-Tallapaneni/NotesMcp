@@ -1,0 +1,23 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>{{ item.title }}</title></head>
+<body>
+<a href="/today">&larr; back</a>
+<h1>{{ item.title }}</h1>
+<div class="meta">
+  Project: {{ project_name or "—" }} |
+  Tags: {{ tag_names|join(", ") or "—" }} |
+  Due: {{ item.due_at or "—" }}
+</div>
+<article>
+  <div id="body" contenteditable="true"
+       hx-patch="/api/items/{{ item.id }}/body"
+       hx-trigger="blur"
+       hx-vals='js:{"body": document.getElementById("body").innerText}'>{{ rendered_body|safe }}</div>
+</article>
+<section>
+  <h3>Blockers</h3><ul>{% for b in blockers %}<li><a href="/item/{{ b }}">{{ b }}</a></li>{% endfor %}</ul>
+  <h3>Blocking</h3><ul>{% for b in blocked_by %}<li><a href="/item/{{ b }}">{{ b }}</a></li>{% endfor %}</ul>
+</section>
+<script src="https://unpkg.com/htmx.org@1.9.10"></script>
+<script src="/static/app.js"></script>
+</body></html>

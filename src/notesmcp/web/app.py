@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import Body, FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from notesmcp.bootstrap import build_service
@@ -17,6 +18,7 @@ from notesmcp.web.errors import register_error_handlers
 
 logger = logging.getLogger(__name__)
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
+_STATIC_DIR = Path(__file__).parent / "static"
 
 
 def create_app(*, service: ItemService, settings: Settings | None = None) -> FastAPI:
@@ -25,6 +27,7 @@ def create_app(*, service: ItemService, settings: Settings | None = None) -> Fas
     app.state.service = service
     app.state.settings = settings or Settings()
     app.state.templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
+    app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
     @app.middleware("http")
     async def _request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
@@ -122,6 +125,24 @@ def _register_routes(app: FastAPI) -> None:
                 "view_title": f"Search: {q}",
                 "items": items,
                 "projects": svc.list_projects(),
+            },
+        )
+
+    @app.get("/item/{item_id}")
+    async def _item_page(request: Request, item_id: str):  # type: ignore[no-untyped-def]
+        from notesmcp.web.markdown import render_markdown
+
+        view = svc.get_item(item_id)  # type: ignore[arg-type]
+        return templates.TemplateResponse(
+            request,
+            "item.html",
+            {
+                "item": view.item,
+                "project_name": view.project_name,
+                "tag_names": view.tag_names,
+                "blockers": view.blockers,
+                "blocked_by": view.blocked_by,
+                "rendered_body": render_markdown(view.item.body),
             },
         )
 
