@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from notesmcp.adapters.sqlite._row import item_to_params, row_to_item, row_to_project
+from notesmcp.adapters.sqlite._row import item_to_params, row_to_item, row_to_project, row_to_tag
 from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
-from notesmcp.core.ids import ItemId, ProjectId, TagId
-from notesmcp.core.models import Item, ItemQuery, Project
+from notesmcp.core.ids import ItemId, ProjectId, TagId, new_tag_id
+from notesmcp.core.models import Item, ItemQuery, Project, Tag
 
 logger = logging.getLogger(__name__)
 
@@ -288,3 +288,85 @@ class SQLiteAdapter:
             sql += " WHERE archived = 0"
         sql += " ORDER BY LOWER(name)"
         return [row_to_project(r) for r in conn.execute(sql)]
+
+    # tags ---------------------------------------------------------------
+
+    def get_or_create_tag(self, name: str) -> Tag:
+        conn = self._require_conn()
+        row = conn.execute("SELECT * FROM tags WHERE name = ?", (name,)).fetchone()
+        if row is not None:
+            return row_to_tag(row)
+        tag_id = new_tag_id()
+        try:
+            conn.execute("INSERT INTO tags(id, name) VALUES(?, ?)", (tag_id, name))
+        except sqlite3.IntegrityError:
+            # race / unique violation — re-read
+            row = conn.execute("SELECT * FROM tags WHERE name = ?", (name,)).fetchone()
+            if row is None:
+                raise
+            return row_to_tag(row)
+        row = conn.execute("SELECT * FROM tags WHERE id = ?", (tag_id,)).fetchone()
+        return row_to_tag(row)
+
+    def list_tags(self) -> list[Tag]:
+        conn = self._require_conn()
+        return [row_to_tag(r) for r in conn.execute("SELECT * FROM tags ORDER BY name")]
+
+    # dependencies -------------------------------------------------------
+
+    def add_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
+        if blocker == blocked:
+            raise CycleError("item cannot block itself")
+        if self._dep_cycle(blocker=blocker, blocked=blocked):
+            raise CycleError(f"dependency {blocker}->{blocked} would create cycle")
+        conn = self._require_conn()
+        try:
+            conn.execute(
+                "INSERT INTO dependencies(blocker_id, blocked_id) VALUES(?, ?)",
+                (blocker, blocked),
+            )
+        except sqlite3.IntegrityError as e:
+            raise AdapterError(backend="sqlite", message=str(e)) from e
+
+    def _dep_cycle(self, *, blocker: ItemId, blocked: ItemId) -> bool:
+        conn = self._require_conn()
+        # Reachable from `blocked` via blocked-edges. If blocker reachable, adding cycles.
+        stack: list[str] = [blocked]
+        seen: set[str] = set()
+        while stack:
+            current = stack.pop()
+            if current == blocker:
+                return True
+            if current in seen:
+                continue
+            seen.add(current)
+            for row in conn.execute(
+                "SELECT blocked_id FROM dependencies WHERE blocker_id = ?", (current,)
+            ):
+                stack.append(row[0])
+        return False
+
+    def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
+        conn = self._require_conn()
+        conn.execute(
+            "DELETE FROM dependencies WHERE blocker_id = ? AND blocked_id = ?",
+            (blocker, blocked),
+        )
+
+    def list_blockers(self, item_id: ItemId) -> list[ItemId]:
+        conn = self._require_conn()
+        return sorted(
+            ItemId(r[0])
+            for r in conn.execute(
+                "SELECT blocker_id FROM dependencies WHERE blocked_id = ?", (item_id,)
+            )
+        )
+
+    def list_blocked_by_item(self, item_id: ItemId) -> list[ItemId]:
+        conn = self._require_conn()
+        return sorted(
+            ItemId(r[0])
+            for r in conn.execute(
+                "SELECT blocked_id FROM dependencies WHERE blocker_id = ?", (item_id,)
+            )
+        )
