@@ -7,8 +7,8 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from notesmcp.core.errors import BlockedByDependenciesError, ValidationError
-from notesmcp.core.ids import ItemId, ProjectId, new_item_id
-from notesmcp.core.models import Item
+from notesmcp.core.ids import ItemId, ProjectId, new_item_id, new_project_id
+from notesmcp.core.models import Item, Project
 from notesmcp.core.ports import StorageAdapter
 
 MAX_TITLE_LEN = 200
@@ -162,3 +162,70 @@ class ItemService:
         self._adapter.get_item(blocker_id)
         self._adapter.get_item(blocked_id)
         self._adapter.add_dependency(blocker=blocker_id, blocked=blocked_id)
+
+    # organize -----------------------------------------------------------
+    def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item:
+        current = self._adapter.get_item(item_id)
+        if project_id is not None:
+            self._adapter.get_project(project_id)
+        updated = replace(current, project_id=project_id, updated_at=self._clock())
+        self._adapter.update_item(updated)
+        return updated
+
+    def add_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
+        current = self._adapter.get_item(item_id)
+        new_ids = frozenset(
+            self._adapter.get_or_create_tag(_normalize_tag_name(n)).id for n in names
+        )
+        updated = replace(current, tag_ids=current.tag_ids | new_ids, updated_at=self._clock())
+        self._adapter.update_item(updated)
+        return updated
+
+    def remove_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
+        current = self._adapter.get_item(item_id)
+        drop_ids = frozenset(
+            self._adapter.get_or_create_tag(_normalize_tag_name(n)).id for n in names
+        )
+        updated = replace(current, tag_ids=current.tag_ids - drop_ids, updated_at=self._clock())
+        self._adapter.update_item(updated)
+        return updated
+
+    def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
+        self._adapter.remove_dependency(blocker=blocker_id, blocked=blocked_id)
+
+    # projects -----------------------------------------------------------
+    def create_project(self, name: str, parent_id: ProjectId | None = None) -> Project:
+        if not name.strip():
+            raise ValidationError(field="name", reason="must not be empty")
+        if parent_id is not None:
+            self._adapter.get_project(parent_id)
+        now = self._clock()
+        project = Project(
+            id=new_project_id(),
+            name=name.strip(),
+            parent_id=parent_id,
+            archived=False,
+            created_at=now,
+            updated_at=now,
+        )
+        self._adapter.create_project(project)
+        return project
+
+    def rename_project(self, project_id: ProjectId, name: str) -> Project:
+        if not name.strip():
+            raise ValidationError(field="name", reason="must not be empty")
+        current = self._adapter.get_project(project_id)
+        updated = replace(current, name=name.strip(), updated_at=self._clock())
+        self._adapter.update_project(updated)
+        return updated
+
+    def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
+        current = self._adapter.get_project(project_id)
+        if new_parent_id is not None:
+            self._adapter.get_project(new_parent_id)
+        updated = replace(current, parent_id=new_parent_id, updated_at=self._clock())
+        self._adapter.update_project(updated)  # adapter enforces cycle
+        return updated
+
+    def archive_project(self, project_id: ProjectId) -> None:
+        self._adapter.archive_project(project_id)
