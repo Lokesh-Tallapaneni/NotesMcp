@@ -15,7 +15,7 @@ from notesmcp.core.errors import (
     NotFoundError,
     ValidationError,
 )
-from notesmcp.core.models import Item
+from notesmcp.core.models import Item, Project
 from notesmcp.core.services import ItemService
 from notesmcp.mcp_server.dates import parse_when
 
@@ -30,6 +30,13 @@ class ToolError(Exception):
         self.message = message
         self.details = details or {}
         super().__init__(message)
+
+
+def _serialize_project(p: Project) -> dict[str, Any]:
+    d = asdict(p)
+    d["created_at"] = p.created_at.isoformat()
+    d["updated_at"] = p.updated_at.isoformat()
+    return d
 
 
 def _serialize_item(item: Item) -> dict[str, Any]:
@@ -148,6 +155,47 @@ class Tools:
     def add_dependency(self, *, blocker_id: str, blocked_id: str) -> dict[str, Any]:
         self._svc.add_dependency(blocker_id, blocked_id)  # type: ignore[arg-type]
         return {"ok": True}
+
+    @_wrap_errors
+    def set_project(self, *, item_id: str, project_id: str | None) -> dict[str, Any]:
+        return _serialize_item(self._svc.set_project(item_id, project_id))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def add_tags(self, *, item_id: str, tags: Iterable[str]) -> dict[str, Any]:
+        return _serialize_item(self._svc.add_tags(item_id, list(tags)))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def remove_tags(self, *, item_id: str, tags: Iterable[str]) -> dict[str, Any]:
+        return _serialize_item(self._svc.remove_tags(item_id, list(tags)))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> dict[str, Any]:
+        self._svc.remove_dependency(blocker_id, blocked_id)  # type: ignore[arg-type]
+        return {"ok": True}
+
+    @_wrap_errors
+    def create_project(self, *, name: str, parent_id: str | None = None) -> dict[str, Any]:
+        return _serialize_project(self._svc.create_project(name, parent_id))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def rename_project(self, *, project_id: str, name: str) -> dict[str, Any]:
+        return _serialize_project(self._svc.rename_project(project_id, name))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def move_project(self, *, project_id: str, parent_id: str | None) -> dict[str, Any]:
+        return _serialize_project(self._svc.move_project(project_id, parent_id))  # type: ignore[arg-type]
+
+    @_wrap_errors
+    def archive_project(self, *, project_id: str) -> dict[str, Any]:
+        self._svc.archive_project(project_id)  # type: ignore[arg-type]
+        return {"ok": True}
+
+    @_wrap_errors
+    def list_projects(self, *, include_archived: bool = False) -> list[dict[str, Any]]:
+        return [
+            _serialize_project(p)
+            for p in self._svc.list_projects(include_archived=include_archived)
+        ]
 
 
 def build_tools(service: ItemService) -> Tools:

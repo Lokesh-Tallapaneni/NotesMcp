@@ -231,6 +231,9 @@ class ItemService:
     def archive_project(self, project_id: ProjectId) -> None:
         self._adapter.archive_project(project_id)
 
+    def list_projects(self, *, include_archived: bool = False) -> list[Project]:
+        return self._adapter.list_projects(include_archived=include_archived)
+
     # read & review ------------------------------------------------------
     def find_items(self, query: ItemQuery) -> list[Item]:
         return self._adapter.find_items(query)
