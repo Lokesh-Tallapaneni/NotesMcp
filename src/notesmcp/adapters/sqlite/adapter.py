@@ -370,3 +370,24 @@ class SQLiteAdapter:
                 "SELECT blocked_id FROM dependencies WHERE blocker_id = ?", (item_id,)
             )
         )
+
+    # search -------------------------------------------------------------
+
+    def search(self, text: str, limit: int = 50) -> list[Item]:
+        conn = self._require_conn()
+        rows = conn.execute(
+            "SELECT items.* FROM items_fts JOIN items ON items.rowid = items_fts.rowid "
+            "WHERE items_fts MATCH ? AND items.archived = 0 "
+            "ORDER BY rank LIMIT ?",
+            (text, limit),
+        ).fetchall()
+        results: list[Item] = []
+        for row in rows:
+            tag_ids = frozenset(
+                TagId(r[0])
+                for r in conn.execute(
+                    "SELECT tag_id FROM item_tags WHERE item_id = ?", (row["id"],)
+                )
+            )
+            results.append(row_to_item(row, tag_ids))
+        return results
