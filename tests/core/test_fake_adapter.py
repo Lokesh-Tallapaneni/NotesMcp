@@ -32,84 +32,78 @@ def _item(**overrides: object) -> Item:
     return Item(**base)  # type: ignore[arg-type]
 
 
-def test_create_then_get_item() -> None:
+async def test_create_then_get_item() -> None:
     adapter = FakeAdapter()
     item = _item()
-    adapter.create_item(item)
-    assert adapter.get_item(item.id) == item
+    await adapter.create_item(item)
+    assert await adapter.get_item(item.id) == item
 
 
-def test_get_item_missing_raises() -> None:
+async def test_get_item_missing_raises() -> None:
     adapter = FakeAdapter()
     with pytest.raises(NotFoundError):
-        adapter.get_item(new_item_id())
+        await adapter.get_item(new_item_id())
 
 
-def test_create_item_duplicate_id_raises_conflict() -> None:
+async def test_create_item_duplicate_id_raises_conflict() -> None:
     adapter = FakeAdapter()
     item = _item()
-    adapter.create_item(item)
+    await adapter.create_item(item)
     with pytest.raises(ConflictError):
-        adapter.create_item(item)
+        await adapter.create_item(item)
 
 
-def test_find_items_filters_archived_by_default() -> None:
+async def test_find_items_filters_archived_by_default() -> None:
     adapter = FakeAdapter()
     live = _item()
     archived = _item(archived=True)
-    adapter.create_item(live)
-    adapter.create_item(archived)
-    results = adapter.find_items(ItemQuery())
+    await adapter.create_item(live)
+    await adapter.create_item(archived)
+    results = await adapter.find_items(ItemQuery())
     assert live in results
     assert archived not in results
 
 
-def test_find_items_include_archived() -> None:
+async def test_find_items_include_archived() -> None:
     adapter = FakeAdapter()
     archived = _item(archived=True)
-    adapter.create_item(archived)
-    results = adapter.find_items(ItemQuery(include_archived=True))
+    await adapter.create_item(archived)
+    results = await adapter.find_items(ItemQuery(include_archived=True))
     assert archived in results
 
 
-def test_dependency_cycle_rejected() -> None:
+async def test_dependency_cycle_rejected() -> None:
     adapter = FakeAdapter()
     a = _item()
     b = _item()
-    adapter.create_item(a)
-    adapter.create_item(b)
-    adapter.add_dependency(blocker=a.id, blocked=b.id)
+    await adapter.create_item(a)
+    await adapter.create_item(b)
+    await adapter.add_dependency(blocker=a.id, blocked=b.id)
     with pytest.raises(CycleError):
-        adapter.add_dependency(blocker=b.id, blocked=a.id)
+        await adapter.add_dependency(blocker=b.id, blocked=a.id)
 
 
-def test_project_cycle_rejected_on_update() -> None:
+async def test_project_cycle_rejected_on_update() -> None:
     adapter = FakeAdapter()
     parent = Project(
-        id=new_project_id(),
-        name="p",
-        parent_id=None,
-        archived=False,
-        created_at=_now(),
-        updated_at=_now(),
+        id=new_project_id(), name="p", parent_id=None, archived=False,
+        created_at=_now(), updated_at=_now(),
     )
     child = Project(
-        id=new_project_id(),
-        name="c",
-        parent_id=parent.id,
-        archived=False,
-        created_at=_now(),
-        updated_at=_now(),
+        id=new_project_id(), name="c", parent_id=parent.id, archived=False,
+        created_at=_now(), updated_at=_now(),
     )
-    adapter.create_project(parent)
-    adapter.create_project(child)
+    await adapter.create_project(parent)
+    await adapter.create_project(child)
     cycled = Project(
-        id=parent.id,
-        name=parent.name,
-        parent_id=child.id,
-        archived=False,
-        created_at=parent.created_at,
-        updated_at=_now(),
+        id=parent.id, name=parent.name, parent_id=child.id, archived=False,
+        created_at=parent.created_at, updated_at=_now(),
     )
     with pytest.raises(CycleError):
-        adapter.update_project(cycled)
+        await adapter.update_project(cycled)
+
+
+async def test_schema_versions_returns_list_of_ints() -> None:
+    adapter = FakeAdapter()
+    versions = await adapter.schema_versions()
+    assert versions == [1]

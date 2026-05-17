@@ -12,7 +12,7 @@ from notesmcp.core.models import Item, ItemQuery, Project, Tag
 
 
 class FakeAdapter:
-    """In-memory StorageAdapter. Reference behavior for the conformance suite."""
+    """In-memory async StorageAdapter. Reference behavior for the conformance suite."""
 
     def __init__(self) -> None:
         self._items: dict[ItemId, Item] = {}
@@ -23,43 +23,44 @@ class FakeAdapter:
         # blocker_id -> set of blocked_ids it gates
         self._blocked: dict[ItemId, set[ItemId]] = defaultdict(set)
 
-    # lifecycle (no-ops for in-memory)
-    def open(self) -> None:
+    async def open(self) -> None:
         return None
 
-    def close(self) -> None:
+    async def close(self) -> None:
         return None
 
-    def migrate(self) -> None:
+    async def migrate(self) -> None:
         return None
 
-    # items
-    def get_item(self, item_id: ItemId) -> Item:
+    async def schema_versions(self) -> list[int]:
+        return [1]
+
+    # items --------------------------------------------------------------
+    async def get_item(self, item_id: ItemId) -> Item:
         if item_id not in self._items:
             raise NotFoundError(f"item {item_id} not found")
         return self._items[item_id]
 
-    def create_item(self, item: Item) -> None:
+    async def create_item(self, item: Item) -> None:
         if item.id in self._items:
             raise ConflictError(f"item {item.id} already exists")
         self._items[item.id] = item
 
-    def update_item(self, item: Item) -> None:
+    async def update_item(self, item: Item) -> None:
         if item.id not in self._items:
             raise NotFoundError(f"item {item.id} not found")
         self._items[item.id] = item
 
-    def archive_item(self, item_id: ItemId) -> None:
-        current = self.get_item(item_id)
+    async def archive_item(self, item_id: ItemId) -> None:
+        current = await self.get_item(item_id)
         self._items[item_id] = replace(current, archived=True, updated_at=datetime.now(UTC))
 
-    def find_items(self, query: ItemQuery) -> list[Item]:
+    async def find_items(self, query: ItemQuery) -> list[Item]:
         items = list(self._items.values())
         if not query.include_archived:
             archived_projects = {p.id for p in self._projects.values() if p.archived}
             items = [
-                i
-                for i in items
+                i for i in items
                 if not i.archived
                 and (i.project_id is None or i.project_id not in archived_projects)
             ]
@@ -91,20 +92,20 @@ class FakeAdapter:
                 return False
         return True
 
-    # projects
-    def get_project(self, project_id: ProjectId) -> Project:
+    # projects -----------------------------------------------------------
+    async def get_project(self, project_id: ProjectId) -> Project:
         if project_id not in self._projects:
             raise NotFoundError(f"project {project_id} not found")
         return self._projects[project_id]
 
-    def create_project(self, project: Project) -> None:
+    async def create_project(self, project: Project) -> None:
         if project.id in self._projects:
             raise ConflictError(f"project {project.id} already exists")
         if project.parent_id is not None and project.parent_id not in self._projects:
             raise NotFoundError(f"parent project {project.parent_id} not found")
         self._projects[project.id] = project
 
-    def update_project(self, project: Project) -> None:
+    async def update_project(self, project: Project) -> None:
         if project.id not in self._projects:
             raise NotFoundError(f"project {project.id} not found")
         if project.parent_id is not None and self._would_create_cycle(
@@ -119,36 +120,36 @@ class FakeAdapter:
         while cursor is not None:
             if cursor == project_id:
                 return True
-            if cursor in seen:  # defensive: pre-existing cycle (shouldn't happen)
+            if cursor in seen:
                 return False
             seen.add(cursor)
             parent = self._projects.get(cursor)
             cursor = parent.parent_id if parent else None
         return False
 
-    def archive_project(self, project_id: ProjectId) -> None:
-        current = self.get_project(project_id)
+    async def archive_project(self, project_id: ProjectId) -> None:
+        current = await self.get_project(project_id)
         self._projects[project_id] = replace(current, archived=True, updated_at=datetime.now(UTC))
 
-    def list_projects(self, include_archived: bool = False) -> list[Project]:
+    async def list_projects(self, include_archived: bool = False) -> list[Project]:
         projects = list(self._projects.values())
         if not include_archived:
             projects = [p for p in projects if not p.archived]
         return sorted(projects, key=lambda p: p.name.lower())
 
-    # tags
-    def get_or_create_tag(self, name: str) -> Tag:
+    # tags ---------------------------------------------------------------
+    async def get_or_create_tag(self, name: str) -> Tag:
         if name in self._tags_by_name:
             return self._tags_by_name[name]
         tag = Tag(id=new_tag_id(), name=name)
         self._tags_by_name[name] = tag
         return tag
 
-    def list_tags(self) -> list[Tag]:
+    async def list_tags(self) -> list[Tag]:
         return sorted(self._tags_by_name.values(), key=lambda t: t.name)
 
-    # dependencies
-    def add_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
+    # dependencies -------------------------------------------------------
+    async def add_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
         if blocker == blocked:
             raise CycleError("item cannot block itself")
         if self._would_create_dep_cycle(blocker, blocked):
@@ -157,7 +158,6 @@ class FakeAdapter:
         self._blocked[blocker].add(blocked)
 
     def _would_create_dep_cycle(self, blocker: ItemId, blocked: ItemId) -> bool:
-        # If `blocker` is reachable from `blocked` via blocked-edges, adding the new edge cycles.
         seen: set[ItemId] = set()
         stack: list[ItemId] = [blocked]
         while stack:
@@ -170,22 +170,21 @@ class FakeAdapter:
             stack.extend(self._blocked.get(current, set()))
         return False
 
-    def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
+    async def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
         self._blockers.get(blocked, set()).discard(blocker)
         self._blocked.get(blocker, set()).discard(blocked)
 
-    def list_blockers(self, item_id: ItemId) -> list[ItemId]:
+    async def list_blockers(self, item_id: ItemId) -> list[ItemId]:
         return sorted(self._blockers.get(item_id, set()))
 
-    def list_blocked_by_item(self, item_id: ItemId) -> list[ItemId]:
+    async def list_blocked_by_item(self, item_id: ItemId) -> list[ItemId]:
         return sorted(self._blocked.get(item_id, set()))
 
-    # search
-    def search(self, text: str, limit: int = 50) -> list[Item]:
+    # search -------------------------------------------------------------
+    async def search(self, text: str, limit: int = 50) -> list[Item]:
         needle = text.lower()
         matches = [
-            i
-            for i in self._items.values()
+            i for i in self._items.values()
             if not i.archived and (needle in i.title.lower() or needle in i.body.lower())
         ]
         return matches[:limit]
@@ -200,5 +199,4 @@ def _sort_key(order_by: str) -> Callable[[Item], Any]:
         if order_by == "title":
             return item.title.lower()
         return item.updated_at
-
     return key
