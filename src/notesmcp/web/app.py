@@ -3,8 +3,9 @@ from __future__ import annotations
 import logging
 import uuid
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, Request
+from fastapi import Body, FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 
@@ -130,6 +131,49 @@ def _register_routes(app: FastAPI) -> None:
         return JSONResponse(
             {"id": view.item.id, "title": view.item.title, "project_name": view.project_name}
         )
+
+    @app.post("/api/items")
+    async def _create_item(payload: Annotated[dict, Body()]) -> JSONResponse:  # type: ignore[type-arg]
+        from notesmcp.mcp_server.tools import _serialize_item
+
+        item = svc.add_item(
+            title=payload.get("title"),
+            body=payload.get("body"),
+            is_task=bool(payload.get("is_task", False)),
+        )
+        return JSONResponse(_serialize_item(item))
+
+    @app.post("/api/items/{item_id}/done")
+    async def _done(item_id: str) -> JSONResponse:
+        from notesmcp.mcp_server.tools import _serialize_item
+
+        return JSONResponse(_serialize_item(svc.mark_done(item_id)))  # type: ignore[arg-type]
+
+    @app.post("/api/items/{item_id}/undone")
+    async def _undone(item_id: str) -> JSONResponse:
+        from notesmcp.mcp_server.tools import _serialize_item
+
+        return JSONResponse(_serialize_item(svc.mark_undone(item_id)))  # type: ignore[arg-type]
+
+    @app.post("/api/items/{item_id}/snooze")
+    async def _snooze(item_id: str, payload: Annotated[dict, Body()]) -> JSONResponse:  # type: ignore[type-arg]
+        from notesmcp.mcp_server.dates import parse_when
+        from notesmcp.mcp_server.tools import _serialize_item
+
+        when = parse_when(payload["until"])
+        assert when is not None
+        return JSONResponse(_serialize_item(svc.snooze(item_id, when)))  # type: ignore[arg-type]
+
+    @app.patch("/api/items/{item_id}/body")
+    async def _body(item_id: str, payload: Annotated[dict, Body()]) -> JSONResponse:  # type: ignore[type-arg]
+        from notesmcp.mcp_server.tools import _serialize_item
+
+        return JSONResponse(_serialize_item(svc.set_body(item_id, payload["body"])))  # type: ignore[arg-type]
+
+    @app.post("/api/items/{item_id}/archive")
+    async def _archive(item_id: str) -> JSONResponse:
+        svc.archive_item(item_id)  # type: ignore[arg-type]
+        return JSONResponse({"ok": True})
 
 
 def main() -> None:
