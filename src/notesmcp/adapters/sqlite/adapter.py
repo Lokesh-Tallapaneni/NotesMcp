@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from notesmcp.adapters.sqlite._row import item_to_params, row_to_item
-from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
-from notesmcp.core.ids import ItemId, TagId
-from notesmcp.core.models import Item, ItemQuery
+from notesmcp.adapters.sqlite._row import item_to_params, row_to_item, row_to_project
+from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
+from notesmcp.core.ids import ItemId, ProjectId, TagId
+from notesmcp.core.models import Item, ItemQuery, Project
 
 logger = logging.getLogger(__name__)
 
@@ -210,3 +210,81 @@ class SQLiteAdapter:
             )
             results.append(row_to_item(row, tag_ids))
         return results
+
+    # projects -----------------------------------------------------------
+
+    def get_project(self, project_id: ProjectId) -> Project:
+        conn = self._require_conn()
+        row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if row is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return row_to_project(row)
+
+    def create_project(self, project: Project) -> None:
+        conn = self._require_conn()
+        try:
+            conn.execute(
+                "INSERT INTO projects(id, name, parent_id, archived, created_at, updated_at) "
+                "VALUES(?,?,?,?,?,?)",
+                (
+                    project.id,
+                    project.name,
+                    project.parent_id,
+                    int(project.archived),
+                    project.created_at.isoformat(),
+                    project.updated_at.isoformat(),
+                ),
+            )
+        except sqlite3.IntegrityError as e:
+            msg = str(e).upper()
+            if "FOREIGN KEY" in msg:
+                raise NotFoundError(f"parent project {project.parent_id} not found") from e
+            raise ConflictError(f"project {project.id} already exists") from e
+
+    def update_project(self, project: Project) -> None:
+        conn = self._require_conn()
+        if project.parent_id is not None and self._project_cycle(project.id, project.parent_id):
+            raise CycleError(f"project {project.id} parent would create cycle")
+        cur = conn.execute(
+            "UPDATE projects SET name=?, parent_id=?, archived=?, updated_at=? WHERE id=?",
+            (
+                project.name,
+                project.parent_id,
+                int(project.archived),
+                project.updated_at.isoformat(),
+                project.id,
+            ),
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(f"project {project.id} not found")
+
+    def _project_cycle(self, project_id: ProjectId, new_parent_id: ProjectId) -> bool:
+        conn = self._require_conn()
+        cursor: str | None = new_parent_id
+        seen: set[str] = set()
+        while cursor is not None:
+            if cursor == project_id:
+                return True
+            if cursor in seen:
+                return False
+            seen.add(cursor)
+            row = conn.execute("SELECT parent_id FROM projects WHERE id = ?", (cursor,)).fetchone()
+            cursor = row[0] if row else None
+        return False
+
+    def archive_project(self, project_id: ProjectId) -> None:
+        conn = self._require_conn()
+        cur = conn.execute(
+            "UPDATE projects SET archived = 1, updated_at = ? WHERE id = ?",
+            (datetime.now(UTC).isoformat(), project_id),
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(f"project {project_id} not found")
+
+    def list_projects(self, include_archived: bool = False) -> list[Project]:
+        conn = self._require_conn()
+        sql = "SELECT * FROM projects"
+        if not include_archived:
+            sql += " WHERE archived = 0"
+        sql += " ORDER BY LOWER(name)"
+        return [row_to_project(r) for r in conn.execute(sql)]
