@@ -464,6 +464,26 @@ class GitHubAdapter:
         rows = await self._cache.search_item_rows(text, limit)
         return [row_to_item(r, _parse_tag_csv(r["tag_ids_csv"])) for r in rows]
 
+    async def sync_status(self) -> dict[str, Any]:
+        """Diagnostic snapshot of cache state and rate-limit. No API call."""
+        last_sync = await self._cache.get_last_sync_at()
+        item_rows = await self._cache.find_item_rows(
+            include_archived=True, include_snoozed=True, limit=10_000
+        )
+        project_rows = await self._cache.list_project_rows(include_archived=True)
+        tag_rows = await self._cache.list_tag_rows()
+        return {
+            "backend": _BACKEND,
+            "owner": self._owner,
+            "repo": self._repo,
+            "last_sync_at": last_sync,
+            "items_cached": len(item_rows),
+            "milestones_cached": len(project_rows),
+            "labels_cached": len(tag_rows),
+            "ratelimit_remaining": self._client.ratelimit_remaining,
+            "ratelimit_resets_at": self._client.ratelimit_resets_at,
+        }
+
     # Private helpers --------------------------------------------------------
 
     async def _resolve_milestone(self, project_id: ProjectId | None) -> int | None:
