@@ -129,3 +129,64 @@ class _GitHubClient:
         except ValueError:
             pass
         return {}
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        http = self._require_http()
+        if self._ratelimit_remaining == 0:
+            raise AdapterError(
+                backend="github",
+                message=(
+                    "github rate limit exhausted; resets at "
+                    f"{self._ratelimit_resets_at}"
+                ),
+            )
+        try:
+            resp = await http.request(
+                method, path, json=json, params=params, headers=headers
+            )
+        except httpx.HTTPError as e:
+            raise AdapterError(
+                backend="github",
+                message=f"cannot reach GitHub: {type(e).__name__}",
+            ) from e
+        self._record_rate_limit(resp)
+        if 500 <= resp.status_code < 600:
+            raise AdapterError(
+                backend="github",
+                message=f"GitHub upstream error: {resp.status_code}",
+            )
+        if resp.status_code == 429:
+            raise AdapterError(
+                backend="github",
+                message=(
+                    "github rate limit (429); resets at "
+                    f"{self._ratelimit_resets_at}"
+                ),
+            )
+        return resp
+
+    async def get(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        return await self._request("GET", path, params=params, headers=headers)
+
+    async def post(self, path: str, *, json: dict[str, Any]) -> httpx.Response:
+        return await self._request("POST", path, json=json)
+
+    async def patch(self, path: str, *, json: dict[str, Any]) -> httpx.Response:
+        return await self._request("PATCH", path, json=json)
+
+    async def delete(self, path: str) -> httpx.Response:
+        return await self._request("DELETE", path)

@@ -3,7 +3,7 @@ import pytest
 import respx
 
 from notesmcp.adapters.github.client import _GitHubClient
-from notesmcp.core.errors import ConfigError
+from notesmcp.core.errors import AdapterError, ConfigError
 
 
 async def test_open_does_auth_probe_against_repo() -> None:
@@ -48,4 +48,79 @@ async def test_rate_limit_remaining_recorded_from_probe() -> None:
         await c.open()
         assert c.ratelimit_remaining == 4999
         assert c.ratelimit_resets_at is not None
+        await c.close()
+
+
+async def test_get_request_sends_auth_header() -> None:
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/o/r", name="probe").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        mock.get("/repos/o/r/issues/1", name="get_issue").mock(
+            return_value=httpx.Response(200, json={"number": 1})
+        )
+        c = _GitHubClient(token="ghp_x", owner="o", repo="r")
+        await c.open()
+        await c.get("/repos/o/r/issues/1")
+        req = mock["get_issue"].calls.last.request
+        assert req.headers["Authorization"] == "Bearer ghp_x"
+        assert req.headers["X-GitHub-Api-Version"] == "2022-11-28"
+        await c.close()
+
+
+async def test_5xx_raises_adapter_error() -> None:
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/o/r", name="probe").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        mock.get("/repos/o/r/issues/1", name="bad").mock(
+            return_value=httpx.Response(502, json={"message": "Bad Gateway"})
+        )
+        c = _GitHubClient(token="ghp_x", owner="o", repo="r")
+        await c.open()
+        with pytest.raises(AdapterError, match="upstream error: 502"):
+            await c.get("/repos/o/r/issues/1")
+        await c.close()
+
+
+async def test_rate_limit_zero_refuses_call() -> None:
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(
+            200, json={},
+            headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700000000"},
+        ))
+        c = _GitHubClient(token="ghp_x", owner="o", repo="r")
+        await c.open()
+        with pytest.raises(AdapterError, match="rate limit exhausted"):
+            await c.get("/repos/o/r/issues/1")
+        await c.close()
+
+
+async def test_connection_error_raises_adapter_error() -> None:
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/o/r", name="probe").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        mock.get("/repos/o/r/issues/1", name="connerr").mock(
+            side_effect=httpx.ConnectError("boom")
+        )
+        c = _GitHubClient(token="ghp_x", owner="o", repo="r")
+        await c.open()
+        with pytest.raises(AdapterError, match="cannot reach GitHub"):
+            await c.get("/repos/o/r/issues/1")
+        await c.close()
+
+
+async def test_429_raises_adapter_error() -> None:
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/o/r", name="probe").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        mock.get("/repos/o/r/issues/1", name="rate").mock(
+            return_value=httpx.Response(429, json={"message": "Rate limited"})
+        )
+        c = _GitHubClient(token="ghp_x", owner="o", repo="r")
+        await c.open()
+        with pytest.raises(AdapterError, match="rate limit \\(429\\)"):
+            await c.get("/repos/o/r/issues/1")
         await c.close()
