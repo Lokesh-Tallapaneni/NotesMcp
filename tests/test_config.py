@@ -64,3 +64,69 @@ async def test_postgres_pool_min_le_max(monkeypatch: pytest.MonkeyPatch, tmp_pat
 
     with pytest.raises(ValidationError):
         Settings()
+
+
+# --- GitHub backend validation ---
+
+
+def test_github_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
+    monkeypatch.setenv("NOTESMCP_GITHUB_OWNER", "o")
+    monkeypatch.setenv("NOTESMCP_GITHUB_REPO", "r")
+    monkeypatch.delenv("NOTESMCP_GITHUB_TOKEN", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_GITHUB_TOKEN"):
+        Settings()
+
+
+def test_github_backend_requires_owner(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
+    monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
+    monkeypatch.setenv("NOTESMCP_GITHUB_REPO", "r")
+    monkeypatch.delenv("NOTESMCP_GITHUB_OWNER", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_GITHUB_OWNER"):
+        Settings()
+
+
+def test_github_backend_requires_repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
+    monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
+    monkeypatch.setenv("NOTESMCP_GITHUB_OWNER", "o")
+    monkeypatch.delenv("NOTESMCP_GITHUB_REPO", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_GITHUB_REPO"):
+        Settings()
+
+
+def test_github_backend_loads_when_all_present(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
+    monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
+    monkeypatch.setenv("NOTESMCP_GITHUB_OWNER", "o")
+    monkeypatch.setenv("NOTESMCP_GITHUB_REPO", "r")
+    s = Settings()
+    assert s.storage_backend == "github"
+    assert s.github_token == "ghp_x"
+    assert s.github_owner == "o"
+    assert s.github_repo == "r"
+    assert s.github_request_timeout == 30.0
+
+
+def test_github_settings_unaffected_for_sqlite(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
+    monkeypatch.delenv("NOTESMCP_GITHUB_TOKEN", raising=False)
+    s = Settings()
+    assert s.storage_backend == "sqlite"
+    assert s.github_token is None

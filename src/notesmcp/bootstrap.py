@@ -22,6 +22,18 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             pool_min=settings.postgres_pool_min,
             pool_max=settings.postgres_pool_max,
         )
+    elif settings.storage_backend == "github":
+        from notesmcp.adapters.github import GitHubAdapter
+        assert settings.github_token is not None  # validated by Settings
+        assert settings.github_owner is not None
+        assert settings.github_repo is not None
+        adapter = GitHubAdapter(
+            token=settings.github_token,
+            owner=settings.github_owner,
+            repo=settings.github_repo,
+            cache_path=settings.github_cache_path,
+            request_timeout=settings.github_request_timeout,
+        )
     else:
         raise ConfigError(f"unknown storage_backend: {settings.storage_backend!r}")
     await adapter.open()
