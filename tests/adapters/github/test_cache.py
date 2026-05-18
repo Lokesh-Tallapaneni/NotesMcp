@@ -96,3 +96,73 @@ async def test_upsert_project(cache: _Cache) -> None:
     })
     assert await cache.get_project_id_by_gh_milestone_id(7) == "P1"
     assert await cache.get_project_gh_id("P1") == 7
+
+
+async def test_dependencies_local(cache: _Cache) -> None:
+    # Create two items first
+    for i, gh in [("A", 1), ("B", 2)]:
+        await cache.upsert_item({
+            "id": i, "gh_number": gh, "title": i, "body": "", "state": "open",
+            "closed_at": None, "due_at": None, "snoozed_until": None,
+            "project_id": None, "created_at": "2026-05-18T00:00:00+00:00",
+            "updated_at": "2026-05-18T00:00:00+00:00", "archived": 0, "etag": None,
+        })
+    await cache.add_dependency("A", "B")
+    assert await cache.list_blockers("B") == ["A"]
+    assert await cache.list_blocked_by("A") == ["B"]
+    assert await cache.has_dep_cycle("B", "A") is True
+    await cache.remove_dependency("A", "B")
+    assert await cache.list_blockers("B") == []
+
+
+async def test_find_items_filters_archived(cache: _Cache) -> None:
+    base = {"body": "", "state": "open", "closed_at": None, "due_at": None,
+            "snoozed_until": None, "project_id": None,
+            "created_at": "2026-05-18T00:00:00+00:00",
+            "updated_at": "2026-05-18T00:00:00+00:00", "etag": None}
+    await cache.upsert_item({**base, "id": "L", "gh_number": 1, "title": "live", "archived": 0})
+    await cache.upsert_item({**base, "id": "D", "gh_number": 2, "title": "dead", "archived": 1})
+    rows = await cache.find_item_rows()
+    ids = {r["id"] for r in rows}
+    assert "L" in ids
+    assert "D" not in ids
+
+
+async def test_find_items_is_task_false_returns_empty(cache: _Cache) -> None:
+    rows = await cache.find_item_rows(is_task=False)
+    assert rows == []
+
+
+async def test_search_fts(cache: _Cache) -> None:
+    base = {"body": "", "state": "open", "closed_at": None, "due_at": None,
+            "snoozed_until": None, "project_id": None,
+            "created_at": "2026-05-18T00:00:00+00:00",
+            "updated_at": "2026-05-18T00:00:00+00:00", "archived": 0, "etag": None}
+    await cache.upsert_item({**base, "id": "A", "gh_number": 1, "title": "buy groceries"})
+    await cache.upsert_item({**base, "id": "B", "gh_number": 2, "title": "no match"})
+    rows = await cache.search_item_rows("groceries")
+    ids = {r["id"] for r in rows}
+    assert "A" in ids
+    assert "B" not in ids
+
+
+async def test_last_sync_at_round_trip(cache: _Cache) -> None:
+    assert await cache.get_last_sync_at() is None
+    await cache.set_last_sync_at("2026-05-18T12:00:00+00:00")
+    assert await cache.get_last_sync_at() == "2026-05-18T12:00:00+00:00"
+
+
+async def test_list_project_rows_excludes_archived(cache: _Cache) -> None:
+    base = {"created_at": "2026-05-18T00:00:00+00:00",
+            "updated_at": "2026-05-18T00:00:00+00:00"}
+    await cache.upsert_project(
+        {**base, "id": "P1", "gh_milestone_id": 1, "name": "alive", "archived": 0}
+    )
+    await cache.upsert_project(
+        {**base, "id": "P2", "gh_milestone_id": 2, "name": "dead", "archived": 1}
+    )
+    names = [p["name"] for p in await cache.list_project_rows()]
+    assert "alive" in names
+    assert "dead" not in names
+    names_all = [p["name"] for p in await cache.list_project_rows(include_archived=True)]
+    assert "dead" in names_all
