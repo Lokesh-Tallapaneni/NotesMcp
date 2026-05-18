@@ -4,10 +4,20 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
 
+import httpx
+
+from notesmcp.adapters.github._mapping import (
+    UNSET,
+    issue_to_cache_row,
+    item_to_issue_create_body,
+    item_to_issue_update_body,
+)
 from notesmcp.adapters.github.cache import _Cache
 from notesmcp.adapters.github.client import _GitHubClient
-from notesmcp.core.ids import ItemId, ProjectId
+from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
+from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 
 logger = logging.getLogger(__name__)
@@ -69,13 +79,114 @@ class GitHubAdapter:
         raise NotImplementedError("get_item lands in W2.17")
 
     async def create_item(self, item: Item) -> None:
-        raise NotImplementedError("create_item lands in W2.14")
+        milestone_gh_id = await self._resolve_milestone(item.project_id)
+        label_names = await self._resolve_label_names(item.tag_ids)
+        body = item_to_issue_create_body(
+            item, label_names=label_names, milestone_gh_id=milestone_gh_id
+        )
+        resp = await self._client.post(
+            f"/repos/{self._owner}/{self._repo}/issues", json=body
+        )
+        if resp.status_code == 422:
+            raise ValidationError(field="payload", reason=self._error_msg(resp))
+        if resp.status_code != 201:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"create issue failed: {resp.status_code} {self._error_msg(resp)}",
+            )
+        issue = resp.json()
+        row = issue_to_cache_row(issue, etag=resp.headers.get("ETag"))
+        # Override deterministic id with the service-provided id
+        row["id"] = item.id
+        # Re-overlay local-only fields from the inbound Item
+        row["due_at"] = item.due_at.isoformat() if item.due_at else None
+        row["snoozed_until"] = (
+            item.snoozed_until.isoformat() if item.snoozed_until else None
+        )
+        row["archived"] = 1 if item.archived else 0
+        # Close after creation if the item was already marked done
+        if item.done and issue["state"] != "closed":
+            patch_resp = await self._client.patch(
+                f"/repos/{self._owner}/{self._repo}/issues/{issue['number']}",
+                json={"state": "closed", "state_reason": "completed"},
+            )
+            if patch_resp.status_code != 200:
+                raise AdapterError(
+                    backend=_BACKEND,
+                    message=(
+                        f"close-after-create failed: {patch_resp.status_code} "
+                        f"{self._error_msg(patch_resp)}"
+                    ),
+                )
+            row.update(
+                state="closed",
+                closed_at=patch_resp.json().get("closed_at"),
+                updated_at=patch_resp.json().get("updated_at", row["updated_at"]),
+                etag=patch_resp.headers.get("ETag"),
+            )
+        try:
+            await self._cache.upsert_item(row)
+        except Exception as e:
+            raise ConflictError(f"item {item.id} cache write failed: {e}") from e
+        await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
     async def update_item(self, item: Item) -> None:
-        raise NotImplementedError("update_item lands in W2.14")
+        current = await self._cache.get_item_row(item.id)
+        if current is None:
+            raise NotFoundError(f"item {item.id} not found")
+        gh_number = current["gh_number"]
+        new_milestone_gh_id = await self._resolve_milestone(item.project_id)
+        label_names = await self._resolve_label_names(item.tag_ids)
+        # Decide state field
+        currently_closed = current["state"] == "closed"
+        state_field: str | None = None
+        if item.done and not currently_closed:
+            state_field = "closed"
+        elif not item.done and currently_closed:
+            state_field = "open"
+        # Only send milestone if it changed
+        milestone_field: Any = (
+            new_milestone_gh_id
+            if current["project_id"] != item.project_id
+            else UNSET
+        )
+        body = item_to_issue_update_body(
+            item,
+            label_names=label_names,
+            milestone_gh_id=milestone_field,
+            state=state_field,
+        )
+        # state_reason rider when closing
+        if state_field == "closed":
+            body["state_reason"] = "completed"
+        resp = await self._client.patch(
+            f"/repos/{self._owner}/{self._repo}/issues/{gh_number}", json=body
+        )
+        if resp.status_code == 404:
+            raise NotFoundError(f"item {item.id} not found on GitHub")
+        if resp.status_code == 422:
+            raise ValidationError(field="payload", reason=self._error_msg(resp))
+        if resp.status_code != 200:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"update failed: {resp.status_code} {self._error_msg(resp)}",
+            )
+        issue = resp.json()
+        row = issue_to_cache_row(issue, etag=resp.headers.get("ETag"))
+        row["id"] = item.id
+        row["due_at"] = item.due_at.isoformat() if item.due_at else None
+        row["snoozed_until"] = (
+            item.snoozed_until.isoformat() if item.snoozed_until else None
+        )
+        row["archived"] = 1 if item.archived else 0
+        await self._cache.upsert_item(row)
+        await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
     async def archive_item(self, item_id: ItemId) -> None:
-        raise NotImplementedError("archive_item lands in W2.14")
+        current = await self._cache.get_item_row(item_id)
+        if current is None:
+            raise NotFoundError(f"item {item_id} not found")
+        await self._cache.set_item_archived(item_id, True)
 
     async def find_items(self, query: ItemQuery) -> list[Item]:
         raise NotImplementedError("find_items lands in W2.17")
@@ -118,6 +229,35 @@ class GitHubAdapter:
 
     async def search(self, text: str, limit: int = 50) -> list[Item]:
         raise NotImplementedError("search lands in W2.17")
+
+    # Private helpers --------------------------------------------------------
+
+    async def _resolve_milestone(self, project_id: ProjectId | None) -> int | None:
+        if project_id is None:
+            return None
+        gh_id = await self._cache.get_project_gh_id(project_id)
+        if gh_id is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return gh_id
+
+    async def _resolve_label_names(self, tag_ids: frozenset[TagId]) -> list[str]:
+        names: list[str] = []
+        for tid in tag_ids:
+            name = await self._cache.get_tag_name(tid)
+            if name is None:
+                raise NotFoundError(f"tag {tid} not found")
+            names.append(name)
+        return names
+
+    @staticmethod
+    def _error_msg(resp: httpx.Response) -> str:
+        try:
+            data = resp.json()
+            if isinstance(data, dict):
+                return str(data.get("message", resp.text[:200]))
+        except ValueError:
+            pass
+        return resp.text[:200]
 
 
 __all__ = ["GitHubAdapter"]

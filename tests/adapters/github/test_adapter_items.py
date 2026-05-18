@@ -1,0 +1,205 @@
+"""Tests for GitHubAdapter item write methods."""
+
+from __future__ import annotations
+
+import json as _json
+from dataclasses import replace
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+import respx
+
+from notesmcp.adapters.github import GitHubAdapter
+from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.ids import ItemId, new_item_id
+from notesmcp.core.models import Item
+
+pytestmark = pytest.mark.asyncio
+
+
+def _now() -> datetime:
+    return datetime(2026, 5, 18, 12, 0, tzinfo=UTC)
+
+
+def _item(**overrides: object) -> Item:
+    base: dict = dict(
+        id=new_item_id(), title="t", body="", is_task=True, done=False,
+        done_at=None, due_at=None, snoozed_until=None, project_id=None,
+        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+    )
+    base.update(overrides)
+    return Item(**base)
+
+
+def _issue_payload(**overrides: object) -> dict:
+    base = {
+        "number": 7, "title": "t", "body": "", "state": "open",
+        "closed_at": None, "milestone": None, "labels": [],
+        "created_at": "2026-05-18T12:00:00Z",
+        "updated_at": "2026-05-18T12:00:00Z",
+    }
+    base.update(overrides)
+    return base
+
+
+async def test_create_item_posts_to_github_and_caches(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    item = _item(title="hello", body="world")
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(
+            201,
+            json=_issue_payload(number=7, title="hello", body="world"),
+        )
+    )
+    await adapter.create_item(item)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None
+    assert row["id"] == item.id
+    assert row["gh_number"] == 7
+    assert row["title"] == "hello"
+    assert row["state"] == "open"
+
+
+async def test_create_item_overlays_local_fields(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    due = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+    item = _item(due_at=due, archived=False)
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(201, json=_issue_payload(number=8))
+    )
+    await adapter.create_item(item)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None
+    assert row["due_at"] == due.isoformat()
+
+
+async def test_create_item_with_done_true_closes_after_create(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    item = _item(done=True, done_at=_now())
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(201, json=_issue_payload(number=9))
+    )
+    respx_mock.patch("/repos/o/r/issues/9", name="close").mock(
+        return_value=httpx.Response(
+            200,
+            json=_issue_payload(
+                number=9, state="closed", closed_at="2026-05-18T12:00:01Z"
+            ),
+        )
+    )
+    await adapter.create_item(item)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None
+    assert row["state"] == "closed"
+    assert row["closed_at"] == "2026-05-18T12:00:01Z"
+
+
+async def test_create_item_422_raises_validation_error(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    item = _item()
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(422, json={"message": "Validation Failed"})
+    )
+    with pytest.raises(ValidationError):
+        await adapter.create_item(item)
+
+
+async def test_update_item_patches_and_caches(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    item = _item(title="original")
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(201, json=_issue_payload(number=10))
+    )
+    await adapter.create_item(item)
+    updated = replace(item, title="new title", updated_at=_now())
+    respx_mock.patch("/repos/o/r/issues/10", name="patch").mock(
+        return_value=httpx.Response(
+            200, json=_issue_payload(number=10, title="new title")
+        )
+    )
+    await adapter.update_item(updated)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None
+    assert row["title"] == "new title"
+
+
+async def test_update_item_toggles_state_when_done_changes(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    item = _item()
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(201, json=_issue_payload(number=11))
+    )
+    await adapter.create_item(item)
+    closed = replace(item, done=True, done_at=_now())
+    respx_mock.patch("/repos/o/r/issues/11", name="close").mock(
+        return_value=httpx.Response(
+            200, json=_issue_payload(
+                number=11, state="closed", closed_at="2026-05-18T13:00:00Z"
+            )
+        )
+    )
+    await adapter.update_item(closed)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None
+    assert row["state"] == "closed"
+    # Verify the request actually carried state="closed"
+    req = respx_mock["close"].calls.last.request
+    sent = _json.loads(req.content)
+    assert sent["state"] == "closed"
+    assert sent.get("state_reason") == "completed"
+
+
+async def test_update_item_local_only_change_still_patches_title_body(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    """Even when only due_at changes, we PATCH (title+body+labels go through).
+
+    This is intentional: PATCH is idempotent and cheap. Local-only fields are
+    overlaid into the cache row after the response is received.
+    """
+    item = _item()
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(201, json=_issue_payload(number=12))
+    )
+    await adapter.create_item(item)
+    due = datetime(2026, 7, 1, tzinfo=UTC)
+    updated = replace(item, due_at=due, updated_at=_now())
+    respx_mock.patch("/repos/o/r/issues/12", name="patch").mock(
+        return_value=httpx.Response(200, json=_issue_payload(number=12))
+    )
+    await adapter.update_item(updated)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None
+    assert row["due_at"] == due.isoformat()
+
+
+async def test_update_item_missing_raises(adapter: GitHubAdapter) -> None:
+    item = _item()
+    with pytest.raises(NotFoundError):
+        await adapter.update_item(item)
+
+
+async def test_archive_item_is_cache_only(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    item = _item()
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(201, json=_issue_payload(number=20))
+    )
+    await adapter.create_item(item)
+    await adapter.archive_item(item.id)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None
+    assert row["archived"] == 1
+
+
+async def test_archive_missing_raises(adapter: GitHubAdapter) -> None:
+    with pytest.raises(NotFoundError):
+        await adapter.archive_item(ItemId(new_item_id()))
