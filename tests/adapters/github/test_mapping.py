@@ -68,7 +68,7 @@ def test_issue_to_cache_row_closed_with_milestone() -> None:
         "body": None,
         "state": "closed",
         "closed_at": "2026-05-18T09:00:00Z",
-        "milestone": {"id": 7, "title": "M1"},
+        "milestone": {"id": 7, "number": 3, "title": "M1"},
         "created_at": "2026-05-17T10:00:00Z",
         "updated_at": "2026-05-18T09:00:00Z",
         "labels": [],
@@ -76,7 +76,7 @@ def test_issue_to_cache_row_closed_with_milestone() -> None:
     row = issue_to_cache_row(issue)
     assert row["state"] == "closed"
     assert row["closed_at"] == "2026-05-18T09:00:00Z"
-    assert row["project_id"] == "gh-milestone-7"
+    assert row["project_id"] == "gh-milestone-3"
     assert row["body"] == ""  # None coerced to empty
     assert row["etag"] is None
 
@@ -147,7 +147,7 @@ def test_item_to_issue_update_body_clears_milestone_with_none() -> None:
 
 def test_milestone_to_cache_row() -> None:
     milestone = {
-        "id": 7,
+        "id": 9999, "number": 7,
         "title": "M1",
         "state": "open",
         "created_at": "2026-05-17T10:00:00Z",
@@ -166,12 +166,13 @@ def test_milestone_to_cache_row() -> None:
 
 def test_milestone_closed_maps_to_archived() -> None:
     milestone = {
-        "id": 8, "title": "M2", "state": "closed",
+        "id": 9999, "number": 8, "title": "M2", "state": "closed",
         "created_at": "2026-05-17T10:00:00Z",
         "updated_at": "2026-05-17T11:00:00Z",
     }
     row = milestone_to_cache_row(milestone)
     assert row["archived"] == 1
+    assert row["gh_milestone_id"] == 8
 
 
 def test_label_to_cache_row() -> None:

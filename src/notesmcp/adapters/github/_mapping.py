@@ -6,7 +6,7 @@ no cache or client coupling.
 
 ID conventions:
 - Issue cache id:      f"gh-issue-{issue.number}"
-- Milestone cache id:  f"gh-milestone-{milestone.id}"
+- Milestone cache id:  f"gh-milestone-{milestone.number}"  (per-repo number)
 - Label cache id:      f"gh-label-{label.id}"
 """
 
@@ -46,7 +46,7 @@ def issue_to_cache_row(
     """
     number = int(issue["number"])
     milestone = issue.get("milestone")
-    project_id = milestone_cache_id(int(milestone["id"])) if milestone else None
+    project_id = milestone_cache_id(int(milestone["number"])) if milestone else None
     return {
         "id": issue_cache_id(number),
         "gh_number": number,
@@ -139,10 +139,15 @@ UNSET = _Unset()
 
 
 def milestone_to_cache_row(milestone: dict[str, Any]) -> dict[str, Any]:
-    gh_id = int(milestone["id"])
+    """Convert a GitHub Milestone JSON payload into a cache row dict.
+
+    The cache stores `gh_milestone_id` as the *per-repo number* — the same
+    value the API uses to address milestones in PATCH/DELETE URLs.
+    """
+    number = int(milestone["number"])
     return {
-        "id": milestone_cache_id(gh_id),
-        "gh_milestone_id": gh_id,
+        "id": milestone_cache_id(number),
+        "gh_milestone_id": number,
         "name": milestone["title"],
         "archived": 1 if milestone.get("state") == "closed" else 0,
         "created_at": milestone["created_at"],

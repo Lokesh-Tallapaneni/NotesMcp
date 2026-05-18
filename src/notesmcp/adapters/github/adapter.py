@@ -13,6 +13,8 @@ from notesmcp.adapters.github._mapping import (
     issue_to_cache_row,
     item_to_issue_create_body,
     item_to_issue_update_body,
+    label_to_cache_row,
+    milestone_to_cache_row,
 )
 from notesmcp.adapters.github.cache import _Cache
 from notesmcp.adapters.github.client import _GitHubClient
@@ -199,23 +201,122 @@ class GitHubAdapter:
 
     # Projects -----------------------------------------------------------
     async def get_project(self, project_id: ProjectId) -> Project:
-        raise NotImplementedError("get_project lands in W2.16")
+        raise NotImplementedError("get_project lands in W2.17")
 
     async def create_project(self, project: Project) -> None:
-        raise NotImplementedError("create_project lands in W2.16")
+        if project.parent_id is not None:
+            raise ValidationError(
+                field="parent_id",
+                reason="GitHub milestones are flat — parent_id not supported",
+            )
+        body = {
+            "title": project.name,
+            "state": "closed" if project.archived else "open",
+        }
+        resp = await self._client.post(
+            f"/repos/{self._owner}/{self._repo}/milestones", json=body
+        )
+        if resp.status_code == 422:
+            raise ValidationError(field="payload", reason=self._error_msg(resp))
+        if resp.status_code != 201:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"create milestone failed: {resp.status_code} {self._error_msg(resp)}",
+            )
+        milestone = resp.json()
+        row = milestone_to_cache_row(milestone)
+        row["id"] = project.id  # preserve service-provided id
+        try:
+            await self._cache.upsert_project(row)
+        except Exception as e:
+            raise ConflictError(
+                f"project {project.id} cache write failed: {e}"
+            ) from e
 
     async def update_project(self, project: Project) -> None:
-        raise NotImplementedError("update_project lands in W2.16")
+        if project.parent_id is not None:
+            raise ValidationError(
+                field="parent_id",
+                reason="GitHub milestones are flat — parent_id not supported",
+            )
+        gh_number = await self._cache.get_project_gh_id(project.id)
+        if gh_number is None:
+            raise NotFoundError(f"project {project.id} not found")
+        body = {
+            "title": project.name,
+            "state": "closed" if project.archived else "open",
+        }
+        resp = await self._client.patch(
+            f"/repos/{self._owner}/{self._repo}/milestones/{gh_number}",
+            json=body,
+        )
+        if resp.status_code == 404:
+            raise NotFoundError(f"project {project.id} not found on GitHub")
+        if resp.status_code == 422:
+            raise ValidationError(field="payload", reason=self._error_msg(resp))
+        if resp.status_code != 200:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"update milestone failed: {resp.status_code} {self._error_msg(resp)}",
+            )
+        milestone = resp.json()
+        row = milestone_to_cache_row(milestone)
+        row["id"] = project.id
+        await self._cache.upsert_project(row)
 
     async def archive_project(self, project_id: ProjectId) -> None:
-        raise NotImplementedError("archive_project lands in W2.16")
+        gh_number = await self._cache.get_project_gh_id(project_id)
+        if gh_number is None:
+            raise NotFoundError(f"project {project_id} not found")
+        resp = await self._client.patch(
+            f"/repos/{self._owner}/{self._repo}/milestones/{gh_number}",
+            json={"state": "closed"},
+        )
+        if resp.status_code == 404:
+            raise NotFoundError(f"project {project_id} not found on GitHub")
+        if resp.status_code != 200:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"archive milestone failed: {resp.status_code} {self._error_msg(resp)}",
+            )
+        milestone = resp.json()
+        row = milestone_to_cache_row(milestone)
+        row["id"] = project_id
+        await self._cache.upsert_project(row)
 
     async def list_projects(self, include_archived: bool = False) -> list[Project]:
         raise NotImplementedError("list_projects lands in W2.17")
 
     # Tags ---------------------------------------------------------------
     async def get_or_create_tag(self, name: str) -> Tag:
-        raise NotImplementedError("get_or_create_tag lands in W2.16")
+        existing_id = await self._cache.get_tag_id_by_name(name)
+        if existing_id is not None:
+            return Tag(id=TagId(existing_id), name=name)
+        resp = await self._client.post(
+            f"/repos/{self._owner}/{self._repo}/labels",
+            json={"name": name},
+        )
+        if resp.status_code == 422:
+            # Race: label name already exists — recover via GET /labels/{name}.
+            get_resp = await self._client.get(
+                f"/repos/{self._owner}/{self._repo}/labels/{name}"
+            )
+            if get_resp.status_code != 200:
+                raise AdapterError(
+                    backend=_BACKEND,
+                    message=f"label race recovery failed: {get_resp.status_code}",
+                )
+            label = get_resp.json()
+        elif resp.status_code != 201:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"create label failed: {resp.status_code} {self._error_msg(resp)}",
+            )
+        else:
+            label = resp.json()
+        row = label_to_cache_row(label)
+        await self._cache.upsert_tag(row)
+        return Tag(id=TagId(row["id"]), name=label["name"])
 
     async def list_tags(self) -> list[Tag]:
         raise NotImplementedError("list_tags lands in W2.17")
