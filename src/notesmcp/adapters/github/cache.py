@@ -120,10 +120,13 @@ class _Cache:
         conn = self._require_conn()
         await conn.execute(
             """
-            INSERT INTO gh_projects (id, gh_milestone_id, name, archived, created_at, updated_at)
-            VALUES (:id, :gh_milestone_id, :name, :archived, :created_at, :updated_at)
+            INSERT INTO gh_projects
+              (id, gh_milestone_id, name, parent_id, archived, created_at, updated_at)
+            VALUES
+              (:id, :gh_milestone_id, :name, :parent_id, :archived, :created_at, :updated_at)
             ON CONFLICT(id) DO UPDATE SET
               gh_milestone_id=excluded.gh_milestone_id, name=excluded.name,
+              parent_id=excluded.parent_id,
               archived=excluded.archived, updated_at=excluded.updated_at
             """,
             row,

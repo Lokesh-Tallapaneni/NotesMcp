@@ -25,7 +25,7 @@ async def test_adapter_open_close_runs_migrations(tmp_path: Path) -> None:
         await ad.open()
         try:
             versions = await ad.schema_versions()
-            assert versions == [1]
+            assert versions == [1, 2]
         finally:
             await ad.close()
 
@@ -42,7 +42,7 @@ async def test_adapter_idempotent_migrate(tmp_path: Path) -> None:
         try:
             await ad.migrate()
             await ad.migrate()
-            assert await ad.schema_versions() == [1]
+            assert await ad.schema_versions() == [1, 2]
         finally:
             await ad.close()
 

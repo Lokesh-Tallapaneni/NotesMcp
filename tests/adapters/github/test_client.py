@@ -139,7 +139,10 @@ async def test_get_paginated_follows_link_header() -> None:
                 200,
                 json=page1,
                 headers={
-                    "Link": '<https://api.github.com/repos/o/r/issues?page=2&per_page=100>; rel="next"',
+                    "Link": (
+                        '<https://api.github.com/repos/o/r/issues?page=2&per_page=100>'
+                        '; rel="next"'
+                    ),
                 },
             )
         return httpx.Response(200, json=page2)

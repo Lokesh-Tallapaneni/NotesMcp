@@ -149,6 +149,7 @@ def milestone_to_cache_row(milestone: dict[str, Any]) -> dict[str, Any]:
         "id": milestone_cache_id(number),
         "gh_milestone_id": number,
         "name": milestone["title"],
+        "parent_id": None,
         "archived": 1 if milestone.get("state") == "closed" else 0,
         "created_at": milestone["created_at"],
         "updated_at": milestone["updated_at"],

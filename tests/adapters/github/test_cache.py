@@ -25,7 +25,7 @@ async def test_open_creates_file(tmp_path: Path) -> None:
 
 
 async def test_schema_version_one(cache: _Cache) -> None:
-    assert await cache.schema_versions() == [1]
+    assert await cache.schema_versions() == [1, 2]
 
 
 async def test_migrate_idempotent(tmp_path: Path) -> None:
@@ -37,7 +37,7 @@ async def test_migrate_idempotent(tmp_path: Path) -> None:
     c2 = _Cache(path=db)
     await c2.open()
     await c2.migrate()
-    assert await c2.schema_versions() == [1]
+    assert await c2.schema_versions() == [1, 2]
     await c2.close()
 
 
@@ -91,7 +91,8 @@ async def test_tags_and_item_tags(cache: _Cache) -> None:
 async def test_upsert_project(cache: _Cache) -> None:
     await cache.upsert_project({
         "id": "P1", "gh_milestone_id": 7, "name": "v2",
-        "archived": 0, "created_at": "2026-05-18T00:00:00+00:00",
+        "parent_id": None, "archived": 0,
+        "created_at": "2026-05-18T00:00:00+00:00",
         "updated_at": "2026-05-18T00:00:00+00:00",
     })
     assert await cache.get_project_id_by_gh_milestone_id(7) == "P1"
@@ -153,7 +154,7 @@ async def test_last_sync_at_round_trip(cache: _Cache) -> None:
 
 
 async def test_list_project_rows_excludes_archived(cache: _Cache) -> None:
-    base = {"created_at": "2026-05-18T00:00:00+00:00",
+    base = {"parent_id": None, "created_at": "2026-05-18T00:00:00+00:00",
             "updated_at": "2026-05-18T00:00:00+00:00"}
     await cache.upsert_project(
         {**base, "id": "P1", "gh_milestone_id": 1, "name": "alive", "archived": 0}

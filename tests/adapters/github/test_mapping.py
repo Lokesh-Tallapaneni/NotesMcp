@@ -158,6 +158,7 @@ def test_milestone_to_cache_row() -> None:
         "id": "gh-milestone-7",
         "gh_milestone_id": 7,
         "name": "M1",
+        "parent_id": None,
         "archived": 0,
         "created_at": "2026-05-17T10:00:00Z",
         "updated_at": "2026-05-17T11:00:00Z",

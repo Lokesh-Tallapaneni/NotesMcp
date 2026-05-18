@@ -93,7 +93,7 @@ async def test_item_to_cache_params_round_trips(cache: _Cache) -> None:
 async def test_row_to_project_always_flat(cache: _Cache) -> None:
     await cache.upsert_project({
         "id": "p-1", "gh_milestone_id": 42, "name": "M",
-        "archived": 0,
+        "parent_id": None, "archived": 0,
         "created_at": _now().isoformat(), "updated_at": _now().isoformat(),
     })
     rows = await cache.list_project_rows()
@@ -109,7 +109,8 @@ async def test_project_to_cache_params_round_trips(cache: _Cache) -> None:
         id=ProjectId("p-2"), name="N", parent_id=None,
         archived=False, created_at=_now(), updated_at=_now(),
     )
-    await cache.upsert_project(project_to_cache_params(project, gh_milestone_id=99))
+    params = project_to_cache_params(project, gh_milestone_id=99)
+    await cache.upsert_project(params)
     rows = await cache.list_project_rows()
     assert len(rows) == 1
     assert row_to_project(rows[0]) == project

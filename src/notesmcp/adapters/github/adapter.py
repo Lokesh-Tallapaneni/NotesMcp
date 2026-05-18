@@ -124,6 +124,11 @@ class GitHubAdapter:
             )
             if existing_id is not None:
                 row["id"] = existing_id
+                # Preserve local-only parent_id during re-sync
+                existing_rows = await self._cache.list_project_rows(include_archived=True)
+                existing = next((r for r in existing_rows if r["id"] == existing_id), None)
+                if existing is not None:
+                    row["parent_id"] = existing.get("parent_id")
             await self._cache.upsert_project(row)
 
     async def _sync_issues(self) -> None:
@@ -177,6 +182,8 @@ class GitHubAdapter:
         return row_to_item(row, frozenset(TagId(t) for t in tag_ids))
 
     async def create_item(self, item: Item) -> None:
+        if await self._cache.get_item_row(item.id) is not None:
+            raise ConflictError(f"item {item.id} already exists")
         milestone_gh_id = await self._resolve_milestone(item.project_id)
         label_names = await self._resolve_label_names(item.tag_ids)
         body = item_to_issue_create_body(
@@ -316,11 +323,14 @@ class GitHubAdapter:
         raise NotFoundError(f"project {project_id} not found")
 
     async def create_project(self, project: Project) -> None:
-        if project.parent_id is not None:
-            raise ValidationError(
-                field="parent_id",
-                reason="GitHub milestones are flat — parent_id not supported",
-            )
+        existing = await self._cache.list_project_rows(include_archived=True)
+        if any(r["id"] == str(project.id) for r in existing):
+            raise ConflictError(f"project {project.id} already exists")
+        # parent_id is cache-only; verify parent exists locally if set
+        if project.parent_id is not None and not any(
+            r["id"] == str(project.parent_id) for r in existing
+        ):
+            raise NotFoundError(f"parent project {project.parent_id} not found")
         body = {
             "title": project.name,
             "state": "closed" if project.archived else "open",
@@ -338,6 +348,7 @@ class GitHubAdapter:
         milestone = resp.json()
         row = milestone_to_cache_row(milestone)
         row["id"] = project.id  # preserve service-provided id
+        row["parent_id"] = str(project.parent_id) if project.parent_id else None
         try:
             await self._cache.upsert_project(row)
         except Exception as e:
@@ -346,11 +357,25 @@ class GitHubAdapter:
             ) from e
 
     async def update_project(self, project: Project) -> None:
+        # Cycle detection: walk parent_id ancestry in the cache
         if project.parent_id is not None:
-            raise ValidationError(
-                field="parent_id",
-                reason="GitHub milestones are flat — parent_id not supported",
-            )
+            cursor: str | None = str(project.parent_id)
+            seen: set[str] = set()
+            while cursor is not None:
+                if cursor == str(project.id):
+                    raise CycleError(
+                        f"project {project.id} parent would create cycle"
+                    )
+                if cursor in seen:
+                    break
+                seen.add(cursor)
+                rows = await self._cache.list_project_rows(include_archived=True)
+                next_cursor: str | None = None
+                for r in rows:
+                    if r["id"] == cursor:
+                        next_cursor = r.get("parent_id")
+                        break
+                cursor = next_cursor
         gh_number = await self._cache.get_project_gh_id(project.id)
         if gh_number is None:
             raise NotFoundError(f"project {project.id} not found")
@@ -374,6 +399,7 @@ class GitHubAdapter:
         milestone = resp.json()
         row = milestone_to_cache_row(milestone)
         row["id"] = project.id
+        row["parent_id"] = str(project.parent_id) if project.parent_id else None
         await self._cache.upsert_project(row)
 
     async def archive_project(self, project_id: ProjectId) -> None:
@@ -394,6 +420,10 @@ class GitHubAdapter:
         milestone = resp.json()
         row = milestone_to_cache_row(milestone)
         row["id"] = project_id
+        # Preserve existing parent_id (archive doesn't change hierarchy)
+        existing_rows = await self._cache.list_project_rows(include_archived=True)
+        existing = next((r for r in existing_rows if r["id"] == str(project_id)), None)
+        row["parent_id"] = existing.get("parent_id") if existing else None
         await self._cache.upsert_project(row)
 
     async def list_projects(self, include_archived: bool = False) -> list[Project]:

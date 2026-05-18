@@ -60,11 +60,11 @@ def item_to_cache_params(
 
 
 def row_to_project(row: dict[str, Any]) -> Project:
-    """Build a Project from a gh_projects row. GitHub milestones are flat."""
+    """Build a Project from a gh_projects row. parent_id is cache-only."""
     return Project(
         id=ProjectId(row["id"]),
         name=row["name"],
-        parent_id=None,
+        parent_id=ProjectId(row["parent_id"]) if row.get("parent_id") else None,
         archived=bool(row["archived"]),
         created_at=_parse_dt(row["created_at"]),  # type: ignore[arg-type]
         updated_at=_parse_dt(row["updated_at"]),  # type: ignore[arg-type]
@@ -79,6 +79,7 @@ def project_to_cache_params(
         "id": project.id,
         "gh_milestone_id": gh_milestone_id,
         "name": project.name,
+        "parent_id": str(project.parent_id) if project.parent_id else None,
         "archived": int(project.archived),
         "created_at": project.created_at.isoformat(),
         "updated_at": project.updated_at.isoformat(),

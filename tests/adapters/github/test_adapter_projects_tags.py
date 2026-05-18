@@ -10,7 +10,7 @@ import pytest
 import respx
 
 from notesmcp.adapters.github import GitHubAdapter
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import NotFoundError
 from notesmcp.core.ids import ProjectId, new_project_id
 from notesmcp.core.models import Project
 
@@ -54,11 +54,12 @@ async def test_create_project_posts_milestone_and_caches(
     assert gh_id == 5
 
 
-async def test_create_project_with_parent_id_raises(
+async def test_create_project_with_unknown_parent_raises(
     adapter: GitHubAdapter,
 ) -> None:
+    # parent_id accepted but must exist in the local cache
     project = _project(parent_id=ProjectId(new_project_id()))
-    with pytest.raises(ValidationError):
+    with pytest.raises(NotFoundError):
         await adapter.create_project(project)
 
 
