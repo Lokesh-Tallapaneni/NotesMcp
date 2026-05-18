@@ -343,6 +343,25 @@ def tool_catalog() -> list[types.Tool]:
                 required=["since"],
             ),
         ),
+        # GitHub adapter ----------------------------------------------------
+        types.Tool(
+            name="github_sync",
+            description=(
+                "Pull updates from the configured GitHub repository into the local cache. "
+                "Run this after editing issues outside Claude, or when cached data feels stale. "
+                "Idempotent. Only valid when storage_backend=github."
+            ),
+            inputSchema=_obj({}),
+        ),
+        types.Tool(
+            name="github_sync_status",
+            description=(
+                "Show cache counts (items, milestones, labels), last sync time, and GitHub "
+                "rate-limit status. No API call — diagnostic only. Only valid when "
+                "storage_backend=github."
+            ),
+            inputSchema=_obj({}),
+        ),
     ]
 
 
