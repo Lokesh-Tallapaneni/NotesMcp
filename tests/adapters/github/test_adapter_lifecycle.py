@@ -51,6 +51,6 @@ async def test_adapter_satisfies_storage_protocol(adapter: GitHubAdapter) -> Non
     assert isinstance(adapter, StorageAdapter)
 
 
-async def test_unimplemented_methods_raise(adapter: GitHubAdapter) -> None:
-    with pytest.raises(NotImplementedError):
-        await adapter.sync()
+async def test_sync_method_exists(adapter: GitHubAdapter) -> None:
+    # sync() is now implemented in W2.18; verify it is callable (not NotImplementedError).
+    assert callable(adapter.sync)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +11,7 @@ import httpx
 
 from notesmcp.adapters.github._mapping import (
     UNSET,
+    issue_label_names,
     issue_to_cache_row,
     item_to_issue_create_body,
     item_to_issue_update_body,
@@ -85,7 +87,86 @@ class GitHubAdapter:
         return await self._cache.schema_versions()
 
     async def sync(self) -> None:
-        raise NotImplementedError("sync() lands in W2.18")
+        await self._sync_labels()
+        await self._sync_milestones()
+        await self._sync_issues()
+        await self._cache.set_last_sync_at(datetime.now(UTC).isoformat())
+        logger.info(
+            "github sync completed",
+            extra={
+                "owner": self._owner,
+                "repo": self._repo,
+                "ratelimit_remaining": self._client.ratelimit_remaining,
+            },
+        )
+
+    async def _sync_labels(self) -> None:
+        labels = await self._client.get_paginated(
+            f"/repos/{self._owner}/{self._repo}/labels",
+            params={"per_page": 100},
+        )
+        for label in labels:
+            row = label_to_cache_row(label)
+            existing_id = await self._cache.get_tag_id_by_name(label["name"])
+            if existing_id is not None:
+                row["id"] = existing_id
+            await self._cache.upsert_tag(row)
+
+    async def _sync_milestones(self) -> None:
+        milestones = await self._client.get_paginated(
+            f"/repos/{self._owner}/{self._repo}/milestones",
+            params={"state": "all", "per_page": 100},
+        )
+        for milestone in milestones:
+            row = milestone_to_cache_row(milestone)
+            existing_id = await self._cache.get_project_id_by_gh_milestone_id(
+                row["gh_milestone_id"]
+            )
+            if existing_id is not None:
+                row["id"] = existing_id
+            await self._cache.upsert_project(row)
+
+    async def _sync_issues(self) -> None:
+        params: dict[str, Any] = {"state": "all", "per_page": 100}
+        last = await self._cache.get_last_sync_at()
+        if last is not None:
+            params["since"] = last
+        issues = await self._client.get_paginated(
+            f"/repos/{self._owner}/{self._repo}/issues",
+            params=params,
+        )
+        for issue in issues:
+            # Skip pull requests (the issues endpoint includes them).
+            if "pull_request" in issue:
+                continue
+            row = issue_to_cache_row(issue)
+            existing_id = await self._cache.get_item_id_by_gh_number(
+                row["gh_number"]
+            )
+            if existing_id is not None:
+                row["id"] = existing_id
+                existing_row = await self._cache.get_item_row(existing_id)
+                if existing_row is not None:
+                    # Preserve local-only fields the API does not know about.
+                    row["due_at"] = existing_row["due_at"]
+                    row["snoozed_until"] = existing_row["snoozed_until"]
+                    row["archived"] = existing_row["archived"]
+            # Resolve milestone link via existing project id if the cache uses
+            # a different (service-provided) id for this milestone.
+            if row["project_id"] is not None and issue.get("milestone"):
+                ms_id = await self._cache.get_project_id_by_gh_milestone_id(
+                    int(issue["milestone"]["number"])
+                )
+                if ms_id is not None:
+                    row["project_id"] = ms_id
+            await self._cache.upsert_item(row)
+            # Replace label set in cache.
+            label_tag_ids: set[str] = set()
+            for label_name in issue_label_names(issue):
+                tid = await self._cache.get_tag_id_by_name(label_name)
+                if tid:
+                    label_tag_ids.add(tid)
+            await self._cache.set_item_tag_ids(row["id"], label_tag_ids)
 
     # Items --------------------------------------------------------------
     async def get_item(self, item_id: ItemId) -> Item:
