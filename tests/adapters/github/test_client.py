@@ -124,3 +124,79 @@ async def test_429_raises_adapter_error() -> None:
         with pytest.raises(AdapterError, match="rate limit \\(429\\)"):
             await c.get("/repos/o/r/issues/1")
         await c.close()
+
+
+async def test_get_paginated_follows_link_header() -> None:
+    page1 = [{"number": 1}, {"number": 2}]
+    page2 = [{"number": 3}]
+    _call_count = 0
+
+    def _issues_side_effect(request: httpx.Request) -> httpx.Response:
+        nonlocal _call_count
+        _call_count += 1
+        if _call_count == 1:
+            return httpx.Response(
+                200,
+                json=page1,
+                headers={
+                    "Link": '<https://api.github.com/repos/o/r/issues?page=2&per_page=100>; rel="next"',
+                },
+            )
+        return httpx.Response(200, json=page2)
+
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/o/r", name="probe").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        mock.get("/repos/o/r/issues", name="issues").mock(
+            side_effect=_issues_side_effect
+        )
+        c = _GitHubClient(token="ghp_x", owner="o", repo="r")
+        await c.open()
+        items = await c.get_paginated("/repos/o/r/issues")
+        assert [i["number"] for i in items] == [1, 2, 3]
+        await c.close()
+
+
+async def test_get_with_etag_returns_304_when_unchanged() -> None:
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/o/r", name="probe").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        mock.get("/repos/o/r/issues/1", name="cond").mock(
+            return_value=httpx.Response(304)
+        )
+        c = _GitHubClient(token="ghp_x", owner="o", repo="r")
+        await c.open()
+        status, new_etag, body = await c.get_with_etag(
+            "/repos/o/r/issues/1", etag='W/"abc"'
+        )
+        assert status == 304
+        assert new_etag == 'W/"abc"'
+        assert body is None
+        req = mock["cond"].calls.last.request
+        assert req.headers["If-None-Match"] == 'W/"abc"'
+        await c.close()
+
+
+async def test_get_with_etag_returns_200_and_new_etag_when_changed() -> None:
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/o/r", name="probe").mock(
+            return_value=httpx.Response(200, json={})
+        )
+        mock.get("/repos/o/r/issues/1", name="cond").mock(
+            return_value=httpx.Response(
+                200,
+                json={"number": 1, "title": "hi"},
+                headers={"ETag": 'W/"xyz"'},
+            )
+        )
+        c = _GitHubClient(token="ghp_x", owner="o", repo="r")
+        await c.open()
+        status, new_etag, body = await c.get_with_etag(
+            "/repos/o/r/issues/1", etag='W/"abc"'
+        )
+        assert status == 200
+        assert new_etag == 'W/"xyz"'
+        assert body == {"number": 1, "title": "hi"}
+        await c.close()

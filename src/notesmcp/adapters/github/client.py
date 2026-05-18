@@ -190,3 +190,80 @@ class _GitHubClient:
 
     async def delete(self, path: str) -> httpx.Response:
         return await self._request("DELETE", path)
+
+    async def get_paginated(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        per_page: int = 100,
+    ) -> list[dict[str, Any]]:
+        """GET all pages by following Link: rel="next".
+
+        Caller may pass an absolute URL in `path` for follow-up pages, but the
+        initial call should pass a relative path. Each page must be a JSON array.
+        """
+        q = dict(params or {})
+        q.setdefault("per_page", per_page)
+        results: list[dict[str, Any]] = []
+        next_url: str | None = path
+        next_params: dict[str, Any] | None = q
+        while next_url is not None:
+            resp = await self._request("GET", next_url, params=next_params)
+            if resp.status_code != 200:
+                raise AdapterError(
+                    backend="github",
+                    message=f"unexpected status {resp.status_code} for {next_url}",
+                )
+            body = resp.json()
+            if not isinstance(body, list):
+                raise AdapterError(
+                    backend="github",
+                    message=f"expected list response from {next_url}",
+                )
+            results.extend(body)
+            next_url = _parse_next_link(resp.headers.get("Link"))
+            next_params = None  # follow-up URL already carries query
+        return results
+
+    async def get_with_etag(
+        self,
+        path: str,
+        *,
+        etag: str | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> tuple[int, str | None, Any]:
+        """Conditional GET. Returns (status, new_etag, body).
+
+        On 304, body is None. On 200, body is the decoded JSON.
+        """
+        headers: dict[str, str] = {}
+        if etag:
+            headers["If-None-Match"] = etag
+        resp = await self._request("GET", path, params=params, headers=headers)
+        if resp.status_code == 304:
+            return 304, etag, None
+        if resp.status_code != 200:
+            raise AdapterError(
+                backend="github",
+                message=f"unexpected status {resp.status_code} for {path}",
+            )
+        return 200, resp.headers.get("ETag"), resp.json()
+
+
+def _parse_next_link(header: str | None) -> str | None:
+    """Extract the rel="next" URL from a GitHub Link header, or None."""
+    if not header:
+        return None
+    for part in header.split(","):
+        segs = part.strip().split(";")
+        if len(segs) < 2:
+            continue
+        url_seg = segs[0].strip()
+        if not (url_seg.startswith("<") and url_seg.endswith(">")):
+            continue
+        url = url_seg[1:-1]
+        for attr in segs[1:]:
+            if attr.strip() == 'rel="next"':
+                return url
+    return None
