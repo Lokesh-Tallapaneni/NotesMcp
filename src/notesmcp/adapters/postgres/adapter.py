@@ -89,6 +89,9 @@ class PostgresAdapter:
                         message=f"migration {version} failed: {e}",
                     ) from e
 
+    async def sync(self) -> None:
+        return None
+
     async def schema_versions(self) -> list[int]:
         pool = self._require_pool()
         async with pool.connection() as conn, conn.cursor() as cur:

@@ -71,6 +71,9 @@ class SQLiteAdapter:
                     backend=_BACKEND, message=f"migration {version} failed: {e}"
                 ) from e
 
+    async def sync(self) -> None:
+        return None
+
     async def schema_versions(self) -> list[int]:
         conn = self._require_conn()
         async with conn.execute("SELECT version FROM _schema_version ORDER BY version") as cur:
