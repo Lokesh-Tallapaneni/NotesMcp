@@ -9,7 +9,6 @@ import pytest
 import respx
 
 from notesmcp.adapters.github import GitHubAdapter
-from notesmcp.core.ids import ItemId
 from notesmcp.core.ports import StorageAdapter
 
 pytestmark = pytest.mark.asyncio
@@ -55,7 +54,3 @@ async def test_adapter_satisfies_storage_protocol(adapter: GitHubAdapter) -> Non
 async def test_unimplemented_methods_raise(adapter: GitHubAdapter) -> None:
     with pytest.raises(NotImplementedError):
         await adapter.sync()
-    with pytest.raises(NotImplementedError):
-        await adapter.get_item(ItemId("gh-issue-1"))
-    with pytest.raises(NotImplementedError):
-        await adapter.list_tags()
