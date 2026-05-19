@@ -10,6 +10,8 @@ Usage:
         --postgres-url postgresql://postgres:test@127.0.0.1:5432/postgres
     python scripts/mcp_client_test.py --backend github \\
         --github-token ghp_... --github-owner myorg --github-repo sandbox
+    python scripts/mcp_client_test.py --backend todoist \\
+        --todoist-token YOUR_TOKEN
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ _POSTGRES_URL: str | None = None
 _GITHUB_TOKEN: str | None = None
 _GITHUB_OWNER: str | None = None
 _GITHUB_REPO: str | None = None
+_TODOIST_TOKEN: str | None = None
 
 # ---------------------------------------------------------------------------
 # Protocol helpers
@@ -62,6 +65,10 @@ def _start_server() -> None:
         env["NOTESMCP_GITHUB_REPO"] = _GITHUB_REPO
         # Use an isolated cache file per run to avoid contamination.
         env["NOTESMCP_GITHUB_CACHE_PATH"] = str(DB_PATH)  # reuse DB_PATH naming
+    elif _BACKEND == "todoist":
+        assert _TODOIST_TOKEN is not None
+        env["NOTESMCP_TODOIST_TOKEN"] = _TODOIST_TOKEN
+        env["NOTESMCP_TODOIST_CACHE_PATH"] = str(DB_PATH)
     _proc = subprocess.Popen(
         [SERVER_CMD],
         stdin=subprocess.PIPE,
@@ -800,11 +807,11 @@ def run_scenario() -> None:
 
 
 def main() -> int:
-    global _tool_count, _BACKEND, _POSTGRES_URL, _GITHUB_TOKEN, _GITHUB_OWNER, _GITHUB_REPO
+    global _tool_count, _BACKEND, _POSTGRES_URL, _GITHUB_TOKEN, _GITHUB_OWNER, _GITHUB_REPO, _TODOIST_TOKEN
 
     parser = argparse.ArgumentParser(description="notesmcp end-to-end MCP client smoke")
     parser.add_argument(
-        "--backend", choices=["sqlite", "postgres", "github"], default="sqlite",
+        "--backend", choices=["sqlite", "postgres", "github", "todoist"], default="sqlite",
     )
     parser.add_argument(
         "--postgres-url", default=None, help="Required when --backend=postgres",
@@ -818,12 +825,16 @@ def main() -> int:
     parser.add_argument(
         "--github-repo", default=None, help="Required when --backend=github",
     )
+    parser.add_argument(
+        "--todoist-token", default=None, help="Required when --backend=todoist",
+    )
     args = parser.parse_args()
     _BACKEND = args.backend
     _POSTGRES_URL = args.postgres_url
     _GITHUB_TOKEN = args.github_token
     _GITHUB_OWNER = args.github_owner
     _GITHUB_REPO = args.github_repo
+    _TODOIST_TOKEN = args.todoist_token
     if _BACKEND == "postgres" and not _POSTGRES_URL:
         print("--postgres-url required when --backend=postgres", file=sys.stderr)
         return 2
@@ -840,6 +851,9 @@ def main() -> int:
                 file=sys.stderr,
             )
             return 2
+    if _BACKEND == "todoist" and not _TODOIST_TOKEN:
+        print("--todoist-token required when --backend=todoist", file=sys.stderr)
+        return 2
 
     # Ensure stdout is line-buffered and handles encoding gracefully
     try:
@@ -866,6 +880,13 @@ def main() -> int:
             f"WARNING: This will create real issues/milestones/labels in "
             f"{_GITHUB_OWNER}/{_GITHUB_REPO}. Use a sandbox repo."
         )
+    elif _BACKEND == "todoist":
+        _print("Todoist (account-scoped)")
+        _print(f"Cache: {DB_PATH}")
+        _print(
+            "WARNING: This will create real tasks/projects/labels in your "
+            "Todoist account. Use a dedicated account or be ready to clean up."
+        )
     _print("=" * 60)
 
     _start_server()
@@ -881,10 +902,10 @@ def main() -> int:
         _print(f"  {_tool_count} tools advertised:")
         for name in tool_names:
             _print(f"    - {name}")
-        if _tool_count == 26:
-            _print("  PASS: exactly 26 tools")
+        if _tool_count == 28:
+            _print("  PASS: exactly 28 tools")
         else:
-            _print(f"  FAIL: expected 26, got {_tool_count}")
+            _print(f"  FAIL: expected 28, got {_tool_count}")
 
         _print("\n[Scenario]")
         run_scenario()
@@ -907,7 +928,7 @@ def main() -> int:
                 _print(f"  FAIL {step}: {detail[:200]}")
     _print("=" * 60)
 
-    tools_ok = _tool_count == 26
+    tools_ok = _tool_count == 28
     # Steps a-v map to 22 logical steps (b-project is an unnumbered setup step,
     # not counted in the a-v range, so we have 22 lettered steps)
     lettered_steps = [s for s, _, _ in _results if s not in ("b-project",)]
@@ -923,7 +944,7 @@ def main() -> int:
         return 0
     else:
         if not tools_ok:
-            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 26")
+            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 28")
         if lettered_pass != lettered_total:
             _print(f"BLOCKED: {lettered_pass}/{lettered_total} lettered steps passed")
         return 1
