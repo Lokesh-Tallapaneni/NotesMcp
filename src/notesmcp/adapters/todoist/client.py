@@ -108,19 +108,28 @@ class _TodoistClient:
     async def sync(
         self,
         *,
-        sync_token: str = "*",
+        sync_token: str | None = None,
         resource_types: list[str] | None = None,
         commands: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """POST to the Todoist Sync endpoint; returns the full response body."""
-        import json as _json
+        import json
 
         http = self._require_http()
-        data: dict[str, Any] = {"sync_token": sync_token}
+        if self._ratelimit_remaining == 0:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=(
+                    f"todoist rate limit exhausted; resets at {self._ratelimit_resets_at}"
+                ),
+            )
+        data: dict[str, Any] = {}
+        if sync_token is not None:
+            data["sync_token"] = sync_token
         if resource_types is not None:
-            data["resource_types"] = _json.dumps(resource_types)
+            data["resource_types"] = json.dumps(resource_types)
         if commands is not None:
-            data["commands"] = _json.dumps(commands)
+            data["commands"] = json.dumps(commands)
         try:
             resp = await http.post(_SYNC_PATH, data=data)
         except httpx.HTTPError as e:
@@ -134,9 +143,20 @@ class _TodoistClient:
                 backend=_BACKEND,
                 message=f"todoist upstream error: {resp.status_code}",
             )
+        if resp.status_code == 429:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"todoist rate limit (429); resets at {self._ratelimit_resets_at}",
+            )
         if resp.status_code != 200:
             raise AdapterError(
                 backend=_BACKEND,
                 message=f"unexpected sync status: {resp.status_code}",
             )
-        return resp.json()  # type: ignore[no-any-return]
+        body = resp.json()
+        if not isinstance(body, dict):
+            raise AdapterError(
+                backend=_BACKEND,
+                message="todoist returned non-object sync response",
+            )
+        return body
