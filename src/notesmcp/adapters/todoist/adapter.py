@@ -4,10 +4,23 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
+from uuid import uuid4
 
+from notesmcp.adapters.todoist._mapping import (
+    item_to_add_command_args,
+    item_to_cache_row,
+    item_to_update_command_args,
+)
 from notesmcp.adapters.todoist.cache import _Cache
 from notesmcp.adapters.todoist.client import _TodoistClient
-from notesmcp.core.ids import ItemId, ProjectId
+from notesmcp.core.errors import (
+    AdapterError,
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+)
+from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 
 logger = logging.getLogger(__name__)
@@ -53,13 +66,116 @@ class TodoistAdapter:
         raise NotImplementedError("get_item lands in W3.13")
 
     async def create_item(self, item: Item) -> None:
-        raise NotImplementedError("create_item lands in W3.10")
+        if await self._cache.get_item_row(item.id) is not None:
+            raise ConflictError(f"item {item.id} already exists")
+        project_td_id = await self._resolve_project_td_id(item.project_id)
+        label_names = await self._resolve_label_names(item.tag_ids)
+        cmd_uuid = str(uuid4())
+        cmd: dict[str, Any] = {
+            "type": "item_add",
+            "uuid": cmd_uuid,
+            "temp_id": item.id,
+            "args": item_to_add_command_args(
+                item, project_td_id=project_td_id, label_names=label_names
+            ),
+        }
+        resp = await self._client.sync(commands=[cmd])
+        self._sync_status_error(resp, cmd_uuid)
+        td_id = resp["temp_id_mapping"][item.id]
+        api_item = next(
+            (i for i in resp.get("items", []) if i["id"] == td_id), None
+        )
+        if api_item is None:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"item_add response missing item with td_id {td_id}",
+            )
+        row = item_to_cache_row(api_item)
+        row["id"] = item.id
+        row["project_id"] = item.project_id
+        row["due_at"] = item.due_at.isoformat() if item.due_at else None
+        row["snoozed_until"] = (
+            item.snoozed_until.isoformat() if item.snoozed_until else None
+        )
+        row["archived"] = 1 if item.archived else 0
+        if item.done and not bool(api_item.get("checked")):
+            complete_uuid = str(uuid4())
+            complete_cmd: dict[str, Any] = {
+                "type": "item_complete",
+                "uuid": complete_uuid,
+                "args": {"id": td_id},
+            }
+            complete_resp = await self._client.sync(commands=[complete_cmd])
+            self._sync_status_error(complete_resp, complete_uuid)
+            row["state"] = "closed"
+        await self._cache.upsert_item(row)
+        await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
     async def update_item(self, item: Item) -> None:
-        raise NotImplementedError("update_item lands in W3.10")
+        current = await self._cache.get_item_row(item.id)
+        if current is None:
+            raise NotFoundError(f"item {item.id} not found")
+        td_id: str = current["td_id"]
+        project_td_id = await self._resolve_project_td_id(item.project_id)
+        label_names = await self._resolve_label_names(item.tag_ids)
+        currently_done = current["state"] == "closed"
+        commands: list[dict[str, Any]] = []
+        cmd_uuid = str(uuid4())
+        commands.append({
+            "type": "item_update",
+            "uuid": cmd_uuid,
+            "args": item_to_update_command_args(
+                item,
+                td_id=td_id,
+                project_td_id=project_td_id,
+                label_names=label_names,
+            ),
+        })
+        complete_uuid: str | None = None
+        if item.done and not currently_done:
+            complete_uuid = str(uuid4())
+            commands.append({
+                "type": "item_complete",
+                "uuid": complete_uuid,
+                "args": {"id": td_id},
+            })
+        elif not item.done and currently_done:
+            complete_uuid = str(uuid4())
+            commands.append({
+                "type": "item_uncomplete",
+                "uuid": complete_uuid,
+                "args": {"id": td_id},
+            })
+        resp = await self._client.sync(commands=commands)
+        self._sync_status_error(resp, cmd_uuid)
+        if complete_uuid is not None:
+            self._sync_status_error(resp, complete_uuid)
+        api_item = next(
+            (i for i in resp.get("items", []) if i["id"] == td_id), None
+        )
+        if api_item is not None:
+            row = item_to_cache_row(api_item)
+        else:
+            # API may not echo unchanged items; patch the current row.
+            row = dict(current)
+            row["title"] = item.title
+            row["body"] = item.body
+        row["id"] = item.id
+        row["project_id"] = item.project_id
+        row["due_at"] = item.due_at.isoformat() if item.due_at else None
+        row["snoozed_until"] = (
+            item.snoozed_until.isoformat() if item.snoozed_until else None
+        )
+        row["archived"] = 1 if item.archived else 0
+        if complete_uuid is not None:
+            row["state"] = "closed" if item.done else "open"
+        await self._cache.upsert_item(row)
+        await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
     async def archive_item(self, item_id: ItemId) -> None:
-        raise NotImplementedError("archive_item lands in W3.10")
+        if await self._cache.get_item_row(item_id) is None:
+            raise NotFoundError(f"item {item_id} not found")
+        await self._cache.set_item_archived(item_id, True)
 
     async def find_items(self, query: ItemQuery) -> list[Item]:
         raise NotImplementedError("find_items lands in W3.13")
@@ -99,6 +215,44 @@ class TodoistAdapter:
 
     async def search(self, text: str, limit: int = 50) -> list[Item]:
         raise NotImplementedError("search lands in W3.13")
+
+    # Private helpers --------------------------------------------------------
+
+    async def _resolve_project_td_id(self, project_id: ProjectId | None) -> str | None:
+        if project_id is None:
+            return None
+        td_id = await self._cache.get_project_td_id(project_id)
+        if td_id is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return td_id
+
+    async def _resolve_label_names(self, tag_ids: frozenset[TagId]) -> list[str]:
+        names: list[str] = []
+        for tid in tag_ids:
+            name = await self._cache.get_tag_name(tid)
+            if name is None:
+                raise NotFoundError(f"tag {tid} not found")
+            names.append(name)
+        return names
+
+    def _sync_status_error(self, resp: dict[str, Any], cmd_uuid: str) -> None:
+        """Raise for a non-ok sync_status entry; no-op if status is ok."""
+        status = resp.get("sync_status", {}).get(cmd_uuid)
+        if status == "ok" or status is None:
+            return
+        if not isinstance(status, dict):
+            raise AdapterError(
+                backend=_BACKEND, message=f"unexpected sync_status: {status}"
+            )
+        code = status.get("error_code")
+        msg = status.get("error", "")
+        if code in (22, 25):
+            raise NotFoundError(f"todoist: {msg}")
+        if code in (8, 15, 28):
+            raise ValidationError(field="payload", reason=msg)
+        raise AdapterError(
+            backend=_BACKEND, message=f"todoist command failed (code {code}): {msg}"
+        )
 
 
 __all__ = ["TodoistAdapter"]
