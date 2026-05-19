@@ -128,3 +128,112 @@ async def test_set_item_tag_ids_replaces_set(tmp_path: Path) -> None:
         assert await c.get_item_tag_ids("i1") == frozenset({"t1"})
     finally:
         await c.close()
+
+
+async def test_dependencies_with_source(tmp_path: Path) -> None:
+    c = await _open(tmp_path)
+    try:
+        for n in (1, 2):
+            await c.upsert_item({
+                "id": f"i{n}", "td_id": f"td-{n}", "title": f"t{n}", "body": "",
+                "state": "open", "closed_at": None,
+                "due_at": None, "snoozed_until": None,
+                "project_id": None, "priority": 1,
+                "created_at": "2026-05-19T00:00:00+00:00",
+                "updated_at": "2026-05-19T00:00:00+00:00",
+                "archived": 0,
+            })
+        await c.add_dependency("i1", "i2", source="user")
+        assert await c.list_blockers("i2") == ["i1"]
+        assert await c.list_blocked_by("i1") == ["i2"]
+        await c.remove_dependency("i1", "i2")
+        assert await c.list_blockers("i2") == []
+        # subtask-source dep
+        await c.add_dependency("i1", "i2", source="subtask")
+        await c.remove_subtask_dependencies("i2")
+        assert await c.list_blockers("i2") == []
+    finally:
+        await c.close()
+
+
+async def test_find_item_rows_archive_and_done_filters(tmp_path: Path) -> None:
+    c = await _open(tmp_path)
+    try:
+        for n, archived, state in ((1, 0, "open"), (2, 1, "open"), (3, 0, "closed")):
+            await c.upsert_item({
+                "id": f"i{n}", "td_id": f"td-{n}", "title": f"t{n}", "body": "",
+                "state": state, "closed_at": None,
+                "due_at": None, "snoozed_until": None,
+                "project_id": None, "priority": 1,
+                "created_at": "2026-05-19T00:00:00+00:00",
+                "updated_at": "2026-05-19T00:00:00+00:00",
+                "archived": archived,
+            })
+        # Default: excludes archived
+        rows = await c.find_item_rows()
+        ids = {r["id"] for r in rows}
+        assert ids == {"i1", "i3"}
+        # done=False excludes closed
+        rows = await c.find_item_rows(done=False)
+        ids = {r["id"] for r in rows}
+        assert ids == {"i1"}
+    finally:
+        await c.close()
+
+
+async def test_search_item_rows_uses_fts(tmp_path: Path) -> None:
+    c = await _open(tmp_path)
+    try:
+        await c.upsert_item({
+            "id": "i1", "td_id": "td-1", "title": "redis migration", "body": "",
+            "state": "open", "closed_at": None,
+            "due_at": None, "snoozed_until": None,
+            "project_id": None, "priority": 1,
+            "created_at": "2026-05-19T00:00:00+00:00",
+            "updated_at": "2026-05-19T00:00:00+00:00",
+            "archived": 0,
+        })
+        await c.upsert_item({
+            "id": "i2", "td_id": "td-2", "title": "postgres tuning", "body": "",
+            "state": "open", "closed_at": None,
+            "due_at": None, "snoozed_until": None,
+            "project_id": None, "priority": 1,
+            "created_at": "2026-05-19T00:00:00+00:00",
+            "updated_at": "2026-05-19T00:00:00+00:00",
+            "archived": 0,
+        })
+        rows = await c.search_item_rows("redis", limit=10)
+        assert [r["id"] for r in rows] == ["i1"]
+    finally:
+        await c.close()
+
+
+async def test_sync_state_round_trip(tmp_path: Path) -> None:
+    c = await _open(tmp_path)
+    try:
+        assert await c.get_sync_state("sync_token") is None
+        await c.set_sync_state("sync_token", "abc123")
+        assert await c.get_sync_state("sync_token") == "abc123"
+    finally:
+        await c.close()
+
+
+async def test_list_project_rows_filters_archived(tmp_path: Path) -> None:
+    c = await _open(tmp_path)
+    try:
+        await c.upsert_project({
+            "id": "p1", "td_id": "tp-1", "name": "P1", "parent_id": None,
+            "archived": 0,
+            "created_at": "2026-05-19T00:00:00+00:00",
+            "updated_at": "2026-05-19T00:00:00+00:00",
+        })
+        await c.upsert_project({
+            "id": "p2", "td_id": "tp-2", "name": "P2", "parent_id": None,
+            "archived": 1,
+            "created_at": "2026-05-19T00:00:00+00:00",
+            "updated_at": "2026-05-19T00:00:00+00:00",
+        })
+        assert {r["id"] for r in await c.list_project_rows()} == {"p1"}
+        assert {r["id"] for r in await c.list_project_rows(include_archived=True)} == {"p1", "p2"}
+    finally:
+        await c.close()
