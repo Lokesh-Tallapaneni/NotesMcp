@@ -11,6 +11,8 @@ from notesmcp.adapters.todoist._mapping import (
     item_to_add_command_args,
     item_to_cache_row,
     item_to_update_command_args,
+    label_to_cache_row,
+    project_to_cache_row,
 )
 from notesmcp.adapters.todoist.cache import _Cache
 from notesmcp.adapters.todoist.client import _TodoistClient
@@ -185,19 +187,120 @@ class TodoistAdapter:
         raise NotImplementedError("get_project lands in W3.12")
 
     async def create_project(self, project: Project) -> None:
-        raise NotImplementedError("create_project lands in W3.12")
+        rows = await self._cache.list_project_rows(include_archived=True)
+        if any(r["id"] == project.id for r in rows):
+            raise ConflictError(f"project {project.id} already exists")
+        parent_td_id: str | None = None
+        if project.parent_id is not None:
+            parent_td_id = await self._cache.get_project_td_id(project.parent_id)
+            if parent_td_id is None:
+                raise NotFoundError(f"parent project {project.parent_id} not found")
+        cmd_uuid = str(uuid4())
+        args: dict[str, Any] = {"name": project.name}
+        if parent_td_id is not None:
+            args["parent_id"] = parent_td_id
+        if project.archived:
+            args["is_archived"] = True
+        cmd = {
+            "type": "project_add",
+            "uuid": cmd_uuid,
+            "temp_id": project.id,
+            "args": args,
+        }
+        resp = await self._client.sync(commands=[cmd])
+        self._sync_status_error(resp, cmd_uuid)
+        td_id = resp["temp_id_mapping"][project.id]
+        api_project = next(p for p in resp.get("projects", []) if p["id"] == td_id)
+        row = project_to_cache_row(api_project)
+        row["id"] = project.id
+        row["parent_id"] = project.parent_id
+        await self._cache.upsert_project(row)
 
     async def update_project(self, project: Project) -> None:
-        raise NotImplementedError("update_project lands in W3.12")
+        if project.parent_id is not None:
+            cursor: str | None = str(project.parent_id)
+            seen: set[str] = set()
+            rows = await self._cache.list_project_rows(include_archived=True)
+            rows_by_id = {r["id"]: r for r in rows}
+            while cursor is not None:
+                if cursor == str(project.id):
+                    raise CycleError(
+                        f"project {project.id} parent would create cycle"
+                    )
+                if cursor in seen:
+                    break
+                seen.add(cursor)
+                parent_row = rows_by_id.get(cursor)
+                cursor = parent_row.get("parent_id") if parent_row else None
+        td_id = await self._cache.get_project_td_id(project.id)
+        if td_id is None:
+            raise NotFoundError(f"project {project.id} not found")
+        cmd_uuid = str(uuid4())
+        args: dict[str, Any] = {"id": td_id, "name": project.name}
+        cmd = {"type": "project_update", "uuid": cmd_uuid, "args": args}
+        resp = await self._client.sync(commands=[cmd])
+        self._sync_status_error(resp, cmd_uuid)
+        api_project = next(p for p in resp.get("projects", []) if p["id"] == td_id)
+        row = project_to_cache_row(api_project)
+        row["id"] = project.id
+        row["parent_id"] = project.parent_id
+        row["archived"] = int(project.archived)
+        await self._cache.upsert_project(row)
 
     async def archive_project(self, project_id: ProjectId) -> None:
-        raise NotImplementedError("archive_project lands in W3.12")
+        td_id = await self._cache.get_project_td_id(project_id)
+        if td_id is None:
+            raise NotFoundError(f"project {project_id} not found")
+        cmd_uuid = str(uuid4())
+        cmd = {"type": "project_archive", "uuid": cmd_uuid, "args": {"id": td_id}}
+        resp = await self._client.sync(commands=[cmd])
+        self._sync_status_error(resp, cmd_uuid)
+        project_match = next(
+            (p for p in resp.get("projects", []) if p["id"] == td_id), None
+        )
+        if project_match is not None:
+            row = project_to_cache_row(project_match)
+            row["id"] = project_id
+            existing = await self._cache.list_project_rows(include_archived=True)
+            existing_row = next((r for r in existing if r["id"] == project_id), None)
+            row["parent_id"] = existing_row.get("parent_id") if existing_row else None
+            await self._cache.upsert_project(row)
+        else:
+            existing = await self._cache.list_project_rows(include_archived=True)
+            existing_row = next((r for r in existing if r["id"] == project_id), None)
+            if existing_row is not None:
+                existing_row["archived"] = 1
+                await self._cache.upsert_project(existing_row)
 
     async def list_projects(self, include_archived: bool = False) -> list[Project]:
         raise NotImplementedError("list_projects lands in W3.13")
 
     async def get_or_create_tag(self, name: str) -> Tag:
-        raise NotImplementedError("get_or_create_tag lands in W3.12")
+        existing_id = await self._cache.get_tag_id_by_name(name)
+        if existing_id is not None:
+            return Tag(id=TagId(existing_id), name=name)
+        if name in ("p1", "p2", "p3") or name.startswith("section:"):
+            synthetic_id = f"td-tag-{name}"
+            await self._cache.upsert_tag({"id": synthetic_id, "td_id": None, "name": name})
+            return Tag(id=TagId(synthetic_id), name=name)
+        cmd_uuid = str(uuid4())
+        cmd = {
+            "type": "label_add",
+            "uuid": cmd_uuid,
+            "temp_id": f"label-{name}",
+            "args": {"name": name},
+        }
+        resp = await self._client.sync(commands=[cmd])
+        self._sync_status_error(resp, cmd_uuid)
+        td_id = resp["temp_id_mapping"][f"label-{name}"]
+        api_label = next(
+            (lbl for lbl in resp.get("labels", []) if lbl["id"] == td_id), None
+        )
+        if api_label is None:
+            api_label = {"id": td_id, "name": name}
+        row = label_to_cache_row(api_label)
+        await self._cache.upsert_tag(row)
+        return Tag(id=TagId(row["id"]), name=name)
 
     async def list_tags(self) -> list[Tag]:
         raise NotImplementedError("list_tags lands in W3.13")
