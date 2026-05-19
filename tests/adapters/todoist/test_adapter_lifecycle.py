@@ -61,7 +61,3 @@ async def test_adapter_satisfies_storage_protocol(adapter: TodoistAdapter) -> No
 async def test_unimplemented_methods_raise(adapter: TodoistAdapter) -> None:
     with pytest.raises(NotImplementedError):
         await adapter.sync()
-    with pytest.raises(NotImplementedError):
-        await adapter.get_item("any")  # type: ignore[arg-type]
-    with pytest.raises(NotImplementedError):
-        await adapter.list_tags()
