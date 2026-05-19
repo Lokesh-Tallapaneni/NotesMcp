@@ -33,7 +33,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    storage_backend: Literal["sqlite", "postgres"] = "sqlite"
+    storage_backend: Literal["sqlite", "postgres", "github"] = "sqlite"
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
     postgres_url: str | None = None
     postgres_pool_min: int = 1
@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     web_port: int = 8765
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["text", "json"] = "text"
+    github_token: str | None = None
+    github_owner: str | None = None
+    github_repo: str | None = None
+    github_cache_path: Path = Field(
+        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "github_cache.db"
+    )
+    github_request_timeout: float = 30.0
 
     @field_validator("web_port")
     @classmethod
@@ -61,4 +68,17 @@ class Settings(BaseSettings):
             )
         if self.postgres_pool_min > self.postgres_pool_max:
             raise ValueError("postgres_pool_min must be <= postgres_pool_max")
+        if self.storage_backend == "github":
+            missing = [
+                name for name, val in (
+                    ("NOTESMCP_GITHUB_TOKEN", self.github_token),
+                    ("NOTESMCP_GITHUB_OWNER", self.github_owner),
+                    ("NOTESMCP_GITHUB_REPO", self.github_repo),
+                )
+                if not val
+            ]
+            if missing:
+                raise ValueError(
+                    f"storage_backend=github requires {', '.join(missing)}"
+                )
         return self

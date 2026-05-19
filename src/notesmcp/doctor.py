@@ -8,7 +8,10 @@ import sys
 from notesmcp.bootstrap import build_adapter
 from notesmcp.config import Settings
 
-_SECRET_FIELDS = {"api_key", "token", "password", "connection_string", "postgres_url"}
+_SECRET_FIELDS = {
+    "api_key", "token", "password", "connection_string",
+    "postgres_url", "github_token",
+}
 
 
 def _redact(d: dict[str, object]) -> dict[str, object]:

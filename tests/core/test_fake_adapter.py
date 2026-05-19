@@ -119,3 +119,9 @@ async def test_schema_versions_returns_list_of_ints() -> None:
     adapter = FakeAdapter()
     versions = await adapter.schema_versions()
     assert versions == [1]
+
+
+async def test_sync_is_no_op() -> None:
+    adapter = FakeAdapter()
+    await adapter.sync()
+    await adapter.sync()

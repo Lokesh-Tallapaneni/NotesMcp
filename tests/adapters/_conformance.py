@@ -135,3 +135,7 @@ class ConformanceTests:
         assert all(isinstance(v, int) for v in versions)
         assert versions == sorted(versions)
         assert len(versions) >= 1
+
+    async def test_sync_is_idempotent(self, adapter: Any) -> None:
+        await adapter.sync()
+        await adapter.sync()

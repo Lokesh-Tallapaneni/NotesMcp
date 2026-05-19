@@ -32,6 +32,9 @@ class FakeAdapter:
     async def migrate(self) -> None:
         return None
 
+    async def sync(self) -> None:
+        return None
+
     async def schema_versions(self) -> list[int]:
         return [1]
 

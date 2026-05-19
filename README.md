@@ -72,6 +72,45 @@ If you set `NOTESMCP_STORAGE_BACKEND=postgres` without `NOTESMCP_POSTGRES_URL`,
 the process fails fast at startup with a clear message. No lazy-fail on first
 query.
 
+## GitHub Issues backend
+
+Use a GitHub repository's Issues as the storage. Each item is a GitHub issue, each project a milestone, and tags map to labels. A local SQLite cache mirrors the repo for fast reads and full-text search; writes go to GitHub first, then the cache. Pull updates with the `github_sync` MCP tool.
+
+```bash
+NOTESMCP_STORAGE_BACKEND=github
+NOTESMCP_GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
+NOTESMCP_GITHUB_OWNER=your-username-or-org
+NOTESMCP_GITHUB_REPO=your-repo
+# Optional:
+# NOTESMCP_GITHUB_CACHE_PATH=/full/path/to/github_cache.db
+# NOTESMCP_GITHUB_REQUEST_TIMEOUT=30.0
+```
+
+### Token
+
+Create a fine-grained personal access token at
+https://github.com/settings/personal-access-tokens with **Issues: Read and write** and (optionally) **Metadata: Read** for the target repository. Classic PATs with the `repo` scope also work but grant more access than this backend needs.
+
+### What works
+
+- Items map to issues (open/closed = task done/undone).
+- Tags map to labels (created on demand via `get_or_create_tag`).
+- Projects map to milestones (flat — milestone hierarchy isn't a GitHub concept; `parent_id` is stored only in the local cache).
+- Dependencies, snooze, due dates, and archive are stored **only in the local cache** — GitHub has no first-class concept for them.
+- Full-text search runs against the local cache (SQLite FTS5). Run `github_sync` to refresh after editing issues on GitHub.
+
+### Sync model
+
+- First sync: `github_sync` pulls all labels, milestones, and issues.
+- Subsequent syncs use `since=last_sync_at` so only changed issues are fetched.
+- Pull requests are skipped (the issues endpoint returns both).
+
+### Caveats
+
+- Cache local-only fields (`due_at`, `snoozed_until`, `archived`, `parent_id`, dependencies) are wiped if you delete the cache file.
+- Rate limit: each sync touches ~3 endpoints + 1 request per pagination page. The adapter refuses to call when the rate limit hits zero; use `github_sync_status` to inspect the remaining count and reset time.
+- Issues touched concurrently from inside and outside Claude can diverge until the next `github_sync`.
+
 ## Claude Code wiring
 
 Add to your Claude Code MCP config:

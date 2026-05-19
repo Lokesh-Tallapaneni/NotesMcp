@@ -68,8 +68,11 @@ def configure_logging(*, level: str = "INFO", fmt: Literal["text", "json"] = "te
     quiet_loggers = (
         "notesmcp.adapters.sqlite",
         "notesmcp.adapters.postgres",
+        "notesmcp.adapters.github",
         "psycopg",
         "psycopg.pool",
+        "httpx",
+        "httpcore",
     )
     for name in quiet_loggers:
         logging.getLogger(name).setLevel(max(logging.WARNING, logging.getLevelName(level)))

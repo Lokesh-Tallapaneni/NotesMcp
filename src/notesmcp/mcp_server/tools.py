@@ -5,7 +5,10 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
+
+if TYPE_CHECKING:
+    from notesmcp.adapters.github import GitHubAdapter
 
 from notesmcp.core.errors import (
     AdapterError,
@@ -254,6 +257,30 @@ class Tools:
             "still_open": [_serialize_item(i) for i in b.still_open],
             "stale": [_serialize_item(i) for i in b.stale],
         }
+
+    @_wrap_errors
+    async def github_sync(self) -> dict[str, Any]:
+        adapter = self._require_github_adapter()
+        from datetime import UTC, datetime  # local import keeps top imports clean
+        t0 = datetime.now(UTC)
+        await adapter.sync()
+        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
+        return {"ok": True, "duration_ms": duration_ms}
+
+    @_wrap_errors
+    async def github_sync_status(self) -> dict[str, Any]:
+        adapter = self._require_github_adapter()
+        return await adapter.sync_status()
+
+    def _require_github_adapter(self) -> GitHubAdapter:
+        from notesmcp.adapters.github import GitHubAdapter
+        adapter = getattr(self._svc, "_adapter", None)
+        if not isinstance(adapter, GitHubAdapter):
+            raise AdapterError(
+                backend="github",
+                message="this tool requires storage_backend=github",
+            )
+        return adapter
 
 
 def build_tools(service: ItemService) -> Tools:

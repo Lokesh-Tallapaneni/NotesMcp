@@ -1,0 +1,19 @@
+"""Doctor redacts secret fields."""
+
+from __future__ import annotations
+
+from notesmcp.doctor import _redact
+
+
+def test_redact_hides_github_token() -> None:
+    d = {"github_token": "ghp_secret123", "github_owner": "o"}
+    redacted = _redact(d)
+    assert redacted["github_token"] == "***"
+    assert redacted["github_owner"] == "o"
+
+
+def test_redact_hides_postgres_url() -> None:
+    d = {"postgres_url": "postgresql://u:p@h/db", "sqlite_path": "/tmp/x.db"}
+    redacted = _redact(d)
+    assert redacted["postgres_url"] == "***"
+    assert redacted["sqlite_path"] == "/tmp/x.db"

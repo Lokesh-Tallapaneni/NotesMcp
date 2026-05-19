@@ -104,7 +104,9 @@ async def test_find_items_filters_by_due(adapter: SQLiteAdapter) -> None:
 
 
 async def test_find_items_excludes_snoozed_by_default(adapter: SQLiteAdapter) -> None:
-    future_snooze = _item(snoozed_until=_now() + timedelta(days=1))
+    # snooze must be in the future relative to real wall-clock, since the
+    # adapter compares snoozed_until against datetime.now(UTC), not _now()
+    future_snooze = _item(snoozed_until=datetime.now(UTC) + timedelta(days=365))
     await adapter.create_item(future_snooze)
     assert future_snooze not in await adapter.find_items(ItemQuery())
     assert future_snooze in await adapter.find_items(ItemQuery(include_snoozed=True))
