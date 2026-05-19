@@ -58,6 +58,3 @@ async def test_adapter_satisfies_storage_protocol(adapter: TodoistAdapter) -> No
     assert isinstance(adapter, StorageAdapter)
 
 
-async def test_unimplemented_methods_raise(adapter: TodoistAdapter) -> None:
-    with pytest.raises(NotImplementedError):
-        await adapter.sync()

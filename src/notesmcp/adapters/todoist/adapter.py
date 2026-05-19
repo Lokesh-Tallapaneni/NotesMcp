@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -12,7 +13,11 @@ from notesmcp.adapters.todoist._mapping import (
     item_to_cache_row,
     item_to_update_command_args,
     label_to_cache_row,
+    priority_tag_for,
     project_to_cache_row,
+    section_tag_for,
+    synthetic_priority_tag_id,
+    synthetic_section_tag_id,
 )
 from notesmcp.adapters.todoist._row import (
     row_to_item,
@@ -65,10 +70,138 @@ class TodoistAdapter:
     async def schema_versions(self) -> list[int]:
         return await self._cache.schema_versions()
 
-    # StorageAdapter Protocol methods — implemented in later wave tasks
-
     async def sync(self) -> None:
-        raise NotImplementedError("sync lands in W3.14")
+        token = await self._cache.get_sync_state("sync_token") or "*"
+        resp = await self._client.sync(
+            sync_token=token,
+            resource_types=["projects", "items", "labels", "sections"],
+        )
+        # Order: projects → labels → sections (synthesize tags) → items
+        await self._apply_projects(resp.get("projects", []))
+        await self._apply_labels(resp.get("labels", []))
+        sections_by_td_id = await self._apply_sections(resp.get("sections", []))
+        await self._apply_items(resp.get("items", []), sections_by_td_id)
+        new_token = resp.get("sync_token")
+        if new_token:
+            await self._cache.set_sync_state("sync_token", new_token)
+        await self._cache.set_sync_state(
+            "last_sync_at", datetime.now(UTC).isoformat()
+        )
+        logger.info(
+            "todoist sync completed",
+            extra={"ratelimit_remaining": self._client.ratelimit_remaining},
+        )
+
+    async def _apply_projects(self, api_projects: list[dict[str, Any]]) -> None:
+        for api_project in api_projects:
+            if api_project.get("is_deleted"):
+                td_id = api_project["id"]
+                existing_id = await self._cache.get_project_id_by_td_id(td_id)
+                if existing_id is not None:
+                    existing_rows = await self._cache.list_project_rows(
+                        include_archived=True
+                    )
+                    existing_row = next(
+                        (r for r in existing_rows if r["id"] == existing_id), None
+                    )
+                    if existing_row is not None:
+                        existing_row["archived"] = 1
+                        await self._cache.upsert_project(existing_row)
+                continue
+            row = project_to_cache_row(api_project)
+            existing_id = await self._cache.get_project_id_by_td_id(api_project["id"])
+            if existing_id is not None:
+                row["id"] = existing_id
+                existing_rows = await self._cache.list_project_rows(
+                    include_archived=True
+                )
+                existing_row = next(
+                    (r for r in existing_rows if r["id"] == existing_id), None
+                )
+                if existing_row is not None:
+                    row["parent_id"] = existing_row.get("parent_id")
+            await self._cache.upsert_project(row)
+
+    async def _apply_labels(self, api_labels: list[dict[str, Any]]) -> None:
+        for api_label in api_labels:
+            if api_label.get("is_deleted"):
+                continue
+            row = label_to_cache_row(api_label)
+            existing_id = await self._cache.get_tag_id_by_name(api_label["name"])
+            if existing_id is not None:
+                row["id"] = existing_id
+            await self._cache.upsert_tag(row)
+
+    async def _apply_sections(
+        self, api_sections: list[dict[str, Any]]
+    ) -> dict[str, str]:
+        """Synthesize section:<name> tags. Returns {section_td_id: tag_id}."""
+        result: dict[str, str] = {}
+        for api_section in api_sections:
+            if api_section.get("is_deleted"):
+                continue
+            name = api_section["name"]
+            tag_id = synthetic_section_tag_id(name)
+            await self._cache.upsert_tag({
+                "id": tag_id, "td_id": None, "name": section_tag_for(name),
+            })
+            result[api_section["id"]] = tag_id
+        return result
+
+    async def _apply_items(
+        self,
+        api_items: list[dict[str, Any]],
+        sections_by_td_id: dict[str, str],
+    ) -> None:
+        for api_item in api_items:
+            td_id = api_item["id"]
+            if api_item.get("is_deleted"):
+                existing_id = await self._cache.get_item_id_by_td_id(td_id)
+                if existing_id is not None:
+                    await self._cache.delete_item(existing_id)
+                continue
+            row = item_to_cache_row(api_item)
+            existing_id = await self._cache.get_item_id_by_td_id(td_id)
+            if existing_id is not None:
+                row["id"] = existing_id
+                existing_row = await self._cache.get_item_row(existing_id)
+                if existing_row is not None:
+                    row["snoozed_until"] = existing_row["snoozed_until"]
+                    row["archived"] = existing_row["archived"]
+            if row["project_id"] is not None:
+                proj_td_id = api_item.get("project_id")
+                if proj_td_id:
+                    cached_pid = await self._cache.get_project_id_by_td_id(proj_td_id)
+                    if cached_pid is not None:
+                        row["project_id"] = cached_pid
+            await self._cache.upsert_item(row)
+            tag_ids: set[str] = set()
+            for label_name in api_item.get("labels", []) or []:
+                tid = await self._cache.get_tag_id_by_name(label_name)
+                if tid:
+                    tag_ids.add(tid)
+            prio = api_item.get("priority", 1)
+            tag_name = priority_tag_for(prio)
+            if tag_name:
+                synth_tag_id = synthetic_priority_tag_id(prio)
+                await self._cache.upsert_tag({
+                    "id": synth_tag_id, "td_id": None, "name": tag_name,
+                })
+                tag_ids.add(synth_tag_id)
+            section_id = api_item.get("section_id")
+            if section_id and section_id in sections_by_td_id:
+                tag_ids.add(sections_by_td_id[section_id])
+            await self._cache.set_item_tag_ids(row["id"], tag_ids)
+            await self._cache.remove_subtask_dependencies(row["id"])
+            parent_td_id = api_item.get("parent_id")
+            if parent_td_id:
+                parent_local_id = await self._cache.get_item_id_by_td_id(parent_td_id)
+                if parent_local_id is not None and not await self._cache.has_dep_cycle(
+                    parent_local_id, row["id"]
+                ):
+                    await self._cache.add_dependency(
+                        parent_local_id, row["id"], source="subtask"
+                    )
 
     async def get_item(self, item_id: ItemId) -> Item:
         row = await self._cache.get_item_row(item_id)
