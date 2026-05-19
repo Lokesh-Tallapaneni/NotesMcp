@@ -111,6 +111,48 @@ https://github.com/settings/personal-access-tokens with **Issues: Read and write
 - Rate limit: each sync touches ~3 endpoints + 1 request per pagination page. The adapter refuses to call when the rate limit hits zero; use `github_sync_status` to inspect the remaining count and reset time.
 - Issues touched concurrently from inside and outside Claude can diverge until the next `github_sync`.
 
+## Todoist backend
+
+Use your Todoist account as the storage. Each item is a Todoist task, each project a Todoist project, and tags map to Todoist labels. A local SQLite cache mirrors your account for fast reads and full-text search; writes go to Todoist's Sync API first (one command per write), then the cache. Pull updates with the `todoist_sync` MCP tool.
+
+```bash
+NOTESMCP_STORAGE_BACKEND=todoist
+NOTESMCP_TODOIST_TOKEN=your_personal_api_token
+# Optional:
+# NOTESMCP_TODOIST_CACHE_PATH=/full/path/to/todoist_cache.db
+# NOTESMCP_TODOIST_REQUEST_TIMEOUT=30.0
+```
+
+### Token
+
+Get your Personal API token from Todoist Settings → Integrations → Developer → API token. The token grants full access to your account (it is the credential — keep it secret, don't paste it in chat).
+
+### What works
+
+- Items map to Todoist tasks (`content` → title, `description` → body, `checked` → done).
+- Tags map to Todoist labels (created on demand via `get_or_create_tag`).
+- Projects use native parent_id hierarchy — sub-projects survive round-trip.
+- Priorities 2/3/4 surface as synthetic tags `p3` / `p2` / `p1` (Todoist priority 4 = urgent → our `p1`). Priority 1 (default) gets no tag.
+- Sections surface as synthetic tags `section:<name>`.
+- Subtasks collapse to local dependencies (parent blocks child, `source='subtask'`).
+- User-added dependencies, snooze, archived flag are stored **only in the local cache**.
+- Full-text search runs against the local cache (SQLite FTS5). Run `todoist_sync` to refresh after editing in Todoist directly.
+
+### Sync model
+
+- First sync: `todoist_sync` pulls all projects, labels, sections, and tasks.
+- Subsequent syncs use Todoist's native `sync_token` for incremental fetch (only changed entities).
+- Pull requests, archived projects: handled per Todoist's response.
+
+### Caveats
+
+- Comments (task notes) are not synced.
+- Priority/section changes do not round-trip to Todoist — synthetic tags are derived during sync, not pushed back. Toggling `p1` locally won't change the task's priority in Todoist.
+- Recurring tasks: we store only the next occurrence. When you complete a recurring task in Todoist, it auto-advances on the server; our next `sync()` picks up the new date.
+- Subtask hierarchy collapses to a chain of dependencies; deeply nested trees become linear blockers.
+- Local-only fields (`snoozed_until`, `archived`, user-added deps) are lost if the cache file is deleted.
+- Rate limit: ~450 partial-sync requests per 15 minutes per user; the adapter refuses calls when the limit hits zero (check `todoist_sync_status`).
+
 ## Claude Code wiring
 
 Add to your Claude Code MCP config:
