@@ -17,3 +17,10 @@ def test_redact_hides_postgres_url() -> None:
     redacted = _redact(d)
     assert redacted["postgres_url"] == "***"
     assert redacted["sqlite_path"] == "/tmp/x.db"
+
+
+def test_redact_hides_todoist_token() -> None:
+    d = {"todoist_token": "td_secret_xyz", "todoist_cache_path": "/tmp/x.db"}
+    redacted = _redact(d)
+    assert redacted["todoist_token"] == "***"
+    assert redacted["todoist_cache_path"] == "/tmp/x.db"
