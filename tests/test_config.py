@@ -130,3 +130,41 @@ def test_github_settings_unaffected_for_sqlite(
     s = Settings()
     assert s.storage_backend == "sqlite"
     assert s.github_token is None
+
+
+# --- Todoist backend validation ---
+
+
+def test_todoist_backend_requires_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "todoist")
+    monkeypatch.delenv("NOTESMCP_TODOIST_TOKEN", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_TODOIST_TOKEN"):
+        Settings()
+
+
+def test_todoist_backend_loads_when_token_present(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "todoist")
+    monkeypatch.setenv("NOTESMCP_TODOIST_TOKEN", "td_test")
+    s = Settings()
+    assert s.storage_backend == "todoist"
+    assert s.todoist_token == "td_test"
+    assert s.todoist_request_timeout == 30.0
+
+
+def test_todoist_token_optional_for_other_backends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
+    monkeypatch.delenv("NOTESMCP_TODOIST_TOKEN", raising=False)
+    s = Settings()
+    assert s.storage_backend == "sqlite"
+    assert s.todoist_token is None
