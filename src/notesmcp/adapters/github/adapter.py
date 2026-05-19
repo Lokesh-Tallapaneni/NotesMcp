@@ -203,6 +203,10 @@ class GitHubAdapter:
         row = issue_to_cache_row(issue, etag=resp.headers.get("ETag"))
         # Override deterministic id with the service-provided id
         row["id"] = item.id
+        # Override deterministic project_id with the service-provided one — the
+        # FK in gh_items.project_id references gh_projects.id, which uses the
+        # service id (not the gh-milestone-{number} key).
+        row["project_id"] = item.project_id
         # Re-overlay local-only fields from the inbound Item
         row["due_at"] = item.due_at.isoformat() if item.due_at else None
         row["snoozed_until"] = (
@@ -279,6 +283,7 @@ class GitHubAdapter:
         issue = resp.json()
         row = issue_to_cache_row(issue, etag=resp.headers.get("ETag"))
         row["id"] = item.id
+        row["project_id"] = item.project_id
         row["due_at"] = item.due_at.isoformat() if item.due_at else None
         row["snoozed_until"] = (
             item.snoozed_until.isoformat() if item.snoozed_until else None

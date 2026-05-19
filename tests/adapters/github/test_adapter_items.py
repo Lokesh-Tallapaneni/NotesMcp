@@ -203,3 +203,38 @@ async def test_archive_item_is_cache_only(
 async def test_archive_missing_raises(adapter: GitHubAdapter) -> None:
     with pytest.raises(NotFoundError):
         await adapter.archive_item(ItemId(new_item_id()))
+
+
+async def test_create_item_with_project_uses_service_project_id(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    """Regression: when an item has project_id and the API echoes the milestone,
+    the cache row must store the service-provided project_id (not the deterministic
+    gh-milestone-{number} id). Otherwise the FK to gh_projects.id fails."""
+    from notesmcp.core.ids import new_project_id
+    from notesmcp.core.models import Project
+
+    project = Project(
+        id=new_project_id(), name="P", parent_id=None,
+        archived=False, created_at=_now(), updated_at=_now(),
+    )
+    respx_mock.post("/repos/o/r/milestones", name="mscreate").mock(
+        return_value=httpx.Response(201, json={
+            "id": 9001, "number": 3, "title": "P", "state": "open",
+            "created_at": "2026-05-18T12:00:00Z",
+            "updated_at": "2026-05-18T12:00:00Z",
+        })
+    )
+    await adapter.create_project(project)
+
+    item = _item(project_id=project.id)
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(201, json=_issue_payload(
+            number=44,
+            milestone={"id": 9001, "number": 3, "title": "P"},
+        ))
+    )
+    await adapter.create_item(item)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None
+    assert row["project_id"] == project.id  # not "gh-milestone-3"
