@@ -400,6 +400,25 @@ def tool_catalog() -> list[types.Tool]:
             ),
             inputSchema=_obj({}),
         ),
+        # Notion adapter ----------------------------------------------------
+        types.Tool(
+            name="notion_sync",
+            description=(
+                "Pull updates from the configured Notion database into the local cache. "
+                "Run after editing pages in Notion directly, or when cached data feels "
+                "stale. Idempotent. Only valid when storage_backend=notion."
+            ),
+            inputSchema=_obj({}),
+        ),
+        types.Tool(
+            name="notion_sync_status",
+            description=(
+                "Show cache counts (items, projects, tags), last sync time, and Notion "
+                "rate-limit status. No API call — diagnostic only. Only valid when "
+                "storage_backend=notion."
+            ),
+            inputSchema=_obj({}),
+        ),
     ]
 
 
