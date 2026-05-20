@@ -53,9 +53,9 @@ async def test_migrate_records_version(tmp_path: Path) -> None:
     await cache.open()
     try:
         await cache.migrate()
-        assert await cache.schema_versions() == [1]
+        assert await cache.schema_versions() == [1, 2]
         await cache.migrate()
-        assert await cache.schema_versions() == [1]
+        assert await cache.schema_versions() == [1, 2]
     finally:
         await cache.close()
 
