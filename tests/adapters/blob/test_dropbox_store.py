@@ -1,0 +1,115 @@
+"""Tests for _DropboxStore."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+import respx
+from httpx import Response
+
+from notesmcp.adapters.blob._store import _BlobStore
+from notesmcp.adapters.blob.dropbox_store import _DropboxStore
+from notesmcp.core.errors import AdapterError, ConfigError
+
+_PROBE_URL = "https://api.dropboxapi.com/2/users/get_current_account"
+_DOWNLOAD_URL = "https://content.dropboxapi.com/2/files/download"
+_UPLOAD_URL = "https://content.dropboxapi.com/2/files/upload"
+
+_TOKEN = "t"
+_PATH = "/notesmcp.json"
+
+
+def _make_store() -> _DropboxStore:
+    return _DropboxStore(token=_TOKEN, path=_PATH)
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_open_close_probe_ok() -> None:
+    respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
+    store = _make_store()
+    await store.open()
+    await store.close()
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_open_probe_401_raises_config_error() -> None:
+    respx.post(_PROBE_URL, name="probe").mock(return_value=Response(401))
+    store = _make_store()
+    with pytest.raises(ConfigError):
+        await store.open()
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_open_probe_5xx_raises_adapter_error() -> None:
+    respx.post(_PROBE_URL, name="probe").mock(return_value=Response(500))
+    store = _make_store()
+    with pytest.raises(AdapterError):
+        await store.open()
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_download_returns_bytes() -> None:
+    respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
+    respx.post(_DOWNLOAD_URL, name="download").mock(
+        return_value=Response(200, content=b'{"x":1}')
+    )
+    store = _make_store()
+    await store.open()
+    result = await store.download()
+    assert result == b'{"x":1}'
+    await store.close()
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_download_409_returns_none() -> None:
+    respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
+    respx.post(_DOWNLOAD_URL, name="download").mock(return_value=Response(409))
+    store = _make_store()
+    await store.open()
+    result = await store.download()
+    assert result is None
+    await store.close()
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_download_500_raises() -> None:
+    respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
+    respx.post(_DOWNLOAD_URL, name="download").mock(return_value=Response(500))
+    store = _make_store()
+    await store.open()
+    with pytest.raises(AdapterError):
+        await store.download()
+    await store.close()
+
+
+@respx.mock
+@pytest.mark.asyncio
+async def test_upload_posts_content() -> None:
+    respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
+    upload_route = respx.post(_UPLOAD_URL, name="upload").mock(
+        return_value=Response(200)
+    )
+    store = _make_store()
+    await store.open()
+    payload = b'{"items":[]}'
+    await store.upload(payload)
+    await store.close()
+
+    assert upload_route.called
+    req = upload_route.calls.last.request
+    assert req.content == payload
+    arg = json.loads(req.headers["Dropbox-API-Arg"])
+    assert arg["mode"] == "overwrite"
+    assert arg["path"] == _PATH
+
+
+def test_satisfies_blob_store_protocol() -> None:
+    store = _DropboxStore(token="t", path="/x.json")
+    assert isinstance(store, _BlobStore)
