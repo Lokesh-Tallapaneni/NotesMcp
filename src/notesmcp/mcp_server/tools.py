@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
     from notesmcp.adapters.azure import AzureDevOpsAdapter
+    from notesmcp.adapters.blob.base import BlobAdapter
     from notesmcp.adapters.github import GitHubAdapter
     from notesmcp.adapters.notion import NotionAdapter
     from notesmcp.adapters.todoist import TodoistAdapter
@@ -354,6 +355,31 @@ class Tools:
             raise AdapterError(
                 backend="notion",
                 message="this tool requires storage_backend=notion",
+            )
+        return adapter
+
+    @_wrap_errors
+    async def blob_sync(self) -> dict[str, Any]:
+        adapter = self._require_blob_adapter()
+        from datetime import UTC, datetime
+        t0 = datetime.now(UTC)
+        await adapter.sync()
+        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
+        return {"ok": True, "duration_ms": duration_ms}
+
+    @_wrap_errors
+    async def blob_sync_status(self) -> dict[str, Any]:
+        adapter = self._require_blob_adapter()
+        return await adapter.sync_status()
+
+    def _require_blob_adapter(self) -> BlobAdapter:
+        from notesmcp.adapters.blob.base import BlobAdapter
+        adapter = getattr(self._svc, "_adapter", None)
+        if not isinstance(adapter, BlobAdapter):
+            raise AdapterError(
+                backend="blob",
+                message="this tool requires a blob storage backend "
+                        "(dropbox, s3, or gdrive)",
             )
         return adapter
 

@@ -64,6 +64,40 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             cache_path=settings.notion_cache_path,
             request_timeout=settings.notion_request_timeout,
         )
+    elif settings.storage_backend == "dropbox":
+        from notesmcp.adapters.blob import DropboxAdapter
+        assert settings.dropbox_token is not None
+        adapter = DropboxAdapter(
+            token=settings.dropbox_token,
+            path=settings.dropbox_path,
+            cache_path=settings.blob_cache_path,
+            request_timeout=settings.blob_request_timeout,
+        )
+    elif settings.storage_backend == "s3":
+        from notesmcp.adapters.blob import S3Adapter
+        assert settings.s3_bucket is not None
+        assert settings.s3_region is not None
+        assert settings.s3_access_key_id is not None
+        assert settings.s3_secret_access_key is not None
+        adapter = S3Adapter(
+            bucket=settings.s3_bucket,
+            key=settings.s3_key,
+            region=settings.s3_region,
+            access_key_id=settings.s3_access_key_id,
+            secret_access_key=settings.s3_secret_access_key,
+            cache_path=settings.blob_cache_path,
+            request_timeout=settings.blob_request_timeout,
+        )
+    elif settings.storage_backend == "gdrive":
+        from notesmcp.adapters.blob import GoogleDriveAdapter
+        assert settings.gdrive_token is not None
+        assert settings.gdrive_file_id is not None
+        adapter = GoogleDriveAdapter(
+            token=settings.gdrive_token,
+            file_id=settings.gdrive_file_id,
+            cache_path=settings.blob_cache_path,
+            request_timeout=settings.blob_request_timeout,
+        )
     else:
         raise ConfigError(f"unknown storage_backend: {settings.storage_backend!r}")
     await adapter.open()

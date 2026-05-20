@@ -289,3 +289,88 @@ def test_notion_vars_optional_for_other_backends(
     s = Settings()
     assert s.storage_backend == "sqlite"
     assert s.notion_token is None
+
+
+# --- Dropbox backend validation ---
+
+
+def test_dropbox_backend_requires_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "dropbox")
+    monkeypatch.delenv("NOTESMCP_DROPBOX_TOKEN", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_DROPBOX_TOKEN"):
+        Settings()
+
+
+# --- S3 backend validation ---
+
+
+def test_s3_backend_requires_all_creds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """One missing credential raises and names it."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "s3")
+    monkeypatch.setenv("NOTESMCP_S3_BUCKET", "my-bucket")
+    monkeypatch.setenv("NOTESMCP_S3_REGION", "us-east-1")
+    monkeypatch.setenv("NOTESMCP_S3_ACCESS_KEY_ID", "AKIAXXXX")
+    monkeypatch.delenv("NOTESMCP_S3_SECRET_ACCESS_KEY", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_S3_SECRET_ACCESS_KEY"):
+        Settings()
+
+
+def test_s3_backend_loads_when_all_present(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "s3")
+    monkeypatch.setenv("NOTESMCP_S3_BUCKET", "my-bucket")
+    monkeypatch.setenv("NOTESMCP_S3_REGION", "us-east-1")
+    monkeypatch.setenv("NOTESMCP_S3_ACCESS_KEY_ID", "AKIAXXXX")
+    monkeypatch.setenv("NOTESMCP_S3_SECRET_ACCESS_KEY", "secret")
+    s = Settings()
+    assert s.storage_backend == "s3"
+    assert s.s3_bucket == "my-bucket"
+    assert s.s3_region == "us-east-1"
+    assert s.s3_access_key_id == "AKIAXXXX"
+    assert s.s3_secret_access_key == "secret"
+
+
+# --- Google Drive backend validation ---
+
+
+def test_gdrive_backend_requires_token_and_file_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "gdrive")
+    monkeypatch.setenv("NOTESMCP_GDRIVE_TOKEN", "ya29.xxx")
+    monkeypatch.delenv("NOTESMCP_GDRIVE_FILE_ID", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_GDRIVE_FILE_ID"):
+        Settings()
+
+
+# --- Blob vars optional for other backends ---
+
+
+def test_blob_vars_optional_for_other_backends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
+    monkeypatch.delenv("NOTESMCP_DROPBOX_TOKEN", raising=False)
+    monkeypatch.delenv("NOTESMCP_S3_BUCKET", raising=False)
+    monkeypatch.delenv("NOTESMCP_GDRIVE_TOKEN", raising=False)
+    s = Settings()
+    assert s.storage_backend == "sqlite"
+    assert s.dropbox_token is None
+    assert s.s3_bucket is None
+    assert s.gdrive_token is None

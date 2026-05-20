@@ -16,6 +16,13 @@ Usage:
         --azure-org myorg --azure-project myproject --azure-token pat_xxx
     python scripts/mcp_client_test.py --backend notion \\
         --notion-token secret_xxx --notion-database-id 32-char-hex
+    python scripts/mcp_client_test.py --backend dropbox \\
+        --dropbox-token your_token
+    python scripts/mcp_client_test.py --backend s3 \\
+        --s3-bucket your-bucket --s3-region us-east-1 \\
+        --s3-access-key-id AKIA... --s3-secret-access-key your_secret
+    python scripts/mcp_client_test.py --backend gdrive \\
+        --gdrive-token your_token --gdrive-file-id the_drive_file_id
 """
 
 from __future__ import annotations
@@ -47,6 +54,13 @@ _AZURE_PROJECT: str | None = None
 _AZURE_TOKEN: str | None = None
 _NOTION_TOKEN: str | None = None
 _NOTION_DATABASE_ID: str | None = None
+_DROPBOX_TOKEN: str | None = None
+_S3_BUCKET: str | None = None
+_S3_REGION: str | None = None
+_S3_ACCESS_KEY_ID: str | None = None
+_S3_SECRET_ACCESS_KEY: str | None = None
+_GDRIVE_TOKEN: str | None = None
+_GDRIVE_FILE_ID: str | None = None
 
 # ---------------------------------------------------------------------------
 # Protocol helpers
@@ -92,6 +106,26 @@ def _start_server() -> None:
         env["NOTESMCP_NOTION_TOKEN"] = _NOTION_TOKEN
         env["NOTESMCP_NOTION_DATABASE_ID"] = _NOTION_DATABASE_ID
         env["NOTESMCP_NOTION_CACHE_PATH"] = str(DB_PATH)
+    elif _BACKEND == "dropbox":
+        assert _DROPBOX_TOKEN is not None
+        env["NOTESMCP_DROPBOX_TOKEN"] = _DROPBOX_TOKEN
+        env["NOTESMCP_BLOB_CACHE_PATH"] = str(DB_PATH)
+    elif _BACKEND == "s3":
+        assert _S3_BUCKET is not None
+        assert _S3_REGION is not None
+        assert _S3_ACCESS_KEY_ID is not None
+        assert _S3_SECRET_ACCESS_KEY is not None
+        env["NOTESMCP_S3_BUCKET"] = _S3_BUCKET
+        env["NOTESMCP_S3_REGION"] = _S3_REGION
+        env["NOTESMCP_S3_ACCESS_KEY_ID"] = _S3_ACCESS_KEY_ID
+        env["NOTESMCP_S3_SECRET_ACCESS_KEY"] = _S3_SECRET_ACCESS_KEY
+        env["NOTESMCP_BLOB_CACHE_PATH"] = str(DB_PATH)
+    elif _BACKEND == "gdrive":
+        assert _GDRIVE_TOKEN is not None
+        assert _GDRIVE_FILE_ID is not None
+        env["NOTESMCP_GDRIVE_TOKEN"] = _GDRIVE_TOKEN
+        env["NOTESMCP_GDRIVE_FILE_ID"] = _GDRIVE_FILE_ID
+        env["NOTESMCP_BLOB_CACHE_PATH"] = str(DB_PATH)
     _proc = subprocess.Popen(
         [SERVER_CMD],
         stdin=subprocess.PIPE,
@@ -830,11 +864,13 @@ def run_scenario() -> None:
 
 
 def main() -> int:
-    global _tool_count, _BACKEND, _POSTGRES_URL, _GITHUB_TOKEN, _GITHUB_OWNER, _GITHUB_REPO, _TODOIST_TOKEN, _AZURE_ORG, _AZURE_PROJECT, _AZURE_TOKEN, _NOTION_TOKEN, _NOTION_DATABASE_ID
+    global _tool_count, _BACKEND, _POSTGRES_URL, _GITHUB_TOKEN, _GITHUB_OWNER, _GITHUB_REPO, _TODOIST_TOKEN, _AZURE_ORG, _AZURE_PROJECT, _AZURE_TOKEN, _NOTION_TOKEN, _NOTION_DATABASE_ID, _DROPBOX_TOKEN, _S3_BUCKET, _S3_REGION, _S3_ACCESS_KEY_ID, _S3_SECRET_ACCESS_KEY, _GDRIVE_TOKEN, _GDRIVE_FILE_ID
 
     parser = argparse.ArgumentParser(description="notesmcp end-to-end MCP client smoke")
     parser.add_argument(
-        "--backend", choices=["sqlite", "postgres", "github", "todoist", "azure", "notion"], default="sqlite",
+        "--backend",
+        choices=["sqlite", "postgres", "github", "todoist", "azure", "notion", "dropbox", "s3", "gdrive"],
+        default="sqlite",
     )
     parser.add_argument(
         "--postgres-url", default=None, help="Required when --backend=postgres",
@@ -866,6 +902,27 @@ def main() -> int:
     parser.add_argument(
         "--notion-database-id", default=None, help="Required when --backend=notion",
     )
+    parser.add_argument(
+        "--dropbox-token", default=None, help="Required when --backend=dropbox",
+    )
+    parser.add_argument(
+        "--s3-bucket", default=None, help="Required when --backend=s3",
+    )
+    parser.add_argument(
+        "--s3-region", default=None, help="Required when --backend=s3",
+    )
+    parser.add_argument(
+        "--s3-access-key-id", default=None, help="Required when --backend=s3",
+    )
+    parser.add_argument(
+        "--s3-secret-access-key", default=None, help="Required when --backend=s3",
+    )
+    parser.add_argument(
+        "--gdrive-token", default=None, help="Required when --backend=gdrive",
+    )
+    parser.add_argument(
+        "--gdrive-file-id", default=None, help="Required when --backend=gdrive",
+    )
     args = parser.parse_args()
     _BACKEND = args.backend
     _POSTGRES_URL = args.postgres_url
@@ -878,6 +935,13 @@ def main() -> int:
     _AZURE_TOKEN = args.azure_token
     _NOTION_TOKEN = args.notion_token
     _NOTION_DATABASE_ID = args.notion_database_id
+    _DROPBOX_TOKEN = args.dropbox_token
+    _S3_BUCKET = args.s3_bucket
+    _S3_REGION = args.s3_region
+    _S3_ACCESS_KEY_ID = args.s3_access_key_id
+    _S3_SECRET_ACCESS_KEY = args.s3_secret_access_key
+    _GDRIVE_TOKEN = args.gdrive_token
+    _GDRIVE_FILE_ID = args.gdrive_file_id
     if _BACKEND == "postgres" and not _POSTGRES_URL:
         print("--postgres-url required when --backend=postgres", file=sys.stderr)
         return 2
@@ -919,6 +983,35 @@ def main() -> int:
         if missing_args:
             print(
                 f"{', '.join(missing_args)} required when --backend=notion",
+                file=sys.stderr,
+            )
+            return 2
+    if _BACKEND == "dropbox" and not _DROPBOX_TOKEN:
+        print("--dropbox-token required when --backend=dropbox", file=sys.stderr)
+        return 2
+    if _BACKEND == "s3":
+        missing = [
+            ("--s3-bucket", _S3_BUCKET),
+            ("--s3-region", _S3_REGION),
+            ("--s3-access-key-id", _S3_ACCESS_KEY_ID),
+            ("--s3-secret-access-key", _S3_SECRET_ACCESS_KEY),
+        ]
+        missing_args = [arg for arg, val in missing if not val]
+        if missing_args:
+            print(
+                f"{', '.join(missing_args)} required when --backend=s3",
+                file=sys.stderr,
+            )
+            return 2
+    if _BACKEND == "gdrive":
+        missing = [
+            ("--gdrive-token", _GDRIVE_TOKEN),
+            ("--gdrive-file-id", _GDRIVE_FILE_ID),
+        ]
+        missing_args = [arg for arg, val in missing if not val]
+        if missing_args:
+            print(
+                f"{', '.join(missing_args)} required when --backend=gdrive",
                 file=sys.stderr,
             )
             return 2
@@ -969,6 +1062,27 @@ def main() -> int:
             "WARNING: This will create real pages in your Notion database. "
             "Use a sandbox database or be ready to clean up."
         )
+    elif _BACKEND == "dropbox":
+        _print("Dropbox blob store")
+        _print(f"Cache: {DB_PATH}")
+        _print(
+            "WARNING: This will write a real blob to your Dropbox account. "
+            "Be ready to clean up the artifact."
+        )
+    elif _BACKEND == "s3":
+        _print(f"S3: {_S3_BUCKET} ({_S3_REGION})")
+        _print(f"Cache: {DB_PATH}")
+        _print(
+            f"WARNING: This will write a real blob to s3://{_S3_BUCKET}. "
+            "Be ready to clean up the artifact."
+        )
+    elif _BACKEND == "gdrive":
+        _print(f"Google Drive file: {_GDRIVE_FILE_ID}")
+        _print(f"Cache: {DB_PATH}")
+        _print(
+            "WARNING: This will write a real blob to your Google Drive file. "
+            "Be ready to clean up the artifact."
+        )
     _print("=" * 60)
 
     _start_server()
@@ -984,10 +1098,10 @@ def main() -> int:
         _print(f"  {_tool_count} tools advertised:")
         for name in tool_names:
             _print(f"    - {name}")
-        if _tool_count == 32:
-            _print("  PASS: exactly 32 tools")
+        if _tool_count == 34:
+            _print("  PASS: exactly 34 tools")
         else:
-            _print(f"  FAIL: expected 32, got {_tool_count}")
+            _print(f"  FAIL: expected 34, got {_tool_count}")
 
         _print("\n[Scenario]")
         run_scenario()
@@ -1010,7 +1124,7 @@ def main() -> int:
                 _print(f"  FAIL {step}: {detail[:200]}")
     _print("=" * 60)
 
-    tools_ok = _tool_count == 32
+    tools_ok = _tool_count == 34
     # Steps a-v map to 22 logical steps (b-project is an unnumbered setup step,
     # not counted in the a-v range, so we have 22 lettered steps)
     lettered_steps = [s for s, _, _ in _results if s not in ("b-project",)]
@@ -1026,7 +1140,7 @@ def main() -> int:
         return 0
     else:
         if not tools_ok:
-            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 32")
+            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 34")
         if lettered_pass != lettered_total:
             _print(f"BLOCKED: {lettered_pass}/{lettered_total} lettered steps passed")
         return 1
