@@ -173,3 +173,122 @@ async def test_set_item_tag_ids_replaces_set(tmp_path: Path) -> None:
         assert await cache.get_item_tag_ids("i5") == frozenset()
     finally:
         await cache.close()
+
+
+async def test_dependency_add_list_remove(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        await cache.upsert_item(_item_row(id="a", az_id=1))
+        await cache.upsert_item(_item_row(id="b", az_id=2))
+        await cache.upsert_item(_item_row(id="c", az_id=3))
+
+        await cache.add_dependency("a", "b")
+        await cache.add_dependency("a", "c")
+        # idempotent
+        await cache.add_dependency("a", "b")
+
+        assert await cache.list_blocked_by("a") == ["b", "c"]
+        assert await cache.list_blockers("b") == ["a"]
+        assert await cache.list_blockers("c") == ["a"]
+
+        await cache.remove_dependency("a", "b")
+        assert await cache.list_blocked_by("a") == ["c"]
+    finally:
+        await cache.close()
+
+
+async def test_has_dep_cycle(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        for i, az in [("x", 10), ("y", 11), ("z", 12)]:
+            await cache.upsert_item(_item_row(id=i, az_id=az))
+        await cache.add_dependency("x", "y")
+        await cache.add_dependency("y", "z")
+
+        # z→x would close the cycle
+        assert await cache.has_dep_cycle("z", "x") is True
+        # x→z does not cycle (x already blocks y→z, adding x→z is no cycle from x's perspective)
+        assert await cache.has_dep_cycle("x", "z") is False
+    finally:
+        await cache.close()
+
+
+async def test_find_item_rows_archive_and_done_filters(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        await cache.upsert_item(_item_row(id="act", az_id=20, done=0, archived=0))
+        await cache.upsert_item(_item_row(id="don", az_id=21, done=1, archived=0))
+        await cache.upsert_item(_item_row(id="arc", az_id=22, done=0, archived=1))
+
+        ids = lambda rows: {r["id"] for r in rows}  # noqa: E731
+
+        all_rows = await cache.find_item_rows(include_archived=True, include_snoozed=True)
+        assert ids(all_rows) == {"act", "don", "arc"}
+
+        active_rows = await cache.find_item_rows(include_snoozed=True)
+        assert ids(active_rows) == {"act", "don"}
+
+        done_rows = await cache.find_item_rows(done=True, include_snoozed=True)
+        assert ids(done_rows) == {"don"}
+
+        undone_rows = await cache.find_item_rows(done=False, include_snoozed=True)
+        assert ids(undone_rows) == {"act"}
+
+        # is_task=False short-circuits to empty
+        assert await cache.find_item_rows(is_task=False) == []
+    finally:
+        await cache.close()
+
+
+async def test_search_item_rows_fts(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        await cache.upsert_item(_item_row(id="s1", az_id=30, title="Fix login bug"))
+        await cache.upsert_item(_item_row(id="s2", az_id=31, title="Update documentation"))
+        await cache.upsert_item(_item_row(id="s3", az_id=32, title="Fix crash", archived=1))
+
+        results = await cache.search_item_rows("Fix")
+        ids = {r["id"] for r in results}
+        # archived item excluded; active fix item included
+        assert "s1" in ids
+        assert "s3" not in ids
+    finally:
+        await cache.close()
+
+
+async def test_sync_state_round_trip(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        assert await cache.get_sync_state("last_sync_at") is None
+
+        await cache.set_sync_state("last_sync_at", "2026-05-20T00:00:00+00:00")
+        assert await cache.get_sync_state("last_sync_at") == "2026-05-20T00:00:00+00:00"
+
+        # upsert updates value
+        await cache.set_sync_state("last_sync_at", "2026-05-21T00:00:00+00:00")
+        assert await cache.get_sync_state("last_sync_at") == "2026-05-21T00:00:00+00:00"
+    finally:
+        await cache.close()
+
+
+async def test_list_project_rows_archive_filter(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        def _proj(id: str, az_node_id: int, name: str, archived: int) -> dict:
+            return dict(
+                id=id, az_node_id=az_node_id, az_path=f"\\{name}", name=name,
+                parent_id=None, archived=archived,
+                created_at="2026-01-01T00:00:00+00:00",
+                updated_at="2026-01-01T00:00:00+00:00",
+            )
+
+        await cache.upsert_project(_proj("p1", 1, "Alpha", 0))
+        await cache.upsert_project(_proj("p2", 2, "Beta", 1))
+
+        active = await cache.list_project_rows()
+        assert [r["id"] for r in active] == ["p1"]
+
+        all_projs = await cache.list_project_rows(include_archived=True)
+        assert {r["id"] for r in all_projs} == {"p1", "p2"}
+    finally:
+        await cache.close()
