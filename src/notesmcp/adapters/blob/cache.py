@@ -3,10 +3,12 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import aiosqlite
 
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
+from notesmcp.core.ids import new_tag_id
 
 _BACKEND = "blob"
 _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
@@ -68,3 +70,154 @@ class _Cache:
         if self._conn is None:
             raise AdapterError(backend=_BACKEND, message="cache not opened")
         return self._conn
+
+    # items ------------------------------------------------------------------
+
+    async def create_item(self, row: dict[str, Any]) -> None:
+        conn = self._require_conn()
+        try:
+            await conn.execute(
+                "INSERT INTO blob_items "
+                "(id, title, body, is_task, done, done_at, due_at, snoozed_until, "
+                "project_id, created_at, updated_at, archived) "
+                "VALUES (:id, :title, :body, :is_task, :done, :done_at, :due_at, "
+                ":snoozed_until, :project_id, :created_at, :updated_at, :archived)",
+                row,
+            )
+        except sqlite3.IntegrityError as e:
+            raise ConflictError(f"item {row['id']} already exists") from e
+
+    async def update_item(self, row: dict[str, Any]) -> None:
+        conn = self._require_conn()
+        cur = await conn.execute(
+            "UPDATE blob_items SET title=:title, body=:body, is_task=:is_task, done=:done, "
+            "done_at=:done_at, due_at=:due_at, snoozed_until=:snoozed_until, "
+            "project_id=:project_id, created_at=:created_at, updated_at=:updated_at, "
+            "archived=:archived WHERE id=:id",
+            row,
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(f"item {row['id']} not found")
+
+    async def archive_item(self, item_id: str) -> None:
+        conn = self._require_conn()
+        cur = await conn.execute(
+            "UPDATE blob_items SET archived=1, updated_at=? WHERE id=?",
+            (datetime.now(UTC).isoformat(), item_id),
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(f"item {item_id} not found")
+
+    async def get_item_row(self, item_id: str) -> dict[str, Any] | None:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM blob_items WHERE id=?", (item_id,)) as cur:
+            row = await cur.fetchone()
+        return dict(row) if row is not None else None
+
+    # projects ---------------------------------------------------------------
+
+    async def create_project(self, row: dict[str, Any]) -> None:
+        conn = self._require_conn()
+        try:
+            await conn.execute(
+                "INSERT INTO blob_projects(id, name, parent_id, archived, created_at, updated_at) "
+                "VALUES (:id, :name, :parent_id, :archived, :created_at, :updated_at)",
+                row,
+            )
+        except sqlite3.IntegrityError as e:
+            msg = str(e).upper()
+            if "FOREIGN KEY" in msg:
+                raise NotFoundError(f"parent project {row['parent_id']} not found") from e
+            raise ConflictError(f"project {row['id']} already exists") from e
+
+    async def update_project(self, row: dict[str, Any]) -> None:
+        conn = self._require_conn()
+        if row.get("parent_id") is not None and await self._project_cycle(
+            row["id"], row["parent_id"]
+        ):
+            raise CycleError(f"project {row['id']} parent would create cycle")
+        cur = await conn.execute(
+            "UPDATE blob_projects SET name=:name, parent_id=:parent_id, archived=:archived, "
+            "updated_at=:updated_at WHERE id=:id",
+            row,
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(f"project {row['id']} not found")
+
+    async def _project_cycle(self, project_id: str, new_parent_id: str) -> bool:
+        conn = self._require_conn()
+        cursor: str | None = new_parent_id
+        seen: set[str] = set()
+        while cursor is not None:
+            if cursor == project_id:
+                return True
+            if cursor in seen:
+                return False
+            seen.add(cursor)
+            async with conn.execute(
+                "SELECT parent_id FROM blob_projects WHERE id=?", (cursor,)
+            ) as c:
+                r = await c.fetchone()
+            cursor = r[0] if r else None
+        return False
+
+    async def archive_project(self, project_id: str) -> None:
+        conn = self._require_conn()
+        cur = await conn.execute(
+            "UPDATE blob_projects SET archived=1, updated_at=? WHERE id=?",
+            (datetime.now(UTC).isoformat(), project_id),
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(f"project {project_id} not found")
+
+    async def get_project_row(self, project_id: str) -> dict[str, Any] | None:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM blob_projects WHERE id=?", (project_id,)) as cur:
+            row = await cur.fetchone()
+        return dict(row) if row is not None else None
+
+    # tags -------------------------------------------------------------------
+
+    async def get_or_create_tag_row(self, name: str) -> dict[str, Any]:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM blob_tags WHERE name=?", (name,)) as cur:
+            row = await cur.fetchone()
+        if row is not None:
+            return dict(row)
+        tag_id = new_tag_id()
+        try:
+            await conn.execute("INSERT INTO blob_tags(id, name) VALUES(?, ?)", (tag_id, name))
+        except sqlite3.IntegrityError:
+            async with conn.execute("SELECT * FROM blob_tags WHERE name=?", (name,)) as cur:
+                row = await cur.fetchone()
+            if row is None:
+                raise
+            return dict(row)
+        async with conn.execute("SELECT * FROM blob_tags WHERE id=?", (tag_id,)) as cur:
+            row = await cur.fetchone()
+        assert row is not None
+        return dict(row)
+
+    async def get_tag_row(self, tag_id: str) -> dict[str, Any] | None:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM blob_tags WHERE id=?", (tag_id,)) as cur:
+            row = await cur.fetchone()
+        return dict(row) if row is not None else None
+
+    # item-tag membership ----------------------------------------------------
+
+    async def set_item_tag_ids(self, item_id: str, tag_ids: set[str]) -> None:
+        conn = self._require_conn()
+        await conn.execute("DELETE FROM blob_item_tags WHERE item_id=?", (item_id,))
+        await conn.executemany(
+            "INSERT INTO blob_item_tags(item_id, tag_id) VALUES(?, ?)",
+            [(item_id, tid) for tid in tag_ids],
+        )
+
+    async def get_item_tag_ids(self, item_id: str) -> frozenset[str]:
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT tag_id FROM blob_item_tags WHERE item_id=?", (item_id,)
+        ) as cur:
+            rows = await cur.fetchall()
+        return frozenset(r[0] for r in rows)
