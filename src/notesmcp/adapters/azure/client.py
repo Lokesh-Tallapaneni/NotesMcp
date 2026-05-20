@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import logging
+from typing import Any
 
 import httpx
 
@@ -109,3 +110,117 @@ class _AzureClient:
         reset = resp.headers.get("X-RateLimit-Reset")
         if reset is not None:
             self._ratelimit_resets_at = reset
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any | None = None,
+        params: dict[str, Any] | None = None,
+        content_type: str | None = None,
+    ) -> httpx.Response:
+        http = self._require_http()
+        if self._ratelimit_remaining == 0:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=(
+                    "azure rate limit exhausted; resets at "
+                    f"{self._ratelimit_resets_at}"
+                ),
+            )
+        q = dict(params or {})
+        q.setdefault("api-version", _API_VERSION)
+        headers: dict[str, str] = {}
+        if content_type is not None:
+            headers["Content-Type"] = content_type
+        try:
+            resp = await http.request(
+                method, path, json=json, params=q, headers=headers
+            )
+        except httpx.HTTPError as e:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"cannot reach Azure DevOps: {type(e).__name__}",
+            ) from e
+        self._record_rate_limit(resp)
+        if 500 <= resp.status_code < 600:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"azure upstream error: {resp.status_code}",
+            )
+        if resp.status_code == 429:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=(
+                    "azure rate limit (429); resets at "
+                    f"{self._ratelimit_resets_at}"
+                ),
+            )
+        return resp
+
+    async def get(
+        self, path: str, *, params: dict[str, Any] | None = None
+    ) -> httpx.Response:
+        return await self._request("GET", path, params=params)
+
+    async def post_json(
+        self, path: str, *, json: Any, params: dict[str, Any] | None = None
+    ) -> httpx.Response:
+        return await self._request(
+            "POST", path, json=json, params=params,
+            content_type="application/json",
+        )
+
+    async def post_patch(
+        self, path: str, *, ops: list[dict[str, Any]],
+        params: dict[str, Any] | None = None,
+    ) -> httpx.Response:
+        """POST a JSON-Patch document (work-item create)."""
+        return await self._request(
+            "POST", path, json=ops, params=params,
+            content_type="application/json-patch+json",
+        )
+
+    async def patch_json_patch(
+        self, path: str, *, ops: list[dict[str, Any]],
+        params: dict[str, Any] | None = None,
+    ) -> httpx.Response:
+        """PATCH a JSON-Patch document (work-item update)."""
+        return await self._request(
+            "PATCH", path, json=ops, params=params,
+            content_type="application/json-patch+json",
+        )
+
+    async def wiql(self, query: str) -> list[int]:
+        """Run a WIQL query, return work-item IDs."""
+        resp = await self.post_json("/wit/wiql", json={"query": query})
+        if resp.status_code != 200:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"WIQL query failed: {resp.status_code}",
+            )
+        body = resp.json()
+        return [int(w["id"]) for w in body.get("workItems", [])]
+
+    async def get_work_items(self, ids: list[int]) -> list[dict[str, Any]]:
+        """Batch-fetch work items by id (chunks of 200, $expand=all)."""
+        results: list[dict[str, Any]] = []
+        for start in range(0, len(ids), 200):
+            chunk = ids[start : start + 200]
+            if not chunk:
+                continue
+            resp = await self.get(
+                "/wit/workitems",
+                params={
+                    "ids": ",".join(str(i) for i in chunk),
+                    "$expand": "all",
+                },
+            )
+            if resp.status_code != 200:
+                raise AdapterError(
+                    backend=_BACKEND,
+                    message=f"batch work-item fetch failed: {resp.status_code}",
+                )
+            results.extend(resp.json().get("value", []))
+        return results
