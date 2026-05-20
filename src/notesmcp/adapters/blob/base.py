@@ -7,10 +7,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from notesmcp.adapters.blob._row import item_to_row, parse_tag_csv, row_to_item
 from notesmcp.adapters.blob._serde import dump_document, load_document
 from notesmcp.adapters.blob._store import _BlobStore
 from notesmcp.adapters.blob.cache import _Cache
-from notesmcp.core.ids import ItemId, ProjectId
+from notesmcp.core.errors import NotFoundError
+from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 
 logger = logging.getLogger(__name__)
@@ -78,24 +80,50 @@ class BlobAdapter:
             "tags_cached": len(tag_rows),
         }
 
-    # --- StorageAdapter Protocol methods — implemented in W6.6 / W6.7 ---
+    # --- StorageAdapter Protocol methods — items (W6.6) ---
+
     async def get_item(self, item_id: ItemId) -> Item:
-        raise NotImplementedError("get_item lands in W6.6")
+        row = await self._cache.get_item_row(item_id)
+        if row is None:
+            raise NotFoundError(f"item {item_id} not found")
+        tag_ids = await self._cache.get_item_tag_ids(item_id)
+        return row_to_item(row, frozenset(TagId(t) for t in tag_ids))
 
     async def create_item(self, item: Item) -> None:
-        raise NotImplementedError("create_item lands in W6.6")
+        await self._cache.create_item(item_to_row(item))
+        await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
+        await self._flush()
 
     async def update_item(self, item: Item) -> None:
-        raise NotImplementedError("update_item lands in W6.6")
+        await self._cache.update_item(item_to_row(item))
+        await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
+        await self._flush()
 
     async def archive_item(self, item_id: ItemId) -> None:
-        raise NotImplementedError("archive_item lands in W6.6")
+        await self._cache.archive_item(item_id)
+        await self._flush()
 
     async def find_items(self, query: ItemQuery) -> list[Item]:
-        raise NotImplementedError("find_items lands in W6.6")
+        rows = await self._cache.find_item_rows(
+            project_id=str(query.project_id) if query.project_id else None,
+            tag_ids=frozenset(str(t) for t in query.tag_ids),
+            is_task=query.is_task,
+            done=query.done,
+            due_before=query.due_before.isoformat() if query.due_before else None,
+            due_after=query.due_after.isoformat() if query.due_after else None,
+            include_snoozed=query.include_snoozed,
+            include_archived=query.include_archived,
+            ready_only=query.ready_only,
+            limit=query.limit,
+            offset=query.offset,
+            order_by=query.order_by,
+            order=query.order,
+        )
+        return [row_to_item(r, parse_tag_csv(r["tag_ids_csv"])) for r in rows]
 
     async def search(self, text: str, limit: int = 50) -> list[Item]:
-        raise NotImplementedError("search lands in W6.6")
+        rows = await self._cache.search_item_rows(text, limit)
+        return [row_to_item(r, parse_tag_csv(r["tag_ids_csv"])) for r in rows]
 
     async def get_project(self, project_id: ProjectId) -> Project:
         raise NotImplementedError("get_project lands in W6.7")
