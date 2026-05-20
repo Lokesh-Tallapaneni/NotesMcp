@@ -153,6 +153,45 @@ Get your Personal API token from Todoist Settings → Integrations → Developer
 - Local-only fields (`snoozed_until`, `archived`, user-added deps) are lost if the cache file is deleted.
 - Rate limit: ~450 partial-sync requests per 15 minutes per user; the adapter refuses calls when the limit hits zero (check `todoist_sync_status`).
 
+## Azure DevOps backend
+
+Use an Azure DevOps project's Boards work items as the storage. Each item is a work item, each project an area path, and tags map to work-item tags. A local SQLite cache mirrors the project for fast reads and full-text search; writes go to the REST API first, then the cache. Pull updates with the `azure_sync` MCP tool.
+
+```bash
+NOTESMCP_STORAGE_BACKEND=azure
+NOTESMCP_AZURE_ORG=your-organization
+NOTESMCP_AZURE_PROJECT=your-project
+NOTESMCP_AZURE_TOKEN=your_personal_access_token
+# Optional:
+# NOTESMCP_AZURE_CACHE_PATH=/full/path/to/azure_cache.db
+# NOTESMCP_AZURE_REQUEST_TIMEOUT=30.0
+```
+
+### Token
+
+Create a Personal Access Token at `https://dev.azure.com/{org}/_usersSettings/tokens` with **Work Items: Read & Write** scope. The token is used as HTTP Basic auth — keep it secret.
+
+### What works
+
+- Items map to work items (`System.Title` → title, `System.Description` → body, state → done).
+- Tags map to work-item tags (semicolon-separated `System.Tags`).
+- Projects map to area paths — hierarchical, so sub-projects round-trip.
+- New items are always created as the `Task` work-item type.
+- Full-text search runs against the local cache (SQLite FTS5). Run `azure_sync` to refresh.
+
+### Sync model
+
+- First sync: `azure_sync` pulls all area paths and work items.
+- Subsequent syncs use a WIQL query filtered on `System.ChangedDate` so only changed work items are fetched.
+- Done/undone maps to the project's work-item-type state categories (Completed → done).
+
+### Caveats
+
+- Dependencies, due dates, snooze, and the archived flag are stored **only in the local cache** — Azure DevOps has no portable equivalent. Lost if the cache file is deleted.
+- Work-item type is always `Task` on create; Bug / User Story / etc. are not surfaced.
+- State mapping uses category heuristics; an unusual custom process may need adjustment.
+- No native search — search is local FTS over the cache.
+
 ## Claude Code wiring
 
 Add to your Claude Code MCP config:
