@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 if TYPE_CHECKING:
     from notesmcp.adapters.azure import AzureDevOpsAdapter
     from notesmcp.adapters.github import GitHubAdapter
+    from notesmcp.adapters.notion import NotionAdapter
     from notesmcp.adapters.todoist import TodoistAdapter
 
 from notesmcp.core.errors import (
@@ -329,6 +330,30 @@ class Tools:
             raise AdapterError(
                 backend="azure",
                 message="this tool requires storage_backend=azure",
+            )
+        return adapter
+
+    @_wrap_errors
+    async def notion_sync(self) -> dict[str, Any]:
+        adapter = self._require_notion_adapter()
+        from datetime import UTC, datetime
+        t0 = datetime.now(UTC)
+        await adapter.sync()
+        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
+        return {"ok": True, "duration_ms": duration_ms}
+
+    @_wrap_errors
+    async def notion_sync_status(self) -> dict[str, Any]:
+        adapter = self._require_notion_adapter()
+        return await adapter.sync_status()
+
+    def _require_notion_adapter(self) -> NotionAdapter:
+        from notesmcp.adapters.notion import NotionAdapter
+        adapter = getattr(self._svc, "_adapter", None)
+        if not isinstance(adapter, NotionAdapter):
+            raise AdapterError(
+                backend="notion",
+                message="this tool requires storage_backend=notion",
             )
         return adapter
 

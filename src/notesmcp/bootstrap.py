@@ -54,6 +54,16 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             cache_path=settings.azure_cache_path,
             request_timeout=settings.azure_request_timeout,
         )
+    elif settings.storage_backend == "notion":
+        from notesmcp.adapters.notion import NotionAdapter
+        assert settings.notion_token is not None
+        assert settings.notion_database_id is not None
+        adapter = NotionAdapter(
+            token=settings.notion_token,
+            database_id=settings.notion_database_id,
+            cache_path=settings.notion_cache_path,
+            request_timeout=settings.notion_request_timeout,
+        )
     else:
         raise ConfigError(f"unknown storage_backend: {settings.storage_backend!r}")
     await adapter.open()

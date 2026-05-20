@@ -33,7 +33,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    storage_backend: Literal["sqlite", "postgres", "github", "todoist", "azure"] = "sqlite"
+    storage_backend: Literal["sqlite", "postgres", "github", "todoist", "azure", "notion"] = (
+        "sqlite"
+    )
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
     postgres_url: str | None = None
     postgres_pool_min: int = 1
@@ -64,6 +66,12 @@ class Settings(BaseSettings):
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "azure_cache.db"
     )
     azure_request_timeout: float = 30.0
+    notion_token: str | None = None
+    notion_database_id: str | None = None
+    notion_cache_path: Path = Field(
+        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "notion_cache.db"
+    )
+    notion_request_timeout: float = 30.0
 
     @field_validator("web_port")
     @classmethod
@@ -111,5 +119,17 @@ class Settings(BaseSettings):
             if missing:
                 raise ValueError(
                     f"storage_backend=azure requires {', '.join(missing)}"
+                )
+        if self.storage_backend == "notion":
+            missing = [
+                name for name, val in (
+                    ("NOTESMCP_NOTION_TOKEN", self.notion_token),
+                    ("NOTESMCP_NOTION_DATABASE_ID", self.notion_database_id),
+                )
+                if not val
+            ]
+            if missing:
+                raise ValueError(
+                    f"storage_backend=notion requires {', '.join(missing)}"
                 )
         return self

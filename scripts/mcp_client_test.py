@@ -14,6 +14,8 @@ Usage:
         --todoist-token YOUR_TOKEN
     python scripts/mcp_client_test.py --backend azure \\
         --azure-org myorg --azure-project myproject --azure-token pat_xxx
+    python scripts/mcp_client_test.py --backend notion \\
+        --notion-token secret_xxx --notion-database-id 32-char-hex
 """
 
 from __future__ import annotations
@@ -43,6 +45,8 @@ _TODOIST_TOKEN: str | None = None
 _AZURE_ORG: str | None = None
 _AZURE_PROJECT: str | None = None
 _AZURE_TOKEN: str | None = None
+_NOTION_TOKEN: str | None = None
+_NOTION_DATABASE_ID: str | None = None
 
 # ---------------------------------------------------------------------------
 # Protocol helpers
@@ -82,6 +86,12 @@ def _start_server() -> None:
         env["NOTESMCP_AZURE_PROJECT"] = _AZURE_PROJECT
         env["NOTESMCP_AZURE_TOKEN"] = _AZURE_TOKEN
         env["NOTESMCP_AZURE_CACHE_PATH"] = str(DB_PATH)
+    elif _BACKEND == "notion":
+        assert _NOTION_TOKEN is not None
+        assert _NOTION_DATABASE_ID is not None
+        env["NOTESMCP_NOTION_TOKEN"] = _NOTION_TOKEN
+        env["NOTESMCP_NOTION_DATABASE_ID"] = _NOTION_DATABASE_ID
+        env["NOTESMCP_NOTION_CACHE_PATH"] = str(DB_PATH)
     _proc = subprocess.Popen(
         [SERVER_CMD],
         stdin=subprocess.PIPE,
@@ -820,11 +830,11 @@ def run_scenario() -> None:
 
 
 def main() -> int:
-    global _tool_count, _BACKEND, _POSTGRES_URL, _GITHUB_TOKEN, _GITHUB_OWNER, _GITHUB_REPO, _TODOIST_TOKEN, _AZURE_ORG, _AZURE_PROJECT, _AZURE_TOKEN
+    global _tool_count, _BACKEND, _POSTGRES_URL, _GITHUB_TOKEN, _GITHUB_OWNER, _GITHUB_REPO, _TODOIST_TOKEN, _AZURE_ORG, _AZURE_PROJECT, _AZURE_TOKEN, _NOTION_TOKEN, _NOTION_DATABASE_ID
 
     parser = argparse.ArgumentParser(description="notesmcp end-to-end MCP client smoke")
     parser.add_argument(
-        "--backend", choices=["sqlite", "postgres", "github", "todoist", "azure"], default="sqlite",
+        "--backend", choices=["sqlite", "postgres", "github", "todoist", "azure", "notion"], default="sqlite",
     )
     parser.add_argument(
         "--postgres-url", default=None, help="Required when --backend=postgres",
@@ -850,6 +860,12 @@ def main() -> int:
     parser.add_argument(
         "--azure-token", default=None, help="Required when --backend=azure",
     )
+    parser.add_argument(
+        "--notion-token", default=None, help="Required when --backend=notion",
+    )
+    parser.add_argument(
+        "--notion-database-id", default=None, help="Required when --backend=notion",
+    )
     args = parser.parse_args()
     _BACKEND = args.backend
     _POSTGRES_URL = args.postgres_url
@@ -860,6 +876,8 @@ def main() -> int:
     _AZURE_ORG = args.azure_org
     _AZURE_PROJECT = args.azure_project
     _AZURE_TOKEN = args.azure_token
+    _NOTION_TOKEN = args.notion_token
+    _NOTION_DATABASE_ID = args.notion_database_id
     if _BACKEND == "postgres" and not _POSTGRES_URL:
         print("--postgres-url required when --backend=postgres", file=sys.stderr)
         return 2
@@ -889,6 +907,18 @@ def main() -> int:
         if missing_args:
             print(
                 f"{', '.join(missing_args)} required when --backend=azure",
+                file=sys.stderr,
+            )
+            return 2
+    if _BACKEND == "notion":
+        missing = [
+            ("--notion-token", _NOTION_TOKEN),
+            ("--notion-database-id", _NOTION_DATABASE_ID),
+        ]
+        missing_args = [arg for arg, val in missing if not val]
+        if missing_args:
+            print(
+                f"{', '.join(missing_args)} required when --backend=notion",
                 file=sys.stderr,
             )
             return 2
@@ -932,6 +962,13 @@ def main() -> int:
             f"WARNING: This will create real work items and area paths in "
             f"{_AZURE_ORG}/{_AZURE_PROJECT}. Use a sandbox project."
         )
+    elif _BACKEND == "notion":
+        _print(f"Notion database: {_NOTION_DATABASE_ID}")
+        _print(f"Cache: {DB_PATH}")
+        _print(
+            "WARNING: This will create real pages in your Notion database. "
+            "Use a sandbox database or be ready to clean up."
+        )
     _print("=" * 60)
 
     _start_server()
@@ -947,10 +984,10 @@ def main() -> int:
         _print(f"  {_tool_count} tools advertised:")
         for name in tool_names:
             _print(f"    - {name}")
-        if _tool_count == 30:
-            _print("  PASS: exactly 30 tools")
+        if _tool_count == 32:
+            _print("  PASS: exactly 32 tools")
         else:
-            _print(f"  FAIL: expected 30, got {_tool_count}")
+            _print(f"  FAIL: expected 32, got {_tool_count}")
 
         _print("\n[Scenario]")
         run_scenario()
@@ -973,7 +1010,7 @@ def main() -> int:
                 _print(f"  FAIL {step}: {detail[:200]}")
     _print("=" * 60)
 
-    tools_ok = _tool_count == 30
+    tools_ok = _tool_count == 32
     # Steps a-v map to 22 logical steps (b-project is an unnumbered setup step,
     # not counted in the a-v range, so we have 22 lettered steps)
     lettered_steps = [s for s, _, _ in _results if s not in ("b-project",)]
@@ -989,7 +1026,7 @@ def main() -> int:
         return 0
     else:
         if not tools_ok:
-            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 30")
+            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 32")
         if lettered_pass != lettered_total:
             _print(f"BLOCKED: {lettered_pass}/{lettered_total} lettered steps passed")
         return 1
