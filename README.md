@@ -233,6 +233,51 @@ On first connect the adapter inspects the database schema and adds any missing `
 - Dependencies and snooze are stored only in the local cache — lost if the cache file is deleted.
 - The integration must be explicitly shared with the target database.
 
+## Blob backends (Dropbox / S3 / Google Drive)
+
+Store the entire dataset as a single JSON file in a cloud blob store. The whole document (items, projects, tags, dependencies) is serialized to one blob; a local SQLite cache holds a working copy for fast reads and full-text search. Every write re-uploads the blob; `blob_sync` re-downloads it.
+
+Because the JSON format is fully under our control, **every feature works** — project hierarchy, dependencies, due dates, snooze, archived — unlike the SaaS backends which have model mismatches.
+
+### Dropbox
+
+```bash
+NOTESMCP_STORAGE_BACKEND=dropbox
+NOTESMCP_DROPBOX_TOKEN=your_oauth2_access_token
+# Optional:
+# NOTESMCP_DROPBOX_PATH=/notesmcp.json
+```
+Create an app at `https://www.dropbox.com/developers/apps` (scoped access, `files.content.write` + `files.content.read`) and generate an access token.
+
+### Amazon S3
+
+```bash
+NOTESMCP_STORAGE_BACKEND=s3
+NOTESMCP_S3_BUCKET=your-bucket
+NOTESMCP_S3_REGION=us-east-1
+NOTESMCP_S3_ACCESS_KEY_ID=AKIA...
+NOTESMCP_S3_SECRET_ACCESS_KEY=your_secret
+# Optional:
+# NOTESMCP_S3_KEY=notesmcp.json
+```
+Requests are signed with AWS Signature V4 (no boto3 dependency). The IAM principal needs `s3:GetObject` and `s3:PutObject` on the object.
+
+### Google Drive
+
+```bash
+NOTESMCP_STORAGE_BACKEND=gdrive
+NOTESMCP_GDRIVE_TOKEN=your_oauth2_access_token
+NOTESMCP_GDRIVE_FILE_ID=the_drive_file_id
+```
+Create an empty file in Google Drive to hold the document and copy its ID from the URL. The OAuth token needs `drive.file` scope for that file.
+
+### Caveats
+
+- **Last-writer-wins:** two devices writing concurrently — the later upload overwrites the earlier. The blob is replaced wholesale on every write.
+- The entire dataset is re-uploaded on every write — fine for personal scale (hundreds of items), not for tens of thousands.
+- Google Drive: you must pre-create the file and supply its ID.
+- No server-side search — everything runs against the local cache.
+
 ## Claude Code wiring
 
 Add to your Claude Code MCP config:
