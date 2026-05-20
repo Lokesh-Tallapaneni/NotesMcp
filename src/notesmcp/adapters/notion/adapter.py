@@ -8,13 +8,18 @@ from pathlib import Path
 import httpx
 
 from notesmcp.adapters.notion._mapping import item_to_properties
-from notesmcp.adapters.notion._row import item_to_cache_params
+from notesmcp.adapters.notion._row import (
+    item_to_cache_params,
+    project_to_cache_params,
+    row_to_project,
+)
 from notesmcp.adapters.notion.cache import _Cache
 from notesmcp.adapters.notion.client import _NotionClient
 from notesmcp.core.errors import (
     AdapterError,
     ConfigError,
     ConflictError,
+    CycleError,
     NotFoundError,
     ValidationError,
 )
@@ -203,37 +208,90 @@ class NotionAdapter:
         raise NotImplementedError("find_items lands in W5.10")
 
     async def get_project(self, project_id: ProjectId) -> Project:
-        raise NotImplementedError("get_project lands in W5.12")
+        rows = await self._cache.list_project_rows(include_archived=True)
+        for r in rows:
+            if r["id"] == project_id:
+                return row_to_project(r)
+        raise NotFoundError(f"project {project_id} not found")
 
     async def create_project(self, project: Project) -> None:
-        raise NotImplementedError("create_project lands in W5.12")
+        rows = await self._cache.list_project_rows(include_archived=True)
+        if any(r["id"] == project.id for r in rows):
+            raise ConflictError(f"project {project.id} already exists")
+        if project.parent_id is not None and not any(
+            r["id"] == project.parent_id for r in rows
+        ):
+            raise NotFoundError(
+                f"parent project {project.parent_id} not found"
+            )
+        await self._cache.upsert_project(project_to_cache_params(project))
 
     async def update_project(self, project: Project) -> None:
-        raise NotImplementedError("update_project lands in W5.12")
+        rows = await self._cache.list_project_rows(include_archived=True)
+        rows_by_id = {r["id"]: r for r in rows}
+        if project.id not in rows_by_id:
+            raise NotFoundError(f"project {project.id} not found")
+        if project.parent_id is not None:
+            cursor: str | None = str(project.parent_id)
+            seen: set[str] = set()
+            while cursor is not None:
+                if cursor == str(project.id):
+                    raise CycleError(
+                        f"project {project.id} parent would create cycle"
+                    )
+                if cursor in seen:
+                    break
+                seen.add(cursor)
+                parent_row = rows_by_id.get(cursor)
+                cursor = parent_row.get("parent_id") if parent_row else None
+        await self._cache.upsert_project(project_to_cache_params(project))
 
     async def archive_project(self, project_id: ProjectId) -> None:
-        raise NotImplementedError("archive_project lands in W5.12")
+        rows = await self._cache.list_project_rows(include_archived=True)
+        row = next((r for r in rows if r["id"] == project_id), None)
+        if row is None:
+            raise NotFoundError(f"project {project_id} not found")
+        row["archived"] = 1
+        await self._cache.upsert_project(row)
 
     async def list_projects(self, include_archived: bool = False) -> list[Project]:
-        raise NotImplementedError("list_projects lands in W5.12")
+        rows = await self._cache.list_project_rows(include_archived=include_archived)
+        return [row_to_project(r) for r in rows]
 
     async def get_or_create_tag(self, name: str) -> Tag:
-        raise NotImplementedError("get_or_create_tag lands in W5.12")
+        existing_id = await self._cache.get_tag_id_by_name(name)
+        if existing_id is not None:
+            return Tag(id=TagId(existing_id), name=name)
+        tag_id = f"nt-tag-{name}"
+        await self._cache.upsert_tag({"id": tag_id, "name": name})
+        return Tag(id=TagId(tag_id), name=name)
 
     async def list_tags(self) -> list[Tag]:
         raise NotImplementedError("list_tags lands in W5.12")
 
     async def add_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
-        raise NotImplementedError("add_dependency lands in W5.12")
+        if blocker == blocked:
+            raise CycleError("item cannot block itself")
+        if await self._cache.get_item_row(blocker) is None:
+            raise NotFoundError(f"item {blocker} not found")
+        if await self._cache.get_item_row(blocked) is None:
+            raise NotFoundError(f"item {blocked} not found")
+        if await self._cache.has_dep_cycle(str(blocker), str(blocked)):
+            raise CycleError(
+                f"dependency {blocker} -> {blocked} would create a cycle"
+            )
+        await self._cache.add_dependency(str(blocker), str(blocked))
 
     async def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
-        raise NotImplementedError("remove_dependency lands in W5.12")
+        await self._cache.remove_dependency(str(blocker), str(blocked))
 
     async def list_blockers(self, item_id: ItemId) -> list[ItemId]:
-        raise NotImplementedError("list_blockers lands in W5.12")
+        ids = await self._cache.list_blockers(str(item_id))
+        return [ItemId(i) for i in ids]
 
     async def list_blocked_by_item(self, item_id: ItemId) -> list[ItemId]:
-        raise NotImplementedError("list_blocked_by_item lands in W5.12")
+        ids = await self._cache.list_blocked_by(str(item_id))
+        return [ItemId(i) for i in ids]
 
     async def search(self, text: str, limit: int = 50) -> list[Item]:
         raise NotImplementedError("search lands in W5.10")
