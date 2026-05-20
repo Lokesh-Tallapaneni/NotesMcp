@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 
 from notesmcp.adapters.azure._mapping import (
     item_to_create_patch,
     item_to_update_patch,
+    project_cache_id,
+    workitem_tag_names,
+    workitem_to_cache_row,
 )
 from notesmcp.adapters.azure._row import (
     item_to_cache_params,
@@ -95,10 +100,96 @@ class AzureDevOpsAdapter:
     async def schema_versions(self) -> list[int]:
         return await self._cache.schema_versions()
 
-    # StorageAdapter protocol — not yet implemented -----------------------
+    # Sync -------------------------------------------------------------------
 
     async def sync(self) -> None:
-        raise NotImplementedError("sync lands in W4.9")
+        await self._sync_areas()
+        await self._sync_workitems()
+        await self._cache.set_sync_state(
+            "last_sync_at", datetime.now(UTC).isoformat()
+        )
+        logger.info(
+            "azure sync completed",
+            extra={"ratelimit_remaining": self._client.ratelimit_remaining},
+        )
+
+    async def _sync_areas(self) -> None:
+        resp = await self._client.get(
+            "/wit/classificationnodes/areas", params={"$depth": 10}
+        )
+        if resp.status_code != 200:
+            return
+        root = resp.json()
+        now = datetime.now(UTC).isoformat()
+        queue: list[tuple[dict[str, Any], str, str | None]] = [
+            (child, self._project, None)
+            for child in root.get("children", [])
+        ]
+        while queue:
+            node, parent_path, parent_cache_id = queue.pop(0)
+            az_node_id = int(node["id"])
+            name = node["name"]
+            az_path = f"{parent_path}\\{name}"
+            cache_id = project_cache_id(az_node_id)
+            existing_id = await self._cache.get_project_id_by_az_node_id(az_node_id)
+            row_id = existing_id if existing_id is not None else cache_id
+            archived = 0
+            if existing_id is not None:
+                rows = await self._cache.list_project_rows(include_archived=True)
+                ex = next((r for r in rows if r["id"] == existing_id), None)
+                if ex is not None:
+                    archived = ex["archived"]
+            await self._cache.upsert_project({
+                "id": row_id,
+                "az_node_id": az_node_id,
+                "az_path": az_path,
+                "name": name,
+                "parent_id": parent_cache_id,
+                "archived": archived,
+                "created_at": now,
+                "updated_at": now,
+            })
+            for child in node.get("children", []):
+                queue.append((child, az_path, row_id))
+
+    async def _sync_workitems(self) -> None:
+        last = await self._cache.get_sync_state("last_sync_at")
+        query = (
+            "SELECT [System.Id] FROM WorkItems "
+            "WHERE [System.TeamProject] = @project"
+        )
+        if last is not None:
+            query += f" AND [System.ChangedDate] >= '{last}'"
+        query += " ORDER BY [System.ChangedDate] ASC"
+        ids = await self._client.wiql(query)
+        if not ids:
+            return
+        work_items = await self._client.get_work_items(ids)
+        project_rows = await self._cache.list_project_rows(include_archived=True)
+        path_to_pid = {r["az_path"]: r["id"] for r in project_rows}
+        for wi in work_items:
+            row = workitem_to_cache_row(wi, done_states=self._done_states)
+            az_id = int(wi["id"])
+            existing_id = await self._cache.get_item_id_by_az_id(az_id)
+            if existing_id is not None:
+                row["id"] = existing_id
+                existing_row = await self._cache.get_item_row(existing_id)
+                if existing_row is not None:
+                    row["due_at"] = existing_row["due_at"]
+                    row["snoozed_until"] = existing_row["snoozed_until"]
+                    row["archived"] = existing_row["archived"]
+            area_path = wi.get("fields", {}).get("System.AreaPath")
+            if area_path and area_path in path_to_pid:
+                row["project_id"] = path_to_pid[area_path]
+            await self._cache.upsert_item(row)
+            tag_ids: set[str] = set()
+            for name in workitem_tag_names(wi):
+                tid = await self._cache.get_tag_id_by_name(name)
+                if tid is None:
+                    tid = f"az-tag-{name}"
+                    await self._cache.upsert_tag({"id": tid, "name": name})
+                tag_ids.add(tid)
+            await self._cache.set_item_tag_ids(row["id"], tag_ids)
 
     async def get_item(self, item_id: ItemId) -> Item:
         row = await self._cache.get_item_row(item_id)
