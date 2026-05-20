@@ -31,3 +31,10 @@ def test_redact_hides_azure_token() -> None:
     redacted = _redact(d)
     assert redacted["azure_token"] == "***"
     assert redacted["azure_org"] == "o"
+
+
+def test_redact_hides_notion_token() -> None:
+    d = {"notion_token": "secret_notion_xyz", "notion_database_id": "db_abc"}
+    redacted = _redact(d)
+    assert redacted["notion_token"] == "***"
+    assert redacted["notion_database_id"] == "db_abc"

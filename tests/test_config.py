@@ -236,3 +236,56 @@ def test_azure_vars_optional_for_other_backends(
     s = Settings()
     assert s.storage_backend == "sqlite"
     assert s.azure_token is None
+
+
+# --- Notion backend validation ---
+
+
+def test_notion_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "notion")
+    monkeypatch.setenv("NOTESMCP_NOTION_DATABASE_ID", "db_x")
+    monkeypatch.delenv("NOTESMCP_NOTION_TOKEN", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_NOTION_TOKEN"):
+        Settings()
+
+
+def test_notion_backend_requires_database_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "notion")
+    monkeypatch.setenv("NOTESMCP_NOTION_TOKEN", "secret_x")
+    monkeypatch.delenv("NOTESMCP_NOTION_DATABASE_ID", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_NOTION_DATABASE_ID"):
+        Settings()
+
+
+def test_notion_backend_loads_when_all_present(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "notion")
+    monkeypatch.setenv("NOTESMCP_NOTION_TOKEN", "secret_x")
+    monkeypatch.setenv("NOTESMCP_NOTION_DATABASE_ID", "db_x")
+    s = Settings()
+    assert s.storage_backend == "notion"
+    assert s.notion_token == "secret_x"
+    assert s.notion_database_id == "db_x"
+    assert s.notion_request_timeout == 30.0
+
+
+def test_notion_vars_optional_for_other_backends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
+    monkeypatch.delenv("NOTESMCP_NOTION_TOKEN", raising=False)
+    monkeypatch.delenv("NOTESMCP_NOTION_DATABASE_ID", raising=False)
+    s = Settings()
+    assert s.storage_backend == "sqlite"
+    assert s.notion_token is None

@@ -10,7 +10,7 @@ from notesmcp.config import Settings
 
 _SECRET_FIELDS = {
     "api_key", "token", "password", "connection_string",
-    "postgres_url", "github_token", "todoist_token", "azure_token",
+    "postgres_url", "github_token", "todoist_token", "azure_token", "notion_token",
 }
 
 
