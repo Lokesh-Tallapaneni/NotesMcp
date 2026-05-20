@@ -134,14 +134,16 @@ def item_to_update_command_args(
 def project_to_cache_row(api_project: dict[str, Any]) -> dict[str, Any]:
     td_id = api_project["id"]
     parent_td_id = api_project.get("parent_id")
+    # v1 projects carry `created_at`; items carry `added_at`. Accept either.
+    created = api_project.get("created_at") or api_project["added_at"]
     return {
         "id": project_cache_id(td_id),
         "td_id": td_id,
         "name": api_project["name"],
         "parent_id": project_cache_id(parent_td_id) if parent_td_id else None,
         "archived": 1 if api_project.get("is_archived") else 0,
-        "created_at": api_project["added_at"],
-        "updated_at": api_project.get("updated_at", api_project["added_at"]),
+        "created_at": created,
+        "updated_at": api_project.get("updated_at", created),
     }
 
 

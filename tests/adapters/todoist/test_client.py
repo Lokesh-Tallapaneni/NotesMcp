@@ -14,7 +14,7 @@ pytestmark = pytest.mark.asyncio
 
 async def test_open_close_with_auth_probe_ok() -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(
                 200,
                 json={"sync_token": "abc", "full_sync": True, "items": [],
@@ -31,7 +31,7 @@ async def test_open_close_with_auth_probe_ok() -> None:
 
 async def test_auth_probe_401_raises_config_error() -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(401, json={"error": "Auth required"})
         )
         c = _TodoistClient(token="bad")
@@ -41,7 +41,7 @@ async def test_auth_probe_401_raises_config_error() -> None:
 
 async def test_auth_probe_403_raises_config_error() -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(403, json={"error": "Forbidden"})
         )
         c = _TodoistClient(token="bad")
@@ -51,7 +51,7 @@ async def test_auth_probe_403_raises_config_error() -> None:
 
 async def test_auth_probe_5xx_raises_adapter_error() -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(503, text="upstream")
         )
         c = _TodoistClient(token="t1")
@@ -61,7 +61,7 @@ async def test_auth_probe_5xx_raises_adapter_error() -> None:
 
 async def test_sync_pull_only_returns_full_response() -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(200, json={
                 "sync_token": "t0", "full_sync": True, "items": [],
                 "projects": [], "labels": [], "sections": [],
@@ -71,7 +71,7 @@ async def test_sync_pull_only_returns_full_response() -> None:
         c = _TodoistClient(token="t1")
         await c.open()
         # Second sync call returns a richer response.
-        mock.post("/sync/v9/sync", name="sync").mock(
+        mock.post("/api/v1/sync", name="sync").mock(
             return_value=httpx.Response(200, json={
                 "sync_token": "t1", "full_sync": False,
                 "items": [{"id": "td-1", "content": "hi"}],
@@ -87,7 +87,7 @@ async def test_sync_pull_only_returns_full_response() -> None:
 
 async def test_sync_write_translates_command_error() -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(200, json={
                 "sync_token": "t0", "full_sync": True, "items": [],
                 "projects": [], "labels": [], "sections": [],
@@ -97,7 +97,7 @@ async def test_sync_write_translates_command_error() -> None:
         c = _TodoistClient(token="t1")
         await c.open()
         # Server returns 200 but command failed in sync_status.
-        mock.post("/sync/v9/sync", name="write").mock(
+        mock.post("/api/v1/sync", name="write").mock(
             return_value=httpx.Response(200, json={
                 "sync_token": "t2", "full_sync": False,
                 "items": [], "projects": [], "labels": [], "sections": [],
@@ -114,7 +114,7 @@ async def test_sync_write_translates_command_error() -> None:
 
 async def test_sync_5xx_raises_adapter_error() -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(200, json={
                 "sync_token": "t0", "full_sync": True, "items": [],
                 "projects": [], "labels": [], "sections": [],
@@ -123,7 +123,7 @@ async def test_sync_5xx_raises_adapter_error() -> None:
         )
         c = _TodoistClient(token="t1")
         await c.open()
-        mock.post("/sync/v9/sync", name="bad").mock(
+        mock.post("/api/v1/sync", name="bad").mock(
             return_value=httpx.Response(502)
         )
         with pytest.raises(AdapterError, match="upstream error: 502"):
@@ -133,7 +133,7 @@ async def test_sync_5xx_raises_adapter_error() -> None:
 
 async def test_sync_429_raises_adapter_error() -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(200, json={
                 "sync_token": "t0", "full_sync": True, "items": [],
                 "projects": [], "labels": [], "sections": [],
@@ -142,7 +142,7 @@ async def test_sync_429_raises_adapter_error() -> None:
         )
         c = _TodoistClient(token="t1")
         await c.open()
-        mock.post("/sync/v9/sync", name="rate").mock(
+        mock.post("/api/v1/sync", name="rate").mock(
             return_value=httpx.Response(429)
         )
         with pytest.raises(AdapterError, match="rate limit"):
@@ -152,7 +152,7 @@ async def test_sync_429_raises_adapter_error() -> None:
 
 async def test_sync_rate_limit_zero_refuses_call() -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(200, json={
                 "sync_token": "t0", "full_sync": True, "items": [],
                 "projects": [], "labels": [], "sections": [],
@@ -168,7 +168,7 @@ async def test_sync_rate_limit_zero_refuses_call() -> None:
 
 async def test_sync_connection_error_raises_adapter_error() -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(200, json={
                 "sync_token": "t0", "full_sync": True, "items": [],
                 "projects": [], "labels": [], "sections": [],
@@ -177,7 +177,7 @@ async def test_sync_connection_error_raises_adapter_error() -> None:
         )
         c = _TodoistClient(token="t1")
         await c.open()
-        mock.post("/sync/v9/sync", name="boom").mock(
+        mock.post("/api/v1/sync", name="boom").mock(
             side_effect=httpx.ConnectError("boom")
         )
         with pytest.raises(AdapterError, match="cannot reach Todoist"):

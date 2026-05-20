@@ -122,7 +122,7 @@ def _make_sync_side_effect() -> Callable[[httpx.Request], httpx.Response]:
 async def test_create_project_posts_command_and_caches(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     project = _project(name="My Project")
     await adapter.create_project(project)
     rows = await adapter._cache.list_project_rows(include_archived=True)
@@ -146,7 +146,7 @@ async def test_create_project_with_parent_resolves_td_id(
                 sent_parent_td_ids.append(cmd["args"].get("parent_id"))
         return handler(request)
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=capturing_handler)
+    respx_mock.post("/api/v1/sync").mock(side_effect=capturing_handler)
 
     parent = _project(name="Parent")
     await adapter.create_project(parent)
@@ -166,7 +166,7 @@ async def test_create_project_with_parent_resolves_td_id(
 async def test_create_project_with_unknown_parent_raises_not_found(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     project = _project(name="Orphan", parent_id=ProjectId(new_project_id()))
     with pytest.raises(NotFoundError):
         await adapter.create_project(project)
@@ -175,7 +175,7 @@ async def test_create_project_with_unknown_parent_raises_not_found(
 async def test_create_project_duplicate_id_raises_conflict(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     project = _project(name="Dup")
     await adapter.create_project(project)
     with pytest.raises(ConflictError):
@@ -185,7 +185,7 @@ async def test_create_project_duplicate_id_raises_conflict(
 async def test_update_project_patches_and_caches(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     project = _project(name="Old Name")
     await adapter.create_project(project)
 
@@ -201,7 +201,7 @@ async def test_update_project_patches_and_caches(
 async def test_update_project_missing_raises_not_found(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     project = _project(name="Ghost")
     with pytest.raises(NotFoundError):
         await adapter.update_project(project)
@@ -210,7 +210,7 @@ async def test_update_project_missing_raises_not_found(
 async def test_update_project_with_parent_cycle_raises_cycle_error(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
 
     from dataclasses import replace
 
@@ -232,7 +232,7 @@ async def test_update_project_with_parent_cycle_raises_cycle_error(
 async def test_archive_project_sends_command_and_marks_archived(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     project = _project(name="To Archive")
     await adapter.create_project(project)
 
@@ -246,7 +246,7 @@ async def test_archive_project_sends_command_and_marks_archived(
 async def test_archive_project_missing_raises_not_found(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     with pytest.raises(NotFoundError):
         await adapter.archive_project(ProjectId(new_project_id()))
 
@@ -254,7 +254,7 @@ async def test_archive_project_missing_raises_not_found(
 async def test_get_or_create_tag_creates_label_via_sync(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     tag = await adapter.get_or_create_tag("work")
     assert tag.name == "work"
     assert tag.id.startswith("td-label-")
@@ -271,7 +271,7 @@ async def test_get_or_create_tag_idempotent(
         call_count += 1
         return handler(request)
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=counting_handler)
+    respx_mock.post("/api/v1/sync").mock(side_effect=counting_handler)
     tag1 = await adapter.get_or_create_tag("focus")
     count_after_first = call_count
     tag2 = await adapter.get_or_create_tag("focus")
@@ -285,7 +285,7 @@ async def test_get_or_create_tag_synthetic_priority_does_not_call_api(
     def _fail_if_called(request: httpx.Request) -> httpx.Response:
         raise AssertionError(f"unexpected /sync call: {request.content}")
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_fail_if_called)
+    respx_mock.post("/api/v1/sync").mock(side_effect=_fail_if_called)
     tag = await adapter.get_or_create_tag("p1")
     assert tag.id == "td-tag-p1"
     assert tag.name == "p1"
@@ -297,7 +297,38 @@ async def test_get_or_create_tag_synthetic_section_does_not_call_api(
     def _fail_if_called(request: httpx.Request) -> httpx.Response:
         raise AssertionError(f"unexpected /sync call: {request.content}")
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_fail_if_called)
+    respx_mock.post("/api/v1/sync").mock(side_effect=_fail_if_called)
     tag = await adapter.get_or_create_tag("section:Work")
     assert tag.id == "td-tag-section:Work"
     assert tag.name == "section:Work"
+
+
+async def test_create_project_caches_without_entity_echo(
+    adapter: TodoistAdapter, respx_mock: respx.MockRouter
+) -> None:
+    """Regression: the live Todoist v1 API returns only temp_id_mapping +
+    sync_status on writes — never the created project. The cache row must be
+    built from the domain object, not from an echoed `projects` array."""
+    project = _project(name="No Echo Project")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        form: dict[str, str] = {}
+        for chunk in request.content.decode().split("&"):
+            k, _, v = chunk.partition("=")
+            form[unquote_plus(k)] = unquote_plus(v)
+        commands = json.loads(form.get("commands", "[]"))
+        cmd = commands[0]
+        # Bare v1 write response: empty resource arrays.
+        return httpx.Response(200, json={
+            "sync_token": "t1", "full_sync": False,
+            "items": [], "projects": [], "labels": [], "sections": [],
+            "temp_id_mapping": {cmd["temp_id"]: "td-proj-noecho"},
+            "sync_status": {cmd["uuid"]: "ok"},
+        })
+
+    respx_mock.post("/api/v1/sync").mock(side_effect=handler)
+    await adapter.create_project(project)
+    got = await adapter.get_project(project.id)
+    assert got.id == project.id
+    assert got.name == "No Echo Project"
+    assert await adapter._cache.get_project_td_id(project.id) == "td-proj-noecho"

@@ -93,7 +93,7 @@ async def test_create_item_posts_command_and_caches(
             ),
         )
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handle_sync)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handle_sync)
     await adapter.create_item(item)
     row = await adapter._cache.get_item_row(item.id)
     assert row is not None
@@ -123,7 +123,7 @@ async def test_create_item_overlays_local_fields(
             ),
         )
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handle_sync)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handle_sync)
     await adapter.create_item(item)
     row = await adapter._cache.get_item_row(item.id)
     assert row is not None
@@ -165,7 +165,7 @@ async def test_create_item_with_project_uses_service_project_id(
             ),
         )
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handle_sync)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handle_sync)
     await adapter.create_item(item)
     row = await adapter._cache.get_item_row(item.id)
     assert row is not None
@@ -204,7 +204,7 @@ async def test_create_item_with_done_true_sends_complete_followup(
             ),
         )
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handle_sync)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handle_sync)
     await adapter.create_item(item)
     assert call_count == 2
     row = await adapter._cache.get_item_row(item.id)
@@ -238,7 +238,7 @@ async def test_create_item_error_code_22_raises_not_found_error(
             },
         )
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handle_sync)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handle_sync)
     with pytest.raises(NotFoundError):
         await adapter.create_item(item)
 
@@ -269,7 +269,7 @@ async def test_create_item_validation_error_raises_validation_error(
             },
         )
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handle_sync)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handle_sync)
     with pytest.raises(ValidationError):
         await adapter.create_item(item)
 
@@ -298,7 +298,7 @@ async def test_update_item_patches_and_caches(
             ),
         )
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handle_sync)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handle_sync)
     await adapter.create_item(item)
     updated = replace(item, title="new title", updated_at=_now())
     await adapter.update_item(updated)
@@ -331,7 +331,7 @@ async def test_update_item_toggles_state_when_done_changes(
             ),
         )
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handle_sync)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handle_sync)
     await adapter.create_item(item)
     closed = replace(item, done=True, done_at=_now())
     await adapter.update_item(closed)
@@ -369,7 +369,7 @@ async def test_archive_item_is_cache_only(
             ),
         )
 
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handle_sync)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handle_sync)
     await adapter.create_item(item)
     count_after_create = sync_call_count
     await adapter.archive_item(item.id)
@@ -383,3 +383,37 @@ async def test_archive_item_is_cache_only(
 async def test_archive_missing_raises(adapter: TodoistAdapter) -> None:
     with pytest.raises(NotFoundError):
         await adapter.archive_item(ItemId(new_item_id()))
+
+
+async def test_create_item_caches_without_entity_echo(
+    adapter: TodoistAdapter, respx_mock: respx.MockRouter
+) -> None:
+    """Regression: the live Todoist v1 API returns only temp_id_mapping +
+    sync_status on writes — never the created entity. The cache row must be
+    built from the domain object, not from an echoed `items` array."""
+    item = _item(title="no echo", body="b")
+    td_id = "td-noecho-1"
+
+    def handle_sync(request: httpx.Request) -> httpx.Response:
+        import json
+        import urllib.parse
+        body = urllib.parse.parse_qs(request.content.decode())
+        cmds = json.loads(body["commands"][0])
+        # Bare v1 write response: empty resource arrays.
+        return httpx.Response(
+            200,
+            json=_sync_response(
+                items=[],
+                temp_id_mapping={item.id: td_id},
+                status_uuid=cmds[0]["uuid"],
+            ),
+        )
+
+    respx_mock.post("/api/v1/sync").mock(side_effect=handle_sync)
+    await adapter.create_item(item)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None
+    assert row["id"] == item.id
+    assert row["td_id"] == td_id
+    assert row["title"] == "no echo"
+    assert row["body"] == "b"

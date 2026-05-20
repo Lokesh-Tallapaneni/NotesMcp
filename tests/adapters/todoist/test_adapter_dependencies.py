@@ -78,7 +78,7 @@ async def _create(adapter: TodoistAdapter, n: int) -> Item:
 async def test_add_dependency_and_list_blockers(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync", name="sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync", name="sync").mock(side_effect=_make_sync_side_effect())
     a = await _create(adapter, 1)
     b = await _create(adapter, 2)
     await adapter.add_dependency(a.id, b.id)
@@ -91,7 +91,7 @@ async def test_add_dependency_and_list_blockers(
 async def test_remove_dependency(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync", name="sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync", name="sync").mock(side_effect=_make_sync_side_effect())
     a = await _create(adapter, 3)
     b = await _create(adapter, 4)
     await adapter.add_dependency(a.id, b.id)
@@ -102,7 +102,7 @@ async def test_remove_dependency(
 async def test_self_dependency_raises(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync", name="sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync", name="sync").mock(side_effect=_make_sync_side_effect())
     a = await _create(adapter, 5)
     with pytest.raises(CycleError):
         await adapter.add_dependency(a.id, a.id)
@@ -111,7 +111,7 @@ async def test_self_dependency_raises(
 async def test_cycle_raises(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync", name="sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync", name="sync").mock(side_effect=_make_sync_side_effect())
     a = await _create(adapter, 6)
     b = await _create(adapter, 7)
     await adapter.add_dependency(a.id, b.id)
@@ -127,7 +127,7 @@ async def test_list_blockers_empty_for_unknown_item(adapter: TodoistAdapter) -> 
 async def test_missing_blocker_raises_not_found(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync", name="sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync", name="sync").mock(side_effect=_make_sync_side_effect())
     b = await _create(adapter, 8)
     with pytest.raises(NotFoundError):
         await adapter.add_dependency(ItemId(new_item_id()), b.id)
@@ -136,7 +136,7 @@ async def test_missing_blocker_raises_not_found(
 async def test_missing_blocked_raises_not_found(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync", name="sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync", name="sync").mock(side_effect=_make_sync_side_effect())
     a = await _create(adapter, 9)
     with pytest.raises(NotFoundError):
         await adapter.add_dependency(a.id, ItemId(new_item_id()))

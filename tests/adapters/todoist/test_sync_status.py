@@ -24,7 +24,7 @@ async def test_sync_status_reports_empty_cache(adapter: TodoistAdapter) -> None:
 async def test_sync_status_reports_rate_limit_after_call(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync", name="post").mock(
+    respx_mock.post("/api/v1/sync", name="post").mock(
         return_value=httpx.Response(
             200,
             json={
@@ -43,7 +43,7 @@ async def test_sync_status_reports_rate_limit_after_call(
 async def test_sync_status_counts_after_sync(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync", name="post").mock(
+    respx_mock.post("/api/v1/sync", name="post").mock(
         return_value=httpx.Response(200, json={
             "sync_token": "t1", "full_sync": False,
             "items": [{

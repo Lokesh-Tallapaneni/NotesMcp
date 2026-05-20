@@ -27,7 +27,7 @@ _PROBE_RESPONSE = {
 
 async def test_adapter_open_close_runs_migrations(tmp_path: Path) -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(200, json=_PROBE_RESPONSE)
         )
         ad = TodoistAdapter(token="t1", cache_path=tmp_path / "td.db")
@@ -41,7 +41,7 @@ async def test_adapter_open_close_runs_migrations(tmp_path: Path) -> None:
 
 async def test_adapter_idempotent_migrate(tmp_path: Path) -> None:
     with respx.mock(base_url="https://api.todoist.com") as mock:
-        mock.post("/sync/v9/sync", name="probe").mock(
+        mock.post("/api/v1/sync", name="probe").mock(
             return_value=httpx.Response(200, json=_PROBE_RESPONSE)
         )
         ad = TodoistAdapter(token="t1", cache_path=tmp_path / "td.db")

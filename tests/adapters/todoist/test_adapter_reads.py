@@ -42,7 +42,7 @@ def _project(**overrides: object) -> Project:
 
 
 def _make_sync_side_effect() -> Callable[[httpx.Request], httpx.Response]:
-    """Stateful fake for the Todoist /sync/v9/sync endpoint.
+    """Stateful fake for the Todoist /api/v1/sync endpoint.
 
     Handles item_add, item_complete, item_uncomplete, item_update,
     project_add, project_update, project_archive, label_add.
@@ -175,7 +175,7 @@ async def _create_item(
     adapter: TodoistAdapter, mock: respx.MockRouter, **kw: object
 ) -> Item:
     item = _item(**kw)
-    mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     await adapter.create_item(item)
     return item
 
@@ -187,7 +187,7 @@ async def _create_item(
 async def test_get_item_returns_item(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     item = _item(title="hello")
     await adapter.create_item(item)
     got = await adapter.get_item(item.id)
@@ -205,7 +205,7 @@ async def test_find_items_excludes_archived_by_default(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
     handler = _make_sync_side_effect()
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handler)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handler)
     a = _item()
     b = _item()
     await adapter.create_item(a)
@@ -220,7 +220,7 @@ async def test_find_items_excludes_archived_by_default(
 async def test_find_items_is_task_false_returns_empty(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     await adapter.create_item(_item())
     results = await adapter.find_items(ItemQuery(is_task=False))
     assert results == []
@@ -230,7 +230,7 @@ async def test_find_items_done_filter(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
     handler = _make_sync_side_effect()
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handler)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handler)
     open_item = _item()
     closed_item = _item()
     await adapter.create_item(open_item)
@@ -247,7 +247,7 @@ async def test_search_returns_matches(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
     handler = _make_sync_side_effect()
-    respx_mock.post("/sync/v9/sync").mock(side_effect=handler)
+    respx_mock.post("/api/v1/sync").mock(side_effect=handler)
     item_a = _item(title="redis fix")
     item_b = _item(title="postgres upgrade")
     await adapter.create_item(item_a)
@@ -265,7 +265,7 @@ async def test_search_returns_matches(
 async def test_get_project_returns_project(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     project = _project(name="My Project")
     await adapter.create_project(project)
     got = await adapter.get_project(project.id)
@@ -281,7 +281,7 @@ async def test_get_project_missing_raises(adapter: TodoistAdapter) -> None:
 async def test_list_projects_filters_archived(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     p1 = _project(name="A")
     p2 = _project(name="B")
     await adapter.create_project(p1)
@@ -300,7 +300,7 @@ async def test_list_projects_filters_archived(
 async def test_list_tags(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync").mock(side_effect=_make_sync_side_effect())
+    respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     await adapter.get_or_create_tag("bug")
     await adapter.get_or_create_tag("feat")
     tags = await adapter.list_tags()

@@ -70,7 +70,7 @@ def _make_sync_handler(
 async def test_first_sync_pulls_projects_labels_items(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync", name="sync").mock(
+    respx_mock.post("/api/v1/sync", name="sync").mock(
         side_effect=_make_sync_handler(
             projects=[_project_api("p1", "MyProject")],
             labels=[_label_api("l1", "work")],
@@ -109,10 +109,10 @@ async def test_second_sync_uses_stored_sync_token(
             "temp_id_mapping": {}, "sync_status": {},
         })
 
-    respx_mock.post("/sync/v9/sync", name="sync").mock(side_effect=handler)
+    respx_mock.post("/api/v1/sync", name="sync").mock(side_effect=handler)
     await adapter.sync()  # first sync uses "*"
     # Second response returns a different token
-    respx_mock.post("/sync/v9/sync", name="sync2").mock(
+    respx_mock.post("/api/v1/sync", name="sync2").mock(
         return_value=httpx.Response(200, json={
             "sync_token": "token-after-second", "full_sync": False,
             "items": [], "projects": [], "labels": [], "sections": [],
@@ -131,7 +131,7 @@ async def test_second_sync_uses_stored_sync_token(
             "temp_id_mapping": {}, "sync_status": {},
         })
 
-    respx_mock.post("/sync/v9/sync", name="sync2").mock(side_effect=handler2)
+    respx_mock.post("/api/v1/sync", name="sync2").mock(side_effect=handler2)
     await adapter.sync()  # second sync should use "token-after-first"
     # captured_tokens[0] is the first sync call; [1] is the second
     assert len(captured_tokens) >= 2
@@ -165,14 +165,14 @@ async def test_sync_preserves_local_only_fields(
             "sync_status": {cmd_uuid_holder[0]: "ok"},
         })
 
-    respx_mock.post("/sync/v9/sync", name="create").mock(side_effect=create_handler)
+    respx_mock.post("/api/v1/sync", name="create").mock(side_effect=create_handler)
     await adapter.create_item(item)
 
     # Archive locally to set local-only state
     await adapter.archive_item(item.id)
 
     # Sync returns the same item — archived should stay 1
-    respx_mock.post("/sync/v9/sync", name="resync").mock(
+    respx_mock.post("/api/v1/sync", name="resync").mock(
         side_effect=_make_sync_handler(
             items=[_item_api(td_id, content="t")],
             sync_token="after-resync",
@@ -210,11 +210,11 @@ async def test_sync_item_with_is_deleted_removes_from_cache(
         updated_at=datetime(2026, 5, 19, tzinfo=UTC),
         archived=False,
     )
-    respx_mock.post("/sync/v9/sync", name="create").mock(side_effect=create_handler)
+    respx_mock.post("/api/v1/sync", name="create").mock(side_effect=create_handler)
     await adapter.create_item(item)
 
     # Sync returns item with is_deleted=True
-    respx_mock.post("/sync/v9/sync", name="delete-sync").mock(
+    respx_mock.post("/api/v1/sync", name="delete-sync").mock(
         side_effect=_make_sync_handler(
             items=[_item_api(td_id, is_deleted=True)],
             sync_token="after-delete",
@@ -230,7 +230,7 @@ async def test_sync_subtask_creates_dependency(
 ) -> None:
     parent_td = "td-par-1"
     child_td = "td-child-1"
-    respx_mock.post("/sync/v9/sync", name="sync").mock(
+    respx_mock.post("/api/v1/sync", name="sync").mock(
         side_effect=_make_sync_handler(
             items=[
                 _item_api(parent_td, content="Parent"),
@@ -254,7 +254,7 @@ async def test_sync_subtask_parent_cleared_removes_dep(
     parent_td = "td-par-2"
     child_td = "td-child-2"
     # First sync: child has parent
-    respx_mock.post("/sync/v9/sync", name="sync1").mock(
+    respx_mock.post("/api/v1/sync", name="sync1").mock(
         side_effect=_make_sync_handler(
             items=[
                 _item_api(parent_td, content="Parent2"),
@@ -270,7 +270,7 @@ async def test_sync_subtask_parent_cleared_removes_dep(
     assert len(blockers_before) == 1
 
     # Second sync: child has no parent
-    respx_mock.post("/sync/v9/sync", name="sync2").mock(
+    respx_mock.post("/api/v1/sync", name="sync2").mock(
         side_effect=_make_sync_handler(
             items=[
                 _item_api(parent_td, content="Parent2"),
@@ -287,7 +287,7 @@ async def test_sync_subtask_parent_cleared_removes_dep(
 async def test_sync_priority_creates_synthetic_tag(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
-    respx_mock.post("/sync/v9/sync", name="sync").mock(
+    respx_mock.post("/api/v1/sync", name="sync").mock(
         side_effect=_make_sync_handler(
             items=[_item_api("td-prio-1", priority=3)],
         )
@@ -307,7 +307,7 @@ async def test_sync_section_creates_synthetic_tag(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
     section_td_id = "sec-1"
-    respx_mock.post("/sync/v9/sync", name="sync").mock(
+    respx_mock.post("/api/v1/sync", name="sync").mock(
         side_effect=_make_sync_handler(
             sections=[_section_api(section_td_id, "Sprint 1")],
             items=[_item_api("td-sec-item-1", section_id=section_td_id)],

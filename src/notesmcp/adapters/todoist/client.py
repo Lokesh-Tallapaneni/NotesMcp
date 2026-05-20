@@ -11,12 +11,12 @@ from notesmcp.core.errors import AdapterError, ConfigError
 logger = logging.getLogger(__name__)
 
 _BASE_URL = "https://api.todoist.com"
-_SYNC_PATH = "/sync/v9/sync"
+_SYNC_PATH = "/api/v1/sync"
 _BACKEND = "todoist"
 
 
 class _TodoistClient:
-    """Async httpx wrapper for the Todoist Sync API v9."""
+    """Async httpx wrapper for the Todoist Sync API (v1)."""
 
     def __init__(self, *, token: str, request_timeout: float = 30.0) -> None:
         self._token = token

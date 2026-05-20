@@ -36,7 +36,7 @@ async def td_tools(tmp_path: Path) -> AsyncIterator[Tools]:
         base_url="https://api.todoist.com", assert_all_called=False
     ) as mock:
         # Auth probe + any subsequent sync calls return an empty body.
-        mock.post("/sync/v9/sync", name="post").mock(
+        mock.post("/api/v1/sync", name="post").mock(
             return_value=httpx.Response(
                 200, json=_EMPTY_SYNC,
                 headers={"X-RateLimit-Remaining": "449"},

@@ -1,4 +1,4 @@
-"""TodoistAdapter: StorageAdapter backed by Todoist Sync API v9 + a local SQLite cache."""
+"""TodoistAdapter: StorageAdapter backed by Todoist Sync API (v1) + a local SQLite cache."""
 
 from __future__ import annotations
 
@@ -20,6 +20,8 @@ from notesmcp.adapters.todoist._mapping import (
     synthetic_section_tag_id,
 )
 from notesmcp.adapters.todoist._row import (
+    item_to_cache_params,
+    project_to_cache_params,
     row_to_item,
     row_to_project,
     row_to_tag,
@@ -227,23 +229,9 @@ class TodoistAdapter:
         resp = await self._client.sync(commands=[cmd])
         self._sync_status_error(resp, cmd_uuid)
         td_id = resp["temp_id_mapping"][item.id]
-        api_item = next(
-            (i for i in resp.get("items", []) if i["id"] == td_id), None
-        )
-        if api_item is None:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"item_add response missing item with td_id {td_id}",
-            )
-        row = item_to_cache_row(api_item)
-        row["id"] = item.id
-        row["project_id"] = item.project_id
-        row["due_at"] = item.due_at.isoformat() if item.due_at else None
-        row["snoozed_until"] = (
-            item.snoozed_until.isoformat() if item.snoozed_until else None
-        )
-        row["archived"] = 1 if item.archived else 0
-        if item.done and not bool(api_item.get("checked")):
+        # v1 write responses carry only temp_id_mapping + sync_status, never the
+        # created entity — so the cache row is built from the domain object.
+        if item.done:
             complete_uuid = str(uuid4())
             complete_cmd: dict[str, Any] = {
                 "type": "item_complete",
@@ -252,7 +240,13 @@ class TodoistAdapter:
             }
             complete_resp = await self._client.sync(commands=[complete_cmd])
             self._sync_status_error(complete_resp, complete_uuid)
-            row["state"] = "closed"
+        row = item_to_cache_params(
+            item,
+            td_id=td_id,
+            state="closed" if item.done else "open",
+            closed_at=item.done_at if item.done else None,
+            priority=1,
+        )
         await self._cache.upsert_item(row)
         await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
@@ -295,25 +289,15 @@ class TodoistAdapter:
         self._sync_status_error(resp, cmd_uuid)
         if complete_uuid is not None:
             self._sync_status_error(resp, complete_uuid)
-        api_item = next(
-            (i for i in resp.get("items", []) if i["id"] == td_id), None
+        # v1 write responses do not echo the entity — build the row from the
+        # domain object, preserving the priority the cache already holds.
+        row = item_to_cache_params(
+            item,
+            td_id=td_id,
+            state="closed" if item.done else "open",
+            closed_at=item.done_at if item.done else None,
+            priority=current["priority"],
         )
-        if api_item is not None:
-            row = item_to_cache_row(api_item)
-        else:
-            # API may not echo unchanged items; patch the current row.
-            row = dict(current)
-            row["title"] = item.title
-            row["body"] = item.body
-        row["id"] = item.id
-        row["project_id"] = item.project_id
-        row["due_at"] = item.due_at.isoformat() if item.due_at else None
-        row["snoozed_until"] = (
-            item.snoozed_until.isoformat() if item.snoozed_until else None
-        )
-        row["archived"] = 1 if item.archived else 0
-        if complete_uuid is not None:
-            row["state"] = "closed" if item.done else "open"
         await self._cache.upsert_item(row)
         await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
@@ -373,11 +357,9 @@ class TodoistAdapter:
         resp = await self._client.sync(commands=[cmd])
         self._sync_status_error(resp, cmd_uuid)
         td_id = resp["temp_id_mapping"][project.id]
-        api_project = next(p for p in resp.get("projects", []) if p["id"] == td_id)
-        row = project_to_cache_row(api_project)
-        row["id"] = project.id
-        row["parent_id"] = project.parent_id
-        await self._cache.upsert_project(row)
+        await self._cache.upsert_project(
+            project_to_cache_params(project, td_id=td_id)
+        )
 
     async def update_project(self, project: Project) -> None:
         if project.parent_id is not None:
@@ -403,12 +385,9 @@ class TodoistAdapter:
         cmd = {"type": "project_update", "uuid": cmd_uuid, "args": args}
         resp = await self._client.sync(commands=[cmd])
         self._sync_status_error(resp, cmd_uuid)
-        api_project = next(p for p in resp.get("projects", []) if p["id"] == td_id)
-        row = project_to_cache_row(api_project)
-        row["id"] = project.id
-        row["parent_id"] = project.parent_id
-        row["archived"] = int(project.archived)
-        await self._cache.upsert_project(row)
+        await self._cache.upsert_project(
+            project_to_cache_params(project, td_id=td_id)
+        )
 
     async def archive_project(self, project_id: ProjectId) -> None:
         td_id = await self._cache.get_project_td_id(project_id)
@@ -418,22 +397,11 @@ class TodoistAdapter:
         cmd = {"type": "project_archive", "uuid": cmd_uuid, "args": {"id": td_id}}
         resp = await self._client.sync(commands=[cmd])
         self._sync_status_error(resp, cmd_uuid)
-        project_match = next(
-            (p for p in resp.get("projects", []) if p["id"] == td_id), None
-        )
-        if project_match is not None:
-            row = project_to_cache_row(project_match)
-            row["id"] = project_id
-            existing = await self._cache.list_project_rows(include_archived=True)
-            existing_row = next((r for r in existing if r["id"] == project_id), None)
-            row["parent_id"] = existing_row.get("parent_id") if existing_row else None
-            await self._cache.upsert_project(row)
-        else:
-            existing = await self._cache.list_project_rows(include_archived=True)
-            existing_row = next((r for r in existing if r["id"] == project_id), None)
-            if existing_row is not None:
-                existing_row["archived"] = 1
-                await self._cache.upsert_project(existing_row)
+        existing = await self._cache.list_project_rows(include_archived=True)
+        existing_row = next((r for r in existing if r["id"] == project_id), None)
+        if existing_row is not None:
+            existing_row["archived"] = 1
+            await self._cache.upsert_project(existing_row)
 
     async def list_projects(self, include_archived: bool = False) -> list[Project]:
         rows = await self._cache.list_project_rows(include_archived=include_archived)

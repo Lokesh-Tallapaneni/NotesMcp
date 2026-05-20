@@ -191,7 +191,7 @@ class TestTodoistConformance(ConformanceTests):
         with respx.mock(
             base_url="https://api.todoist.com", assert_all_called=False
         ) as mock:
-            mock.post("/sync/v9/sync", name="sync").mock(
+            mock.post("/api/v1/sync", name="sync").mock(
                 side_effect=_make_sync_handler()
             )
             ad = TodoistAdapter(
