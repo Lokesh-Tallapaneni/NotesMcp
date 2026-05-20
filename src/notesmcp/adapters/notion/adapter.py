@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
 
-from notesmcp.adapters.notion._mapping import item_to_properties
+from notesmcp.adapters.notion._mapping import (
+    item_to_properties,
+    page_project_name,
+    page_tag_names,
+    page_to_cache_row,
+    project_cache_id,
+    tag_cache_id,
+)
 from notesmcp.adapters.notion._row import (
     item_to_cache_params,
     project_to_cache_params,
@@ -101,7 +110,59 @@ class NotionAdapter:
         return await self._cache.schema_versions()
 
     async def sync(self) -> None:
-        raise NotImplementedError("sync lands in W5.13")
+        last = await self._cache.get_sync_state("last_sync_at")
+        filter_: dict[str, Any] | None = None
+        if last is not None:
+            filter_ = {
+                "timestamp": "last_edited_time",
+                "last_edited_time": {"on_or_after": last},
+            }
+        pages = await self._client.query_database(
+            self._database_id, filter=filter_
+        )
+        for page in pages:
+            await self._apply_page(page)
+        await self._cache.set_sync_state(
+            "last_sync_at", datetime.now(UTC).isoformat()
+        )
+        logger.info(
+            "notion sync completed",
+            extra={"pages": len(pages)},
+        )
+
+    async def _apply_page(self, page: dict[str, Any]) -> None:
+        row = page_to_cache_row(page, title_prop=self._title_prop)
+        nt_id = page["id"]
+        existing_id = await self._cache.get_item_id_by_nt_id(nt_id)
+        if existing_id is not None:
+            row["id"] = existing_id
+            existing_row = await self._cache.get_item_row(existing_id)
+            if existing_row is not None:
+                # Preserve local-only fields the Notion page does not carry.
+                row["snoozed_until"] = existing_row["snoozed_until"]
+        # Resolve the Project select value into a cached project.
+        project_name = page_project_name(page)
+        if project_name is not None:
+            pid = project_cache_id(project_name)
+            now = datetime.now(UTC).isoformat()
+            project_rows = await self._cache.list_project_rows(
+                include_archived=True
+            )
+            if not any(r["id"] == pid for r in project_rows):
+                await self._cache.upsert_project({
+                    "id": pid, "name": project_name, "parent_id": None,
+                    "archived": 0, "created_at": now, "updated_at": now,
+                })
+            row["project_id"] = pid
+        await self._cache.upsert_item(row)
+        # Resolve Tags multi_select values into cached tags.
+        tag_ids: set[str] = set()
+        for name in page_tag_names(page):
+            tid = tag_cache_id(name)
+            if await self._cache.get_tag_name(tid) is None:
+                await self._cache.upsert_tag({"id": tid, "name": name})
+            tag_ids.add(tid)
+        await self._cache.set_item_tag_ids(row["id"], tag_ids)
 
     async def get_item(self, item_id: ItemId) -> Item:
         row = await self._cache.get_item_row(item_id)
