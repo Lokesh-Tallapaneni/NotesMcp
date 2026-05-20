@@ -11,7 +11,9 @@ from notesmcp.adapters.notion._mapping import item_to_properties
 from notesmcp.adapters.notion._row import (
     item_to_cache_params,
     project_to_cache_params,
+    row_to_item,
     row_to_project,
+    row_to_tag,
 )
 from notesmcp.adapters.notion.cache import _Cache
 from notesmcp.adapters.notion.client import _NotionClient
@@ -102,7 +104,11 @@ class NotionAdapter:
         raise NotImplementedError("sync lands in W5.13")
 
     async def get_item(self, item_id: ItemId) -> Item:
-        raise NotImplementedError("get_item lands in W5.10")
+        row = await self._cache.get_item_row(item_id)
+        if row is None:
+            raise NotFoundError(f"item {item_id} not found")
+        tag_ids = await self._cache.get_item_tag_ids(item_id)
+        return row_to_item(row, frozenset(TagId(t) for t in tag_ids))
 
     # -- private write helpers --
 
@@ -205,7 +211,24 @@ class NotionAdapter:
         await self._cache.set_item_archived(item_id, True)
 
     async def find_items(self, query: ItemQuery) -> list[Item]:
-        raise NotImplementedError("find_items lands in W5.10")
+        if query.is_task is False:
+            return []
+        rows = await self._cache.find_item_rows(
+            project_id=str(query.project_id) if query.project_id else None,
+            tag_ids=frozenset(str(t) for t in query.tag_ids),
+            is_task=query.is_task,
+            done=query.done,
+            due_before=query.due_before.isoformat() if query.due_before else None,
+            due_after=query.due_after.isoformat() if query.due_after else None,
+            include_snoozed=query.include_snoozed,
+            include_archived=query.include_archived,
+            ready_only=query.ready_only,
+            limit=query.limit,
+            offset=query.offset,
+            order_by=query.order_by,
+            order=query.order,
+        )
+        return [row_to_item(r, _parse_tag_csv(r["tag_ids_csv"])) for r in rows]
 
     async def get_project(self, project_id: ProjectId) -> Project:
         rows = await self._cache.list_project_rows(include_archived=True)
@@ -267,7 +290,8 @@ class NotionAdapter:
         return Tag(id=TagId(tag_id), name=name)
 
     async def list_tags(self) -> list[Tag]:
-        raise NotImplementedError("list_tags lands in W5.12")
+        rows = await self._cache.list_tag_rows()
+        return [row_to_tag(r) for r in rows]
 
     async def add_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
         if blocker == blocked:
@@ -294,7 +318,14 @@ class NotionAdapter:
         return [ItemId(i) for i in ids]
 
     async def search(self, text: str, limit: int = 50) -> list[Item]:
-        raise NotImplementedError("search lands in W5.10")
+        rows = await self._cache.search_item_rows(text, limit)
+        return [row_to_item(r, _parse_tag_csv(r["tag_ids_csv"])) for r in rows]
+
+
+def _parse_tag_csv(value: str) -> frozenset[TagId]:
+    if not value:
+        return frozenset()
+    return frozenset(TagId(t) for t in value.split(","))
 
 
 __all__ = ["NotionAdapter"]
