@@ -42,6 +42,18 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             cache_path=settings.todoist_cache_path,
             request_timeout=settings.todoist_request_timeout,
         )
+    elif settings.storage_backend == "azure":
+        from notesmcp.adapters.azure import AzureDevOpsAdapter
+        assert settings.azure_org is not None
+        assert settings.azure_project is not None
+        assert settings.azure_token is not None
+        adapter = AzureDevOpsAdapter(
+            org=settings.azure_org,
+            project=settings.azure_project,
+            token=settings.azure_token,
+            cache_path=settings.azure_cache_path,
+            request_timeout=settings.azure_request_timeout,
+        )
     else:
         raise ConfigError(f"unknown storage_backend: {settings.storage_backend!r}")
     await adapter.open()

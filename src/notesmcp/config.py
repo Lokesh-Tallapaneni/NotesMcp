@@ -33,7 +33,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    storage_backend: Literal["sqlite", "postgres", "github", "todoist"] = "sqlite"
+    storage_backend: Literal["sqlite", "postgres", "github", "todoist", "azure"] = "sqlite"
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
     postgres_url: str | None = None
     postgres_pool_min: int = 1
@@ -57,6 +57,13 @@ class Settings(BaseSettings):
         )
     )
     todoist_request_timeout: float = 30.0
+    azure_org: str | None = None
+    azure_project: str | None = None
+    azure_token: str | None = None
+    azure_cache_path: Path = Field(
+        default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "azure_cache.db"
+    )
+    azure_request_timeout: float = 30.0
 
     @field_validator("web_port")
     @classmethod
@@ -92,4 +99,17 @@ class Settings(BaseSettings):
             raise ValueError(
                 "storage_backend=todoist requires NOTESMCP_TODOIST_TOKEN"
             )
+        if self.storage_backend == "azure":
+            missing = [
+                name for name, val in (
+                    ("NOTESMCP_AZURE_ORG", self.azure_org),
+                    ("NOTESMCP_AZURE_PROJECT", self.azure_project),
+                    ("NOTESMCP_AZURE_TOKEN", self.azure_token),
+                )
+                if not val
+            ]
+            if missing:
+                raise ValueError(
+                    f"storage_backend=azure requires {', '.join(missing)}"
+                )
         return self

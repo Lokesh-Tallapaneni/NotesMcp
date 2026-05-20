@@ -12,6 +12,8 @@ Usage:
         --github-token ghp_... --github-owner myorg --github-repo sandbox
     python scripts/mcp_client_test.py --backend todoist \\
         --todoist-token YOUR_TOKEN
+    python scripts/mcp_client_test.py --backend azure \\
+        --azure-org myorg --azure-project myproject --azure-token pat_xxx
 """
 
 from __future__ import annotations
@@ -38,6 +40,9 @@ _GITHUB_TOKEN: str | None = None
 _GITHUB_OWNER: str | None = None
 _GITHUB_REPO: str | None = None
 _TODOIST_TOKEN: str | None = None
+_AZURE_ORG: str | None = None
+_AZURE_PROJECT: str | None = None
+_AZURE_TOKEN: str | None = None
 
 # ---------------------------------------------------------------------------
 # Protocol helpers
@@ -69,6 +74,14 @@ def _start_server() -> None:
         assert _TODOIST_TOKEN is not None
         env["NOTESMCP_TODOIST_TOKEN"] = _TODOIST_TOKEN
         env["NOTESMCP_TODOIST_CACHE_PATH"] = str(DB_PATH)
+    elif _BACKEND == "azure":
+        assert _AZURE_ORG is not None
+        assert _AZURE_PROJECT is not None
+        assert _AZURE_TOKEN is not None
+        env["NOTESMCP_AZURE_ORG"] = _AZURE_ORG
+        env["NOTESMCP_AZURE_PROJECT"] = _AZURE_PROJECT
+        env["NOTESMCP_AZURE_TOKEN"] = _AZURE_TOKEN
+        env["NOTESMCP_AZURE_CACHE_PATH"] = str(DB_PATH)
     _proc = subprocess.Popen(
         [SERVER_CMD],
         stdin=subprocess.PIPE,
@@ -807,11 +820,11 @@ def run_scenario() -> None:
 
 
 def main() -> int:
-    global _tool_count, _BACKEND, _POSTGRES_URL, _GITHUB_TOKEN, _GITHUB_OWNER, _GITHUB_REPO, _TODOIST_TOKEN
+    global _tool_count, _BACKEND, _POSTGRES_URL, _GITHUB_TOKEN, _GITHUB_OWNER, _GITHUB_REPO, _TODOIST_TOKEN, _AZURE_ORG, _AZURE_PROJECT, _AZURE_TOKEN
 
     parser = argparse.ArgumentParser(description="notesmcp end-to-end MCP client smoke")
     parser.add_argument(
-        "--backend", choices=["sqlite", "postgres", "github", "todoist"], default="sqlite",
+        "--backend", choices=["sqlite", "postgres", "github", "todoist", "azure"], default="sqlite",
     )
     parser.add_argument(
         "--postgres-url", default=None, help="Required when --backend=postgres",
@@ -828,6 +841,15 @@ def main() -> int:
     parser.add_argument(
         "--todoist-token", default=None, help="Required when --backend=todoist",
     )
+    parser.add_argument(
+        "--azure-org", default=None, help="Required when --backend=azure",
+    )
+    parser.add_argument(
+        "--azure-project", default=None, help="Required when --backend=azure",
+    )
+    parser.add_argument(
+        "--azure-token", default=None, help="Required when --backend=azure",
+    )
     args = parser.parse_args()
     _BACKEND = args.backend
     _POSTGRES_URL = args.postgres_url
@@ -835,6 +857,9 @@ def main() -> int:
     _GITHUB_OWNER = args.github_owner
     _GITHUB_REPO = args.github_repo
     _TODOIST_TOKEN = args.todoist_token
+    _AZURE_ORG = args.azure_org
+    _AZURE_PROJECT = args.azure_project
+    _AZURE_TOKEN = args.azure_token
     if _BACKEND == "postgres" and not _POSTGRES_URL:
         print("--postgres-url required when --backend=postgres", file=sys.stderr)
         return 2
@@ -854,6 +879,19 @@ def main() -> int:
     if _BACKEND == "todoist" and not _TODOIST_TOKEN:
         print("--todoist-token required when --backend=todoist", file=sys.stderr)
         return 2
+    if _BACKEND == "azure":
+        missing = [
+            ("--azure-org", _AZURE_ORG),
+            ("--azure-project", _AZURE_PROJECT),
+            ("--azure-token", _AZURE_TOKEN),
+        ]
+        missing_args = [arg for arg, val in missing if not val]
+        if missing_args:
+            print(
+                f"{', '.join(missing_args)} required when --backend=azure",
+                file=sys.stderr,
+            )
+            return 2
 
     # Ensure stdout is line-buffered and handles encoding gracefully
     try:
@@ -887,6 +925,13 @@ def main() -> int:
             "WARNING: This will create real tasks/projects/labels in your "
             "Todoist account. Use a dedicated account or be ready to clean up."
         )
+    elif _BACKEND == "azure":
+        _print(f"Azure DevOps: {_AZURE_ORG}/{_AZURE_PROJECT}")
+        _print(f"Cache: {DB_PATH}")
+        _print(
+            f"WARNING: This will create real work items and area paths in "
+            f"{_AZURE_ORG}/{_AZURE_PROJECT}. Use a sandbox project."
+        )
     _print("=" * 60)
 
     _start_server()
@@ -902,10 +947,10 @@ def main() -> int:
         _print(f"  {_tool_count} tools advertised:")
         for name in tool_names:
             _print(f"    - {name}")
-        if _tool_count == 28:
-            _print("  PASS: exactly 28 tools")
+        if _tool_count == 30:
+            _print("  PASS: exactly 30 tools")
         else:
-            _print(f"  FAIL: expected 28, got {_tool_count}")
+            _print(f"  FAIL: expected 30, got {_tool_count}")
 
         _print("\n[Scenario]")
         run_scenario()
@@ -928,7 +973,7 @@ def main() -> int:
                 _print(f"  FAIL {step}: {detail[:200]}")
     _print("=" * 60)
 
-    tools_ok = _tool_count == 28
+    tools_ok = _tool_count == 30
     # Steps a-v map to 22 logical steps (b-project is an unnumbered setup step,
     # not counted in the a-v range, so we have 22 lettered steps)
     lettered_steps = [s for s, _, _ in _results if s not in ("b-project",)]
@@ -944,7 +989,7 @@ def main() -> int:
         return 0
     else:
         if not tools_ok:
-            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 28")
+            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 30")
         if lettered_pass != lettered_total:
             _print(f"BLOCKED: {lettered_pass}/{lettered_total} lettered steps passed")
         return 1
