@@ -419,6 +419,24 @@ def tool_catalog() -> list[types.Tool]:
             ),
             inputSchema=_obj({}),
         ),
+        # Blob adapters (Dropbox / S3 / Google Drive) -----------------------
+        types.Tool(
+            name="blob_sync",
+            description=(
+                "Pull the latest dataset from the blob backend (Dropbox, S3, or Google "
+                "Drive) into the local cache. Run when another device may have written. "
+                "Only valid when storage_backend is dropbox, s3, or gdrive."
+            ),
+            inputSchema=_obj({}),
+        ),
+        types.Tool(
+            name="blob_sync_status",
+            description=(
+                "Show cache counts (items, projects, tags), last sync time, and which "
+                "blob store is configured. No API call. Only valid for a blob backend."
+            ),
+            inputSchema=_obj({}),
+        ),
     ]
 
 
