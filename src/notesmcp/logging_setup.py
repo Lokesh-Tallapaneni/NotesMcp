@@ -72,6 +72,7 @@ def configure_logging(*, level: str = "INFO", fmt: Literal["text", "json"] = "te
         "notesmcp.adapters.todoist",
         "notesmcp.adapters.azure",
         "notesmcp.adapters.notion",
+        "notesmcp.adapters.blob",
         "psycopg",
         "psycopg.pool",
         "httpx",
