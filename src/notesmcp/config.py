@@ -33,7 +33,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    storage_backend: Literal["sqlite", "postgres", "github"] = "sqlite"
+    storage_backend: Literal["sqlite", "postgres", "github", "todoist"] = "sqlite"
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
     postgres_url: str | None = None
     postgres_pool_min: int = 1
@@ -50,6 +50,13 @@ class Settings(BaseSettings):
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "github_cache.db"
     )
     github_request_timeout: float = 30.0
+    todoist_token: str | None = None
+    todoist_cache_path: Path = Field(
+        default_factory=lambda: (
+            Path(user_data_dir("notesmcp", appauthor=False)) / "todoist_cache.db"
+        )
+    )
+    todoist_request_timeout: float = 30.0
 
     @field_validator("web_port")
     @classmethod
@@ -81,4 +88,8 @@ class Settings(BaseSettings):
                 raise ValueError(
                     f"storage_backend=github requires {', '.join(missing)}"
                 )
+        if self.storage_backend == "todoist" and not self.todoist_token:
+            raise ValueError(
+                "storage_backend=todoist requires NOTESMCP_TODOIST_TOKEN"
+            )
         return self

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
     from notesmcp.adapters.github import GitHubAdapter
+    from notesmcp.adapters.todoist import TodoistAdapter
 
 from notesmcp.core.errors import (
     AdapterError,
@@ -279,6 +280,30 @@ class Tools:
             raise AdapterError(
                 backend="github",
                 message="this tool requires storage_backend=github",
+            )
+        return adapter
+
+    @_wrap_errors
+    async def todoist_sync(self) -> dict[str, Any]:
+        adapter = self._require_todoist_adapter()
+        from datetime import UTC, datetime
+        t0 = datetime.now(UTC)
+        await adapter.sync()
+        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
+        return {"ok": True, "duration_ms": duration_ms}
+
+    @_wrap_errors
+    async def todoist_sync_status(self) -> dict[str, Any]:
+        adapter = self._require_todoist_adapter()
+        return await adapter.sync_status()
+
+    def _require_todoist_adapter(self) -> TodoistAdapter:
+        from notesmcp.adapters.todoist import TodoistAdapter
+        adapter = getattr(self._svc, "_adapter", None)
+        if not isinstance(adapter, TodoistAdapter):
+            raise AdapterError(
+                backend="todoist",
+                message="this tool requires storage_backend=todoist",
             )
         return adapter
 

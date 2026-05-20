@@ -34,6 +34,14 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             cache_path=settings.github_cache_path,
             request_timeout=settings.github_request_timeout,
         )
+    elif settings.storage_backend == "todoist":
+        from notesmcp.adapters.todoist import TodoistAdapter
+        assert settings.todoist_token is not None  # validated by Settings
+        adapter = TodoistAdapter(
+            token=settings.todoist_token,
+            cache_path=settings.todoist_cache_path,
+            request_timeout=settings.todoist_request_timeout,
+        )
     else:
         raise ConfigError(f"unknown storage_backend: {settings.storage_backend!r}")
     await adapter.open()

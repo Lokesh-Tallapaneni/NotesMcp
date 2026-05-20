@@ -362,6 +362,25 @@ def tool_catalog() -> list[types.Tool]:
             ),
             inputSchema=_obj({}),
         ),
+        # Todoist adapter ---------------------------------------------------
+        types.Tool(
+            name="todoist_sync",
+            description=(
+                "Pull updates from the configured Todoist account into the local cache. "
+                "Run this after editing tasks in Todoist directly, or when cached data feels "
+                "stale. Idempotent. Only valid when storage_backend=todoist."
+            ),
+            inputSchema=_obj({}),
+        ),
+        types.Tool(
+            name="todoist_sync_status",
+            description=(
+                "Show cache counts (items, projects, labels), last sync time, sync token, and "
+                "Todoist rate-limit status. No API call — diagnostic only. Only valid when "
+                "storage_backend=todoist."
+            ),
+            inputSchema=_obj({}),
+        ),
     ]
 
 
