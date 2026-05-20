@@ -5,9 +5,23 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+import httpx
+
+from notesmcp.adapters.azure._mapping import (
+    item_to_create_patch,
+    item_to_update_patch,
+)
+from notesmcp.adapters.azure._row import item_to_cache_params
 from notesmcp.adapters.azure.cache import _Cache
 from notesmcp.adapters.azure.client import _AzureClient
-from notesmcp.core.ids import ItemId, ProjectId
+from notesmcp.core.errors import (
+    AdapterError,
+    ConfigError,
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+)
+from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 
 logger = logging.getLogger(__name__)
@@ -83,13 +97,71 @@ class AzureDevOpsAdapter:
         raise NotImplementedError("get_item lands in W4.10")
 
     async def create_item(self, item: Item) -> None:
-        raise NotImplementedError("create_item lands in W4.10")
+        if await self._cache.get_item_row(item.id) is not None:
+            raise ConflictError(f"item {item.id} already exists")
+        area_path = await self._resolve_area_path(item.project_id)
+        tag_names = await self._resolve_tag_names(item.tag_ids)
+        ops = item_to_create_patch(item, tag_names=tag_names, area_path=area_path)
+        resp = await self._client.post_patch("/wit/workitems/$Task", ops=ops)
+        self._check_write_status(resp, "create work item")
+        body = resp.json()
+        az_id = int(body["id"])
+        created_state = body.get("fields", {}).get("System.State", self._open_state)
+        if item.done:
+            patch_resp = await self._client.patch_json_patch(
+                f"/wit/workitems/{az_id}",
+                ops=[{"op": "add", "path": "/fields/System.State",
+                      "value": self._done_state}],
+            )
+            self._check_write_status(patch_resp, "close work item")
+            state = self._done_state
+        else:
+            state = created_state
+        row = item_to_cache_params(
+            item,
+            az_id=az_id,
+            state=state,
+            done=item.done,
+            closed_at=item.done_at if item.done else None,
+        )
+        await self._cache.upsert_item(row)
+        await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
     async def update_item(self, item: Item) -> None:
-        raise NotImplementedError("update_item lands in W4.10")
+        current = await self._cache.get_item_row(item.id)
+        if current is None:
+            raise NotFoundError(f"item {item.id} not found")
+        az_id = int(current["az_id"])
+        area_path = await self._resolve_area_path(item.project_id)
+        tag_names = await self._resolve_tag_names(item.tag_ids)
+        currently_done = bool(current["done"])
+        state_to_set: str | None = None
+        if item.done and not currently_done:
+            state_to_set = self._done_state
+        elif not item.done and currently_done:
+            state_to_set = self._open_state
+        ops = item_to_update_patch(
+            item, tag_names=tag_names, area_path=area_path, state=state_to_set,
+        )
+        resp = await self._client.patch_json_patch(
+            f"/wit/workitems/{az_id}", ops=ops
+        )
+        self._check_write_status(resp, "update work item")
+        new_state = state_to_set if state_to_set is not None else current["state"]
+        row = item_to_cache_params(
+            item,
+            az_id=az_id,
+            state=new_state,
+            done=item.done,
+            closed_at=item.done_at if item.done else None,
+        )
+        await self._cache.upsert_item(row)
+        await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
     async def archive_item(self, item_id: ItemId) -> None:
-        raise NotImplementedError("archive_item lands in W4.10")
+        if await self._cache.get_item_row(item_id) is None:
+            raise NotFoundError(f"item {item_id} not found")
+        await self._cache.set_item_archived(item_id, True)
 
     async def find_items(self, query: ItemQuery) -> list[Item]:
         raise NotImplementedError("find_items lands in W4.10")
@@ -129,6 +201,50 @@ class AzureDevOpsAdapter:
 
     async def search(self, text: str, limit: int = 50) -> list[Item]:
         raise NotImplementedError("search lands in W4.14")
+
+    # Private helpers --------------------------------------------------------
+
+    async def _resolve_area_path(self, project_id: ProjectId | None) -> str | None:
+        if project_id is None:
+            return None
+        path = await self._cache.get_project_az_path(project_id)
+        if path is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return path
+
+    async def _resolve_tag_names(self, tag_ids: frozenset[TagId]) -> list[str]:
+        names: list[str] = []
+        for tid in tag_ids:
+            name = await self._cache.get_tag_name(tid)
+            if name is None:
+                raise NotFoundError(f"tag {tid} not found")
+            names.append(name)
+        return names
+
+    def _check_write_status(self, resp: httpx.Response, what: str) -> None:
+        if resp.status_code in (200, 201):
+            return
+        msg = self._error_msg(resp)
+        if resp.status_code == 400:
+            raise ValidationError(field="payload", reason=msg)
+        if resp.status_code in (401, 403):
+            raise ConfigError(f"azure auth failed: {msg}")
+        if resp.status_code == 404:
+            raise NotFoundError(f"azure: {msg}")
+        raise AdapterError(
+            backend=_BACKEND,
+            message=f"{what} failed: {resp.status_code} {msg}",
+        )
+
+    @staticmethod
+    def _error_msg(resp: httpx.Response) -> str:
+        try:
+            data = resp.json()
+            if isinstance(data, dict):
+                return str(data.get("message", resp.text[:200]))
+        except ValueError:
+            pass
+        return resp.text[:200]
 
 
 __all__ = ["AzureDevOpsAdapter"]
