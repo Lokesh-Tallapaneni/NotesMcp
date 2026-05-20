@@ -182,6 +182,15 @@ class _AzureClient:
             content_type="application/json-patch+json",
         )
 
+    async def patch_json(
+        self, path: str, *, json: Any, params: dict[str, Any] | None = None
+    ) -> httpx.Response:
+        """PATCH with Content-Type: application/json (area node rename)."""
+        return await self._request(
+            "PATCH", path, json=json, params=params,
+            content_type="application/json",
+        )
+
     async def patch_json_patch(
         self, path: str, *, ops: list[dict[str, Any]],
         params: dict[str, Any] | None = None,

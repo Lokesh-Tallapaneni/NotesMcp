@@ -11,7 +11,7 @@ from notesmcp.adapters.azure._mapping import (
     item_to_create_patch,
     item_to_update_patch,
 )
-from notesmcp.adapters.azure._row import item_to_cache_params
+from notesmcp.adapters.azure._row import item_to_cache_params, project_to_cache_params
 from notesmcp.adapters.azure.cache import _Cache
 from notesmcp.adapters.azure.client import _AzureClient
 from notesmcp.core.errors import (
@@ -171,19 +171,87 @@ class AzureDevOpsAdapter:
         raise NotImplementedError("get_project lands in W4.11")
 
     async def create_project(self, project: Project) -> None:
-        raise NotImplementedError("create_project lands in W4.11")
+        existing = await self._cache.list_project_rows(include_archived=True)
+        if any(r["id"] == project.id for r in existing):
+            raise ConflictError(f"project {project.id} already exists")
+        parent_sub_path = ""
+        if project.parent_id is not None:
+            parent_az_path = await self._cache.get_project_az_path(project.parent_id)
+            if parent_az_path is None:
+                raise NotFoundError(f"parent project {project.parent_id} not found")
+            prefix = f"{self._project}\\"
+            parent_sub = (
+                parent_az_path[len(prefix):]
+                if parent_az_path.startswith(prefix)
+                else parent_az_path
+            )
+            parent_sub_path = parent_sub
+            az_path = f"{parent_az_path}\\{project.name}"
+        else:
+            az_path = f"{self._project}\\{project.name}"
+        post_path = f"/wit/classificationnodes/areas/{parent_sub_path}".rstrip("/")
+        resp = await self._client.post_json(post_path, json={"name": project.name})
+        self._check_write_status(resp, "create area node")
+        node = resp.json()
+        az_node_id = int(node["id"])
+        row = project_to_cache_params(
+            project, az_node_id=az_node_id, az_path=az_path
+        )
+        await self._cache.upsert_project(row)
 
     async def update_project(self, project: Project) -> None:
-        raise NotImplementedError("update_project lands in W4.11")
+        if project.parent_id is not None:
+            cursor: str | None = str(project.parent_id)
+            seen: set[str] = set()
+            rows = await self._cache.list_project_rows(include_archived=True)
+            rows_by_id = {r["id"]: r for r in rows}
+            while cursor is not None:
+                if cursor == str(project.id):
+                    raise CycleError(
+                        f"project {project.id} parent would create cycle"
+                    )
+                if cursor in seen:
+                    break
+                seen.add(cursor)
+                parent_row = rows_by_id.get(cursor)
+                cursor = parent_row.get("parent_id") if parent_row else None
+        az_path = await self._cache.get_project_az_path(project.id)
+        if az_path is None:
+            raise NotFoundError(f"project {project.id} not found")
+        prefix = f"{self._project}\\"
+        sub_path = az_path[len(prefix):] if az_path.startswith(prefix) else az_path
+        resp = await self._client.patch_json(
+            f"/wit/classificationnodes/areas/{sub_path}",
+            json={"name": project.name},
+        )
+        self._check_write_status(resp, "update area node")
+        az_node_id = await self._cache.get_project_az_node_id(project.id)
+        assert az_node_id is not None
+        parent_path = az_path.rsplit("\\", 1)[0]
+        new_az_path = f"{parent_path}\\{project.name}"
+        row = project_to_cache_params(
+            project, az_node_id=az_node_id, az_path=new_az_path
+        )
+        await self._cache.upsert_project(row)
 
     async def archive_project(self, project_id: ProjectId) -> None:
-        raise NotImplementedError("archive_project lands in W4.11")
+        rows = await self._cache.list_project_rows(include_archived=True)
+        row = next((r for r in rows if r["id"] == project_id), None)
+        if row is None:
+            raise NotFoundError(f"project {project_id} not found")
+        row["archived"] = 1
+        await self._cache.upsert_project(row)
 
     async def list_projects(self, include_archived: bool = False) -> list[Project]:
         raise NotImplementedError("list_projects lands in W4.11")
 
     async def get_or_create_tag(self, name: str) -> Tag:
-        raise NotImplementedError("get_or_create_tag lands in W4.12")
+        existing_id = await self._cache.get_tag_id_by_name(name)
+        if existing_id is not None:
+            return Tag(id=TagId(existing_id), name=name)
+        tag_id = f"az-tag-{name}"
+        await self._cache.upsert_tag({"id": tag_id, "name": name})
+        return Tag(id=TagId(tag_id), name=name)
 
     async def list_tags(self) -> list[Tag]:
         raise NotImplementedError("list_tags lands in W4.12")
