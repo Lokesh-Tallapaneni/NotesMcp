@@ -192,6 +192,47 @@ Create a Personal Access Token at `https://dev.azure.com/{org}/_usersSettings/to
 - State mapping uses category heuristics; an unusual custom process may need adjustment.
 - No native search — search is local FTS over the cache.
 
+## Notion backend
+
+Use a Notion database as the storage. Each item is a page in that database; fields map to database properties (`Body`, `Done`, `Tags`, `Project`, `Due`, plus the database's title property). A local SQLite cache mirrors the database for fast reads and full-text search; writes go to the Notion API first, then the cache. Pull updates with the `notion_sync` MCP tool.
+
+```bash
+NOTESMCP_STORAGE_BACKEND=notion
+NOTESMCP_NOTION_TOKEN=your_integration_token
+NOTESMCP_NOTION_DATABASE_ID=your_database_id
+# Optional:
+# NOTESMCP_NOTION_CACHE_PATH=/full/path/to/notion_cache.db
+# NOTESMCP_NOTION_REQUEST_TIMEOUT=30.0
+```
+
+### Setup
+
+1. Create an internal integration at `https://www.notion.so/my-integrations` and copy its token.
+2. Create (or pick) a database, open it as a full page, and **share it with the integration** (`•••` menu → Connections).
+3. Copy the database ID from its URL (the 32-character hex string).
+
+On first connect the adapter inspects the database schema and adds any missing `Body` / `Done` / `Tags` / `Project` / `Due` properties automatically.
+
+### What works
+
+- Items map to pages (title property → title, `Body` rich-text → body, `Done` checkbox → done).
+- Tags map to the `Tags` multi-select; projects to the `Project` select (flat).
+- `Due` date round-trips. Archiving an item archives the Notion page.
+- Full-text search runs against the local cache (SQLite FTS5). Run `notion_sync` to refresh.
+
+### Sync model
+
+- First sync: `notion_sync` pulls every page in the database (cursor-paginated).
+- Subsequent syncs filter on `last_edited_time` so only changed pages are fetched.
+
+### Caveats
+
+- `Item.body` maps to a `Body` rich-text property, not page block content — rich page bodies edited in Notion are not synced.
+- Projects are a flat `Project` select; hierarchy is not represented.
+- Renaming a project or tag locally does not retroactively rename the option on already-written Notion pages until those pages are next updated.
+- Dependencies and snooze are stored only in the local cache — lost if the cache file is deleted.
+- The integration must be explicitly shared with the target database.
+
 ## Claude Code wiring
 
 Add to your Claude Code MCP config:
