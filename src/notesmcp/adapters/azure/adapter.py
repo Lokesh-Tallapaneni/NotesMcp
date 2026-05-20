@@ -18,6 +18,7 @@ from notesmcp.core.errors import (
     AdapterError,
     ConfigError,
     ConflictError,
+    CycleError,
     NotFoundError,
     ValidationError,
 )
@@ -188,16 +189,28 @@ class AzureDevOpsAdapter:
         raise NotImplementedError("list_tags lands in W4.12")
 
     async def add_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
-        raise NotImplementedError("add_dependency lands in W4.13")
+        if blocker == blocked:
+            raise CycleError("item cannot block itself")
+        if await self._cache.get_item_row(blocker) is None:
+            raise NotFoundError(f"item {blocker} not found")
+        if await self._cache.get_item_row(blocked) is None:
+            raise NotFoundError(f"item {blocked} not found")
+        if await self._cache.has_dep_cycle(str(blocker), str(blocked)):
+            raise CycleError(
+                f"dependency {blocker} -> {blocked} would create a cycle"
+            )
+        await self._cache.add_dependency(str(blocker), str(blocked))
 
     async def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
-        raise NotImplementedError("remove_dependency lands in W4.13")
+        await self._cache.remove_dependency(str(blocker), str(blocked))
 
     async def list_blockers(self, item_id: ItemId) -> list[ItemId]:
-        raise NotImplementedError("list_blockers lands in W4.13")
+        ids = await self._cache.list_blockers(str(item_id))
+        return [ItemId(i) for i in ids]
 
     async def list_blocked_by_item(self, item_id: ItemId) -> list[ItemId]:
-        raise NotImplementedError("list_blocked_by_item lands in W4.13")
+        ids = await self._cache.list_blocked_by(str(item_id))
+        return [ItemId(i) for i in ids]
 
     async def search(self, text: str, limit: int = 50) -> list[Item]:
         raise NotImplementedError("search lands in W4.14")
