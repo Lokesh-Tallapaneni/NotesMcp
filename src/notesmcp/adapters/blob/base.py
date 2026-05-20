@@ -7,11 +7,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from notesmcp.adapters.blob._row import item_to_row, parse_tag_csv, row_to_item
+from notesmcp.adapters.blob._row import (
+    item_to_row,
+    parse_tag_csv,
+    project_to_row,
+    row_to_item,
+    row_to_project,
+    row_to_tag,
+)
 from notesmcp.adapters.blob._serde import dump_document, load_document
 from notesmcp.adapters.blob._store import _BlobStore
 from notesmcp.adapters.blob.cache import _Cache
-from notesmcp.core.errors import NotFoundError
+from notesmcp.core.errors import CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 
@@ -126,34 +133,56 @@ class BlobAdapter:
         return [row_to_item(r, parse_tag_csv(r["tag_ids_csv"])) for r in rows]
 
     async def get_project(self, project_id: ProjectId) -> Project:
-        raise NotImplementedError("get_project lands in W6.7")
+        row = await self._cache.get_project_row(project_id)
+        if row is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return row_to_project(row)
 
     async def create_project(self, project: Project) -> None:
-        raise NotImplementedError("create_project lands in W6.7")
+        await self._cache.create_project(project_to_row(project))
+        await self._flush()
 
     async def update_project(self, project: Project) -> None:
-        raise NotImplementedError("update_project lands in W6.7")
+        await self._cache.update_project(project_to_row(project))
+        await self._flush()
 
     async def archive_project(self, project_id: ProjectId) -> None:
-        raise NotImplementedError("archive_project lands in W6.7")
+        await self._cache.archive_project(project_id)
+        await self._flush()
 
     async def list_projects(self, include_archived: bool = False) -> list[Project]:
-        raise NotImplementedError("list_projects lands in W6.7")
+        rows = await self._cache.list_project_rows(include_archived=include_archived)
+        return [row_to_project(r) for r in rows]
 
     async def get_or_create_tag(self, name: str) -> Tag:
-        raise NotImplementedError("get_or_create_tag lands in W6.7")
+        row = await self._cache.get_or_create_tag_row(name)
+        await self._flush()
+        return row_to_tag(row)
 
     async def list_tags(self) -> list[Tag]:
-        raise NotImplementedError("list_tags lands in W6.7")
+        rows = await self._cache.list_tag_rows()
+        return [row_to_tag(r) for r in rows]
 
     async def add_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
-        raise NotImplementedError("add_dependency lands in W6.7")
+        if blocker == blocked:
+            raise CycleError("item cannot block itself")
+        if await self._cache.get_item_row(blocker) is None:
+            raise NotFoundError(f"item {blocker} not found")
+        if await self._cache.get_item_row(blocked) is None:
+            raise NotFoundError(f"item {blocked} not found")
+        if await self._cache.has_dep_cycle(str(blocker), str(blocked)):
+            raise CycleError(f"dependency {blocker} -> {blocked} would create a cycle")
+        await self._cache.add_dependency(str(blocker), str(blocked))
+        await self._flush()
 
     async def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
-        raise NotImplementedError("remove_dependency lands in W6.7")
+        await self._cache.remove_dependency(str(blocker), str(blocked))
+        await self._flush()
 
     async def list_blockers(self, item_id: ItemId) -> list[ItemId]:
-        raise NotImplementedError("list_blockers lands in W6.7")
+        ids = await self._cache.list_blockers(str(item_id))
+        return [ItemId(i) for i in ids]
 
     async def list_blocked_by_item(self, item_id: ItemId) -> list[ItemId]:
-        raise NotImplementedError("list_blocked_by_item lands in W6.7")
+        ids = await self._cache.list_blocked_by(str(item_id))
+        return [ItemId(i) for i in ids]

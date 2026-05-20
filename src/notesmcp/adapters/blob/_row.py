@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from notesmcp.core.ids import ItemId, ProjectId, TagId
-from notesmcp.core.models import Item
+from notesmcp.core.models import Item, Project, Tag
 
 
 def _parse_dt(value: str | None) -> datetime | None:
@@ -46,6 +46,32 @@ def item_to_row(item: Item) -> dict[str, Any]:
         "updated_at": item.updated_at.isoformat(),
         "archived": int(item.archived),
     }
+
+
+def row_to_project(row: dict[str, Any]) -> Project:
+    return Project(
+        id=ProjectId(row["id"]),
+        name=row["name"],
+        parent_id=ProjectId(row["parent_id"]) if row.get("parent_id") else None,
+        archived=bool(row["archived"]),
+        created_at=_parse_dt(row["created_at"]),  # type: ignore[arg-type]
+        updated_at=_parse_dt(row["updated_at"]),  # type: ignore[arg-type]
+    )
+
+
+def project_to_row(project: Project) -> dict[str, Any]:
+    return {
+        "id": project.id,
+        "name": project.name,
+        "parent_id": project.parent_id,
+        "archived": int(project.archived),
+        "created_at": project.created_at.isoformat(),
+        "updated_at": project.updated_at.isoformat(),
+    }
+
+
+def row_to_tag(row: dict[str, Any]) -> Tag:
+    return Tag(id=TagId(row["id"]), name=row["name"])
 
 
 def parse_tag_csv(value: str) -> frozenset[TagId]:
