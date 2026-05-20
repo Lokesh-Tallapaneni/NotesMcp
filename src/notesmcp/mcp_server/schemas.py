@@ -381,6 +381,25 @@ def tool_catalog() -> list[types.Tool]:
             ),
             inputSchema=_obj({}),
         ),
+        # Azure DevOps adapter -----------------------------------------------
+        types.Tool(
+            name="azure_sync",
+            description=(
+                "Pull updates from the configured Azure DevOps project into the local cache. "
+                "Run after editing work items in Azure Boards directly, or when cached data "
+                "feels stale. Idempotent. Only valid when storage_backend=azure."
+            ),
+            inputSchema=_obj({}),
+        ),
+        types.Tool(
+            name="azure_sync_status",
+            description=(
+                "Show cache counts (items, projects, tags), last sync time, and Azure DevOps "
+                "rate-limit status. No API call — diagnostic only. Only valid when "
+                "storage_backend=azure."
+            ),
+            inputSchema=_obj({}),
+        ),
     ]
 
 

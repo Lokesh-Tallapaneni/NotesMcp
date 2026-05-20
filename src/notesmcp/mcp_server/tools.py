@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
+    from notesmcp.adapters.azure import AzureDevOpsAdapter
     from notesmcp.adapters.github import GitHubAdapter
     from notesmcp.adapters.todoist import TodoistAdapter
 
@@ -304,6 +305,30 @@ class Tools:
             raise AdapterError(
                 backend="todoist",
                 message="this tool requires storage_backend=todoist",
+            )
+        return adapter
+
+    @_wrap_errors
+    async def azure_sync(self) -> dict[str, Any]:
+        adapter = self._require_azure_adapter()
+        from datetime import UTC, datetime
+        t0 = datetime.now(UTC)
+        await adapter.sync()
+        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
+        return {"ok": True, "duration_ms": duration_ms}
+
+    @_wrap_errors
+    async def azure_sync_status(self) -> dict[str, Any]:
+        adapter = self._require_azure_adapter()
+        return await adapter.sync_status()
+
+    def _require_azure_adapter(self) -> AzureDevOpsAdapter:
+        from notesmcp.adapters.azure import AzureDevOpsAdapter
+        adapter = getattr(self._svc, "_adapter", None)
+        if not isinstance(adapter, AzureDevOpsAdapter):
+            raise AdapterError(
+                backend="azure",
+                message="this tool requires storage_backend=azure",
             )
         return adapter
 
