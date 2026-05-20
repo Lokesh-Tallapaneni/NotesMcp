@@ -168,3 +168,71 @@ def test_todoist_token_optional_for_other_backends(
     s = Settings()
     assert s.storage_backend == "sqlite"
     assert s.todoist_token is None
+
+
+# --- Azure DevOps backend validation ---
+
+
+def test_azure_backend_requires_org(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
+    monkeypatch.setenv("NOTESMCP_AZURE_PROJECT", "p")
+    monkeypatch.setenv("NOTESMCP_AZURE_TOKEN", "pat_x")
+    monkeypatch.delenv("NOTESMCP_AZURE_ORG", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_AZURE_ORG"):
+        Settings()
+
+
+def test_azure_backend_requires_project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
+    monkeypatch.setenv("NOTESMCP_AZURE_ORG", "o")
+    monkeypatch.setenv("NOTESMCP_AZURE_TOKEN", "pat_x")
+    monkeypatch.delenv("NOTESMCP_AZURE_PROJECT", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_AZURE_PROJECT"):
+        Settings()
+
+
+def test_azure_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
+    monkeypatch.setenv("NOTESMCP_AZURE_ORG", "o")
+    monkeypatch.setenv("NOTESMCP_AZURE_PROJECT", "p")
+    monkeypatch.delenv("NOTESMCP_AZURE_TOKEN", raising=False)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="NOTESMCP_AZURE_TOKEN"):
+        Settings()
+
+
+def test_azure_backend_loads_when_all_present(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
+    monkeypatch.setenv("NOTESMCP_AZURE_ORG", "o")
+    monkeypatch.setenv("NOTESMCP_AZURE_PROJECT", "p")
+    monkeypatch.setenv("NOTESMCP_AZURE_TOKEN", "pat_x")
+    s = Settings()
+    assert s.storage_backend == "azure"
+    assert s.azure_org == "o"
+    assert s.azure_project == "p"
+    assert s.azure_token == "pat_x"
+    assert s.azure_request_timeout == 30.0
+
+
+def test_azure_vars_optional_for_other_backends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
+    monkeypatch.delenv("NOTESMCP_AZURE_ORG", raising=False)
+    monkeypatch.delenv("NOTESMCP_AZURE_PROJECT", raising=False)
+    monkeypatch.delenv("NOTESMCP_AZURE_TOKEN", raising=False)
+    s = Settings()
+    assert s.storage_backend == "sqlite"
+    assert s.azure_token is None

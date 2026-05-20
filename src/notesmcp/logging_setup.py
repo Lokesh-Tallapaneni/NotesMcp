@@ -70,6 +70,7 @@ def configure_logging(*, level: str = "INFO", fmt: Literal["text", "json"] = "te
         "notesmcp.adapters.postgres",
         "notesmcp.adapters.github",
         "notesmcp.adapters.todoist",
+        "notesmcp.adapters.azure",
         "psycopg",
         "psycopg.pool",
         "httpx",

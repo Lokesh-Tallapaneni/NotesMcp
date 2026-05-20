@@ -24,3 +24,10 @@ def test_redact_hides_todoist_token() -> None:
     redacted = _redact(d)
     assert redacted["todoist_token"] == "***"
     assert redacted["todoist_cache_path"] == "/tmp/x.db"
+
+
+def test_redact_hides_azure_token() -> None:
+    d = {"azure_token": "pat_secret", "azure_org": "o"}
+    redacted = _redact(d)
+    assert redacted["azure_token"] == "***"
+    assert redacted["azure_org"] == "o"
