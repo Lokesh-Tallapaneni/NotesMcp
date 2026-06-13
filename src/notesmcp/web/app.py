@@ -45,7 +45,7 @@ def create_app(*, service: ItemService, settings: Settings | None = None) -> Vel
     app.state.templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
     app.mount_static(prefix="/static", directory=str(_STATIC_DIR))
 
-    @app.middleware("http")
+    @app.middleware("http")  # type: ignore[untyped-decorator]
     async def _request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
         rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:8]
         logger.info(
@@ -81,7 +81,6 @@ def _register_routes(app: Veloce) -> None:
     async def _today(request: Request):  # type: ignore[no-untyped-def]
         buckets = await svc.today()
         return templates.TemplateResponse(
-            request,
             "index.html",
             {
                 "view_title": "Today",
@@ -93,7 +92,6 @@ def _register_routes(app: Veloce) -> None:
     @app.get("/inbox")
     async def _inbox(request: Request):  # type: ignore[no-untyped-def]
         return templates.TemplateResponse(
-            request,
             "index.html",
             {
                 "view_title": "Inbox",
@@ -106,7 +104,6 @@ def _register_routes(app: Veloce) -> None:
     async def _project(request: Request, project_id: str):  # type: ignore[no-untyped-def]
         project = await svc.get_project(project_id)  # type: ignore[arg-type]
         return templates.TemplateResponse(
-            request,
             "index.html",
             {
                 "view_title": project.name,
@@ -122,7 +119,6 @@ def _register_routes(app: Veloce) -> None:
         if name in tags:
             items = await svc.find_items(ItemQuery(tag_ids=frozenset([tags[name]])))
         return templates.TemplateResponse(
-            request,
             "index.html",
             {
                 "view_title": f"Tag: {name}",
@@ -135,7 +131,6 @@ def _register_routes(app: Veloce) -> None:
     async def _search(request: Request, q: str = ""):  # type: ignore[no-untyped-def]
         items = await svc.search(q) if q else []
         return templates.TemplateResponse(
-            request,
             "index.html",
             {
                 "view_title": f"Search: {q}",
@@ -150,7 +145,6 @@ def _register_routes(app: Veloce) -> None:
 
         view = await svc.get_item(item_id)  # type: ignore[arg-type]
         return templates.TemplateResponse(
-            request,
             "item.html",
             {
                 "item": view.item,
