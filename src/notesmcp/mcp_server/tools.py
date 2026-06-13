@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -102,14 +102,14 @@ class Tools:
         title: str | None = None,
         body: str | None = None,
         project_id: str | None = None,
-        tags: Iterable[str] = (),
+        tags: list[str] | None = None,
         is_task: bool = False,
     ) -> dict[str, Any]:
         item = await self._svc.add_item(
             title=title,
             body=body,
             project_id=project_id,  # type: ignore[arg-type]
-            tags=list(tags),
+            tags=list(tags or ()),
             is_task=is_task,
         )
         return _serialize_item(item)
@@ -168,11 +168,11 @@ class Tools:
         return _serialize_item(await self._svc.set_project(item_id, project_id))  # type: ignore[arg-type]
 
     @_wrap_errors
-    async def add_tags(self, *, item_id: str, tags: Iterable[str]) -> dict[str, Any]:
+    async def add_tags(self, *, item_id: str, tags: list[str]) -> dict[str, Any]:
         return _serialize_item(await self._svc.add_tags(item_id, list(tags)))  # type: ignore[arg-type]
 
     @_wrap_errors
-    async def remove_tags(self, *, item_id: str, tags: Iterable[str]) -> dict[str, Any]:
+    async def remove_tags(self, *, item_id: str, tags: list[str]) -> dict[str, Any]:
         return _serialize_item(await self._svc.remove_tags(item_id, list(tags)))  # type: ignore[arg-type]
 
     @_wrap_errors
@@ -207,12 +207,38 @@ class Tools:
         }
 
     @_wrap_errors
-    async def find_items(self, **kwargs: Any) -> dict[str, Any]:
-        for k in ("due_before", "due_after"):
-            if k in kwargs:
-                kwargs[k] = parse_when(kwargs[k])
-        tag_ids = frozenset(kwargs.pop("tag_ids", ()) or ())
-        query = ItemQuery(tag_ids=tag_ids, **kwargs)
+    async def find_items(
+        self,
+        *,
+        project_id: str | None = None,
+        tag_ids: list[str] | None = None,
+        is_task: bool | None = None,
+        done: bool | None = None,
+        due_before: str | None = None,
+        due_after: str | None = None,
+        include_snoozed: bool = False,
+        include_archived: bool = False,
+        ready_only: bool = False,
+        limit: int = 100,
+        offset: int = 0,
+        order_by: str = "updated",
+        order: str = "desc",
+    ) -> dict[str, Any]:
+        query = ItemQuery(
+            project_id=project_id,  # type: ignore[arg-type]
+            tag_ids=frozenset(tag_ids or ()),  # type: ignore[arg-type]
+            is_task=is_task,
+            done=done,
+            due_before=parse_when(due_before) if due_before else None,
+            due_after=parse_when(due_after) if due_after else None,
+            include_snoozed=include_snoozed,
+            include_archived=include_archived,
+            ready_only=ready_only,
+            limit=limit,
+            offset=offset,
+            order_by=order_by,  # type: ignore[arg-type]
+            order=order,  # type: ignore[arg-type]
+        )
         items = await self._svc.find_items(query)
         return {
             "items": [_serialize_item(i) for i in items],

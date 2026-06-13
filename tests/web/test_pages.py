@@ -1,4 +1,4 @@
-from fastapi.testclient import TestClient
+from veloce import TestClient
 
 from notesmcp.core.services import ItemService
 from notesmcp.web.app import create_app

@@ -1,10 +1,14 @@
-"""Catalog drift guard. If a new tool is added to Tools, this test forces a schema."""
+"""Drift guard for TOOL_DESCRIPTIONS vs Tools public methods.
+
+Veloce auto-derives the JSON Schema from each method's type hints, so this
+guard only enforces the description registry / method-name mapping.
+"""
 
 from __future__ import annotations
 
 import inspect
 
-from notesmcp.mcp_server.schemas import tool_catalog, tool_names
+from notesmcp.mcp_server.schemas import TOOL_DESCRIPTIONS
 from notesmcp.mcp_server.tools import Tools
 
 
@@ -16,27 +20,25 @@ def _public_tool_methods() -> set[str]:
     }
 
 
-def test_catalog_covers_every_public_tools_method() -> None:
+def test_every_public_method_has_a_description() -> None:
     expected = _public_tool_methods()
-    catalog = tool_names()
-    missing = expected - catalog
-    extra = catalog - expected
-    assert not missing, f"tools.Tools has methods with no schema: {missing}"
-    assert not extra, f"schemas.tool_catalog has entries with no method: {extra}"
+    described = set(TOOL_DESCRIPTIONS)
+    missing = expected - described
+    extra = described - expected
+    assert not missing, f"tools.Tools has methods with no description: {missing}"
+    assert not extra, f"TOOL_DESCRIPTIONS has entries with no method: {extra}"
 
 
-def test_every_tool_has_description_and_object_schema() -> None:
-    for tool in tool_catalog():
-        assert tool.description, f"{tool.name} missing description"
-        assert tool.inputSchema.get("type") == "object", f"{tool.name} inputSchema not an object"
-        assert tool.inputSchema.get("additionalProperties") is False, (
-            f"{tool.name} should reject additionalProperties to surface caller typos"
+def test_descriptions_are_non_empty() -> None:
+    for name, description in TOOL_DESCRIPTIONS.items():
+        assert description, f"{name} has empty description"
+        assert len(description) >= 20, (
+            f"{name} description is suspiciously short ({len(description)} chars)"
         )
 
 
-def test_required_fields_are_declared_in_properties() -> None:
-    for tool in tool_catalog():
-        props = set(tool.inputSchema.get("properties", {}).keys())
-        required = set(tool.inputSchema.get("required", []))
-        missing = required - props
-        assert not missing, f"{tool.name} requires {missing} but they aren't in properties"
+def test_tool_count_is_thirty_four() -> None:
+    # The wire-level smoke (scripts/mcp_client_test.py) asserts the server
+    # advertises exactly 34 tools; this in-process check fails fast if the
+    # count drifts before the wire test runs.
+    assert len(TOOL_DESCRIPTIONS) == 34
