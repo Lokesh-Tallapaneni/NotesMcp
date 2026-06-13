@@ -6,10 +6,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Body, FastAPI, Request
-from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
+from veloce import (
+    Body,
+    Jinja2Templates,
+    JSONResponse,
+    Request,
+    Veloce,
+)
 
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
@@ -22,11 +25,11 @@ _TEMPLATES_DIR = Path(__file__).parent / "templates"
 _STATIC_DIR = Path(__file__).parent / "static"
 
 
-def create_app(*, service: ItemService, settings: Settings | None = None) -> FastAPI:
-    """Factory that wires middleware, error handlers, and routes onto a FastAPI instance."""
+def create_app(*, service: ItemService, settings: Settings | None = None) -> Veloce:
+    """Factory that wires middleware, error handlers, and routes onto a Veloce instance."""
 
     @asynccontextmanager
-    async def _lifespan(app: FastAPI):  # type: ignore[no-untyped-def]
+    async def _lifespan(app: Veloce):  # type: ignore[no-untyped-def]
         try:
             yield
         finally:
@@ -36,11 +39,11 @@ def create_app(*, service: ItemService, settings: Settings | None = None) -> Fas
                 if adapter is not None:
                     await adapter.close()
 
-    app = FastAPI(title="NotesMCP", lifespan=_lifespan)
+    app = Veloce(title="NotesMCP", lifespan=_lifespan)
     app.state.service = service
     app.state.settings = settings or Settings()
     app.state.templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
-    app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
+    app.mount_static(prefix="/static", directory=str(_STATIC_DIR))
 
     @app.middleware("http")
     async def _request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
@@ -62,8 +65,8 @@ def create_app(*, service: ItemService, settings: Settings | None = None) -> Fas
     return app
 
 
-def _register_routes(app: FastAPI) -> None:
-    from fastapi.responses import RedirectResponse
+def _register_routes(app: Veloce) -> None:
+    from veloce import RedirectResponse
 
     from notesmcp.core.models import ItemQuery
 
@@ -216,11 +219,9 @@ def main() -> None:
 
     import uvicorn
 
-    # On Windows, psycopg3 async requires SelectorEventLoop; uvicorn/anyio
-    # works on either. Setting the policy here only affects the web view —
-    # the MCP stdio server (server.py) keeps the default Proactor loop
-    # because stdin handling requires it. Postgres backend not supported on
-    # Windows for the MCP server; web view works fine either way.
+    # On Windows, psycopg3 async requires SelectorEventLoop. The MCP stdio
+    # server keeps the default Proactor loop (stdin handling). The web view
+    # runs in its own process and uses Selector.
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
@@ -229,7 +230,8 @@ def main() -> None:
 
     async def _serve() -> None:
         # Build adapter + service inside the running event loop so aiosqlite/psycopg
-        # connections are tied to the loop that will actually drive them.
+        # connections are tied to the loop that will actually drive them. Veloce is
+        # ASGI-compatible; uvicorn drives it the same way it drives FastAPI/Starlette.
         service = await build_service(settings)
         app = create_app(service=service, settings=settings)
         config = uvicorn.Config(

@@ -849,6 +849,7 @@ dependencies = [
     { name = "pygments" },
     { name = "python-ulid" },
     { name = "tzlocal" },
+    { name = "uvicorn", extra = ["standard"] },
     { name = "veloceframework" },
 ]
 
@@ -864,9 +865,6 @@ dev = [
     { name = "ruff" },
     { name = "testcontainers" },
     { name = "types-dateparser" },
-]
-server = [
-    { name = "uvicorn", extra = ["standard"] },
 ]
 
 [package.metadata]
@@ -893,10 +891,10 @@ requires-dist = [
     { name = "testcontainers", extras = ["postgres"], marker = "extra == 'dev'", specifier = ">=4.0" },
     { name = "types-dateparser", marker = "extra == 'dev'" },
     { name = "tzlocal", specifier = ">=5.2" },
-    { name = "uvicorn", extras = ["standard"], marker = "extra == 'server'", specifier = ">=0.27" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.27" },
     { name = "veloceframework", specifier = "==0.8.0" },
 ]
-provides-extras = ["server", "dev"]
+provides-extras = ["dev"]
 
 [[package]]
 name = "orjson"

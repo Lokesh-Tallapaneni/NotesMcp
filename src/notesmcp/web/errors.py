@@ -3,8 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from veloce import JSONResponse, Request, Veloce
 
 from notesmcp.core.errors import (
     AdapterError,
@@ -22,7 +21,7 @@ def _payload(code: str, message: str, details: dict[str, Any] | None = None) -> 
     return {"code": code, "message": message, "details": details or {}}
 
 
-def register_error_handlers(app: FastAPI) -> None:
+def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(NotFoundError)
     async def _nf(_: Request, e: NotFoundError) -> JSONResponse:
         return JSONResponse(_payload("not_found", str(e)), status_code=404)
