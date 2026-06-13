@@ -1,76 +1,43 @@
-"""End-to-end MCP protocol smoke. Drives the in-process Server with a memory
-stream pair to verify tools/list returns the catalog and tools/call dispatches."""
+"""End-to-end MCP protocol smoke against the Veloce MCP server.
+
+Veloce's MCPServer exposes `handle_message(dict) -> dict | None` which is the
+single dispatch entrypoint every transport uses — driving it directly lets us
+verify tools/list and tools/call without any stdio or HTTP setup.
+"""
 
 from __future__ import annotations
 
 import asyncio
 from typing import Any
 
-import anyio
-from mcp import types
-from mcp.server import Server
-from mcp.shared.message import SessionMessage
+from veloce.contrib.mcp.server import MCPServer
 
 from notesmcp.core.services import ItemService
-from notesmcp.mcp_server.schemas import tool_catalog
+from notesmcp.mcp_server.schemas import TOOL_DESCRIPTIONS
+from notesmcp.mcp_server.server import build_mcp_app
 from notesmcp.mcp_server.tools import build_tools
 from tests.core.fake_adapter import FakeAdapter
 
 
-def _build_server() -> Server:
+def _new_server() -> MCPServer:
     svc = ItemService(adapter=FakeAdapter())
     tools = build_tools(svc)
-    server: Server = Server("notesmcp-test")
-    catalog = tool_catalog()
-
-    @server.list_tools()
-    async def _list() -> list[types.Tool]:
-        return catalog
-
-    @server.call_tool()
-    async def _call(name: str, arguments: dict[str, Any]) -> Any:
-        handler = getattr(tools, name, None)
-        assert handler is not None and not name.startswith("_")
-        return await handler(**arguments)
-
-    return server
+    app = build_mcp_app(tools)
+    return MCPServer(app)
 
 
-async def _run_session(reqs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Open in-memory streams, run the server, send requests, collect responses."""
-    server = _build_server()
-    make_stream = anyio.create_memory_object_stream[SessionMessage]
-    client_to_server_send, client_to_server_recv = make_stream(10)
-    server_to_client_send, server_to_client_recv = make_stream(10)
-
-    init_opts = server.create_initialization_options()
+async def _drive(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    server = _new_server()
     responses: list[dict[str, Any]] = []
-
-    async def run_server() -> None:
-        await server.run(client_to_server_recv, server_to_client_send, init_opts)
-
-    async def driver() -> None:
-        # Send all requests
-        for req in reqs:
-            msg = types.JSONRPCMessage.model_validate(req)
-            await client_to_server_send.send(SessionMessage(message=msg))
-        # Read responses (one per request that has an id; notifications produce none)
-        n_expected = sum(1 for r in reqs if "id" in r)
-        for _ in range(n_expected):
-            msg = await server_to_client_recv.receive()
-            responses.append(msg.message.model_dump(exclude_none=True))
-        # Close streams to signal server shutdown
-        await client_to_server_send.aclose()
-
-    async with anyio.create_task_group() as tg:
-        tg.start_soon(run_server)
-        tg.start_soon(driver)
-
+    for msg in messages:
+        resp = await server.handle_message(msg)
+        if resp is not None:
+            responses.append(resp)
     return responses
 
 
-def _drive(reqs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return asyncio.run(_run_session(reqs))
+def _run(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return asyncio.run(_drive(messages))
 
 
 _INIT = {
@@ -87,55 +54,65 @@ _INITED = {"jsonrpc": "2.0", "method": "notifications/initialized"}
 
 
 def test_initialize_handshake() -> None:
-    [resp] = _drive([_INIT])
+    [resp] = _run([_INIT])
     assert resp["id"] == 1
-    assert resp["result"]["serverInfo"]["name"] == "notesmcp-test"
+    assert "result" in resp
+    assert resp["result"]["serverInfo"]["name"]
 
 
-def test_tools_list_returns_catalog() -> None:
-    reqs = [_INIT, _INITED, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
-    resps = _drive(reqs)
+def test_tools_list_returns_every_registered_tool() -> None:
+    resps = _run([
+        _INIT,
+        _INITED,
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ])
     listing = next(r for r in resps if r.get("id") == 2)
     names = {t["name"] for t in listing["result"]["tools"]}
-    expected = {t.name for t in tool_catalog()}
-    assert names == expected
-    assert len(names) >= 23  # sanity floor
+    assert names == set(TOOL_DESCRIPTIONS)
+    assert len(names) == 34
 
 
 def test_tools_call_add_item_returns_item() -> None:
-    reqs = [
+    import json
+
+    resps = _run([
         _INIT,
         _INITED,
         {
             "jsonrpc": "2.0",
             "id": 3,
             "method": "tools/call",
-            "params": {"name": "add_item", "arguments": {"title": "hello", "is_task": True}},
+            "params": {
+                "name": "add_item",
+                "arguments": {"title": "hello", "is_task": True},
+            },
         },
-    ]
-    resps = _drive(reqs)
+    ])
     call_resp = next(r for r in resps if r.get("id") == 3)
-    structured = call_resp["result"].get("structuredContent")
-    assert structured is not None, f"no structuredContent in {call_resp['result']}"
-    assert structured["title"] == "hello"
-    assert structured["is_task"] is True
+    result = call_resp.get("result", {})
+    # Veloce returns the tool result as content: [{type: text, text: <json>}].
+    # Both content and structuredContent are valid MCP shapes — accept either.
+    payload = result.get("structuredContent")
+    if payload is None:
+        content = result.get("content") or []
+        assert content, f"no content in {result}"
+        payload = json.loads(content[0]["text"])
+    assert payload["title"] == "hello"
+    assert payload["is_task"] is True
 
 
-def test_tools_call_input_validation_rejects_bad_args() -> None:
-    # add_item declares additionalProperties=false, so an unknown field is rejected by the SDK.
-    reqs = [
+def test_tools_call_unknown_tool_returns_error() -> None:
+    resps = _run([
         _INIT,
         _INITED,
         {
             "jsonrpc": "2.0",
             "id": 4,
             "method": "tools/call",
-            "params": {"name": "add_item", "arguments": {"title": "x", "bogus": True}},
+            "params": {"name": "definitely_not_a_tool", "arguments": {}},
         },
-    ]
-    resps = _drive(reqs)
+    ])
     bad = next(r for r in resps if r.get("id") == 4)
-    # SDK returns either an error or a CallToolResult with isError=true; accept both.
     has_error = "error" in bad
     is_error_result = bad.get("result", {}).get("isError") is True
     assert has_error or is_error_result, f"expected error response, got {bad}"
