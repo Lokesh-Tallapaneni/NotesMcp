@@ -5,10 +5,8 @@ description = "Personal task/notes MCP server with local web view"
 requires-python = ">=3.11"
 readme = "README.md"
 dependencies = [
-    "mcp>=1.0.0",
+    "veloceframework==0.8.0",
     "aiosqlite>=0.20",
-    "fastapi>=0.110",
-    "uvicorn[standard]>=0.27",
     "jinja2>=3.1",
     "pydantic>=2.6",
     "pydantic-settings>=2.2",
@@ -23,6 +21,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+server = ["uvicorn[standard]>=0.27"]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
