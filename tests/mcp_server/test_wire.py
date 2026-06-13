@@ -19,15 +19,18 @@ from notesmcp.mcp_server.tools import build_tools
 from tests.core.fake_adapter import FakeAdapter
 
 
-def _new_server() -> MCPServer:
-    svc = ItemService(adapter=FakeAdapter())
+async def _new_server() -> MCPServer:
+    adapter = FakeAdapter()
+    await adapter.open()
+    await adapter.migrate()
+    svc = ItemService(adapter=adapter)
     tools = build_tools(svc)
-    app = build_mcp_app(tools)
+    app = build_mcp_app(svc, tools)
     return MCPServer(app)
 
 
 async def _drive(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    server = _new_server()
+    server = await _new_server()
     responses: list[dict[str, Any]] = []
     for msg in messages:
         resp = await server.handle_message(msg)
@@ -61,33 +64,47 @@ def test_initialize_handshake() -> None:
 
 
 def test_tools_list_returns_every_registered_tool() -> None:
-    resps = _run([
-        _INIT,
-        _INITED,
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-    ])
+    resps = _run(
+        [
+            _INIT,
+            _INITED,
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        ]
+    )
     listing = next(r for r in resps if r.get("id") == 2)
     names = {t["name"] for t in listing["result"]["tools"]}
-    assert names == set(TOOL_DESCRIPTIONS)
+    # 27 Tools-class methods + 7 dual-exposed web API routes = 34.
+    dual_exposed = {
+        "add_item",
+        "archive_item",
+        "get_item",
+        "mark_done",
+        "mark_undone",
+        "set_body",
+        "snooze",
+    }
+    assert names == set(TOOL_DESCRIPTIONS) | dual_exposed
     assert len(names) == 34
 
 
 def test_tools_call_add_item_returns_item() -> None:
     import json
 
-    resps = _run([
-        _INIT,
-        _INITED,
-        {
-            "jsonrpc": "2.0",
-            "id": 3,
-            "method": "tools/call",
-            "params": {
-                "name": "add_item",
-                "arguments": {"title": "hello", "is_task": True},
+    resps = _run(
+        [
+            _INIT,
+            _INITED,
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "add_item",
+                    "arguments": {"title": "hello", "is_task": True},
+                },
             },
-        },
-    ])
+        ]
+    )
     call_resp = next(r for r in resps if r.get("id") == 3)
     result = call_resp.get("result", {})
     # Veloce returns the tool result as content: [{type: text, text: <json>}].
@@ -102,16 +119,18 @@ def test_tools_call_add_item_returns_item() -> None:
 
 
 def test_tools_call_unknown_tool_returns_error() -> None:
-    resps = _run([
-        _INIT,
-        _INITED,
-        {
-            "jsonrpc": "2.0",
-            "id": 4,
-            "method": "tools/call",
-            "params": {"name": "definitely_not_a_tool", "arguments": {}},
-        },
-    ])
+    resps = _run(
+        [
+            _INIT,
+            _INITED,
+            {
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "definitely_not_a_tool", "arguments": {}},
+            },
+        ]
+    )
     bad = next(r for r in resps if r.get("id") == 4)
     has_error = "error" in bad
     is_error_result = bad.get("result", {}).get("isError") is True

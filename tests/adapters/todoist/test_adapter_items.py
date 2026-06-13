@@ -23,9 +23,19 @@ def _now() -> datetime:
 
 def _item(**overrides: object) -> Item:
     base: dict = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -81,6 +91,7 @@ async def test_create_item_posts_command_and_caches(
     def handle_sync(request: httpx.Request) -> httpx.Response:
         import json
         import urllib.parse
+
         body = urllib.parse.parse_qs(request.content.decode())
         cmds = json.loads(body["commands"][0])
         cmd_uuid_holder.append(cmds[0]["uuid"])
@@ -112,6 +123,7 @@ async def test_create_item_overlays_local_fields(
     def handle_sync(request: httpx.Request) -> httpx.Response:
         import json
         import urllib.parse
+
         body = urllib.parse.parse_qs(request.content.decode())
         cmds = json.loads(body["commands"][0])
         return httpx.Response(
@@ -138,21 +150,24 @@ async def test_create_item_with_project_uses_service_project_id(
 
     project_id = new_project_id()
     project_td_id = "proj-td-99"
-    await adapter._cache.upsert_project({
-        "id": project_id,
-        "td_id": project_td_id,
-        "name": "P",
-        "parent_id": None,
-        "archived": 0,
-        "created_at": "2026-05-19T12:00:00Z",
-        "updated_at": "2026-05-19T12:00:00Z",
-    })
+    await adapter._cache.upsert_project(
+        {
+            "id": project_id,
+            "td_id": project_td_id,
+            "name": "P",
+            "parent_id": None,
+            "archived": 0,
+            "created_at": "2026-05-19T12:00:00Z",
+            "updated_at": "2026-05-19T12:00:00Z",
+        }
+    )
     item = _item(project_id=project_id)
     td_id = "td-proj-item-1"
 
     def handle_sync(request: httpx.Request) -> httpx.Response:
         import json
         import urllib.parse
+
         body = urllib.parse.parse_qs(request.content.decode())
         cmds = json.loads(body["commands"][0])
         # API echoes project_id as the Todoist td_id (not the service id)
@@ -183,6 +198,7 @@ async def test_create_item_with_done_true_sends_complete_followup(
         nonlocal call_count
         import json
         import urllib.parse
+
         body = urllib.parse.parse_qs(request.content.decode())
         cmds = json.loads(body["commands"][0])
         call_count += 1
@@ -220,6 +236,7 @@ async def test_create_item_error_code_22_raises_not_found_error(
     def handle_sync(request: httpx.Request) -> httpx.Response:
         import json
         import urllib.parse
+
         body = urllib.parse.parse_qs(request.content.decode())
         cmds = json.loads(body["commands"][0])
         return httpx.Response(
@@ -232,9 +249,7 @@ async def test_create_item_error_code_22_raises_not_found_error(
                 "labels": [],
                 "sections": [],
                 "temp_id_mapping": {},
-                "sync_status": {
-                    cmds[0]["uuid"]: {"error_code": 22, "error": "Project not found"}
-                },
+                "sync_status": {cmds[0]["uuid"]: {"error_code": 22, "error": "Project not found"}},
             },
         )
 
@@ -251,6 +266,7 @@ async def test_create_item_validation_error_raises_validation_error(
     def handle_sync(request: httpx.Request) -> httpx.Response:
         import json
         import urllib.parse
+
         body = urllib.parse.parse_qs(request.content.decode())
         cmds = json.loads(body["commands"][0])
         return httpx.Response(
@@ -263,9 +279,7 @@ async def test_create_item_validation_error_raises_validation_error(
                 "labels": [],
                 "sections": [],
                 "temp_id_mapping": {},
-                "sync_status": {
-                    cmds[0]["uuid"]: {"error_code": 28, "error": "Invalid input"}
-                },
+                "sync_status": {cmds[0]["uuid"]: {"error_code": 28, "error": "Invalid input"}},
             },
         )
 
@@ -285,6 +299,7 @@ async def test_update_item_patches_and_caches(
         nonlocal call_count
         import json
         import urllib.parse
+
         body = urllib.parse.parse_qs(request.content.decode())
         cmds = json.loads(body["commands"][0])
         call_count += 1
@@ -318,6 +333,7 @@ async def test_update_item_toggles_state_when_done_changes(
         nonlocal call_count
         import json
         import urllib.parse
+
         body = urllib.parse.parse_qs(request.content.decode())
         cmds = json.loads(body["commands"][0])
         call_count += 1
@@ -357,6 +373,7 @@ async def test_archive_item_is_cache_only(
         nonlocal sync_call_count
         import json
         import urllib.parse
+
         body = urllib.parse.parse_qs(request.content.decode())
         cmds = json.loads(body["commands"][0])
         sync_call_count += 1
@@ -397,6 +414,7 @@ async def test_create_item_caches_without_entity_echo(
     def handle_sync(request: httpx.Request) -> httpx.Response:
         import json
         import urllib.parse
+
         body = urllib.parse.parse_qs(request.content.decode())
         cmds = json.loads(body["commands"][0])
         # Bare v1 write response: empty resource arrays.

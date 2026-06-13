@@ -23,9 +23,19 @@ _NOW = datetime(2026, 5, 20, 12, 0, tzinfo=UTC)
 
 def _item(**overrides: object) -> Item:
     base: dict[str, Any] = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_NOW, updated_at=_NOW, archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_NOW,
+        updated_at=_NOW,
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -33,8 +43,12 @@ def _item(**overrides: object) -> Item:
 
 def _project(**overrides: object) -> Project:
     base: dict[str, Any] = dict(
-        id=new_project_id(), name="P", parent_id=None,
-        archived=False, created_at=_NOW, updated_at=_NOW,
+        id=new_project_id(),
+        name="P",
+        parent_id=None,
+        archived=False,
+        created_at=_NOW,
+        updated_at=_NOW,
     )
     base.update(overrides)
     return Project(**base)
@@ -83,9 +97,8 @@ def _make_create_handler() -> Callable[[httpx.Request], httpx.Response]:
 # Item reads
 # ---------------------------------------------------------------------------
 
-async def test_get_item_returns_item(
-    adapter: NotionAdapter, respx_mock: respx.MockRouter
-) -> None:
+
+async def test_get_item_returns_item(adapter: NotionAdapter, respx_mock: respx.MockRouter) -> None:
     respx_mock.route(method="POST").mock(side_effect=_make_create_handler())
     item = _item(title="hello")
     await adapter.create_item(item)
@@ -126,9 +139,7 @@ async def test_find_items_is_task_false_returns_empty(
     assert results == []
 
 
-async def test_find_items_done_filter(
-    adapter: NotionAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_find_items_done_filter(adapter: NotionAdapter, respx_mock: respx.MockRouter) -> None:
     handler = _make_create_handler()
     respx_mock.route(method="POST").mock(side_effect=handler)
     respx_mock.route(method="PATCH").mock(side_effect=handler)
@@ -143,9 +154,7 @@ async def test_find_items_done_filter(
     assert open_item.id in {it.id for it in not_done}
 
 
-async def test_search_returns_matches(
-    adapter: NotionAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_search_returns_matches(adapter: NotionAdapter, respx_mock: respx.MockRouter) -> None:
     handler = _make_create_handler()
     respx_mock.route(method="POST").mock(side_effect=handler)
     item_a = _item(title="redis fix")
@@ -161,6 +170,7 @@ async def test_search_returns_matches(
 # ---------------------------------------------------------------------------
 # Project reads
 # ---------------------------------------------------------------------------
+
 
 async def test_get_project_returns_project(adapter: NotionAdapter) -> None:
     project = _project(name="My Project")
@@ -190,6 +200,7 @@ async def test_list_projects_filters_archived(adapter: NotionAdapter) -> None:
 # ---------------------------------------------------------------------------
 # Tag reads
 # ---------------------------------------------------------------------------
+
 
 async def test_list_tags(adapter: NotionAdapter) -> None:
     await adapter.get_or_create_tag("bug")

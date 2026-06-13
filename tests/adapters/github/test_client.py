@@ -30,9 +30,7 @@ async def test_open_with_bad_token_raises_config_error() -> None:
 
 async def test_open_with_unknown_repo_raises_config_error() -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r").mock(
-            return_value=httpx.Response(404, json={"message": "Not Found"})
-        )
+        mock.get("/repos/o/r").mock(return_value=httpx.Response(404, json={"message": "Not Found"}))
         c = _GitHubClient(token="ghp_test", owner="o", repo="r")
         with pytest.raises(ConfigError, match=r"repository .* not found"):
             await c.open()
@@ -40,10 +38,13 @@ async def test_open_with_unknown_repo_raises_config_error() -> None:
 
 async def test_rate_limit_remaining_recorded_from_probe() -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r").mock(return_value=httpx.Response(
-            200, json={},
-            headers={"X-RateLimit-Remaining": "4999", "X-RateLimit-Reset": "1700000000"},
-        ))
+        mock.get("/repos/o/r").mock(
+            return_value=httpx.Response(
+                200,
+                json={},
+                headers={"X-RateLimit-Remaining": "4999", "X-RateLimit-Reset": "1700000000"},
+            )
+        )
         c = _GitHubClient(token="ghp_test", owner="o", repo="r")
         await c.open()
         assert c.ratelimit_remaining == 4999
@@ -53,9 +54,7 @@ async def test_rate_limit_remaining_recorded_from_probe() -> None:
 
 async def test_get_request_sends_auth_header() -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r", name="probe").mock(
-            return_value=httpx.Response(200, json={})
-        )
+        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(200, json={}))
         mock.get("/repos/o/r/issues/1", name="get_issue").mock(
             return_value=httpx.Response(200, json={"number": 1})
         )
@@ -70,9 +69,7 @@ async def test_get_request_sends_auth_header() -> None:
 
 async def test_5xx_raises_adapter_error() -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r", name="probe").mock(
-            return_value=httpx.Response(200, json={})
-        )
+        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(200, json={}))
         mock.get("/repos/o/r/issues/1", name="bad").mock(
             return_value=httpx.Response(502, json={"message": "Bad Gateway"})
         )
@@ -85,10 +82,13 @@ async def test_5xx_raises_adapter_error() -> None:
 
 async def test_rate_limit_zero_refuses_call() -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(
-            200, json={},
-            headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700000000"},
-        ))
+        mock.get("/repos/o/r", name="probe").mock(
+            return_value=httpx.Response(
+                200,
+                json={},
+                headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700000000"},
+            )
+        )
         c = _GitHubClient(token="ghp_x", owner="o", repo="r")
         await c.open()
         with pytest.raises(AdapterError, match="rate limit exhausted"):
@@ -98,12 +98,8 @@ async def test_rate_limit_zero_refuses_call() -> None:
 
 async def test_connection_error_raises_adapter_error() -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r", name="probe").mock(
-            return_value=httpx.Response(200, json={})
-        )
-        mock.get("/repos/o/r/issues/1", name="connerr").mock(
-            side_effect=httpx.ConnectError("boom")
-        )
+        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(200, json={}))
+        mock.get("/repos/o/r/issues/1", name="connerr").mock(side_effect=httpx.ConnectError("boom"))
         c = _GitHubClient(token="ghp_x", owner="o", repo="r")
         await c.open()
         with pytest.raises(AdapterError, match="cannot reach GitHub"):
@@ -113,9 +109,7 @@ async def test_connection_error_raises_adapter_error() -> None:
 
 async def test_429_raises_adapter_error() -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r", name="probe").mock(
-            return_value=httpx.Response(200, json={})
-        )
+        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(200, json={}))
         mock.get("/repos/o/r/issues/1", name="rate").mock(
             return_value=httpx.Response(429, json={"message": "Rate limited"})
         )
@@ -140,20 +134,15 @@ async def test_get_paginated_follows_link_header() -> None:
                 json=page1,
                 headers={
                     "Link": (
-                        '<https://api.github.com/repos/o/r/issues?page=2&per_page=100>'
-                        '; rel="next"'
+                        '<https://api.github.com/repos/o/r/issues?page=2&per_page=100>; rel="next"'
                     ),
                 },
             )
         return httpx.Response(200, json=page2)
 
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r", name="probe").mock(
-            return_value=httpx.Response(200, json={})
-        )
-        mock.get("/repos/o/r/issues", name="issues").mock(
-            side_effect=_issues_side_effect
-        )
+        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(200, json={}))
+        mock.get("/repos/o/r/issues", name="issues").mock(side_effect=_issues_side_effect)
         c = _GitHubClient(token="ghp_x", owner="o", repo="r")
         await c.open()
         items = await c.get_paginated("/repos/o/r/issues")
@@ -163,17 +152,11 @@ async def test_get_paginated_follows_link_header() -> None:
 
 async def test_get_with_etag_returns_304_when_unchanged() -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r", name="probe").mock(
-            return_value=httpx.Response(200, json={})
-        )
-        mock.get("/repos/o/r/issues/1", name="cond").mock(
-            return_value=httpx.Response(304)
-        )
+        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(200, json={}))
+        mock.get("/repos/o/r/issues/1", name="cond").mock(return_value=httpx.Response(304))
         c = _GitHubClient(token="ghp_x", owner="o", repo="r")
         await c.open()
-        status, new_etag, body = await c.get_with_etag(
-            "/repos/o/r/issues/1", etag='W/"abc"'
-        )
+        status, new_etag, body = await c.get_with_etag("/repos/o/r/issues/1", etag='W/"abc"')
         assert status == 304
         assert new_etag == 'W/"abc"'
         assert body is None
@@ -184,9 +167,7 @@ async def test_get_with_etag_returns_304_when_unchanged() -> None:
 
 async def test_get_with_etag_returns_200_and_new_etag_when_changed() -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r", name="probe").mock(
-            return_value=httpx.Response(200, json={})
-        )
+        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(200, json={}))
         mock.get("/repos/o/r/issues/1", name="cond").mock(
             return_value=httpx.Response(
                 200,
@@ -196,9 +177,7 @@ async def test_get_with_etag_returns_200_and_new_etag_when_changed() -> None:
         )
         c = _GitHubClient(token="ghp_x", owner="o", repo="r")
         await c.open()
-        status, new_etag, body = await c.get_with_etag(
-            "/repos/o/r/issues/1", etag='W/"abc"'
-        )
+        status, new_etag, body = await c.get_with_etag("/repos/o/r/issues/1", etag='W/"abc"')
         assert status == 200
         assert new_etag == 'W/"xyz"'
         assert body == {"number": 1, "title": "hi"}

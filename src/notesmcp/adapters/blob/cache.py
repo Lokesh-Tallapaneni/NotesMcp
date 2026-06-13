@@ -61,9 +61,7 @@ class _Cache:
 
     async def schema_versions(self) -> list[int]:
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT version FROM _schema_version ORDER BY version"
-        ) as cur:
+        async with conn.execute("SELECT version FROM _schema_version ORDER BY version") as cur:
             return [row[0] async for row in cur]
 
     def _require_conn(self) -> aiosqlite.Connection:
@@ -388,9 +386,7 @@ class _Cache:
 
     async def get_sync_state(self, key: str) -> str | None:
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT value FROM blob_sync_state WHERE key = ?", (key,)
-        ) as cur:
+        async with conn.execute("SELECT value FROM blob_sync_state WHERE key = ?", (key,)) as cur:
             row = await cur.fetchone()
         return row[0] if row else None
 
@@ -428,9 +424,7 @@ class _Cache:
         async with conn.execute("SELECT * FROM blob_tags") as cur:
             tags = [dict(r) for r in await cur.fetchall()]
 
-        async with conn.execute(
-            "SELECT blocker_id, blocked_id FROM blob_dependencies"
-        ) as cur:
+        async with conn.execute("SELECT blocker_id, blocked_id FROM blob_dependencies") as cur:
             deps = [dict(r) for r in await cur.fetchall()]
 
         return {"items": items, "projects": projects, "tags": tags, "dependencies": deps}
@@ -453,9 +447,7 @@ class _Cache:
             )
 
         for t in doc.get("tags", []):
-            await conn.execute(
-                "INSERT INTO blob_tags(id, name) VALUES (:id, :name)", t
-            )
+            await conn.execute("INSERT INTO blob_tags(id, name) VALUES (:id, :name)", t)
 
         for item in doc.get("items", []):
             item_row = {k: v for k, v in item.items() if k != "tag_ids"}

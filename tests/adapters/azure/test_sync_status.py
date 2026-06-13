@@ -26,27 +26,37 @@ async def test_sync_status_after_sync(
     adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter
 ) -> None:
     respx_mock.get("/wit/classificationnodes/areas").mock(
-        return_value=httpx.Response(200, json={
-            "id": 1,
-            "name": "myproj",
-            "children": [{"id": 2, "name": "Backend", "children": []}],
-        })
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": 1,
+                "name": "myproj",
+                "children": [{"id": 2, "name": "Backend", "children": []}],
+            },
+        )
     )
     respx_mock.post("/wit/wiql").mock(
         return_value=httpx.Response(200, json={"workItems": [{"id": 101}]})
     )
     respx_mock.get("/wit/workitems").mock(
-        return_value=httpx.Response(200, json={"value": [{
-            "id": 101,
-            "fields": {
-                "System.Title": "Item 101",
-                "System.Description": "",
-                "System.State": "To Do",
-                "System.AreaPath": "myproj\\Backend",
-                "System.CreatedDate": "2026-05-20T10:00:00Z",
-                "System.ChangedDate": "2026-05-20T11:00:00Z",
+        return_value=httpx.Response(
+            200,
+            json={
+                "value": [
+                    {
+                        "id": 101,
+                        "fields": {
+                            "System.Title": "Item 101",
+                            "System.Description": "",
+                            "System.State": "To Do",
+                            "System.AreaPath": "myproj\\Backend",
+                            "System.CreatedDate": "2026-05-20T10:00:00Z",
+                            "System.ChangedDate": "2026-05-20T11:00:00Z",
+                        },
+                    }
+                ]
             },
-        }]})
+        )
     )
     await adapter.sync()
     status = await adapter.sync_status()

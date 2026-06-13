@@ -20,9 +20,7 @@ class DropboxAdapter(BlobAdapter):
         request_timeout: float = 30.0,
     ) -> None:
         super().__init__(
-            store=_DropboxStore(
-                token=token, path=path, request_timeout=request_timeout
-            ),
+            store=_DropboxStore(token=token, path=path, request_timeout=request_timeout),
             cache_path=cache_path,
         )
 
@@ -66,9 +64,7 @@ class GoogleDriveAdapter(BlobAdapter):
         request_timeout: float = 30.0,
     ) -> None:
         super().__init__(
-            store=_GoogleDriveStore(
-                token=token, file_id=file_id, request_timeout=request_timeout
-            ),
+            store=_GoogleDriveStore(token=token, file_id=file_id, request_timeout=request_timeout),
             cache_path=cache_path,
         )
 

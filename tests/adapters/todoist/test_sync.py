@@ -22,9 +22,13 @@ _NOW = "2026-05-19T12:00:00.000000Z"
 
 def _project_api(td_id: str, name: str = "Proj", **kw: object) -> dict:
     return {
-        "id": td_id, "name": name,
-        "parent_id": None, "is_archived": False, "is_deleted": False,
-        "added_at": _NOW, "updated_at": _NOW,
+        "id": td_id,
+        "name": name,
+        "parent_id": None,
+        "is_archived": False,
+        "is_deleted": False,
+        "added_at": _NOW,
+        "updated_at": _NOW,
         **kw,
     }
 
@@ -35,11 +39,19 @@ def _label_api(td_id: str, name: str = "tag") -> dict:
 
 def _item_api(td_id: str, **kw: object) -> dict:
     return {
-        "id": td_id, "content": "Task", "description": "",
-        "checked": False, "completed_at": None,
-        "due": None, "project_id": None, "priority": 1,
-        "added_at": _NOW, "updated_at": _NOW,
-        "section_id": None, "parent_id": None, "labels": [],
+        "id": td_id,
+        "content": "Task",
+        "description": "",
+        "checked": False,
+        "completed_at": None,
+        "due": None,
+        "project_id": None,
+        "priority": 1,
+        "added_at": _NOW,
+        "updated_at": _NOW,
+        "section_id": None,
+        "parent_id": None,
+        "labels": [],
         "is_deleted": False,
         **kw,
     }
@@ -58,12 +70,20 @@ def _make_sync_handler(
     sync_token: str = "next-token",
 ) -> respx.patterns.Pattern:
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={
-            "sync_token": sync_token, "full_sync": False,
-            "items": items or [], "projects": projects or [],
-            "labels": labels or [], "sections": sections or [],
-            "temp_id_mapping": {}, "sync_status": {},
-        })
+        return httpx.Response(
+            200,
+            json={
+                "sync_token": sync_token,
+                "full_sync": False,
+                "items": items or [],
+                "projects": projects or [],
+                "labels": labels or [],
+                "sections": sections or [],
+                "temp_id_mapping": {},
+                "sync_status": {},
+            },
+        )
+
     return handler  # type: ignore[return-value]
 
 
@@ -103,33 +123,58 @@ async def test_second_sync_uses_stored_sync_token(
         for part in body.split("&"):
             if part.startswith("sync_token="):
                 captured_tokens.append(part.split("=", 1)[1])
-        return httpx.Response(200, json={
-            "sync_token": "token-after-first", "full_sync": False,
-            "items": [], "projects": [], "labels": [], "sections": [],
-            "temp_id_mapping": {}, "sync_status": {},
-        })
+        return httpx.Response(
+            200,
+            json={
+                "sync_token": "token-after-first",
+                "full_sync": False,
+                "items": [],
+                "projects": [],
+                "labels": [],
+                "sections": [],
+                "temp_id_mapping": {},
+                "sync_status": {},
+            },
+        )
 
     respx_mock.post("/api/v1/sync", name="sync").mock(side_effect=handler)
     await adapter.sync()  # first sync uses "*"
     # Second response returns a different token
     respx_mock.post("/api/v1/sync", name="sync2").mock(
-        return_value=httpx.Response(200, json={
-            "sync_token": "token-after-second", "full_sync": False,
-            "items": [], "projects": [], "labels": [], "sections": [],
-            "temp_id_mapping": {}, "sync_status": {},
-        })
+        return_value=httpx.Response(
+            200,
+            json={
+                "sync_token": "token-after-second",
+                "full_sync": False,
+                "items": [],
+                "projects": [],
+                "labels": [],
+                "sections": [],
+                "temp_id_mapping": {},
+                "sync_status": {},
+            },
+        )
     )
+
     # Re-use the same handler to capture the second call's token
     def handler2(request: httpx.Request) -> httpx.Response:
         body = request.content.decode()
         for part in body.split("&"):
             if part.startswith("sync_token="):
                 captured_tokens.append(part.split("=", 1)[1])
-        return httpx.Response(200, json={
-            "sync_token": "token-after-second", "full_sync": False,
-            "items": [], "projects": [], "labels": [], "sections": [],
-            "temp_id_mapping": {}, "sync_status": {},
-        })
+        return httpx.Response(
+            200,
+            json={
+                "sync_token": "token-after-second",
+                "full_sync": False,
+                "items": [],
+                "projects": [],
+                "labels": [],
+                "sections": [],
+                "temp_id_mapping": {},
+                "sync_status": {},
+            },
+        )
 
     respx_mock.post("/api/v1/sync", name="sync2").mock(side_effect=handler2)
     await adapter.sync()  # second sync should use "token-after-first"
@@ -143,8 +188,15 @@ async def test_sync_preserves_local_only_fields(
 ) -> None:
     """Re-sync must preserve snoozed_until and archived set locally."""
     item = Item(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
         tag_ids=frozenset(),
         created_at=datetime(2026, 5, 19, tzinfo=UTC),
         updated_at=datetime(2026, 5, 19, tzinfo=UTC),
@@ -157,13 +209,19 @@ async def test_sync_preserves_local_only_fields(
         parsed = parse_qs(request.content.decode())
         cmds = _json.loads(parsed["commands"][0])
         cmd_uuid_holder.append(cmds[0]["uuid"])
-        return httpx.Response(200, json={
-            "sync_token": "after-create", "full_sync": False,
-            "items": [_item_api(td_id, content="t")],
-            "projects": [], "labels": [], "sections": [],
-            "temp_id_mapping": {item.id: td_id},
-            "sync_status": {cmd_uuid_holder[0]: "ok"},
-        })
+        return httpx.Response(
+            200,
+            json={
+                "sync_token": "after-create",
+                "full_sync": False,
+                "items": [_item_api(td_id, content="t")],
+                "projects": [],
+                "labels": [],
+                "sections": [],
+                "temp_id_mapping": {item.id: td_id},
+                "sync_status": {cmd_uuid_holder[0]: "ok"},
+            },
+        )
 
     respx_mock.post("/api/v1/sync", name="create").mock(side_effect=create_handler)
     await adapter.create_item(item)
@@ -194,17 +252,30 @@ async def test_sync_item_with_is_deleted_removes_from_cache(
         cmds = _json.loads(parsed["commands"][0])
         cmd_uuid = cmds[0]["uuid"]
         item_id_holder.append(cmds[0]["temp_id"])
-        return httpx.Response(200, json={
-            "sync_token": "after-create", "full_sync": False,
-            "items": [_item_api(td_id)],
-            "projects": [], "labels": [], "sections": [],
-            "temp_id_mapping": {item_id_holder[0]: td_id},
-            "sync_status": {cmd_uuid: "ok"},
-        })
+        return httpx.Response(
+            200,
+            json={
+                "sync_token": "after-create",
+                "full_sync": False,
+                "items": [_item_api(td_id)],
+                "projects": [],
+                "labels": [],
+                "sections": [],
+                "temp_id_mapping": {item_id_holder[0]: td_id},
+                "sync_status": {cmd_uuid: "ok"},
+            },
+        )
 
     item = Item(
-        id=new_item_id(), title="soon gone", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
+        id=new_item_id(),
+        title="soon gone",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
         tag_ids=frozenset(),
         created_at=datetime(2026, 5, 19, tzinfo=UTC),
         updated_at=datetime(2026, 5, 19, tzinfo=UTC),

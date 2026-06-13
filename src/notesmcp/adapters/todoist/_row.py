@@ -73,9 +73,7 @@ def row_to_project(row: dict[str, Any]) -> Project:
     )
 
 
-def project_to_cache_params(
-    project: Project, *, td_id: str
-) -> dict[str, Any]:
+def project_to_cache_params(project: Project, *, td_id: str) -> dict[str, Any]:
     return {
         "id": project.id,
         "td_id": td_id,

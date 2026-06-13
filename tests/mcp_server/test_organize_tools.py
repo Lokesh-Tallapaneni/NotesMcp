@@ -1,24 +1,28 @@
+"""Coverage for organize-style Tools-class methods (projects, tags, deps)."""
+
+from __future__ import annotations
+
 import pytest_asyncio
 
-from notesmcp.core.services import ItemService
 from notesmcp.mcp_server.tools import Tools, build_tools
-from tests.core.fake_adapter import FakeAdapter
+from tests.mcp_server._helpers import add_item_via_service, make_service
 
 
 @pytest_asyncio.fixture
 async def tools() -> Tools:
-    return build_tools(ItemService(adapter=FakeAdapter()))
+    svc = await make_service()
+    return build_tools(svc)
 
 
 async def test_create_project_and_set_project(tools: Tools) -> None:
     p = await tools.create_project(name="Work")
-    item = await tools.add_item(title="t")
+    item = await add_item_via_service(tools._svc, title="t")
     updated = await tools.set_project(item_id=item["id"], project_id=p["id"])
     assert updated["project_id"] == p["id"]
 
 
 async def test_add_and_remove_tags(tools: Tools) -> None:
-    item = await tools.add_item(title="t")
+    item = await add_item_via_service(tools._svc, title="t")
     with_tags = await tools.add_tags(item_id=item["id"], tags=["foo", "bar"])
     assert len(with_tags["tag_ids"]) == 2
     less = await tools.remove_tags(item_id=item["id"], tags=["foo"])
@@ -47,8 +51,8 @@ async def test_list_projects(tools: Tools) -> None:
 
 
 async def test_remove_dependency(tools: Tools) -> None:
-    a = await tools.add_item(title="a", is_task=True)
-    b = await tools.add_item(title="b", is_task=True)
+    a = await add_item_via_service(tools._svc, title="a", is_task=True)
+    b = await add_item_via_service(tools._svc, title="b", is_task=True)
     await tools.add_dependency(blocker_id=a["id"], blocked_id=b["id"])
     result = await tools.remove_dependency(blocker_id=a["id"], blocked_id=b["id"])
     assert result == {"ok": True}

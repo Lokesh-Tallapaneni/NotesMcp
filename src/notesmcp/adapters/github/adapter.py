@@ -145,9 +145,7 @@ class GitHubAdapter:
             if "pull_request" in issue:
                 continue
             row = issue_to_cache_row(issue)
-            existing_id = await self._cache.get_item_id_by_gh_number(
-                row["gh_number"]
-            )
+            existing_id = await self._cache.get_item_id_by_gh_number(row["gh_number"])
             if existing_id is not None:
                 row["id"] = existing_id
                 existing_row = await self._cache.get_item_row(existing_id)
@@ -189,9 +187,7 @@ class GitHubAdapter:
         body = item_to_issue_create_body(
             item, label_names=label_names, milestone_gh_id=milestone_gh_id
         )
-        resp = await self._client.post(
-            f"/repos/{self._owner}/{self._repo}/issues", json=body
-        )
+        resp = await self._client.post(f"/repos/{self._owner}/{self._repo}/issues", json=body)
         if resp.status_code == 422:
             raise ValidationError(field="payload", reason=self._error_msg(resp))
         if resp.status_code != 201:
@@ -209,9 +205,7 @@ class GitHubAdapter:
         row["project_id"] = item.project_id
         # Re-overlay local-only fields from the inbound Item
         row["due_at"] = item.due_at.isoformat() if item.due_at else None
-        row["snoozed_until"] = (
-            item.snoozed_until.isoformat() if item.snoozed_until else None
-        )
+        row["snoozed_until"] = item.snoozed_until.isoformat() if item.snoozed_until else None
         row["archived"] = 1 if item.archived else 0
         # Close after creation if the item was already marked done
         if item.done and issue["state"] != "closed":
@@ -255,9 +249,7 @@ class GitHubAdapter:
             state_field = "open"
         # Only send milestone if it changed
         milestone_field: Any = (
-            new_milestone_gh_id
-            if current["project_id"] != item.project_id
-            else UNSET
+            new_milestone_gh_id if current["project_id"] != item.project_id else UNSET
         )
         body = item_to_issue_update_body(
             item,
@@ -285,9 +277,7 @@ class GitHubAdapter:
         row["id"] = item.id
         row["project_id"] = item.project_id
         row["due_at"] = item.due_at.isoformat() if item.due_at else None
-        row["snoozed_until"] = (
-            item.snoozed_until.isoformat() if item.snoozed_until else None
-        )
+        row["snoozed_until"] = item.snoozed_until.isoformat() if item.snoozed_until else None
         row["archived"] = 1 if item.archived else 0
         await self._cache.upsert_item(row)
         await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
@@ -340,9 +330,7 @@ class GitHubAdapter:
             "title": project.name,
             "state": "closed" if project.archived else "open",
         }
-        resp = await self._client.post(
-            f"/repos/{self._owner}/{self._repo}/milestones", json=body
-        )
+        resp = await self._client.post(f"/repos/{self._owner}/{self._repo}/milestones", json=body)
         if resp.status_code == 422:
             raise ValidationError(field="payload", reason=self._error_msg(resp))
         if resp.status_code != 201:
@@ -357,9 +345,7 @@ class GitHubAdapter:
         try:
             await self._cache.upsert_project(row)
         except Exception as e:
-            raise ConflictError(
-                f"project {project.id} cache write failed: {e}"
-            ) from e
+            raise ConflictError(f"project {project.id} cache write failed: {e}") from e
 
     async def update_project(self, project: Project) -> None:
         # Cycle detection: walk parent_id ancestry in the cache
@@ -368,9 +354,7 @@ class GitHubAdapter:
             seen: set[str] = set()
             while cursor is not None:
                 if cursor == str(project.id):
-                    raise CycleError(
-                        f"project {project.id} parent would create cycle"
-                    )
+                    raise CycleError(f"project {project.id} parent would create cycle")
                 if cursor in seen:
                     break
                 seen.add(cursor)
@@ -446,9 +430,7 @@ class GitHubAdapter:
         )
         if resp.status_code == 422:
             # Race: label name already exists — recover via GET /labels/{name}.
-            get_resp = await self._client.get(
-                f"/repos/{self._owner}/{self._repo}/labels/{name}"
-            )
+            get_resp = await self._client.get(f"/repos/{self._owner}/{self._repo}/labels/{name}")
             if get_resp.status_code != 200:
                 raise AdapterError(
                     backend=_BACKEND,
@@ -479,9 +461,7 @@ class GitHubAdapter:
         if await self._cache.get_item_row(blocked) is None:
             raise NotFoundError(f"item {blocked} not found")
         if await self._cache.has_dep_cycle(str(blocker), str(blocked)):
-            raise CycleError(
-                f"dependency {blocker} -> {blocked} would create a cycle"
-            )
+            raise CycleError(f"dependency {blocker} -> {blocked} would create a cycle")
         await self._cache.add_dependency(str(blocker), str(blocked))
 
     async def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:

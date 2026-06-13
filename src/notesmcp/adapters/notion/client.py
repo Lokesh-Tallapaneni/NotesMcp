@@ -17,9 +17,7 @@ _BACKEND = "notion"
 class _NotionClient:
     """Async httpx wrapper for the Notion API."""
 
-    def __init__(
-        self, *, token: str, database_id: str, request_timeout: float = 30.0
-    ) -> None:
+    def __init__(self, *, token: str, database_id: str, request_timeout: float = 30.0) -> None:
         self._token = token
         self._database_id = database_id
         self._timeout = httpx.Timeout(10.0, read=request_timeout)
@@ -46,9 +44,7 @@ class _NotionClient:
             "Content-Type": "application/json",
             "User-Agent": "notesmcp/0.x",
         }
-        self._http = httpx.AsyncClient(
-            base_url=_BASE_URL, headers=headers, timeout=self._timeout
-        )
+        self._http = httpx.AsyncClient(base_url=_BASE_URL, headers=headers, timeout=self._timeout)
         try:
             resp = await self._http.get(f"/v1/databases/{self._database_id}")
         except httpx.HTTPError as e:
@@ -65,9 +61,7 @@ class _NotionClient:
         if resp.status_code == 404:
             await self._http.aclose()
             self._http = None
-            raise ConfigError(
-                "notion database not found or not shared with the integration"
-            )
+            raise ConfigError("notion database not found or not shared with the integration")
         if 500 <= resp.status_code < 600:
             await self._http.aclose()
             self._http = None
@@ -124,10 +118,7 @@ class _NotionClient:
         if resp.status_code == 429:
             raise AdapterError(
                 backend=_BACKEND,
-                message=(
-                    "notion rate limit (429); retry after "
-                    f"{self._ratelimit_resets_at}"
-                ),
+                message=(f"notion rate limit (429); retry after {self._ratelimit_resets_at}"),
             )
         return resp
 
@@ -152,9 +143,7 @@ class _NotionClient:
                 body["filter"] = filter
             if cursor is not None:
                 body["start_cursor"] = cursor
-            resp = await self.post(
-                f"/v1/databases/{database_id}/query", json=body
-            )
+            resp = await self.post(f"/v1/databases/{database_id}/query", json=body)
             if resp.status_code != 200:
                 raise AdapterError(
                     backend=_BACKEND,

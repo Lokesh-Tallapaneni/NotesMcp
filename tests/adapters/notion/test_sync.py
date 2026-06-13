@@ -22,9 +22,19 @@ def _now() -> datetime:
 
 def _item(**overrides: object) -> Item:
     base: dict = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -38,15 +48,9 @@ def _page(
     project: str | None = None,
     tags: list[str] | None = None,
 ) -> dict:
-    title_prop = {
-        "title": [{"plain_text": title, "text": {"content": title}}]
-    }
-    project_prop = (
-        {"select": {"name": project}} if project else {"select": None}
-    )
-    tags_prop = {
-        "multi_select": [{"name": t} for t in (tags or [])]
-    }
+    title_prop = {"title": [{"plain_text": title, "text": {"content": title}}]}
+    project_prop = {"select": {"name": project}} if project else {"select": None}
+    tags_prop = {"multi_select": [{"name": t} for t in (tags or [])]}
     return {
         "id": nt_id,
         "archived": archived,
@@ -67,13 +71,9 @@ def _query_response(pages: list[dict]) -> httpx.Response:
     return httpx.Response(200, json={"results": pages, "has_more": False})
 
 
-async def test_first_sync_pulls_pages(
-    adapter: NotionAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_first_sync_pulls_pages(adapter: NotionAdapter, respx_mock: respx.MockRouter) -> None:
     pages = [_page("p1", title="First"), _page("p2", title="Second")]
-    respx_mock.post("/v1/databases/db123/query").mock(
-        return_value=_query_response(pages)
-    )
+    respx_mock.post("/v1/databases/db123/query").mock(return_value=_query_response(pages))
     await adapter.sync()
     items = await adapter.find_items(ItemQuery())
     assert len(items) == 2
@@ -93,9 +93,7 @@ async def test_sync_materializes_project(
     assert items[0].project_id is not None
 
 
-async def test_sync_materializes_tags(
-    adapter: NotionAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_sync_materializes_tags(adapter: NotionAdapter, respx_mock: respx.MockRouter) -> None:
     respx_mock.post("/v1/databases/db123/query").mock(
         return_value=_query_response([_page("p1", tags=["bug", "urgent"])])
     )
@@ -144,9 +142,7 @@ async def test_sync_preserves_snoozed_until(
 ) -> None:
     # Create an item so cache has an nt_id mapping.
     item = _item(title="snoozable")
-    respx_mock.post("/v1/pages").mock(
-        return_value=httpx.Response(200, json=_page("p-snooze"))
-    )
+    respx_mock.post("/v1/pages").mock(return_value=httpx.Response(200, json=_page("p-snooze")))
     await adapter.create_item(item)
 
     # Directly stamp snoozed_until on the cached row.

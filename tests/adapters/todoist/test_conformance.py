@@ -188,12 +188,8 @@ def _make_sync_handler():
 class TestTodoistConformance(ConformanceTests):
     @pytest_asyncio.fixture
     async def adapter(self, tmp_path: Path) -> AsyncIterator[TodoistAdapter]:
-        with respx.mock(
-            base_url="https://api.todoist.com", assert_all_called=False
-        ) as mock:
-            mock.post("/api/v1/sync", name="sync").mock(
-                side_effect=_make_sync_handler()
-            )
+        with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+            mock.post("/api/v1/sync", name="sync").mock(side_effect=_make_sync_handler())
             ad = TodoistAdapter(
                 token="td_test",
                 cache_path=tmp_path / "td.db",

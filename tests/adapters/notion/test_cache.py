@@ -34,9 +34,17 @@ def _item_row(
     archived: int = 0,
 ) -> dict:
     return dict(
-        id=id, nt_id=nt_id, title=title, body=body, done=done,
-        done_at=done_at, due_at=due_at, snoozed_until=snoozed_until,
-        project_id=project_id, created_at=created_at, updated_at=updated_at,
+        id=id,
+        nt_id=nt_id,
+        title=title,
+        body=body,
+        done=done,
+        done_at=done_at,
+        due_at=due_at,
+        snoozed_until=snoozed_until,
+        project_id=project_id,
+        created_at=created_at,
+        updated_at=updated_at,
         archived=archived,
     )
 
@@ -115,9 +123,13 @@ async def test_delete_item(tmp_path: Path) -> None:
 async def test_upsert_project_lookups_and_archive_filter(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     try:
+
         def _proj(id: str, name: str, archived: int) -> dict:
             return dict(
-                id=id, name=name, parent_id=None, archived=archived,
+                id=id,
+                name=name,
+                parent_id=None,
+                archived=archived,
                 created_at="2026-01-01T00:00:00+00:00",
                 updated_at="2026-01-01T00:00:00+00:00",
             )

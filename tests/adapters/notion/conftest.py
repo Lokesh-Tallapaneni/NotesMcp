@@ -38,9 +38,7 @@ def respx_mock() -> respx.MockRouter:
 
 
 @pytest_asyncio.fixture
-async def adapter(
-    tmp_path: Path, respx_mock: respx.MockRouter
-) -> AsyncIterator[NotionAdapter]:
+async def adapter(tmp_path: Path, respx_mock: respx.MockRouter) -> AsyncIterator[NotionAdapter]:
     """A `NotionAdapter` opened against a temp cache and a respx-mocked API."""
     # Both the auth probe in _NotionClient.open and _ensure_schema call GET /v1/databases/db123.
     respx_mock.get("/v1/databases/db123", name="schema").mock(

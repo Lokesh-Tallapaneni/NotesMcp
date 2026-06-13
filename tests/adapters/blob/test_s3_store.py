@@ -67,9 +67,7 @@ async def test_open_probe_500_raises_adapter_error() -> None:
 @respx.mock
 @pytest.mark.asyncio
 async def test_download_returns_bytes() -> None:
-    respx.get(_URL, name="get").mock(
-        side_effect=[Response(200), Response(200, content=b"data")]
-    )
+    respx.get(_URL, name="get").mock(side_effect=[Response(200), Response(200, content=b"data")])
     store = _make_store()
     await store.open()
     result = await store.download()
@@ -80,9 +78,7 @@ async def test_download_returns_bytes() -> None:
 @respx.mock
 @pytest.mark.asyncio
 async def test_download_404_returns_none() -> None:
-    respx.get(_URL, name="get").mock(
-        side_effect=[Response(200), Response(404)]
-    )
+    respx.get(_URL, name="get").mock(side_effect=[Response(200), Response(404)])
     store = _make_store()
     await store.open()
     result = await store.download()

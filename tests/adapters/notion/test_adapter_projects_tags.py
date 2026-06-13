@@ -20,8 +20,12 @@ def _now() -> datetime:
 
 def _project(**overrides: object) -> Project:
     base: dict = dict(
-        id=new_project_id(), name="proj", parent_id=None,
-        archived=False, created_at=_now(), updated_at=_now(),
+        id=new_project_id(),
+        name="proj",
+        parent_id=None,
+        archived=False,
+        created_at=_now(),
+        updated_at=_now(),
     )
     base.update(overrides)
     return Project(**base)
@@ -51,8 +55,12 @@ async def test_update_project_renames(adapter: NotionAdapter) -> None:
     p = _project(name="Before")
     await adapter.create_project(p)
     renamed = Project(
-        id=p.id, name="After", parent_id=None,
-        archived=False, created_at=_now(), updated_at=_now(),
+        id=p.id,
+        name="After",
+        parent_id=None,
+        archived=False,
+        created_at=_now(),
+        updated_at=_now(),
     )
     await adapter.update_project(renamed)
     rows = await adapter._cache.list_project_rows(include_archived=True)
@@ -71,20 +79,38 @@ async def test_update_project_cycle_raises(adapter: NotionAdapter) -> None:
     p2 = _project(name="p2")
     p3 = _project(name="p3")
     await adapter.create_project(p1)
-    await adapter.create_project(Project(
-        id=p2.id, name="p2", parent_id=p1.id,
-        archived=False, created_at=_now(), updated_at=_now(),
-    ))
-    await adapter.create_project(Project(
-        id=p3.id, name="p3", parent_id=p2.id,
-        archived=False, created_at=_now(), updated_at=_now(),
-    ))
+    await adapter.create_project(
+        Project(
+            id=p2.id,
+            name="p2",
+            parent_id=p1.id,
+            archived=False,
+            created_at=_now(),
+            updated_at=_now(),
+        )
+    )
+    await adapter.create_project(
+        Project(
+            id=p3.id,
+            name="p3",
+            parent_id=p2.id,
+            archived=False,
+            created_at=_now(),
+            updated_at=_now(),
+        )
+    )
     # p1's parent = p3 would create p1->p2->p3->p1
     with pytest.raises(CycleError):
-        await adapter.update_project(Project(
-            id=p1.id, name="p1", parent_id=p3.id,
-            archived=False, created_at=_now(), updated_at=_now(),
-        ))
+        await adapter.update_project(
+            Project(
+                id=p1.id,
+                name="p1",
+                parent_id=p3.id,
+                archived=False,
+                created_at=_now(),
+                updated_at=_now(),
+            )
+        )
 
 
 async def test_archive_project_marks_archived(adapter: NotionAdapter) -> None:

@@ -227,17 +227,40 @@ def get_protocol_error_text(resp: dict[str, Any]) -> str:
 def get_tool_error(resp: dict[str, Any]) -> dict[str, Any] | None:
     """
     Return the tool-level error dict if the response contains an error payload,
-    else None.  Tool errors come back with isError=false; on the SDK they
-    appeared in result.structuredContent.error, on Veloce they appear inside
-    result.content[0].text as a JSON object. Protocol errors carry isError=true.
+    else None.
+
+    Three shapes are handled, in priority order:
+      1. JSON-RPC `error` field (transport-level: unknown tool, schema fail).
+      2. `result.isError: true` with a `{code, message, details}` JSON body in
+         content[0].text — emitted by the dual-exposed web routes via the shared
+         error handlers.
+      3. `result.content[0].text` containing `{"error": {...}}` — emitted by
+         Tools-class wrappers that catch ToolError and return a wrapped payload.
     """
-    if is_protocol_error(resp):
-        text = get_protocol_error_text(resp)
-        return {"code": "_protocol_error", "message": text}
+    if "error" in resp:
+        err = resp["error"]
+        return {"code": str(err.get("code", "_jsonrpc_error")), "message": err.get("message", "")}
+
     result = resp.get("result", {})
+
+    if result.get("isError") is True:
+        content = result.get("content") or []
+        if content:
+            try:
+                payload = json.loads(content[0]["text"])
+            except (json.JSONDecodeError, KeyError, TypeError):
+                return {"code": "_protocol_error", "message": content[0].get("text", "")}
+            if isinstance(payload, dict):
+                if "code" in payload:
+                    return payload
+                if "error" in payload:
+                    return payload["error"]
+        return {"code": "_protocol_error", "message": ""}
+
     sc = result.get("structuredContent")
     if isinstance(sc, dict) and "error" in sc:
         return sc["error"]
+
     content = result.get("content") or []
     if content:
         try:
@@ -868,64 +891,127 @@ def run_scenario() -> None:
 
 
 def main() -> int:
-    global _tool_count, _BACKEND, _POSTGRES_URL, _GITHUB_TOKEN, _GITHUB_OWNER, _GITHUB_REPO, _TODOIST_TOKEN, _AZURE_ORG, _AZURE_PROJECT, _AZURE_TOKEN, _NOTION_TOKEN, _NOTION_DATABASE_ID, _DROPBOX_TOKEN, _S3_BUCKET, _S3_REGION, _S3_ACCESS_KEY_ID, _S3_SECRET_ACCESS_KEY, _GDRIVE_TOKEN, _GDRIVE_FILE_ID
+    global \
+        _tool_count, \
+        _BACKEND, \
+        _POSTGRES_URL, \
+        _GITHUB_TOKEN, \
+        _GITHUB_OWNER, \
+        _GITHUB_REPO, \
+        _TODOIST_TOKEN, \
+        _AZURE_ORG, \
+        _AZURE_PROJECT, \
+        _AZURE_TOKEN, \
+        _NOTION_TOKEN, \
+        _NOTION_DATABASE_ID, \
+        _DROPBOX_TOKEN, \
+        _S3_BUCKET, \
+        _S3_REGION, \
+        _S3_ACCESS_KEY_ID, \
+        _S3_SECRET_ACCESS_KEY, \
+        _GDRIVE_TOKEN, \
+        _GDRIVE_FILE_ID
 
     parser = argparse.ArgumentParser(description="notesmcp end-to-end MCP client smoke")
     parser.add_argument(
         "--backend",
-        choices=["sqlite", "postgres", "github", "todoist", "azure", "notion", "dropbox", "s3", "gdrive"],
+        choices=[
+            "sqlite",
+            "postgres",
+            "github",
+            "todoist",
+            "azure",
+            "notion",
+            "dropbox",
+            "s3",
+            "gdrive",
+        ],
         default="sqlite",
     )
     parser.add_argument(
-        "--postgres-url", default=None, help="Required when --backend=postgres",
+        "--postgres-url",
+        default=None,
+        help="Required when --backend=postgres",
     )
     parser.add_argument(
-        "--github-token", default=None, help="Required when --backend=github",
+        "--github-token",
+        default=None,
+        help="Required when --backend=github",
     )
     parser.add_argument(
-        "--github-owner", default=None, help="Required when --backend=github",
+        "--github-owner",
+        default=None,
+        help="Required when --backend=github",
     )
     parser.add_argument(
-        "--github-repo", default=None, help="Required when --backend=github",
+        "--github-repo",
+        default=None,
+        help="Required when --backend=github",
     )
     parser.add_argument(
-        "--todoist-token", default=None, help="Required when --backend=todoist",
+        "--todoist-token",
+        default=None,
+        help="Required when --backend=todoist",
     )
     parser.add_argument(
-        "--azure-org", default=None, help="Required when --backend=azure",
+        "--azure-org",
+        default=None,
+        help="Required when --backend=azure",
     )
     parser.add_argument(
-        "--azure-project", default=None, help="Required when --backend=azure",
+        "--azure-project",
+        default=None,
+        help="Required when --backend=azure",
     )
     parser.add_argument(
-        "--azure-token", default=None, help="Required when --backend=azure",
+        "--azure-token",
+        default=None,
+        help="Required when --backend=azure",
     )
     parser.add_argument(
-        "--notion-token", default=None, help="Required when --backend=notion",
+        "--notion-token",
+        default=None,
+        help="Required when --backend=notion",
     )
     parser.add_argument(
-        "--notion-database-id", default=None, help="Required when --backend=notion",
+        "--notion-database-id",
+        default=None,
+        help="Required when --backend=notion",
     )
     parser.add_argument(
-        "--dropbox-token", default=None, help="Required when --backend=dropbox",
+        "--dropbox-token",
+        default=None,
+        help="Required when --backend=dropbox",
     )
     parser.add_argument(
-        "--s3-bucket", default=None, help="Required when --backend=s3",
+        "--s3-bucket",
+        default=None,
+        help="Required when --backend=s3",
     )
     parser.add_argument(
-        "--s3-region", default=None, help="Required when --backend=s3",
+        "--s3-region",
+        default=None,
+        help="Required when --backend=s3",
     )
     parser.add_argument(
-        "--s3-access-key-id", default=None, help="Required when --backend=s3",
+        "--s3-access-key-id",
+        default=None,
+        help="Required when --backend=s3",
     )
     parser.add_argument(
-        "--s3-secret-access-key", default=None, help="Required when --backend=s3",
+        "--s3-secret-access-key",
+        default=None,
+        help="Required when --backend=s3",
     )
     parser.add_argument(
-        "--gdrive-token", default=None, help="Required when --backend=gdrive",
+        "--gdrive-token",
+        default=None,
+        help="Required when --backend=gdrive",
     )
     parser.add_argument(
-        "--gdrive-file-id", default=None, help="Required when --backend=gdrive",
+        "--gdrive-file-id",
+        default=None,
+        help="Required when --backend=gdrive",
     )
     args = parser.parse_args()
     _BACKEND = args.backend

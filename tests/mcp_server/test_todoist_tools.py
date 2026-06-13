@@ -24,26 +24,31 @@ def _clock() -> datetime:
 
 
 _EMPTY_SYNC = {
-    "sync_token": "t0", "full_sync": True,
-    "items": [], "projects": [], "labels": [], "sections": [],
-    "temp_id_mapping": {}, "sync_status": {},
+    "sync_token": "t0",
+    "full_sync": True,
+    "items": [],
+    "projects": [],
+    "labels": [],
+    "sections": [],
+    "temp_id_mapping": {},
+    "sync_status": {},
 }
 
 
 @pytest_asyncio.fixture
 async def td_tools(tmp_path: Path) -> AsyncIterator[Tools]:
-    with respx.mock(
-        base_url="https://api.todoist.com", assert_all_called=False
-    ) as mock:
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         # Auth probe + any subsequent sync calls return an empty body.
         mock.post("/api/v1/sync", name="post").mock(
             return_value=httpx.Response(
-                200, json=_EMPTY_SYNC,
+                200,
+                json=_EMPTY_SYNC,
                 headers={"X-RateLimit-Remaining": "449"},
             )
         )
         adapter = TodoistAdapter(
-            token="td_test", cache_path=tmp_path / "td.db",
+            token="td_test",
+            cache_path=tmp_path / "td.db",
         )
         await adapter.open()
         try:

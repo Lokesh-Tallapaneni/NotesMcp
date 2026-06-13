@@ -54,6 +54,7 @@ def _item(**over: object) -> Item:
 
 # --- project CRUD ---
 
+
 async def test_create_project_caches_and_uploads(
     adapter: BlobAdapter, store: _FakeBlobStore
 ) -> None:
@@ -78,9 +79,7 @@ async def test_create_project_unknown_parent_raises(adapter: BlobAdapter) -> Non
         await adapter.create_project(p)
 
 
-async def test_update_project_renames(
-    adapter: BlobAdapter, store: _FakeBlobStore
-) -> None:
+async def test_update_project_renames(adapter: BlobAdapter, store: _FakeBlobStore) -> None:
     p = _project(name="old")
     await adapter.create_project(p)
     renamed = Project(
@@ -157,6 +156,7 @@ async def test_list_projects_filters_archived(adapter: BlobAdapter) -> None:
 
 # --- tags ---
 
+
 async def test_get_or_create_tag_idempotent(adapter: BlobAdapter) -> None:
     t1 = await adapter.get_or_create_tag("urgent")
     t2 = await adapter.get_or_create_tag("urgent")
@@ -167,6 +167,7 @@ async def test_get_or_create_tag_idempotent(adapter: BlobAdapter) -> None:
 
 
 # --- dependencies ---
+
 
 async def test_add_dependency_and_list(adapter: BlobAdapter) -> None:
     blocker = _item(title="blocker")

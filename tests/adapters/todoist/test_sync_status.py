@@ -28,9 +28,14 @@ async def test_sync_status_reports_rate_limit_after_call(
         return_value=httpx.Response(
             200,
             json={
-                "sync_token": "t1", "full_sync": False,
-                "items": [], "projects": [], "labels": [], "sections": [],
-                "temp_id_mapping": {}, "sync_status": {},
+                "sync_token": "t1",
+                "full_sync": False,
+                "items": [],
+                "projects": [],
+                "labels": [],
+                "sections": [],
+                "temp_id_mapping": {},
+                "sync_status": {},
             },
             headers={"X-RateLimit-Remaining": "448"},
         )
@@ -44,26 +49,44 @@ async def test_sync_status_counts_after_sync(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
 ) -> None:
     respx_mock.post("/api/v1/sync", name="post").mock(
-        return_value=httpx.Response(200, json={
-            "sync_token": "t1", "full_sync": False,
-            "items": [{
-                "id": "td-1", "content": "t", "description": "",
-                "checked": False, "completed_at": None,
-                "due": None, "project_id": None, "priority": 1,
-                "added_at": "2026-05-19T12:00:00.000000Z",
-                "updated_at": "2026-05-19T12:00:00.000000Z",
-                "section_id": None, "parent_id": None, "labels": [],
-            }],
-            "projects": [{
-                "id": "tp-1", "name": "P1",
-                "parent_id": None, "is_archived": False,
-                "added_at": "2026-05-19T12:00:00.000000Z",
-                "updated_at": "2026-05-19T12:00:00.000000Z",
-            }],
-            "labels": [{"id": "tl-1", "name": "bug"}],
-            "sections": [],
-            "temp_id_mapping": {}, "sync_status": {},
-        })
+        return_value=httpx.Response(
+            200,
+            json={
+                "sync_token": "t1",
+                "full_sync": False,
+                "items": [
+                    {
+                        "id": "td-1",
+                        "content": "t",
+                        "description": "",
+                        "checked": False,
+                        "completed_at": None,
+                        "due": None,
+                        "project_id": None,
+                        "priority": 1,
+                        "added_at": "2026-05-19T12:00:00.000000Z",
+                        "updated_at": "2026-05-19T12:00:00.000000Z",
+                        "section_id": None,
+                        "parent_id": None,
+                        "labels": [],
+                    }
+                ],
+                "projects": [
+                    {
+                        "id": "tp-1",
+                        "name": "P1",
+                        "parent_id": None,
+                        "is_archived": False,
+                        "added_at": "2026-05-19T12:00:00.000000Z",
+                        "updated_at": "2026-05-19T12:00:00.000000Z",
+                    }
+                ],
+                "labels": [{"id": "tl-1", "name": "bug"}],
+                "sections": [],
+                "temp_id_mapping": {},
+                "sync_status": {},
+            },
+        )
     )
     await adapter.sync()
     status = await adapter.sync_status()

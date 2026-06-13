@@ -55,9 +55,7 @@ async def test_open_probe_5xx_raises_adapter_error() -> None:
 @pytest.mark.asyncio
 async def test_download_returns_bytes() -> None:
     respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
-    respx.post(_DOWNLOAD_URL, name="download").mock(
-        return_value=Response(200, content=b'{"x":1}')
-    )
+    respx.post(_DOWNLOAD_URL, name="download").mock(return_value=Response(200, content=b'{"x":1}'))
     store = _make_store()
     await store.open()
     result = await store.download()
@@ -93,9 +91,7 @@ async def test_download_500_raises() -> None:
 @pytest.mark.asyncio
 async def test_upload_posts_content() -> None:
     respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
-    upload_route = respx.post(_UPLOAD_URL, name="upload").mock(
-        return_value=Response(200)
-    )
+    upload_route = respx.post(_UPLOAD_URL, name="upload").mock(return_value=Response(200))
     store = _make_store()
     await store.open()
     payload = b'{"items":[]}'

@@ -60,9 +60,7 @@ class _Cache:
 
     async def schema_versions(self) -> list[int]:
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT version FROM _schema_version ORDER BY version"
-        ) as cur:
+        async with conn.execute("SELECT version FROM _schema_version ORDER BY version") as cur:
             return [row[0] async for row in cur]
 
     def _require_conn(self) -> aiosqlite.Connection:
@@ -94,17 +92,13 @@ class _Cache:
 
     async def get_item_row(self, item_id: str) -> dict[str, Any] | None:
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT * FROM nt_items WHERE id = ?", (item_id,)
-        ) as cur:
+        async with conn.execute("SELECT * FROM nt_items WHERE id = ?", (item_id,)) as cur:
             row = await cur.fetchone()
         return dict(row) if row else None
 
     async def get_item_id_by_nt_id(self, nt_id: str) -> str | None:
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT id FROM nt_items WHERE nt_id = ?", (nt_id,)
-        ) as cur:
+        async with conn.execute("SELECT id FROM nt_items WHERE nt_id = ?", (nt_id,)) as cur:
             row = await cur.fetchone()
         return row[0] if row else None
 
@@ -137,9 +131,7 @@ class _Cache:
 
     async def get_project_id_by_name(self, name: str) -> str | None:
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT id FROM nt_projects WHERE name = ?", (name,)
-        ) as cur:
+        async with conn.execute("SELECT id FROM nt_projects WHERE name = ?", (name,)) as cur:
             row = await cur.fetchone()
         return row[0] if row else None
 
@@ -167,17 +159,13 @@ class _Cache:
 
     async def get_tag_id_by_name(self, name: str) -> str | None:
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT id FROM nt_tags WHERE name = ?", (name,)
-        ) as cur:
+        async with conn.execute("SELECT id FROM nt_tags WHERE name = ?", (name,)) as cur:
             row = await cur.fetchone()
         return row[0] if row else None
 
     async def get_tag_name(self, tag_id: str) -> str | None:
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT name FROM nt_tags WHERE id = ?", (tag_id,)
-        ) as cur:
+        async with conn.execute("SELECT name FROM nt_tags WHERE id = ?", (tag_id,)) as cur:
             row = await cur.fetchone()
         return row[0] if row else None
 
@@ -319,8 +307,12 @@ class _Cache:
         if wheres:
             sql.append("WHERE " + " AND ".join(wheres))
         sql.append("GROUP BY nt_items.id")
-        order_col = {"created": "created_at", "updated": "updated_at",
-                     "due": "due_at", "title": "title"}[order_by]
+        order_col = {
+            "created": "created_at",
+            "updated": "updated_at",
+            "due": "due_at",
+            "title": "title",
+        }[order_by]
         sql.append(f"ORDER BY nt_items.{order_col} {'DESC' if order == 'desc' else 'ASC'}")
         sql.append("LIMIT ? OFFSET ?")
         params.extend([limit, offset])
@@ -346,9 +338,7 @@ class _Cache:
     # Sync state ----------------------------------------------------------
     async def get_sync_state(self, key: str) -> str | None:
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT value FROM nt_sync_state WHERE key = ?", (key,)
-        ) as cur:
+        async with conn.execute("SELECT value FROM nt_sync_state WHERE key = ?", (key,)) as cur:
             row = await cur.fetchone()
         return row[0] if row else None
 

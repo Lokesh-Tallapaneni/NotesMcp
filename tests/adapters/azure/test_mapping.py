@@ -115,9 +115,7 @@ def test_item_to_create_patch_minimal() -> None:
 
 def test_item_to_create_patch_with_tags_and_area() -> None:
     item = _make_item()
-    ops = item_to_create_patch(
-        item, tag_names=["a", "b"], area_path="MyProject\\Backend"
-    )
+    ops = item_to_create_patch(item, tag_names=["a", "b"], area_path="MyProject\\Backend")
     by_path = {op["path"]: op["value"] for op in ops}
     assert by_path["/fields/System.Tags"] == "a; b"
     assert by_path["/fields/System.AreaPath"] == "MyProject\\Backend"
@@ -125,9 +123,7 @@ def test_item_to_create_patch_with_tags_and_area() -> None:
 
 def test_item_to_update_patch_includes_state() -> None:
     item = _make_item()
-    ops = item_to_update_patch(
-        item, tag_names=["bug"], area_path=None, state="Closed"
-    )
+    ops = item_to_update_patch(item, tag_names=["bug"], area_path=None, state="Closed")
     by_path = {op["path"]: op["value"] for op in ops}
     assert by_path["/fields/System.State"] == "Closed"
     assert by_path["/fields/System.Tags"] == "bug"

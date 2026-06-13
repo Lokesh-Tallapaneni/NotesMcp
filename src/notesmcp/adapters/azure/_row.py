@@ -72,9 +72,7 @@ def row_to_project(row: dict[str, Any]) -> Project:
     )
 
 
-def project_to_cache_params(
-    project: Project, *, az_node_id: int, az_path: str
-) -> dict[str, Any]:
+def project_to_cache_params(project: Project, *, az_node_id: int, az_path: str) -> dict[str, Any]:
     return {
         "id": project.id,
         "az_node_id": az_node_id,

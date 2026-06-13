@@ -23,9 +23,19 @@ def _now() -> datetime:
 
 def _item(**overrides: object) -> Item:
     base: dict = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -76,11 +86,18 @@ async def test_create_item_with_project_uses_service_project_id(
     adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter
 ) -> None:
     """Regression: project_id in cache must use service-provided id, not az-project-..."""
-    await adapter._cache.upsert_project({
-        "id": "proj-svc-1", "az_node_id": 9, "az_path": "myproj\\Backend",
-        "name": "Backend", "parent_id": None, "archived": 0,
-        "created_at": "2026-05-20T10:00:00Z", "updated_at": "2026-05-20T10:00:00Z",
-    })
+    await adapter._cache.upsert_project(
+        {
+            "id": "proj-svc-1",
+            "az_node_id": 9,
+            "az_path": "myproj\\Backend",
+            "name": "Backend",
+            "parent_id": None,
+            "archived": 0,
+            "created_at": "2026-05-20T10:00:00Z",
+            "updated_at": "2026-05-20T10:00:00Z",
+        }
+    )
     item = _item(project_id=ProjectId("proj-svc-1"))
     respx_mock.post("/wit/workitems/$Task", name="create").mock(
         return_value=httpx.Response(200, json=_wi(103))

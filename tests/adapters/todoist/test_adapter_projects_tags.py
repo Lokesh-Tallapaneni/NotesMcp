@@ -190,6 +190,7 @@ async def test_update_project_patches_and_caches(
     await adapter.create_project(project)
 
     from dataclasses import replace
+
     updated = replace(project, name="New Name")
     await adapter.update_project(updated)
 
@@ -319,12 +320,19 @@ async def test_create_project_caches_without_entity_echo(
         commands = json.loads(form.get("commands", "[]"))
         cmd = commands[0]
         # Bare v1 write response: empty resource arrays.
-        return httpx.Response(200, json={
-            "sync_token": "t1", "full_sync": False,
-            "items": [], "projects": [], "labels": [], "sections": [],
-            "temp_id_mapping": {cmd["temp_id"]: "td-proj-noecho"},
-            "sync_status": {cmd["uuid"]: "ok"},
-        })
+        return httpx.Response(
+            200,
+            json={
+                "sync_token": "t1",
+                "full_sync": False,
+                "items": [],
+                "projects": [],
+                "labels": [],
+                "sections": [],
+                "temp_id_mapping": {cmd["temp_id"]: "td-proj-noecho"},
+                "sync_status": {cmd["uuid"]: "ok"},
+            },
+        )
 
     respx_mock.post("/api/v1/sync").mock(side_effect=handler)
     await adapter.create_project(project)

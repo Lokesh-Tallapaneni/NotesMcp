@@ -35,9 +35,18 @@ def _item_row(
     archived: int = 0,
 ) -> dict:
     return dict(
-        id=id, az_id=az_id, title=title, body=body, state=state, done=done,
-        closed_at=closed_at, due_at=due_at, snoozed_until=snoozed_until,
-        project_id=project_id, created_at=created_at, updated_at=updated_at,
+        id=id,
+        az_id=az_id,
+        title=title,
+        body=body,
+        state=state,
+        done=done,
+        closed_at=closed_at,
+        due_at=due_at,
+        snoozed_until=snoozed_until,
+        project_id=project_id,
+        created_at=created_at,
+        updated_at=updated_at,
         archived=archived,
     )
 
@@ -117,14 +126,22 @@ async def test_upsert_project_with_parent_and_lookups(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     try:
         parent = dict(
-            id="p0", az_node_id=1, az_path="\\Root", name="Root",
-            parent_id=None, archived=0,
+            id="p0",
+            az_node_id=1,
+            az_path="\\Root",
+            name="Root",
+            parent_id=None,
+            archived=0,
             created_at="2026-01-01T00:00:00+00:00",
             updated_at="2026-01-01T00:00:00+00:00",
         )
         child = dict(
-            id="p1", az_node_id=2, az_path="\\Root\\Sub", name="Sub",
-            parent_id="p0", archived=0,
+            id="p1",
+            az_node_id=2,
+            az_path="\\Root\\Sub",
+            name="Sub",
+            parent_id="p0",
+            archived=0,
             created_at="2026-01-01T00:00:00+00:00",
             updated_at="2026-01-02T00:00:00+00:00",
         )
@@ -274,10 +291,15 @@ async def test_sync_state_round_trip(tmp_path: Path) -> None:
 async def test_list_project_rows_archive_filter(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     try:
+
         def _proj(id: str, az_node_id: int, name: str, archived: int) -> dict:
             return dict(
-                id=id, az_node_id=az_node_id, az_path=f"\\{name}", name=name,
-                parent_id=None, archived=archived,
+                id=id,
+                az_node_id=az_node_id,
+                az_path=f"\\{name}",
+                name=name,
+                parent_id=None,
+                archived=archived,
                 created_at="2026-01-01T00:00:00+00:00",
                 updated_at="2026-01-01T00:00:00+00:00",
             )

@@ -24,6 +24,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
         )
     elif settings.storage_backend == "github":
         from notesmcp.adapters.github import GitHubAdapter
+
         assert settings.github_token is not None  # validated by Settings
         assert settings.github_owner is not None
         assert settings.github_repo is not None
@@ -36,6 +37,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
         )
     elif settings.storage_backend == "todoist":
         from notesmcp.adapters.todoist import TodoistAdapter
+
         assert settings.todoist_token is not None  # validated by Settings
         adapter = TodoistAdapter(
             token=settings.todoist_token,
@@ -44,6 +46,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
         )
     elif settings.storage_backend == "azure":
         from notesmcp.adapters.azure import AzureDevOpsAdapter
+
         assert settings.azure_org is not None
         assert settings.azure_project is not None
         assert settings.azure_token is not None
@@ -56,6 +59,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
         )
     elif settings.storage_backend == "notion":
         from notesmcp.adapters.notion import NotionAdapter
+
         assert settings.notion_token is not None
         assert settings.notion_database_id is not None
         adapter = NotionAdapter(
@@ -66,6 +70,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
         )
     elif settings.storage_backend == "dropbox":
         from notesmcp.adapters.blob import DropboxAdapter
+
         assert settings.dropbox_token is not None
         adapter = DropboxAdapter(
             token=settings.dropbox_token,
@@ -75,6 +80,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
         )
     elif settings.storage_backend == "s3":
         from notesmcp.adapters.blob import S3Adapter
+
         assert settings.s3_bucket is not None
         assert settings.s3_region is not None
         assert settings.s3_access_key_id is not None
@@ -90,6 +96,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
         )
     elif settings.storage_backend == "gdrive":
         from notesmcp.adapters.blob import GoogleDriveAdapter
+
         assert settings.gdrive_token is not None
         assert settings.gdrive_file_id is not None
         adapter = GoogleDriveAdapter(

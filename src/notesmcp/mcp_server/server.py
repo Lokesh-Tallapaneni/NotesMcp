@@ -9,9 +9,12 @@ from veloce import Veloce
 
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
+from notesmcp.core.services import ItemService
 from notesmcp.logging_setup import configure_logging
 from notesmcp.mcp_server.schemas import TOOL_DESCRIPTIONS
 from notesmcp.mcp_server.tools import ToolError, build_tools
+from notesmcp.web.app import register_api_routes
+from notesmcp.web.errors import register_error_handlers
 
 logger = logging.getLogger(__name__)
 
@@ -47,13 +50,23 @@ def _wrap_handler(name: str, handler: Any) -> Any:
     # Forward the wrapped handler's signature so Veloce's schema derivation
     # sees the real parameter types, not (**arguments).
     import inspect
+
     _call.__signature__ = inspect.signature(handler)  # type: ignore[attr-defined]
     return _call
 
 
-def build_mcp_app(tools: Any) -> Veloce:
-    """Build the Veloce app with every Tools method registered as an MCP tool."""
+def build_mcp_app(service: ItemService, tools: Any) -> Veloce:
+    """Build the Veloce app exposing all 34 MCP tools.
+
+    Seven come from the dual-exposed web API routes (item CRUD), the
+    remaining 27 come from Tools-class methods registered via
+    `app.mcp_tool`. The same error-handler set the web app uses is
+    registered so domain ToolErrors and core exceptions translate into
+    `isError: true` MCP results consistently across both transports.
+    """
     app = Veloce(title="notesmcp")
+    register_error_handlers(app)
+    register_api_routes(app, service)
     for name, description in TOOL_DESCRIPTIONS.items():
         handler = getattr(tools, name)
         app.mcp_tool(description)(_wrap_handler(name, handler))
@@ -65,7 +78,7 @@ async def _run() -> None:
     configure_logging(level=settings.log_level, fmt=settings.log_format)
     service = await build_service(settings)
     tools = build_tools(service)
-    app = build_mcp_app(tools)
+    app = build_mcp_app(service, tools)
     await app.mount_mcp(transport="stdio")
 
 

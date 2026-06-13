@@ -56,9 +56,7 @@ async def smoke() -> int:
     cache_path = Path(tempfile.mkdtemp(prefix="ghsmoke_")) / "cache.db"
     print(f"[1] cache_path = {cache_path}")
 
-    adapter = GitHubAdapter(
-        token=token, owner=owner, repo=repo, cache_path=cache_path
-    )
+    adapter = GitHubAdapter(token=token, owner=owner, repo=repo, cache_path=cache_path)
     await adapter.open()
     try:
         print("[2] adapter open OK")

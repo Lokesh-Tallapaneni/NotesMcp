@@ -23,8 +23,12 @@ def _now() -> datetime:
 
 def _project(**overrides: object) -> Project:
     base: dict = dict(
-        id=new_project_id(), name="P", parent_id=None,
-        archived=False, created_at=_now(), updated_at=_now(),
+        id=new_project_id(),
+        name="P",
+        parent_id=None,
+        archived=False,
+        created_at=_now(),
+        updated_at=_now(),
     )
     base.update(overrides)
     return Project(**base)
@@ -32,7 +36,10 @@ def _project(**overrides: object) -> Project:
 
 def _milestone_payload(**overrides: object) -> dict:
     base = {
-        "id": 9999, "number": 1, "title": "P", "state": "open",
+        "id": 9999,
+        "number": 1,
+        "title": "P",
+        "state": "open",
         "created_at": "2026-05-18T12:00:00Z",
         "updated_at": "2026-05-18T12:00:00Z",
     }
@@ -45,9 +52,7 @@ async def test_create_project_posts_milestone_and_caches(
 ) -> None:
     project = _project(name="Wave 2")
     respx_mock.post("/repos/o/r/milestones", name="create").mock(
-        return_value=httpx.Response(
-            201, json=_milestone_payload(number=5, title="Wave 2")
-        )
+        return_value=httpx.Response(201, json=_milestone_payload(number=5, title="Wave 2"))
     )
     await adapter.create_project(project)
     gh_id = await adapter._cache.get_project_gh_id(project.id)
@@ -73,9 +78,7 @@ async def test_update_project_patches_milestone(
     await adapter.create_project(project)
     renamed = replace(project, name="Renamed", updated_at=_now())
     respx_mock.patch("/repos/o/r/milestones/7", name="patch").mock(
-        return_value=httpx.Response(
-            200, json=_milestone_payload(number=7, title="Renamed")
-        )
+        return_value=httpx.Response(200, json=_milestone_payload(number=7, title="Renamed"))
     )
     await adapter.update_project(renamed)
 
@@ -95,9 +98,7 @@ async def test_archive_project_closes_milestone(
     )
     await adapter.create_project(project)
     respx_mock.patch("/repos/o/r/milestones/8", name="close").mock(
-        return_value=httpx.Response(
-            200, json=_milestone_payload(number=8, state="closed")
-        )
+        return_value=httpx.Response(200, json=_milestone_payload(number=8, state="closed"))
     )
     await adapter.archive_project(project.id)
 
@@ -111,9 +112,7 @@ async def test_get_or_create_tag_creates_when_missing(
     adapter: GitHubAdapter, respx_mock: respx.MockRouter
 ) -> None:
     respx_mock.post("/repos/o/r/labels", name="create").mock(
-        return_value=httpx.Response(
-            201, json={"id": 42, "name": "bug"}
-        )
+        return_value=httpx.Response(201, json={"id": 42, "name": "bug"})
     )
     tag = await adapter.get_or_create_tag("bug")
     assert tag.name == "bug"
@@ -135,9 +134,7 @@ async def test_get_or_create_tag_handles_422_race(
     adapter: GitHubAdapter, respx_mock: respx.MockRouter
 ) -> None:
     respx_mock.post("/repos/o/r/labels", name="create").mock(
-        return_value=httpx.Response(
-            422, json={"message": "Validation Failed"}
-        )
+        return_value=httpx.Response(422, json={"message": "Validation Failed"})
     )
     respx_mock.get("/repos/o/r/labels/raced", name="lookup").mock(
         return_value=httpx.Response(200, json={"id": 99, "name": "raced"})

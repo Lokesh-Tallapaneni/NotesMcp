@@ -38,9 +38,7 @@ class _TodoistClient:
             "Authorization": f"Bearer {self._token}",
             "User-Agent": "notesmcp/0.x",
         }
-        self._http = httpx.AsyncClient(
-            base_url=_BASE_URL, headers=headers, timeout=self._timeout
-        )
+        self._http = httpx.AsyncClient(base_url=_BASE_URL, headers=headers, timeout=self._timeout)
         # Auth probe: minimal sync call.
         try:
             resp = await self._http.post(
@@ -96,10 +94,7 @@ class _TodoistClient:
         reset = resp.headers.get("X-RateLimit-Reset")
         if reset is not None:
             self._ratelimit_resets_at = reset
-        if (
-            self._ratelimit_remaining is not None
-            and 0 < self._ratelimit_remaining <= 20
-        ):
+        if self._ratelimit_remaining is not None and 0 < self._ratelimit_remaining <= 20:
             logger.warning(
                 "todoist rate limit low",
                 extra={"remaining": self._ratelimit_remaining},
@@ -119,9 +114,7 @@ class _TodoistClient:
         if self._ratelimit_remaining == 0:
             raise AdapterError(
                 backend=_BACKEND,
-                message=(
-                    f"todoist rate limit exhausted; resets at {self._ratelimit_resets_at}"
-                ),
+                message=(f"todoist rate limit exhausted; resets at {self._ratelimit_resets_at}"),
             )
         data: dict[str, Any] = {}
         if sync_token is not None:

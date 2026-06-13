@@ -67,19 +67,31 @@ async def smoke() -> int:
 
         print(f"[5] creating project 'smoke-{suffix}'...")
         project = Project(
-            id=new_project_id(), name=f"smoke-{suffix}", parent_id=None,
-            archived=False, created_at=_now(), updated_at=_now(),
+            id=new_project_id(),
+            name=f"smoke-{suffix}",
+            parent_id=None,
+            archived=False,
+            created_at=_now(),
+            updated_at=_now(),
         )
         await adapter.create_project(project)
         print(f"    project id = {project.id}")
 
         print(f"[6] creating task 'smoke {suffix}'...")
         item = Item(
-            id=new_item_id(), title=f"smoke {suffix}",
-            body="Created by todoist_smoke.py", is_task=True,
-            done=False, done_at=None, due_at=None, snoozed_until=None,
-            project_id=project.id, tag_ids=frozenset({tag.id}),
-            created_at=_now(), updated_at=_now(), archived=False,
+            id=new_item_id(),
+            title=f"smoke {suffix}",
+            body="Created by todoist_smoke.py",
+            is_task=True,
+            done=False,
+            done_at=None,
+            due_at=None,
+            snoozed_until=None,
+            project_id=project.id,
+            tag_ids=frozenset({tag.id}),
+            created_at=_now(),
+            updated_at=_now(),
+            archived=False,
         )
         await adapter.create_item(item)
         print(f"    task id = {item.id}")

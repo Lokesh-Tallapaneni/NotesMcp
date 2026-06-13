@@ -24,9 +24,19 @@ def _now() -> datetime:
 
 def _item(**overrides: object) -> Item:
     base: dict = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -49,22 +59,37 @@ def _make_sync_side_effect() -> object:
         for cmd in commands:
             if cmd["type"] == "item_add":
                 temp_id_mapping[cmd["temp_id"]] = td_id
-                items.append({
-                    "id": td_id, "content": cmd["args"]["content"],
-                    "description": cmd["args"].get("description", ""),
-                    "checked": False, "completed_at": None,
-                    "due": None, "project_id": None, "priority": 1,
-                    "added_at": "2026-05-19T12:00:00.000000Z",
-                    "updated_at": "2026-05-19T12:00:00.000000Z",
-                    "section_id": None, "parent_id": None, "labels": [],
-                })
+                items.append(
+                    {
+                        "id": td_id,
+                        "content": cmd["args"]["content"],
+                        "description": cmd["args"].get("description", ""),
+                        "checked": False,
+                        "completed_at": None,
+                        "due": None,
+                        "project_id": None,
+                        "priority": 1,
+                        "added_at": "2026-05-19T12:00:00.000000Z",
+                        "updated_at": "2026-05-19T12:00:00.000000Z",
+                        "section_id": None,
+                        "parent_id": None,
+                        "labels": [],
+                    }
+                )
                 sync_status[cmd["uuid"]] = "ok"
-        return httpx.Response(200, json={
-            "sync_token": f"t{counter['n']}", "full_sync": False,
-            "items": items, "projects": [], "labels": [], "sections": [],
-            "temp_id_mapping": temp_id_mapping,
-            "sync_status": sync_status,
-        })
+        return httpx.Response(
+            200,
+            json={
+                "sync_token": f"t{counter['n']}",
+                "full_sync": False,
+                "items": items,
+                "projects": [],
+                "labels": [],
+                "sections": [],
+                "temp_id_mapping": temp_id_mapping,
+                "sync_status": sync_status,
+            },
+        )
 
     return handler
 
@@ -88,9 +113,7 @@ async def test_add_dependency_and_list_blockers(
     assert b.id in blocked
 
 
-async def test_remove_dependency(
-    adapter: TodoistAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_remove_dependency(adapter: TodoistAdapter, respx_mock: respx.MockRouter) -> None:
     respx_mock.post("/api/v1/sync", name="sync").mock(side_effect=_make_sync_side_effect())
     a = await _create(adapter, 3)
     b = await _create(adapter, 4)
@@ -108,9 +131,7 @@ async def test_self_dependency_raises(
         await adapter.add_dependency(a.id, a.id)
 
 
-async def test_cycle_raises(
-    adapter: TodoistAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_cycle_raises(adapter: TodoistAdapter, respx_mock: respx.MockRouter) -> None:
     respx_mock.post("/api/v1/sync", name="sync").mock(side_effect=_make_sync_side_effect())
     a = await _create(adapter, 6)
     b = await _create(adapter, 7)

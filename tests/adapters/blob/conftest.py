@@ -17,9 +17,7 @@ async def store() -> _FakeBlobStore:
 
 
 @pytest_asyncio.fixture
-async def adapter(
-    tmp_path: Path, store: _FakeBlobStore
-) -> AsyncIterator[BlobAdapter]:
+async def adapter(tmp_path: Path, store: _FakeBlobStore) -> AsyncIterator[BlobAdapter]:
     ad = BlobAdapter(store=store, cache_path=tmp_path / "blob.db")
     await ad.open()
     try:

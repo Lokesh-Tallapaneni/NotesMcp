@@ -26,22 +26,20 @@ async def load_document(cache: _Cache, data: bytes) -> None:
     try:
         payload = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as e:
-        raise AdapterError(
-            backend=_BACKEND, message=f"corrupt blob document: {e}"
-        ) from e
+        raise AdapterError(backend=_BACKEND, message=f"corrupt blob document: {e}") from e
     if not isinstance(payload, dict):
-        raise AdapterError(
-            backend=_BACKEND, message="blob document is not a JSON object"
-        )
+        raise AdapterError(backend=_BACKEND, message="blob document is not a JSON object")
     version = payload.get("version")
     if version != _DOC_VERSION:
         raise AdapterError(
             backend=_BACKEND,
             message=f"unsupported blob document version: {version!r}",
         )
-    await cache.load_all({
-        "items": payload.get("items", []),
-        "projects": payload.get("projects", []),
-        "tags": payload.get("tags", []),
-        "dependencies": payload.get("dependencies", []),
-    })
+    await cache.load_all(
+        {
+            "items": payload.get("items", []),
+            "projects": payload.get("projects", []),
+            "tags": payload.get("tags", []),
+            "dependencies": payload.get("dependencies", []),
+        }
+    )

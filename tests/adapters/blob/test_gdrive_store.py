@@ -24,9 +24,7 @@ def _make_store() -> _GoogleDriveStore:
 @respx.mock
 @pytest.mark.asyncio
 async def test_open_probe_ok() -> None:
-    respx.get(_PROBE_URL, name="probe").mock(
-        return_value=Response(200, json={"id": _FILE_ID})
-    )
+    respx.get(_PROBE_URL, name="probe").mock(return_value=Response(200, json={"id": _FILE_ID}))
     store = _make_store()
     await store.open()
     await store.close()
@@ -110,12 +108,8 @@ async def test_download_500_raises() -> None:
 @respx.mock
 @pytest.mark.asyncio
 async def test_upload_patches_content() -> None:
-    respx.get(_PROBE_URL, name="probe").mock(
-        return_value=Response(200, json={"id": _FILE_ID})
-    )
-    upload_route = respx.patch(_UPLOAD_URL, name="upload").mock(
-        return_value=Response(200)
-    )
+    respx.get(_PROBE_URL, name="probe").mock(return_value=Response(200, json={"id": _FILE_ID}))
+    upload_route = respx.patch(_UPLOAD_URL, name="upload").mock(return_value=Response(200))
     store = _make_store()
     await store.open()
     payload = b'{"items":[]}'

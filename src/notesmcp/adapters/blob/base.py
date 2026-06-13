@@ -66,9 +66,7 @@ class BlobAdapter:
 
     async def sync(self) -> None:
         await self._load()
-        await self._cache.set_sync_state(
-            "last_sync_at", datetime.now(UTC).isoformat()
-        )
+        await self._cache.set_sync_state("last_sync_at", datetime.now(UTC).isoformat())
         logger.info("blob sync completed", extra={"store": self._store.describe()})
 
     async def sync_status(self) -> dict[str, Any]:

@@ -78,9 +78,7 @@ class AzureDevOpsAdapter:
         done = {s["name"] for s in states if s.get("category") == "Completed"}
         if done:
             self._done_states = done
-            self._done_state = next(
-                s["name"] for s in states if s.get("category") == "Completed"
-            )
+            self._done_state = next(s["name"] for s in states if s.get("category") == "Completed")
         proposed = [s["name"] for s in states if s.get("category") == "Proposed"]
         in_progress = [s["name"] for s in states if s.get("category") == "InProgress"]
         if proposed:
@@ -105,25 +103,20 @@ class AzureDevOpsAdapter:
     async def sync(self) -> None:
         await self._sync_areas()
         await self._sync_workitems()
-        await self._cache.set_sync_state(
-            "last_sync_at", datetime.now(UTC).isoformat()
-        )
+        await self._cache.set_sync_state("last_sync_at", datetime.now(UTC).isoformat())
         logger.info(
             "azure sync completed",
             extra={"ratelimit_remaining": self._client.ratelimit_remaining},
         )
 
     async def _sync_areas(self) -> None:
-        resp = await self._client.get(
-            "/wit/classificationnodes/areas", params={"$depth": 10}
-        )
+        resp = await self._client.get("/wit/classificationnodes/areas", params={"$depth": 10})
         if resp.status_code != 200:
             return
         root = resp.json()
         now = datetime.now(UTC).isoformat()
         queue: list[tuple[dict[str, Any], str, str | None]] = [
-            (child, self._project, None)
-            for child in root.get("children", [])
+            (child, self._project, None) for child in root.get("children", [])
         ]
         while queue:
             node, parent_path, parent_cache_id = queue.pop(0)
@@ -139,25 +132,24 @@ class AzureDevOpsAdapter:
                 ex = next((r for r in rows if r["id"] == existing_id), None)
                 if ex is not None:
                     archived = ex["archived"]
-            await self._cache.upsert_project({
-                "id": row_id,
-                "az_node_id": az_node_id,
-                "az_path": az_path,
-                "name": name,
-                "parent_id": parent_cache_id,
-                "archived": archived,
-                "created_at": now,
-                "updated_at": now,
-            })
+            await self._cache.upsert_project(
+                {
+                    "id": row_id,
+                    "az_node_id": az_node_id,
+                    "az_path": az_path,
+                    "name": name,
+                    "parent_id": parent_cache_id,
+                    "archived": archived,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            )
             for child in node.get("children", []):
                 queue.append((child, az_path, row_id))
 
     async def _sync_workitems(self) -> None:
         last = await self._cache.get_sync_state("last_sync_at")
-        query = (
-            "SELECT [System.Id] FROM WorkItems "
-            "WHERE [System.TeamProject] = @project"
-        )
+        query = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project"
         if last is not None:
             query += f" AND [System.ChangedDate] >= '{last}'"
         query += " ORDER BY [System.ChangedDate] ASC"
@@ -212,8 +204,7 @@ class AzureDevOpsAdapter:
         if item.done:
             patch_resp = await self._client.patch_json_patch(
                 f"/wit/workitems/{az_id}",
-                ops=[{"op": "add", "path": "/fields/System.State",
-                      "value": self._done_state}],
+                ops=[{"op": "add", "path": "/fields/System.State", "value": self._done_state}],
             )
             self._check_write_status(patch_resp, "close work item")
             state = self._done_state
@@ -243,11 +234,12 @@ class AzureDevOpsAdapter:
         elif not item.done and currently_done:
             state_to_set = self._open_state
         ops = item_to_update_patch(
-            item, tag_names=tag_names, area_path=area_path, state=state_to_set,
+            item,
+            tag_names=tag_names,
+            area_path=area_path,
+            state=state_to_set,
         )
-        resp = await self._client.patch_json_patch(
-            f"/wit/workitems/{az_id}", ops=ops
-        )
+        resp = await self._client.patch_json_patch(f"/wit/workitems/{az_id}", ops=ops)
         self._check_write_status(resp, "update work item")
         new_state = state_to_set if state_to_set is not None else current["state"]
         row = item_to_cache_params(
@@ -303,7 +295,7 @@ class AzureDevOpsAdapter:
                 raise NotFoundError(f"parent project {project.parent_id} not found")
             prefix = f"{self._project}\\"
             parent_sub = (
-                parent_az_path[len(prefix):]
+                parent_az_path[len(prefix) :]
                 if parent_az_path.startswith(prefix)
                 else parent_az_path
             )
@@ -316,9 +308,7 @@ class AzureDevOpsAdapter:
         self._check_write_status(resp, "create area node")
         node = resp.json()
         az_node_id = int(node["id"])
-        row = project_to_cache_params(
-            project, az_node_id=az_node_id, az_path=az_path
-        )
+        row = project_to_cache_params(project, az_node_id=az_node_id, az_path=az_path)
         await self._cache.upsert_project(row)
 
     async def update_project(self, project: Project) -> None:
@@ -329,9 +319,7 @@ class AzureDevOpsAdapter:
             rows_by_id = {r["id"]: r for r in rows}
             while cursor is not None:
                 if cursor == str(project.id):
-                    raise CycleError(
-                        f"project {project.id} parent would create cycle"
-                    )
+                    raise CycleError(f"project {project.id} parent would create cycle")
                 if cursor in seen:
                     break
                 seen.add(cursor)
@@ -341,7 +329,7 @@ class AzureDevOpsAdapter:
         if az_path is None:
             raise NotFoundError(f"project {project.id} not found")
         prefix = f"{self._project}\\"
-        sub_path = az_path[len(prefix):] if az_path.startswith(prefix) else az_path
+        sub_path = az_path[len(prefix) :] if az_path.startswith(prefix) else az_path
         resp = await self._client.patch_json(
             f"/wit/classificationnodes/areas/{sub_path}",
             json={"name": project.name},
@@ -351,9 +339,7 @@ class AzureDevOpsAdapter:
         assert az_node_id is not None
         parent_path = az_path.rsplit("\\", 1)[0]
         new_az_path = f"{parent_path}\\{project.name}"
-        row = project_to_cache_params(
-            project, az_node_id=az_node_id, az_path=new_az_path
-        )
+        row = project_to_cache_params(project, az_node_id=az_node_id, az_path=new_az_path)
         await self._cache.upsert_project(row)
 
     async def archive_project(self, project_id: ProjectId) -> None:
@@ -388,9 +374,7 @@ class AzureDevOpsAdapter:
         if await self._cache.get_item_row(blocked) is None:
             raise NotFoundError(f"item {blocked} not found")
         if await self._cache.has_dep_cycle(str(blocker), str(blocked)):
-            raise CycleError(
-                f"dependency {blocker} -> {blocked} would create a cycle"
-            )
+            raise CycleError(f"dependency {blocker} -> {blocked} would create a cycle")
         await self._cache.add_dependency(str(blocker), str(blocked))
 
     async def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:

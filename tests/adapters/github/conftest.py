@@ -30,13 +30,9 @@ def respx_mock() -> respx.MockRouter:
 
 
 @pytest_asyncio.fixture
-async def adapter(
-    tmp_path: Path, respx_mock: respx.MockRouter
-) -> AsyncIterator[GitHubAdapter]:
+async def adapter(tmp_path: Path, respx_mock: respx.MockRouter) -> AsyncIterator[GitHubAdapter]:
     """A `GitHubAdapter` opened against a temp cache and a respx-mocked API."""
-    respx_mock.get("/repos/o/r", name="probe").mock(
-        return_value=httpx.Response(200, json={})
-    )
+    respx_mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(200, json={}))
     with respx_mock:
         ad = GitHubAdapter(
             token="ghp_test",

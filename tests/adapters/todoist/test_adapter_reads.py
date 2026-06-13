@@ -24,9 +24,19 @@ _NOW = datetime(2026, 5, 19, 12, 0, tzinfo=UTC)
 
 def _item(**overrides: object) -> Item:
     base: dict[str, Any] = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_NOW, updated_at=_NOW, archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_NOW,
+        updated_at=_NOW,
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -34,8 +44,12 @@ def _item(**overrides: object) -> Item:
 
 def _project(**overrides: object) -> Project:
     base: dict[str, Any] = dict(
-        id=new_project_id(), name="P", parent_id=None,
-        archived=False, created_at=_NOW, updated_at=_NOW,
+        id=new_project_id(),
+        name="P",
+        parent_id=None,
+        archived=False,
+        created_at=_NOW,
+        updated_at=_NOW,
     )
     base.update(overrides)
     return Project(**base)
@@ -48,9 +62,7 @@ def _make_sync_side_effect() -> Callable[[httpx.Request], httpx.Response]:
     project_add, project_update, project_archive, label_add.
     """
     counter: dict[str, int] = {"item_n": 0, "project_n": 0, "label_n": 0}
-    state: dict[str, dict[str, dict[str, Any]]] = {
-        "items": {}, "projects": {}, "labels": {}
-    }
+    state: dict[str, dict[str, dict[str, Any]]] = {"items": {}, "projects": {}, "labels": {}}
 
     def handler(request: httpx.Request) -> httpx.Response:
         form: dict[str, str] = {}
@@ -126,19 +138,26 @@ def _make_sync_side_effect() -> Callable[[httpx.Request], httpx.Response]:
                 sync_status[cmd["uuid"]] = "ok"
             elif t == "project_update":
                 td = cmd["args"]["id"]
-                proj = state["projects"].setdefault(td, {
-                    "id": td, "name": cmd["args"]["name"],
-                    "parent_id": None, "is_archived": False,
-                    "added_at": "2026-05-19T12:00:00.000000Z",
-                    "updated_at": "2026-05-19T12:00:00.000000Z",
-                })
+                proj = state["projects"].setdefault(
+                    td,
+                    {
+                        "id": td,
+                        "name": cmd["args"]["name"],
+                        "parent_id": None,
+                        "is_archived": False,
+                        "added_at": "2026-05-19T12:00:00.000000Z",
+                        "updated_at": "2026-05-19T12:00:00.000000Z",
+                    },
+                )
                 proj["name"] = cmd["args"]["name"]
                 projects_out.append(proj)
                 sync_status[cmd["uuid"]] = "ok"
             elif t == "project_archive":
                 td = cmd["args"]["id"]
                 proj = state["projects"].get(td) or {
-                    "id": td, "name": "?", "parent_id": None,
+                    "id": td,
+                    "name": "?",
+                    "parent_id": None,
                     "added_at": "2026-05-19T12:00:00.000000Z",
                     "updated_at": "2026-05-19T12:00:00.000000Z",
                 }
@@ -171,9 +190,7 @@ def _make_sync_side_effect() -> Callable[[httpx.Request], httpx.Response]:
     return handler
 
 
-async def _create_item(
-    adapter: TodoistAdapter, mock: respx.MockRouter, **kw: object
-) -> Item:
+async def _create_item(adapter: TodoistAdapter, mock: respx.MockRouter, **kw: object) -> Item:
     item = _item(**kw)
     mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     await adapter.create_item(item)
@@ -184,9 +201,8 @@ async def _create_item(
 # Item reads
 # ---------------------------------------------------------------------------
 
-async def test_get_item_returns_item(
-    adapter: TodoistAdapter, respx_mock: respx.MockRouter
-) -> None:
+
+async def test_get_item_returns_item(adapter: TodoistAdapter, respx_mock: respx.MockRouter) -> None:
     respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     item = _item(title="hello")
     await adapter.create_item(item)
@@ -236,6 +252,7 @@ async def test_find_items_done_filter(
     await adapter.create_item(open_item)
     await adapter.create_item(closed_item)
     from dataclasses import replace
+
     await adapter.update_item(replace(closed_item, done=True, done_at=_NOW))
     done = await adapter.find_items(ItemQuery(done=True))
     not_done = await adapter.find_items(ItemQuery(done=False))
@@ -261,6 +278,7 @@ async def test_search_returns_matches(
 # ---------------------------------------------------------------------------
 # Project reads
 # ---------------------------------------------------------------------------
+
 
 async def test_get_project_returns_project(
     adapter: TodoistAdapter, respx_mock: respx.MockRouter
@@ -297,9 +315,8 @@ async def test_list_projects_filters_archived(
 # Tag reads
 # ---------------------------------------------------------------------------
 
-async def test_list_tags(
-    adapter: TodoistAdapter, respx_mock: respx.MockRouter
-) -> None:
+
+async def test_list_tags(adapter: TodoistAdapter, respx_mock: respx.MockRouter) -> None:
     respx_mock.post("/api/v1/sync").mock(side_effect=_make_sync_side_effect())
     await adapter.get_or_create_tag("bug")
     await adapter.get_or_create_tag("feat")

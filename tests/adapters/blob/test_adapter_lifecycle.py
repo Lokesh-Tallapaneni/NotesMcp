@@ -35,13 +35,22 @@ async def test_sync_loads_from_store(tmp_path: Path) -> None:
     seed = _Cache(path=tmp_path / "seed.db")
     await seed.open()
     await seed.migrate()
-    await seed.create_item({
-        "id": "i1", "title": "from store", "body": "", "is_task": 1,
-        "done": 0, "done_at": None, "due_at": None, "snoozed_until": None,
-        "project_id": None,
-        "created_at": "2026-05-20T00:00:00+00:00",
-        "updated_at": "2026-05-20T00:00:00+00:00", "archived": 0,
-    })
+    await seed.create_item(
+        {
+            "id": "i1",
+            "title": "from store",
+            "body": "",
+            "is_task": 1,
+            "done": 0,
+            "done_at": None,
+            "due_at": None,
+            "snoozed_until": None,
+            "project_id": None,
+            "created_at": "2026-05-20T00:00:00+00:00",
+            "updated_at": "2026-05-20T00:00:00+00:00",
+            "archived": 0,
+        }
+    )
     data = await dump_document(seed)
     await seed.close()
 

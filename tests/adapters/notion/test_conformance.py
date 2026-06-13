@@ -56,13 +56,16 @@ def _install(mock: respx.MockRouter) -> None:
     def patch_page(request: httpx.Request) -> httpx.Response:
         pid = request.url.path.rstrip("/").rsplit("/", 1)[-1]
         body = json.loads(request.content)
-        page = pages.setdefault(pid, {
-            "id": pid,
-            "archived": False,
-            "created_time": "2026-05-17T12:00:00.000Z",
-            "last_edited_time": "2026-05-17T12:00:00.000Z",
-            "properties": {},
-        })
+        page = pages.setdefault(
+            pid,
+            {
+                "id": pid,
+                "archived": False,
+                "created_time": "2026-05-17T12:00:00.000Z",
+                "last_edited_time": "2026-05-17T12:00:00.000Z",
+                "properties": {},
+            },
+        )
         if "properties" in body:
             page["properties"] = body["properties"]
         if "archived" in body:
@@ -70,9 +73,7 @@ def _install(mock: respx.MockRouter) -> None:
         return httpx.Response(200, json=page)
 
     mock.post("/v1/pages", name="create_page").mock(side_effect=create_page)
-    mock.patch(url__regex=r".*/v1/pages/[^/?]+", name="patch_page").mock(
-        side_effect=patch_page
-    )
+    mock.patch(url__regex=r".*/v1/pages/[^/?]+", name="patch_page").mock(side_effect=patch_page)
 
 
 class TestNotionConformance(ConformanceTests):

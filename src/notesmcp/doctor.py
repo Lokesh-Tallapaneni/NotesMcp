@@ -9,9 +9,18 @@ from notesmcp.bootstrap import build_adapter
 from notesmcp.config import Settings
 
 _SECRET_FIELDS = {
-    "api_key", "token", "password", "connection_string",
-    "postgres_url", "github_token", "todoist_token", "azure_token", "notion_token",
-    "dropbox_token", "s3_secret_access_key", "gdrive_token",
+    "api_key",
+    "token",
+    "password",
+    "connection_string",
+    "postgres_url",
+    "github_token",
+    "todoist_token",
+    "azure_token",
+    "notion_token",
+    "dropbox_token",
+    "s3_secret_access_key",
+    "gdrive_token",
 }
 
 

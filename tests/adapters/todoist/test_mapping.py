@@ -36,7 +36,7 @@ def test_cache_id_helpers() -> None:
 
 def test_priority_tag_for_skips_default() -> None:
     assert priority_tag_for(1) is None
-    assert priority_tag_for(2) == "p3"   # Todoist priority 2 = our "p3"
+    assert priority_tag_for(2) == "p3"  # Todoist priority 2 = our "p3"
     assert priority_tag_for(3) == "p2"
     assert priority_tag_for(4) == "p1"
 
@@ -47,13 +47,18 @@ def test_section_tag_for() -> None:
 
 def test_item_to_cache_row_open() -> None:
     api_item = {
-        "id": "td-1", "content": "hello", "description": "body",
-        "checked": False, "completed_at": None,
+        "id": "td-1",
+        "content": "hello",
+        "description": "body",
+        "checked": False,
+        "completed_at": None,
         "due": {"date": "2026-06-01"},
-        "project_id": "tp-1", "priority": 3,
+        "project_id": "tp-1",
+        "priority": 3,
         "added_at": "2026-05-19T10:00:00.000000Z",
         "updated_at": "2026-05-19T11:00:00.000000Z",
-        "section_id": None, "parent_id": None,
+        "section_id": None,
+        "parent_id": None,
         "labels": ["bug"],
     }
     row = item_to_cache_row(api_item)
@@ -70,13 +75,18 @@ def test_item_to_cache_row_open() -> None:
 
 def test_item_to_cache_row_closed_with_section() -> None:
     api_item = {
-        "id": "td-2", "content": "done thing", "description": None,
-        "checked": True, "completed_at": "2026-05-19T13:00:00.000000Z",
+        "id": "td-2",
+        "content": "done thing",
+        "description": None,
+        "checked": True,
+        "completed_at": "2026-05-19T13:00:00.000000Z",
         "due": None,
-        "project_id": "tp-1", "priority": 1,
+        "project_id": "tp-1",
+        "priority": 1,
         "added_at": "2026-05-19T10:00:00.000000Z",
         "updated_at": "2026-05-19T13:00:00.000000Z",
-        "section_id": "sec-1", "parent_id": None,
+        "section_id": "sec-1",
+        "parent_id": None,
         "labels": [],
     }
     row = item_to_cache_row(api_item)
@@ -87,7 +97,9 @@ def test_item_to_cache_row_closed_with_section() -> None:
 
 def test_project_to_cache_row_with_parent() -> None:
     api = {
-        "id": "tp-2", "name": "Child", "parent_id": "tp-1",
+        "id": "tp-2",
+        "name": "Child",
+        "parent_id": "tp-1",
         "is_archived": False,
         "added_at": "2026-05-19T10:00:00.000000Z",
         "updated_at": "2026-05-19T10:00:00.000000Z",
@@ -107,10 +119,19 @@ def test_label_to_cache_row() -> None:
 
 def test_item_to_add_command_args_minimal() -> None:
     item = Item(
-        id=ItemId("x1"), title="hi", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None,
-        project_id=None, tag_ids=frozenset(),
-        created_at=_now(), updated_at=_now(), archived=False,
+        id=ItemId("x1"),
+        title="hi",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     args = item_to_add_command_args(item, project_td_id=None, label_names=[])
     assert args == {"content": "hi", "description": ""}
@@ -118,14 +139,24 @@ def test_item_to_add_command_args_minimal() -> None:
 
 def test_item_to_add_command_args_with_project_and_labels() -> None:
     item = Item(
-        id=ItemId("x1"), title="hi", body="b", is_task=True, done=False,
-        done_at=None, due_at=datetime(2026, 7, 1, tzinfo=UTC),
+        id=ItemId("x1"),
+        title="hi",
+        body="b",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=datetime(2026, 7, 1, tzinfo=UTC),
         snoozed_until=None,
-        project_id=None, tag_ids=frozenset(),
-        created_at=_now(), updated_at=_now(), archived=False,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     args = item_to_add_command_args(
-        item, project_td_id="tp-1", label_names=["bug"],
+        item,
+        project_td_id="tp-1",
+        label_names=["bug"],
     )
     assert args["content"] == "hi"
     assert args["project_id"] == "tp-1"
@@ -135,13 +166,25 @@ def test_item_to_add_command_args_with_project_and_labels() -> None:
 
 def test_item_to_update_command_args() -> None:
     item = Item(
-        id=ItemId("x1"), title="renamed", body="b", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None,
-        project_id=None, tag_ids=frozenset(),
-        created_at=_now(), updated_at=_now(), archived=False,
+        id=ItemId("x1"),
+        title="renamed",
+        body="b",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     args = item_to_update_command_args(
-        item, td_id="td-1", project_td_id="tp-1", label_names=["bug"],
+        item,
+        td_id="td-1",
+        project_td_id="tp-1",
+        label_names=["bug"],
     )
     assert args["id"] == "td-1"
     assert args["content"] == "renamed"

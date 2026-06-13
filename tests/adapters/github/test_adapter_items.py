@@ -24,9 +24,19 @@ def _now() -> datetime:
 
 def _item(**overrides: object) -> Item:
     base: dict = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -34,8 +44,13 @@ def _item(**overrides: object) -> Item:
 
 def _issue_payload(**overrides: object) -> dict:
     base = {
-        "number": 7, "title": "t", "body": "", "state": "open",
-        "closed_at": None, "milestone": None, "labels": [],
+        "number": 7,
+        "title": "t",
+        "body": "",
+        "state": "open",
+        "closed_at": None,
+        "milestone": None,
+        "labels": [],
         "created_at": "2026-05-18T12:00:00Z",
         "updated_at": "2026-05-18T12:00:00Z",
     }
@@ -86,9 +101,7 @@ async def test_create_item_with_done_true_closes_after_create(
     respx_mock.patch("/repos/o/r/issues/9", name="close").mock(
         return_value=httpx.Response(
             200,
-            json=_issue_payload(
-                number=9, state="closed", closed_at="2026-05-18T12:00:01Z"
-            ),
+            json=_issue_payload(number=9, state="closed", closed_at="2026-05-18T12:00:01Z"),
         )
     )
     await adapter.create_item(item)
@@ -119,9 +132,7 @@ async def test_update_item_patches_and_caches(
     await adapter.create_item(item)
     updated = replace(item, title="new title", updated_at=_now())
     respx_mock.patch("/repos/o/r/issues/10", name="patch").mock(
-        return_value=httpx.Response(
-            200, json=_issue_payload(number=10, title="new title")
-        )
+        return_value=httpx.Response(200, json=_issue_payload(number=10, title="new title"))
     )
     await adapter.update_item(updated)
     row = await adapter._cache.get_item_row(item.id)
@@ -140,9 +151,7 @@ async def test_update_item_toggles_state_when_done_changes(
     closed = replace(item, done=True, done_at=_now())
     respx_mock.patch("/repos/o/r/issues/11", name="close").mock(
         return_value=httpx.Response(
-            200, json=_issue_payload(
-                number=11, state="closed", closed_at="2026-05-18T13:00:00Z"
-            )
+            200, json=_issue_payload(number=11, state="closed", closed_at="2026-05-18T13:00:00Z")
         )
     )
     await adapter.update_item(closed)
@@ -215,24 +224,37 @@ async def test_create_item_with_project_uses_service_project_id(
     from notesmcp.core.models import Project
 
     project = Project(
-        id=new_project_id(), name="P", parent_id=None,
-        archived=False, created_at=_now(), updated_at=_now(),
+        id=new_project_id(),
+        name="P",
+        parent_id=None,
+        archived=False,
+        created_at=_now(),
+        updated_at=_now(),
     )
     respx_mock.post("/repos/o/r/milestones", name="mscreate").mock(
-        return_value=httpx.Response(201, json={
-            "id": 9001, "number": 3, "title": "P", "state": "open",
-            "created_at": "2026-05-18T12:00:00Z",
-            "updated_at": "2026-05-18T12:00:00Z",
-        })
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": 9001,
+                "number": 3,
+                "title": "P",
+                "state": "open",
+                "created_at": "2026-05-18T12:00:00Z",
+                "updated_at": "2026-05-18T12:00:00Z",
+            },
+        )
     )
     await adapter.create_project(project)
 
     item = _item(project_id=project.id)
     respx_mock.post("/repos/o/r/issues", name="create").mock(
-        return_value=httpx.Response(201, json=_issue_payload(
-            number=44,
-            milestone={"id": 9001, "number": 3, "title": "P"},
-        ))
+        return_value=httpx.Response(
+            201,
+            json=_issue_payload(
+                number=44,
+                milestone={"id": 9001, "number": 3, "title": "P"},
+            ),
+        )
     )
     await adapter.create_item(item)
     row = await adapter._cache.get_item_row(item.id)

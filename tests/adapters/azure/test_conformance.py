@@ -56,9 +56,7 @@ def _install(mock: respx.MockRouter) -> None:
         )
     )
     mock.get("/wit/classificationnodes/areas", name="areas").mock(
-        return_value=httpx.Response(
-            200, json={"id": 999, "name": "myproj", "children": []}
-        )
+        return_value=httpx.Response(200, json={"id": 999, "name": "myproj", "children": []})
     )
     mock.post("/wit/wiql", name="wiql").mock(
         return_value=httpx.Response(200, json={"workItems": []})
@@ -84,30 +82,24 @@ def _install(mock: respx.MockRouter) -> None:
     def create_area(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         n = next(node_ids)
-        return httpx.Response(
-            200, json={"id": n, "name": body.get("name", ""), "path": ""}
-        )
+        return httpx.Response(200, json={"id": n, "name": body.get("name", ""), "path": ""})
 
     def patch_area(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        return httpx.Response(
-            200, json={"id": 1, "name": body.get("name", ""), "path": ""}
-        )
+        return httpx.Response(200, json={"id": 1, "name": body.get("name", ""), "path": ""})
 
     # Register specific routes before catch-all regexes.
     # Regex matches against full URL; use [^?]* to stop before query string.
-    mock.post(
-        url__regex=r".*/wit/workitems/\$Task[^?]*", name="create_wi"
-    ).mock(side_effect=create_wi)
-    mock.patch(
-        url__regex=r".*/wit/workitems/\d+[^?]*", name="patch_wi"
-    ).mock(side_effect=patch_wi)
-    mock.post(
-        url__regex=r".*/wit/classificationnodes/areas", name="create_area"
-    ).mock(side_effect=create_area)
-    mock.patch(
-        url__regex=r".*/wit/classificationnodes/areas", name="patch_area"
-    ).mock(side_effect=patch_area)
+    mock.post(url__regex=r".*/wit/workitems/\$Task[^?]*", name="create_wi").mock(
+        side_effect=create_wi
+    )
+    mock.patch(url__regex=r".*/wit/workitems/\d+[^?]*", name="patch_wi").mock(side_effect=patch_wi)
+    mock.post(url__regex=r".*/wit/classificationnodes/areas", name="create_area").mock(
+        side_effect=create_area
+    )
+    mock.patch(url__regex=r".*/wit/classificationnodes/areas", name="patch_area").mock(
+        side_effect=patch_area
+    )
 
 
 class TestAzureConformance(ConformanceTests):

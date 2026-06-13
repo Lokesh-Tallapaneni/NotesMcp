@@ -90,9 +90,7 @@ def item_to_properties(
         "Done": {"checkbox": item.done},
         "Tags": {"multi_select": [{"name": n} for n in tag_names]},
         "Project": (
-            {"select": {"name": project_name}}
-            if project_name is not None
-            else {"select": None}
+            {"select": {"name": project_name}} if project_name is not None else {"select": None}
         ),
         "Due": (
             {"date": {"start": item.due_at.date().isoformat()}}

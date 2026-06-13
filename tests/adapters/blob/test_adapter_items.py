@@ -39,9 +39,7 @@ def _item(**over: object) -> Item:
     return Item(**base)  # type: ignore[arg-type]
 
 
-async def test_create_item_caches_and_uploads(
-    adapter: BlobAdapter, store: _FakeBlobStore
-) -> None:
+async def test_create_item_caches_and_uploads(adapter: BlobAdapter, store: _FakeBlobStore) -> None:
     item = _item()
     await adapter.create_item(item)
     fetched = await adapter.get_item(item.id)
@@ -71,9 +69,7 @@ async def test_create_item_duplicate_raises_conflict(
     assert store.upload_count == 1
 
 
-async def test_update_item_caches_and_uploads(
-    adapter: BlobAdapter, store: _FakeBlobStore
-) -> None:
+async def test_update_item_caches_and_uploads(adapter: BlobAdapter, store: _FakeBlobStore) -> None:
     item = _item(title="original")
     await adapter.create_item(item)
     updated = Item(
@@ -97,9 +93,7 @@ async def test_update_item_caches_and_uploads(
     assert store.upload_count == 2
 
 
-async def test_update_item_missing_raises(
-    adapter: BlobAdapter, store: _FakeBlobStore
-) -> None:
+async def test_update_item_missing_raises(adapter: BlobAdapter, store: _FakeBlobStore) -> None:
     item = _item()
     with pytest.raises(NotFoundError):
         await adapter.update_item(item)
@@ -116,9 +110,7 @@ async def test_archive_item(adapter: BlobAdapter) -> None:
     assert any(r.id == item.id for r in results_inc)
 
 
-async def test_archive_item_missing_raises(
-    adapter: BlobAdapter, store: _FakeBlobStore
-) -> None:
+async def test_archive_item_missing_raises(adapter: BlobAdapter, store: _FakeBlobStore) -> None:
     missing_id = ItemId(new_item_id())
     with pytest.raises(NotFoundError):
         await adapter.archive_item(missing_id)

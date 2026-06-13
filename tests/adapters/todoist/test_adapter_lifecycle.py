@@ -56,5 +56,3 @@ async def test_adapter_idempotent_migrate(tmp_path: Path) -> None:
 
 async def test_adapter_satisfies_storage_protocol(adapter: TodoistAdapter) -> None:
     assert isinstance(adapter, StorageAdapter)
-
-

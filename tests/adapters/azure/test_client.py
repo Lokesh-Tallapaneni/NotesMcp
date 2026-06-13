@@ -18,7 +18,8 @@ async def test_open_close_auth_probe_ok() -> None:
     with respx.mock(base_url=_BASE) as mock:
         mock.get("/wit/fields", name="probe").mock(
             return_value=httpx.Response(
-                200, json={"value": []},
+                200,
+                json={"value": []},
                 headers={"X-RateLimit-Remaining": "200"},
             )
         )
@@ -30,9 +31,7 @@ async def test_open_close_auth_probe_ok() -> None:
 
 async def test_auth_probe_401_raises_config_error() -> None:
     with respx.mock(base_url=_BASE) as mock:
-        mock.get("/wit/fields", name="probe").mock(
-            return_value=httpx.Response(401, text="sign in")
-        )
+        mock.get("/wit/fields", name="probe").mock(return_value=httpx.Response(401, text="sign in"))
         c = _AzureClient(org="myorg", project="myproj", token="bad")
         with pytest.raises(ConfigError, match="azure auth failed"):
             await c.open()
@@ -50,9 +49,7 @@ async def test_auth_probe_404_raises_config_error() -> None:
 
 async def test_auth_probe_5xx_raises_adapter_error() -> None:
     with respx.mock(base_url=_BASE) as mock:
-        mock.get("/wit/fields", name="probe").mock(
-            return_value=httpx.Response(503, text="down")
-        )
+        mock.get("/wit/fields", name="probe").mock(return_value=httpx.Response(503, text="down"))
         c = _AzureClient(org="myorg", project="myproj", token="pat")
         with pytest.raises(AdapterError):
             await c.open()
@@ -62,11 +59,13 @@ async def test_auth_probe_5xx_raises_adapter_error() -> None:
 # Helpers shared by the request-helper tests
 # ---------------------------------------------------------------------------
 
+
 def _opened_client(mock: respx.MockRouter) -> _AzureClient:
     """Register auth probe and return an un-opened client; caller must await open()."""
     mock.get("/wit/fields", name="probe").mock(
         return_value=httpx.Response(
-            200, json={"value": []},
+            200,
+            json={"value": []},
             headers={"X-RateLimit-Remaining": "500"},
         )
     )
@@ -76,6 +75,7 @@ def _opened_client(mock: respx.MockRouter) -> _AzureClient:
 # ---------------------------------------------------------------------------
 # get — sends api-version, returns response
 # ---------------------------------------------------------------------------
+
 
 async def test_get_sends_api_version() -> None:
     with respx.mock(base_url=_BASE) as mock:
@@ -92,6 +92,7 @@ async def test_get_sends_api_version() -> None:
 # ---------------------------------------------------------------------------
 # post_patch — sets Content-Type application/json-patch+json
 # ---------------------------------------------------------------------------
+
 
 async def test_post_patch_content_type() -> None:
     with respx.mock(base_url=_BASE) as mock:
@@ -111,12 +112,11 @@ async def test_post_patch_content_type() -> None:
 # 5xx → AdapterError
 # ---------------------------------------------------------------------------
 
+
 async def test_request_5xx_raises_adapter_error() -> None:
     with respx.mock(base_url=_BASE) as mock:
         c = _opened_client(mock)
-        mock.get("/wit/workitems", name="wi").mock(
-            return_value=httpx.Response(503, text="down")
-        )
+        mock.get("/wit/workitems", name="wi").mock(return_value=httpx.Response(503, text="down"))
         await c.open()
         with pytest.raises(AdapterError, match="upstream error"):
             await c.get("/wit/workitems")
@@ -125,6 +125,7 @@ async def test_request_5xx_raises_adapter_error() -> None:
 # ---------------------------------------------------------------------------
 # 429 → AdapterError
 # ---------------------------------------------------------------------------
+
 
 async def test_request_429_raises_adapter_error() -> None:
     with respx.mock(base_url=_BASE) as mock:
@@ -141,11 +142,13 @@ async def test_request_429_raises_adapter_error() -> None:
 # Rate-limit-zero guard
 # ---------------------------------------------------------------------------
 
+
 async def test_rate_limit_zero_refuses_request() -> None:
     with respx.mock(base_url=_BASE) as mock:
         mock.get("/wit/fields", name="probe").mock(
             return_value=httpx.Response(
-                200, json={"value": []},
+                200,
+                json={"value": []},
                 headers={"X-RateLimit-Remaining": "0"},
             )
         )
@@ -158,6 +161,7 @@ async def test_rate_limit_zero_refuses_request() -> None:
 # ---------------------------------------------------------------------------
 # wiql — returns IDs from workItems list
 # ---------------------------------------------------------------------------
+
 
 async def test_wiql_returns_ids() -> None:
     with respx.mock(base_url=_BASE) as mock:
@@ -176,6 +180,7 @@ async def test_wiql_returns_ids() -> None:
 # ---------------------------------------------------------------------------
 # get_work_items — batches >200 ids into two requests
 # ---------------------------------------------------------------------------
+
 
 async def test_get_work_items_batches_over_200() -> None:
     call_count = 0

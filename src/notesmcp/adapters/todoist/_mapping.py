@@ -117,7 +117,9 @@ def item_to_update_command_args(
     label_names: list[str] | None,
 ) -> dict[str, Any]:
     args: dict[str, Any] = {
-        "id": td_id, "content": item.title, "description": item.body,
+        "id": td_id,
+        "content": item.title,
+        "description": item.body,
     }
     if project_td_id is not None:
         args["project_id"] = project_td_id

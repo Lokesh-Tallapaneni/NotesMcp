@@ -71,9 +71,7 @@ def row_to_project(row: dict[str, Any]) -> Project:
     )
 
 
-def project_to_cache_params(
-    project: Project, *, gh_milestone_id: int
-) -> dict[str, Any]:
+def project_to_cache_params(project: Project, *, gh_milestone_id: int) -> dict[str, Any]:
     """Serialize a Project into named params for the cache `upsert_project` call."""
     return {
         "id": project.id,

@@ -135,9 +135,7 @@ def test_github_settings_unaffected_for_sqlite(
 # --- Todoist backend validation ---
 
 
-def test_todoist_backend_requires_token(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_todoist_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "todoist")
     monkeypatch.delenv("NOTESMCP_TODOIST_TOKEN", raising=False)
@@ -294,9 +292,7 @@ def test_notion_vars_optional_for_other_backends(
 # --- Dropbox backend validation ---
 
 
-def test_dropbox_backend_requires_token(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_dropbox_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "dropbox")
     monkeypatch.delenv("NOTESMCP_DROPBOX_TOKEN", raising=False)
@@ -309,9 +305,7 @@ def test_dropbox_backend_requires_token(
 # --- S3 backend validation ---
 
 
-def test_s3_backend_requires_all_creds(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_s3_backend_requires_all_creds(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """One missing credential raises and names it."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "s3")
@@ -325,9 +319,7 @@ def test_s3_backend_requires_all_creds(
         Settings()
 
 
-def test_s3_backend_loads_when_all_present(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_s3_backend_loads_when_all_present(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "s3")
     monkeypatch.setenv("NOTESMCP_S3_BUCKET", "my-bucket")

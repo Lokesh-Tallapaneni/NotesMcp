@@ -34,8 +34,15 @@ class Settings(BaseSettings):
     )
 
     storage_backend: Literal[
-        "sqlite", "postgres", "github", "todoist", "azure", "notion",
-        "dropbox", "s3", "gdrive",
+        "sqlite",
+        "postgres",
+        "github",
+        "todoist",
+        "azure",
+        "notion",
+        "dropbox",
+        "s3",
+        "gdrive",
     ] = "sqlite"
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
     postgres_url: str | None = None
@@ -106,7 +113,8 @@ class Settings(BaseSettings):
             raise ValueError("postgres_pool_min must be <= postgres_pool_max")
         if self.storage_backend == "github":
             missing = [
-                name for name, val in (
+                name
+                for name, val in (
                     ("NOTESMCP_GITHUB_TOKEN", self.github_token),
                     ("NOTESMCP_GITHUB_OWNER", self.github_owner),
                     ("NOTESMCP_GITHUB_REPO", self.github_repo),
@@ -114,16 +122,13 @@ class Settings(BaseSettings):
                 if not val
             ]
             if missing:
-                raise ValueError(
-                    f"storage_backend=github requires {', '.join(missing)}"
-                )
+                raise ValueError(f"storage_backend=github requires {', '.join(missing)}")
         if self.storage_backend == "todoist" and not self.todoist_token:
-            raise ValueError(
-                "storage_backend=todoist requires NOTESMCP_TODOIST_TOKEN"
-            )
+            raise ValueError("storage_backend=todoist requires NOTESMCP_TODOIST_TOKEN")
         if self.storage_backend == "azure":
             missing = [
-                name for name, val in (
+                name
+                for name, val in (
                     ("NOTESMCP_AZURE_ORG", self.azure_org),
                     ("NOTESMCP_AZURE_PROJECT", self.azure_project),
                     ("NOTESMCP_AZURE_TOKEN", self.azure_token),
@@ -131,28 +136,24 @@ class Settings(BaseSettings):
                 if not val
             ]
             if missing:
-                raise ValueError(
-                    f"storage_backend=azure requires {', '.join(missing)}"
-                )
+                raise ValueError(f"storage_backend=azure requires {', '.join(missing)}")
         if self.storage_backend == "notion":
             missing = [
-                name for name, val in (
+                name
+                for name, val in (
                     ("NOTESMCP_NOTION_TOKEN", self.notion_token),
                     ("NOTESMCP_NOTION_DATABASE_ID", self.notion_database_id),
                 )
                 if not val
             ]
             if missing:
-                raise ValueError(
-                    f"storage_backend=notion requires {', '.join(missing)}"
-                )
+                raise ValueError(f"storage_backend=notion requires {', '.join(missing)}")
         if self.storage_backend == "dropbox" and not self.dropbox_token:
-            raise ValueError(
-                "storage_backend=dropbox requires NOTESMCP_DROPBOX_TOKEN"
-            )
+            raise ValueError("storage_backend=dropbox requires NOTESMCP_DROPBOX_TOKEN")
         if self.storage_backend == "s3":
             missing = [
-                name for name, val in (
+                name
+                for name, val in (
                     ("NOTESMCP_S3_BUCKET", self.s3_bucket),
                     ("NOTESMCP_S3_REGION", self.s3_region),
                     ("NOTESMCP_S3_ACCESS_KEY_ID", self.s3_access_key_id),
@@ -161,19 +162,16 @@ class Settings(BaseSettings):
                 if not val
             ]
             if missing:
-                raise ValueError(
-                    f"storage_backend=s3 requires {', '.join(missing)}"
-                )
+                raise ValueError(f"storage_backend=s3 requires {', '.join(missing)}")
         if self.storage_backend == "gdrive":
             missing = [
-                name for name, val in (
+                name
+                for name, val in (
                     ("NOTESMCP_GDRIVE_TOKEN", self.gdrive_token),
                     ("NOTESMCP_GDRIVE_FILE_ID", self.gdrive_file_id),
                 )
                 if not val
             ]
             if missing:
-                raise ValueError(
-                    f"storage_backend=gdrive requires {', '.join(missing)}"
-                )
+                raise ValueError(f"storage_backend=gdrive requires {', '.join(missing)}")
         return self

@@ -24,9 +24,19 @@ def _now() -> datetime:
 
 def _item(**overrides: object) -> Item:
     base: dict = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -39,15 +49,19 @@ def _make_create_handler() -> object:
         n = next(counter)
         ops = json.loads(request.content.decode())
         title = next((o["value"] for o in ops if o["path"] == "/fields/System.Title"), "t")
-        return httpx.Response(200, json={
-            "id": n,
-            "fields": {
-                "System.Title": title, "System.Description": "",
-                "System.State": "To Do",
-                "System.CreatedDate": "2026-05-20T10:00:00Z",
-                "System.ChangedDate": "2026-05-20T10:00:00Z",
+        return httpx.Response(
+            200,
+            json={
+                "id": n,
+                "fields": {
+                    "System.Title": title,
+                    "System.Description": "",
+                    "System.State": "To Do",
+                    "System.CreatedDate": "2026-05-20T10:00:00Z",
+                    "System.ChangedDate": "2026-05-20T10:00:00Z",
+                },
             },
-        })
+        )
 
     return handler
 
@@ -71,9 +85,7 @@ async def test_add_dependency_and_list_blockers(
     assert b.id in blocked
 
 
-async def test_remove_dependency(
-    adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_remove_dependency(adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter) -> None:
     respx_mock.post("/wit/workitems/$Task").mock(side_effect=_make_create_handler())
     a = await _create(adapter)
     b = await _create(adapter)
@@ -91,9 +103,7 @@ async def test_self_dependency_raises(
         await adapter.add_dependency(a.id, a.id)
 
 
-async def test_cycle_raises(
-    adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_cycle_raises(adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter) -> None:
     respx_mock.post("/wit/workitems/$Task").mock(side_effect=_make_create_handler())
     a = await _create(adapter)
     b = await _create(adapter)

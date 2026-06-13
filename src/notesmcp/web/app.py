@@ -4,12 +4,11 @@ import logging
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from veloce import (
     Body,
     Jinja2Templates,
-    JSONResponse,
     Request,
     Veloce,
 )
@@ -18,6 +17,7 @@ from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.core.services import ItemService
 from notesmcp.logging_setup import configure_logging
+from notesmcp.serialization import serialize_item
 from notesmcp.web.errors import register_error_handlers
 
 logger = logging.getLogger(__name__)
@@ -61,11 +61,133 @@ def create_app(*, service: ItemService, settings: Settings | None = None) -> Vel
         return {"status": "ok"}
 
     register_error_handlers(app)
-    _register_routes(app)
+    _register_ui_routes(app)
+    register_api_routes(app, service)
     return app
 
 
-def _register_routes(app: Veloce) -> None:
+def register_api_routes(app: Veloce, svc: ItemService) -> None:
+    """Attach the seven dual-exposed JSON API routes to `app`.
+
+    Each handler is also discoverable as an MCP tool because the decorators
+    carry `expose_as_mcp_tool=True`. Reused by the MCP stdio server so the
+    same handlers serve both transports.
+    """
+
+    @app.get(
+        "/api/items/{item_id}",
+        expose_as_mcp_tool=True,
+        mcp_description=(
+            "Read a single item with expanded relations: project name, tag "
+            "names, blocker IDs, and IDs of items this one blocks."
+        ),
+    )
+    async def get_item(item_id: str) -> dict[str, Any]:
+        view = await svc.get_item(item_id)  # type: ignore[arg-type]
+        return {
+            "item": serialize_item(view.item),
+            "project_name": view.project_name,
+            "tag_names": list(view.tag_names),
+            "blockers": list(view.blockers),
+            "blocked_by": list(view.blocked_by),
+            "id": view.item.id,
+            "title": view.item.title,
+        }
+
+    @app.post(
+        "/api/items",
+        expose_as_mcp_tool=True,
+        mcp_description=(
+            "Capture a new item (note or task). If 'title' is omitted, it is "
+            "derived from the first non-empty line of 'body'. Tags are auto-"
+            "created by name (lowercased, dash-case). Returns the created item."
+        ),
+    )
+    async def add_item(
+        title: Annotated[str | None, Body(None, embed=True)] = None,
+        body: Annotated[str | None, Body(None, embed=True)] = None,
+        project_id: Annotated[str | None, Body(None, embed=True)] = None,
+        tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
+        is_task: Annotated[bool | None, Body(False, embed=True)] = False,
+    ) -> dict[str, Any]:
+        # Veloce passes None when the MCP/HTTP client omits the field;
+        # coerce so the service sees the documented default.
+        item = await svc.add_item(
+            title=title,
+            body=body,
+            project_id=project_id,  # type: ignore[arg-type]
+            tags=list(tags or ()),
+            is_task=bool(is_task),
+        )
+        return serialize_item(item)
+
+    @app.post(
+        "/api/items/{item_id}/done",
+        expose_as_mcp_tool=True,
+        mcp_description=(
+            "Mark a task done. Refuses if the item is a note (not a task) or "
+            "has unresolved blocker dependencies. Pass force=true to override "
+            "blockers."
+        ),
+    )
+    async def mark_done(
+        item_id: str,
+        force: Annotated[bool | None, Body(False, embed=True)] = False,
+    ) -> dict[str, Any]:
+        return serialize_item(await svc.mark_done(item_id, force=bool(force)))  # type: ignore[arg-type]
+
+    @app.post(
+        "/api/items/{item_id}/undone",
+        expose_as_mcp_tool=True,
+        mcp_description="Re-open a previously completed task.",
+    )
+    async def mark_undone(item_id: str) -> dict[str, Any]:
+        return serialize_item(await svc.mark_undone(item_id))  # type: ignore[arg-type]
+
+    @app.post(
+        "/api/items/{item_id}/snooze",
+        expose_as_mcp_tool=True,
+        mcp_description=(
+            "Hide item from default reads until a future time. 'until' accepts "
+            "ISO 8601 (e.g. 2026-05-18T09:00:00+00:00) or natural language "
+            "(e.g. 'tomorrow 9am')."
+        ),
+    )
+    async def snooze(
+        item_id: str,
+        until: Annotated[str, Body(embed=True)],
+    ) -> dict[str, Any]:
+        from notesmcp.mcp_server.dates import parse_when
+
+        when = parse_when(until)
+        assert when is not None
+        return serialize_item(await svc.snooze(item_id, when))  # type: ignore[arg-type]
+
+    @app.patch(
+        "/api/items/{item_id}/body",
+        expose_as_mcp_tool=True,
+        mcp_description=("Replace an item's markdown body in one call. Use for note-style edits."),
+    )
+    async def set_body(
+        item_id: str,
+        body: Annotated[str, Body(embed=True)],
+    ) -> dict[str, Any]:
+        return serialize_item(await svc.set_body(item_id, body))  # type: ignore[arg-type]
+
+    @app.post(
+        "/api/items/{item_id}/archive",
+        expose_as_mcp_tool=True,
+        mcp_description=(
+            "Soft-delete (archive) an item. Hidden from default reads; visible "
+            "with include_archived=true."
+        ),
+    )
+    async def archive_item(item_id: str) -> dict[str, Any]:
+        await svc.archive_item(item_id)  # type: ignore[arg-type]
+        return {"ok": True}
+
+
+def _register_ui_routes(app: Veloce) -> None:
     from veloce import RedirectResponse
 
     from notesmcp.core.models import ItemQuery
@@ -155,56 +277,6 @@ def _register_routes(app: Veloce) -> None:
                 "rendered_body": render_markdown(view.item.body),
             },
         )
-
-    @app.get("/api/items/{item_id}")
-    async def _get_item(item_id: str) -> JSONResponse:
-        view = await svc.get_item(item_id)  # type: ignore[arg-type]
-        return JSONResponse(
-            {"id": view.item.id, "title": view.item.title, "project_name": view.project_name}
-        )
-
-    @app.post("/api/items")
-    async def _create_item(payload: Annotated[dict, Body()]) -> JSONResponse:  # type: ignore[type-arg]
-        from notesmcp.mcp_server.tools import _serialize_item
-
-        item = await svc.add_item(
-            title=payload.get("title"),
-            body=payload.get("body"),
-            is_task=bool(payload.get("is_task", False)),
-        )
-        return JSONResponse(_serialize_item(item))
-
-    @app.post("/api/items/{item_id}/done")
-    async def _done(item_id: str) -> JSONResponse:
-        from notesmcp.mcp_server.tools import _serialize_item
-
-        return JSONResponse(_serialize_item(await svc.mark_done(item_id)))  # type: ignore[arg-type]
-
-    @app.post("/api/items/{item_id}/undone")
-    async def _undone(item_id: str) -> JSONResponse:
-        from notesmcp.mcp_server.tools import _serialize_item
-
-        return JSONResponse(_serialize_item(await svc.mark_undone(item_id)))  # type: ignore[arg-type]
-
-    @app.post("/api/items/{item_id}/snooze")
-    async def _snooze(item_id: str, payload: Annotated[dict, Body()]) -> JSONResponse:  # type: ignore[type-arg]
-        from notesmcp.mcp_server.dates import parse_when
-        from notesmcp.mcp_server.tools import _serialize_item
-
-        when = parse_when(payload["until"])
-        assert when is not None
-        return JSONResponse(_serialize_item(await svc.snooze(item_id, when)))  # type: ignore[arg-type]
-
-    @app.patch("/api/items/{item_id}/body")
-    async def _body(item_id: str, payload: Annotated[dict, Body()]) -> JSONResponse:  # type: ignore[type-arg]
-        from notesmcp.mcp_server.tools import _serialize_item
-
-        return JSONResponse(_serialize_item(await svc.set_body(item_id, payload["body"])))  # type: ignore[arg-type]
-
-    @app.post("/api/items/{item_id}/archive")
-    async def _archive(item_id: str) -> JSONResponse:
-        await svc.archive_item(item_id)  # type: ignore[arg-type]
-        return JSONResponse({"ok": True})
 
 
 def main() -> None:

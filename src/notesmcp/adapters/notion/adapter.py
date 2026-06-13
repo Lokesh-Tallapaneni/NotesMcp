@@ -88,11 +88,7 @@ class NotionAdapter:
             if spec.get("type") == "title":
                 self._title_prop = name
                 break
-        missing = {
-            name: spec
-            for name, spec in _REQUIRED_PROPS.items()
-            if name not in props
-        }
+        missing = {name: spec for name, spec in _REQUIRED_PROPS.items() if name not in props}
         if missing:
             await self._client.patch(
                 f"/v1/databases/{self._database_id}",
@@ -117,14 +113,10 @@ class NotionAdapter:
                 "timestamp": "last_edited_time",
                 "last_edited_time": {"on_or_after": last},
             }
-        pages = await self._client.query_database(
-            self._database_id, filter=filter_
-        )
+        pages = await self._client.query_database(self._database_id, filter=filter_)
         for page in pages:
             await self._apply_page(page)
-        await self._cache.set_sync_state(
-            "last_sync_at", datetime.now(UTC).isoformat()
-        )
+        await self._cache.set_sync_state("last_sync_at", datetime.now(UTC).isoformat())
         logger.info(
             "notion sync completed",
             extra={"pages": len(pages)},
@@ -145,14 +137,18 @@ class NotionAdapter:
         if project_name is not None:
             pid = project_cache_id(project_name)
             now = datetime.now(UTC).isoformat()
-            project_rows = await self._cache.list_project_rows(
-                include_archived=True
-            )
+            project_rows = await self._cache.list_project_rows(include_archived=True)
             if not any(r["id"] == pid for r in project_rows):
-                await self._cache.upsert_project({
-                    "id": pid, "name": project_name, "parent_id": None,
-                    "archived": 0, "created_at": now, "updated_at": now,
-                })
+                await self._cache.upsert_project(
+                    {
+                        "id": pid,
+                        "name": project_name,
+                        "parent_id": None,
+                        "archived": 0,
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                )
             row["project_id"] = pid
         await self._cache.upsert_item(row)
         # Resolve Tags multi_select values into cached tags.
@@ -201,9 +197,7 @@ class NotionAdapter:
             raise ConfigError(f"notion auth failed: {msg}")
         if resp.status_code == 404:
             raise NotFoundError(f"notion: {msg}")
-        raise AdapterError(
-            backend=_BACKEND, message=f"{what} failed: {resp.status_code} {msg}"
-        )
+        raise AdapterError(backend=_BACKEND, message=f"{what} failed: {resp.status_code} {msg}")
 
     @staticmethod
     def _error_msg(resp: httpx.Response) -> str:
@@ -252,9 +246,7 @@ class NotionAdapter:
             project_name=project_name,
             tag_names=tag_names,
         )
-        resp = await self._client.patch(
-            f"/v1/pages/{nt_id}", json={"properties": properties}
-        )
+        resp = await self._client.patch(f"/v1/pages/{nt_id}", json={"properties": properties})
         self._check_write_status(resp, "update page")
         row = item_to_cache_params(item, nt_id=nt_id)
         await self._cache.upsert_item(row)
@@ -265,9 +257,7 @@ class NotionAdapter:
         if current is None:
             raise NotFoundError(f"item {item_id} not found")
         nt_id = str(current["nt_id"])
-        resp = await self._client.patch(
-            f"/v1/pages/{nt_id}", json={"archived": True}
-        )
+        resp = await self._client.patch(f"/v1/pages/{nt_id}", json={"archived": True})
         self._check_write_status(resp, "archive page")
         await self._cache.set_item_archived(item_id, True)
 
@@ -302,12 +292,8 @@ class NotionAdapter:
         rows = await self._cache.list_project_rows(include_archived=True)
         if any(r["id"] == project.id for r in rows):
             raise ConflictError(f"project {project.id} already exists")
-        if project.parent_id is not None and not any(
-            r["id"] == project.parent_id for r in rows
-        ):
-            raise NotFoundError(
-                f"parent project {project.parent_id} not found"
-            )
+        if project.parent_id is not None and not any(r["id"] == project.parent_id for r in rows):
+            raise NotFoundError(f"parent project {project.parent_id} not found")
         await self._cache.upsert_project(project_to_cache_params(project))
 
     async def update_project(self, project: Project) -> None:
@@ -320,9 +306,7 @@ class NotionAdapter:
             seen: set[str] = set()
             while cursor is not None:
                 if cursor == str(project.id):
-                    raise CycleError(
-                        f"project {project.id} parent would create cycle"
-                    )
+                    raise CycleError(f"project {project.id} parent would create cycle")
                 if cursor in seen:
                     break
                 seen.add(cursor)
@@ -362,9 +346,7 @@ class NotionAdapter:
         if await self._cache.get_item_row(blocked) is None:
             raise NotFoundError(f"item {blocked} not found")
         if await self._cache.has_dep_cycle(str(blocker), str(blocked)):
-            raise CycleError(
-                f"dependency {blocker} -> {blocked} would create a cycle"
-            )
+            raise CycleError(f"dependency {blocker} -> {blocked} would create a cycle")
         await self._cache.add_dependency(str(blocker), str(blocked))
 
     async def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:

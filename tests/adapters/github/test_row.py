@@ -38,14 +38,23 @@ async def cache(tmp_path: Path) -> AsyncIterator[_Cache]:
 
 
 async def test_row_to_item_open_state(cache: _Cache) -> None:
-    await cache.upsert_item({
-        "id": "i-1", "gh_number": 7, "title": "hi", "body": "body",
-        "state": "open", "closed_at": None,
-        "due_at": _now().isoformat(), "snoozed_until": None,
-        "project_id": None,
-        "created_at": _now().isoformat(), "updated_at": _now().isoformat(),
-        "archived": 0, "etag": 'W/"x"',
-    })
+    await cache.upsert_item(
+        {
+            "id": "i-1",
+            "gh_number": 7,
+            "title": "hi",
+            "body": "body",
+            "state": "open",
+            "closed_at": None,
+            "due_at": _now().isoformat(),
+            "snoozed_until": None,
+            "project_id": None,
+            "created_at": _now().isoformat(),
+            "updated_at": _now().isoformat(),
+            "archived": 0,
+            "etag": 'W/"x"',
+        }
+    )
     row = await cache.get_item_row("i-1")
     assert row is not None
     item = row_to_item(row, frozenset())
@@ -59,13 +68,23 @@ async def test_row_to_item_open_state(cache: _Cache) -> None:
 
 async def test_row_to_item_closed_state_sets_done_and_done_at(cache: _Cache) -> None:
     closed = _now().isoformat()
-    await cache.upsert_item({
-        "id": "i-2", "gh_number": 8, "title": "x", "body": "",
-        "state": "closed", "closed_at": closed,
-        "due_at": None, "snoozed_until": None, "project_id": None,
-        "created_at": closed, "updated_at": closed,
-        "archived": 1, "etag": None,
-    })
+    await cache.upsert_item(
+        {
+            "id": "i-2",
+            "gh_number": 8,
+            "title": "x",
+            "body": "",
+            "state": "closed",
+            "closed_at": closed,
+            "due_at": None,
+            "snoozed_until": None,
+            "project_id": None,
+            "created_at": closed,
+            "updated_at": closed,
+            "archived": 1,
+            "etag": None,
+        }
+    )
     row = await cache.get_item_row("i-2")
     assert row is not None
     item = row_to_item(row, frozenset({TagId("t-1")}))
@@ -77,10 +96,19 @@ async def test_row_to_item_closed_state_sets_done_and_done_at(cache: _Cache) -> 
 
 async def test_item_to_cache_params_round_trips(cache: _Cache) -> None:
     item = Item(
-        id=ItemId("i-3"), title="t", body="b", is_task=True, done=False,
-        done_at=None, due_at=_now(), snoozed_until=None,
-        project_id=None, tag_ids=frozenset(),
-        created_at=_now(), updated_at=_now(), archived=False,
+        id=ItemId("i-3"),
+        title="t",
+        body="b",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=_now(),
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     params = item_to_cache_params(item, gh_number=9, state="open", closed_at=None, etag=None)
     await cache.upsert_item(params)
@@ -91,11 +119,17 @@ async def test_item_to_cache_params_round_trips(cache: _Cache) -> None:
 
 
 async def test_row_to_project_always_flat(cache: _Cache) -> None:
-    await cache.upsert_project({
-        "id": "p-1", "gh_milestone_id": 42, "name": "M",
-        "parent_id": None, "archived": 0,
-        "created_at": _now().isoformat(), "updated_at": _now().isoformat(),
-    })
+    await cache.upsert_project(
+        {
+            "id": "p-1",
+            "gh_milestone_id": 42,
+            "name": "M",
+            "parent_id": None,
+            "archived": 0,
+            "created_at": _now().isoformat(),
+            "updated_at": _now().isoformat(),
+        }
+    )
     rows = await cache.list_project_rows()
     assert len(rows) == 1
     project = row_to_project(rows[0])
@@ -106,8 +140,12 @@ async def test_row_to_project_always_flat(cache: _Cache) -> None:
 
 async def test_project_to_cache_params_round_trips(cache: _Cache) -> None:
     project = Project(
-        id=ProjectId("p-2"), name="N", parent_id=None,
-        archived=False, created_at=_now(), updated_at=_now(),
+        id=ProjectId("p-2"),
+        name="N",
+        parent_id=None,
+        archived=False,
+        created_at=_now(),
+        updated_at=_now(),
     )
     params = project_to_cache_params(project, gh_milestone_id=99)
     await cache.upsert_project(params)

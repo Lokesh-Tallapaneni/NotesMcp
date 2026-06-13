@@ -3,8 +3,6 @@ from __future__ import annotations
 import functools
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
-from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
@@ -22,9 +20,15 @@ from notesmcp.core.errors import (
     NotFoundError,
     ValidationError,
 )
-from notesmcp.core.models import Item, ItemQuery, Project
+from notesmcp.core.models import ItemQuery
 from notesmcp.core.services import ItemService
 from notesmcp.mcp_server.dates import parse_when
+from notesmcp.serialization import serialize_item, serialize_project
+
+# Re-exported under the old underscore-prefixed names so existing internal
+# callers (web/app.py, tests) keep working until the next major version.
+_serialize_item = serialize_item
+_serialize_project = serialize_project
 
 logger = logging.getLogger(__name__)
 
@@ -37,23 +41,6 @@ class ToolError(Exception):
         self.message = message
         self.details = details or {}
         super().__init__(message)
-
-
-def _serialize_project(p: Project) -> dict[str, Any]:
-    d = asdict(p)
-    d["created_at"] = p.created_at.isoformat()
-    d["updated_at"] = p.updated_at.isoformat()
-    return d
-
-
-def _serialize_item(item: Item) -> dict[str, Any]:
-    d = asdict(item)
-    d["tag_ids"] = sorted(d["tag_ids"])  # frozenset -> list
-    for k in ("created_at", "updated_at", "done_at", "due_at", "snoozed_until"):
-        v = d.get(k)
-        if isinstance(v, datetime):
-            d[k] = v.isoformat()
-    return d
 
 
 F = TypeVar("F", bound=Callable[..., Awaitable[Any]])
@@ -96,25 +83,6 @@ class Tools:
         self._svc = service
 
     @_wrap_errors
-    async def add_item(
-        self,
-        *,
-        title: str | None = None,
-        body: str | None = None,
-        project_id: str | None = None,
-        tags: list[str] | None = None,
-        is_task: bool = False,
-    ) -> dict[str, Any]:
-        item = await self._svc.add_item(
-            title=title,
-            body=body,
-            project_id=project_id,  # type: ignore[arg-type]
-            tags=list(tags or ()),
-            is_task=is_task,
-        )
-        return _serialize_item(item)
-
-    @_wrap_errors
     async def update_item(
         self,
         *,
@@ -130,29 +98,6 @@ class Tools:
             is_task=is_task,
         )
         return _serialize_item(item)
-
-    @_wrap_errors
-    async def set_body(self, *, item_id: str, body: str) -> dict[str, Any]:
-        return _serialize_item(await self._svc.set_body(item_id, body))  # type: ignore[arg-type]
-
-    @_wrap_errors
-    async def archive_item(self, *, item_id: str) -> dict[str, Any]:
-        await self._svc.archive_item(item_id)  # type: ignore[arg-type]
-        return {"ok": True}
-
-    @_wrap_errors
-    async def mark_done(self, *, item_id: str, force: bool = False) -> dict[str, Any]:
-        return _serialize_item(await self._svc.mark_done(item_id, force=force))  # type: ignore[arg-type]
-
-    @_wrap_errors
-    async def mark_undone(self, *, item_id: str) -> dict[str, Any]:
-        return _serialize_item(await self._svc.mark_undone(item_id))  # type: ignore[arg-type]
-
-    @_wrap_errors
-    async def snooze(self, *, item_id: str, until: str) -> dict[str, Any]:
-        when = parse_when(until)
-        assert when is not None
-        return _serialize_item(await self._svc.snooze(item_id, when))  # type: ignore[arg-type]
 
     @_wrap_errors
     async def set_due(self, *, item_id: str, due: str | None) -> dict[str, Any]:
@@ -246,19 +191,6 @@ class Tools:
         }
 
     @_wrap_errors
-    async def get_item(self, *, item_id: str) -> dict[str, Any]:
-        view = await self._svc.get_item(item_id)  # type: ignore[arg-type]
-        return {
-            "item": _serialize_item(view.item),
-            "project_name": view.project_name,
-            "tag_names": list(view.tag_names),
-            "blockers": list(view.blockers),
-            "blocked_by": list(view.blocked_by),
-            "id": view.item.id,
-            "title": view.item.title,
-        }
-
-    @_wrap_errors
     async def search(self, *, text: str, limit: int = 50) -> dict[str, Any]:
         return {"items": [_serialize_item(i) for i in await self._svc.search(text, limit=limit)]}
 
@@ -292,6 +224,7 @@ class Tools:
     async def github_sync(self) -> dict[str, Any]:
         adapter = self._require_github_adapter()
         from datetime import UTC, datetime  # local import keeps top imports clean
+
         t0 = datetime.now(UTC)
         await adapter.sync()
         duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
@@ -304,6 +237,7 @@ class Tools:
 
     def _require_github_adapter(self) -> GitHubAdapter:
         from notesmcp.adapters.github import GitHubAdapter
+
         adapter = getattr(self._svc, "_adapter", None)
         if not isinstance(adapter, GitHubAdapter):
             raise AdapterError(
@@ -316,6 +250,7 @@ class Tools:
     async def todoist_sync(self) -> dict[str, Any]:
         adapter = self._require_todoist_adapter()
         from datetime import UTC, datetime
+
         t0 = datetime.now(UTC)
         await adapter.sync()
         duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
@@ -328,6 +263,7 @@ class Tools:
 
     def _require_todoist_adapter(self) -> TodoistAdapter:
         from notesmcp.adapters.todoist import TodoistAdapter
+
         adapter = getattr(self._svc, "_adapter", None)
         if not isinstance(adapter, TodoistAdapter):
             raise AdapterError(
@@ -340,6 +276,7 @@ class Tools:
     async def azure_sync(self) -> dict[str, Any]:
         adapter = self._require_azure_adapter()
         from datetime import UTC, datetime
+
         t0 = datetime.now(UTC)
         await adapter.sync()
         duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
@@ -352,6 +289,7 @@ class Tools:
 
     def _require_azure_adapter(self) -> AzureDevOpsAdapter:
         from notesmcp.adapters.azure import AzureDevOpsAdapter
+
         adapter = getattr(self._svc, "_adapter", None)
         if not isinstance(adapter, AzureDevOpsAdapter):
             raise AdapterError(
@@ -364,6 +302,7 @@ class Tools:
     async def notion_sync(self) -> dict[str, Any]:
         adapter = self._require_notion_adapter()
         from datetime import UTC, datetime
+
         t0 = datetime.now(UTC)
         await adapter.sync()
         duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
@@ -376,6 +315,7 @@ class Tools:
 
     def _require_notion_adapter(self) -> NotionAdapter:
         from notesmcp.adapters.notion import NotionAdapter
+
         adapter = getattr(self._svc, "_adapter", None)
         if not isinstance(adapter, NotionAdapter):
             raise AdapterError(
@@ -388,6 +328,7 @@ class Tools:
     async def blob_sync(self) -> dict[str, Any]:
         adapter = self._require_blob_adapter()
         from datetime import UTC, datetime
+
         t0 = datetime.now(UTC)
         await adapter.sync()
         duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
@@ -400,12 +341,12 @@ class Tools:
 
     def _require_blob_adapter(self) -> BlobAdapter:
         from notesmcp.adapters.blob.base import BlobAdapter
+
         adapter = getattr(self._svc, "_adapter", None)
         if not isinstance(adapter, BlobAdapter):
             raise AdapterError(
                 backend="blob",
-                message="this tool requires a blob storage backend "
-                        "(dropbox, s3, or gdrive)",
+                message="this tool requires a blob storage backend (dropbox, s3, or gdrive)",
             )
         return adapter
 

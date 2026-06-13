@@ -23,9 +23,19 @@ def _now() -> datetime:
 
 def _item(**overrides: object) -> Item:
     base: dict = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -47,15 +57,14 @@ async def _seed_item(
     adapter: NotionAdapter, respx_mock: respx.MockRouter, item: Item, nt_id: str = "page-1"
 ) -> None:
     """Helper: create an item via the adapter (mocking the POST)."""
-    respx_mock.post("/v1/pages").mock(
-        return_value=httpx.Response(200, json=_page(nt_id))
-    )
+    respx_mock.post("/v1/pages").mock(return_value=httpx.Response(200, json=_page(nt_id)))
     await adapter.create_item(item)
 
 
 # ---------------------------------------------------------------------------
 # create_item
 # ---------------------------------------------------------------------------
+
 
 async def test_create_item_posts_page_and_caches(
     adapter: NotionAdapter, respx_mock: respx.MockRouter
@@ -86,14 +95,16 @@ async def test_create_item_with_project_uses_service_project_id(
 ) -> None:
     """Regression: cache row project_id must use the service id, not an API-echo value."""
     proj_id = ProjectId("proj-svc-1")
-    await adapter._cache.upsert_project({
-        "id": proj_id,
-        "name": "Work",
-        "parent_id": None,
-        "archived": 0,
-        "created_at": "2026-05-20T12:00:00+00:00",
-        "updated_at": "2026-05-20T12:00:00+00:00",
-    })
+    await adapter._cache.upsert_project(
+        {
+            "id": proj_id,
+            "name": "Work",
+            "parent_id": None,
+            "archived": 0,
+            "created_at": "2026-05-20T12:00:00+00:00",
+            "updated_at": "2026-05-20T12:00:00+00:00",
+        }
+    )
     item = _item(project_id=proj_id)
     respx_mock.post("/v1/pages").mock(return_value=httpx.Response(200, json=_page("page-3")))
     await adapter.create_item(item)
@@ -115,9 +126,7 @@ async def test_create_item_400_raises_validation_error(
     adapter: NotionAdapter, respx_mock: respx.MockRouter
 ) -> None:
     item = _item()
-    respx_mock.post("/v1/pages").mock(
-        return_value=httpx.Response(400, json={"message": "bad"})
-    )
+    respx_mock.post("/v1/pages").mock(return_value=httpx.Response(400, json={"message": "bad"}))
     with pytest.raises(ValidationError):
         await adapter.create_item(item)
 
@@ -133,6 +142,7 @@ async def test_create_item_unknown_tag_raises_not_found(
 # ---------------------------------------------------------------------------
 # update_item
 # ---------------------------------------------------------------------------
+
 
 async def test_update_item_patches_and_caches(
     adapter: NotionAdapter, respx_mock: respx.MockRouter
@@ -158,6 +168,7 @@ async def test_update_item_missing_raises(adapter: NotionAdapter) -> None:
 # ---------------------------------------------------------------------------
 # archive_item
 # ---------------------------------------------------------------------------
+
 
 async def test_archive_item_patches_and_marks_archived(
     adapter: NotionAdapter, respx_mock: respx.MockRouter

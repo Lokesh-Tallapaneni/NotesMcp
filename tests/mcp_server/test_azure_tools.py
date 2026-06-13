@@ -32,20 +32,33 @@ async def az_tools(tmp_path: Path) -> AsyncIterator[Tools]:
             return_value=httpx.Response(200, json={"value": []})
         )
         mock.get("/wit/workitemtypes/Task/states", name="states").mock(
-            return_value=httpx.Response(200, json={"count": 1, "value": [
-                {"name": "Done", "category": "Completed"},
-            ]})
+            return_value=httpx.Response(
+                200,
+                json={
+                    "count": 1,
+                    "value": [
+                        {"name": "Done", "category": "Completed"},
+                    ],
+                },
+            )
         )
         mock.get("/wit/classificationnodes/areas", name="areas").mock(
-            return_value=httpx.Response(200, json={
-                "id": 1, "name": "myproj", "children": [],
-            })
+            return_value=httpx.Response(
+                200,
+                json={
+                    "id": 1,
+                    "name": "myproj",
+                    "children": [],
+                },
+            )
         )
         mock.post("/wit/wiql", name="wiql").mock(
             return_value=httpx.Response(200, json={"workItems": []})
         )
         adapter = AzureDevOpsAdapter(
-            org="myorg", project="myproj", token="pat",
+            org="myorg",
+            project="myproj",
+            token="pat",
             cache_path=tmp_path / "az.db",
         )
         await adapter.open()

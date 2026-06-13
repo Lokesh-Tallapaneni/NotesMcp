@@ -56,9 +56,7 @@ class _GitHubClient:
             "X-GitHub-Api-Version": _API_VERSION,
             "User-Agent": "notesmcp/0.x",
         }
-        self._http = httpx.AsyncClient(
-            base_url=_BASE_URL, headers=headers, timeout=self._timeout
-        )
+        self._http = httpx.AsyncClient(base_url=_BASE_URL, headers=headers, timeout=self._timeout)
         # Auth probe — verifies token reaches this repo
         try:
             resp = await self._http.get(f"/repos/{self._owner}/{self._repo}")
@@ -74,9 +72,7 @@ class _GitHubClient:
             await self._http.aclose()
             self._http = None
             body = self._safe_json(resp)
-            raise ConfigError(
-                f"github auth failed: {body.get('message', resp.status_code)}"
-            )
+            raise ConfigError(f"github auth failed: {body.get('message', resp.status_code)}")
         if resp.status_code == 404:
             await self._http.aclose()
             self._http = None
@@ -108,10 +104,7 @@ class _GitHubClient:
         if "X-RateLimit-Reset" in resp.headers:
             ts = int(resp.headers["X-RateLimit-Reset"])
             self._ratelimit_resets_at = datetime.fromtimestamp(ts, tz=UTC).isoformat()
-        if (
-            self._ratelimit_remaining is not None
-            and 100 < self._ratelimit_remaining <= 200
-        ):
+        if self._ratelimit_remaining is not None and 100 < self._ratelimit_remaining <= 200:
             logger.warning(
                 "github rate limit getting low",
                 extra={
@@ -143,15 +136,10 @@ class _GitHubClient:
         if self._ratelimit_remaining == 0:
             raise AdapterError(
                 backend="github",
-                message=(
-                    "github rate limit exhausted; resets at "
-                    f"{self._ratelimit_resets_at}"
-                ),
+                message=(f"github rate limit exhausted; resets at {self._ratelimit_resets_at}"),
             )
         try:
-            resp = await http.request(
-                method, path, json=json, params=params, headers=headers
-            )
+            resp = await http.request(method, path, json=json, params=params, headers=headers)
         except httpx.HTTPError as e:
             raise AdapterError(
                 backend="github",
@@ -166,10 +154,7 @@ class _GitHubClient:
         if resp.status_code == 429:
             raise AdapterError(
                 backend="github",
-                message=(
-                    "github rate limit (429); resets at "
-                    f"{self._ratelimit_resets_at}"
-                ),
+                message=(f"github rate limit (429); resets at {self._ratelimit_resets_at}"),
             )
         return resp
 

@@ -16,9 +16,7 @@ _EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85
 
 # AWS-published signing-key hex for:
 #   secret=wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY date=20150830 region=us-east-1 service=iam
-_AWS_PUBLISHED_KEY_HEX = (
-    "c4afb1cc5771d871763a393e44b703571b55cc28424d1a5e86da6ed3c154a4b9"
-)
+_AWS_PUBLISHED_KEY_HEX = "c4afb1cc5771d871763a393e44b703571b55cc28424d1a5e86da6ed3c154a4b9"
 
 
 def test_signing_key_matches_aws_published_vector() -> None:

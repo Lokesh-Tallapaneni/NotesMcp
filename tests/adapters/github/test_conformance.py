@@ -37,9 +37,7 @@ class _NumberSource:
 def _install_mocks(mock: respx.MockRouter, src: _NumberSource) -> None:
     # Auth probe
     mock.get("/repos/o/r").mock(
-        return_value=httpx.Response(
-            200, json={}, headers={"X-RateLimit-Remaining": "5000"}
-        )
+        return_value=httpx.Response(200, json={}, headers={"X-RateLimit-Remaining": "5000"})
     )
 
     # POST /issues — autonumber
@@ -121,9 +119,7 @@ def _install_mocks(mock: respx.MockRouter, src: _NumberSource) -> None:
             },
         )
 
-    mock.patch(url__regex=r"/repos/o/r/milestones/\d+").mock(
-        side_effect=milestone_patch
-    )
+    mock.patch(url__regex=r"/repos/o/r/milestones/\d+").mock(side_effect=milestone_patch)
 
     # POST /labels — track by name, 422 on duplicate
     _labels_by_name: dict[str, dict] = {}
@@ -154,21 +150,17 @@ def _install_mocks(mock: respx.MockRouter, src: _NumberSource) -> None:
     mock.get("/repos/o/r/labels", params={"per_page": "100"}).mock(
         return_value=httpx.Response(200, json=[])
     )
-    mock.get(
-        "/repos/o/r/milestones", params={"state": "all", "per_page": "100"}
-    ).mock(return_value=httpx.Response(200, json=[]))
-    mock.get("/repos/o/r/issues").mock(
+    mock.get("/repos/o/r/milestones", params={"state": "all", "per_page": "100"}).mock(
         return_value=httpx.Response(200, json=[])
     )
+    mock.get("/repos/o/r/issues").mock(return_value=httpx.Response(200, json=[]))
 
 
 class TestGitHubConformance(ConformanceTests):
     @pytest_asyncio.fixture
     async def adapter(self, tmp_path: Path) -> AsyncIterator[GitHubAdapter]:
         src = _NumberSource()
-        with respx.mock(
-            base_url="https://api.github.com", assert_all_called=False
-        ) as mock:
+        with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
             _install_mocks(mock, src)
             ad = GitHubAdapter(
                 token="ghp_test",

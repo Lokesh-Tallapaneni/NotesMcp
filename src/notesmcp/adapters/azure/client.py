@@ -63,9 +63,7 @@ class _AzureClient:
             base_url=self._base_url, headers=headers, timeout=self._timeout
         )
         try:
-            resp = await self._http.get(
-                "/wit/fields", params={"api-version": _API_VERSION}
-            )
+            resp = await self._http.get("/wit/fields", params={"api-version": _API_VERSION})
         except httpx.HTTPError as e:
             await self._http.aclose()
             self._http = None
@@ -80,9 +78,7 @@ class _AzureClient:
         if resp.status_code == 404:
             await self._http.aclose()
             self._http = None
-            raise ConfigError(
-                f"azure org/project not found: {self._org}/{self._project}"
-            )
+            raise ConfigError(f"azure org/project not found: {self._org}/{self._project}")
         if resp.status_code != 200:
             await self._http.aclose()
             self._http = None
@@ -124,10 +120,7 @@ class _AzureClient:
         if self._ratelimit_remaining == 0:
             raise AdapterError(
                 backend=_BACKEND,
-                message=(
-                    "azure rate limit exhausted; resets at "
-                    f"{self._ratelimit_resets_at}"
-                ),
+                message=(f"azure rate limit exhausted; resets at {self._ratelimit_resets_at}"),
             )
         q = dict(params or {})
         q.setdefault("api-version", _API_VERSION)
@@ -135,9 +128,7 @@ class _AzureClient:
         if content_type is not None:
             headers["Content-Type"] = content_type
         try:
-            resp = await http.request(
-                method, path, json=json, params=q, headers=headers
-            )
+            resp = await http.request(method, path, json=json, params=q, headers=headers)
         except httpx.HTTPError as e:
             raise AdapterError(
                 backend=_BACKEND,
@@ -152,33 +143,37 @@ class _AzureClient:
         if resp.status_code == 429:
             raise AdapterError(
                 backend=_BACKEND,
-                message=(
-                    "azure rate limit (429); resets at "
-                    f"{self._ratelimit_resets_at}"
-                ),
+                message=(f"azure rate limit (429); resets at {self._ratelimit_resets_at}"),
             )
         return resp
 
-    async def get(
-        self, path: str, *, params: dict[str, Any] | None = None
-    ) -> httpx.Response:
+    async def get(self, path: str, *, params: dict[str, Any] | None = None) -> httpx.Response:
         return await self._request("GET", path, params=params)
 
     async def post_json(
         self, path: str, *, json: Any, params: dict[str, Any] | None = None
     ) -> httpx.Response:
         return await self._request(
-            "POST", path, json=json, params=params,
+            "POST",
+            path,
+            json=json,
+            params=params,
             content_type="application/json",
         )
 
     async def post_patch(
-        self, path: str, *, ops: list[dict[str, Any]],
+        self,
+        path: str,
+        *,
+        ops: list[dict[str, Any]],
         params: dict[str, Any] | None = None,
     ) -> httpx.Response:
         """POST a JSON-Patch document (work-item create)."""
         return await self._request(
-            "POST", path, json=ops, params=params,
+            "POST",
+            path,
+            json=ops,
+            params=params,
             content_type="application/json-patch+json",
         )
 
@@ -187,17 +182,26 @@ class _AzureClient:
     ) -> httpx.Response:
         """PATCH with Content-Type: application/json (area node rename)."""
         return await self._request(
-            "PATCH", path, json=json, params=params,
+            "PATCH",
+            path,
+            json=json,
+            params=params,
             content_type="application/json",
         )
 
     async def patch_json_patch(
-        self, path: str, *, ops: list[dict[str, Any]],
+        self,
+        path: str,
+        *,
+        ops: list[dict[str, Any]],
         params: dict[str, Any] | None = None,
     ) -> httpx.Response:
         """PATCH a JSON-Patch document (work-item update)."""
         return await self._request(
-            "PATCH", path, json=ops, params=params,
+            "PATCH",
+            path,
+            json=ops,
+            params=params,
             content_type="application/json-patch+json",
         )
 

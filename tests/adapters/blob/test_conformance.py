@@ -15,9 +15,7 @@ from tests.adapters._conformance import ConformanceTests
 class TestBlobConformance(ConformanceTests):
     @pytest_asyncio.fixture
     async def adapter(self, tmp_path: Path) -> AsyncIterator[BlobAdapter]:
-        ad = BlobAdapter(
-            store=_FakeBlobStore(), cache_path=tmp_path / "blob.db"
-        )
+        ad = BlobAdapter(store=_FakeBlobStore(), cache_path=tmp_path / "blob.db")
         await ad.open()
         try:
             yield ad

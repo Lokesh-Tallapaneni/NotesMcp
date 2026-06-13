@@ -86,9 +86,7 @@ class TodoistAdapter:
         new_token = resp.get("sync_token")
         if new_token:
             await self._cache.set_sync_state("sync_token", new_token)
-        await self._cache.set_sync_state(
-            "last_sync_at", datetime.now(UTC).isoformat()
-        )
+        await self._cache.set_sync_state("last_sync_at", datetime.now(UTC).isoformat())
         logger.info(
             "todoist sync completed",
             extra={"ratelimit_remaining": self._client.ratelimit_remaining},
@@ -100,12 +98,8 @@ class TodoistAdapter:
                 td_id = api_project["id"]
                 existing_id = await self._cache.get_project_id_by_td_id(td_id)
                 if existing_id is not None:
-                    existing_rows = await self._cache.list_project_rows(
-                        include_archived=True
-                    )
-                    existing_row = next(
-                        (r for r in existing_rows if r["id"] == existing_id), None
-                    )
+                    existing_rows = await self._cache.list_project_rows(include_archived=True)
+                    existing_row = next((r for r in existing_rows if r["id"] == existing_id), None)
                     if existing_row is not None:
                         existing_row["archived"] = 1
                         await self._cache.upsert_project(existing_row)
@@ -114,12 +108,8 @@ class TodoistAdapter:
             existing_id = await self._cache.get_project_id_by_td_id(api_project["id"])
             if existing_id is not None:
                 row["id"] = existing_id
-                existing_rows = await self._cache.list_project_rows(
-                    include_archived=True
-                )
-                existing_row = next(
-                    (r for r in existing_rows if r["id"] == existing_id), None
-                )
+                existing_rows = await self._cache.list_project_rows(include_archived=True)
+                existing_row = next((r for r in existing_rows if r["id"] == existing_id), None)
                 if existing_row is not None:
                     row["parent_id"] = existing_row.get("parent_id")
             await self._cache.upsert_project(row)
@@ -134,9 +124,7 @@ class TodoistAdapter:
                 row["id"] = existing_id
             await self._cache.upsert_tag(row)
 
-    async def _apply_sections(
-        self, api_sections: list[dict[str, Any]]
-    ) -> dict[str, str]:
+    async def _apply_sections(self, api_sections: list[dict[str, Any]]) -> dict[str, str]:
         """Synthesize section:<name> tags. Returns {section_td_id: tag_id}."""
         result: dict[str, str] = {}
         for api_section in api_sections:
@@ -144,9 +132,13 @@ class TodoistAdapter:
                 continue
             name = api_section["name"]
             tag_id = synthetic_section_tag_id(name)
-            await self._cache.upsert_tag({
-                "id": tag_id, "td_id": None, "name": section_tag_for(name),
-            })
+            await self._cache.upsert_tag(
+                {
+                    "id": tag_id,
+                    "td_id": None,
+                    "name": section_tag_for(name),
+                }
+            )
             result[api_section["id"]] = tag_id
         return result
 
@@ -186,9 +178,13 @@ class TodoistAdapter:
             tag_name = priority_tag_for(prio)
             if tag_name:
                 synth_tag_id = synthetic_priority_tag_id(prio)
-                await self._cache.upsert_tag({
-                    "id": synth_tag_id, "td_id": None, "name": tag_name,
-                })
+                await self._cache.upsert_tag(
+                    {
+                        "id": synth_tag_id,
+                        "td_id": None,
+                        "name": tag_name,
+                    }
+                )
                 tag_ids.add(synth_tag_id)
             section_id = api_item.get("section_id")
             if section_id and section_id in sections_by_td_id:
@@ -201,9 +197,7 @@ class TodoistAdapter:
                 if parent_local_id is not None and not await self._cache.has_dep_cycle(
                     parent_local_id, row["id"]
                 ):
-                    await self._cache.add_dependency(
-                        parent_local_id, row["id"], source="subtask"
-                    )
+                    await self._cache.add_dependency(parent_local_id, row["id"], source="subtask")
 
     async def get_item(self, item_id: ItemId) -> Item:
         row = await self._cache.get_item_row(item_id)
@@ -260,31 +254,37 @@ class TodoistAdapter:
         currently_done = current["state"] == "closed"
         commands: list[dict[str, Any]] = []
         cmd_uuid = str(uuid4())
-        commands.append({
-            "type": "item_update",
-            "uuid": cmd_uuid,
-            "args": item_to_update_command_args(
-                item,
-                td_id=td_id,
-                project_td_id=project_td_id,
-                label_names=label_names,
-            ),
-        })
+        commands.append(
+            {
+                "type": "item_update",
+                "uuid": cmd_uuid,
+                "args": item_to_update_command_args(
+                    item,
+                    td_id=td_id,
+                    project_td_id=project_td_id,
+                    label_names=label_names,
+                ),
+            }
+        )
         complete_uuid: str | None = None
         if item.done and not currently_done:
             complete_uuid = str(uuid4())
-            commands.append({
-                "type": "item_complete",
-                "uuid": complete_uuid,
-                "args": {"id": td_id},
-            })
+            commands.append(
+                {
+                    "type": "item_complete",
+                    "uuid": complete_uuid,
+                    "args": {"id": td_id},
+                }
+            )
         elif not item.done and currently_done:
             complete_uuid = str(uuid4())
-            commands.append({
-                "type": "item_uncomplete",
-                "uuid": complete_uuid,
-                "args": {"id": td_id},
-            })
+            commands.append(
+                {
+                    "type": "item_uncomplete",
+                    "uuid": complete_uuid,
+                    "args": {"id": td_id},
+                }
+            )
         resp = await self._client.sync(commands=commands)
         self._sync_status_error(resp, cmd_uuid)
         if complete_uuid is not None:
@@ -357,9 +357,7 @@ class TodoistAdapter:
         resp = await self._client.sync(commands=[cmd])
         self._sync_status_error(resp, cmd_uuid)
         td_id = resp["temp_id_mapping"][project.id]
-        await self._cache.upsert_project(
-            project_to_cache_params(project, td_id=td_id)
-        )
+        await self._cache.upsert_project(project_to_cache_params(project, td_id=td_id))
 
     async def update_project(self, project: Project) -> None:
         if project.parent_id is not None:
@@ -369,9 +367,7 @@ class TodoistAdapter:
             rows_by_id = {r["id"]: r for r in rows}
             while cursor is not None:
                 if cursor == str(project.id):
-                    raise CycleError(
-                        f"project {project.id} parent would create cycle"
-                    )
+                    raise CycleError(f"project {project.id} parent would create cycle")
                 if cursor in seen:
                     break
                 seen.add(cursor)
@@ -385,9 +381,7 @@ class TodoistAdapter:
         cmd = {"type": "project_update", "uuid": cmd_uuid, "args": args}
         resp = await self._client.sync(commands=[cmd])
         self._sync_status_error(resp, cmd_uuid)
-        await self._cache.upsert_project(
-            project_to_cache_params(project, td_id=td_id)
-        )
+        await self._cache.upsert_project(project_to_cache_params(project, td_id=td_id))
 
     async def archive_project(self, project_id: ProjectId) -> None:
         td_id = await self._cache.get_project_td_id(project_id)
@@ -425,9 +419,7 @@ class TodoistAdapter:
         resp = await self._client.sync(commands=[cmd])
         self._sync_status_error(resp, cmd_uuid)
         td_id = resp["temp_id_mapping"][f"label-{name}"]
-        api_label = next(
-            (lbl for lbl in resp.get("labels", []) if lbl["id"] == td_id), None
-        )
+        api_label = next((lbl for lbl in resp.get("labels", []) if lbl["id"] == td_id), None)
         if api_label is None:
             api_label = {"id": td_id, "name": name}
         row = label_to_cache_row(api_label)
@@ -446,9 +438,7 @@ class TodoistAdapter:
         if await self._cache.get_item_row(blocked) is None:
             raise NotFoundError(f"item {blocked} not found")
         if await self._cache.has_dep_cycle(str(blocker), str(blocked)):
-            raise CycleError(
-                f"dependency {blocker} -> {blocked} would create a cycle"
-            )
+            raise CycleError(f"dependency {blocker} -> {blocked} would create a cycle")
         await self._cache.add_dependency(str(blocker), str(blocked))
 
     async def remove_dependency(self, blocker: ItemId, blocked: ItemId) -> None:
@@ -511,18 +501,14 @@ class TodoistAdapter:
         if status == "ok" or status is None:
             return
         if not isinstance(status, dict):
-            raise AdapterError(
-                backend=_BACKEND, message=f"unexpected sync_status: {status}"
-            )
+            raise AdapterError(backend=_BACKEND, message=f"unexpected sync_status: {status}")
         code = status.get("error_code")
         msg = status.get("error", "")
         if code in (22, 25):
             raise NotFoundError(f"todoist: {msg}")
         if code in (8, 15, 28):
             raise ValidationError(field="payload", reason=msg)
-        raise AdapterError(
-            backend=_BACKEND, message=f"todoist command failed (code {code}): {msg}"
-        )
+        raise AdapterError(backend=_BACKEND, message=f"todoist command failed (code {code}): {msg}")
 
 
 def _parse_tag_csv(value: str) -> frozenset[TagId]:

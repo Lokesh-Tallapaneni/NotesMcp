@@ -94,10 +94,19 @@ def test_issue_label_helpers() -> None:
 
 def test_item_to_issue_create_body_minimal() -> None:
     item = Item(
-        id=ItemId("gh-issue-1"), title="T", body="B", is_task=True,
-        done=False, done_at=None, due_at=_now(), snoozed_until=None,
-        project_id=None, tag_ids=frozenset(),
-        created_at=_now(), updated_at=_now(), archived=False,
+        id=ItemId("gh-issue-1"),
+        title="T",
+        body="B",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=_now(),
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     body = item_to_issue_create_body(item, label_names=[], milestone_gh_id=None)
     assert body == {"title": "T", "body": "B"}
@@ -105,49 +114,76 @@ def test_item_to_issue_create_body_minimal() -> None:
 
 def test_item_to_issue_create_body_with_labels_and_milestone() -> None:
     item = Item(
-        id=ItemId("gh-issue-1"), title="T", body="B", is_task=True,
-        done=False, done_at=None, due_at=None, snoozed_until=None,
-        project_id=None, tag_ids=frozenset(),
-        created_at=_now(), updated_at=_now(), archived=False,
+        id=ItemId("gh-issue-1"),
+        title="T",
+        body="B",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
-    body = item_to_issue_create_body(
-        item, label_names=["bug"], milestone_gh_id=42
-    )
+    body = item_to_issue_create_body(item, label_names=["bug"], milestone_gh_id=42)
     assert body == {"title": "T", "body": "B", "labels": ["bug"], "milestone": 42}
 
 
 def test_item_to_issue_update_body_omits_unset_milestone() -> None:
     item = Item(
-        id=ItemId("gh-issue-1"), title="T", body="B", is_task=True,
-        done=False, done_at=None, due_at=None, snoozed_until=None,
-        project_id=None, tag_ids=frozenset(),
-        created_at=_now(), updated_at=_now(), archived=False,
+        id=ItemId("gh-issue-1"),
+        title="T",
+        body="B",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
-    body = item_to_issue_update_body(
-        item, label_names=None, milestone_gh_id=UNSET, state=None
-    )
+    body = item_to_issue_update_body(item, label_names=None, milestone_gh_id=UNSET, state=None)
     assert body == {"title": "T", "body": "B"}
 
 
 def test_item_to_issue_update_body_clears_milestone_with_none() -> None:
     item = Item(
-        id=ItemId("gh-issue-1"), title="T", body="B", is_task=True,
-        done=False, done_at=None, due_at=None, snoozed_until=None,
-        project_id=None, tag_ids=frozenset(),
-        created_at=_now(), updated_at=_now(), archived=False,
+        id=ItemId("gh-issue-1"),
+        title="T",
+        body="B",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     body = item_to_issue_update_body(
         item, label_names=["bug"], milestone_gh_id=None, state="closed"
     )
     assert body == {
-        "title": "T", "body": "B",
-        "labels": ["bug"], "milestone": None, "state": "closed",
+        "title": "T",
+        "body": "B",
+        "labels": ["bug"],
+        "milestone": None,
+        "state": "closed",
     }
 
 
 def test_milestone_to_cache_row() -> None:
     milestone = {
-        "id": 9999, "number": 7,
+        "id": 9999,
+        "number": 7,
         "title": "M1",
         "state": "open",
         "created_at": "2026-05-17T10:00:00Z",
@@ -167,7 +203,10 @@ def test_milestone_to_cache_row() -> None:
 
 def test_milestone_closed_maps_to_archived() -> None:
     milestone = {
-        "id": 9999, "number": 8, "title": "M2", "state": "closed",
+        "id": 9999,
+        "number": 8,
+        "title": "M2",
+        "state": "closed",
         "created_at": "2026-05-17T10:00:00Z",
         "updated_at": "2026-05-17T11:00:00Z",
     }

@@ -60,33 +60,34 @@ def sign_request(
     canonical_uri = quote(path, safe="/~")
     if query:
         canonical_query = "&".join(
-            f"{quote(k, safe='~')}={quote(v, safe='~')}"
-            for k, v in sorted(query.items())
+            f"{quote(k, safe='~')}={quote(v, safe='~')}" for k, v in sorted(query.items())
         )
     else:
         canonical_query = ""
 
-    canonical_request = "\n".join([
-        method.upper(),
-        canonical_uri,
-        canonical_query,
-        canonical_headers,
-        signed_headers_str,
-        payload_hash,
-    ])
+    canonical_request = "\n".join(
+        [
+            method.upper(),
+            canonical_uri,
+            canonical_query,
+            canonical_headers,
+            signed_headers_str,
+            payload_hash,
+        ]
+    )
 
     scope = f"{date}/{region}/{service}/aws4_request"
-    string_to_sign = "\n".join([
-        _ALGORITHM,
-        amz_date,
-        scope,
-        _sha256_hex(canonical_request.encode("utf-8")),
-    ])
+    string_to_sign = "\n".join(
+        [
+            _ALGORITHM,
+            amz_date,
+            scope,
+            _sha256_hex(canonical_request.encode("utf-8")),
+        ]
+    )
 
     signing_key = _signing_key(secret_key, date, region, service)
-    signature = hmac.new(
-        signing_key, string_to_sign.encode("utf-8"), hashlib.sha256
-    ).hexdigest()
+    signature = hmac.new(signing_key, string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
 
     authorization = (
         f"{_ALGORITHM} Credential={access_key}/{scope}, "

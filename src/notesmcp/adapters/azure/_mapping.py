@@ -36,9 +36,7 @@ def workitem_tag_names(wi: dict[str, Any]) -> list[str]:
     return [t.strip() for t in raw.split(";") if t.strip()]
 
 
-def workitem_to_cache_row(
-    wi: dict[str, Any], *, done_states: set[str]
-) -> dict[str, Any]:
+def workitem_to_cache_row(wi: dict[str, Any], *, done_states: set[str]) -> dict[str, Any]:
     """Convert a work-item JSON object into an az_items cache row dict.
 
     Local-only fields (due_at, snoozed_until, archived) default to None/0;
@@ -75,14 +73,21 @@ def item_to_create_patch(
         {"op": "add", "path": "/fields/System.Description", "value": item.body},
     ]
     if tag_names:
-        ops.append({
-            "op": "add", "path": "/fields/System.Tags",
-            "value": "; ".join(tag_names),
-        })
+        ops.append(
+            {
+                "op": "add",
+                "path": "/fields/System.Tags",
+                "value": "; ".join(tag_names),
+            }
+        )
     if area_path is not None:
-        ops.append({
-            "op": "add", "path": "/fields/System.AreaPath", "value": area_path,
-        })
+        ops.append(
+            {
+                "op": "add",
+                "path": "/fields/System.AreaPath",
+                "value": area_path,
+            }
+        )
     return ops
 
 
@@ -98,18 +103,27 @@ def item_to_update_patch(
         {"op": "add", "path": "/fields/System.Title", "value": item.title},
         {"op": "add", "path": "/fields/System.Description", "value": item.body},
         {
-            "op": "add", "path": "/fields/System.Tags",
+            "op": "add",
+            "path": "/fields/System.Tags",
             "value": "; ".join(tag_names),
         },
     ]
     if area_path is not None:
-        ops.append({
-            "op": "add", "path": "/fields/System.AreaPath", "value": area_path,
-        })
+        ops.append(
+            {
+                "op": "add",
+                "path": "/fields/System.AreaPath",
+                "value": area_path,
+            }
+        )
     if state is not None:
-        ops.append({
-            "op": "add", "path": "/fields/System.State", "value": state,
-        })
+        ops.append(
+            {
+                "op": "add",
+                "path": "/fields/System.State",
+                "value": state,
+            }
+        )
     return ops
 
 

@@ -36,14 +36,23 @@ async def _open(tmp_path: Path) -> _Cache:
 async def test_row_to_item_open(tmp_path: Path) -> None:
     c = await _open(tmp_path)
     try:
-        await c.upsert_item({
-            "id": "i1", "az_id": 1, "title": "t", "body": "b",
-            "state": "open", "done": 0, "closed_at": None,
-            "due_at": _now().isoformat(), "snoozed_until": None,
-            "project_id": None,
-            "created_at": _now().isoformat(), "updated_at": _now().isoformat(),
-            "archived": 0,
-        })
+        await c.upsert_item(
+            {
+                "id": "i1",
+                "az_id": 1,
+                "title": "t",
+                "body": "b",
+                "state": "open",
+                "done": 0,
+                "closed_at": None,
+                "due_at": _now().isoformat(),
+                "snoozed_until": None,
+                "project_id": None,
+                "created_at": _now().isoformat(),
+                "updated_at": _now().isoformat(),
+                "archived": 0,
+            }
+        )
         row = await c.get_item_row("i1")
         assert row is not None
         it = row_to_item(row, frozenset())
@@ -59,14 +68,23 @@ async def test_row_to_item_open(tmp_path: Path) -> None:
 async def test_row_to_item_done(tmp_path: Path) -> None:
     c = await _open(tmp_path)
     try:
-        await c.upsert_item({
-            "id": "i2", "az_id": 2, "title": "t", "body": "",
-            "state": "closed", "done": 1, "closed_at": _now().isoformat(),
-            "due_at": None, "snoozed_until": None,
-            "project_id": None,
-            "created_at": _now().isoformat(), "updated_at": _now().isoformat(),
-            "archived": 0,
-        })
+        await c.upsert_item(
+            {
+                "id": "i2",
+                "az_id": 2,
+                "title": "t",
+                "body": "",
+                "state": "closed",
+                "done": 1,
+                "closed_at": _now().isoformat(),
+                "due_at": None,
+                "snoozed_until": None,
+                "project_id": None,
+                "created_at": _now().isoformat(),
+                "updated_at": _now().isoformat(),
+                "archived": 0,
+            }
+        )
         row = await c.get_item_row("i2")
         assert row is not None
         it = row_to_item(row, frozenset({TagId("t1")}))
@@ -80,16 +98,30 @@ async def test_row_to_item_done(tmp_path: Path) -> None:
 async def test_row_to_project_with_parent(tmp_path: Path) -> None:
     c = await _open(tmp_path)
     try:
-        await c.upsert_project({
-            "id": "p1", "az_node_id": 10, "az_path": "\\Area\\P1", "name": "P1",
-            "parent_id": None, "archived": 0,
-            "created_at": _now().isoformat(), "updated_at": _now().isoformat(),
-        })
-        await c.upsert_project({
-            "id": "p2", "az_node_id": 11, "az_path": "\\Area\\P1\\P2", "name": "P2",
-            "parent_id": "p1", "archived": 0,
-            "created_at": _now().isoformat(), "updated_at": _now().isoformat(),
-        })
+        await c.upsert_project(
+            {
+                "id": "p1",
+                "az_node_id": 10,
+                "az_path": "\\Area\\P1",
+                "name": "P1",
+                "parent_id": None,
+                "archived": 0,
+                "created_at": _now().isoformat(),
+                "updated_at": _now().isoformat(),
+            }
+        )
+        await c.upsert_project(
+            {
+                "id": "p2",
+                "az_node_id": 11,
+                "az_path": "\\Area\\P1\\P2",
+                "name": "P2",
+                "parent_id": "p1",
+                "archived": 0,
+                "created_at": _now().isoformat(),
+                "updated_at": _now().isoformat(),
+            }
+        )
         rows = await c.list_project_rows()
         rows_by_id = {r["id"]: r for r in rows}
         proj = row_to_project(rows_by_id["p2"])
@@ -102,13 +134,26 @@ async def test_item_to_cache_params_round_trip(tmp_path: Path) -> None:
     c = await _open(tmp_path)
     try:
         item = Item(
-            id=ItemId("i3"), title="t", body="b", is_task=True, done=False,
-            done_at=None, due_at=_now(), snoozed_until=None,
-            project_id=None, tag_ids=frozenset(),
-            created_at=_now(), updated_at=_now(), archived=False,
+            id=ItemId("i3"),
+            title="t",
+            body="b",
+            is_task=True,
+            done=False,
+            done_at=None,
+            due_at=_now(),
+            snoozed_until=None,
+            project_id=None,
+            tag_ids=frozenset(),
+            created_at=_now(),
+            updated_at=_now(),
+            archived=False,
         )
         params = item_to_cache_params(
-            item, az_id=3, state="open", done=False, closed_at=None,
+            item,
+            az_id=3,
+            state="open",
+            done=False,
+            closed_at=None,
         )
         await c.upsert_item(params)
         row = await c.get_item_row("i3")
@@ -122,8 +167,12 @@ async def test_project_to_cache_params_round_trip(tmp_path: Path) -> None:
     c = await _open(tmp_path)
     try:
         project = Project(
-            id=ProjectId("p3"), name="Proj", parent_id=None, archived=False,
-            created_at=_now(), updated_at=_now(),
+            id=ProjectId("p3"),
+            name="Proj",
+            parent_id=None,
+            archived=False,
+            created_at=_now(),
+            updated_at=_now(),
         )
         params = project_to_cache_params(project, az_node_id=20, az_path="\\Area\\Proj")
         await c.upsert_project(params)

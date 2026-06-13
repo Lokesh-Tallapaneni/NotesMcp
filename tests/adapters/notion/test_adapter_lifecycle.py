@@ -28,12 +28,8 @@ _SCHEMA_BODY = {
 
 async def test_adapter_open_close_runs_migrations(tmp_path: Path) -> None:
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
-        mock.get("/v1/databases/db123").mock(
-            return_value=httpx.Response(200, json=_SCHEMA_BODY)
-        )
-        ad = NotionAdapter(
-            token="t", database_id="db123", cache_path=tmp_path / "nt.db"
-        )
+        mock.get("/v1/databases/db123").mock(return_value=httpx.Response(200, json=_SCHEMA_BODY))
+        ad = NotionAdapter(token="t", database_id="db123", cache_path=tmp_path / "nt.db")
         await ad.open()
         try:
             versions = await ad.schema_versions()
@@ -44,12 +40,8 @@ async def test_adapter_open_close_runs_migrations(tmp_path: Path) -> None:
 
 async def test_adapter_idempotent_migrate(tmp_path: Path) -> None:
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
-        mock.get("/v1/databases/db123").mock(
-            return_value=httpx.Response(200, json=_SCHEMA_BODY)
-        )
-        ad = NotionAdapter(
-            token="t", database_id="db123", cache_path=tmp_path / "nt.db"
-        )
+        mock.get("/v1/databases/db123").mock(return_value=httpx.Response(200, json=_SCHEMA_BODY))
+        ad = NotionAdapter(token="t", database_id="db123", cache_path=tmp_path / "nt.db")
         await ad.open()
         try:
             await ad.migrate()
@@ -83,9 +75,7 @@ async def test_open_discovers_custom_title_property(tmp_path: Path) -> None:
         mock.get("/v1/databases/db123").mock(
             return_value=httpx.Response(200, json=schema_with_custom_title)
         )
-        ad = NotionAdapter(
-            token="t", database_id="db123", cache_path=tmp_path / "nt.db"
-        )
+        ad = NotionAdapter(token="t", database_id="db123", cache_path=tmp_path / "nt.db")
         await ad.open()
         try:
             assert ad._title_prop == "Task"

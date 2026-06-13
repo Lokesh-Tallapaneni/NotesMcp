@@ -17,9 +17,7 @@ _BASE = "https://www.googleapis.com"
 class _GoogleDriveStore:
     """Stores the dataset blob as a single Google Drive file."""
 
-    def __init__(
-        self, *, token: str, file_id: str, request_timeout: float = 30.0
-    ) -> None:
+    def __init__(self, *, token: str, file_id: str, request_timeout: float = 30.0) -> None:
         self._token = token
         self._file_id = file_id
         self._timeout = httpx.Timeout(10.0, read=request_timeout)
@@ -28,8 +26,7 @@ class _GoogleDriveStore:
     async def open(self) -> None:
         self._http = httpx.AsyncClient(
             base_url=_BASE,
-            headers={"Authorization": f"Bearer {self._token}",
-                     "User-Agent": "notesmcp/0.x"},
+            headers={"Authorization": f"Bearer {self._token}", "User-Agent": "notesmcp/0.x"},
             timeout=self._timeout,
         )
         try:

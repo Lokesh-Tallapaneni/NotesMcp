@@ -1,6 +1,9 @@
 # Design docs and related documents — kept local, not versioned
 docs/
 
+# Superpowers brainstorm artifacts — local-only mockups and state
+.superpowers/
+
 # Python
 __pycache__/
 *.py[cod]

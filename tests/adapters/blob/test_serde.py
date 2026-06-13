@@ -23,10 +23,18 @@ async def _open(tmp_path: Path, name: str = "blob.db") -> _Cache:
 
 def _item_row(item_id: str, **over: object) -> dict:
     base: dict = dict(
-        id=item_id, title="t", body="", is_task=1, done=0, done_at=None,
-        due_at=None, snoozed_until=None, project_id=None,
+        id=item_id,
+        title="t",
+        body="",
+        is_task=1,
+        done=0,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
         created_at="2026-05-20T00:00:00+00:00",
-        updated_at="2026-05-20T00:00:00+00:00", archived=0,
+        updated_at="2026-05-20T00:00:00+00:00",
+        archived=0,
     )
     base.update(over)
     return base
@@ -44,11 +52,16 @@ async def test_fake_store_roundtrip() -> None:
 async def test_dump_then_load_roundtrip(tmp_path: Path) -> None:
     src = await _open(tmp_path, "src.db")
     try:
-        await src.create_project({
-            "id": "p1", "name": "Work", "parent_id": None, "archived": 0,
-            "created_at": "2026-05-20T00:00:00+00:00",
-            "updated_at": "2026-05-20T00:00:00+00:00",
-        })
+        await src.create_project(
+            {
+                "id": "p1",
+                "name": "Work",
+                "parent_id": None,
+                "archived": 0,
+                "created_at": "2026-05-20T00:00:00+00:00",
+                "updated_at": "2026-05-20T00:00:00+00:00",
+            }
+        )
         await src.create_item(_item_row("i1", title="hello", project_id="p1"))
         tag = await src.get_or_create_tag_row("bug")
         await src.set_item_tag_ids("i1", {tag["id"]})

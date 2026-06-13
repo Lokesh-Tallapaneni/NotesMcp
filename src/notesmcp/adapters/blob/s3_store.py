@@ -78,7 +78,9 @@ class _S3Store:
         )
         try:
             return await http.request(
-                method, self._url, headers=signed,
+                method,
+                self._url,
+                headers=signed,
                 content=payload if payload else None,
             )
         except httpx.HTTPError as e:
@@ -93,16 +95,12 @@ class _S3Store:
             return None
         if resp.status_code == 200:
             return resp.content
-        raise AdapterError(
-            backend=_BACKEND, message=f"s3 download failed: {resp.status_code}"
-        )
+        raise AdapterError(backend=_BACKEND, message=f"s3 download failed: {resp.status_code}")
 
     async def upload(self, data: bytes) -> None:
         resp = await self._send("PUT", data)
         if resp.status_code not in (200, 201):
-            raise AdapterError(
-                backend=_BACKEND, message=f"s3 upload failed: {resp.status_code}"
-            )
+            raise AdapterError(backend=_BACKEND, message=f"s3 upload failed: {resp.status_code}")
 
     def describe(self) -> str:
         return f"s3:{self._bucket}/{self._key}"

@@ -60,9 +60,9 @@ async def test_create_project_with_parent(
     parent = _project(name="Backend")
     await adapter.create_project(parent)
 
-    respx_mock.post(
-        "/wit/classificationnodes/areas/Backend", name="create_child"
-    ).mock(return_value=_area_resp(11, "Sub", "myproj\\Backend\\Sub"))
+    respx_mock.post("/wit/classificationnodes/areas/Backend", name="create_child").mock(
+        return_value=_area_resp(11, "Sub", "myproj\\Backend\\Sub")
+    )
     child = _project(name="Sub", parent_id=parent.id)
     await adapter.create_project(child)
 
@@ -99,9 +99,9 @@ async def test_update_project_patches_node(
     project = _project(name="Backend")
     await adapter.create_project(project)
 
-    respx_mock.patch(
-        "/wit/classificationnodes/areas/Backend", name="update_area"
-    ).mock(return_value=httpx.Response(200, json={"id": 50, "name": "Frontend"}))
+    respx_mock.patch("/wit/classificationnodes/areas/Backend", name="update_area").mock(
+        return_value=httpx.Response(200, json={"id": 50, "name": "Frontend"})
+    )
     updated = replace(project, name="Frontend")
     await adapter.update_project(updated)
 

@@ -26,17 +26,13 @@ def _clock() -> datetime:
 @pytest_asyncio.fixture
 async def gh_tools(tmp_path: Path) -> AsyncIterator[Tools]:
     """Tools wired to a real GitHubAdapter against a respx-mocked GitHub."""
-    with respx.mock(
-        base_url="https://api.github.com", assert_all_called=False
-    ) as mock:
+    with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         mock.get("/repos/o/r", name="probe").mock(
-            return_value=httpx.Response(
-                200, json={}, headers={"X-RateLimit-Remaining": "4999"}
-            )
+            return_value=httpx.Response(200, json={}, headers={"X-RateLimit-Remaining": "4999"})
         )
-        mock.get(
-            "/repos/o/r/labels", params={"per_page": "100"}, name="L"
-        ).mock(return_value=httpx.Response(200, json=[]))
+        mock.get("/repos/o/r/labels", params={"per_page": "100"}, name="L").mock(
+            return_value=httpx.Response(200, json=[])
+        )
         mock.get(
             "/repos/o/r/milestones",
             params={"state": "all", "per_page": "100"},

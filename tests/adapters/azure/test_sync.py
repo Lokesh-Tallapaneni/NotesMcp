@@ -59,9 +59,7 @@ def _register_sync_mocks(
         return_value=httpx.Response(200, json=areas)
     )
     respx_mock.post("/wit/wiql").mock(
-        return_value=httpx.Response(
-            200, json={"workItems": [{"id": i} for i in wiql_ids]}
-        )
+        return_value=httpx.Response(200, json={"workItems": [{"id": i} for i in wiql_ids]})
     )
     respx_mock.get("/wit/workitems").mock(
         return_value=httpx.Response(200, json={"value": work_items})
@@ -138,9 +136,7 @@ async def test_sync_preserves_local_only_fields(
         updated_at=_now(),
         archived=False,
     )
-    respx_mock.post("/wit/workitems/$Task").mock(
-        return_value=httpx.Response(200, json=_wi(201))
-    )
+    respx_mock.post("/wit/workitems/$Task").mock(return_value=httpx.Response(200, json=_wi(201)))
     await adapter.create_item(item)
 
     _register_sync_mocks(
@@ -158,9 +154,7 @@ async def test_sync_preserves_local_only_fields(
     assert cached["due_at"] == due.isoformat()
 
 
-async def test_sync_done_state(
-    adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_sync_done_state(adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter) -> None:
     _register_sync_mocks(
         respx_mock,
         wiql_ids=[301],

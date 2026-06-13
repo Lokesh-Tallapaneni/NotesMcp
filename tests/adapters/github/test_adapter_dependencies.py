@@ -22,9 +22,19 @@ def _now() -> datetime:
 
 def _item(**overrides: object) -> Item:
     base: dict = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -32,8 +42,13 @@ def _item(**overrides: object) -> Item:
 
 def _issue_payload(**overrides: object) -> dict:
     base = {
-        "number": 1, "title": "t", "body": "", "state": "open",
-        "closed_at": None, "milestone": None, "labels": [],
+        "number": 1,
+        "title": "t",
+        "body": "",
+        "state": "open",
+        "closed_at": None,
+        "milestone": None,
+        "labels": [],
         "created_at": "2026-05-18T12:00:00Z",
         "updated_at": "2026-05-18T12:00:00Z",
     }
@@ -62,9 +77,7 @@ async def test_add_dependency_and_list_blockers(
     assert b.id in blocked
 
 
-async def test_remove_dependency(
-    adapter: GitHubAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_remove_dependency(adapter: GitHubAdapter, respx_mock: respx.MockRouter) -> None:
     a = await _create(adapter, respx_mock, 3)
     b = await _create(adapter, respx_mock, 4)
     await adapter.add_dependency(a.id, b.id)
@@ -78,9 +91,7 @@ async def test_self_dependency_raises(adapter: GitHubAdapter, respx_mock: respx.
         await adapter.add_dependency(a.id, a.id)
 
 
-async def test_cycle_raises(
-    adapter: GitHubAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_cycle_raises(adapter: GitHubAdapter, respx_mock: respx.MockRouter) -> None:
     a = await _create(adapter, respx_mock, 6)
     b = await _create(adapter, respx_mock, 7)
     await adapter.add_dependency(a.id, b.id)

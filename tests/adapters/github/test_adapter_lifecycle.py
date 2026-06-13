@@ -16,12 +16,8 @@ pytestmark = pytest.mark.asyncio
 
 async def test_adapter_open_close_runs_migrations(tmp_path: Path) -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r", name="probe").mock(
-            return_value=httpx.Response(200, json={})
-        )
-        ad = GitHubAdapter(
-            token="ghp_x", owner="o", repo="r", cache_path=tmp_path / "gh.db"
-        )
+        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(200, json={}))
+        ad = GitHubAdapter(token="ghp_x", owner="o", repo="r", cache_path=tmp_path / "gh.db")
         await ad.open()
         try:
             versions = await ad.schema_versions()
@@ -32,12 +28,8 @@ async def test_adapter_open_close_runs_migrations(tmp_path: Path) -> None:
 
 async def test_adapter_idempotent_migrate(tmp_path: Path) -> None:
     with respx.mock(base_url="https://api.github.com") as mock:
-        mock.get("/repos/o/r", name="probe").mock(
-            return_value=httpx.Response(200, json={})
-        )
-        ad = GitHubAdapter(
-            token="ghp_x", owner="o", repo="r", cache_path=tmp_path / "gh.db"
-        )
+        mock.get("/repos/o/r", name="probe").mock(return_value=httpx.Response(200, json={}))
+        ad = GitHubAdapter(token="ghp_x", owner="o", repo="r", cache_path=tmp_path / "gh.db")
         await ad.open()
         try:
             await ad.migrate()

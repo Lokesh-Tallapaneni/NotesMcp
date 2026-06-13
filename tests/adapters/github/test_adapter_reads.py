@@ -23,9 +23,19 @@ def _now() -> datetime:
 
 def _item(**overrides: object) -> Item:
     base: dict = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -33,8 +43,12 @@ def _item(**overrides: object) -> Item:
 
 def _project(**overrides: object) -> Project:
     base: dict = dict(
-        id=new_project_id(), name="P", parent_id=None,
-        archived=False, created_at=_now(), updated_at=_now(),
+        id=new_project_id(),
+        name="P",
+        parent_id=None,
+        archived=False,
+        created_at=_now(),
+        updated_at=_now(),
     )
     base.update(overrides)
     return Project(**base)
@@ -42,8 +56,13 @@ def _project(**overrides: object) -> Project:
 
 def _issue_payload(**overrides: object) -> dict:
     base = {
-        "number": 1, "title": "t", "body": "", "state": "open",
-        "closed_at": None, "milestone": None, "labels": [],
+        "number": 1,
+        "title": "t",
+        "body": "",
+        "state": "open",
+        "closed_at": None,
+        "milestone": None,
+        "labels": [],
         "created_at": "2026-05-18T12:00:00Z",
         "updated_at": "2026-05-18T12:00:00Z",
     }
@@ -53,7 +72,10 @@ def _issue_payload(**overrides: object) -> dict:
 
 def _milestone_payload(**overrides: object) -> dict:
     base = {
-        "id": 1000, "number": 1, "title": "P", "state": "open",
+        "id": 1000,
+        "number": 1,
+        "title": "P",
+        "state": "open",
         "created_at": "2026-05-18T12:00:00Z",
         "updated_at": "2026-05-18T12:00:00Z",
     }
@@ -72,9 +94,7 @@ async def _create_item(
     return item
 
 
-async def test_get_item_returns_item(
-    adapter: GitHubAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_get_item_returns_item(adapter: GitHubAdapter, respx_mock: respx.MockRouter) -> None:
     item = await _create_item(adapter, respx_mock, 1, title="hello")
     got = await adapter.get_item(item.id)
     assert got.id == item.id
@@ -107,15 +127,12 @@ async def test_find_items_is_task_false_returns_empty(
     assert results == []
 
 
-async def test_find_items_done_filter(
-    adapter: GitHubAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_find_items_done_filter(adapter: GitHubAdapter, respx_mock: respx.MockRouter) -> None:
     open_item = await _create_item(adapter, respx_mock, 1)
     closed_item = await _create_item(adapter, respx_mock, 2)
     respx_mock.patch("/repos/o/r/issues/2", name="close").mock(
         return_value=httpx.Response(
-            200, json=_issue_payload(number=2, state="closed",
-                                     closed_at="2026-05-18T13:00:00Z")
+            200, json=_issue_payload(number=2, state="closed", closed_at="2026-05-18T13:00:00Z")
         )
     )
     await adapter.update_item(replace(closed_item, done=True, done_at=_now()))
@@ -125,9 +142,7 @@ async def test_find_items_done_filter(
     assert open_item.id in {it.id for it in not_done}
 
 
-async def test_search_returns_matches(
-    adapter: GitHubAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_search_returns_matches(adapter: GitHubAdapter, respx_mock: respx.MockRouter) -> None:
     await _create_item(adapter, respx_mock, 1, title="redis fix")
     await _create_item(adapter, respx_mock, 2, title="postgres upgrade")
     results = await adapter.search("redis")
@@ -180,9 +195,7 @@ async def test_list_projects_filters_archived(
     assert {p.id for p in all_} == {p1.id, p2.id}
 
 
-async def test_list_tags(
-    adapter: GitHubAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_list_tags(adapter: GitHubAdapter, respx_mock: respx.MockRouter) -> None:
     # Use side_effect for sequential responses from the same POST route.
     respx_mock.post("/repos/o/r/labels").mock(
         side_effect=[

@@ -26,9 +26,19 @@ def _now() -> datetime:
 
 def _item(**overrides: object) -> Item:
     base: dict = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_now(), updated_at=_now(), archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_now(),
+        updated_at=_now(),
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -61,9 +71,7 @@ async def test_add_dependency_and_list_blockers(
     assert b.id in blocked
 
 
-async def test_remove_dependency(
-    adapter: NotionAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_remove_dependency(adapter: NotionAdapter, respx_mock: respx.MockRouter) -> None:
     a = _item()
     b = _item()
     respx_mock.post("/v1/pages").mock(return_value=_page_response())
@@ -75,9 +83,7 @@ async def test_remove_dependency(
     assert await adapter.list_blockers(b.id) == []
 
 
-async def test_self_dependency_raises(
-    adapter: NotionAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_self_dependency_raises(adapter: NotionAdapter, respx_mock: respx.MockRouter) -> None:
     a = _item()
     respx_mock.post("/v1/pages").mock(return_value=_page_response())
     await adapter.create_item(a)
@@ -85,9 +91,7 @@ async def test_self_dependency_raises(
         await adapter.add_dependency(a.id, a.id)
 
 
-async def test_cycle_raises(
-    adapter: NotionAdapter, respx_mock: respx.MockRouter
-) -> None:
+async def test_cycle_raises(adapter: NotionAdapter, respx_mock: respx.MockRouter) -> None:
     a = _item()
     b = _item()
     respx_mock.post("/v1/pages").mock(return_value=_page_response())

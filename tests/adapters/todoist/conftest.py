@@ -41,9 +41,7 @@ def respx_mock() -> respx.MockRouter:
 
 
 @pytest_asyncio.fixture
-async def adapter(
-    tmp_path: Path, respx_mock: respx.MockRouter
-) -> AsyncIterator[TodoistAdapter]:
+async def adapter(tmp_path: Path, respx_mock: respx.MockRouter) -> AsyncIterator[TodoistAdapter]:
     """A `TodoistAdapter` opened against a temp cache and a respx-mocked API."""
     respx_mock.post("/api/v1/sync", name="probe").mock(
         return_value=httpx.Response(200, json=_PROBE_RESPONSE)

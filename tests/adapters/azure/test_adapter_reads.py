@@ -23,9 +23,19 @@ _NOW = datetime(2026, 5, 20, 12, 0, tzinfo=UTC)
 
 def _item(**overrides: object) -> Item:
     base: dict[str, Any] = dict(
-        id=new_item_id(), title="t", body="", is_task=True, done=False,
-        done_at=None, due_at=None, snoozed_until=None, project_id=None,
-        tag_ids=frozenset(), created_at=_NOW, updated_at=_NOW, archived=False,
+        id=new_item_id(),
+        title="t",
+        body="",
+        is_task=True,
+        done=False,
+        done_at=None,
+        due_at=None,
+        snoozed_until=None,
+        project_id=None,
+        tag_ids=frozenset(),
+        created_at=_NOW,
+        updated_at=_NOW,
+        archived=False,
     )
     base.update(overrides)
     return Item(**base)
@@ -33,8 +43,12 @@ def _item(**overrides: object) -> Item:
 
 def _project(**overrides: object) -> Project:
     base: dict[str, Any] = dict(
-        id=new_project_id(), name="P", parent_id=None,
-        archived=False, created_at=_NOW, updated_at=_NOW,
+        id=new_project_id(),
+        name="P",
+        parent_id=None,
+        archived=False,
+        created_at=_NOW,
+        updated_at=_NOW,
     )
     base.update(overrides)
     return Project(**base)
@@ -85,6 +99,7 @@ def _make_create_handler() -> Callable[[httpx.Request], httpx.Response]:
             counters["node"] += 1
             node_id = counters["node"]
             import json as _json
+
             try:
                 payload = _json.loads(request.content)
                 name = payload.get("name", "node")
@@ -102,6 +117,7 @@ def _make_create_handler() -> Callable[[httpx.Request], httpx.Response]:
 # ---------------------------------------------------------------------------
 # Item reads
 # ---------------------------------------------------------------------------
+
 
 async def test_get_item_returns_item(
     adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter
@@ -182,6 +198,7 @@ async def test_search_returns_matches(
 # Project reads
 # ---------------------------------------------------------------------------
 
+
 async def test_get_project_returns_project(
     adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter
 ) -> None:
@@ -217,9 +234,8 @@ async def test_list_projects_filters_archived(
 # Tag reads
 # ---------------------------------------------------------------------------
 
-async def test_list_tags(
-    adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter
-) -> None:
+
+async def test_list_tags(adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter) -> None:
     await adapter.get_or_create_tag("bug")
     await adapter.get_or_create_tag("feat")
     tags = await adapter.list_tags()
