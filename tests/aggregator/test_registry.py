@@ -5,6 +5,7 @@ import pytest
 from notesmcp.aggregator.registry import build_sources
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.errors import ConfigError
 
 
 @pytest.mark.asyncio
@@ -26,7 +27,7 @@ async def test_registry_unknown_source_raises(tmp_path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        with pytest.raises(KeyError):
+        with pytest.raises(ConfigError):
             await build_sources(names=["nonexistent"], cache=cache, settings=Settings())
     finally:
         await cache.close()
