@@ -533,41 +533,6 @@ ul.bare{list-style:none}
 /* Empty-state CTA — softer cream border feels more invitational than dashed */
 :root[data-theme="light"] .empty-state{border-style:solid; border-color:var(--rule)}
 
-/* ---------- SETTINGS FORM CONTROLS ---------- */
-.field-row{margin:12px 0}
-.field-label{
-  font-family:var(--font-display);
-  font-size:11px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
-  color:var(--text-2);
-  display:flex;
-  align-items:center;
-  gap:10px;
-  margin-bottom:4px;
-}
-.field-input{
-  font-family:var(--font-display);
-  width:100%;
-  max-width:460px;
-  background:var(--ink-1);
-  color:var(--text-0);
-  border:1px solid var(--rule);
-  padding:8px 10px;
-  font-size:13px;
-}
-.field-input:focus{outline:none; border-color:var(--amber)}
-textarea.field-input{max-width:none; width:100%}
-.state-pill{
-  font-size:9px;
-  letter-spacing:.14em;
-  padding:2px 6px;
-  border:1px solid var(--rule);
-}
-.state-pill.state-env{color:var(--green); border-color:rgba(135,169,107,.4)}
-.state-pill.state-saved{color:var(--cyan); border-color:rgba(125,211,252,.4)}
-.state-pill.state-unset{color:var(--amber); border-color:var(--amber-dim)}
-
 /* ---------- RESPONSIVE ---------- */
 @media (max-width: 880px){
   .topbar{flex-wrap:wrap}

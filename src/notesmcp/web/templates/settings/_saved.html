@@ -1,16 +1,167 @@
 {% extends "base.html" %}
 {% block title %}Saved — NotesMCP{% endblock %}
 {% block content %}
-<div class="page-title"><h1>Saved</h1><div class="crumb">{{ source }}</div></div>
-<section class="section">
-  <div class="section-body">
-    <p class="empty-line" style="color:var(--green)">
-      Credentials saved and source rebuilt.
-      {% if health.latency_ms is defined %}
-        Health check: {{ "%.0f"|format(health.latency_ms) }} ms.
-      {% endif %}
-    </p>
-    <a class="cta" href="/settings" style="margin-top:14px">← Back to settings</a>
+<style>
+.commit-strip{
+  display:flex;flex-direction:column;
+  gap:0;
+  border:1px solid var(--green);
+  background:var(--ink-1);
+  margin:40px 0 24px;
+  opacity:0;transform:translateY(8px);
+  animation:sectionIn .55s var(--reveal) forwards;
+}
+.commit-strip__head{
+  display:flex;align-items:center;gap:14px;
+  padding:14px 22px;
+  background:var(--chip-local-bg);
+  border-bottom:1px solid var(--green);
+}
+.commit-strip__head .stamp{
+  font-family:var(--font-display);
+  font-weight:800;
+  font-size:10px;
+  letter-spacing:.28em;
+  text-transform:uppercase;
+  color:var(--green);
+  padding:3px 9px;
+  border:1px solid var(--green);
+  background:rgba(0,0,0,.18);
+}
+:root[data-theme="light"] .commit-strip__head .stamp{background:rgba(0,0,0,.06)}
+.commit-strip__head .title{
+  font-family:var(--font-display);
+  font-weight:700;
+  font-size:14px;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  color:var(--text-0);
+}
+.commit-strip__head .source-name{
+  margin-left:auto;
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.22em;
+  color:var(--green);
+  text-transform:uppercase;
+}
+
+.commit-grid{
+  display:grid;
+  grid-template-columns:1fr 1fr 1fr;
+  border-bottom:1px solid var(--rule);
+}
+@media (max-width:720px){.commit-grid{grid-template-columns:1fr}}
+.commit-grid > div{
+  padding:14px 20px;
+  border-right:1px solid var(--rule);
+  font-family:var(--font-display);
+}
+.commit-grid > div:last-child{border-right:none}
+@media (max-width:720px){
+  .commit-grid > div{border-right:none;border-bottom:1px dashed var(--rule)}
+  .commit-grid > div:last-child{border-bottom:none}
+}
+.commit-grid .label{
+  font-size:9.5px;
+  letter-spacing:.26em;
+  text-transform:uppercase;
+  color:var(--text-3);
+  margin-bottom:6px;
+}
+.commit-grid .value{
+  font-size:18px;
+  font-weight:700;
+  letter-spacing:.04em;
+  color:var(--text-0);
+}
+.commit-grid .value small{
+  font-size:10px;
+  font-weight:400;
+  color:var(--text-2);
+  margin-left:6px;
+  letter-spacing:.14em;
+  text-transform:uppercase;
+}
+.commit-grid .value.is-green{color:var(--green)}
+.commit-grid .value.is-cyan{color:var(--cyan)}
+
+.commit-log{
+  padding:18px 22px;
+  font-family:var(--font-display);
+  font-size:13px;
+  line-height:1.65;
+  color:var(--text-1);
+}
+.commit-log .step{display:flex;align-items:baseline;gap:10px}
+.commit-log .step + .step{margin-top:6px}
+.commit-log .step b{
+  font-size:11px;
+  color:var(--green);
+  letter-spacing:.06em;
+  flex-shrink:0;
+}
+
+.commit-strip__actions{
+  display:flex;align-items:center;justify-content:space-between;
+  border-top:1px dashed var(--rule);
+  padding:12px 22px;
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  color:var(--text-3);
+}
+.commit-strip__actions a{color:var(--amber);border-bottom:1px dotted var(--amber-dim)}
+.commit-strip__actions a:hover{border-bottom-style:solid}
+.commit-strip__actions .primary{
+  font-weight:700;
+  font-size:10.5px;
+  letter-spacing:.26em;
+  border:1px solid var(--amber-dim);
+  padding:7px 14px;
+  color:var(--amber);
+  text-decoration:none;
+  border-bottom:1px solid var(--amber-dim);
+  transition:all .15s ease;
+}
+.commit-strip__actions .primary:hover{
+  background:var(--amber);
+  color:var(--ink-0);
+  border-color:var(--amber);
+  border-bottom-color:var(--amber);
+  box-shadow:0 0 14px rgba(247,181,0,.35);
+}
+</style>
+
+<div class="commit-strip">
+  <div class="commit-strip__head">
+    <span class="stamp">✓ OK</span>
+    <span class="title">Credentials saved</span>
+    <span class="source-name">// {{ source }}</span>
   </div>
-</section>
+  <div class="commit-grid">
+    <div>
+      <div class="label">trial result</div>
+      <div class="value is-green">healthy</div>
+    </div>
+    <div>
+      <div class="label">latency</div>
+      <div class="value is-cyan">{{ "%.0f"|format(health.latency_ms) if health.latency_ms is defined else "—" }}<small>ms</small></div>
+    </div>
+    <div>
+      <div class="label">hot-reload</div>
+      <div class="value">complete<small>no restart</small></div>
+    </div>
+  </div>
+  <div class="commit-log">
+    <div class="step"><b>1 ▸</b><span>Submitted credentials validated against the live provider.</span></div>
+    <div class="step"><b>2 ▸</b><span>Values encrypted (Fernet + PBKDF2) and written to the credential store.</span></div>
+    <div class="step"><b>3 ▸</b><span>Source instance rebuilt in place under its per-source lock — sync resumes on the next cycle.</span></div>
+  </div>
+  <div class="commit-strip__actions">
+    <span>// you can configure another source</span>
+    <a class="primary" href="/settings">← back to settings</a>
+  </div>
+</div>
 {% endblock %}

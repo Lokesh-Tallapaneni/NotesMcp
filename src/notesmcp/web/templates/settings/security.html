@@ -1,52 +1,302 @@
 {% extends "base.html" %}
 {% block title %}Access control — NotesMCP{% endblock %}
 {% block content %}
-<div class="page-title">
+<style>
+/* ============================================================
+   /SETTINGS/SECURITY — access-control parchment
+   ============================================================ */
+
+.ac-meta{
+  display:flex;align-items:baseline;justify-content:space-between;
+  gap:24px;
+  margin-bottom:22px;
+  opacity:0; transform:translateY(-6px);
+  animation:sectionIn .6s var(--reveal) forwards;
+}
+.ac-meta .breadcrumb{
+  display:flex;align-items:baseline;gap:14px;
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.28em;
+  text-transform:uppercase;
+  color:var(--text-3);
+}
+.ac-meta .breadcrumb a{
+  border-bottom:1px dotted var(--text-3);
+  color:var(--text-2);
+}
+.ac-meta .breadcrumb a:hover{color:var(--amber);border-bottom-color:var(--amber-dim)}
+.ac-meta h1{
+  font-family:var(--font-display);
+  font-weight:800;
+  font-size:32px;
+  letter-spacing:.01em;
+  color:var(--text-0);
+  margin-top:6px;
+  line-height:1;
+}
+.ac-meta .sub{
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  color:var(--text-2);
+  margin-top:8px;
+}
+.ac-meta .sub b{color:var(--amber);font-weight:500}
+
+.parchment{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  border:1px solid var(--rule);
+  background:var(--ink-1);
+  opacity:0;transform:translateY(8px);
+  animation:sectionIn .65s var(--reveal) .06s forwards;
+}
+@media (max-width:880px){.parchment{grid-template-columns:1fr}}
+
+.parchment-col{
+  padding:22px 24px;
+  position:relative;
+}
+.parchment-col + .parchment-col{
+  border-left:1px solid var(--rule);
+}
+@media (max-width:880px){.parchment-col + .parchment-col{border-left:none;border-top:1px solid var(--rule)}}
+
+.parchment-col__head{
+  display:flex;align-items:baseline;justify-content:space-between;
+  gap:14px;
+  padding-bottom:10px;
+  border-bottom:1px dashed var(--rule);
+  margin-bottom:14px;
+}
+.parchment-col__head h2{
+  font-family:var(--font-display);
+  font-weight:800;
+  font-size:13px;
+  letter-spacing:.28em;
+  text-transform:uppercase;
+  color:var(--text-0);
+}
+.parchment-col__head h2 .stamp{
+  display:inline-block;
+  font-size:9px;
+  letter-spacing:.22em;
+  padding:2px 6px;
+  border:1px solid var(--amber-dim);
+  color:var(--amber);
+  margin-left:8px;
+  vertical-align:2px;
+}
+.parchment-col__head .marker{
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  color:var(--text-3);
+}
+
+.parchment-textarea{
+  font-family:var(--font-display);
+  font-size:12.5px;
+  letter-spacing:.04em;
+  line-height:1.6;
+  width:100%;
+  background:var(--ink-0);
+  border:1px solid var(--rule);
+  color:var(--text-0);
+  padding:12px 14px;
+  resize:vertical;
+  min-height:140px;
+}
+.parchment-textarea::placeholder{color:var(--text-3); font-style:italic}
+.parchment-textarea:focus{
+  outline:none;
+  border-color:var(--amber);
+  box-shadow:inset 0 0 0 1px var(--amber);
+  background:var(--ink-1);
+}
+
+.parchment-help{
+  font-family:var(--font-body);
+  font-style:italic;
+  font-size:11.5px;
+  line-height:1.55;
+  color:var(--text-2);
+  margin-top:10px;
+}
+.parchment-help code{
+  font-family:var(--font-display);
+  font-style:normal;
+  color:var(--amber);
+  background:rgba(0,0,0,.20);
+  padding:1px 5px;
+  font-size:11px;
+}
+:root[data-theme="light"] .parchment-help code{background:rgba(0,0,0,.06)}
+
+/* Toggles row — full-width strip below the split */
+.toggles{
+  padding:22px 24px;
+  border-top:1px solid var(--rule);
+  background:var(--ink-1);
+  display:flex;flex-direction:column;gap:14px;
+}
+.toggle-row{
+  display:grid;
+  grid-template-columns:auto 1fr;
+  align-items:center;
+  gap:18px;
+  padding:8px 0;
+  cursor:pointer;
+}
+.toggle-row input[type="checkbox"]{position:absolute;opacity:0;pointer-events:none}
+.toggle-box{
+  font-family:var(--font-display);
+  font-weight:800;
+  font-size:13px;
+  letter-spacing:0;
+  color:var(--text-2);
+  border:1px solid var(--rule-bright);
+  padding:4px 10px;
+  background:var(--ink-0);
+  transition:all .15s ease;
+  user-select:none;
+  min-width:46px;
+  text-align:center;
+}
+.toggle-box::before{content:"[ ]"}
+.toggle-row input[type="checkbox"]:checked + .toggle-box{
+  color:var(--amber);
+  border-color:var(--amber);
+  background:rgba(247,181,0,.08);
+  box-shadow:0 0 12px rgba(247,181,0,.25);
+}
+.toggle-row input[type="checkbox"]:checked + .toggle-box::before{content:"[X]"}
+.toggle-row input[type="checkbox"]:focus-visible + .toggle-box{
+  outline:1px dashed var(--amber);
+  outline-offset:3px;
+}
+.toggle-label{
+  font-family:var(--font-display);
+  font-size:12px;
+  letter-spacing:.04em;
+  color:var(--text-0);
+}
+.toggle-label small{
+  display:block;
+  font-family:var(--font-body);
+  font-style:italic;
+  font-size:11px;
+  letter-spacing:0;
+  color:var(--text-2);
+  margin-top:3px;
+}
+.toggle-label code{
+  font-family:var(--font-display);
+  font-style:normal;
+  color:var(--amber);
+  background:rgba(0,0,0,.18);
+  padding:1px 5px;
+}
+:root[data-theme="light"] .toggle-label code{background:rgba(0,0,0,.06)}
+
+/* Submit strip */
+.parchment-submit{
+  display:flex;align-items:center;justify-content:space-between;
+  border-top:1px solid var(--rule);
+  background:var(--ink-1);
+  padding:16px 24px;
+  gap:14px;
+}
+.parchment-submit .meta{
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  color:var(--text-3);
+}
+.parchment-submit button{
+  font-family:var(--font-display);
+  font-weight:700;
+  font-size:11px;
+  letter-spacing:.26em;
+  text-transform:uppercase;
+  background:transparent;
+  color:var(--amber);
+  border:1px solid var(--amber-dim);
+  padding:10px 22px;
+  cursor:pointer;
+  transition:all .15s ease;
+}
+.parchment-submit button:hover{
+  background:var(--amber);
+  color:var(--ink-0);
+  box-shadow:0 0 16px rgba(247,181,0,.4);
+}
+</style>
+
+<div class="ac-meta">
   <div>
+    <div class="breadcrumb"><a href="/settings">← Settings</a><span>/</span><span>Access control</span></div>
     <h1>Access control</h1>
-    <div class="crumb">origin allowlist · IP allowlist · master-key gate</div>
+    <p class="sub">middleware gates every request &middot; <b>defaults permissive</b> until you save</p>
   </div>
-  <a class="cta" href="/settings" style="padding:4px 10px;font-size:10px;text-decoration:none">← Settings</a>
+  <div class="ac-meta-right" style="text-align:right">
+    <div class="breadcrumb" style="justify-content:flex-end">// LIVE</div>
+  </div>
 </div>
-<form method="post" action="/settings/security" class="dashboard">
-  <section class="section">
-    <div class="section-head"><span>Allowed origins <span class="marker">// one per line</span></span></div>
-    <div class="section-body">
-      <textarea class="field-input" name="allowed_origins" rows="6"
-                placeholder="https://example.com&#10;http://192.168.1.19:8765"
-                style="font-family:var(--font-display);font-size:11.5px;">{{ cfg.allowed_origins|join('\n') }}</textarea>
-      <p class="muted" style="font-size:10.5px;margin-top:6px">
-        Empty = allow all. Origin is the <code>scheme://host[:port]</code> of the request's Origin (or Referer fallback). Browser-issued requests without a matching origin are refused with 403.
+
+<form method="post" action="/settings/security">
+  <div class="parchment">
+    <div class="parchment-col">
+      <div class="parchment-col__head">
+        <h2>Allowed origins<span class="stamp">CORS</span></h2>
+        <span class="marker">one per line</span>
+      </div>
+      <textarea class="parchment-textarea" name="allowed_origins" rows="8"
+                placeholder="https://example.com&#10;http://192.168.1.19:8765">{{ cfg.allowed_origins|join('\n') }}</textarea>
+      <p class="parchment-help">
+        Empty list ⇒ <b>allow all</b>. The check matches <code>scheme://host[:port]</code> from the request's <code>Origin</code> (or falls back to <code>Referer</code>). Requests without either header pass — the IP gate covers them.
       </p>
     </div>
-  </section>
 
-  <section class="section">
-    <div class="section-head"><span>Allowed IPs / CIDRs <span class="marker">// one per line</span></span></div>
-    <div class="section-body">
-      <textarea class="field-input" name="allowed_ips" rows="6"
-                placeholder="192.168.1.0/24&#10;10.0.0.0/8"
-                style="font-family:var(--font-display);font-size:11.5px;">{{ cfg.allowed_ips|join('\n') }}</textarea>
-      <p class="muted" style="font-size:10.5px;margin-top:6px">
-        Empty = allow all. Both single addresses (<code>192.168.1.19</code>) and CIDRs accepted.
+    <div class="parchment-col">
+      <div class="parchment-col__head">
+        <h2>Allowed IPs<span class="stamp">CIDR</span></h2>
+        <span class="marker">one per line</span>
+      </div>
+      <textarea class="parchment-textarea" name="allowed_ips" rows="8"
+                placeholder="192.168.1.0/24&#10;10.0.0.0/8&#10;127.0.0.1">{{ cfg.allowed_ips|join('\n') }}</textarea>
+      <p class="parchment-help">
+        Empty list ⇒ <b>allow all</b>. Single addresses (<code>192.168.1.19</code>) or CIDR ranges (<code>10.0.0.0/8</code>). Mismatched requests return <code>403 {"error":"ip_not_allowed"}</code>.
       </p>
     </div>
-  </section>
+  </div>
 
-  <section class="section">
-    <div class="section-head"><span>Toggles</span></div>
-    <div class="section-body">
-      <label class="field-label" style="display:block;margin:8px 0">
-        <input type="checkbox" name="require_master_key_for_dashboard" {% if cfg.require_master_key_for_dashboard %}checked{% endif %}>
-        Require master-key sign-in for the whole dashboard (not just <code>/settings</code>)
-      </label>
-      <label class="field-label" style="display:block;margin:8px 0">
-        <input type="checkbox" name="trust_proxy_headers" {% if cfg.trust_proxy_headers %}checked{% endif %}>
-        Trust <code>X-Forwarded-For</code> (enable only behind a trusted reverse proxy)
-      </label>
-    </div>
-  </section>
+  <div class="toggles">
+    <label class="toggle-row">
+      <input type="checkbox" name="require_master_key_for_dashboard" {% if cfg.require_master_key_for_dashboard %}checked{% endif %}>
+      <span class="toggle-box"></span>
+      <span class="toggle-label">
+        Require master-key sign-in for the entire dashboard
+        <small>Currently <code>/settings/*</code> is gated. Enable this to gate <code>/dashboard</code>, <code>/today</code>, <code>/inbox</code>, <code>/search</code> too.</small>
+      </span>
+    </label>
+    <label class="toggle-row">
+      <input type="checkbox" name="trust_proxy_headers" {% if cfg.trust_proxy_headers %}checked{% endif %}>
+      <span class="toggle-box"></span>
+      <span class="toggle-label">
+        Trust <code>X-Forwarded-For</code> for client IP
+        <small>Enable <strong>only</strong> if NotesMCP runs behind a reverse proxy you control. Otherwise an attacker could spoof their IP and bypass the allowlist.</small>
+      </span>
+    </label>
+  </div>
 
-  <button class="cta" type="submit" style="margin-top:14px">Save</button>
+  <div class="parchment-submit">
+    <span class="meta">// changes take effect on the next request</span>
+    <button type="submit">▸ Save access rules</button>
+  </div>
 </form>
 {% endblock %}
