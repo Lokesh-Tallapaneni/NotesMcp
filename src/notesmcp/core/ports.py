@@ -1,7 +1,27 @@
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypedDict, runtime_checkable
 
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+
+
+class BackendInfo(TypedDict):
+    """Identity + capability snapshot for the active storage backend.
+
+    `identity` is a small dict of human-meaningful identifiers (e.g.
+    `{"repo": "owner/name"}` for GitHub, `{"path": "notesmcp.db"}` for
+    SQLite). It must NOT contain credentials, tokens, or URLs with
+    embedded auth — those are redacted at the adapter boundary.
+
+    `is_remote` reflects whether the dashboard should show a "Sync now"
+    button for this backend — i.e. whether the backend has a separate
+    remote source of truth that needs to be pulled into the local cache.
+    SQLite and Postgres return `False` even though Postgres is networked,
+    because the database itself is the source of truth.
+    """
+
+    backend: str
+    identity: dict[str, str]
+    is_remote: bool
 
 
 @runtime_checkable
@@ -12,6 +32,7 @@ class StorageAdapter(Protocol):
     async def close(self) -> None: ...
     async def migrate(self) -> None: ...
     async def sync(self) -> None: ...
+    async def backend_info(self) -> BackendInfo: ...
     async def schema_versions(self) -> list[int]: ...
 
     async def get_item(self, item_id: ItemId) -> Item: ...

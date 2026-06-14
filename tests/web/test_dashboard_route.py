@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import asyncio
+
+from veloce import TestClient
+
+from notesmcp.core.services import ItemService
+from notesmcp.web.app import create_app
+from tests.core.fake_adapter import FakeAdapter
+
+
+def _client_with_items(*titles: str) -> TestClient:
+    a = FakeAdapter()
+    svc = ItemService(adapter=a)
+    for t in titles:
+        asyncio.run(svc.add_item(title=t))
+    return TestClient(create_app(service=svc))
+
+
+def test_get_dashboard_returns_200_with_section_markers() -> None:
+    c = _client_with_items("alpha", "bravo")
+    r = c.get("/dashboard")
+    assert r.status_code == 200
+    body = r.text
+    for marker in (
+        'data-section="backend"',
+        'data-section="kpis"',
+        'data-section="backlog"',
+        'data-section="recent"',
+        'data-section="projects"',
+        'data-section="tags"',
+    ):
+        assert marker in body, marker
+
+
+def test_get_dashboard_empty_state() -> None:
+    c = _client_with_items()
+    r = c.get("/dashboard")
+    assert r.status_code == 200
+    assert 'data-section="empty"' in r.text
+
+
+def test_post_dashboard_sync_local_returns_400() -> None:
+    c = _client_with_items("only")
+    r = c.post("/api/dashboard/sync")
+    assert r.status_code == 400
+    payload = r.json()
+    assert payload["code"] == "not_remote"
+
+
+def test_post_dashboard_sync_remote_returns_202() -> None:
+    class _RemoteFake(FakeAdapter):
+        def __init__(self) -> None:
+            super().__init__()
+            self.sync_calls = 0
+
+        async def backend_info(self) -> dict:  # type: ignore[override]
+            return {"backend": "fake-remote", "identity": {}, "is_remote": True}
+
+        async def sync(self) -> None:  # type: ignore[override]
+            self.sync_calls += 1
+
+    a = _RemoteFake()
+    svc = ItemService(adapter=a)
+    c = TestClient(create_app(service=svc))
+    r = c.post("/api/dashboard/sync")
+    assert r.status_code == 202
+    # sync runs in background; drain the TestClient's event loop one tick
+    c._loop.run_until_complete(asyncio.sleep(0.05))
+    assert a.sync_calls == 1

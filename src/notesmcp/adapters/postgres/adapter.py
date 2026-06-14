@@ -14,6 +14,7 @@ from notesmcp.adapters.postgres._row import item_to_params, row_to_item, row_to_
 from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId, new_tag_id
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.ports import BackendInfo
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,17 @@ class PostgresAdapter:
 
     async def sync(self) -> None:
         return None
+
+    async def backend_info(self) -> BackendInfo:
+        parts = urlsplit(self._url)
+        identity: dict[str, str] = {}
+        if parts.hostname:
+            identity["host"] = parts.hostname
+        if parts.port:
+            identity["port"] = str(parts.port)
+        if parts.path and parts.path != "/":
+            identity["database"] = parts.path.lstrip("/")
+        return {"backend": _BACKEND, "identity": identity, "is_remote": False}
 
     async def schema_versions(self) -> list[int]:
         pool = self._require_pool()

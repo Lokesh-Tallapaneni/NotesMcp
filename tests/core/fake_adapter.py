@@ -9,6 +9,7 @@ from typing import Any
 from notesmcp.core.errors import ConflictError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, new_tag_id
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.ports import BackendInfo
 
 
 class FakeAdapter:
@@ -34,6 +35,9 @@ class FakeAdapter:
 
     async def sync(self) -> None:
         return None
+
+    async def backend_info(self) -> BackendInfo:
+        return {"backend": "fake", "identity": {}, "is_remote": False}
 
     async def schema_versions(self) -> list[int]:
         return [1]

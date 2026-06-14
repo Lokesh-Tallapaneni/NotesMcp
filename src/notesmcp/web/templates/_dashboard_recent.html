@@ -1,0 +1,73 @@
+<style>
+.recent-list{padding:0}
+.recent-row{
+  display:grid;
+  grid-template-columns:78px 1fr auto;
+  align-items:baseline;
+  gap:14px;
+  padding:11px 18px;
+  border-bottom:1px dashed var(--rule);
+  transition:background .12s ease;
+}
+.recent-row:last-child{border-bottom:none}
+.recent-row:hover{background: var(--hover-tint)}
+
+.kind{
+  font-family:var(--font-display);
+  font-weight:700;
+  font-size:9.5px;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  padding:3px 8px;
+  border:1px solid var(--rule);
+  color:var(--text-2);
+  text-align:center;
+  justify-self:start;
+  background:var(--ink-2);
+}
+.kind.kind-created  {color:var(--cyan); border-color:rgba(125,211,252,.35); background:rgba(125,211,252,.06)}
+.kind.kind-completed{color:var(--green);border-color:rgba(135,169,107,.35); background:rgba(135,169,107,.06)}
+.kind.kind-edited   {color:var(--amber);border-color:var(--amber-dim);     background: var(--chip-warn-bg)}
+.kind.kind-archived {color:var(--text-2);border-color:var(--rule);          background:var(--ink-3)}
+
+.recent-row .title{
+  color:var(--text-0);
+  border:none;
+  font-size:13px;
+  line-height:1.4;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.recent-row .title:hover{color:var(--amber)}
+.recent-row .when{
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.16em;
+  color:var(--text-3);
+  text-transform:uppercase;
+  white-space:nowrap;
+}
+</style>
+
+<section class="section" data-section="recent">
+  <div class="section-head">
+    <span>Recent Activity <span class="marker">// last 10 events</span></span>
+    <span class="marker">newest first</span>
+  </div>
+  {% if view.recent %}
+    <div class="recent-list">
+      {% for e in view.recent %}
+        <div class="recent-row">
+          <span class="kind kind-{{ e.kind }}">{{ e.kind }}</span>
+          <a class="title" href="/item/{{ e.item_id }}">{{ e.title }}</a>
+          <span class="when">{{ e.relative_label }}</span>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="section-body">
+      <p class="empty-line">No activity yet — capture something to seed the feed.</p>
+    </div>
+  {% endif %}
+</section>

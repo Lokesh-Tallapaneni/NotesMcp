@@ -11,6 +11,7 @@ from notesmcp.adapters.sqlite._row import item_to_params, row_to_item, row_to_pr
 from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId, new_tag_id
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.ports import BackendInfo
 
 _BACKEND = "sqlite"
 _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
@@ -73,6 +74,9 @@ class SQLiteAdapter:
 
     async def sync(self) -> None:
         return None
+
+    async def backend_info(self) -> BackendInfo:
+        return {"backend": _BACKEND, "identity": {"path": self._path.name}, "is_remote": False}
 
     async def schema_versions(self) -> list[int]:
         conn = self._require_conn()

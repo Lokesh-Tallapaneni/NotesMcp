@@ -9,7 +9,9 @@ from typing import Annotated, Any
 from veloce import (
     Body,
     Jinja2Templates,
+    JSONResponse,
     Request,
+    Response,
     Veloce,
 )
 
@@ -18,6 +20,7 @@ from notesmcp.config import Settings
 from notesmcp.core.services import ItemService
 from notesmcp.logging_setup import configure_logging
 from notesmcp.serialization import serialize_item
+from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.errors import register_error_handlers
 
 logger = logging.getLogger(__name__)
@@ -43,6 +46,7 @@ def create_app(*, service: ItemService, settings: Settings | None = None) -> Vel
     app.state.service = service
     app.state.settings = settings or Settings()
     app.state.templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
+    app.state.dashboard = DashboardService(service=service, settings=app.state.settings)
     app.mount_static(prefix="/static", directory=str(_STATIC_DIR))
 
     @app.middleware("http")  # type: ignore[untyped-decorator]
@@ -277,6 +281,30 @@ def _register_ui_routes(app: Veloce) -> None:
                 "rendered_body": render_markdown(view.item.body),
             },
         )
+
+    @app.get("/dashboard")
+    async def _dashboard(request: Request):  # type: ignore[no-untyped-def]
+        ds: DashboardService = app.state.dashboard
+        view = await ds.build_view()
+        return templates.TemplateResponse(
+            "dashboard.html",
+            {"view_title": "Dashboard", "view": view},
+        )
+
+    @app.post("/api/dashboard/sync")
+    async def _dashboard_sync() -> Response:
+        ds: DashboardService = app.state.dashboard
+        info = await svc.backend_info()
+        if not info["is_remote"]:
+            return JSONResponse(
+                {
+                    "code": "not_remote",
+                    "message": f"backend {info['backend']} has no remote to sync",
+                },
+                status_code=400,
+            )
+        scheduled = ds.schedule_sync()
+        return Response(status_code=202 if scheduled else 200)
 
 
 def main() -> None:

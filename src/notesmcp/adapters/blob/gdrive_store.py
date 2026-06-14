@@ -17,9 +17,12 @@ _BASE = "https://www.googleapis.com"
 class _GoogleDriveStore:
     """Stores the dataset blob as a single Google Drive file."""
 
+    name = "gdrive"
+
     def __init__(self, *, token: str, file_id: str, request_timeout: float = 30.0) -> None:
         self._token = token
         self._file_id = file_id
+        self.identity: dict[str, str] = {"file_id": file_id}
         self._timeout = httpx.Timeout(10.0, read=request_timeout)
         self._http: httpx.AsyncClient | None = None
 

@@ -21,10 +21,9 @@ from notesmcp.adapters.blob.cache import _Cache
 from notesmcp.core.errors import CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.ports import BackendInfo
 
 logger = logging.getLogger(__name__)
-
-_BACKEND = "blob"
 
 
 class BlobAdapter:
@@ -64,6 +63,13 @@ class BlobAdapter:
     async def _flush(self) -> None:
         await self._store.upload(await dump_document(self._cache))
 
+    async def backend_info(self) -> BackendInfo:
+        return {
+            "backend": self._store.name,
+            "identity": dict(self._store.identity),
+            "is_remote": True,
+        }
+
     async def sync(self) -> None:
         await self._load()
         await self._cache.set_sync_state("last_sync_at", datetime.now(UTC).isoformat())
@@ -77,7 +83,7 @@ class BlobAdapter:
         project_rows = await self._cache.list_project_rows(include_archived=True)
         tag_rows = await self._cache.list_tag_rows()
         return {
-            "backend": _BACKEND,
+            "backend": self._store.name,
             "store": self._store.describe(),
             "last_sync_at": last_sync,
             "items_cached": len(item_rows),

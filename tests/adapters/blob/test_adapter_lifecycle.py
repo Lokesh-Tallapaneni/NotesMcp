@@ -26,7 +26,7 @@ async def test_satisfies_storage_protocol(adapter: BlobAdapter) -> None:
 async def test_open_with_empty_store_starts_blank(adapter: BlobAdapter) -> None:
     status = await adapter.sync_status()
     assert status["items_cached"] == 0
-    assert status["backend"] == "blob"
+    assert status["backend"] == "fake"
 
 
 async def test_sync_loads_from_store(tmp_path: Path) -> None:

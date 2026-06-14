@@ -34,6 +34,7 @@ from notesmcp.core.errors import (
 )
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.ports import BackendInfo
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +86,13 @@ class GitHubAdapter:
 
     async def schema_versions(self) -> list[int]:
         return await self._cache.schema_versions()
+
+    async def backend_info(self) -> BackendInfo:
+        return {
+            "backend": _BACKEND,
+            "identity": {"repo": f"{self._owner}/{self._repo}"},
+            "is_remote": True,
+        }
 
     async def sync(self) -> None:
         await self._sync_labels()

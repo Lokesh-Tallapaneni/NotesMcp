@@ -1,23 +1,186 @@
-<!doctype html>
-<html><head><meta charset="utf-8"><title>{{ item.title }}</title></head>
-<body>
-<a href="/today">&larr; back</a>
-<h1>{{ item.title }}</h1>
-<div class="meta">
-  Project: {{ project_name or "—" }} |
-  Tags: {{ tag_names|join(", ") or "—" }} |
-  Due: {{ item.due_at or "—" }}
+{% extends "base.html" %}
+
+{% block title %}{{ item.title }} — NotesMCP{% endblock %}
+
+{% block content %}
+<style>
+.crumbs{
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.28em;
+  text-transform:uppercase;
+  color:var(--text-2);
+  margin-bottom:18px;
+  display:flex;align-items:center;gap:10px;
+  opacity:0;animation:sectionIn .5s var(--reveal) forwards;
+}
+.crumbs a{color:var(--text-2);border:none}
+.crumbs a:hover{color:var(--amber)}
+.crumbs .sep{color:var(--text-3)}
+
+.item-head{
+  border:1px solid var(--rule);
+  background:linear-gradient(120deg, var(--ink-1), var(--ink-2) 60%, var(--ink-1));
+  padding:24px 28px;
+  position:relative;
+  overflow:hidden;
+  margin-bottom:18px;
+  opacity:0;transform:translateY(-4px);
+  animation:sectionIn .6s var(--reveal) forwards;
+  animation-delay:.05s;
+}
+.item-head::before{
+  content:"";
+  position:absolute;left:0;top:0;bottom:0;
+  width:var(--rail);
+  background:var(--amber);
+  box-shadow:0 0 12px rgba(247,181,0,.4);
+}
+.item-head h1{
+  font-family:var(--font-display);
+  font-weight:800;
+  font-size:32px;
+  letter-spacing:-.01em;
+  color:var(--text-0);
+  margin-bottom:12px;
+  line-height:1.15;
+}
+.item-head .meta{
+  display:flex;gap:20px;flex-wrap:wrap;
+  font-family:var(--font-display);
+  font-size:10.5px;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--text-2);
+}
+.item-head .meta span b{
+  color:var(--text-0);
+  font-weight:500;
+  margin-left:8px;
+  letter-spacing:.04em;
+}
+
+.body-card{
+  border:1px solid var(--rule);
+  background:var(--ink-1);
+  margin-bottom:18px;
+  opacity:0;transform:translateY(6px);
+  animation:sectionIn .7s var(--reveal) forwards;
+  animation-delay:.13s;
+}
+.body-card .head{
+  padding:12px 18px;
+  border-bottom:1px solid var(--rule);
+  display:flex;justify-content:space-between;
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.28em;
+  text-transform:uppercase;
+  color:var(--text-2);
+}
+.body-card .head .mode{color:var(--cyan)}
+.body-card #body{
+  padding:24px 28px;
+  min-height:180px;
+  color:var(--text-0);
+  font-size:14px;
+  line-height:1.7;
+  outline:none;
+  transition:background .2s ease;
+}
+.body-card #body:focus{background:var(--ink-2)}
+.body-card #body h1{
+  font-family:var(--font-display);font-weight:800;font-size:22px;margin:18px 0 10px;color:var(--text-0)
+}
+.body-card #body h2{font-family:var(--font-display);font-weight:700;font-size:17px;margin:16px 0 8px;color:var(--text-0)}
+.body-card #body h3{font-family:var(--font-display);font-weight:700;font-size:14px;margin:14px 0 6px;color:var(--amber);letter-spacing:.04em}
+.body-card #body p{margin:0 0 12px}
+.body-card #body code{font-family:var(--font-display);background:var(--ink-2);padding:1px 6px;border:1px solid var(--rule);color:var(--amber);font-size:12.5px}
+.body-card #body pre{background:var(--ink-0);border:1px solid var(--rule);padding:14px 16px;margin:14px 0;overflow-x:auto}
+.body-card #body pre code{background:transparent;border:none;padding:0}
+.body-card #body ul, .body-card #body ol{margin:0 0 12px;padding-left:24px}
+.body-card #body a{color:var(--cyan);border-bottom:1px dotted rgba(125,211,252,.4)}
+.body-card #body a:hover{color:var(--amber);border-bottom-color:var(--amber-dim)}
+
+.rels{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:18px;
+  opacity:0;transform:translateY(6px);
+  animation:sectionIn .7s var(--reveal) forwards;
+  animation-delay:.21s;
+}
+@media (max-width:720px){.rels{grid-template-columns:1fr}}
+.rels .section{margin-top:0;animation:none;opacity:1;transform:none}
+.rels ul.bare{padding:8px 18px 14px}
+.rels ul.bare li{
+  display:flex;align-items:center;gap:10px;
+  padding:7px 0;
+  border-bottom:1px dashed var(--rule);
+  font-family:var(--font-display);
+  font-size:11.5px;
+  letter-spacing:.06em;
+}
+.rels ul.bare li:last-child{border-bottom:none}
+.rels ul.bare li::before{
+  content:"->";color:var(--text-3);font-weight:500;
+}
+.rels ul.bare a{color:var(--text-0);border:none}
+.rels ul.bare a:hover{color:var(--amber)}
+</style>
+
+<div class="crumbs">
+  <a href="/today">Today</a>
+  <span class="sep">/</span>
+  <span>Item</span>
+  <span class="sep">/</span>
+  <span class="hl-amber">{{ item.id[:8] }}…</span>
 </div>
-<article>
+
+<header class="item-head">
+  <h1>{{ item.title }}</h1>
+  <div class="meta">
+    <span>Project <b>{{ project_name or "—" }}</b></span>
+    <span>Tags <b>{{ tag_names|join(", ") or "—" }}</b></span>
+    <span>Due <b>{{ item.due_at or "—" }}</b></span>
+  </div>
+</header>
+
+<article class="body-card">
+  <div class="head">
+    <span>// body &middot; markdown</span>
+    <span class="mode">click to edit</span>
+  </div>
   <div id="body" contenteditable="true"
        hx-patch="/api/items/{{ item.id }}/body"
        hx-trigger="blur"
        hx-vals='js:{"body": document.getElementById("body").innerText}'>{{ rendered_body|safe }}</div>
 </article>
-<section>
-  <h3>Blockers</h3><ul>{% for b in blockers %}<li><a href="/item/{{ b }}">{{ b }}</a></li>{% endfor %}</ul>
-  <h3>Blocking</h3><ul>{% for b in blocked_by %}<li><a href="/item/{{ b }}">{{ b }}</a></li>{% endfor %}</ul>
-</section>
-<script src="https://unpkg.com/htmx.org@1.9.10"></script>
-<script src="/static/app.js"></script>
-</body></html>
+
+<div class="rels">
+  <section class="section">
+    <div class="section-head">
+      <span>Blockers <span class="marker">// must finish before this</span></span>
+    </div>
+    {% if blockers %}
+      <ul class="bare">
+        {% for b in blockers %}<li><a href="/item/{{ b }}">{{ b }}</a></li>{% endfor %}
+      </ul>
+    {% else %}
+      <div class="section-body"><p class="empty-line">No blockers.</p></div>
+    {% endif %}
+  </section>
+  <section class="section">
+    <div class="section-head">
+      <span>Blocking <span class="marker">// items this blocks</span></span>
+    </div>
+    {% if blocked_by %}
+      <ul class="bare">
+        {% for b in blocked_by %}<li><a href="/item/{{ b }}">{{ b }}</a></li>{% endfor %}
+      </ul>
+    {% else %}
+      <div class="section-body"><p class="empty-line">Not blocking anything.</p></div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

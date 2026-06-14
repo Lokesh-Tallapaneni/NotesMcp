@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     )
     blob_request_timeout: float = 30.0
 
+    dashboard_stale_secs: int = 600
+    dashboard_stale_task_days: int = 14
+
     @field_validator("web_port")
     @classmethod
     def _port_in_range(cls, v: int) -> int:

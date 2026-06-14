@@ -47,7 +47,7 @@ async def test_blob_sync_dispatches(blob_tools: Tools) -> None:
 
 async def test_blob_sync_status_snapshot(blob_tools: Tools) -> None:
     status = await blob_tools.blob_sync_status()
-    assert status["backend"] == "blob"
+    assert status["backend"] == "fake"
     assert status["items_cached"] == 0
     assert "last_sync_at" in status
 

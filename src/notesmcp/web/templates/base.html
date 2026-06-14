@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}NotesMCP{% endblock %}</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;1,400&display=swap">
+
+<script>
+// Theme bootstrap (runs BEFORE paint to avoid flash-of-wrong-theme)
+(function(){
+  var saved = null;
+  try { saved = localStorage.getItem('nm-theme'); } catch(e) {}
+  var prefersLight = matchMedia('(prefers-color-scheme: light)').matches;
+  var theme = saved || (prefersLight ? 'light' : 'dark');
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
+
+<style>
+/* ---------- DARK (default) ---------- */
+:root{
+  --ink-0:#0a0908;
+  --ink-1:#13110e;
+  --ink-2:#1c1a15;
+  --ink-3:#26221b;
+  --rule:#2b2620;
+  --rule-bright:#3a3328;
+  --text-0:#f0ead2;
+  --text-1:#a39c8e;
+  --text-2:#736d62;
+  --text-3:#4f4a42;
+  --amber:#f7b500;
+  --amber-dim:#a87a00;
+  --cyan:#7dd3fc;
+  --cyan-dim:#4d9fff;
+  --red:#e07856;
+  --green:#87a96b;
+  /* chip backgrounds (tuned per theme) */
+  --chip-warn-bg: rgba(247,181,0,.08);
+  --chip-error-bg: rgba(224,120,86,.10);
+  --chip-local-bg: rgba(135,169,107,.08);
+  --chip-sync-bg:  rgba(125,211,252,.08);
+  /* radial atmosphere */
+  --atmosphere: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(247,181,0,.04), transparent 60%),
+                radial-gradient(ellipse 60% 40% at 100% 100%, rgba(125,211,252,.03), transparent 70%);
+  /* grain — additive cream noise on dark */
+  --grain-svg: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.94 0 0 0 0 0.92 0 0 0 0 0.82 0 0 0 0.06 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --grain-opacity: .5;
+  --grain-blend: overlay;
+  --brand-shadow: 0 0 10px rgba(247,181,0,.4);
+  --panel-grad: linear-gradient(180deg, rgba(20,17,14,.95), rgba(10,9,8,.92));
+  --backend-grad: linear-gradient(120deg, var(--ink-1), var(--ink-2) 60%, var(--ink-1));
+  --hover-tint: rgba(247,181,0,.04);
+
+  --font-display: "JetBrains Mono", ui-monospace, monospace;
+  --font-body: "IBM Plex Mono", ui-monospace, monospace;
+  --step:24px;
+  --rail:3px;
+  --reveal: cubic-bezier(.2,.7,.2,1);
+}
+
+/* ---------- LIGHT ---------- */
+:root[data-theme="light"]{
+  --ink-0:#f3ecd9;        /* warm cream paper */
+  --ink-1:#faf4e3;        /* lighter panel */
+  --ink-2:#ece2c8;        /* raised tint */
+  --ink-3:#dfd3b5;        /* deeper raised */
+  --rule:#c8bca2;         /* hairline */
+  --rule-bright:#a89b7e;  /* visible border */
+  --text-0:#1a1814;       /* warm near-black */
+  --text-1:#56523f;       /* mid */
+  --text-2:#7c7866;       /* secondary */
+  --text-3:#a39b85;       /* tertiary */
+  --amber:#b35803;        /* rich ochre; readable on cream */
+  --amber-dim:#8b4203;
+  --cyan:#1d6890;         /* deep teal */
+  --cyan-dim:#0f4769;
+  --red:#9e2b1a;          /* terracotta */
+  --green:#4a6b34;        /* moss */
+  --chip-warn-bg: rgba(179,88,3,.10);
+  --chip-error-bg: rgba(158,43,26,.10);
+  --chip-local-bg: rgba(74,107,52,.10);
+  --chip-sync-bg:  rgba(29,104,144,.10);
+  --atmosphere: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(179,88,3,.07), transparent 60%),
+                radial-gradient(ellipse 60% 40% at 100% 100%, rgba(29,104,144,.05), transparent 70%);
+  /* grain — subtractive ink dots; reads as paper fiber */
+  --grain-svg: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.18 0 0 0 0 0.16 0 0 0 0 0.12 0 0 0 0.10 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --grain-opacity: .35;
+  --grain-blend: multiply;
+  --brand-shadow: 0 1px 0 rgba(0,0,0,.05), 0 0 0 1px rgba(179,88,3,.18);
+  --panel-grad: linear-gradient(180deg, rgba(250,244,227,.97), rgba(243,236,217,.94));
+  --backend-grad: linear-gradient(120deg, var(--ink-1), var(--ink-2) 60%, var(--ink-1));
+  --hover-tint: rgba(179,88,3,.06);
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html{font-size:14px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body{
+  font-family:var(--font-body);
+  background:var(--ink-0);
+  color:var(--text-0);
+  line-height:1.55;
+  min-height:100vh;
+  overflow-x:hidden;
+  font-feature-settings:"ss02","cv05","cv11";
+  transition: background-color .28s var(--reveal), color .28s var(--reveal);
+}
+
+/* Apply same crossfade to every theme-sensitive surface */
+.frame, .topbar, .section, .backend-card, .kpi-strip,
+.btn, .chip, .item, .item-head, .body-card,
+.side, .main, .main-head, .kbd-hint,
+.bucket, .recent-row, .proj-row, .tag-chip, .footer{
+  transition: background-color .28s var(--reveal),
+              color .28s var(--reveal),
+              border-color .28s var(--reveal),
+              box-shadow .28s var(--reveal);
+}
+
+/* Film-grain texture overlay — token-driven so theme can swap it */
+body::before{
+  content:"";
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  z-index:1;
+  background-image: var(--grain-svg);
+  opacity: var(--grain-opacity);
+  mix-blend-mode: var(--grain-blend);
+}
+
+/* Soft atmospheric falloff — radial accents */
+body::after{
+  content:"";
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  z-index:0;
+  background: var(--atmosphere);
+}
+
+a{color:var(--text-0);text-decoration:none;border-bottom:1px dotted transparent;transition:border-color .15s ease, color .15s ease}
+a:hover{color:var(--amber);border-bottom-color:var(--amber-dim)}
+
+/* Top frame */
+.frame{
+  position:relative;
+  z-index:2;
+  min-height:100vh;
+  display:grid;
+  grid-template-rows:auto 1fr auto;
+}
+
+/* ---------- TOP BAR ---------- */
+.topbar{
+  display:flex;
+  align-items:stretch;
+  border-bottom:1px solid var(--rule);
+  background: var(--panel-grad);
+  backdrop-filter: blur(8px);
+  position:sticky;
+  top:0;
+  z-index:10;
+}
+.brand{
+  padding:18px 24px;
+  border-right:1px solid var(--rule);
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+.brand-mark{
+  width:14px;height:14px;
+  background:var(--amber);
+  display:inline-block;
+  position:relative;
+  box-shadow: var(--brand-shadow);
+}
+.brand-mark::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:var(--amber);
+  animation:brandPulse 2.4s var(--reveal) infinite;
+}
+@keyframes brandPulse{
+  0%,100%{opacity:1;transform:scale(1)}
+  50%{opacity:.5;transform:scale(1.15)}
+}
+.brand-name{
+  font-family:var(--font-display);
+  font-weight:800;
+  font-size:13px;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--text-0);
+}
+.brand-name small{
+  color:var(--text-2);
+  font-weight:400;
+  letter-spacing:.05em;
+  text-transform:none;
+  margin-left:8px;
+}
+
+.topnav{
+  display:flex;
+  flex:1;
+}
+.topnav a{
+  padding:18px 22px;
+  font-family:var(--font-display);
+  font-weight:500;
+  font-size:11px;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  color:var(--text-1);
+  border:none;
+  border-right:1px solid var(--rule);
+  position:relative;
+  transition:background .15s ease,color .15s ease;
+}
+.topnav a:hover{
+  color:var(--text-0);
+  background:var(--ink-2);
+  border-bottom-color:transparent;
+}
+.topnav a.active{
+  color:var(--amber);
+  background:var(--ink-2);
+}
+.topnav a.active::after{
+  content:"";
+  position:absolute;
+  left:0;right:0;bottom:-1px;
+  height:2px;
+  background:var(--amber);
+}
+
+.topbar-meta{
+  display:flex;
+  align-items:stretch;
+  border-left:1px solid var(--rule);
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--text-2);
+}
+.topbar-meta .group{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:0 18px;
+}
+.topbar-meta .group + .group{border-left:1px solid var(--rule)}
+
+.theme-toggle{
+  background:transparent;
+  border:none;
+  cursor:pointer;
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:8px 10px;
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--text-2);
+  border:1px solid transparent;
+  transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+.theme-toggle:hover{color:var(--amber); border-color:var(--rule-bright); background:var(--ink-2)}
+.theme-toggle .glyph{
+  width:14px;height:14px;
+  display:inline-flex;
+  align-items:center;justify-content:center;
+  font-family:var(--font-display);
+  font-size:13px;
+  line-height:1;
+  color:var(--amber);
+}
+:root[data-theme="dark"] .theme-toggle .glyph-light{display:none}
+:root[data-theme="light"] .theme-toggle .glyph-dark{display:none}
+:root[data-theme="dark"] .theme-toggle .label::after{content:"DARK"}
+:root[data-theme="light"] .theme-toggle .label::after{content:"LIGHT"}
+.live-dot{
+  width:6px;height:6px;border-radius:50%;
+  background:var(--green);
+  display:inline-block;
+  box-shadow:0 0 6px var(--green);
+  animation:liveDot 1.6s ease-in-out infinite;
+}
+@keyframes liveDot{
+  0%,100%{opacity:1;transform:scale(1)}
+  50%{opacity:.4;transform:scale(.85)}
+}
+
+/* ---------- CONTENT ---------- */
+.shell{
+  padding:32px 32px 64px;
+  max-width:1480px;
+  margin:0 auto;
+  width:100%;
+}
+
+/* ---------- SECTION CHROME ---------- */
+.section{
+  border:1px solid var(--rule);
+  background:var(--ink-1);
+  position:relative;
+  opacity:0;
+  transform:translateY(8px);
+  animation:sectionIn .7s var(--reveal) forwards;
+}
+.section + .section{margin-top:18px}
+.section[data-section]{}
+.section:nth-of-type(1){animation-delay:.05s}
+.section:nth-of-type(2){animation-delay:.13s}
+.section:nth-of-type(3){animation-delay:.21s}
+.section:nth-of-type(4){animation-delay:.29s}
+.section:nth-of-type(5){animation-delay:.37s}
+.section:nth-of-type(6){animation-delay:.45s}
+.section:nth-of-type(7){animation-delay:.53s}
+@keyframes sectionIn{
+  to{opacity:1;transform:translateY(0)}
+}
+
+.section-head{
+  padding:12px 18px;
+  border-bottom:1px solid var(--rule);
+  font-family:var(--font-display);
+  font-weight:700;
+  font-size:10.5px;
+  letter-spacing:.28em;
+  text-transform:uppercase;
+  color:var(--text-1);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+}
+.section-head .marker{
+  color:var(--text-3);
+  font-weight:400;
+}
+.section-body{padding:18px}
+
+/* ---------- BUTTONS / CHIPS ---------- */
+.btn{
+  font-family:var(--font-display);
+  font-size:10.5px;
+  letter-spacing:.2em;
+  text-transform:uppercase;
+  font-weight:600;
+  background:transparent;
+  color:var(--amber);
+  border:1px solid var(--amber-dim);
+  padding:8px 14px;
+  cursor:pointer;
+  transition:all .15s ease;
+  position:relative;
+}
+.btn:hover{
+  background:var(--amber);
+  color:var(--ink-0);
+  box-shadow:0 0 14px rgba(247,181,0,.35);
+}
+.btn:disabled{
+  opacity:.5;
+  cursor:not-allowed;
+  background:transparent;
+  color:var(--text-2);
+  border-color:var(--rule);
+  box-shadow:none;
+}
+
+.chip{
+  display:inline-flex;align-items:center;gap:6px;
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  padding:4px 9px;
+  border:1px solid var(--rule);
+  color:var(--text-1);
+  background:var(--ink-2);
+}
+.chip.error{color:var(--red);border-color:var(--red);background:var(--chip-error-bg)}
+.chip.local{color:var(--green);border-color:var(--green);background:var(--chip-local-bg)}
+.chip.sync{color:var(--cyan);border-color:var(--cyan);background:var(--chip-sync-bg)}
+.chip.warn{color:var(--amber);border-color:var(--amber-dim);background:var(--chip-warn-bg)}
+
+.chip-dot{
+  width:6px;height:6px;
+  border-radius:50%;
+  display:inline-block;
+  background:currentColor;
+  box-shadow:0 0 5px currentColor;
+}
+.chip.sync .chip-dot{animation:liveDot 1.2s ease-in-out infinite}
+
+/* ---------- LISTS ---------- */
+ul.bare{list-style:none}
+.item-row{
+  display:grid;
+  grid-template-columns:auto 1fr auto;
+  align-items:baseline;
+  gap:14px;
+  padding:9px 0;
+  border-bottom:1px dashed var(--rule);
+  transition:background .12s ease, padding-left .12s ease;
+  position:relative;
+}
+.item-row:last-child{border-bottom:none}
+.item-row:hover{background: var(--hover-tint); padding-left:8px}
+.item-row::before{
+  content:"";
+  position:absolute;
+  left:-1px;top:0;bottom:0;
+  width:2px;background:transparent;
+  transition:background .15s ease;
+}
+.item-row:hover::before{background:var(--amber)}
+.item-row .marker{color:var(--text-3);font-family:var(--font-display);font-size:11px}
+.item-row .title{
+  color:var(--text-0);
+  font-size:13px;
+  border:none;
+}
+.item-row .title:hover{color:var(--amber)}
+.item-row .aside{
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.08em;
+  color:var(--text-2);
+  text-transform:uppercase;
+  white-space:nowrap;
+}
+.item-row .aside.due-overdue{color:var(--red)}
+.item-row .aside.due-soon{color:var(--amber)}
+
+/* ---------- FOOTER ---------- */
+.footer{
+  border-top:1px solid var(--rule);
+  padding:16px 32px;
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.2em;
+  text-transform:uppercase;
+  color:var(--text-3);
+  display:flex;
+  justify-content:space-between;
+  gap:16px;
+  background:var(--ink-1);
+}
+.footer .seq{color:var(--text-2)}
+.footer .ascii{color:var(--text-3);opacity:.6}
+
+/* ---------- UTIL ---------- */
+.muted{color:var(--text-2)}
+.dim{color:var(--text-3)}
+.hl-amber{color:var(--amber)}
+.hl-cyan{color:var(--cyan)}
+.hl-red{color:var(--red)}
+.hl-green{color:var(--green)}
+.tnum{font-variant-numeric:tabular-nums}
+.empty-line{color:var(--text-3);font-style:italic;font-size:12px;padding:8px 0}
+
+/* Page-wide section keyboard focus indicator */
+:focus-visible{outline:1px dashed var(--amber);outline-offset:3px}
+
+/* ---------- LIGHT-MODE FINE TUNING ----------
+   Dark mode leans on glowing accents; on cream those glows read as noise.
+   These overrides tone the shadows down to crisp 1px hairlines and shift
+   any leftover dark-tuned rgba accents into the warm-paper palette. */
+:root[data-theme="light"] .backend-card::before{box-shadow:none}
+:root[data-theme="light"] .item-head::before{box-shadow:none}
+:root[data-theme="light"] .live-dot{box-shadow:0 0 0 2px rgba(74,107,52,.15)}
+:root[data-theme="light"] .chip-dot{box-shadow:0 0 0 1px currentColor}
+:root[data-theme="light"] .btn:hover{box-shadow:none}
+:root[data-theme="light"] .kpi-strip{background:var(--ink-1)}
+:root[data-theme="light"] .topnav a.active{
+  background:var(--ink-1);
+  color:var(--amber);
+}
+
+/* Recent-activity kind chips — re-tune for ink-on-paper */
+:root[data-theme="light"] .kind.kind-created{background:var(--chip-sync-bg);  border-color:var(--cyan); color:var(--cyan)}
+:root[data-theme="light"] .kind.kind-completed{background:var(--chip-local-bg);border-color:var(--green);color:var(--green)}
+:root[data-theme="light"] .kind.kind-edited{background:var(--chip-warn-bg);   border-color:var(--amber);color:var(--amber)}
+:root[data-theme="light"] .kind.kind-archived{background:var(--ink-2);        border-color:var(--rule); color:var(--text-2)}
+
+/* Inputs need explicit paper background in light mode */
+:root[data-theme="light"] .search-form input{
+  background:var(--ink-1);
+  color:var(--text-0);
+  border-color:var(--rule-bright);
+}
+
+/* Empty-state CTA — softer cream border feels more invitational than dashed */
+:root[data-theme="light"] .empty-state{border-style:solid; border-color:var(--rule)}
+
+/* ---------- RESPONSIVE ---------- */
+@media (max-width: 880px){
+  .topbar{flex-wrap:wrap}
+  .brand{width:100%}
+  .topnav{overflow-x:auto}
+  .shell{padding:18px}
+}
+</style>
+<script src="https://unpkg.com/htmx.org@1.9.10" integrity="sha384-D1Kt99CQMDuVetoL1lrYwg5t+9QdHe7NLX/SoJYkXDFfX37iInKRy5xLSi8nO7UC" crossorigin="anonymous"></script>
+</head>
+<body>
+<div class="frame">
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <span class="brand-name">NotesMCP <small>v1</small></span>
+  </div>
+  <nav class="topnav" id="topnav">
+    <a href="/dashboard">Dashboard</a>
+    <a href="/today">Today</a>
+    <a href="/inbox">Inbox</a>
+    <a href="/search">Search</a>
+  </nav>
+  <div class="topbar-meta">
+    <div class="group">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span>System OK</span>
+    </div>
+    <div class="group">
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle theme">
+        <span class="glyph glyph-dark" aria-hidden="true">☾</span>
+        <span class="glyph glyph-light" aria-hidden="true">☀</span>
+        <span class="label" aria-hidden="true"></span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="shell">
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="footer">
+  <span class="seq">NotesMCP · MCP // Veloce</span>
+  <span class="ascii">// no telemetry · local-first · keyboard-driven</span>
+</footer>
+
+</div>
+
+<script>
+// Top-nav active-state — based on actual path
+(function(){
+  var path = window.location.pathname;
+  document.querySelectorAll('#topnav a').forEach(function(a){
+    if (a.getAttribute('href') === path) a.classList.add('active');
+  });
+})();
+
+// Theme toggle — persists to localStorage, animates via CSS transitions
+(function(){
+  var btn = document.getElementById('theme-toggle');
+  if (!btn) return;
+  btn.addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') || 'dark';
+    var next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('nm-theme', next); } catch(e) {}
+  });
+})();
+</script>
+<script src="/static/app.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

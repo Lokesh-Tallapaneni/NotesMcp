@@ -9,6 +9,9 @@ from typing import Protocol, runtime_checkable
 class _BlobStore(Protocol):
     """A remote store holding one opaque blob (the serialized dataset)."""
 
+    name: str  # e.g. "dropbox" | "s3" | "gdrive"
+    identity: dict[str, str]
+
     async def open(self) -> None: ...
     async def close(self) -> None: ...
     async def download(self) -> bytes | None: ...
@@ -19,9 +22,12 @@ class _BlobStore(Protocol):
 class _FakeBlobStore:
     """In-memory _BlobStore for tests — holds the blob in a bytes attribute."""
 
+    name = "fake"
+
     def __init__(self, initial: bytes | None = None) -> None:
         self._data: bytes | None = initial
         self.upload_count = 0
+        self.identity: dict[str, str] = {}
 
     async def open(self) -> None:
         return None

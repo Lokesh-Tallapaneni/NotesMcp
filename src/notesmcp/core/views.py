@@ -1,7 +1,19 @@
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
 
 from notesmcp.core.ids import ItemId
 from notesmcp.core.models import Item
+
+ActivityKind = Literal["created", "completed", "archived", "edited"]
+
+
+@dataclass(frozen=True, slots=True)
+class ActivityEvent:
+    kind: ActivityKind
+    item_id: ItemId
+    title: str
+    occurred_at: datetime
 
 
 @dataclass(slots=True, frozen=True)

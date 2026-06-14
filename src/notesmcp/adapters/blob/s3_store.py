@@ -18,6 +18,8 @@ _BACKEND = "blob"
 class _S3Store:
     """Stores the dataset blob as a single S3 object."""
 
+    name = "s3"
+
     def __init__(
         self,
         *,
@@ -33,6 +35,11 @@ class _S3Store:
         self._region = region
         self._access_key = access_key_id
         self._secret_key = secret_access_key
+        self.identity: dict[str, str] = {
+            "bucket": bucket,
+            "key": self._key,
+            "region": region,
+        }
         self._host = f"{bucket}.s3.{region}.amazonaws.com"
         self._url = f"https://{self._host}/{self._key}"
         self._timeout = httpx.Timeout(10.0, read=request_timeout)

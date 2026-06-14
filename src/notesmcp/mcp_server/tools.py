@@ -350,6 +350,54 @@ class Tools:
             )
         return adapter
 
+    @_wrap_errors
+    async def list_tags(self) -> dict[str, Any]:
+        tags = await self._svc.list_tags()
+        truncated = len(tags) > 200
+        # One full scan + in-Python counting; mirrors DashboardService._tag_counts.
+        all_items = await self._svc.find_items(
+            ItemQuery(limit=10_000, include_archived=True, include_snoozed=True)
+        )
+        counts: dict[str, int] = {t.id: 0 for t in tags[:200]}
+        for item in all_items:
+            for tag_id in item.tag_ids:
+                if tag_id in counts:
+                    counts[tag_id] += 1
+        out: list[dict[str, Any]] = [
+            {"name": t.name, "item_count": counts[t.id]} for t in tags[:200]
+        ]
+        out.sort(key=lambda x: x["item_count"], reverse=True)
+        return {"tags": out, "truncated": truncated}
+
+    @_wrap_errors
+    async def recent_activity(self, limit: int = 10) -> dict[str, Any]:
+        events = await self._svc.recent_activity(limit=limit)
+        return {
+            "events": [
+                {
+                    "kind": e.kind,
+                    "item_id": e.item_id,
+                    "title": e.title,
+                    "occurred_at": e.occurred_at.isoformat(),
+                }
+                for e in events
+            ]
+        }
+
+    @_wrap_errors
+    async def ready_to_work(self) -> dict[str, Any]:
+        items = await self._svc.ready_to_work()
+        return {"items": [_serialize_item(i) for i in items]}
+
+    @_wrap_errors
+    async def stale_tasks(self, min_age_days: int = 14) -> dict[str, Any]:
+        items = await self._svc.stale_open_tasks(min_age_days=min_age_days)
+        return {"items": [_serialize_item(i) for i in items]}
+
+    @_wrap_errors
+    async def backend_info(self) -> dict[str, Any]:
+        return await self._svc.backend_info()  # type: ignore[return-value]
+
 
 def build_tools(service: ItemService) -> Tools:
     """Construct a Tools instance bound to the given service."""

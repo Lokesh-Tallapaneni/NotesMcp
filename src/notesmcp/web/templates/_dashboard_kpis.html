@@ -1,0 +1,85 @@
+<style>
+.kpi-strip{
+  display:grid;
+  grid-template-columns:repeat(5, 1fr);
+  border:1px solid var(--rule);
+  background:var(--ink-1);
+}
+@media (max-width:880px){.kpi-strip{grid-template-columns:repeat(2,1fr)}}
+.kpi{
+  display:block;
+  padding:22px 20px;
+  border-right:1px solid var(--rule);
+  text-decoration:none;
+  color:inherit;
+  position:relative;
+  overflow:hidden;
+  transition:background .15s ease;
+  border-bottom:1px solid transparent;
+}
+.kpi:last-child{border-right:none}
+.kpi:hover{background:var(--ink-2);border-bottom-color:transparent}
+.kpi::after{
+  content:"";
+  position:absolute;
+  left:0;bottom:0;
+  height:2px;width:0;
+  background:var(--amber);
+  transition:width .25s var(--reveal);
+}
+.kpi:hover::after{width:100%}
+
+.kpi-num{
+  display:block;
+  font-family:var(--font-display);
+  font-weight:800;
+  font-size:48px;
+  line-height:1;
+  letter-spacing:-.02em;
+  color:var(--text-0);
+  font-variant-numeric:tabular-nums;
+  margin-bottom:10px;
+}
+.kpi-label{
+  display:flex;
+  align-items:center;gap:8px;
+  font-family:var(--font-display);
+  font-weight:500;
+  font-size:10px;
+  letter-spacing:.28em;
+  text-transform:uppercase;
+  color:var(--text-2);
+}
+.kpi-label .ix{
+  color:var(--text-3);
+  font-size:9px;
+  letter-spacing:.18em;
+}
+
+.kpi.is-warning .kpi-num{color:var(--red)}
+.kpi.is-warning .kpi-label{color:var(--red)}
+.kpi.is-warning::after{background:var(--red)}
+</style>
+
+<section class="section kpi-strip" data-section="kpis">
+  <a class="kpi" href="/today" aria-label="Total items">
+    <span class="kpi-num" data-target="{{ view.kpis.items }}">{{ view.kpis.items }}</span>
+    <span class="kpi-label"><span class="ix">01</span> Items</span>
+  </a>
+  <a class="kpi" href="/today" aria-label="Open tasks">
+    <span class="kpi-num" data-target="{{ view.kpis.open_tasks }}">{{ view.kpis.open_tasks }}</span>
+    <span class="kpi-label"><span class="ix">02</span> Open Tasks</span>
+  </a>
+  <a class="kpi" href="/today" aria-label="Projects">
+    <span class="kpi-num" data-target="{{ view.kpis.projects }}">{{ view.kpis.projects }}</span>
+    <span class="kpi-label"><span class="ix">03</span> Projects</span>
+  </a>
+  <a class="kpi" href="/today" aria-label="Tags">
+    <span class="kpi-num" data-target="{{ view.kpis.tags }}">{{ view.kpis.tags }}</span>
+    <span class="kpi-label"><span class="ix">04</span> Tags</span>
+  </a>
+  <a class="kpi {% if view.kpis.overdue %}is-warning{% endif %}" href="/today" aria-label="Overdue">
+    <span class="kpi-num" data-target="{{ view.kpis.overdue }}">{{ view.kpis.overdue }}</span>
+    <span class="kpi-label"><span class="ix">05</span> Overdue</span>
+  </a>
+</section>

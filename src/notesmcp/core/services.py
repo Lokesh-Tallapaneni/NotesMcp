@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 from notesmcp.core.errors import (
     BlockedByDependenciesError,
@@ -12,11 +13,22 @@ from notesmcp.core.errors import (
 )
 from notesmcp.core.ids import ItemId, ProjectId, TagId, new_item_id, new_project_id
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
-from notesmcp.core.ports import StorageAdapter
-from notesmcp.core.views import ItemView, ReviewBuckets, TodayBuckets
+from notesmcp.core.ports import BackendInfo, StorageAdapter
+from notesmcp.core.views import ActivityEvent, ActivityKind, ItemView, ReviewBuckets, TodayBuckets
 
 MAX_TITLE_LEN = 200
 Clock = Callable[[], datetime]
+
+
+def _classify(item: Item) -> tuple[ActivityKind, datetime]:
+    # archived dominates; completed is more specific than edited
+    if item.archived:
+        return "archived", item.updated_at
+    if item.is_task and item.done and item.done_at is not None:
+        return "completed", item.done_at
+    if item.updated_at > item.created_at:
+        return "edited", item.updated_at
+    return "created", item.created_at
 
 
 def _default_clock() -> datetime:
@@ -249,6 +261,20 @@ class ItemService:
     async def list_tags(self) -> list[Tag]:
         return await self._adapter.list_tags()
 
+    async def backend_info(self) -> BackendInfo:
+        return await self._adapter.backend_info()
+
+    async def sync_status(self) -> dict[str, Any]:
+        """Diagnostic snapshot of cache/rate-limit state. Raises if backend has no remote."""
+        adapter_sync_status = getattr(self._adapter, "sync_status", None)
+        if adapter_sync_status is None:
+            raise AttributeError("backend has no sync_status")
+        return cast(dict[str, Any], await adapter_sync_status())
+
+    async def sync(self) -> None:
+        """Pull from the remote backend into the local cache."""
+        await self._adapter.sync()
+
     # read & review ------------------------------------------------------
     async def find_items(self, query: ItemQuery) -> list[Item]:
         return await self._adapter.find_items(query)
@@ -327,3 +353,51 @@ class ItemService:
             still_open=tuple(still_open),
             stale=tuple(stale),
         )
+
+    async def ready_to_work(self, limit: int = 50) -> list[Item]:
+        return await self._adapter.find_items(
+            ItemQuery(is_task=True, done=False, ready_only=True, limit=limit)
+        )
+
+    async def stale_open_tasks(self, min_age_days: int, limit: int = 50) -> list[Item]:
+        """Open tasks whose updated_at is older than `min_age_days`.
+
+        Accuracy depends on the over-fetch multiplier: use a generous `limit`
+        when surveying a busy workspace. For exact filtering add updated_before
+        to ItemQuery (v2 work).
+        """
+        if min_age_days < 1:
+            raise ValidationError(field="min_age_days", reason="must be >= 1")
+        if limit < 1:
+            raise ValidationError(field="limit", reason="must be >= 1")
+        cutoff = self._clock() - timedelta(days=min_age_days)
+        # Over-fetch and filter in Python — see ItemQuery for the absence of
+        # updated_before. Multiplier is per-call so callers control accuracy.
+        rows = await self._adapter.find_items(
+            ItemQuery(
+                is_task=True,
+                done=False,
+                order_by="updated",
+                order="asc",
+                limit=limit * 5,
+            )
+        )
+        return [it for it in rows if it.updated_at < cutoff][:limit]
+
+    async def recent_activity(self, limit: int = 10) -> list[ActivityEvent]:
+        # Over-fetch so archived items surface even when sorted below recent edits
+        rows = await self._adapter.find_items(
+            ItemQuery(
+                order_by="updated",
+                order="desc",
+                limit=max(limit * 3, 30),
+                include_archived=True,
+                include_snoozed=True,
+            )
+        )
+        events: list[ActivityEvent] = []
+        for it in rows:
+            kind, when = _classify(it)
+            events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
+        events.sort(key=lambda e: e.occurred_at, reverse=True)
+        return events[:limit]

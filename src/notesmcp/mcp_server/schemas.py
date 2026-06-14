@@ -102,6 +102,27 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "Show cache counts (items, projects, tags), last sync time, and which "
         "blob store is configured. No API call. Only valid for a blob backend."
     ),
+    "list_tags": (
+        "List tags with their item counts. Returns "
+        "{tags: [{name, item_count}, ...], truncated: bool} sorted by count desc. "
+        "Capped at 200 tags; truncated=true when more exist."
+    ),
+    "recent_activity": (
+        "Last N item events across the workspace: created / completed / archived / "
+        "edited. Returns {events: [{kind, item_id, title, occurred_at}, ...]} "
+        "ordered newest first. Defaults to limit=10."
+    ),
+    "ready_to_work": (
+        "Open tasks whose every blocker is already done. Useful for "
+        "'what should I pick up next?'. Returns {items: [...]}."
+    ),
+    "stale_tasks": (
+        "Open tasks not updated in min_age_days. Helps spot abandoned work. Returns {items: [...]}."
+    ),
+    "backend_info": (
+        "Identity of the active storage backend: {backend, identity, is_remote}. "
+        "identity is a secrets-free dict (e.g. {repo: owner/name} for github)."
+    ),
 }
 
 __all__ = ["TOOL_DESCRIPTIONS"]

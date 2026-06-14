@@ -366,3 +366,24 @@ def test_blob_vars_optional_for_other_backends(
     assert s.dropbox_token is None
     assert s.s3_bucket is None
     assert s.gdrive_token is None
+
+
+# --- Dashboard tunables ---
+
+
+def test_dashboard_settings_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)  # no .env in CWD
+    for key in list(__import__("os").environ):
+        if key.startswith("NOTESMCP_"):
+            monkeypatch.delenv(key, raising=False)
+    s = Settings()
+    assert s.dashboard_stale_secs == 600
+    assert s.dashboard_stale_task_days == 14
+
+
+def test_dashboard_settings_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTESMCP_DASHBOARD_STALE_SECS", "120")
+    monkeypatch.setenv("NOTESMCP_DASHBOARD_STALE_TASK_DAYS", "7")
+    s = Settings()
+    assert s.dashboard_stale_secs == 120
+    assert s.dashboard_stale_task_days == 7

@@ -37,6 +37,7 @@ from notesmcp.core.errors import (
 )
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.ports import BackendInfo
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,9 @@ class TodoistAdapter:
 
     async def schema_versions(self) -> list[int]:
         return await self._cache.schema_versions()
+
+    async def backend_info(self) -> BackendInfo:
+        return {"backend": _BACKEND, "identity": {}, "is_remote": True}
 
     async def sync(self) -> None:
         token = await self._cache.get_sync_state("sync_token") or "*"

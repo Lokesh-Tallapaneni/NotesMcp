@@ -73,7 +73,7 @@ def test_tools_list_returns_every_registered_tool() -> None:
     )
     listing = next(r for r in resps if r.get("id") == 2)
     names = {t["name"] for t in listing["result"]["tools"]}
-    # 27 Tools-class methods + 7 dual-exposed web API routes = 34.
+    # 32 Tools-class methods + 7 dual-exposed web API routes = 39.
     dual_exposed = {
         "add_item",
         "archive_item",
@@ -84,7 +84,7 @@ def test_tools_list_returns_every_registered_tool() -> None:
         "snooze",
     }
     assert names == set(TOOL_DESCRIPTIONS) | dual_exposed
-    assert len(names) == 34
+    assert len(names) == 39
 
 
 def test_tools_call_add_item_returns_item() -> None:

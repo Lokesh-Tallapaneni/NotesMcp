@@ -19,9 +19,12 @@ _CONTENT = "https://content.dropboxapi.com"
 class _DropboxStore:
     """Stores the dataset blob as a single file in Dropbox."""
 
+    name = "dropbox"
+
     def __init__(self, *, token: str, path: str, request_timeout: float = 30.0) -> None:
         self._token = token
         self._path = path
+        self.identity: dict[str, str] = {"path": path}
         self._timeout = httpx.Timeout(10.0, read=request_timeout)
         self._http: httpx.AsyncClient | None = None
 

@@ -35,6 +35,7 @@ from notesmcp.core.errors import (
 )
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.ports import BackendInfo
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +98,13 @@ class AzureDevOpsAdapter:
 
     async def schema_versions(self) -> list[int]:
         return await self._cache.schema_versions()
+
+    async def backend_info(self) -> BackendInfo:
+        return {
+            "backend": _BACKEND,
+            "identity": {"org": self._org, "project": self._project},
+            "is_remote": True,
+        }
 
     # Sync -------------------------------------------------------------------
 
