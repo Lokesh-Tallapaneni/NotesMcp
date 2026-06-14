@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
+from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.registry import build_sources
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
@@ -73,6 +76,49 @@ async def test_gdrive_in_registry(tmp_path: Path) -> None:
             names=["gdrive"], cache=cache, settings=settings, credential_store=store
         )
         assert sources["gdrive"].name == "gdrive"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_unconfigured_github_returns_stub(tmp_path: Path) -> None:
+    cache, store, settings = await _setup(tmp_path)
+    try:
+        with patch.dict(os.environ, {}, clear=True):
+            sources = await build_sources(
+                names=["github"], cache=cache, settings=settings, credential_store=store
+            )
+        assert isinstance(sources["github"], UnconfiguredSource)
+        assert sources["github"].name == "github"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_configured_github_returns_real_instance(tmp_path: Path) -> None:
+    cache, store, settings = await _setup(tmp_path)
+    for k, v in {"token": "ghp_test", "login": "octo", "owners": "octo"}.items():
+        await store.set("github", k, v)
+    try:
+        with patch.dict(os.environ, {}, clear=True):
+            sources = await build_sources(
+                names=["github"], cache=cache, settings=settings, credential_store=store
+            )
+        assert not isinstance(sources["github"], UnconfiguredSource)
+        assert sources["github"].name == "github"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_unconfigured_dropbox_returns_stub(tmp_path: Path) -> None:
+    cache, store, settings = await _setup(tmp_path)
+    try:
+        with patch.dict(os.environ, {}, clear=True):
+            sources = await build_sources(
+                names=["dropbox"], cache=cache, settings=settings, credential_store=store
+            )
+        assert isinstance(sources["dropbox"], UnconfiguredSource)
     finally:
         await cache.close()
 

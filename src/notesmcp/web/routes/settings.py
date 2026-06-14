@@ -46,11 +46,12 @@ def _schema_for(name: str, src: Any) -> CredentialSchema | None:
     """Resolve the CredentialSchema for any registered source.
 
     Sources except blob expose a class-level CREDENTIAL_SCHEMA. Blob has three
-    module-level schemas, one per backend.
+    module-level schemas, one per backend. UnconfiguredSource carries the schema
+    on the instance.
     """
-    schema = getattr(src.__class__, "CREDENTIAL_SCHEMA", None)
-    if isinstance(schema, CredentialSchema):
-        return schema
+    instance_schema = getattr(src, "CREDENTIAL_SCHEMA", None)
+    if isinstance(instance_schema, CredentialSchema):
+        return instance_schema
     from notesmcp.sources.blob import (
         DROPBOX_CREDENTIAL_SCHEMA,
         GDRIVE_CREDENTIAL_SCHEMA,

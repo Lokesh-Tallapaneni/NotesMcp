@@ -18,3 +18,13 @@ class CredentialValidationError(NotesMCPError):
         super().__init__(message)
         self.source = source
         self.field = field
+
+
+class NotConfiguredError(NotesMCPError):
+    """Operation attempted on a source whose required credentials are not set."""
+
+    code = "source_not_configured"
+
+    def __init__(self, source: str) -> None:
+        super().__init__(f"source {source!r} has no credentials configured")
+        self.source = source

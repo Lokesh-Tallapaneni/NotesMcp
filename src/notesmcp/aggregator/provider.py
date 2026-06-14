@@ -50,6 +50,7 @@ class SourceCard:
     last_sync_age_secs: int | None
     health: HealthLight
     error: str | None
+    unconfigured: bool = False
 
 
 @dataclass(frozen=True, slots=True)

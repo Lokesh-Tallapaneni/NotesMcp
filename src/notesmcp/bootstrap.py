@@ -20,6 +20,18 @@ logger = logging.getLogger(__name__)
 _LEGACY_LOCAL_BACKENDS = frozenset({"sqlite", "postgres"})
 # Legacy 'blob' splits by storage_backend into a concrete blob source name.
 _BLOB_BACKEND_TO_SOURCE = {"dropbox": "dropbox", "s3": "s3", "gdrive": "gdrive"}
+# Default when neither NOTESMCP_SOURCES nor a legacy backend env is set: register
+# all sources so the dashboard shows every card. Unconfigured ones are stubs.
+_ALL_SOURCES: tuple[str, ...] = (
+    "local",
+    "github",
+    "notion",
+    "azure",
+    "todoist",
+    "dropbox",
+    "s3",
+    "gdrive",
+)
 
 
 def _rewrite_legacy_blob(name: str, settings: Settings) -> str:
@@ -50,7 +62,12 @@ def _resolve_source_names(settings: Settings) -> list[str]:
         names = [s.strip() for s in settings.sources.split(",") if s.strip()]
         return [_rewrite_legacy_blob(n, settings) for n in names]
     backend = settings.storage_backend
+    backend_set = "NOTESMCP_STORAGE_BACKEND" in os.environ
     if backend in _LEGACY_LOCAL_BACKENDS:
+        if not backend_set:
+            # Default Settings.storage_backend is "sqlite" — treat it as "no
+            # explicit user choice" and register every source as a stub.
+            return list(_ALL_SOURCES)
         return ["local"]
     if backend in _BLOB_BACKEND_TO_SOURCE:
         return [_BLOB_BACKEND_TO_SOURCE[backend]]

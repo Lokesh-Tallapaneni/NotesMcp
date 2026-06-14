@@ -95,3 +95,41 @@ def test_today_supports_source_query_param() -> None:
     c = _client_with_items("alpha")
     r = c.get("/today?source=local")
     assert r.status_code == 200
+
+
+def test_dashboard_renders_unconfigured_source_as_yellow_tile() -> None:
+    """An UnconfiguredSource registered with the aggregator surfaces as an
+    amber tile linking to /settings instead of /source/<name>."""
+    from notesmcp.aggregator._stub import UnconfiguredSource
+    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.config import Settings
+    from notesmcp.credentials.schema import CredentialSchema
+    from notesmcp.credentials.store import CredentialStore
+
+    async def build() -> AggregatorService:
+        cache = UnifiedCache(path=":memory:")
+        await cache.open()
+        await cache.migrate()
+        from notesmcp.sources.local import LocalSource
+
+        local = await LocalSource.from_credentials(cache=cache, creds={})
+        schema = CredentialSchema(source="github", title="GitHub", fields=())
+        stub = UnconfiguredSource(name="github", schema=schema)
+        return AggregatorService(
+            cache=cache,
+            sources={"local": local, "github": stub},  # type: ignore[dict-item]
+            settings=Settings(),
+            credential_store=CredentialStore(cache=cache, master_key=None),
+        )
+
+    svc = asyncio.run(build())
+    c = TestClient(create_app(service=svc))
+    r = c.get("/dashboard")
+    assert r.status_code == 200
+    body = r.text
+    assert "source-tile--amber" in body
+    assert "source-tile--unconfigured" in body
+    assert "needs configuration" in body
+    assert "/settings#source-github" in body
+    assert "Configure" in body

@@ -10,7 +10,7 @@ import os
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from notesmcp.credentials.schema import CredentialField
+    from notesmcp.credentials.schema import CredentialField, CredentialSchema
     from notesmcp.credentials.store import CredentialStore
 
 
@@ -38,4 +38,18 @@ async def resolve_all(
     return {f.key: await resolve(f, source=source, store=store) for f in fields}
 
 
-__all__ = ["resolve", "resolve_all"]
+async def is_source_configured(
+    schema: CredentialSchema,
+    *,
+    source: str,
+    store: CredentialStore,
+) -> bool:
+    """All required fields resolve to non-None, non-empty values."""
+    for f in schema.required_fields():
+        v = await resolve(f, source=source, store=store)
+        if not v:
+            return False
+    return True
+
+
+__all__ = ["is_source_configured", "resolve", "resolve_all"]

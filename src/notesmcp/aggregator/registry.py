@@ -1,8 +1,10 @@
 """Source registry — name → factory → SourceProvider.
 
 Each factory resolves credentials via the CredentialStore (env-wins) and
-constructs the source through its `from_credentials*` classmethod. Adding
-a new source is a one-line edit to _FACTORIES.
+constructs the source through its `from_credentials*` classmethod. Sources
+whose required credentials are missing register as UnconfiguredSource stubs
+so the UI can render a "needs configuration" card; the real instance is
+swapped in by rebuild_source() once credentials land.
 """
 
 from __future__ import annotations
@@ -10,9 +12,11 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, cast
 
+from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.provider import SourceProvider
 from notesmcp.core.errors import ConfigError
-from notesmcp.credentials.resolver import resolve_all
+from notesmcp.credentials.resolver import is_source_configured, resolve_all
+from notesmcp.credentials.schema import CredentialSchema
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -24,6 +28,21 @@ SourceFactory = Callable[
     ["UnifiedCache", "Settings", "CredentialStore"],
     Awaitable[SourceProvider],
 ]
+
+_RealFactory = Callable[[dict[str, str | None]], Awaitable[SourceProvider]]
+
+
+async def _build_configured_or_stub(
+    name: str,
+    schema: CredentialSchema,
+    real_factory: _RealFactory,
+    *,
+    store: CredentialStore,
+) -> SourceProvider:
+    if not await is_source_configured(schema, source=name, store=store):
+        return UnconfiguredSource(name=name, schema=schema)
+    creds = await resolve_all(schema.fields, source=name, store=store)
+    return await real_factory(creds)
 
 
 async def _build_local(
@@ -39,8 +58,12 @@ async def _build_github(
 ) -> SourceProvider:
     from notesmcp.sources.github import GitHubSource
 
-    creds = await resolve_all(GitHubSource.CREDENTIAL_SCHEMA.fields, source="github", store=store)
-    return await GitHubSource.from_credentials(cache=cache, creds=creds)
+    async def make(creds: dict[str, str | None]) -> SourceProvider:
+        return await GitHubSource.from_credentials(cache=cache, creds=creds)
+
+    return await _build_configured_or_stub(
+        "github", GitHubSource.CREDENTIAL_SCHEMA, make, store=store
+    )
 
 
 async def _build_notion(
@@ -48,8 +71,12 @@ async def _build_notion(
 ) -> SourceProvider:
     from notesmcp.sources.notion import NotionSource
 
-    creds = await resolve_all(NotionSource.CREDENTIAL_SCHEMA.fields, source="notion", store=store)
-    return await NotionSource.from_credentials(cache=cache, creds=creds)
+    async def make(creds: dict[str, str | None]) -> SourceProvider:
+        return await NotionSource.from_credentials(cache=cache, creds=creds)
+
+    return await _build_configured_or_stub(
+        "notion", NotionSource.CREDENTIAL_SCHEMA, make, store=store
+    )
 
 
 async def _build_azure(
@@ -57,8 +84,12 @@ async def _build_azure(
 ) -> SourceProvider:
     from notesmcp.sources.azure import AzureSource
 
-    creds = await resolve_all(AzureSource.CREDENTIAL_SCHEMA.fields, source="azure", store=store)
-    return await AzureSource.from_credentials(cache=cache, creds=creds)
+    async def make(creds: dict[str, str | None]) -> SourceProvider:
+        return await AzureSource.from_credentials(cache=cache, creds=creds)
+
+    return await _build_configured_or_stub(
+        "azure", AzureSource.CREDENTIAL_SCHEMA, make, store=store
+    )
 
 
 async def _build_todoist(
@@ -66,19 +97,27 @@ async def _build_todoist(
 ) -> SourceProvider:
     from notesmcp.sources.todoist import TodoistSource
 
-    creds = await resolve_all(TodoistSource.CREDENTIAL_SCHEMA.fields, source="todoist", store=store)
-    return await TodoistSource.from_credentials(cache=cache, creds=creds)
+    async def make(creds: dict[str, str | None]) -> SourceProvider:
+        return await TodoistSource.from_credentials(cache=cache, creds=creds)
+
+    return await _build_configured_or_stub(
+        "todoist", TodoistSource.CREDENTIAL_SCHEMA, make, store=store
+    )
 
 
 async def _build_dropbox(
     cache: UnifiedCache, settings: Settings, store: CredentialStore
 ) -> SourceProvider:
-    from notesmcp.sources.blob import DROPBOX_CREDENTIAL_SCHEMA, BlobSource
-
-    creds = await resolve_all(DROPBOX_CREDENTIAL_SCHEMA.fields, source="dropbox", store=store)
     # BlobSource keeps three module-level schemas (one per blob backend), so it does not
     # expose a single class-level CREDENTIAL_SCHEMA. The registry picks the right schema.
-    return cast(SourceProvider, await BlobSource.from_credentials_dropbox(cache=cache, creds=creds))
+    from notesmcp.sources.blob import DROPBOX_CREDENTIAL_SCHEMA, BlobSource
+
+    async def make(creds: dict[str, str | None]) -> SourceProvider:
+        return cast(
+            SourceProvider, await BlobSource.from_credentials_dropbox(cache=cache, creds=creds)
+        )
+
+    return await _build_configured_or_stub("dropbox", DROPBOX_CREDENTIAL_SCHEMA, make, store=store)
 
 
 async def _build_s3(
@@ -86,8 +125,10 @@ async def _build_s3(
 ) -> SourceProvider:
     from notesmcp.sources.blob import S3_CREDENTIAL_SCHEMA, BlobSource
 
-    creds = await resolve_all(S3_CREDENTIAL_SCHEMA.fields, source="s3", store=store)
-    return cast(SourceProvider, await BlobSource.from_credentials_s3(cache=cache, creds=creds))
+    async def make(creds: dict[str, str | None]) -> SourceProvider:
+        return cast(SourceProvider, await BlobSource.from_credentials_s3(cache=cache, creds=creds))
+
+    return await _build_configured_or_stub("s3", S3_CREDENTIAL_SCHEMA, make, store=store)
 
 
 async def _build_gdrive(
@@ -95,8 +136,12 @@ async def _build_gdrive(
 ) -> SourceProvider:
     from notesmcp.sources.blob import GDRIVE_CREDENTIAL_SCHEMA, BlobSource
 
-    creds = await resolve_all(GDRIVE_CREDENTIAL_SCHEMA.fields, source="gdrive", store=store)
-    return cast(SourceProvider, await BlobSource.from_credentials_gdrive(cache=cache, creds=creds))
+    async def make(creds: dict[str, str | None]) -> SourceProvider:
+        return cast(
+            SourceProvider, await BlobSource.from_credentials_gdrive(cache=cache, creds=creds)
+        )
+
+    return await _build_configured_or_stub("gdrive", GDRIVE_CREDENTIAL_SCHEMA, make, store=store)
 
 
 _FACTORIES: dict[str, SourceFactory] = {

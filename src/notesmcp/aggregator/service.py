@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.errors import ReadOnlyError
 from notesmcp.aggregator.provider import (
     HealthCheck,
@@ -88,6 +89,11 @@ class AggregatorService:
     def has_source(self, name: str) -> bool:
         return name in self._sources
 
+    def is_configured(self, name: str) -> bool:
+        """True if `name` is registered with real credentials, not a stub."""
+        src = self._sources.get(name)
+        return src is not None and not isinstance(src, UnconfiguredSource)
+
     # --- list_sources ----------------------------------------------------
 
     async def list_sources(self) -> list[SourceCard]:
@@ -95,6 +101,7 @@ class AggregatorService:
         for name, source in self._sources.items():
             status = await source.sync_status()
             identity = self._identity_for(name)
+            unconfigured = isinstance(source, UnconfiguredSource)
             cards.append(
                 SourceCard(
                     name=name,
@@ -104,8 +111,9 @@ class AggregatorService:
                     assigned_to_me=0,  # populated by Task 8 read methods
                     last_sync_at=status.last_sync_at,
                     last_sync_age_secs=self._age_secs(status.last_sync_at),
-                    health=self._health_light(status),
+                    health="amber" if unconfigured else self._health_light(status),
                     error=status.last_error,
+                    unconfigured=unconfigured,
                 )
             )
         return cards
@@ -151,7 +159,11 @@ class AggregatorService:
         return [_row_to_item(r) for r in rows]
 
     async def sync_all(self) -> dict[str, SyncResult]:
-        targets = [n for n, s in self._sources.items() if s.is_remote]
+        targets = [
+            n
+            for n, s in self._sources.items()
+            if s.is_remote and not isinstance(s, UnconfiguredSource)
+        ]
         results = await asyncio.gather(
             *(self._run_sync(n) for n in targets), return_exceptions=False
         )
@@ -159,6 +171,14 @@ class AggregatorService:
 
     async def _run_sync(self, name: str) -> SyncResult:
         source = self._sources[name]
+        if isinstance(source, UnconfiguredSource):
+            logger.debug("source_skipped_unconfigured", extra={"source": name})
+            return SyncResult(
+                items_upserted=0,
+                items_deleted=0,
+                duration_ms=0,
+                outcome="ok",
+            )
         async with self._locks[name]:
             t0 = datetime.now(UTC)
             # Use "source" rather than "name" — "name" collides with the
@@ -766,7 +786,11 @@ class AggregatorService:
 
     async def sync_status(self) -> dict[str, Any]:
         """Aggregated status across all sources for DashboardService."""
-        remotes = [s for s in self._sources.values() if s.is_remote]
+        remotes = [
+            s
+            for s in self._sources.values()
+            if s.is_remote and not isinstance(s, UnconfiguredSource)
+        ]
         if not remotes:
             return {"last_sync_at": None, "ratelimit_remaining": None}
         statuses = await asyncio.gather(*(s.sync_status() for s in remotes))

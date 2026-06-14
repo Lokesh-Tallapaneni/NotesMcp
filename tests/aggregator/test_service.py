@@ -110,6 +110,85 @@ async def test_sync_all_fans_out(svc) -> None:
 
 
 @pytest.mark.asyncio
+async def test_run_sync_skips_unconfigured_silently(tmp_path) -> None:
+    from notesmcp.aggregator._stub import UnconfiguredSource
+    from notesmcp.credentials.schema import CredentialSchema
+
+    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        schema = CredentialSchema(source="github", title="GitHub", fields=())
+        svc = AggregatorService(
+            cache=cache,
+            sources={"github": UnconfiguredSource(name="github", schema=schema)},
+            settings=Settings(),
+            credential_store=CredentialStore(cache=cache, master_key=None),
+        )
+        result = await svc.sync_source("github")
+        # No API call, no raise — clean skip.
+        assert result.outcome == "ok"
+        assert result.items_upserted == 0
+        assert result.duration_ms == 0
+        assert svc.is_configured("github") is False
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_sync_all_only_iterates_configured(tmp_path) -> None:
+    from notesmcp.aggregator._stub import UnconfiguredSource
+    from notesmcp.credentials.schema import CredentialSchema
+
+    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        schema = CredentialSchema(source="github", title="GitHub", fields=())
+        real = _NoopSource("notion")
+        svc = AggregatorService(
+            cache=cache,
+            sources={
+                "github": UnconfiguredSource(name="github", schema=schema),
+                "notion": real,
+            },
+            settings=Settings(),
+            credential_store=CredentialStore(cache=cache, master_key=None),
+        )
+        results = await svc.sync_all()
+        # Stub source is filtered out — only configured remotes are in the result.
+        assert "github" not in results
+        assert "notion" in results
+        assert real.sync_calls == 1
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_list_sources_marks_unconfigured_amber(tmp_path) -> None:
+    from notesmcp.aggregator._stub import UnconfiguredSource
+    from notesmcp.credentials.schema import CredentialSchema
+
+    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        schema = CredentialSchema(source="github", title="GitHub", fields=())
+        svc = AggregatorService(
+            cache=cache,
+            sources={"github": UnconfiguredSource(name="github", schema=schema)},
+            settings=Settings(),
+            credential_store=CredentialStore(cache=cache, master_key=None),
+        )
+        cards = await svc.list_sources()
+        assert len(cards) == 1
+        assert cards[0].unconfigured is True
+        assert cards[0].health == "amber"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
 async def test_find_items_with_source_filter(svc) -> None:
     await svc._cache.upsert_item(
         id="01A",
