@@ -1423,6 +1423,7 @@ def main() -> int:
                 class _NoRedirect(urllib.request.HTTPRedirectHandler):
                     def http_error_303(self, req, fp, code, msg, hdrs):  # type: ignore[no-untyped-def]
                         raise urllib.error.HTTPError(req.full_url, 303, msg, hdrs, fp)
+
                 opener = urllib.request.build_opener(_NoRedirect())
                 opener.open(req, timeout=5)
                 fail("ll", "GET /settings did not redirect")
