@@ -1408,7 +1408,7 @@ def main() -> int:
             with urllib.request.urlopen("http://127.0.0.1:8000/settings/login", timeout=5) as r:
                 body = r.read()
                 if r.status == 200 and b"Sign in" in body:
-                    ok("kk", f"GET /settings/login -> 200, login form rendered")
+                    ok("kk", "GET /settings/login -> 200, login form rendered")
                 else:
                     fail("kk", f"GET /settings/login -> {r.status}, missing 'Sign in'")
         except Exception as exc:
