@@ -1,0 +1,184 @@
+"""BlobSource — pulls a dataset JSON from a Dropbox/S3/GoogleDrive blob and
+upserts items into UnifiedCache.
+
+Unlike the other remote sources, blob is single-user personal storage: there
+is no remote multi-user assignment model, so `assigned_to_me` is always False
+and `identity` is unused. The blob payload is the same canonical schema the
+legacy BlobAdapter writes (`{"version": 1, "items": [...], ...}`).
+
+Bypasses the legacy `_Cache` and writes straight to the unified `items` table,
+matching the pattern used by NotionSource / TodoistSource / AzureSource.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import AdapterError
+from notesmcp.core.ids import new_item_id
+
+if TYPE_CHECKING:
+    from notesmcp.adapters.blob._store import _BlobStore
+    from notesmcp.config import Settings
+
+logger = logging.getLogger(__name__)
+
+_BACKEND = "blob"
+_DOC_VERSION = 1
+
+
+class BlobSource:
+    name = "blob"
+    is_remote = True
+
+    def __init__(self, *, cache: UnifiedCache, settings: Settings, store: _BlobStore) -> None:
+        self._cache = cache
+        self._settings = settings
+        self._store = store
+        self._opened = False
+        self._last_sync_at: datetime | None = None
+        self._last_error: str | None = None
+
+    async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
+        t0 = datetime.now(UTC)
+        upserted = 0
+        try:
+            await self._ensure_open()
+            data = await self._store.download()
+            if data is None:
+                self._last_sync_at = datetime.now(UTC)
+                self._last_error = None
+                return SyncResult(
+                    items_upserted=0,
+                    items_deleted=0,
+                    duration_ms=_ms_since(t0),
+                    outcome="ok",
+                )
+            payload = _parse_payload(data)
+            for raw in payload.get("items", []) or []:
+                await self._upsert_item(raw)
+                upserted += 1
+        except (AdapterError, OSError) as e:
+            self._last_error = f"{type(e).__name__}: {e}"
+            logger.exception("blob sync failed")
+            return SyncResult(
+                items_upserted=upserted,
+                items_deleted=0,
+                duration_ms=_ms_since(t0),
+                outcome="failed",
+                error=self._last_error,
+            )
+        self._last_sync_at = datetime.now(UTC)
+        self._last_error = None
+        return SyncResult(
+            items_upserted=upserted,
+            items_deleted=0,
+            duration_ms=_ms_since(t0),
+            outcome="ok",
+        )
+
+    async def sync_status(self) -> SourceStatus:
+        rows = await self._cache.find_items_raw(source=self.name)
+        return SourceStatus(
+            name=self.name,
+            last_sync_at=self._last_sync_at,
+            items_cached=len(rows),
+            ratelimit_remaining=None,
+            ratelimit_resets_at=None,
+            last_error=self._last_error,
+            next_retry_after=None,
+        )
+
+    async def backend_info(self) -> dict[str, object]:
+        return {
+            "backend": self.name,
+            "identity": {
+                "store": self._store.name,
+                **dict(self._store.identity),
+            },
+            "is_remote": True,
+        }
+
+    async def health_check(self) -> HealthCheck:
+        t0 = datetime.now(UTC)
+        try:
+            await self._ensure_open()
+            await self._store.download()
+        except Exception as e:
+            return HealthCheck(
+                healthy=False,
+                latency_ms=_ms_since(t0),
+                exc_class=type(e).__name__,
+            )
+        return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
+
+    async def _ensure_open(self) -> None:
+        if self._opened:
+            return
+        await self._store.open()
+        self._opened = True
+
+    async def _upsert_item(self, raw: dict[str, Any]) -> None:
+        external_id = str(raw["id"])
+        existing = await self._find_existing_id(external_id)
+        item_id = existing or str(new_item_id())
+        await self._cache.upsert_item(
+            id=item_id,
+            source=self.name,
+            external_id=external_id,
+            title=str(raw.get("title", "")),
+            body=str(raw.get("body", "")),
+            is_task=bool(raw.get("is_task", False)),
+            done=bool(raw.get("done", False)),
+            done_at=_parse_iso(raw.get("done_at")),
+            due_at=_parse_iso(raw.get("due_at")),
+            snoozed_until=_parse_iso(raw.get("snoozed_until")),
+            project_id=raw.get("project_id"),
+            assigned_to_me=False,
+            archived=bool(raw.get("archived", False)),
+            created_at=_parse_iso(raw.get("created_at")),
+            updated_at=_parse_iso(raw.get("updated_at")),
+        )
+
+    async def _find_existing_id(self, external_id: str) -> str | None:
+        rows = await self._cache.find_items_raw(
+            source=self.name, include_archived=True, include_snoozed=True
+        )
+        for row in rows:
+            if row["external_id"] == external_id:
+                return str(row["id"])
+        return None
+
+
+def _parse_payload(data: bytes) -> dict[str, Any]:
+    try:
+        obj = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise AdapterError(backend=_BACKEND, message=f"corrupt blob document: {e}") from e
+    if not isinstance(obj, dict):
+        raise AdapterError(backend=_BACKEND, message="blob document is not a JSON object")
+    version = obj.get("version")
+    if version != _DOC_VERSION:
+        raise AdapterError(
+            backend=_BACKEND,
+            message=f"unsupported blob document version: {version!r}",
+        )
+    return obj
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _ms_since(t0: datetime) -> int:
+    return int((datetime.now(UTC) - t0).total_seconds() * 1000)
+
+
+__all__ = ["BlobSource"]

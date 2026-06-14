@@ -14,11 +14,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from notesmcp.aggregator.provider import SourceCard
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import Item, ItemQuery, Tag
 from notesmcp.core.views import ActivityKind
 
 if TYPE_CHECKING:
+    from notesmcp.aggregator.service import AggregatorService
     from notesmcp.config import Settings
     from notesmcp.core.services import ItemService
 
@@ -72,6 +74,7 @@ class ItemRow:
     tag_names: tuple[str, ...]
     due_label: str | None
     age_label: str | None
+    source: str = "local"
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +92,7 @@ class ActivityEventRow:
     title: str
     occurred_at: datetime
     relative_label: str
+    source: str = "local"
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +130,8 @@ class DashboardView:
     projects: ProjectsBreakdown
     tags: TagsCloud
     is_empty: bool
+    sources: tuple[SourceCard, ...] = ()
+    active_source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,32 +143,54 @@ class _ProjectCount:
 class DashboardService:
     """Aggregator. Constructed once per Veloce app; injected via app.state."""
 
-    def __init__(self, *, service: ItemService, settings: Settings) -> None:
+    def __init__(self, *, service: ItemService | AggregatorService, settings: Settings) -> None:
         self._svc = service
         self._settings = settings
         self._sync_lock = asyncio.Lock()
         # Strong references to background tasks; prevents GC before completion.
         self._bg_tasks: set[asyncio.Task[None]] = set()
 
-    async def build_view(self) -> DashboardView:
+    async def build_view(self, *, source_filter: str | None = None) -> DashboardView:
+        from notesmcp.aggregator.service import AggregatorService
+
         now = datetime.now(UTC)
 
         backend_card = await self._build_backend_card(now)
         await self._maybe_schedule_sync(backend_card)
 
-        all_items_task = asyncio.create_task(
-            self._svc.find_items(ItemQuery(limit=10_000, include_snoozed=True))
+        agg: AggregatorService | None = (
+            self._svc if isinstance(self._svc, AggregatorService) else None
         )
-        projects_task = asyncio.create_task(self._svc.list_projects())
-        tags_task = asyncio.create_task(self._svc.list_tags())
-        today_task = asyncio.create_task(self._svc.today())
-        recent_task = asyncio.create_task(self._svc.recent_activity(limit=10))
-        ready_task = asyncio.create_task(self._svc.ready_to_work(limit=5))
-        stale_task = asyncio.create_task(
-            self._svc.stale_open_tasks(
-                min_age_days=self._settings.dashboard_stale_task_days, limit=5
+        sources: tuple[SourceCard, ...] = ()
+        if agg is not None:
+            sources = tuple(await agg.list_sources())
+
+        sf: str | None = source_filter if agg is not None else None
+
+        stale_days = self._settings.dashboard_stale_task_days
+        if agg is not None:
+            all_items_task = asyncio.create_task(
+                agg.find_items(ItemQuery(limit=10_000, include_snoozed=True), source=sf)
             )
-        )
+            projects_task = asyncio.create_task(agg.list_projects(source=sf))
+            today_task = asyncio.create_task(agg.today(source=sf))
+            recent_task = asyncio.create_task(agg.recent_activity(limit=10, source=sf))
+            ready_task = asyncio.create_task(agg.ready_to_work(limit=5, source=sf))
+            stale_task = asyncio.create_task(
+                agg.stale_open_tasks(min_age_days=stale_days, limit=5, source=sf)
+            )
+        else:
+            all_items_task = asyncio.create_task(
+                self._svc.find_items(ItemQuery(limit=10_000, include_snoozed=True))
+            )
+            projects_task = asyncio.create_task(self._svc.list_projects())
+            today_task = asyncio.create_task(self._svc.today())
+            recent_task = asyncio.create_task(self._svc.recent_activity(limit=10))
+            ready_task = asyncio.create_task(self._svc.ready_to_work(limit=5))
+            stale_task = asyncio.create_task(
+                self._svc.stale_open_tasks(min_age_days=stale_days, limit=5)
+            )
+        tags_task = asyncio.create_task(self._svc.list_tags())
 
         all_items = await all_items_task
         projects = await projects_task
@@ -173,6 +201,8 @@ class DashboardService:
         stale = await stale_task
         open_tasks = [i for i in all_items if i.is_task and not i.done]
 
+        source_by_id = await self._build_source_map(agg)
+
         kpis = KPIStrip(
             items=len(all_items),
             open_tasks=len(open_tasks),
@@ -182,10 +212,12 @@ class DashboardService:
         )
 
         backlog = BacklogFocus(
-            overdue=tuple(self._to_row(i, now) for i in today_buckets.overdue[:5]),
-            due_today=tuple(self._to_row(i, now) for i in today_buckets.due_today[:5]),
-            ready_to_work=tuple(self._to_row(i, now) for i in ready[:5]),
-            stale=tuple(self._to_row(i, now) for i in stale[:5]),
+            overdue=tuple(self._to_row(i, now, source_by_id) for i in today_buckets.overdue[:5]),
+            due_today=tuple(
+                self._to_row(i, now, source_by_id) for i in today_buckets.due_today[:5]
+            ),
+            ready_to_work=tuple(self._to_row(i, now, source_by_id) for i in ready[:5]),
+            stale=tuple(self._to_row(i, now, source_by_id) for i in stale[:5]),
         )
 
         recent = tuple(
@@ -195,6 +227,7 @@ class DashboardService:
                 title=e.title,
                 occurred_at=e.occurred_at,
                 relative_label=format_relative_time(e.occurred_at, now=now),
+                source=source_by_id.get(str(e.item_id), "local"),
             )
             for e in recent_events
         )
@@ -233,6 +266,8 @@ class DashboardService:
             projects=projects_breakdown,
             tags=tags_cloud,
             is_empty=(kpis.items == 0 and not recent_events),
+            sources=sources,
+            active_source=source_filter,
         )
 
         logger.info(
@@ -392,7 +427,7 @@ class DashboardService:
                 },
             )
 
-    def _to_row(self, item: Item, now: datetime) -> ItemRow:
+    def _to_row(self, item: Item, now: datetime, source_by_id: dict[str, str]) -> ItemRow:
         due_label = None
         if item.due_at:
             due_label = format_relative_time(item.due_at, now=now)
@@ -406,7 +441,17 @@ class DashboardService:
             tag_names=(),
             due_label=due_label,
             age_label=age_label,
+            source=source_by_id.get(str(item.id), "local"),
         )
+
+    async def _build_source_map(self, agg: AggregatorService | None) -> dict[str, str]:
+        """Map item id → source name. Empty for non-aggregator services (all 'local')."""
+        if agg is None:
+            return {}
+        rows = await agg._cache.find_items_raw(
+            include_snoozed=True, include_archived=True, limit=10_000
+        )
+        return {str(r["id"]): str(r["source"]) for r in rows}
 
     def _project_counts(self, items: list[Item]) -> dict[ProjectId, _ProjectCount]:
         counts: dict[ProjectId, _ProjectCount] = {}

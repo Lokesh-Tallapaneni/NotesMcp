@@ -90,7 +90,7 @@
       <ul class="bare">
         {% for r in rows %}
           <li>
-            <a href="/item/{{ r.id }}">{{ r.title }}</a>
+            <span><span class="source-chip source-chip--{{ r.source }}">{{ r.source[:3] }}</span><a href="/item/{{ r.id }}">{{ r.title }}</a></span>
             {% if r.due_label or r.age_label %}
               <span class="meta">
                 {% if r.due_label %}{{ r.due_label }}{% endif %}

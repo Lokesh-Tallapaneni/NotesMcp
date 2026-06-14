@@ -1,0 +1,848 @@
+"""AggregatorService — the thing route layers hold a handle to.
+
+Owns per-source asyncio.Lock for sync orchestration.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+from notesmcp.aggregator.errors import ReadOnlyError
+from notesmcp.aggregator.provider import (
+    HealthCheck,
+    HealthLight,
+    SourceCard,
+    SourceProvider,
+    SourceStatus,
+    SyncResult,
+)
+from notesmcp.core.errors import (
+    BlockedByDependenciesError,
+    NotFoundError,
+    ValidationError,
+)
+from notesmcp.core.ids import (
+    ItemId,
+    ProjectId,
+    TagId,
+    new_item_id,
+    new_project_id,
+    new_tag_id,
+)
+from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.views import (
+    ActivityEvent,
+    ActivityKind,
+    ItemView,
+    ReviewBuckets,
+    TodayBuckets,
+)
+
+if TYPE_CHECKING:
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.config import Settings
+
+MAX_TITLE_LEN = 200
+Clock = Callable[[], datetime]
+
+
+def _default_clock() -> datetime:
+    return datetime.now(UTC)
+
+
+def _classify(item: Item) -> tuple[ActivityKind, datetime]:
+    if item.archived:
+        return "archived", item.updated_at
+    if item.is_task and item.done and item.done_at is not None:
+        return "completed", item.done_at
+    if item.updated_at > item.created_at:
+        return "edited", item.updated_at
+    return "created", item.created_at
+
+
+logger = logging.getLogger(__name__)
+
+
+class AggregatorService:
+    def __init__(
+        self,
+        *,
+        cache: UnifiedCache,
+        sources: dict[str, SourceProvider],
+        settings: Settings,
+        clock: Clock = _default_clock,
+    ) -> None:
+        self._cache = cache
+        self._sources = sources
+        self._settings = settings
+        self._clock = clock
+        self._locks: dict[str, asyncio.Lock] = {n: asyncio.Lock() for n in sources}
+
+    def has_source(self, name: str) -> bool:
+        return name in self._sources
+
+    # --- list_sources ----------------------------------------------------
+
+    async def list_sources(self) -> list[SourceCard]:
+        cards: list[SourceCard] = []
+        for name, source in self._sources.items():
+            status = await source.sync_status()
+            identity = self._identity_for(name)
+            cards.append(
+                SourceCard(
+                    name=name,
+                    identity=identity,
+                    is_remote=source.is_remote,
+                    items_total=status.items_cached,
+                    assigned_to_me=0,  # populated by Task 8 read methods
+                    last_sync_at=status.last_sync_at,
+                    last_sync_age_secs=self._age_secs(status.last_sync_at),
+                    health=self._health_light(status),
+                    error=status.last_error,
+                )
+            )
+        return cards
+
+    # --- sync_source / sync_all -----------------------------------------
+
+    async def sync_source(self, name: str) -> SyncResult:
+        if name not in self._sources:
+            raise KeyError(f"unknown source: {name!r}")
+        return await self._run_sync(name)
+
+    async def source_status(self, name: str) -> SourceStatus:
+        if name not in self._sources:
+            raise KeyError(f"unknown source: {name!r}")
+        return await self._sources[name].sync_status()
+
+    async def source_health_check(self, name: str) -> HealthCheck:
+        if name not in self._sources:
+            raise KeyError(f"unknown source: {name!r}")
+        return await self._sources[name].health_check()
+
+    async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
+        rows = await self._cache.find_items_raw(source=source, assigned_to_me=True)
+        return [_row_to_item(r) for r in rows]
+
+    async def sync_all(self) -> dict[str, SyncResult]:
+        targets = [n for n, s in self._sources.items() if s.is_remote]
+        results = await asyncio.gather(
+            *(self._run_sync(n) for n in targets), return_exceptions=False
+        )
+        return dict(zip(targets, results, strict=True))
+
+    async def _run_sync(self, name: str) -> SyncResult:
+        source = self._sources[name]
+        async with self._locks[name]:
+            t0 = datetime.now(UTC)
+            # Use "source" rather than "name" — "name" collides with the
+            # built-in LogRecord.name attribute and logging will reject it.
+            logger.info("source_sync_start", extra={"source": name})
+            try:
+                result = await source.sync(since=None, identity=self._identity_for(name) or None)
+            except Exception as exc:
+                duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
+                logger.warning(
+                    "source_sync_failed",
+                    extra={
+                        "source": name,
+                        "exc_class": type(exc).__name__,
+                        "duration_ms": duration_ms,
+                    },
+                )
+                return SyncResult(
+                    items_upserted=0,
+                    items_deleted=0,
+                    duration_ms=duration_ms,
+                    outcome="failed",
+                    error=type(exc).__name__,
+                )
+            logger.info(
+                "source_sync_finish",
+                extra={
+                    "source": name,
+                    "duration_ms": result.duration_ms,
+                    "items_upserted": result.items_upserted,
+                    "outcome": result.outcome,
+                },
+            )
+            return result
+
+    # --- helpers --------------------------------------------------------
+
+    def _identity_for(self, name: str) -> str:
+        return {
+            "github": self._settings.github_login or "",
+            "notion": self._settings.notion_user_id or "",
+            "azure": self._settings.azure_upn or "",
+            "todoist": self._settings.todoist_user_id or "",
+        }.get(name, "")
+
+    def _age_secs(self, last: datetime | None) -> int | None:
+        if last is None:
+            return None
+        return int((datetime.now(UTC) - last).total_seconds())
+
+    def _health_light(self, status: SourceStatus) -> HealthLight:
+        if status.last_error:
+            return "red"
+        if status.last_sync_at is None:
+            return "grey"
+        return "green"
+
+    # --- read / write -------------------------------------------------------
+
+    async def find_items(
+        self, query: ItemQuery | None = None, *, source: str | None = None
+    ) -> list[Item]:
+        q = query or ItemQuery()
+        rows = await self._cache.find_items_raw(
+            source=source,
+            is_task=q.is_task,
+            done=q.done,
+            due_before=q.due_before,
+            due_after=q.due_after,
+            include_snoozed=q.include_snoozed,
+            include_archived=q.include_archived,
+            project_id=q.project_id,
+            tag_ids=frozenset(q.tag_ids) if q.tag_ids else None,
+            ready_only=q.ready_only,
+            order_by=q.order_by,
+            order=q.order,
+            limit=q.limit,
+            offset=q.offset,
+        )
+        return [_row_to_item(r) for r in rows]
+
+    async def today(self, *, source: str | None = None) -> TodayBuckets:
+        now = self._clock()
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        tomorrow = start + timedelta(days=1)
+        yesterday = start - timedelta(days=1)
+        overdue = await self.find_items(
+            ItemQuery(is_task=True, done=False, due_before=start, order_by="due", order="asc"),
+            source=source,
+        )
+        due_today = await self.find_items(
+            ItemQuery(
+                is_task=True,
+                done=False,
+                due_after=start,
+                due_before=tomorrow,
+                order_by="due",
+                order="asc",
+            ),
+            source=source,
+        )
+        snoozed_all = await self.find_items(ItemQuery(include_snoozed=True), source=source)
+        snoozed_waking_today = [
+            i
+            for i in snoozed_all
+            if i.snoozed_until is not None and start <= i.snoozed_until < tomorrow
+        ]
+        recent_done = await self.find_items(ItemQuery(is_task=True, done=True), source=source)
+        recently_done = [i for i in recent_done if i.done_at is not None and i.done_at >= yesterday]
+        return TodayBuckets(
+            overdue=tuple(overdue),
+            due_today=tuple(due_today),
+            snoozed_waking_today=tuple(snoozed_waking_today),
+            recently_done=tuple(recently_done),
+        )
+
+    async def inbox(self, *, source: str | None = None) -> list[Item]:
+        items = await self.find_items(ItemQuery(), source=source)
+        return [i for i in items if i.project_id is None]
+
+    async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
+        return await self.find_items(
+            ItemQuery(is_task=True, done=False, ready_only=True, limit=limit),
+            source=source,
+        )
+
+    async def stale_open_tasks(
+        self, min_age_days: int, limit: int = 50, *, source: str | None = None
+    ) -> list[Item]:
+        if min_age_days < 1:
+            raise ValidationError(field="min_age_days", reason="must be >= 1")
+        if limit < 1:
+            raise ValidationError(field="limit", reason="must be >= 1")
+        cutoff = self._clock() - timedelta(days=min_age_days)
+        rows = await self.find_items(
+            ItemQuery(
+                is_task=True,
+                done=False,
+                order_by="updated",
+                order="asc",
+                limit=limit * 5,
+            ),
+            source=source,
+        )
+        return [it for it in rows if it.updated_at < cutoff][:limit]
+
+    async def recent_activity(
+        self, limit: int = 10, *, source: str | None = None
+    ) -> list[ActivityEvent]:
+        rows = await self.find_items(
+            ItemQuery(
+                order_by="updated",
+                order="desc",
+                limit=max(limit * 3, 30),
+                include_archived=True,
+                include_snoozed=True,
+            ),
+            source=source,
+        )
+        events: list[ActivityEvent] = []
+        for it in rows:
+            kind, when = _classify(it)
+            events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
+        events.sort(key=lambda e: e.occurred_at, reverse=True)
+        return events[:limit]
+
+    async def list_projects(
+        self, *, include_archived: bool = False, source: str | None = None
+    ) -> list[Project]:
+        rows = await self._cache.list_projects_raw(source=source)
+        projects = [_row_to_project(r) for r in rows]
+        if not include_archived:
+            projects = [p for p in projects if not p.archived]
+        return projects
+
+    async def list_tags(self) -> list[Tag]:
+        rows = await self._cache.list_tags_raw()
+        return [_row_to_tag(r) for r in rows]
+
+    async def update_item(self, *args: Any, **kwargs: Any) -> Item:
+        """Edit fields on a local item.
+
+        Accepted call shapes (for ItemService parity):
+          - update_item(item_id, title=..., body=..., is_task=...)
+          - update_item(item_id=..., title=..., body=..., is_task=...)
+          - update_item(item_id=..., **arbitrary_fields)  # internal use
+        """
+        item_id = str(args[0]) if args and "item_id" not in kwargs else str(kwargs.pop("item_id"))
+        title = kwargs.pop("title", None)
+        body = kwargs.pop("body", None)
+        is_task = kwargs.pop("is_task", None)
+
+        row = await self._cache.get_item_raw(item_id)
+        if row is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        if row["source"] != "local":
+            raise ReadOnlyError(source=str(row["source"]), item_id=item_id)
+
+        # Service-shaped path: title/body/is_task validation.
+        if title is not None or body is not None or is_task is not None:
+            new_title = row["title"] if title is None else str(title).strip()
+            if not new_title:
+                raise ValidationError(field="title", reason="must not be empty")
+            if len(new_title) > MAX_TITLE_LEN:
+                raise ValidationError(field="title", reason=f"must be <= {MAX_TITLE_LEN} chars")
+            fields: dict[str, Any] = {
+                "title": new_title,
+                "updated_at": self._clock().isoformat(),
+            }
+            if body is not None:
+                fields["body"] = body
+            if is_task is not None:
+                fields["is_task"] = is_task
+        else:
+            fields = dict(kwargs)
+
+        merged = {**row, **fields}
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(item_id)
+        assert updated is not None
+        return _row_to_item(updated)
+
+    async def _write_local_row(self, merged: dict[str, Any]) -> None:
+        """Persist an existing local row using the merged dict."""
+        await self._cache.upsert_item(
+            id=str(merged["id"]),
+            source="local",
+            external_id=None,
+            external_url=(str(merged["external_url"]) if merged.get("external_url") else None),
+            title=str(merged["title"]),
+            body=str(merged["body"]) if merged.get("body") is not None else "",
+            is_task=bool(merged.get("is_task", False)),
+            done=bool(merged.get("done", False)),
+            done_at=_iso_to_dt(merged.get("done_at")),
+            due_at=_iso_to_dt(merged.get("due_at")),
+            snoozed_until=_iso_to_dt(merged.get("snoozed_until")),
+            project_id=(str(merged["project_id"]) if merged.get("project_id") else None),
+            assigned_to_me=bool(merged.get("assigned_to_me", False)),
+            archived=bool(merged.get("archived", False)),
+            created_at=_iso_to_dt(merged.get("created_at")),
+            updated_at=_iso_to_dt(merged.get("updated_at")),
+            raw_payload=(str(merged["raw_payload"]) if merged.get("raw_payload") else None),
+        )
+
+    async def _require_local(self, item_id: str) -> dict[str, Any]:
+        row = await self._cache.get_item_raw(item_id)
+        if row is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        if row["source"] != "local":
+            raise ReadOnlyError(source=str(row["source"]), item_id=item_id)
+        return row
+
+    async def _require_local_project(self, project_id: str) -> dict[str, Any]:
+        row = await self._cache.get_project_raw(project_id)
+        if row is None:
+            raise NotFoundError(f"project not found: {project_id}")
+        if row["source"] != "local":
+            raise ReadOnlyError(source=str(row["source"]), item_id=project_id)
+        return row
+
+    # --- item capture / state ------------------------------------------
+
+    async def add_item(
+        self,
+        *,
+        title: str | None = None,
+        body: str | None = None,
+        project_id: ProjectId | None = None,
+        tags: Iterable[str] = (),
+        is_task: bool = False,
+        due_at: datetime | None = None,
+        snoozed_until: datetime | None = None,
+    ) -> Item:
+        body = body or ""
+        effective_title = title or _first_line(body)
+        if not effective_title:
+            raise ValidationError(field="title", reason="must not be empty")
+        if len(effective_title) > MAX_TITLE_LEN:
+            raise ValidationError(field="title", reason=f"must be <= {MAX_TITLE_LEN} chars")
+        if project_id is not None:
+            proj = await self._cache.get_project_raw(str(project_id))
+            if proj is None:
+                raise NotFoundError(f"project not found: {project_id}")
+        if snoozed_until is not None and snoozed_until <= self._clock():
+            raise ValidationError(field="snoozed_until", reason="must be in the future")
+
+        tag_ids_list: list[TagId] = []
+        for t in tags:
+            tag = await self._get_or_create_tag(_normalize_tag_name(t))
+            tag_ids_list.append(tag.id)
+        tag_ids = frozenset(tag_ids_list)
+
+        now = self._clock()
+        new_id = new_item_id()
+        await self._cache.upsert_item(
+            id=str(new_id),
+            source="local",
+            external_id=None,
+            title=effective_title.strip(),
+            body=body,
+            is_task=is_task,
+            done=False,
+            done_at=None,
+            due_at=due_at,
+            snoozed_until=snoozed_until,
+            project_id=str(project_id) if project_id is not None else None,
+            assigned_to_me=False,
+            archived=False,
+            created_at=now,
+            updated_at=now,
+        )
+        for tid in tag_ids:
+            await self._cache.add_item_tag(item_id=str(new_id), tag_id=str(tid))
+        row = await self._cache.get_item_raw(str(new_id))
+        assert row is not None
+        item = _row_to_item(row)
+        return _replace_tag_ids(item, tag_ids)
+
+    async def set_body(self, item_id: ItemId, body: str) -> Item:
+        row = await self._require_local(str(item_id))
+        merged = {**row, "body": body, "updated_at": self._clock().isoformat()}
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(_row_to_item(updated))
+
+    async def archive_item(self, item_id: ItemId) -> None:
+        row = await self._require_local(str(item_id))
+        merged = {**row, "archived": True, "updated_at": self._clock().isoformat()}
+        await self._write_local_row(merged)
+
+    async def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
+        row = await self._require_local(str(item_id))
+        if not bool(row["is_task"]):
+            raise ValidationError(field="is_task", reason="item is a note, not a task")
+        if not force:
+            unresolved: list[ItemId] = []
+            for bid in await self._cache.list_blockers(item_id=str(item_id)):
+                blocker_row = await self._cache.get_item_raw(bid)
+                if blocker_row is not None and not bool(blocker_row["done"]):
+                    unresolved.append(ItemId(bid))
+            if unresolved:
+                raise BlockedByDependenciesError(blocker_ids=tuple(unresolved))
+        now = self._clock()
+        merged = {
+            **row,
+            "done": True,
+            "done_at": now.isoformat(),
+            "updated_at": now.isoformat(),
+        }
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(_row_to_item(updated))
+
+    async def mark_undone(self, item_id: ItemId) -> Item:
+        row = await self._require_local(str(item_id))
+        now = self._clock()
+        merged = {
+            **row,
+            "done": False,
+            "done_at": None,
+            "updated_at": now.isoformat(),
+        }
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(_row_to_item(updated))
+
+    async def snooze(self, item_id: ItemId, until: datetime) -> Item:
+        if until <= self._clock():
+            raise ValidationError(field="snoozed_until", reason="must be in the future")
+        row = await self._require_local(str(item_id))
+        now = self._clock()
+        merged = {
+            **row,
+            "snoozed_until": until.isoformat(),
+            "updated_at": now.isoformat(),
+        }
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(_row_to_item(updated))
+
+    async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
+        row = await self._require_local(str(item_id))
+        now = self._clock()
+        merged = {
+            **row,
+            "due_at": due.isoformat() if due else None,
+            "updated_at": now.isoformat(),
+        }
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(_row_to_item(updated))
+
+    # --- organize -------------------------------------------------------
+
+    async def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item:
+        row = await self._require_local(str(item_id))
+        if project_id is not None:
+            proj = await self._cache.get_project_raw(str(project_id))
+            if proj is None:
+                raise NotFoundError(f"project not found: {project_id}")
+        now = self._clock()
+        merged = {
+            **row,
+            "project_id": str(project_id) if project_id is not None else None,
+            "updated_at": now.isoformat(),
+        }
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(_row_to_item(updated))
+
+    async def add_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
+        row = await self._require_local(str(item_id))
+        for n in names:
+            tag = await self._get_or_create_tag(_normalize_tag_name(n))
+            await self._cache.add_item_tag(item_id=str(item_id), tag_id=str(tag.id))
+        now = self._clock()
+        merged = {**row, "updated_at": now.isoformat()}
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(_row_to_item(updated))
+
+    async def remove_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
+        row = await self._require_local(str(item_id))
+        for n in names:
+            tag_row = await self._cache.get_tag_by_name(_normalize_tag_name(n))
+            if tag_row is None:
+                continue
+            await self._cache.remove_item_tag(item_id=str(item_id), tag_id=str(tag_row["id"]))
+        now = self._clock()
+        merged = {**row, "updated_at": now.isoformat()}
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(_row_to_item(updated))
+
+    async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
+        # Both items must exist; either being remote is fine for reads but
+        # the edge itself is recorded locally and only meaningful for local
+        # items. Match ItemService: existence-check both sides.
+        if await self._cache.get_item_raw(str(blocker_id)) is None:
+            raise NotFoundError(f"item not found: {blocker_id}")
+        if await self._cache.get_item_raw(str(blocked_id)) is None:
+            raise NotFoundError(f"item not found: {blocked_id}")
+        await self._cache.add_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
+
+    async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
+        await self._cache.remove_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
+
+    # --- projects -------------------------------------------------------
+
+    async def create_project(self, name: str, parent_id: ProjectId | None = None) -> Project:
+        if not name.strip():
+            raise ValidationError(field="name", reason="must not be empty")
+        if parent_id is not None:
+            parent = await self._cache.get_project_raw(str(parent_id))
+            if parent is None:
+                raise NotFoundError(f"project not found: {parent_id}")
+        now = self._clock()
+        pid = new_project_id()
+        await self._cache.upsert_project(
+            id=str(pid),
+            source="local",
+            external_id=None,
+            name=name.strip(),
+            parent_id=str(parent_id) if parent_id is not None else None,
+            archived=False,
+            created_at=now,
+            updated_at=now,
+        )
+        row = await self._cache.get_project_raw(str(pid))
+        assert row is not None
+        return _row_to_project(row)
+
+    async def rename_project(self, project_id: ProjectId, name: str) -> Project:
+        if not name.strip():
+            raise ValidationError(field="name", reason="must not be empty")
+        row = await self._require_local_project(str(project_id))
+        now = self._clock()
+        await self._cache.upsert_project(
+            id=str(row["id"]),
+            source="local",
+            external_id=None,
+            name=name.strip(),
+            parent_id=str(row["parent_id"]) if row["parent_id"] else None,
+            archived=bool(row["archived"]),
+            created_at=_iso_to_dt(row["created_at"]),
+            updated_at=now,
+        )
+        updated = await self._cache.get_project_raw(str(project_id))
+        assert updated is not None
+        return _row_to_project(updated)
+
+    async def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
+        row = await self._require_local_project(str(project_id))
+        if new_parent_id is not None:
+            parent = await self._cache.get_project_raw(str(new_parent_id))
+            if parent is None:
+                raise NotFoundError(f"project not found: {new_parent_id}")
+        now = self._clock()
+        await self._cache.upsert_project(
+            id=str(row["id"]),
+            source="local",
+            external_id=None,
+            name=str(row["name"]),
+            parent_id=str(new_parent_id) if new_parent_id is not None else None,
+            archived=bool(row["archived"]),
+            created_at=_iso_to_dt(row["created_at"]),
+            updated_at=now,
+        )
+        updated = await self._cache.get_project_raw(str(project_id))
+        assert updated is not None
+        return _row_to_project(updated)
+
+    async def archive_project(self, project_id: ProjectId) -> None:
+        row = await self._require_local_project(str(project_id))
+        now = self._clock()
+        await self._cache.upsert_project(
+            id=str(row["id"]),
+            source="local",
+            external_id=None,
+            name=str(row["name"]),
+            parent_id=str(row["parent_id"]) if row["parent_id"] else None,
+            archived=True,
+            created_at=_iso_to_dt(row["created_at"]),
+            updated_at=now,
+        )
+
+    async def get_project(self, project_id: ProjectId) -> Project:
+        row = await self._cache.get_project_raw(str(project_id))
+        if row is None:
+            raise NotFoundError(f"project not found: {project_id}")
+        return _row_to_project(row)
+
+    # --- read parity ----------------------------------------------------
+
+    async def get_item(self, item_id: ItemId) -> ItemView:
+        row = await self._cache.get_item_raw(str(item_id))
+        if row is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        item = _row_to_item(row)
+        project_name: str | None = None
+        if item.project_id is not None:
+            proj = await self._cache.get_project_raw(str(item.project_id))
+            project_name = proj["name"] if proj else None
+        tag_id_list = await self._cache.get_item_tag_ids(str(item_id))
+        all_tags = await self._cache.list_tags_raw()
+        tags_by_id = {t["id"]: t["name"] for t in all_tags}
+        tag_names = tuple(sorted(tags_by_id[tid] for tid in tag_id_list if tid in tags_by_id))
+        blockers = tuple(ItemId(b) for b in await self._cache.list_blockers(item_id=str(item_id)))
+        blocked_by = tuple(
+            ItemId(b) for b in await self._cache.list_blocked_by(item_id=str(item_id))
+        )
+        item_with_tags = _replace_tag_ids(item, frozenset(TagId(t) for t in tag_id_list))
+        return ItemView(
+            item=item_with_tags,
+            project_name=project_name,
+            tag_names=tag_names,
+            blockers=blockers,
+            blocked_by=blocked_by,
+        )
+
+    async def search(self, text: str, limit: int = 50) -> list[Item]:
+        rows = await self._cache.search_items_raw(text, limit=limit)
+        return [_row_to_item(r) for r in rows]
+
+    async def review(self, since: datetime) -> ReviewBuckets:
+        all_items = await self.find_items(ItemQuery(limit=10_000))
+        created = [i for i in all_items if i.created_at >= since]
+        completed = [
+            i for i in all_items if i.done and i.done_at is not None and i.done_at >= since
+        ]
+        still_open = [i for i in all_items if i.is_task and not i.done]
+        stale = [i for i in still_open if i.updated_at < since]
+        return ReviewBuckets(
+            created=tuple(created),
+            completed=tuple(completed),
+            still_open=tuple(still_open),
+            stale=tuple(stale),
+        )
+
+    async def backend_info(self) -> dict[str, Any]:
+        names = sorted(self._sources.keys())
+        if names == ["local"]:
+            return {"backend": "local", "identity": {}, "is_remote": False}
+        if len(self._sources) == 1:
+            name = names[0]
+            return await self._sources[name].backend_info()
+        identity = {n: self._identity_for(n) for n in names if self._identity_for(n)}
+        return {
+            "backend": ",".join(names),
+            "identity": identity,
+            "is_remote": any(s.is_remote for s in self._sources.values()),
+        }
+
+    async def sync(self) -> None:
+        """Backwards-compat alias used by DashboardService — syncs all remote sources."""
+        await self.sync_all()
+
+    async def sync_status(self) -> dict[str, Any]:
+        """Aggregated status across all sources for DashboardService."""
+        remotes = [s for s in self._sources.values() if s.is_remote]
+        if not remotes:
+            return {"last_sync_at": None, "ratelimit_remaining": None}
+        statuses = await asyncio.gather(*(s.sync_status() for s in remotes))
+        last = max(
+            (s.last_sync_at for s in statuses if s.last_sync_at is not None),
+            default=None,
+        )
+        remaining = [s.ratelimit_remaining for s in statuses if s.ratelimit_remaining is not None]
+        return {
+            "last_sync_at": last.isoformat() if last else None,
+            "ratelimit_remaining": min(remaining) if remaining else None,
+        }
+
+    # --- tag helpers ----------------------------------------------------
+
+    async def _get_or_create_tag(self, name: str) -> Tag:
+        existing = await self._cache.get_tag_by_name(name)
+        if existing is not None:
+            return _row_to_tag(existing)
+        tid = new_tag_id()
+        await self._cache.upsert_tag(id=str(tid), name=name)
+        # The upsert may have collapsed onto an existing row with a different id.
+        actual = await self._cache.get_tag_by_name(name)
+        assert actual is not None
+        return _row_to_tag(actual)
+
+    async def _enrich(self, item: Item) -> Item:
+        """Attach tag_ids from item_tags to the freshly-loaded item."""
+        tag_id_list = await self._cache.get_item_tag_ids(str(item.id))
+        return _replace_tag_ids(item, frozenset(TagId(t) for t in tag_id_list))
+
+
+def _normalize_tag_name(name: str) -> str:
+    cleaned = name.strip().lower().replace(" ", "-")
+    if not cleaned:
+        raise ValidationError(field="tags", reason="tag name must not be empty")
+    return cleaned
+
+
+def _first_line(body: str) -> str:
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped:
+            return stripped[:MAX_TITLE_LEN]
+    return ""
+
+
+def _iso_to_dt(value: object) -> datetime | None:
+    """Parse an ISO-8601 string back to datetime; None / empty pass through."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value
+    return datetime.fromisoformat(str(value))
+
+
+def _row_to_item(row: dict[str, Any]) -> Item:
+    """Map a raw cache row to a domain Item."""
+    return Item(
+        id=ItemId(str(row["id"])),
+        title=str(row["title"]),
+        body=str(row["body"]) if row["body"] is not None else "",
+        is_task=bool(row["is_task"]),
+        done=bool(row["done"]),
+        done_at=datetime.fromisoformat(str(row["done_at"])) if row["done_at"] else None,
+        due_at=datetime.fromisoformat(str(row["due_at"])) if row["due_at"] else None,
+        snoozed_until=(
+            datetime.fromisoformat(str(row["snoozed_until"])) if row["snoozed_until"] else None
+        ),
+        project_id=ProjectId(str(row["project_id"])) if row["project_id"] else None,
+        tag_ids=frozenset(),  # item_tags join deferred
+        created_at=datetime.fromisoformat(str(row["created_at"])),
+        updated_at=datetime.fromisoformat(str(row["updated_at"])),
+        archived=bool(row["archived"]),
+    )
+
+
+def _row_to_project(row: dict[str, Any]) -> Project:
+    """Map a raw cache row to a domain Project."""
+    return Project(
+        id=ProjectId(str(row["id"])),
+        name=str(row["name"]),
+        parent_id=ProjectId(str(row["parent_id"])) if row["parent_id"] else None,
+        archived=bool(row["archived"]),
+        created_at=datetime.fromisoformat(str(row["created_at"])),
+        updated_at=datetime.fromisoformat(str(row["updated_at"])),
+    )
+
+
+def _row_to_tag(row: dict[str, Any]) -> Tag:
+    """Map a raw cache row to a domain Tag."""
+    return Tag(id=TagId(str(row["id"])), name=str(row["name"]))
+
+
+def _replace_tag_ids(item: Item, tag_ids: frozenset[TagId]) -> Item:
+    from dataclasses import replace
+
+    return replace(item, tag_ids=tag_ids)
+
+
+__all__ = ["AggregatorService"]

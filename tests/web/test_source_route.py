@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+import asyncio
+
+from veloce import TestClient
+
+from notesmcp.aggregator.registry import build_sources
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.web.app import create_app
+
+
+async def _build_aggregator() -> AggregatorService:
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    await cache.migrate()
+    settings = Settings()
+    sources = await build_sources(names=["local"], cache=cache, settings=settings)
+    return AggregatorService(cache=cache, sources=sources, settings=settings)
+
+
+def _build_app_client() -> TestClient:
+    svc = asyncio.run(_build_aggregator())
+    return TestClient(create_app(service=svc))
+
+
+def test_get_api_sources_returns_card_list() -> None:
+    c = _build_app_client()
+    r = c.get("/api/sources")
+    assert r.status_code == 200
+    body = r.json()
+    assert "sources" in body
+    assert any(card["name"] == "local" for card in body["sources"])
+
+
+def test_post_api_sources_sync_local_returns_202() -> None:
+    c = _build_app_client()
+    r = c.post("/api/sources/local/sync")
+    assert r.status_code == 202
+
+
+def test_post_api_sources_sync_unknown_returns_404() -> None:
+    c = _build_app_client()
+    r = c.post("/api/sources/nope/sync")
+    assert r.status_code == 404
+
+
+def test_post_api_sources_sync_all_returns_202() -> None:
+    c = _build_app_client()
+    r = c.post("/api/sources/sync-all")
+    assert r.status_code == 202
+
+
+def test_post_api_dashboard_sync_back_compat_still_works() -> None:
+    """Legacy dashboard sync still accepted; calls sync_all under the hood."""
+    c = _build_app_client()
+    r = c.post("/api/dashboard/sync")
+    assert r.status_code in {200, 202}

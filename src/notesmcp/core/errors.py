@@ -44,3 +44,26 @@ class AdapterError(NotesMCPError):
 
 class ConfigError(NotesMCPError):
     """Required configuration is missing or invalid at startup."""
+
+
+__all__ = [
+    "AdapterError",
+    "BlockedByDependenciesError",
+    "ConfigError",
+    "ConflictError",
+    "CycleError",
+    "NotFoundError",
+    "NotesMCPError",
+    "ReadOnlyError",  # noqa: F822 — exported via __getattr__ (PEP 562)
+    "ValidationError",
+]
+
+
+# Lazy re-export: aggregator.errors imports NotesMCPError from here, so a top-level
+# import would be circular. PEP 562 __getattr__ defers the import until first access.
+def __getattr__(name: str) -> object:
+    if name == "ReadOnlyError":
+        from notesmcp.aggregator.errors import ReadOnlyError
+
+        return ReadOnlyError
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

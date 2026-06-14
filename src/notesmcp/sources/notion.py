@@ -1,0 +1,233 @@
+"""NotionSource — single-database SourceProvider writing into UnifiedCache.
+
+Wraps the legacy `_NotionClient` for its paginated database-query helper and
+auth/rate-limit handling, then maps each Notion page → `UnifiedCache.upsert_item`.
+Bypasses the legacy `_Cache` (which targets the now-deprecated `nt_items` table)
+and writes straight to the unified `items` table.
+
+Property names follow the legacy adapter's convention: title is the first
+property whose `type == "title"` (default "Name"); `Body`, `Done`, `Due` are
+hardcoded. Assignment is detected dynamically — any property whose
+`type == "people"` may carry the identity, so databases that add a People
+property after the fact participate without code changes; databases without
+one degrade to `assigned_to_me=False`.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+import httpx
+
+from notesmcp.adapters.notion.client import _NotionClient
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.core.ids import new_item_id
+
+if TYPE_CHECKING:
+    from notesmcp.config import Settings
+
+logger = logging.getLogger(__name__)
+
+_BACKEND = "notion"
+
+
+class NotionSource:
+    name = "notion"
+    is_remote = True
+
+    def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
+        self._cache = cache
+        self._settings = settings
+        self._token = settings.notion_token or ""
+        self._database_id = settings.notion_database_id or ""
+        self._client = _NotionClient(
+            token=self._token,
+            database_id=self._database_id,
+            request_timeout=settings.notion_request_timeout,
+        )
+        self._opened = False
+        self._title_prop: str = "Name"
+        self._last_sync_at: datetime | None = None
+        self._last_error: str | None = None
+
+    async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
+        t0 = datetime.now(UTC)
+        upserted = 0
+        try:
+            await self._ensure_open()
+            pages = await self._client.query_database(self._database_id)
+            for page in pages:
+                await self._upsert_page(page, identity)
+                upserted += 1
+        except (AdapterError, ConfigError, httpx.HTTPError) as e:
+            self._last_error = f"{type(e).__name__}: {e}"
+            duration_ms = _ms_since(t0)
+            logger.exception("notion sync failed")
+            return SyncResult(
+                items_upserted=upserted,
+                items_deleted=0,
+                duration_ms=duration_ms,
+                outcome="failed",
+                error=self._last_error,
+            )
+        self._last_sync_at = datetime.now(UTC)
+        self._last_error = None
+        return SyncResult(
+            items_upserted=upserted,
+            items_deleted=0,
+            duration_ms=_ms_since(t0),
+            outcome="ok",
+        )
+
+    async def sync_status(self) -> SourceStatus:
+        rows = await self._cache.find_items_raw(source=self.name)
+        resets_at = _parse_retry_after(self._client.ratelimit_resets_at)
+        return SourceStatus(
+            name=self.name,
+            last_sync_at=self._last_sync_at,
+            items_cached=len(rows),
+            ratelimit_remaining=self._client.ratelimit_remaining,
+            ratelimit_resets_at=resets_at,
+            last_error=self._last_error,
+            next_retry_after=None,
+        )
+
+    async def backend_info(self) -> dict[str, object]:
+        return {
+            "backend": self.name,
+            "identity": {"database_id": self._database_id},
+            "is_remote": True,
+        }
+
+    async def health_check(self) -> HealthCheck:
+        t0 = datetime.now(UTC)
+        try:
+            await self._ensure_open()
+            resp = await self._client.get("/v1/users/me")
+            if resp.status_code >= 400:
+                return HealthCheck(
+                    healthy=False,
+                    latency_ms=_ms_since(t0),
+                    exc_class=f"HTTP{resp.status_code}",
+                )
+        except (AdapterError, ConfigError, httpx.HTTPError) as e:
+            return HealthCheck(
+                healthy=False,
+                latency_ms=_ms_since(t0),
+                exc_class=type(e).__name__,
+            )
+        return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
+
+    # Internal helpers ---------------------------------------------------
+
+    async def _ensure_open(self) -> None:
+        if self._opened:
+            return
+        await self._client.open()
+        self._opened = True
+        # Discover the title property name from the database schema; default
+        # "Name" already covers the conventional case.
+        resp = await self._client.get(f"/v1/databases/{self._database_id}")
+        if resp.status_code == 200:
+            for name, spec in resp.json().get("properties", {}).items():
+                if spec.get("type") == "title":
+                    self._title_prop = name
+                    break
+
+    async def _upsert_page(self, page: dict[str, Any], identity: str | None) -> None:
+        external_id = str(page["id"])
+        existing = await self._find_existing_id(external_id)
+        item_id = existing or str(new_item_id())
+        props = page.get("properties", {}) or {}
+        title = _plain_title(props.get(self._title_prop, {}))
+        body = _plain_rich_text(props.get("Body", {}))
+        done = bool((props.get("Done") or {}).get("checkbox"))
+        due_at = _parse_due(props.get("Due", {}))
+        assigned = _assigned_to_identity(props, identity)
+        await self._cache.upsert_item(
+            id=item_id,
+            source=self.name,
+            external_id=external_id,
+            external_url=str(page.get("url") or ""),
+            title=title,
+            body=body,
+            is_task=True,
+            done=done,
+            due_at=due_at,
+            assigned_to_me=assigned,
+            archived=bool(page.get("archived")),
+            created_at=_parse_iso(page.get("created_time")),
+            updated_at=_parse_iso(page.get("last_edited_time")),
+        )
+
+    async def _find_existing_id(self, external_id: str) -> str | None:
+        rows = await self._cache.find_items_raw(source=self.name)
+        for row in rows:
+            if row["external_id"] == external_id:
+                return str(row["id"])
+        return None
+
+
+def _plain_title(prop: dict[str, Any]) -> str:
+    runs = prop.get("title") or []
+    return "".join(_run_text(r) for r in runs)
+
+
+def _plain_rich_text(prop: dict[str, Any]) -> str:
+    runs = prop.get("rich_text") or []
+    return "".join(_run_text(r) for r in runs)
+
+
+def _run_text(run: dict[str, Any]) -> str:
+    txt = run.get("plain_text")
+    if txt is not None:
+        return str(txt)
+    return str(run.get("text", {}).get("content", ""))
+
+
+def _parse_due(prop: dict[str, Any]) -> datetime | None:
+    date = prop.get("date")
+    if not date:
+        return None
+    start = date.get("start")
+    return _parse_iso(start) if start else None
+
+
+def _assigned_to_identity(props: dict[str, Any], identity: str | None) -> bool:
+    if not identity:
+        return False
+    for spec in props.values():
+        if not isinstance(spec, dict) or spec.get("type") != "people":
+            continue
+        people = spec.get("people") or []
+        if any(isinstance(p, dict) and p.get("id") == identity for p in people):
+            return True
+    return False
+
+
+def _parse_iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _parse_retry_after(value: str | None) -> datetime | None:
+    # Notion's Retry-After is delta-seconds; surface as an absolute wallclock.
+    if not value:
+        return None
+    try:
+        secs = int(value)
+    except ValueError:
+        return None
+    return datetime.fromtimestamp(datetime.now(UTC).timestamp() + secs, tz=UTC)
+
+
+def _ms_since(t0: datetime) -> int:
+    return int((datetime.now(UTC) - t0).total_seconds() * 1000)
+
+
+__all__ = ["NotionSource"]

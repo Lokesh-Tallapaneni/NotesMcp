@@ -7,6 +7,7 @@ from typing import Any
 
 from veloce import Veloce
 
+from notesmcp.aggregator.service import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.core.services import ItemService
@@ -15,6 +16,8 @@ from notesmcp.mcp_server.schemas import TOOL_DESCRIPTIONS
 from notesmcp.mcp_server.tools import ToolError, build_tools
 from notesmcp.web.app import register_api_routes
 from notesmcp.web.errors import register_error_handlers
+
+WriteService = ItemService | AggregatorService
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +58,7 @@ def _wrap_handler(name: str, handler: Any) -> Any:
     return _call
 
 
-def build_mcp_app(service: ItemService, tools: Any) -> Veloce:
+def build_mcp_app(service: WriteService, tools: Any) -> Veloce:
     """Build the Veloce app exposing all 39 MCP tools.
 
     Seven come from the dual-exposed web API routes (item CRUD); the

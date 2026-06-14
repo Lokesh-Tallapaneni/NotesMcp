@@ -60,7 +60,7 @@
       {% for e in view.recent %}
         <div class="recent-row">
           <span class="kind kind-{{ e.kind }}">{{ e.kind }}</span>
-          <a class="title" href="/item/{{ e.item_id }}">{{ e.title }}</a>
+          <a class="title" href="/item/{{ e.item_id }}"><span class="source-chip source-chip--{{ e.source }}">{{ e.source[:3] }}</span>{{ e.title }}</a>
           <span class="when">{{ e.relative_label }}</span>
         </div>
       {% endfor %}

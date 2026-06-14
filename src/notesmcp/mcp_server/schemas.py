@@ -123,6 +123,30 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "Identity of the active storage backend: {backend, identity, is_remote}. "
         "identity is a secrets-free dict (e.g. {repo: owner/name} for github)."
     ),
+    "list_sources": (
+        "List configured sources with name / identity / is_remote / items_total / "
+        "assigned_to_me / last_sync_age_secs / health / error. Use to see what's wired."
+    ),
+    "source_status": (
+        "Per-source diagnostic snapshot: last_sync_at, items_cached, rate-limit, last error. "
+        "No API call. Pass the source name (e.g. 'github')."
+    ),
+    "sync_source": (
+        "Manually trigger a sync for one source. Returns the SyncResult once the sync "
+        "completes. Pass the source name."
+    ),
+    "sync_all": (
+        "Fan-out sync across every configured remote source. Returns "
+        "{results: {name -> SyncResult}}."
+    ),
+    "source_health_check": (
+        "Force a live API ping for one source. Returns {healthy, latency_ms, exc_class}. "
+        "Pass the source name."
+    ),
+    "find_assigned_to_me": (
+        "Items where assigned_to_me=True. Optional `source` filter narrows the query to one "
+        "backend. Returns {items: [...]}."
+    ),
 }
 
 __all__ = ["TOOL_DESCRIPTIONS"]

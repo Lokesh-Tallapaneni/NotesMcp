@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import pytest
+import respx
+from httpx import Response
+
+from notesmcp.aggregator.provider import SyncResult
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.sources.notion import NotionSource
+
+# Notion page shape mirrors what /v1/databases/{id}/query returns. Property
+# names follow the legacy Notion adapter: title is dynamic (default "Name"),
+# Body/Done/Due are conventional. "Assignee" (people-typed) is detected at
+# runtime — any people-typed property may carry the identity.
+_PAGE: dict[str, object] = {
+    "object": "page",
+    "id": "1a2b3c-page",
+    "url": "https://www.notion.so/Hello-1a2b3c",
+    "created_time": "2026-06-01T00:00:00.000Z",
+    "last_edited_time": "2026-06-02T00:00:00.000Z",
+    "archived": False,
+    "properties": {
+        "Name": {
+            "type": "title",
+            "title": [{"plain_text": "Hello"}],
+        },
+        "Body": {
+            "type": "rich_text",
+            "rich_text": [{"plain_text": "World"}],
+        },
+        "Done": {"type": "checkbox", "checkbox": False},
+        "Due": {"type": "date", "date": None},
+        "Assignee": {
+            "type": "people",
+            "people": [{"id": "notion-user-uuid-1"}],
+        },
+    },
+}
+
+
+@pytest.fixture
+async def cache(tmp_path):
+    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    await c.open()
+    await c.migrate()
+    yield c
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_notion_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
+    settings = Settings()
+    settings.notion_token = "secret_test"
+    settings.notion_database_id = "db-123"
+    src = NotionSource(cache=cache, settings=settings)
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
+        )
+        mock.post("/v1/databases/db-123/query").mock(
+            return_value=Response(200, json={"results": [_PAGE], "has_more": False})
+        )
+        result = await src.sync(since=None, identity="notion-user-uuid-1")
+    assert isinstance(result, SyncResult)
+    assert result.outcome == "ok"
+    assert result.items_upserted == 1
+    rows = await cache.find_items_raw(source="notion")
+    assert len(rows) == 1
+    assert rows[0]["external_id"] == "1a2b3c-page"
+    assert rows[0]["assigned_to_me"] == 1
+    assert rows[0]["external_url"] == _PAGE["url"]
+    assert rows[0]["title"] == "Hello"
+    assert rows[0]["body"] == "World"
+
+
+@pytest.mark.asyncio
+async def test_notion_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
+    page = {
+        **_PAGE,
+        "properties": {
+            **_PAGE["properties"],  # type: ignore[dict-item]
+            "Assignee": {
+                "type": "people",
+                "people": [{"id": "someone-else-uuid"}],
+            },
+        },
+    }
+    settings = Settings()
+    settings.notion_token = "secret_test"
+    settings.notion_database_id = "db-123"
+    src = NotionSource(cache=cache, settings=settings)
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
+        )
+        mock.post("/v1/databases/db-123/query").mock(
+            return_value=Response(200, json={"results": [page], "has_more": False})
+        )
+        result = await src.sync(since=None, identity="notion-user-uuid-1")
+    assert result.outcome == "ok"
+    rows = await cache.find_items_raw(source="notion")
+    assert len(rows) == 1
+    assert rows[0]["assigned_to_me"] == 0

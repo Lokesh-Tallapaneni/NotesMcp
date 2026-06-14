@@ -54,11 +54,11 @@ async def test_stale_tasks_returns_items() -> None:
 
 
 @pytest.mark.asyncio
-async def test_backend_info_for_fake_adapter() -> None:
+async def test_backend_info_for_local_source() -> None:
     svc = await make_service()
     server = await make_server(svc)
     out = await mcp_call(server, "backend_info")
-    assert out == {"backend": "fake", "identity": {}, "is_remote": False}
+    assert out == {"backend": "local", "identity": {}, "is_remote": False}
 
 
 @pytest.mark.asyncio
@@ -67,3 +67,52 @@ async def test_list_tags_includes_truncated_flag() -> None:
     server = await make_server(svc)
     out = await mcp_call(server, "list_tags")
     assert out["truncated"] is False
+
+
+@pytest.mark.asyncio
+async def test_list_sources_returns_local() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    out = await mcp_call(server, "list_sources")
+    names = {s["name"] for s in out["sources"]}
+    assert "local" in names
+
+
+@pytest.mark.asyncio
+async def test_source_status_returns_status_dict() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    out = await mcp_call(server, "source_status", name="local")
+    assert "items_cached" in out
+
+
+@pytest.mark.asyncio
+async def test_sync_source_local_returns_ok() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    out = await mcp_call(server, "sync_source", name="local")
+    assert out.get("outcome") == "ok"
+
+
+@pytest.mark.asyncio
+async def test_sync_all_returns_results_dict() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    out = await mcp_call(server, "sync_all")
+    assert "results" in out
+
+
+@pytest.mark.asyncio
+async def test_source_health_check_local_is_healthy() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    out = await mcp_call(server, "source_health_check", name="local")
+    assert out["healthy"] is True
+
+
+@pytest.mark.asyncio
+async def test_find_assigned_to_me_returns_items_list() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    out = await mcp_call(server, "find_assigned_to_me")
+    assert "items" in out

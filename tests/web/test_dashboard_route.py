@@ -68,3 +68,30 @@ def test_post_dashboard_sync_remote_returns_202() -> None:
     # sync runs in background; drain the TestClient's event loop one tick
     c._loop.run_until_complete(asyncio.sleep(0.05))
     assert a.sync_calls == 1
+
+
+def test_dashboard_includes_source_strip_section() -> None:
+    c = _client_with_items()
+    r = c.get("/dashboard")
+    assert r.status_code == 200
+    assert 'data-section="sources"' in r.text
+
+
+def test_dashboard_source_filter_query_param_renders() -> None:
+    c = _client_with_items("alpha", "bravo")
+    r = c.get("/dashboard?source=local")
+    assert r.status_code == 200
+    assert 'data-section="kpis"' in r.text
+
+
+def test_source_page_renders() -> None:
+    c = _client_with_items()
+    r = c.get("/source/local")
+    assert r.status_code == 200
+    assert "local" in r.text
+
+
+def test_today_supports_source_query_param() -> None:
+    c = _client_with_items("alpha")
+    r = c.get("/today?source=local")
+    assert r.status_code == 200

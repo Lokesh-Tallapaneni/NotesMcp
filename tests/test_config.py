@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -5,13 +6,16 @@ import pytest
 from notesmcp.config import Settings
 
 
+def _clear_notesmcp_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in list(os.environ):
+        if key.startswith("NOTESMCP_"):
+            monkeypatch.delenv(key, raising=False)
+
+
 def test_defaults_load(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)  # no .env in CWD
     monkeypatch.setenv("HOME", str(tmp_path))
-    # Ensure no NOTESMCP_* env vars leak from the runner shell
-    for key in list(__import__("os").environ):
-        if key.startswith("NOTESMCP_"):
-            monkeypatch.delenv(key, raising=False)
+    _clear_notesmcp_env(monkeypatch)
     s = Settings()
     assert s.storage_backend == "sqlite"
     assert s.log_level == "INFO"
@@ -373,9 +377,7 @@ def test_blob_vars_optional_for_other_backends(
 
 def test_dashboard_settings_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)  # no .env in CWD
-    for key in list(__import__("os").environ):
-        if key.startswith("NOTESMCP_"):
-            monkeypatch.delenv(key, raising=False)
+    _clear_notesmcp_env(monkeypatch)
     s = Settings()
     assert s.dashboard_stale_secs == 600
     assert s.dashboard_stale_task_days == 14
@@ -387,3 +389,71 @@ def test_dashboard_settings_env_override(monkeypatch: pytest.MonkeyPatch) -> Non
     s = Settings()
     assert s.dashboard_stale_secs == 120
     assert s.dashboard_stale_task_days == 7
+
+
+# --- Multi-source aggregator settings ---
+
+
+def test_sources_defaults_to_legacy_backend(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
+    s = Settings()
+    assert s.sources_list == ["sqlite"]
+
+
+def test_sources_parsed_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_SOURCES", "github, notion, local")
+    s = Settings()
+    assert s.sources_list == ["github", "notion", "local"]
+
+
+def test_sources_both_set_sources_wins(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
+    monkeypatch.setenv("NOTESMCP_SOURCES", "github,local")
+    s = Settings()
+    assert s.sources_list == ["github", "local"]
+
+
+def test_per_source_identity_fields(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "Lokesh-Tallapaneni")
+    monkeypatch.setenv("NOTESMCP_NOTION_USER_ID", "abc-123")
+    monkeypatch.setenv("NOTESMCP_AZURE_UPN", "user@example.com")
+    monkeypatch.setenv("NOTESMCP_TODOIST_USER_ID", "42")
+    s = Settings()
+    assert s.github_login == "Lokesh-Tallapaneni"
+    assert s.notion_user_id == "abc-123"
+    assert s.azure_upn == "user@example.com"
+    assert s.todoist_user_id == "42"
+
+
+def test_per_source_stale_secs_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    s = Settings()
+    assert s.github_stale_secs == 600
+    assert s.notion_stale_secs == 1800
+    assert s.azure_stale_secs == 300
+    assert s.todoist_stale_secs == 600
+    assert s.local_stale_secs == 0
+    assert s.blob_stale_secs == 1800
+
+
+def test_per_source_ratelimit_floor_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    s = Settings()
+    assert s.github_ratelimit_floor == 50
+    assert s.notion_ratelimit_floor == 50
+    assert s.azure_ratelimit_floor == 50
+    assert s.todoist_ratelimit_floor == 50

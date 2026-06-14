@@ -1,0 +1,216 @@
+"""Tests for BlobSource — pulls a JSON dataset from a Dropbox/S3/GDrive store
+and upserts items into UnifiedCache. Identity is unused (blob is single-user)."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from notesmcp.aggregator.provider import SyncResult
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.sources.blob import BlobSource
+
+
+class _FakeBlobStore:
+    """In-memory _BlobStore that returns a fixed JSON payload."""
+
+    name = "fake"
+
+    def __init__(
+        self,
+        payload: dict[str, Any] | None,
+        *,
+        raise_on_download: Exception | None = None,
+    ) -> None:
+        self._payload = payload
+        self.identity: dict[str, str] = {"file": "test.json"}
+        self._raise = raise_on_download
+        self.opened = 0
+        self.closed = 0
+
+    async def open(self) -> None:
+        self.opened += 1
+
+    async def close(self) -> None:
+        self.closed += 1
+
+    async def download(self) -> bytes | None:
+        if self._raise is not None:
+            raise self._raise
+        if self._payload is None:
+            return None
+        return json.dumps(self._payload, sort_keys=True).encode("utf-8")
+
+    async def upload(self, data: bytes) -> None:
+        raise NotImplementedError
+
+    def describe(self) -> str:
+        return "fake-store"
+
+
+def _payload(items: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "version": 1,
+        "items": items,
+        "projects": [],
+        "tags": [],
+        "dependencies": [],
+    }
+
+
+def _item_row(
+    *,
+    id: str,
+    title: str = "t",
+    body: str = "",
+    is_task: int = 1,
+    done: int = 0,
+    archived: int = 0,
+    created_at: str = "2026-06-01T00:00:00+00:00",
+    updated_at: str = "2026-06-02T00:00:00+00:00",
+) -> dict[str, Any]:
+    return {
+        "id": id,
+        "title": title,
+        "body": body,
+        "is_task": is_task,
+        "done": done,
+        "done_at": None,
+        "due_at": None,
+        "snoozed_until": None,
+        "project_id": None,
+        "created_at": created_at,
+        "updated_at": updated_at,
+        "archived": archived,
+        "tag_ids": [],
+    }
+
+
+@pytest.fixture
+async def cache(tmp_path) -> UnifiedCache:
+    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    await c.open()
+    await c.migrate()
+    yield c
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_upserts_items_with_assigned_to_me_zero(
+    cache: UnifiedCache,
+) -> None:
+    payload = _payload(
+        [
+            _item_row(id="01ULID0001", title="Hello", body="World", is_task=1, done=0),
+            _item_row(id="01ULID0002", title="Second", body="", is_task=0, done=0),
+        ]
+    )
+    store = _FakeBlobStore(payload)
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    result = await src.sync(since=None, identity=None)
+    assert isinstance(result, SyncResult)
+    assert result.outcome == "ok"
+    assert result.items_upserted == 2
+    rows = await cache.find_items_raw(source="blob", include_archived=True)
+    assert len(rows) == 2
+    assert all(r["assigned_to_me"] == 0 for r in rows)
+    by_eid = {r["external_id"]: r for r in rows}
+    assert by_eid["01ULID0001"]["title"] == "Hello"
+    assert by_eid["01ULID0001"]["body"] == "World"
+    assert by_eid["01ULID0001"]["is_task"] == 1
+    assert by_eid["01ULID0002"]["is_task"] == 0
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_empty_blob_is_noop(cache: UnifiedCache) -> None:
+    store = _FakeBlobStore(_payload([]))
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    result = await src.sync(since=None, identity=None)
+    assert result.outcome == "ok"
+    assert result.items_upserted == 0
+    rows = await cache.find_items_raw(source="blob", include_archived=True)
+    assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_missing_blob_returns_ok_zero(cache: UnifiedCache) -> None:
+    # download() -> None means the blob hasn't been created yet.
+    store = _FakeBlobStore(None)
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    result = await src.sync(since=None, identity=None)
+    assert result.outcome == "ok"
+    assert result.items_upserted == 0
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_corrupt_blob_fails_cleanly(cache: UnifiedCache) -> None:
+    class _Corrupt(_FakeBlobStore):
+        async def download(self) -> bytes | None:
+            return b"not-json{"
+
+    store = _Corrupt(None)
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    result = await src.sync(since=None, identity=None)
+    assert result.outcome == "failed"
+    assert result.error is not None
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_unsupported_version_fails(cache: UnifiedCache) -> None:
+    bad = {"version": 999, "items": [], "projects": [], "tags": []}
+    store = _FakeBlobStore(bad)
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    result = await src.sync(since=None, identity=None)
+    assert result.outcome == "failed"
+    assert result.error is not None
+
+
+@pytest.mark.asyncio
+async def test_blob_backend_info_marks_remote(cache: UnifiedCache) -> None:
+    store = _FakeBlobStore(_payload([]))
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    info = await src.backend_info()
+    assert info["backend"] == "blob"
+    assert info["is_remote"] is True
+    assert isinstance(info["identity"], dict)
+
+
+@pytest.mark.asyncio
+async def test_blob_health_check_green_on_download_ok(cache: UnifiedCache) -> None:
+    store = _FakeBlobStore(_payload([]))
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    hc = await src.health_check()
+    assert hc.healthy is True
+    assert hc.exc_class is None
+
+
+@pytest.mark.asyncio
+async def test_blob_health_check_red_on_download_error(cache: UnifiedCache) -> None:
+    store = _FakeBlobStore(None, raise_on_download=RuntimeError("boom"))
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    hc = await src.health_check()
+    assert hc.healthy is False
+    assert hc.exc_class == "RuntimeError"
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_reuses_existing_id_on_re_sync(cache: UnifiedCache) -> None:
+    payload = _payload([_item_row(id="01EXT0001", title="v1")])
+    store = _FakeBlobStore(payload)
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    await src.sync(since=None, identity=None)
+    rows1 = await cache.find_items_raw(source="blob", include_archived=True)
+    assert len(rows1) == 1
+    first_id = rows1[0]["id"]
+
+    # Second sync with same external_id but updated title.
+    store2 = _FakeBlobStore(_payload([_item_row(id="01EXT0001", title="v2")]))
+    src2 = BlobSource(cache=cache, settings=Settings(), store=store2)
+    await src2.sync(since=None, identity=None)
+    rows2 = await cache.find_items_raw(source="blob", include_archived=True)
+    assert len(rows2) == 1
+    assert rows2[0]["id"] == first_id
+    assert rows2[0]["title"] == "v2"

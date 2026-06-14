@@ -405,6 +405,33 @@ a:hover{color:var(--amber);border-bottom-color:var(--amber-dim)}
 }
 .chip.sync .chip-dot{animation:liveDot 1.2s ease-in-out infinite}
 
+/* ---------- SOURCE CHIPS (per-row provenance) ---------- */
+.source-chip{
+  display:inline-block;
+  font-family:var(--font-display);
+  font-size:9px;
+  font-weight:700;
+  letter-spacing:.16em;
+  text-transform:uppercase;
+  padding:1px 5px;
+  margin-right:7px;
+  border:1px solid var(--rule);
+  background:var(--ink-2);
+  color:var(--text-2);
+  vertical-align:1px;
+}
+.source-chip--github { background:rgba(135,169,107,.10); color:#9ec882; border-color:rgba(135,169,107,.30) }
+.source-chip--notion { background:rgba(125,211,252,.10); color:#7dd3fc; border-color:rgba(125,211,252,.30) }
+.source-chip--azure  { background:rgba(247,181,0,.10);   color:var(--amber); border-color:var(--amber-dim) }
+.source-chip--todoist{ background:rgba(224,120,86,.10);  color:var(--red);   border-color:rgba(224,120,86,.35) }
+.source-chip--local  { background:var(--ink-3); color:var(--text-2); border-color:var(--rule) }
+
+:root[data-theme="light"] .source-chip--github { background:rgba(74,107,52,.10);  color:var(--green); border-color:rgba(74,107,52,.30) }
+:root[data-theme="light"] .source-chip--notion { background:rgba(29,104,144,.10); color:var(--cyan);  border-color:rgba(29,104,144,.30) }
+:root[data-theme="light"] .source-chip--azure  { background:rgba(179,88,3,.10);   color:var(--amber); border-color:var(--amber-dim) }
+:root[data-theme="light"] .source-chip--todoist{ background:rgba(158,43,26,.10);  color:var(--red);   border-color:rgba(158,43,26,.30) }
+:root[data-theme="light"] .source-chip--local  { background:var(--ink-2); color:var(--text-2); border-color:var(--rule) }
+
 /* ---------- LISTS ---------- */
 ul.bare{list-style:none}
 .item-row{

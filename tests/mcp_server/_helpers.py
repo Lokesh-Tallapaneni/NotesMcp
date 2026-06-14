@@ -14,21 +14,26 @@ from typing import Any
 
 from veloce.contrib.mcp.server import MCPServer
 
-from notesmcp.core.services import ItemService
+from notesmcp.aggregator.registry import build_sources
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
 from notesmcp.mcp_server.server import build_mcp_app
 from notesmcp.mcp_server.tools import build_tools
 from notesmcp.serialization import serialize_item
-from tests.core.fake_adapter import FakeAdapter
 
 
-async def make_service(clock: Any = None) -> ItemService:
-    adapter = FakeAdapter()
-    await adapter.open()
-    await adapter.migrate()
-    return ItemService(adapter=adapter, **({"clock": clock} if clock else {}))
+async def make_service(clock: Any = None) -> AggregatorService:
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    await cache.migrate()
+    settings = Settings()
+    sources = await build_sources(names=["local"], cache=cache, settings=settings)
+    kwargs: dict[str, Any] = {"clock": clock} if clock else {}
+    return AggregatorService(cache=cache, sources=sources, settings=settings, **kwargs)
 
 
-async def make_server(svc: ItemService) -> MCPServer:
+async def make_server(svc: AggregatorService) -> MCPServer:
     """Build an MCPServer driving the production app and complete the handshake."""
     app = build_mcp_app(svc, build_tools(svc))
     server = MCPServer(app)
@@ -60,7 +65,7 @@ class McpToolError(Exception):
 _call_id = 0
 
 
-async def mcp_call(server: MCPServer, name: str, **arguments: Any) -> Any:
+async def mcp_call(server: MCPServer, tool: str, **arguments: Any) -> Any:
     """Dispatch tools/call and return the parsed JSON result.
 
     Raises McpToolError if the tool returned an error result. Errors come
@@ -74,7 +79,7 @@ async def mcp_call(server: MCPServer, name: str, **arguments: Any) -> Any:
             "jsonrpc": "2.0",
             "id": _call_id,
             "method": "tools/call",
-            "params": {"name": name, "arguments": arguments},
+            "params": {"name": tool, "arguments": arguments},
         }
     )
     if "error" in resp:
@@ -90,7 +95,7 @@ async def mcp_call(server: MCPServer, name: str, **arguments: Any) -> Any:
 
 
 async def add_item_via_service(
-    svc: ItemService,
+    svc: AggregatorService,
     *,
     title: str | None = None,
     body: str | None = None,

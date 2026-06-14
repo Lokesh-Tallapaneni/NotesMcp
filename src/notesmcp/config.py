@@ -97,6 +97,41 @@ class Settings(BaseSettings):
     dashboard_stale_secs: int = 600
     dashboard_stale_task_days: int = 14
 
+    # Multi-source aggregator
+    # comma-separated; if None, synthesised from storage_backend
+    sources: str | None = None
+    github_login: str | None = None
+    # env: NOTESMCP_GITHUB_OWNERS — comma-separated `owner` or `owner/repo`
+    # values; each `owner` expands via /users/{owner}/repos. Required when
+    # sources includes 'github' via the multi-source aggregator.
+    github_owners: str | None = None
+    notion_user_id: str | None = None
+    azure_upn: str | None = None
+    todoist_user_id: str | None = None
+
+    github_stale_secs: int = 600
+    notion_stale_secs: int = 1800
+    azure_stale_secs: int = 300
+    todoist_stale_secs: int = 600
+    blob_stale_secs: int = 1800
+    local_stale_secs: int = 0
+
+    github_ratelimit_floor: int = 50
+    notion_ratelimit_floor: int = 50
+    azure_ratelimit_floor: int = 50
+    todoist_ratelimit_floor: int = 50
+
+    @property
+    def sources_list(self) -> list[str]:
+        """Resolved list of enabled source names.
+
+        Precedence: explicit `NOTESMCP_SOURCES` > synthesised from
+        `NOTESMCP_STORAGE_BACKEND`. If both are set, `NOTESMCP_SOURCES` wins.
+        """
+        if self.sources:
+            return [s.strip() for s in self.sources.split(",") if s.strip()]
+        return [self.storage_backend]
+
     @field_validator("web_port")
     @classmethod
     def _port_in_range(cls, v: int) -> int:

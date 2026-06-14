@@ -81,6 +81,11 @@ NOTESMCP_STORAGE_BACKEND=github
 NOTESMCP_GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
 NOTESMCP_GITHUB_OWNER=your-username-or-org
 NOTESMCP_GITHUB_REPO=your-repo
+# Multi-repo aggregation (when github is enabled via the multi-source
+# aggregator): comma-separated list of `owner` or `owner/repo` values.
+# Each `owner` expands via /users/{owner}/repos; each `owner/repo` is
+# used directly.
+# NOTESMCP_GITHUB_OWNERS=owner1,owner2/repo
 # Optional:
 # NOTESMCP_GITHUB_CACHE_PATH=/full/path/to/github_cache.db
 # NOTESMCP_GITHUB_REQUEST_TIMEOUT=30.0

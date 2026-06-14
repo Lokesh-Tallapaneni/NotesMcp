@@ -1,15 +1,41 @@
 from __future__ import annotations
 
 import logging
+import os
 
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
+from notesmcp.aggregator.registry import build_sources
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.ports import StorageAdapter
-from notesmcp.core.services import ItemService
 
 logger = logging.getLogger(__name__)
+
+
+# Legacy single-backend names that map to the new "local" aggregator source.
+_LEGACY_LOCAL_BACKENDS = frozenset({"sqlite", "postgres"})
+
+
+def _resolve_source_names(settings: Settings) -> list[str]:
+    """Resolve enabled source names from config.
+
+    Precedence: explicit NOTESMCP_SOURCES > synth from NOTESMCP_STORAGE_BACKEND.
+    Legacy 'sqlite' and 'postgres' map to 'local' since they are storage,
+    not aggregator-style sources.
+    """
+    if settings.sources:
+        # Settings.storage_backend has a default ("sqlite"), so check the env
+        # directly to detect a user-supplied value.
+        if "NOTESMCP_STORAGE_BACKEND" in os.environ:
+            logger.warning("legacy_backend_ignored", extra={"backend": settings.storage_backend})
+        return [s.strip() for s in settings.sources.split(",") if s.strip()]
+    backend = settings.storage_backend
+    if backend in _LEGACY_LOCAL_BACKENDS:
+        return ["local"]
+    return [backend]
 
 
 async def build_adapter(settings: Settings) -> StorageAdapter:
@@ -113,6 +139,11 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
     return adapter
 
 
-async def build_service(settings: Settings) -> ItemService:
-    adapter = await build_adapter(settings)
-    return ItemService(adapter=adapter)
+async def build_service(settings: Settings) -> AggregatorService:
+    cache = UnifiedCache(path=str(settings.sqlite_path))
+    await cache.open()
+    await cache.migrate()
+    names = _resolve_source_names(settings)
+    sources = await build_sources(names=names, cache=cache, settings=settings)
+    logger.info("opened aggregator", extra={"sources": names})
+    return AggregatorService(cache=cache, sources=sources, settings=settings)

@@ -12,6 +12,9 @@ if TYPE_CHECKING:
     from notesmcp.adapters.notion import NotionAdapter
     from notesmcp.adapters.todoist import TodoistAdapter
 
+from notesmcp.aggregator.errors import ReadOnlyError
+from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
+from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import (
     AdapterError,
     BlockedByDependenciesError,
@@ -25,12 +28,51 @@ from notesmcp.core.services import ItemService
 from notesmcp.mcp_server.dates import parse_when
 from notesmcp.serialization import serialize_item, serialize_project
 
+# Either service satisfies the surface that Tools and dual-exposed routes use.
+WriteService = ItemService | AggregatorService
+
 # Re-exported under the old underscore-prefixed names so existing internal
 # callers (web/app.py, tests) keep working until the next major version.
 _serialize_item = serialize_item
 _serialize_project = serialize_project
 
 logger = logging.getLogger(__name__)
+
+
+def _card_to_dict(c: SourceCard) -> dict[str, Any]:
+    return {
+        "name": c.name,
+        "identity": c.identity,
+        "is_remote": c.is_remote,
+        "items_total": c.items_total,
+        "assigned_to_me": c.assigned_to_me,
+        "last_sync_at": c.last_sync_at.isoformat() if c.last_sync_at else None,
+        "last_sync_age_secs": c.last_sync_age_secs,
+        "health": c.health,
+        "error": c.error,
+    }
+
+
+def _status_to_dict(s: SourceStatus) -> dict[str, Any]:
+    return {
+        "name": s.name,
+        "last_sync_at": s.last_sync_at.isoformat() if s.last_sync_at else None,
+        "items_cached": s.items_cached,
+        "ratelimit_remaining": s.ratelimit_remaining,
+        "ratelimit_resets_at": s.ratelimit_resets_at.isoformat() if s.ratelimit_resets_at else None,
+        "last_error": s.last_error,
+        "next_retry_after": s.next_retry_after.isoformat() if s.next_retry_after else None,
+    }
+
+
+def _sync_result_to_dict(r: SyncResult) -> dict[str, Any]:
+    return {
+        "items_upserted": r.items_upserted,
+        "items_deleted": r.items_deleted,
+        "duration_ms": r.duration_ms,
+        "outcome": r.outcome,
+        "error": r.error,
+    }
 
 
 class ToolError(Exception):
@@ -67,6 +109,12 @@ def _wrap_errors(func: F) -> F:
             ) from e
         except AdapterError as e:
             raise ToolError("adapter_error", str(e), {"backend": e.backend}) from e
+        except ReadOnlyError as e:
+            raise ToolError(
+                "read_only",
+                str(e),
+                {"source": e.source, "item_id": e.item_id},
+            ) from e
         except ToolError:
             raise
         except Exception as e:
@@ -77,9 +125,9 @@ def _wrap_errors(func: F) -> F:
 
 
 class Tools:
-    """Thin facade over ItemService that maps domain errors to ToolError."""
+    """Thin facade over the write service that maps domain errors to ToolError."""
 
-    def __init__(self, service: ItemService) -> None:
+    def __init__(self, service: WriteService) -> None:
         self._svc = service
 
     @_wrap_errors
@@ -168,6 +216,7 @@ class Tools:
         offset: int = 0,
         order_by: str = "updated",
         order: str = "desc",
+        source: str | None = None,
     ) -> dict[str, Any]:
         query = ItemQuery(
             project_id=project_id,  # type: ignore[arg-type]
@@ -184,7 +233,10 @@ class Tools:
             order_by=order_by,  # type: ignore[arg-type]
             order=order,  # type: ignore[arg-type]
         )
-        items = await self._svc.find_items(query)
+        if source is not None and isinstance(self._svc, AggregatorService):
+            items = await self._svc.find_items(query, source=source)
+        else:
+            items = await self._svc.find_items(query)
         return {
             "items": [_serialize_item(i) for i in items],
             "truncated": len(items) >= query.limit,
@@ -222,18 +274,15 @@ class Tools:
 
     @_wrap_errors
     async def github_sync(self) -> dict[str, Any]:
-        adapter = self._require_github_adapter()
-        from datetime import UTC, datetime  # local import keeps top imports clean
-
-        t0 = datetime.now(UTC)
-        await adapter.sync()
-        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
-        return {"ok": True, "duration_ms": duration_ms}
+        if isinstance(self._svc, AggregatorService):
+            return await self._aggregator_sync("github")
+        return await self._adapter_sync("github", self._require_github_adapter())
 
     @_wrap_errors
     async def github_sync_status(self) -> dict[str, Any]:
-        adapter = self._require_github_adapter()
-        return await adapter.sync_status()
+        if isinstance(self._svc, AggregatorService):
+            return await self._aggregator_sync_status("github")
+        return await self._require_github_adapter().sync_status()
 
     def _require_github_adapter(self) -> GitHubAdapter:
         from notesmcp.adapters.github import GitHubAdapter
@@ -248,18 +297,15 @@ class Tools:
 
     @_wrap_errors
     async def todoist_sync(self) -> dict[str, Any]:
-        adapter = self._require_todoist_adapter()
-        from datetime import UTC, datetime
-
-        t0 = datetime.now(UTC)
-        await adapter.sync()
-        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
-        return {"ok": True, "duration_ms": duration_ms}
+        if isinstance(self._svc, AggregatorService):
+            return await self._aggregator_sync("todoist")
+        return await self._adapter_sync("todoist", self._require_todoist_adapter())
 
     @_wrap_errors
     async def todoist_sync_status(self) -> dict[str, Any]:
-        adapter = self._require_todoist_adapter()
-        return await adapter.sync_status()
+        if isinstance(self._svc, AggregatorService):
+            return await self._aggregator_sync_status("todoist")
+        return await self._require_todoist_adapter().sync_status()
 
     def _require_todoist_adapter(self) -> TodoistAdapter:
         from notesmcp.adapters.todoist import TodoistAdapter
@@ -274,18 +320,15 @@ class Tools:
 
     @_wrap_errors
     async def azure_sync(self) -> dict[str, Any]:
-        adapter = self._require_azure_adapter()
-        from datetime import UTC, datetime
-
-        t0 = datetime.now(UTC)
-        await adapter.sync()
-        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
-        return {"ok": True, "duration_ms": duration_ms}
+        if isinstance(self._svc, AggregatorService):
+            return await self._aggregator_sync("azure")
+        return await self._adapter_sync("azure", self._require_azure_adapter())
 
     @_wrap_errors
     async def azure_sync_status(self) -> dict[str, Any]:
-        adapter = self._require_azure_adapter()
-        return await adapter.sync_status()
+        if isinstance(self._svc, AggregatorService):
+            return await self._aggregator_sync_status("azure")
+        return await self._require_azure_adapter().sync_status()
 
     def _require_azure_adapter(self) -> AzureDevOpsAdapter:
         from notesmcp.adapters.azure import AzureDevOpsAdapter
@@ -300,18 +343,15 @@ class Tools:
 
     @_wrap_errors
     async def notion_sync(self) -> dict[str, Any]:
-        adapter = self._require_notion_adapter()
-        from datetime import UTC, datetime
-
-        t0 = datetime.now(UTC)
-        await adapter.sync()
-        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
-        return {"ok": True, "duration_ms": duration_ms}
+        if isinstance(self._svc, AggregatorService):
+            return await self._aggregator_sync("notion")
+        return await self._adapter_sync("notion", self._require_notion_adapter())
 
     @_wrap_errors
     async def notion_sync_status(self) -> dict[str, Any]:
-        adapter = self._require_notion_adapter()
-        return await adapter.sync_status()
+        if isinstance(self._svc, AggregatorService):
+            return await self._aggregator_sync_status("notion")
+        return await self._require_notion_adapter().sync_status()
 
     def _require_notion_adapter(self) -> NotionAdapter:
         from notesmcp.adapters.notion import NotionAdapter
@@ -326,18 +366,15 @@ class Tools:
 
     @_wrap_errors
     async def blob_sync(self) -> dict[str, Any]:
-        adapter = self._require_blob_adapter()
-        from datetime import UTC, datetime
-
-        t0 = datetime.now(UTC)
-        await adapter.sync()
-        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
-        return {"ok": True, "duration_ms": duration_ms}
+        if isinstance(self._svc, AggregatorService):
+            return await self._aggregator_sync("blob")
+        return await self._adapter_sync("blob", self._require_blob_adapter())
 
     @_wrap_errors
     async def blob_sync_status(self) -> dict[str, Any]:
-        adapter = self._require_blob_adapter()
-        return await adapter.sync_status()
+        if isinstance(self._svc, AggregatorService):
+            return await self._aggregator_sync_status("blob")
+        return await self._require_blob_adapter().sync_status()
 
     def _require_blob_adapter(self) -> BlobAdapter:
         from notesmcp.adapters.blob.base import BlobAdapter
@@ -349,6 +386,47 @@ class Tools:
                 message="this tool requires a blob storage backend (dropbox, s3, or gdrive)",
             )
         return adapter
+
+    async def _adapter_sync(self, backend: str, adapter: Any) -> dict[str, Any]:
+        from datetime import UTC, datetime
+
+        t0 = datetime.now(UTC)
+        await adapter.sync()
+        duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
+        return {"ok": True, "duration_ms": duration_ms}
+
+    async def _aggregator_sync(self, name: str) -> dict[str, Any]:
+        assert isinstance(self._svc, AggregatorService)
+        if name not in self._svc._sources:
+            raise AdapterError(backend=name, message=f"{name} source not configured")
+        result = await self._svc.sync_source(name)
+        return {
+            "ok": result.outcome == "ok",
+            "duration_ms": result.duration_ms,
+            "items_upserted": result.items_upserted,
+            "items_deleted": result.items_deleted,
+            "outcome": result.outcome,
+            "error": result.error,
+        }
+
+    async def _aggregator_sync_status(self, name: str) -> dict[str, Any]:
+        assert isinstance(self._svc, AggregatorService)
+        if name not in self._svc._sources:
+            raise AdapterError(backend=name, message=f"{name} source not configured")
+        status = await self._svc._sources[name].sync_status()
+        return {
+            "name": status.name,
+            "last_sync_at": status.last_sync_at.isoformat() if status.last_sync_at else None,
+            "items_cached": status.items_cached,
+            "ratelimit_remaining": status.ratelimit_remaining,
+            "ratelimit_resets_at": (
+                status.ratelimit_resets_at.isoformat() if status.ratelimit_resets_at else None
+            ),
+            "last_error": status.last_error,
+            "next_retry_after": (
+                status.next_retry_after.isoformat() if status.next_retry_after else None
+            ),
+        }
 
     @_wrap_errors
     async def list_tags(self) -> dict[str, Any]:
@@ -398,7 +476,67 @@ class Tools:
     async def backend_info(self) -> dict[str, Any]:
         return await self._svc.backend_info()  # type: ignore[return-value]
 
+    @_wrap_errors
+    async def list_sources(self) -> dict[str, Any]:
+        """List configured sources with identity, item totals, last sync, and health."""
+        svc = self._require_aggregator("list_sources")
+        cards = await svc.list_sources()
+        return {"sources": [_card_to_dict(c) for c in cards]}
 
-def build_tools(service: ItemService) -> Tools:
+    @_wrap_errors
+    async def source_status(self, *, name: str) -> dict[str, Any]:
+        """Per-source diagnostic snapshot. No API call."""
+        svc = self._require_aggregator("source_status")
+        self._require_source(svc, name)
+        status = await svc.source_status(name)
+        return _status_to_dict(status)
+
+    @_wrap_errors
+    async def sync_source(self, *, name: str) -> dict[str, Any]:
+        """Manually trigger a sync for one source."""
+        svc = self._require_aggregator("sync_source")
+        self._require_source(svc, name)
+        result = await svc.sync_source(name)
+        return _sync_result_to_dict(result)
+
+    @_wrap_errors
+    async def sync_all(self) -> dict[str, Any]:
+        """Fan-out sync across every configured remote source."""
+        svc = self._require_aggregator("sync_all")
+        results = await svc.sync_all()
+        return {"results": {n: _sync_result_to_dict(r) for n, r in results.items()}}
+
+    @_wrap_errors
+    async def source_health_check(self, *, name: str) -> dict[str, Any]:
+        """Force a live health check on one source."""
+        svc = self._require_aggregator("source_health_check")
+        self._require_source(svc, name)
+        hc = await svc.source_health_check(name)
+        return {"healthy": hc.healthy, "latency_ms": hc.latency_ms, "exc_class": hc.exc_class}
+
+    @_wrap_errors
+    async def find_assigned_to_me(self, *, source: str | None = None) -> dict[str, Any]:
+        """Items where assigned_to_me=True (across all sources or one)."""
+        svc = self._require_aggregator("find_assigned_to_me")
+        if source is not None:
+            self._require_source(svc, source)
+        items = await svc.find_assigned_to_me(source=source)
+        return {"items": [_serialize_item(i) for i in items]}
+
+    def _require_aggregator(self, tool: str) -> AggregatorService:
+        if not isinstance(self._svc, AggregatorService):
+            raise AdapterError(
+                backend="multi",
+                message=f"{tool} requires multi-source aggregator",
+            )
+        return self._svc
+
+    @staticmethod
+    def _require_source(svc: AggregatorService, name: str) -> None:
+        if name not in svc._sources:
+            raise AdapterError(backend=name, message=f"{name} source not configured")
+
+
+def build_tools(service: WriteService) -> Tools:
     """Construct a Tools instance bound to the given service."""
     return Tools(service)

@@ -940,6 +940,90 @@ def run_scenario() -> None:
     except Exception as exc:
         fail(step, str(exc))
 
+    # ---- Step bb: list_sources ---------------------------------------------
+    step = "bb"
+    try:
+        resp = call_tool("list_sources")
+        err = get_tool_error(resp)
+        if err:
+            fail(step, f"FAIL: {err}")
+        else:
+            ok(step, "list_sources returned card list")
+    except Exception as exc:
+        fail(step, str(exc))
+
+    # ---- Step cc: source_status local --------------------------------------
+    step = "cc"
+    try:
+        resp = call_tool("source_status", {"name": "local"})
+        err = get_tool_error(resp)
+        if err:
+            fail(step, f"FAIL: {err}")
+        else:
+            ok(step, "source_status local returned status dict")
+    except Exception as exc:
+        fail(step, str(exc))
+
+    # ---- Step dd: sync_source local ----------------------------------------
+    step = "dd"
+    try:
+        resp = call_tool("sync_source", {"name": "local"})
+        err = get_tool_error(resp)
+        if err:
+            fail(step, f"FAIL: {err}")
+        else:
+            ok(step, "sync_source local returned outcome")
+    except Exception as exc:
+        fail(step, str(exc))
+
+    # ---- Step ee: sync_all -------------------------------------------------
+    step = "ee"
+    try:
+        resp = call_tool("sync_all")
+        err = get_tool_error(resp)
+        if err:
+            fail(step, f"FAIL: {err}")
+        else:
+            ok(step, "sync_all returned results map")
+    except Exception as exc:
+        fail(step, str(exc))
+
+    # ---- Step ff: source_health_check local --------------------------------
+    step = "ff"
+    try:
+        resp = call_tool("source_health_check", {"name": "local"})
+        err = get_tool_error(resp)
+        if err:
+            fail(step, f"FAIL: {err}")
+        else:
+            ok(step, "source_health_check local healthy")
+    except Exception as exc:
+        fail(step, str(exc))
+
+    # ---- Step gg: find_assigned_to_me --------------------------------------
+    step = "gg"
+    try:
+        resp = call_tool("find_assigned_to_me")
+        err = get_tool_error(resp)
+        if err:
+            fail(step, f"FAIL: {err}")
+        else:
+            ok(step, "find_assigned_to_me returned items list")
+    except Exception as exc:
+        fail(step, str(exc))
+
+    # ---- Step hh: find_items with source filter ----------------------------
+    step = "hh"
+    try:
+        resp = call_tool("find_items", {"source": "local"})
+        err = get_tool_error(resp)
+        if err:
+            fail(step, f"FAIL: {err}")
+        else:
+            ok(step, "find_items source=local returned items")
+    except Exception as exc:
+        fail(step, str(exc))
+
 
 # ---------------------------------------------------------------------------
 # Entry point
@@ -1284,11 +1368,17 @@ def main() -> int:
             "ready_to_work",
             "stale_tasks",
             "backend_info",
+            "list_sources",
+            "source_status",
+            "sync_source",
+            "sync_all",
+            "source_health_check",
+            "find_assigned_to_me",
         }
-        if _tool_count == 39:
-            _print("  PASS: exactly 39 tools")
+        if _tool_count == 45:
+            _print("  PASS: exactly 45 tools")
         else:
-            _print(f"  FAIL: expected 39, got {_tool_count}")
+            _print(f"  FAIL: expected 45, got {_tool_count}")
         missing = expected_tools - set(tool_names)
         if missing:
             _print(f"  MISSING tools: {sorted(missing)}")
@@ -1296,15 +1386,22 @@ def main() -> int:
         _print("\n[Scenario]")
         run_scenario()
 
-        # ---- Step bb: web dashboard probe ----------------------------------
+        # ---- Step ii: web dashboard probe ----------------------------------
         import urllib.request
 
         _print("\n[Dashboard probe]")
         try:
             with urllib.request.urlopen("http://127.0.0.1:8000/dashboard", timeout=5) as r:
-                ok("bb", f"GET /dashboard -> {r.status}")
+                ok("ii", f"GET /dashboard -> {r.status}")
         except Exception as exc:
-            _print(f"OK bb: SKIP web server not running ({exc})")
+            _print(f"OK ii: SKIP web server not running ({exc})")
+
+        # ---- Step jj: web /api/sources probe -------------------------------
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:8000/api/sources", timeout=5) as r:
+                ok("jj", f"GET /api/sources -> {r.status}")
+        except Exception as exc:
+            _print(f"OK jj: SKIP web server not running ({exc})")
 
     finally:
         _print("\n[Cleanup]")
@@ -1324,23 +1421,24 @@ def main() -> int:
                 _print(f"  FAIL {step}: {detail[:200]}")
     _print("=" * 60)
 
-    tools_ok = _tool_count == 39
-    # Steps a-v (22) + w-aa (5 new tools) = 27 lettered steps.
-    # bb (dashboard probe) is optional and not counted in the lettered total.
-    lettered_steps = [s for s, _, _ in _results if s not in ("b-project", "bb")]
-    lettered_pass = sum(1 for s, ok_flag, _ in _results if s not in ("b-project", "bb") and ok_flag)
+    tools_ok = _tool_count == 45
+    # Steps a-v (22) + w-aa (5) + bb-hh (7 aggregator) = 34 lettered steps.
+    # ii (dashboard) and jj (/api/sources) are optional web probes.
+    excluded = ("b-project", "ii", "jj")
+    lettered_steps = [s for s, _, _ in _results if s not in excluded]
+    lettered_pass = sum(1 for s, ok_flag, _ in _results if s not in excluded and ok_flag)
     lettered_total = len(lettered_steps)
 
     _print(f"{lettered_pass}/{lettered_total} passed")
 
-    all_passed = tools_ok and lettered_pass == lettered_total and lettered_total == 27
+    all_passed = tools_ok and lettered_pass == lettered_total and lettered_total == 34
 
     if all_passed:
         _print("READY FOR CLAUDE CODE")
         return 0
     else:
         if not tools_ok:
-            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 39")
+            _print(f"BLOCKED: tools/list returned {_tool_count} tools, expected 45")
         if lettered_pass != lettered_total:
             _print(f"BLOCKED: {lettered_pass}/{lettered_total} lettered steps passed")
         return 1

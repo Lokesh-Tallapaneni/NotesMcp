@@ -1,0 +1,439 @@
+"""Async SQLite-backed unified cache for the multi-source aggregator.
+
+One `items` table with `source` + `external_id` natural key. Replaces the
+old per-backend caches.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+import aiosqlite
+
+from notesmcp.core.errors import AdapterError
+
+logger = logging.getLogger(__name__)
+
+_MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+_BACKEND = "unified_cache"
+
+# Legacy table names from pre-unified per-backend caches.
+_LEGACY_TABLE_NAMES = [
+    "gh_items",
+    "td_items",
+    "az_items",
+    "nt_items",
+    "blob_items",
+]
+
+# Regex to split 0002's SQL into named blocks by the BLOCK:/END_BLOCK markers.
+_BLOCK_RE = re.compile(
+    r"--\s*BLOCK:(\w+)\n(.*?)--\s*END_BLOCK",
+    re.DOTALL,
+)
+
+
+class UnifiedCache:
+    """Async SQLite cache shared across all sources."""
+
+    def __init__(self, *, path: str) -> None:
+        self._path = Path(path)
+        self._conn: aiosqlite.Connection | None = None
+
+    async def open(self) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        conn = await aiosqlite.connect(self._path, isolation_level=None)
+        conn.row_factory = aiosqlite.Row
+        await conn.execute("PRAGMA journal_mode=WAL")
+        await conn.execute("PRAGMA foreign_keys=ON")
+        await conn.execute("PRAGMA synchronous=NORMAL")
+        self._conn = conn
+
+    async def close(self) -> None:
+        if self._conn is not None:
+            await self._conn.close()
+            self._conn = None
+
+    async def migrate(self) -> None:
+        conn = self._require_conn()
+        await conn.execute(
+            "CREATE TABLE IF NOT EXISTS _schema_version "
+            "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
+        )
+        async with conn.execute("SELECT version FROM _schema_version") as cur:
+            applied = {row[0] async for row in cur}
+        for migration in sorted(_MIGRATIONS_DIR.glob("*.sql")):
+            version = int(migration.stem.split("_", 1)[0])
+            if version in applied:
+                continue
+            sql = migration.read_text(encoding="utf-8")
+            try:
+                if version == 2:
+                    await self._run_migration_0002(sql)
+                else:
+                    await conn.executescript(sql)
+                await conn.execute(
+                    "INSERT INTO _schema_version(version, applied_at) VALUES (?, ?)",
+                    (version, datetime.now(UTC).isoformat()),
+                )
+            except sqlite3.Error as e:
+                raise AdapterError(
+                    backend=_BACKEND, message=f"migration {version} failed: {e}"
+                ) from e
+        await self._rename_legacy_tables()
+
+    async def _run_migration_0002(self, sql: str) -> None:
+        """Run each BLOCK in 0002; skip missing tables or schema-drifted ones per block."""
+        conn = self._require_conn()
+        async with conn.execute("SELECT name FROM sqlite_master WHERE type='table'") as cur:
+            present = {row[0] async for row in cur}
+        for match in _BLOCK_RE.finditer(sql):
+            table_name = match.group(1)
+            block_sql = match.group(2).strip()
+            if table_name not in present:
+                logger.debug("migration 0002: skipping block for missing table %s", table_name)
+                continue
+            # Catch-and-skip: a schema-drifted legacy table logs a warning but
+            # does not abort the rest of the migration.
+            try:
+                await conn.execute(block_sql)
+                logger.info("migration 0002: copied rows from %s", table_name)
+            except sqlite3.OperationalError as e:
+                logger.warning("legacy_migration_block_failed table=%s error=%s", table_name, e)
+
+    async def _rename_legacy_tables(self) -> None:
+        """Rename legacy per-backend tables to _legacy_<name>_v1 after migration."""
+        conn = self._require_conn()
+        async with conn.execute("SELECT name FROM sqlite_master WHERE type='table'") as cur:
+            present = {row[0] async for row in cur}
+        for name in _LEGACY_TABLE_NAMES:
+            legacy_name = f"_legacy_{name}_v1"
+            if name in present and legacy_name not in present:
+                await conn.execute(f'ALTER TABLE "{name}" RENAME TO "{legacy_name}"')
+                logger.info("renamed legacy table %s -> %s", name, legacy_name)
+
+    async def list_tables(self) -> list[str]:
+        conn = self._require_conn()
+        async with conn.execute("SELECT name FROM sqlite_master WHERE type='table'") as cur:
+            return [row["name"] async for row in cur]
+
+    async def upsert_item(
+        self,
+        *,
+        id: str,
+        source: str,
+        external_id: str | None,
+        title: str,
+        body: str = "",
+        external_url: str | None = None,
+        is_task: bool = False,
+        done: bool = False,
+        done_at: datetime | None = None,
+        due_at: datetime | None = None,
+        snoozed_until: datetime | None = None,
+        project_id: str | None = None,
+        assigned_to_me: bool = False,
+        archived: bool = False,
+        created_at: datetime | None = None,
+        updated_at: datetime | None = None,
+        raw_payload: str | None = None,
+    ) -> None:
+        conn = self._require_conn()
+        now = datetime.now(UTC)
+        # Local-source rows use id as external_id so (source, external_id) is
+        # never NULL and ON CONFLICT fires correctly on re-upsert.
+        effective_external_id = external_id if external_id is not None else id
+        await conn.execute(
+            """
+            INSERT INTO items (
+              id, source, external_id, external_url, title, body,
+              is_task, done, done_at, due_at, snoozed_until,
+              project_id, assigned_to_me, archived,
+              created_at, updated_at, raw_payload
+            ) VALUES (
+              ?, ?, ?, ?, ?, ?,
+              ?, ?, ?, ?, ?,
+              ?, ?, ?,
+              ?, ?, ?
+            )
+            ON CONFLICT(source, external_id) DO UPDATE SET
+              external_url   = excluded.external_url,
+              title          = excluded.title,
+              body           = excluded.body,
+              is_task        = excluded.is_task,
+              done           = excluded.done,
+              done_at        = excluded.done_at,
+              due_at         = excluded.due_at,
+              snoozed_until  = excluded.snoozed_until,
+              project_id     = excluded.project_id,
+              assigned_to_me = excluded.assigned_to_me,
+              archived       = excluded.archived,
+              updated_at     = excluded.updated_at,
+              raw_payload    = excluded.raw_payload
+            """,
+            (
+                id,
+                source,
+                effective_external_id,
+                external_url,
+                title,
+                body,
+                int(is_task),
+                int(done),
+                done_at.isoformat() if done_at else None,
+                due_at.isoformat() if due_at else None,
+                snoozed_until.isoformat() if snoozed_until else None,
+                project_id,
+                int(assigned_to_me),
+                int(archived),
+                (created_at or now).isoformat(),
+                (updated_at or now).isoformat(),
+                raw_payload,
+            ),
+        )
+
+    async def find_items_raw(
+        self,
+        *,
+        source: str | None = None,
+        assigned_to_me: bool | None = None,
+        is_task: bool | None = None,
+        done: bool | None = None,
+        due_before: datetime | None = None,
+        due_after: datetime | None = None,
+        include_snoozed: bool = False,
+        include_archived: bool = False,
+        project_id: str | None = None,
+        tag_ids: frozenset[str] | None = None,
+        ready_only: bool = False,
+        order_by: Literal["created", "updated", "due", "title"] = "updated",
+        order: Literal["asc", "desc"] = "desc",
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        conn = self._require_conn()
+        sql: list[str] = ["SELECT * FROM items"]
+        params: list[Any] = []
+        wheres: list[str] = []
+        if source is not None:
+            wheres.append("source = ?")
+            params.append(source)
+        if assigned_to_me is not None:
+            wheres.append("assigned_to_me = ?")
+            params.append(int(assigned_to_me))
+        if not include_archived:
+            wheres.append("archived = 0")
+            wheres.append(
+                "(project_id IS NULL OR project_id NOT IN "
+                "(SELECT id FROM projects WHERE archived = 1))"
+            )
+        if not include_snoozed:
+            wheres.append("(snoozed_until IS NULL OR snoozed_until <= ?)")
+            params.append(datetime.now(UTC).isoformat())
+        if project_id is not None:
+            wheres.append("project_id = ?")
+            params.append(project_id)
+        if is_task is not None:
+            wheres.append("is_task = ?")
+            params.append(int(is_task))
+        if done is not None:
+            wheres.append("done = ?")
+            params.append(int(done))
+        if due_before is not None:
+            wheres.append("due_at < ?")
+            params.append(due_before.isoformat())
+        if due_after is not None:
+            wheres.append("due_at >= ?")
+            params.append(due_after.isoformat())
+        if tag_ids:
+            placeholders = ",".join("?" * len(tag_ids))
+            wheres.append(
+                f"id IN (SELECT item_id FROM item_tags WHERE tag_id IN ({placeholders}) "
+                f"GROUP BY item_id HAVING COUNT(DISTINCT tag_id) = ?)"
+            )
+            params.extend(list(tag_ids))
+            params.append(len(tag_ids))
+        if ready_only:
+            wheres.append(
+                "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
+                "WHERE d.blocked_id = items.id AND (b.done = 0 OR b.archived = 1))"
+            )
+        if wheres:
+            sql.append("WHERE " + " AND ".join(wheres))
+        order_col = {
+            "created": "created_at",
+            "updated": "updated_at",
+            "due": "due_at",
+            "title": "title",
+        }[order_by]
+        sql.append(f"ORDER BY {order_col} {'DESC' if order == 'desc' else 'ASC'}")
+        sql.append("LIMIT ? OFFSET ?")
+        params.extend([limit, offset])
+        async with conn.execute(" ".join(sql), params) as cur:
+            return [dict(row) async for row in cur]
+
+    async def get_item_raw(self, id: str) -> dict[str, Any] | None:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM items WHERE id = ?", (id,)) as cur:
+            async for row in cur:
+                return dict(row)
+        return None
+
+    async def search_items_raw(
+        self, text: str, *, limit: int = 50, source: str | None = None
+    ) -> list[dict[str, Any]]:
+        """LIKE-based fallback search across title/body of live items."""
+        conn = self._require_conn()
+        like = f"%{text}%"
+        sql = "SELECT * FROM items WHERE archived = 0 AND (title LIKE ? OR body LIKE ?)"
+        params: list[Any] = [like, like]
+        if source is not None:
+            sql += " AND source = ?"
+            params.append(source)
+        sql += " ORDER BY updated_at DESC LIMIT ?"
+        params.append(limit)
+        async with conn.execute(sql, params) as cur:
+            return [dict(row) async for row in cur]
+
+    async def upsert_project(
+        self,
+        *,
+        id: str,
+        source: str,
+        external_id: str | None,
+        name: str,
+        parent_id: str | None = None,
+        archived: bool = False,
+        created_at: datetime | None = None,
+        updated_at: datetime | None = None,
+    ) -> None:
+        conn = self._require_conn()
+        now = datetime.now(UTC)
+        # Same NULL-key normalisation as upsert_item: local projects with no
+        # external_id store id-as-external-id so (source, external_id) is
+        # always non-NULL and ON CONFLICT fires correctly on re-upsert.
+        effective_external_id = external_id if external_id is not None else id
+        await conn.execute(
+            """
+            INSERT INTO projects (
+              id, source, external_id, parent_id, name, archived, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(source, external_id) DO UPDATE SET
+              name       = excluded.name,
+              parent_id  = excluded.parent_id,
+              archived   = excluded.archived,
+              updated_at = excluded.updated_at
+            """,
+            (
+                id,
+                source,
+                effective_external_id,
+                parent_id,
+                name,
+                int(archived),
+                (created_at or now).isoformat(),
+                (updated_at or now).isoformat(),
+            ),
+        )
+
+    async def get_project_raw(self, project_id: str) -> dict[str, Any] | None:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)) as cur:
+            async for row in cur:
+                return dict(row)
+        return None
+
+    async def list_projects_raw(self, *, source: str | None = None) -> list[dict[str, Any]]:
+        conn = self._require_conn()
+        sql = "SELECT * FROM projects"
+        params: list[Any] = []
+        if source is not None:
+            sql += " WHERE source = ?"
+            params.append(source)
+        sql += " ORDER BY name"
+        async with conn.execute(sql, params) as cur:
+            return [dict(row) async for row in cur]
+
+    async def upsert_tag(self, *, id: str, name: str) -> None:
+        conn = self._require_conn()
+        await conn.execute(
+            """
+            INSERT INTO tags (id, name) VALUES (?, ?)
+            ON CONFLICT(name) DO UPDATE SET id = excluded.id
+            """,
+            (id, name),
+        )
+
+    async def get_tag_by_name(self, name: str) -> dict[str, Any] | None:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM tags WHERE name = ?", (name,)) as cur:
+            async for row in cur:
+                return dict(row)
+        return None
+
+    async def list_tags_raw(self) -> list[dict[str, Any]]:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM tags ORDER BY name") as cur:
+            return [dict(row) async for row in cur]
+
+    async def get_item_tag_ids(self, item_id: str) -> list[str]:
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT tag_id FROM item_tags WHERE item_id = ?", (item_id,)
+        ) as cur:
+            return [row["tag_id"] async for row in cur]
+
+    async def add_item_tag(self, *, item_id: str, tag_id: str) -> None:
+        conn = self._require_conn()
+        await conn.execute(
+            "INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)",
+            (item_id, tag_id),
+        )
+
+    async def remove_item_tag(self, *, item_id: str, tag_id: str) -> None:
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?",
+            (item_id, tag_id),
+        )
+
+    async def add_dependency(self, *, blocker_id: str, blocked_id: str) -> None:
+        conn = self._require_conn()
+        await conn.execute(
+            "INSERT OR IGNORE INTO dependencies (blocker_id, blocked_id) VALUES (?, ?)",
+            (blocker_id, blocked_id),
+        )
+
+    async def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> None:
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM dependencies WHERE blocker_id = ? AND blocked_id = ?",
+            (blocker_id, blocked_id),
+        )
+
+    async def list_blockers(self, *, item_id: str) -> list[str]:
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT blocker_id FROM dependencies WHERE blocked_id = ?", (item_id,)
+        ) as cur:
+            return [row["blocker_id"] async for row in cur]
+
+    async def list_blocked_by(self, *, item_id: str) -> list[str]:
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT blocked_id FROM dependencies WHERE blocker_id = ?", (item_id,)
+        ) as cur:
+            return [row["blocked_id"] async for row in cur]
+
+    def _require_conn(self) -> aiosqlite.Connection:
+        if self._conn is None:
+            raise AdapterError(backend=_BACKEND, message="cache not opened")
+        return self._conn
+
+
+__all__ = ["UnifiedCache"]
