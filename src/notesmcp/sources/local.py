@@ -8,17 +8,30 @@ strip, one entry in list_sources MCP tool, etc.).
 from __future__ import annotations
 
 from datetime import datetime
+from typing import ClassVar
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.credentials.schema import CredentialSchema
 
 
 class LocalSource:
     name = "local"
     is_remote = False
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
+        source="local",
+        title="Local",
+        fields=(),
+    )
 
     def __init__(self, *, cache: UnifiedCache) -> None:
         self._cache = cache
+
+    @classmethod
+    async def from_credentials(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> LocalSource:
+        return cls(cache=cache)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         # No remote → nothing to pull. Always returns "ok" with zero deltas.

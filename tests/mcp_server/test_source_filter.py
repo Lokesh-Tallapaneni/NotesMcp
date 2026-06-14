@@ -10,6 +10,7 @@ from notesmcp.aggregator.registry import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
 from notesmcp.mcp_server.server import build_mcp_app
 from notesmcp.mcp_server.tools import build_tools
 from tests.mcp_server._helpers import mcp_call
@@ -44,8 +45,11 @@ async def _build_server_with_mixed_sources():
         updated_at=now,
     )
     settings = Settings()
-    sources = await build_sources(names=["local"], cache=cache, settings=settings)
-    svc = AggregatorService(cache=cache, sources=sources, settings=settings)
+    store = CredentialStore(cache=cache, master_key=None)
+    sources = await build_sources(
+        names=["local"], cache=cache, settings=settings, credential_store=store
+    )
+    svc = AggregatorService(cache=cache, sources=sources, settings=settings, credential_store=store)
     app = build_mcp_app(svc, build_tools(svc))
     server = MCPServer(app)
     await server.handle_message(

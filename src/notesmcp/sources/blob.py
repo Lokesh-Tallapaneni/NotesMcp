@@ -21,6 +21,8 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.ids import new_item_id
+from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.credentials.schema import CredentialField, CredentialSchema
 
 if TYPE_CHECKING:
     from notesmcp.adapters.blob._store import _BlobStore
@@ -30,19 +32,137 @@ logger = logging.getLogger(__name__)
 
 _BACKEND = "blob"
 _DOC_VERSION = 1
+_DEFAULT_REQUEST_TIMEOUT = 30.0
+
+DROPBOX_CREDENTIAL_SCHEMA = CredentialSchema(
+    source="dropbox",
+    title="Dropbox",
+    fields=(
+        CredentialField("token", "NOTESMCP_DROPBOX_TOKEN", "OAuth refresh token", "secret", True),
+        CredentialField(
+            "path",
+            "NOTESMCP_DROPBOX_PATH",
+            "File path",
+            "text",
+            False,
+            help_text="Defaults to /notesmcp.json",
+        ),
+    ),
+)
+
+S3_CREDENTIAL_SCHEMA = CredentialSchema(
+    source="s3",
+    title="Amazon S3",
+    fields=(
+        CredentialField("bucket", "NOTESMCP_S3_BUCKET", "Bucket name", "text", True),
+        CredentialField("region", "NOTESMCP_S3_REGION", "Region", "text", True),
+        CredentialField(
+            "access_key_id", "NOTESMCP_S3_ACCESS_KEY_ID", "Access key ID", "secret", True
+        ),
+        CredentialField(
+            "secret_access_key",
+            "NOTESMCP_S3_SECRET_ACCESS_KEY",
+            "Secret access key",
+            "secret",
+            True,
+        ),
+        CredentialField("key", "NOTESMCP_S3_KEY", "Object key (path)", "text", False),
+    ),
+)
+
+GDRIVE_CREDENTIAL_SCHEMA = CredentialSchema(
+    source="gdrive",
+    title="Google Drive",
+    fields=(
+        CredentialField("token", "NOTESMCP_GDRIVE_TOKEN", "OAuth refresh token", "secret", True),
+        CredentialField("file_id", "NOTESMCP_GDRIVE_FILE_ID", "File ID", "text", True),
+    ),
+)
 
 
 class BlobSource:
-    name = "blob"
     is_remote = True
 
-    def __init__(self, *, cache: UnifiedCache, settings: Settings, store: _BlobStore) -> None:
+    def __init__(
+        self,
+        *,
+        cache: UnifiedCache,
+        settings: Settings | None = None,
+        store: _BlobStore,
+        name: str = "blob",
+    ) -> None:
+        self.name = name
         self._cache = cache
         self._settings = settings
         self._store = store
         self._opened = False
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
+
+    @classmethod
+    async def from_credentials_dropbox(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> BlobSource:
+        cls._require(DROPBOX_CREDENTIAL_SCHEMA, creds)
+        from notesmcp.adapters.blob.dropbox_store import _DropboxStore
+
+        token = creds["token"]
+        assert token is not None
+        store = _DropboxStore(
+            token=token,
+            path=creds.get("path") or "/notesmcp.json",
+            request_timeout=_DEFAULT_REQUEST_TIMEOUT,
+        )
+        return cls(cache=cache, store=store, name="dropbox")
+
+    @classmethod
+    async def from_credentials_s3(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> BlobSource:
+        cls._require(S3_CREDENTIAL_SCHEMA, creds)
+        from notesmcp.adapters.blob.s3_store import _S3Store
+
+        bucket = creds["bucket"]
+        region = creds["region"]
+        access_key_id = creds["access_key_id"]
+        secret_access_key = creds["secret_access_key"]
+        assert bucket and region and access_key_id and secret_access_key
+        store = _S3Store(
+            bucket=bucket,
+            key=creds.get("key") or "notesmcp.json",
+            region=region,
+            access_key_id=access_key_id,
+            secret_access_key=secret_access_key,
+            request_timeout=_DEFAULT_REQUEST_TIMEOUT,
+        )
+        return cls(cache=cache, store=store, name="s3")
+
+    @classmethod
+    async def from_credentials_gdrive(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> BlobSource:
+        cls._require(GDRIVE_CREDENTIAL_SCHEMA, creds)
+        from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
+
+        token = creds["token"]
+        file_id = creds["file_id"]
+        assert token and file_id
+        store = _GoogleDriveStore(
+            token=token,
+            file_id=file_id,
+            request_timeout=_DEFAULT_REQUEST_TIMEOUT,
+        )
+        return cls(cache=cache, store=store, name="gdrive")
+
+    @staticmethod
+    def _require(schema: CredentialSchema, creds: dict[str, str | None]) -> None:
+        for f in schema.required_fields():
+            if not creds.get(f.key):
+                raise CredentialValidationError(
+                    f"missing required credential: {f.key}",
+                    source=schema.source,
+                    field=f.key,
+                )
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         t0 = datetime.now(UTC)
@@ -181,4 +301,9 @@ def _ms_since(t0: datetime) -> int:
     return int((datetime.now(UTC) - t0).total_seconds() * 1000)
 
 
-__all__ = ["BlobSource"]
+__all__ = [
+    "DROPBOX_CREDENTIAL_SCHEMA",
+    "GDRIVE_CREDENTIAL_SCHEMA",
+    "S3_CREDENTIAL_SCHEMA",
+    "BlobSource",
+]

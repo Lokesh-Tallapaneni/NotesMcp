@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
@@ -24,6 +24,8 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_item_id
+from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.credentials.schema import CredentialField, CredentialSchema
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -37,6 +39,50 @@ _DEFAULT_DONE_STATES = frozenset({"Closed", "Done", "Resolved", "Completed"})
 class AzureSource:
     name = "azure"
     is_remote = True
+
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
+        source="azure",
+        title="Azure DevOps",
+        fields=(
+            CredentialField("org", "NOTESMCP_AZURE_ORG", "Azure DevOps org", "text", True),
+            CredentialField("project", "NOTESMCP_AZURE_PROJECT", "Project name", "text", True),
+            CredentialField(
+                "token",
+                "NOTESMCP_AZURE_TOKEN",
+                "Personal Access Token",
+                "secret",
+                True,
+            ),
+            CredentialField(
+                "upn",
+                "NOTESMCP_AZURE_UPN",
+                "Your UPN (user@org)",
+                "text",
+                True,
+                help_text="Used to filter work items assigned to you.",
+            ),
+        ),
+    )
+
+    @classmethod
+    async def from_credentials(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> AzureSource:
+        for f in cls.CREDENTIAL_SCHEMA.required_fields():
+            if not creds.get(f.key):
+                raise CredentialValidationError(
+                    f"missing required credential: {f.key}",
+                    source="azure",
+                    field=f.key,
+                )
+        from notesmcp.config import Settings
+
+        settings = Settings()
+        settings.azure_org = creds["org"]
+        settings.azure_project = creds["project"]
+        settings.azure_token = creds["token"]
+        settings.azure_upn = creds["upn"]
+        return cls(cache=cache, settings=settings)
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
         self._cache = cache

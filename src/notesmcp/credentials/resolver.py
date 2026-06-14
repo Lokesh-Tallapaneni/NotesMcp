@@ -1,0 +1,41 @@
+"""env-wins credential resolver.
+
+Reading `os.environ` directly (not a cached Settings snapshot) is intentional:
+env values that arrive after Settings was instantiated still resolve.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from notesmcp.credentials.schema import CredentialField
+    from notesmcp.credentials.store import CredentialStore
+
+
+async def resolve(
+    field: CredentialField,
+    *,
+    source: str,
+    store: CredentialStore,
+) -> str | None:
+    env_val = os.environ.get(field.env_var)
+    if env_val:
+        return env_val
+    if store.is_locked:
+        return None
+    return await store.get(source, field.key)
+
+
+async def resolve_all(
+    fields: tuple[CredentialField, ...],
+    *,
+    source: str,
+    store: CredentialStore,
+) -> dict[str, str | None]:
+    """Resolve every field for a source. Returns {key: value_or_None}."""
+    return {f.key: await resolve(f, source=source, store=store) for f in fields}
+
+
+__all__ = ["resolve", "resolve_all"]

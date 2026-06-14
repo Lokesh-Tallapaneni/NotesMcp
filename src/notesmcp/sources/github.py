@@ -12,7 +12,7 @@ from __future__ import annotations
 import contextlib
 import logging
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
@@ -20,6 +20,8 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_item_id
+from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.credentials.schema import CredentialField, CredentialSchema
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -33,6 +35,35 @@ _API_VERSION = "2022-11-28"
 class GitHubSource:
     name = "github"
     is_remote = True
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
+        source="github",
+        title="GitHub",
+        fields=(
+            CredentialField(
+                key="token",
+                env_var="NOTESMCP_GITHUB_TOKEN",
+                label="Personal Access Token",
+                kind="secret",
+                required=True,
+                help_text="A classic or fine-grained PAT with read access to issues and PRs.",
+            ),
+            CredentialField(
+                key="login",
+                env_var="NOTESMCP_GITHUB_LOGIN",
+                label="GitHub username",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="owners",
+                env_var="NOTESMCP_GITHUB_OWNERS",
+                label="Owners/orgs (comma list)",
+                kind="list",
+                required=True,
+                help_text="Comma-separated list of users/orgs to scan for assigned issues.",
+            ),
+        ),
+    )
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
         self._cache = cache
@@ -44,6 +75,25 @@ class GitHubSource:
         self._last_error: str | None = None
         self._ratelimit_remaining: int | None = None
         self._ratelimit_resets_at: datetime | None = None
+
+    @classmethod
+    async def from_credentials(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> GitHubSource:
+        for f in cls.CREDENTIAL_SCHEMA.required_fields():
+            if not creds.get(f.key):
+                raise CredentialValidationError(
+                    f"missing required credential: {f.key}",
+                    source="github",
+                    field=f.key,
+                )
+        from notesmcp.config import Settings
+
+        settings = Settings()
+        settings.github_token = creds["token"]
+        settings.github_login = creds["login"]
+        settings.github_owners = creds["owners"]
+        return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         t0 = datetime.now(UTC)

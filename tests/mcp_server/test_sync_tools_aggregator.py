@@ -19,6 +19,7 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
 from notesmcp.mcp_server.tools import ToolError, Tools, build_tools
 
 pytestmark = pytest.mark.asyncio
@@ -74,6 +75,7 @@ async def tools_for_all_sources(tmp_path) -> AsyncIterator[tuple[Tools, Aggregat
             "blob": _NoopSource("blob"),
         },
         settings=settings,
+        credential_store=CredentialStore(cache=cache, master_key=None),
     )
     try:
         yield build_tools(svc), svc
@@ -94,6 +96,7 @@ async def tools_without_remote_sources(tmp_path) -> AsyncIterator[Tools]:
         cache=cache,
         sources={"local": _NoopSource("local", is_remote=False)},
         settings=settings,
+        credential_store=CredentialStore(cache=cache, master_key=None),
     )
     try:
         yield build_tools(svc)

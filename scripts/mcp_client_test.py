@@ -1403,6 +1403,38 @@ def main() -> int:
         except Exception as exc:
             _print(f"OK jj: SKIP web server not running ({exc})")
 
+        # ---- Step kk: /settings/login renders ------------------------------
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:8000/settings/login", timeout=5) as r:
+                body = r.read()
+                if r.status == 200 and b"Sign in" in body:
+                    ok("kk", f"GET /settings/login -> 200, login form rendered")
+                else:
+                    fail("kk", f"GET /settings/login -> {r.status}, missing 'Sign in'")
+        except Exception as exc:
+            _print(f"OK kk: SKIP web server not running ({exc})")
+
+        # ---- Step ll: /settings without session redirects to login ---------
+        try:
+            req = urllib.request.Request("http://127.0.0.1:8000/settings")
+            opener = urllib.request.build_opener(urllib.request.HTTPRedirectHandler())
+            try:
+                # Disable auto-redirect so we can observe the 303.
+                class _NoRedirect(urllib.request.HTTPRedirectHandler):
+                    def http_error_303(self, req, fp, code, msg, hdrs):  # type: ignore[no-untyped-def]
+                        raise urllib.error.HTTPError(req.full_url, 303, msg, hdrs, fp)
+                opener = urllib.request.build_opener(_NoRedirect())
+                opener.open(req, timeout=5)
+                fail("ll", "GET /settings did not redirect")
+            except urllib.error.HTTPError as he:
+                location = he.headers.get("location", "")
+                if he.code == 303 and "/settings/login" in location:
+                    ok("ll", f"GET /settings -> 303 -> {location}")
+                else:
+                    fail("ll", f"GET /settings -> {he.code} (location={location})")
+        except Exception as exc:
+            _print(f"OK ll: SKIP web server not running ({exc})")
+
     finally:
         _print("\n[Cleanup]")
         cleanup()

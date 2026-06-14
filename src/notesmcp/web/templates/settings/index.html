@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Settings — NotesMCP{% endblock %}
+{% block content %}
+<div class="page-title">
+  <div>
+    <h1>Settings</h1>
+    <div class="crumb">credentials &amp; access</div>
+  </div>
+</div>
+<div class="dashboard">
+  {% if locked %}
+    <section class="section">
+      <div class="section-head"><span>Credential store locked <span class="marker">// master key not set</span></span></div>
+      <div class="section-body">
+        <p class="muted">
+          Set <code>NOTESMCP_MASTER_KEY</code> in the server environment to enable encrypted credential storage. Without it, only environment-variable credentials are used.
+        </p>
+      </div>
+    </section>
+  {% endif %}
+  {% for card in cards %}
+    {% include "settings/_source_card.html" %}
+  {% endfor %}
+  <section class="section" data-section="security-link">
+    <div class="section-head">
+      <span>Access control <span class="marker">// origin + IP allowlists</span></span>
+      <a class="cta" href="/settings/security" style="padding:4px 10px;font-size:10px">Configure →</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

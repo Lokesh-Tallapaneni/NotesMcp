@@ -11,30 +11,49 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.ports import StorageAdapter
+from notesmcp.credentials.store import CredentialStore
 
 logger = logging.getLogger(__name__)
 
 
 # Legacy single-backend names that map to the new "local" aggregator source.
 _LEGACY_LOCAL_BACKENDS = frozenset({"sqlite", "postgres"})
+# Legacy 'blob' splits by storage_backend into a concrete blob source name.
+_BLOB_BACKEND_TO_SOURCE = {"dropbox": "dropbox", "s3": "s3", "gdrive": "gdrive"}
+
+
+def _rewrite_legacy_blob(name: str, settings: Settings) -> str:
+    if name != "blob":
+        return name
+    target = _BLOB_BACKEND_TO_SOURCE.get(settings.storage_backend)
+    if target is None:
+        raise ConfigError(
+            f"cannot resolve legacy 'blob' source: NOTESMCP_STORAGE_BACKEND must be "
+            f"one of dropbox/s3/gdrive (got {settings.storage_backend!r})"
+        )
+    logger.info("legacy_blob_source_split", extra={"resolved_to": target})
+    return target
 
 
 def _resolve_source_names(settings: Settings) -> list[str]:
     """Resolve enabled source names from config.
 
     Precedence: explicit NOTESMCP_SOURCES > synth from NOTESMCP_STORAGE_BACKEND.
-    Legacy 'sqlite' and 'postgres' map to 'local' since they are storage,
-    not aggregator-style sources.
+    Legacy 'sqlite'/'postgres' map to 'local'; legacy 'blob' splits to
+    dropbox/s3/gdrive via storage_backend.
     """
     if settings.sources:
         # Settings.storage_backend has a default ("sqlite"), so check the env
         # directly to detect a user-supplied value.
         if "NOTESMCP_STORAGE_BACKEND" in os.environ:
             logger.warning("legacy_backend_ignored", extra={"backend": settings.storage_backend})
-        return [s.strip() for s in settings.sources.split(",") if s.strip()]
+        names = [s.strip() for s in settings.sources.split(",") if s.strip()]
+        return [_rewrite_legacy_blob(n, settings) for n in names]
     backend = settings.storage_backend
     if backend in _LEGACY_LOCAL_BACKENDS:
         return ["local"]
+    if backend in _BLOB_BACKEND_TO_SOURCE:
+        return [_BLOB_BACKEND_TO_SOURCE[backend]]
     return [backend]
 
 
@@ -143,7 +162,19 @@ async def build_service(settings: Settings) -> AggregatorService:
     cache = UnifiedCache(path=str(settings.sqlite_path))
     await cache.open()
     await cache.migrate()
+    master_key = os.environ.get("NOTESMCP_MASTER_KEY")
+    credential_store = CredentialStore(cache=cache, master_key=master_key)
     names = _resolve_source_names(settings)
-    sources = await build_sources(names=names, cache=cache, settings=settings)
-    logger.info("opened aggregator", extra={"sources": names})
-    return AggregatorService(cache=cache, sources=sources, settings=settings)
+    sources = await build_sources(
+        names=names, cache=cache, settings=settings, credential_store=credential_store
+    )
+    logger.info(
+        "opened aggregator",
+        extra={"sources": names, "credential_store_locked": credential_store.is_locked},
+    )
+    return AggregatorService(
+        cache=cache,
+        sources=sources,
+        settings=settings,
+        credential_store=credential_store,
+    )

@@ -28,6 +28,26 @@ Common values:
 
 See `.env.example` for the full list.
 
+### Credentials UI
+
+You can also configure source credentials (GitHub PAT, Notion token, Azure DevOps PAT, Todoist API token, Dropbox / S3 / Google Drive secrets) from the dashboard at `/settings`, with values encrypted at rest in SQLite.
+
+Quick start:
+
+```bash
+NOTESMCP_MASTER_KEY=<some-strong-passphrase>  # required to unlock the credential UI
+NOTESMCP_SOURCES=local,github,notion,...      # which sources to wire up
+uv run notesmcp-web
+```
+
+Then visit `http://127.0.0.1:8765/settings/login`, enter the passphrase, and fill in each source card. Hitting **Test & Save** runs the provider's health check before persisting — bad credentials are rejected inline, good ones are encrypted (Fernet + PBKDF2-SHA256 480k from your master key) and the affected source hot-reloads without a server restart.
+
+**Env still wins.** If a source's env var is set (e.g. `NOTESMCP_GITHUB_TOKEN`), it overrides the UI-stored value — handy for deployments or one-off rotations. The field shows `✅ env` in that case.
+
+**Access control.** `/settings/security` lets you configure an allowed-origin allowlist, allowed-IP/CIDR allowlist, and optionally require the master-key sign-in for the *whole* dashboard (not just `/settings`). Defaults are permissive (matches today's behavior) until you save restrictions.
+
+**Escape hatch.** If you lock yourself out via misconfigured allowlists, set `NOTESMCP_DISABLE_GATING=1` in the server environment to bypass the middleware entirely. Every request logs a warning when this is active.
+
 ## Postgres / Supabase backend
 
 To use Postgres instead of SQLite, set:

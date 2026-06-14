@@ -10,7 +10,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, Protocol
+from typing import ClassVar, Literal, Protocol
+
+from notesmcp.credentials.schema import CredentialSchema
 
 SourceName = str  # narrow later if needed
 HealthLight = Literal["green", "amber", "red", "grey"]
@@ -60,6 +62,7 @@ class HealthCheck:
 class SourceProvider(Protocol):
     name: SourceName
     is_remote: bool
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema]
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult: ...
     async def sync_status(self) -> SourceStatus: ...

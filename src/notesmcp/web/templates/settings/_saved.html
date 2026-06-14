@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Saved — NotesMCP{% endblock %}
+{% block content %}
+<div class="page-title"><h1>Saved</h1><div class="crumb">{{ source }}</div></div>
+<section class="section">
+  <div class="section-body">
+    <p class="empty-line" style="color:var(--green)">
+      Credentials saved and source rebuilt.
+      {% if health.latency_ms is defined %}
+        Health check: {{ "%.0f"|format(health.latency_ms) }} ms.
+      {% endif %}
+    </p>
+    <a class="cta" href="/settings" style="margin-top:14px">← Back to settings</a>
+  </div>
+</section>
+{% endblock %}

@@ -18,6 +18,7 @@ from notesmcp.aggregator.registry import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
 from notesmcp.mcp_server.server import build_mcp_app
 from notesmcp.mcp_server.tools import build_tools
 from notesmcp.serialization import serialize_item
@@ -28,9 +29,14 @@ async def make_service(clock: Any = None) -> AggregatorService:
     await cache.open()
     await cache.migrate()
     settings = Settings()
-    sources = await build_sources(names=["local"], cache=cache, settings=settings)
+    store = CredentialStore(cache=cache, master_key=None)
+    sources = await build_sources(
+        names=["local"], cache=cache, settings=settings, credential_store=store
+    )
     kwargs: dict[str, Any] = {"clock": clock} if clock else {}
-    return AggregatorService(cache=cache, sources=sources, settings=settings, **kwargs)
+    return AggregatorService(
+        cache=cache, sources=sources, settings=settings, credential_store=store, **kwargs
+    )
 
 
 async def make_server(svc: AggregatorService) -> MCPServer:

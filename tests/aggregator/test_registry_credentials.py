@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from notesmcp.aggregator.registry import build_sources
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.core.errors import ConfigError
+from notesmcp.credentials.store import CredentialStore
+
+
+async def _setup(tmp_path: Path) -> tuple[UnifiedCache, CredentialStore, Settings]:
+    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    store = CredentialStore(cache=cache, master_key="k")
+    return cache, store, Settings(sqlite_path=tmp_path / "u.db")
+
+
+@pytest.mark.asyncio
+async def test_local_in_registry(tmp_path: Path) -> None:
+    cache, store, settings = await _setup(tmp_path)
+    try:
+        sources = await build_sources(
+            names=["local"], cache=cache, settings=settings, credential_store=store
+        )
+        assert sources["local"].name == "local"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_dropbox_in_registry(tmp_path: Path) -> None:
+    cache, store, settings = await _setup(tmp_path)
+    await store.set("dropbox", "token", "abc")
+    try:
+        sources = await build_sources(
+            names=["dropbox"], cache=cache, settings=settings, credential_store=store
+        )
+        assert sources["dropbox"].name == "dropbox"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_s3_in_registry(tmp_path: Path) -> None:
+    cache, store, settings = await _setup(tmp_path)
+    for k, v in {
+        "bucket": "b",
+        "region": "us-east-1",
+        "access_key_id": "k",
+        "secret_access_key": "s",
+    }.items():
+        await store.set("s3", k, v)
+    try:
+        sources = await build_sources(
+            names=["s3"], cache=cache, settings=settings, credential_store=store
+        )
+        assert sources["s3"].name == "s3"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_gdrive_in_registry(tmp_path: Path) -> None:
+    cache, store, settings = await _setup(tmp_path)
+    await store.set("gdrive", "token", "ref")
+    await store.set("gdrive", "file_id", "fid")
+    try:
+        sources = await build_sources(
+            names=["gdrive"], cache=cache, settings=settings, credential_store=store
+        )
+        assert sources["gdrive"].name == "gdrive"
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_blob_name_rejected_post_split(tmp_path: Path) -> None:
+    cache, store, settings = await _setup(tmp_path)
+    try:
+        with pytest.raises(ConfigError) as ei:
+            await build_sources(
+                names=["blob"], cache=cache, settings=settings, credential_store=store
+            )
+        assert "blob" in str(ei.value)
+    finally:
+        await cache.close()

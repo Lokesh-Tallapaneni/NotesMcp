@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -434,6 +436,11 @@ class UnifiedCache:
         if self._conn is None:
             raise AdapterError(backend=_BACKEND, message="cache not opened")
         return self._conn
+
+    @asynccontextmanager
+    async def connect(self) -> AsyncIterator[aiosqlite.Connection]:
+        """Yield the open aiosqlite connection; does not close it on exit."""
+        yield self._require_conn()
 
 
 __all__ = ["UnifiedCache"]

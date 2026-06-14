@@ -8,6 +8,7 @@ from notesmcp.aggregator.registry import build_sources
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.app import create_app
 
 
@@ -16,8 +17,13 @@ async def _build_aggregator() -> AggregatorService:
     await cache.open()
     await cache.migrate()
     settings = Settings()
-    sources = await build_sources(names=["local"], cache=cache, settings=settings)
-    return AggregatorService(cache=cache, sources=sources, settings=settings)
+    store = CredentialStore(cache=cache, master_key=None)
+    sources = await build_sources(
+        names=["local"], cache=cache, settings=settings, credential_store=store
+    )
+    return AggregatorService(
+        cache=cache, sources=sources, settings=settings, credential_store=store
+    )
 
 
 def _build_app_client() -> TestClient:

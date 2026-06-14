@@ -1,0 +1,23 @@
+<div class="field-row" style="margin:12px 0">
+  <label class="field-label" for="f-{{ card.source_name }}-{{ row.field.key }}">{{ row.field.label }}
+    {% if row.state == "env" %}
+      <span class="state-pill state-env">✅ env</span>
+    {% elif row.state == "saved" %}
+      <span class="state-pill state-saved">✅ saved</span>
+    {% else %}
+      <span class="state-pill state-unset">⚠ not set</span>
+    {% endif %}
+  </label>
+  {% if row.field.kind == "secret" %}
+    <input class="field-input" id="f-{{ card.source_name }}-{{ row.field.key }}" type="password" name="{{ row.field.key }}"
+           placeholder="{% if row.stored_present %}•••••••• (leave blank to keep){% else %}required{% endif %}"
+           {% if row.field.required and not row.stored_present %}required{% endif %}>
+  {% else %}
+    <input class="field-input" id="f-{{ card.source_name }}-{{ row.field.key }}" type="text" name="{{ row.field.key }}"
+           placeholder="{% if row.stored_present %}({{ row.field.kind }}) — leave blank to keep{% else %}required{% endif %}"
+           {% if row.field.required and not row.stored_present %}required{% endif %}>
+  {% endif %}
+  {% if row.field.help_text %}
+    <p class="muted" style="font-size:10.5px;margin-top:3px">{{ row.field.help_text }}</p>
+  {% endif %}
+</div>

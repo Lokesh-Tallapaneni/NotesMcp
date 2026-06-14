@@ -45,6 +45,7 @@ from notesmcp.core.views import (
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
+    from notesmcp.credentials.store import CredentialStore
 
 MAX_TITLE_LEN = 200
 Clock = Callable[[], datetime]
@@ -74,11 +75,13 @@ class AggregatorService:
         cache: UnifiedCache,
         sources: dict[str, SourceProvider],
         settings: Settings,
+        credential_store: CredentialStore,
         clock: Clock = _default_clock,
     ) -> None:
         self._cache = cache
         self._sources = sources
         self._settings = settings
+        self._credential_store = credential_store
         self._clock = clock
         self._locks: dict[str, asyncio.Lock] = {n: asyncio.Lock() for n in sources}
 
@@ -123,6 +126,25 @@ class AggregatorService:
         if name not in self._sources:
             raise KeyError(f"unknown source: {name!r}")
         return await self._sources[name].health_check()
+
+    async def rebuild_source(self, name: str) -> None:
+        """Rebuild one source in place: drain in-flight syncs, close old, swap new."""
+        from notesmcp.aggregator.registry import build_sources
+        from notesmcp.core.errors import ConfigError
+
+        if name not in self._sources:
+            raise ConfigError(f"unknown source: {name!r}")
+        async with self._locks[name]:
+            new = await build_sources(
+                names=[name],
+                cache=self._cache,
+                settings=self._settings,
+                credential_store=self._credential_store,
+            )
+            old = self._sources[name]
+            await _safe_close(old)
+            self._sources[name] = new[name]
+            logger.info("rebuilt_source", extra={"source": name})
 
     async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
         rows = await self._cache.find_items_raw(source=source, assigned_to_me=True)
@@ -775,6 +797,16 @@ class AggregatorService:
         """Attach tag_ids from item_tags to the freshly-loaded item."""
         tag_id_list = await self._cache.get_item_tag_ids(str(item.id))
         return _replace_tag_ids(item, frozenset(TagId(t) for t in tag_id_list))
+
+
+async def _safe_close(source: object) -> None:
+    close = getattr(source, "close", None)
+    if close is None:
+        return
+    try:
+        await close()
+    except Exception:
+        logger.exception("error closing source during rebuild")
 
 
 def _normalize_tag_name(name: str) -> str:

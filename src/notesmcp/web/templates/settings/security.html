@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Access control — NotesMCP{% endblock %}
+{% block content %}
+<div class="page-title">
+  <div>
+    <h1>Access control</h1>
+    <div class="crumb">origin allowlist · IP allowlist · master-key gate</div>
+  </div>
+  <a class="cta" href="/settings" style="padding:4px 10px;font-size:10px;text-decoration:none">← Settings</a>
+</div>
+<form method="post" action="/settings/security" class="dashboard">
+  <section class="section">
+    <div class="section-head"><span>Allowed origins <span class="marker">// one per line</span></span></div>
+    <div class="section-body">
+      <textarea class="field-input" name="allowed_origins" rows="6"
+                placeholder="https://example.com&#10;http://192.168.1.19:8765"
+                style="font-family:var(--font-display);font-size:11.5px;">{{ cfg.allowed_origins|join('\n') }}</textarea>
+      <p class="muted" style="font-size:10.5px;margin-top:6px">
+        Empty = allow all. Origin is the <code>scheme://host[:port]</code> of the request's Origin (or Referer fallback). Browser-issued requests without a matching origin are refused with 403.
+      </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span>Allowed IPs / CIDRs <span class="marker">// one per line</span></span></div>
+    <div class="section-body">
+      <textarea class="field-input" name="allowed_ips" rows="6"
+                placeholder="192.168.1.0/24&#10;10.0.0.0/8"
+                style="font-family:var(--font-display);font-size:11.5px;">{{ cfg.allowed_ips|join('\n') }}</textarea>
+      <p class="muted" style="font-size:10.5px;margin-top:6px">
+        Empty = allow all. Both single addresses (<code>192.168.1.19</code>) and CIDRs accepted.
+      </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><span>Toggles</span></div>
+    <div class="section-body">
+      <label class="field-label" style="display:block;margin:8px 0">
+        <input type="checkbox" name="require_master_key_for_dashboard" {% if cfg.require_master_key_for_dashboard %}checked{% endif %}>
+        Require master-key sign-in for the whole dashboard (not just <code>/settings</code>)
+      </label>
+      <label class="field-label" style="display:block;margin:8px 0">
+        <input type="checkbox" name="trust_proxy_headers" {% if cfg.trust_proxy_headers %}checked{% endif %}>
+        Trust <code>X-Forwarded-For</code> (enable only behind a trusted reverse proxy)
+      </label>
+    </div>
+  </section>
+
+  <button class="cta" type="submit" style="margin-top:14px">Save</button>
+</form>
+{% endblock %}

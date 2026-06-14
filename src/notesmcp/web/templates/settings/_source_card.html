@@ -1,0 +1,17 @@
+<section class="section" data-section="source-{{ card.source_name }}">
+  <div class="section-head">
+    <span>{{ card.schema.title }} <span class="marker">// {{ card.source_name }}</span></span>
+  </div>
+  <div class="section-body">
+    {% if not card.fields %}
+      <p class="muted">No credentials required.</p>
+    {% else %}
+      <form method="post" action="/settings/{{ card.source_name }}">
+        {% for row in card.fields %}
+          {% include "settings/_field.html" %}
+        {% endfor %}
+        <button class="cta" type="submit" style="margin-top:10px">Test &amp; Save</button>
+      </form>
+    {% endif %}
+  </div>
+</section>

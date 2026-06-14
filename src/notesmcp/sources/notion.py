@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
@@ -26,6 +26,8 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_item_id
+from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.credentials.schema import CredentialField, CredentialSchema
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -38,6 +40,36 @@ _BACKEND = "notion"
 class NotionSource:
     name = "notion"
     is_remote = True
+
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
+        source="notion",
+        title="Notion",
+        fields=(
+            CredentialField(
+                key="token",
+                env_var="NOTESMCP_NOTION_TOKEN",
+                label="Integration token",
+                kind="secret",
+                required=True,
+                help_text="Internal integration token from notion.so/my-integrations.",
+            ),
+            CredentialField(
+                key="database_id",
+                env_var="NOTESMCP_NOTION_DATABASE_ID",
+                label="Database ID",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="user_id",
+                env_var="NOTESMCP_NOTION_USER_ID",
+                label="Your Notion user ID",
+                kind="text",
+                required=True,
+                help_text="Used to filter rows assigned to you.",
+            ),
+        ),
+    )
 
     def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
         self._cache = cache
@@ -53,6 +85,26 @@ class NotionSource:
         self._title_prop: str = "Name"
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
+
+    @classmethod
+    async def from_credentials(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> NotionSource:
+        for f in cls.CREDENTIAL_SCHEMA.required_fields():
+            if not creds.get(f.key):
+                raise CredentialValidationError(
+                    f"missing required credential: {f.key}",
+                    source="notion",
+                    field=f.key,
+                )
+        from notesmcp.config import Settings
+
+        settings = Settings(
+            notion_token=creds["token"],
+            notion_database_id=creds["database_id"],
+            notion_user_id=creds["user_id"],
+        )
+        return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         t0 = datetime.now(UTC)

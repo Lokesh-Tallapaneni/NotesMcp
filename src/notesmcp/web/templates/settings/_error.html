@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Save failed — NotesMCP{% endblock %}
+{% block content %}
+<div class="page-title"><h1>Save failed</h1><div class="crumb">{{ error|truncate(60) }}</div></div>
+<section class="section">
+  <div class="section-body">
+    <p class="empty-line" style="color:var(--red)">{{ error }}</p>
+    <a class="cta" href="/settings" style="margin-top:14px">← Back to settings</a>
+  </div>
+</section>
+{% endblock %}

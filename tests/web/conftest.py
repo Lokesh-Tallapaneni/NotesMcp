@@ -1,0 +1,71 @@
+"""Shared fixtures for web-route tests.
+
+Provides an aggregator-backed Veloce TestClient and an authenticated variant
+that holds a valid /settings session cookie.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Iterator
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.aggregator.registry import build_sources
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
+from notesmcp.web.app import create_app
+
+_TEST_PASSPHRASE = "test-master-key"
+
+
+async def _build_aggregator(*, master_key: str | None = None) -> AggregatorService:
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    await cache.migrate()
+    settings = Settings()
+    store = CredentialStore(cache=cache, master_key=master_key)
+    sources = await build_sources(
+        names=["local"], cache=cache, settings=settings, credential_store=store
+    )
+    return AggregatorService(
+        cache=cache, sources=sources, settings=settings, credential_store=store
+    )
+
+
+@pytest.fixture
+def client() -> TestClient:
+    svc = asyncio.run(_build_aggregator())
+    return TestClient(create_app(service=svc))
+
+
+@pytest.fixture
+def authed_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", _TEST_PASSPHRASE)
+    svc = asyncio.run(_build_aggregator())
+    c = TestClient(create_app(service=svc))
+    r = c.post(
+        "/settings/login",
+        data={"passphrase": _TEST_PASSPHRASE, "next": "/settings"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, f"login fixture failed: {r.status_code} {r.text}"
+    yield c
+
+
+@pytest.fixture
+def authed_client_unlocked(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    """Like authed_client but builds the CredentialStore unlocked with the test master key."""
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", _TEST_PASSPHRASE)
+    svc = asyncio.run(_build_aggregator(master_key=_TEST_PASSPHRASE))
+    c = TestClient(create_app(service=svc))
+    r = c.post(
+        "/settings/login",
+        data={"passphrase": _TEST_PASSPHRASE, "next": "/settings"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303, f"login fixture failed: {r.status_code} {r.text}"
+    yield c

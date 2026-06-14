@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
@@ -26,6 +26,8 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_item_id
+from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.credentials.schema import CredentialField, CredentialSchema
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -40,6 +42,21 @@ class TodoistSource:
     name = "todoist"
     is_remote = True
 
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
+        source="todoist",
+        title="Todoist",
+        fields=(
+            CredentialField("token", "NOTESMCP_TODOIST_TOKEN", "API token", "secret", True),
+            CredentialField(
+                "user_id",
+                "NOTESMCP_TODOIST_USER_ID",
+                "Your Todoist user ID",
+                "text",
+                True,
+            ),
+        ),
+    )
+
     def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
         self._cache = cache
         self._settings = settings
@@ -51,6 +68,25 @@ class TodoistSource:
         self._opened = False
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
+
+    @classmethod
+    async def from_credentials(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> TodoistSource:
+        for f in cls.CREDENTIAL_SCHEMA.required_fields():
+            if not creds.get(f.key):
+                raise CredentialValidationError(
+                    f"missing required credential: {f.key}",
+                    source="todoist",
+                    field=f.key,
+                )
+        from notesmcp.config import Settings
+
+        settings = Settings(
+            todoist_token=creds["token"],
+            todoist_user_id=creds["user_id"],
+        )
+        return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         t0 = datetime.now(UTC)

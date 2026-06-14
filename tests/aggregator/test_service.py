@@ -11,6 +11,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.models import ItemQuery
+from notesmcp.credentials.store import CredentialStore
 
 
 class _NoopSource:
@@ -56,6 +57,7 @@ async def svc(tmp_path) -> AggregatorService:
         cache=cache,
         sources={"local": _NoopSource("local", is_remote=False), "github": _NoopSource("github")},
         settings=settings,
+        credential_store=CredentialStore(cache=cache, master_key=None),
     )
     yield s
     await cache.close()
