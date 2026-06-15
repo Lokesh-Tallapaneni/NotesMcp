@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.errors import ReadOnlyError
+from notesmcp.aggregator.errors import RateLimitFloorReached, ReadOnlyError
 from notesmcp.aggregator.provider import (
     HealthCheck,
     HealthLight,
@@ -44,6 +44,7 @@ from notesmcp.core.views import (
 )
 
 if TYPE_CHECKING:
+    from notesmcp.aggregator.background_sync import BackgroundSync
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore
@@ -85,6 +86,32 @@ class AggregatorService:
         self._credential_store = credential_store
         self._clock = clock
         self._locks: dict[str, asyncio.Lock] = {n: asyncio.Lock() for n in sources}
+        self._background_sync: BackgroundSync | None = None
+
+    @property
+    def sources(self) -> dict[str, SourceProvider]:
+        """Read-only view of registered sources for background workers."""
+        return self._sources
+
+    @property
+    def settings(self) -> Settings:
+        return self._settings
+
+    def start_background_sync(self) -> None:
+        """Start the periodic background sync ticker. Idempotent."""
+        from notesmcp.aggregator.background_sync import BackgroundSync
+
+        if self._background_sync is not None:
+            return
+        self._background_sync = BackgroundSync(service=self)
+        self._background_sync.start()
+
+    async def stop_background_sync(self) -> None:
+        """Cancel the ticker and wait for the task to finish. Idempotent."""
+        if self._background_sync is None:
+            return
+        await self._background_sync.stop()
+        self._background_sync = None
 
     def has_source(self, name: str) -> bool:
         return name in self._sources
@@ -179,6 +206,12 @@ class AggregatorService:
                 duration_ms=0,
                 outcome="ok",
             )
+        floor = int(getattr(self._settings, f"{name}_ratelimit_floor", 0) or 0)
+        if floor > 0:
+            status = await source.sync_status()
+            remaining = status.ratelimit_remaining
+            if remaining is not None and remaining < floor:
+                raise RateLimitFloorReached(source=name, remaining=remaining, floor=floor)
         async with self._locks[name]:
             t0 = datetime.now(UTC)
             # Use "source" rather than "name" — "name" collides with the

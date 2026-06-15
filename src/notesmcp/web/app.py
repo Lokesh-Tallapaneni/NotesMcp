@@ -36,6 +36,9 @@ def create_app(*, service: WriteService, settings: Settings | None = None) -> Ve
         finally:
             svc = getattr(app.state, "service", None)
             if svc is not None:
+                stop_bg = getattr(svc, "stop_background_sync", None)
+                if stop_bg is not None:
+                    await stop_bg()
                 adapter = getattr(svc, "_adapter", None)
                 if adapter is not None:
                     await adapter.close()
@@ -115,6 +118,8 @@ def main() -> None:
         # connections are tied to the loop that will actually drive them. Veloce is
         # ASGI-compatible; uvicorn drives it the same way it drives FastAPI/Starlette.
         service = await build_service(settings)
+        if isinstance(service, AggregatorService):
+            service.start_background_sync()
         app = create_app(service=service, settings=settings)
         config = uvicorn.Config(
             app, host=settings.web_host, port=settings.web_port, log_config=None

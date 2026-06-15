@@ -1,0 +1,111 @@
+"""Background sync ticker for AggregatorService.
+
+Periodically inspects each configured remote source and, if its cached data
+has aged past `<source>_stale_secs`, dispatches a sync via the existing
+per-source lock path (`AggregatorService.sync_source`). Failures are logged
+per-source and never abort the loop.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+from notesmcp.aggregator._stub import UnconfiguredSource
+from notesmcp.aggregator.errors import RateLimitFloorReached
+
+if TYPE_CHECKING:
+    from notesmcp.aggregator.service import AggregatorService
+
+logger = logging.getLogger(__name__)
+
+
+class BackgroundSync:
+    """Owns the asyncio task that ticks AggregatorService syncs on a schedule."""
+
+    def __init__(self, *, service: AggregatorService) -> None:
+        self._service = service
+        self._task: asyncio.Task[None] | None = None
+        self._stopping = asyncio.Event()
+
+    def start(self) -> None:
+        if self._task is not None:
+            return
+        self._stopping.clear()
+        self._task = asyncio.create_task(self._run(), name="aggregator-background-sync")
+
+    async def stop(self) -> None:
+        if self._task is None:
+            return
+        self._stopping.set()
+        self._task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._task
+        self._task = None
+
+    async def _run(self) -> None:
+        interval = max(1, int(self._service.settings.background_sync_interval_secs))
+        try:
+            while not self._stopping.is_set():
+                try:
+                    await self._tick()
+                except Exception:
+                    logger.exception("background_sync_tick_failed")
+                try:
+                    await asyncio.wait_for(self._stopping.wait(), timeout=interval)
+                except TimeoutError:
+                    continue
+                else:
+                    return
+        except asyncio.CancelledError:
+            raise
+
+    async def _tick(self) -> None:
+        now = datetime.now(UTC)
+        for name, source in list(self._service.sources.items()):
+            if name == "local":
+                continue
+            if isinstance(source, UnconfiguredSource):
+                continue
+            if not self._service.is_configured(name):
+                continue
+            stale_secs = int(getattr(self._service.settings, f"{name}_stale_secs", 0) or 0)
+            if stale_secs <= 0:
+                continue
+            try:
+                status = await source.sync_status()
+            except Exception:
+                logger.warning(
+                    "background_sync_status_failed",
+                    extra={"source": name, "reason": "sync_status_failed"},
+                )
+                continue
+            last = status.last_sync_at
+            if last is not None and (now - last).total_seconds() < stale_secs:
+                continue
+            await self._sync_one(name)
+
+    async def _sync_one(self, name: str) -> None:
+        try:
+            await self._service.sync_source(name)
+        except RateLimitFloorReached as e:
+            logger.info(
+                "background_sync_skipped_ratelimit",
+                extra={
+                    "source": name,
+                    "remaining": e.remaining,
+                    "floor": e.floor,
+                },
+            )
+        except Exception:
+            logger.warning(
+                "background_sync_source_failed",
+                extra={"source": name, "reason": "background_sync_failed"},
+                exc_info=True,
+            )
+
+
+__all__ = ["BackgroundSync"]

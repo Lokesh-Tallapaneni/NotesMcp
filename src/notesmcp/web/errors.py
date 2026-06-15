@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from veloce import JSONResponse, Request, Veloce
+from veloce import JSONResponse, Request, Response, Veloce
 
 from notesmcp.core.errors import (
     AdapterError,
@@ -13,6 +13,8 @@ from notesmcp.core.errors import (
     NotFoundError,
     ValidationError,
 )
+from notesmcp.security.errors import Forbidden, SessionExpired
+from notesmcp.security.middleware import forbidden_response, session_expired_response
 
 logger = logging.getLogger(__name__)
 
@@ -59,3 +61,11 @@ def register_error_handlers(app: Veloce) -> None:
             _payload("adapter_error", str(exc), {"backend": exc.backend}),
             status_code=503,
         )
+
+    @app.exception_handler(Forbidden)
+    async def _fb(request: Request, exc: Forbidden) -> Response:
+        return forbidden_response(exc)
+
+    @app.exception_handler(SessionExpired)
+    async def _se(request: Request, exc: SessionExpired) -> Response:
+        return session_expired_response(exc)

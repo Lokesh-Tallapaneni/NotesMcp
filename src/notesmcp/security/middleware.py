@@ -3,6 +3,9 @@
 Default behavior is permissive — empty allowlists / disabled master-key gate let
 everything through (matches current behavior). Once an operator configures
 restrictions via /settings/security, this middleware enforces them.
+
+Gate failures raise structured exceptions (Forbidden / SessionExpired); the
+web layer's exception handlers turn those into HTTP responses.
 """
 
 from __future__ import annotations
@@ -15,7 +18,9 @@ from urllib.parse import quote, urlparse
 
 from veloce import JSONResponse, RedirectResponse, Request, Response
 
+from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.session import COOKIE_NAME, verify
+from notesmcp.security.settings_store import AppSettings
 
 if TYPE_CHECKING:
     from notesmcp.security.settings_store import AppSettingsStore
@@ -78,16 +83,43 @@ def _origin_allowed(origin: str | None, allowed: tuple[str, ...]) -> bool:
     return origin in allowed
 
 
-def _forbidden_response(reason: str) -> Response:
-    return JSONResponse({"error": reason}, status_code=403)
+def forbidden_response(exc: Forbidden) -> Response:
+    return JSONResponse({"error": exc.reason}, status_code=403)
 
 
-def _redirect_to_login(next_path: str) -> Response:
-    return RedirectResponse(url=f"/settings/login?next={quote(next_path)}", status_code=303)
+def session_expired_response(exc: SessionExpired) -> Response:
+    return RedirectResponse(
+        url=f"/settings/login?next={quote(exc.next_path)}",
+        status_code=303,
+    )
+
+
+def _check(request: Request, cfg: AppSettings) -> None:
+    """Raise Forbidden or SessionExpired if `request` fails any active check."""
+    path = request.url.path
+    ip = _client_ip(request, trust_proxy=cfg.trust_proxy_headers)
+    if not _ip_allowed(ip, cfg.allowed_ips):
+        raise Forbidden(reason="ip_not_allowed")
+    if not _origin_allowed(_request_origin(request), cfg.allowed_origins):
+        raise Forbidden(reason="origin_not_allowed")
+    if cfg.require_master_key_for_dashboard:
+        mk = os.environ.get("NOTESMCP_MASTER_KEY", "")
+        cookie = request.cookies.get(COOKIE_NAME)
+        if not verify(cookie, master_key=mk):
+            raise SessionExpired(next_path=path)
 
 
 def build_gate(store: AppSettingsStore) -> Gate:
-    """Build the per-request gating middleware bound to `store`."""
+    """Build the per-request gating middleware bound to `store`.
+
+    Veloce dispatches its registered ``exception_handler`` table only for
+    exceptions raised inside route handlers. Middleware runs outside that
+    catch, so the gate catches its own structured exceptions here and uses
+    the shared response builders to produce the HTTP response. Both the
+    web-layer exception handlers and this catch path share the same
+    response builders, so future routes that ``raise Forbidden(...)`` get
+    identical output.
+    """
 
     async def gate(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
@@ -102,22 +134,20 @@ def build_gate(store: AppSettingsStore) -> Gate:
         if path.startswith("/settings/login"):
             return await call_next(request)
 
-        ip = _client_ip(request, trust_proxy=cfg.trust_proxy_headers)
-        if not _ip_allowed(ip, cfg.allowed_ips):
-            return _forbidden_response("ip_not_allowed")
-
-        if not _origin_allowed(_request_origin(request), cfg.allowed_origins):
-            return _forbidden_response("origin_not_allowed")
-
-        if cfg.require_master_key_for_dashboard:
-            mk = os.environ.get("NOTESMCP_MASTER_KEY", "")
-            cookie = request.cookies.get(COOKIE_NAME)
-            if not verify(cookie, master_key=mk):
-                return _redirect_to_login(path)
+        try:
+            _check(request, cfg)
+        except Forbidden as exc:
+            return forbidden_response(exc)
+        except SessionExpired as exc:
+            return session_expired_response(exc)
 
         return await call_next(request)
 
     return gate
 
 
-__all__ = ["build_gate"]
+__all__ = [
+    "build_gate",
+    "forbidden_response",
+    "session_expired_response",
+]

@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import pytest
+
+from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import (
+    _check,
     _ip_allowed,
     _origin_allowed,
     _request_origin,
+    build_gate,
 )
 
 
@@ -63,3 +68,121 @@ def test_request_origin_none_when_neither() -> None:
 
 def test_request_origin_invalid_referer_returns_none() -> None:
     assert _request_origin(_FakeRequest({"referer": "not-a-url"})) is None  # type: ignore[arg-type]
+
+
+# --- gate() exception-raising contract ---
+
+
+class _SettingsSnapshot:
+    def __init__(
+        self,
+        *,
+        allowed_ips=(),
+        allowed_origins=(),
+        require_master_key_for_dashboard=False,
+        trust_proxy_headers=False,
+    ):
+        self.allowed_ips = allowed_ips
+        self.allowed_origins = allowed_origins
+        self.require_master_key_for_dashboard = require_master_key_for_dashboard
+        self.trust_proxy_headers = trust_proxy_headers
+
+
+class _FakeStore:
+    def __init__(self, snap: _SettingsSnapshot) -> None:
+        self._snap = snap
+
+    async def snapshot(self) -> _SettingsSnapshot:
+        return self._snap
+
+
+class _FakeClient:
+    def __init__(self, host: str) -> None:
+        self.host = host
+
+
+class _FakeURL:
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+
+class _GateRequest:
+    def __init__(
+        self,
+        *,
+        path: str = "/dashboard",
+        client_host: str = "1.2.3.4",
+        headers=None,
+        cookies=None,
+    ) -> None:
+        self.url = _FakeURL(path)
+        self.client = _FakeClient(client_host)
+        self.headers = headers or {}
+        self.cookies = cookies or {}
+
+
+async def _identity_next(request):  # type: ignore[no-untyped-def]
+    return "ok"
+
+
+def test_check_raises_forbidden_ip() -> None:
+    snap = _SettingsSnapshot(allowed_ips=("10.0.0.0/8",))
+    with pytest.raises(Forbidden) as exc:
+        _check(_GateRequest(client_host="1.2.3.4"), snap)  # type: ignore[arg-type]
+    assert exc.value.reason == "ip_not_allowed"
+
+
+def test_check_raises_forbidden_origin() -> None:
+    snap = _SettingsSnapshot(allowed_origins=("http://allowed",))
+    req = _GateRequest(headers={"origin": "http://denied"})
+    with pytest.raises(Forbidden) as exc:
+        _check(req, snap)  # type: ignore[arg-type]
+    assert exc.value.reason == "origin_not_allowed"
+
+
+def test_check_raises_session_expired(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "k")
+    snap = _SettingsSnapshot(require_master_key_for_dashboard=True)
+    req = _GateRequest(path="/today")
+    with pytest.raises(SessionExpired) as exc:
+        _check(req, snap)  # type: ignore[arg-type]
+    assert exc.value.next_path == "/today"
+
+
+@pytest.mark.asyncio
+async def test_gate_returns_403_response_for_ip(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NOTESMCP_DISABLE_GATING", raising=False)
+    gate = build_gate(_FakeStore(_SettingsSnapshot(allowed_ips=("10.0.0.0/8",))))  # type: ignore[arg-type]
+    resp = await gate(_GateRequest(client_host="1.2.3.4"), _identity_next)  # type: ignore[arg-type]
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_gate_returns_303_for_session_expired(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NOTESMCP_DISABLE_GATING", raising=False)
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "k")
+    snap = _SettingsSnapshot(require_master_key_for_dashboard=True)
+    gate = build_gate(_FakeStore(snap))  # type: ignore[arg-type]
+    resp = await gate(_GateRequest(path="/today"), _identity_next)  # type: ignore[arg-type]
+    assert resp.status_code == 303
+
+
+@pytest.mark.asyncio
+async def test_gate_passes_through_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NOTESMCP_DISABLE_GATING", raising=False)
+    snap = _SettingsSnapshot(allowed_ips=("10.0.0.0/8",))
+    gate = build_gate(_FakeStore(snap))  # type: ignore[arg-type]
+    result = await gate(
+        _GateRequest(path="/settings/login", client_host="1.2.3.4"),  # type: ignore[arg-type]
+        _identity_next,
+    )
+    assert result == "ok"
+
+
+@pytest.mark.asyncio
+async def test_gate_disabled_env_bypasses(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTESMCP_DISABLE_GATING", "1")
+    snap = _SettingsSnapshot(allowed_ips=("10.0.0.0/8",))
+    gate = build_gate(_FakeStore(snap))  # type: ignore[arg-type]
+    result = await gate(_GateRequest(client_host="1.2.3.4"), _identity_next)  # type: ignore[arg-type]
+    assert result == "ok"

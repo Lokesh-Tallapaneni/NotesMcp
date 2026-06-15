@@ -394,33 +394,6 @@ def test_dashboard_settings_env_override(monkeypatch: pytest.MonkeyPatch) -> Non
 # --- Multi-source aggregator settings ---
 
 
-def test_sources_defaults_to_legacy_backend(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    _clear_notesmcp_env(monkeypatch)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
-    s = Settings()
-    assert s.sources_list == ["sqlite"]
-
-
-def test_sources_parsed_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    _clear_notesmcp_env(monkeypatch)
-    monkeypatch.setenv("NOTESMCP_SOURCES", "github, notion, local")
-    s = Settings()
-    assert s.sources_list == ["github", "notion", "local"]
-
-
-def test_sources_both_set_sources_wins(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.chdir(tmp_path)
-    _clear_notesmcp_env(monkeypatch)
-    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
-    monkeypatch.setenv("NOTESMCP_SOURCES", "github,local")
-    s = Settings()
-    assert s.sources_list == ["github", "local"]
-
-
 def test_per_source_identity_fields(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     _clear_notesmcp_env(monkeypatch)
@@ -457,3 +430,16 @@ def test_per_source_ratelimit_floor_default(
     assert s.notion_ratelimit_floor == 50
     assert s.azure_ratelimit_floor == 50
     assert s.todoist_ratelimit_floor == 50
+
+
+def test_background_sync_interval_default(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    s = Settings()
+    assert s.background_sync_interval_secs == 30
+
+
+def test_background_sync_interval_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS", "5")
+    s = Settings()
+    assert s.background_sync_interval_secs == 5

@@ -5,6 +5,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- Background sync ticker (`aggregator/background_sync.py`) that periodically syncs configured remote sources whose cached data has aged past their `<source>_stale_secs` budget. Activated by `AggregatorService.start_background_sync()` in both the web server and MCP stdio entry points. Interval configurable via `NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS` (default 30 s).
+- `aggregator.errors.RateLimitFloorReached` — raised by `AggregatorService.sync_source` when the source's `ratelimit_remaining` is below its configured `<source>_ratelimit_floor`. Background sync logs it at INFO; manual callers see it as an exception.
+- `notesmcp.security.errors.Forbidden(reason=...)` and `SessionExpired(next_path=...)` carry structured detail; the gating middleware and web error handlers share the same response builders so routes that raise these exceptions get identical output to middleware-triggered gates.
 - `/settings` UI for configuring source credentials per provider, with encrypted SQLite storage (Fernet + PBKDF2-SHA256 480k derived from `NOTESMCP_MASTER_KEY`). Environment variables still override stored values.
 - `/settings/security` UI for managing allowed origins and allowed IP/CIDR ranges, plus optional master-key gate on the whole dashboard and a `trust_proxy_headers` toggle.
 - Schema-driven credential renderer: each source declares a `CREDENTIAL_SCHEMA` and a `from_credentials` classmethod; the UI iterates schemas generically with no per-source HTML.
@@ -14,10 +17,14 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Blob source split into three registry names — `dropbox`, `s3`, `gdrive` — each with its own `CredentialSchema` and `from_credentials_*` classmethod. Legacy `NOTESMCP_SOURCES=blob` is auto-rewritten by bootstrap (with a logged warning) based on `NOTESMCP_STORAGE_BACKEND`.
 
 ### Changed
+- The gating middleware (`security/middleware.py`) refactored to raise `Forbidden` / `SessionExpired` via a shared `_check()` helper, with response shaping in `forbidden_response` / `session_expired_response`. Behaviour-preserving — same status codes, same redirect target.
 - `aggregator.build_sources()` now requires a `credential_store` kwarg (a `CredentialStore` instance).
 - `AggregatorService.__init__` gains a required `credential_store` kwarg, stored as `self._credential_store` and used by `rebuild_source`.
 - Every `SourceProvider` declares a `CREDENTIAL_SCHEMA` class attribute; the registry resolves field values via env-then-store before constructing the source.
 - `web/app.py` is now an assembly file: all route handlers live in `src/notesmcp/web/routes/main.py` (extracted in the same release) and `src/notesmcp/web/routes/settings.py` (new).
+
+### Removed
+- `Settings.sources_list` property — superseded by `bootstrap._resolve_source_names`, which handles legacy backend mapping and is the single source of truth for the active source list.
 
 ### Security
 - `/settings/*` is gated by a signed-cookie session (`notesmcp_session`) tied to `NOTESMCP_MASTER_KEY` via HMAC-SHA256. Sessions invalidate on server restart with a different master key (the HMAC key derives from the env var directly, so a key change invalidates every existing cookie).

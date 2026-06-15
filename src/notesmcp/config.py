@@ -121,16 +121,7 @@ class Settings(BaseSettings):
     azure_ratelimit_floor: int = 50
     todoist_ratelimit_floor: int = 50
 
-    @property
-    def sources_list(self) -> list[str]:
-        """Resolved list of enabled source names.
-
-        Precedence: explicit `NOTESMCP_SOURCES` > synthesised from
-        `NOTESMCP_STORAGE_BACKEND`. If both are set, `NOTESMCP_SOURCES` wins.
-        """
-        if self.sources:
-            return [s.strip() for s in self.sources.split(",") if s.strip()]
-        return [self.storage_backend]
+    background_sync_interval_secs: int = 30
 
     @field_validator("web_port")
     @classmethod

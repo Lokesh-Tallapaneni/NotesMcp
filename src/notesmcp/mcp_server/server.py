@@ -80,9 +80,15 @@ async def _run() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
     service = await build_service(settings)
+    if isinstance(service, AggregatorService):
+        service.start_background_sync()
     tools = build_tools(service)
     app = build_mcp_app(service, tools)
-    await app.mount_mcp(transport="stdio")
+    try:
+        await app.mount_mcp(transport="stdio")
+    finally:
+        if isinstance(service, AggregatorService):
+            await service.stop_background_sync()
 
 
 def main() -> None:
