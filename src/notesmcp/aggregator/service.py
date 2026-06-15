@@ -221,13 +221,11 @@ class AggregatorService:
                 result = await source.sync(since=None, identity=self._identity_for(name) or None)
             except Exception as exc:
                 duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
-                logger.warning(
+                # logger.exception captures the traceback; surfaces programming bugs
+                # while the catch still prevents asyncio.gather cascade-cancel in sync_all.
+                logger.exception(
                     "source_sync_failed",
-                    extra={
-                        "source": name,
-                        "exc_class": type(exc).__name__,
-                        "duration_ms": duration_ms,
-                    },
+                    extra={"source": name, "duration_ms": duration_ms},
                 )
                 return SyncResult(
                     items_upserted=0,

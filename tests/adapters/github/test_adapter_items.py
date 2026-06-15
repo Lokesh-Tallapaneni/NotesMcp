@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json as _json
+import sqlite3
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -260,3 +261,20 @@ async def test_create_item_with_project_uses_service_project_id(
     row = await adapter._cache.get_item_row(item.id)
     assert row is not None
     assert row["project_id"] == project.id  # not "gh-milestone-3"
+
+
+async def test_upsert_operational_error_is_not_conflict(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient sqlite OperationalError must not be misclassified as ConflictError."""
+    item = _item()
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(201, json=_issue_payload(number=12))
+    )
+
+    async def _raise_locked(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(adapter._cache, "upsert_item", _raise_locked)
+    with pytest.raises(sqlite3.OperationalError):
+        await adapter.create_item(item)

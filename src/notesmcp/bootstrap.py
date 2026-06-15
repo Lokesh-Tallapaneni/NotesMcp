@@ -56,9 +56,12 @@ def _resolve_source_names(settings: Settings) -> list[str]:
     """
     if settings.sources:
         # Settings.storage_backend has a default ("sqlite"), so check the env
-        # directly to detect a user-supplied value.
+        # directly to detect a user-supplied value. Both set is a misconfiguration.
         if "NOTESMCP_STORAGE_BACKEND" in os.environ:
-            logger.warning("legacy_backend_ignored", extra={"backend": settings.storage_backend})
+            raise ConfigError(
+                f"NOTESMCP_SOURCES is set ({settings.sources!r}) but NOTESMCP_STORAGE_BACKEND "
+                f"is also set ({settings.storage_backend!r}). Pick one — they conflict."
+            )
         names = [s.strip() for s in settings.sources.split(",") if s.strip()]
         return [_rewrite_legacy_blob(n, settings) for n in names]
     backend = settings.storage_backend

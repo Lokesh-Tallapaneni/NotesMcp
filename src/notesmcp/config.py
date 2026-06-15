@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfoNotFoundError
 
 from platformdirs import user_data_dir
 from pydantic import Field, field_validator, model_validator
@@ -16,11 +17,14 @@ def _default_sqlite_path() -> Path:
 
 
 def _default_timezone() -> str:
+    # tzlocal 5.x raises ZoneInfoNotFoundError when the platform name can't be
+    # mapped, LookupError on Windows when the registry key is missing, and
+    # ValueError from tzlocal.utils when configured zones disagree.
     try:
         from tzlocal import get_localzone_name
 
         return get_localzone_name() or "UTC"
-    except Exception as e:  # pragma: no cover
+    except (ZoneInfoNotFoundError, LookupError, ValueError) as e:  # pragma: no cover
         logger.warning("tzlocal detection failed: %s; falling back to UTC", e)
         return "UTC"
 

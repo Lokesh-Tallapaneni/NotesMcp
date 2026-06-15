@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -237,7 +238,7 @@ class GitHubAdapter:
             )
         try:
             await self._cache.upsert_item(row)
-        except Exception as e:
+        except sqlite3.IntegrityError as e:
             raise ConflictError(f"item {item.id} cache write failed: {e}") from e
         await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
@@ -352,7 +353,7 @@ class GitHubAdapter:
         row["parent_id"] = str(project.parent_id) if project.parent_id else None
         try:
             await self._cache.upsert_project(row)
-        except Exception as e:
+        except sqlite3.IntegrityError as e:
             raise ConflictError(f"project {project.id} cache write failed: {e}") from e
 
     async def update_project(self, project: Project) -> None:

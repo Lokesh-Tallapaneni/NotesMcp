@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from veloce import TestClient
 
-from notesmcp.core.services import ItemService
 from notesmcp.security.session import COOKIE_NAME, verify
 from notesmcp.web.app import create_app
-from tests.core.fake_adapter import FakeAdapter
+from tests.web.conftest import _build_aggregator
 
 
 def _client() -> TestClient:
-    return TestClient(create_app(service=ItemService(adapter=FakeAdapter())))
+    svc = asyncio.run(_build_aggregator())
+    return TestClient(create_app(service=svc))
 
 
 def test_login_get_renders() -> None:

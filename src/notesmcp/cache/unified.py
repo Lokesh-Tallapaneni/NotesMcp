@@ -100,13 +100,19 @@ class UnifiedCache:
             if table_name not in present:
                 logger.debug("migration 0002: skipping block for missing table %s", table_name)
                 continue
-            # Catch-and-skip: a schema-drifted legacy table logs a warning but
-            # does not abort the rest of the migration.
+            # Catch-and-skip: a schema-drifted legacy table does not abort the
+            # rest of the migration. Raw rows are preserved by _rename_legacy_tables
+            # as _legacy_<name>_v1 — the operator can recover from there.
             try:
                 await conn.execute(block_sql)
                 logger.info("migration 0002: copied rows from %s", table_name)
-            except sqlite3.OperationalError as e:
-                logger.warning("legacy_migration_block_failed table=%s error=%s", table_name, e)
+            except sqlite3.OperationalError:
+                logger.error(
+                    "legacy_migration_block_failed table=%s — data preserved as _legacy_%s_v1",
+                    table_name,
+                    table_name,
+                    exc_info=True,
+                )
 
     async def _rename_legacy_tables(self) -> None:
         """Rename legacy per-backend tables to _legacy_<name>_v1 after migration."""

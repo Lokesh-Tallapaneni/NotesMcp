@@ -8,6 +8,7 @@ import pytest
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
+from notesmcp.core.errors import ConfigError
 
 
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -63,18 +64,14 @@ async def test_sources_only_does_not_emit_legacy_warning(
 
 
 @pytest.mark.asyncio
-async def test_both_set_emits_legacy_warning(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+async def test_both_set_raises_config_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """When both env vars are set the warning SHOULD fire."""
-    import logging
-
+    """Setting both NOTESMCP_SOURCES and NOTESMCP_STORAGE_BACKEND is a hard misconfiguration."""
     _clean_env(monkeypatch)
     monkeypatch.setenv("NOTESMCP_SOURCES", "local")
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
     monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(tmp_path / "u.db"))
     settings = Settings()
-    with caplog.at_level(logging.WARNING, logger="notesmcp.bootstrap"):
+    with pytest.raises(ConfigError, match=r"NOTESMCP_SOURCES.*NOTESMCP_STORAGE_BACKEND"):
         await build_service(settings)
-    legacy_warnings = [r for r in caplog.records if r.message == "legacy_backend_ignored"]
-    assert len(legacy_warnings) == 1

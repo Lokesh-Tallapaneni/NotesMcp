@@ -79,7 +79,10 @@ def create_app(*, service: WriteService, settings: Settings | None = None) -> Ve
 
     register_error_handlers(app)
     routes_main.register(app)
-    routes_settings.register(app, app.state.templates)
+    # Settings routes depend on aggregator-only state (_sources, _credential_store).
+    # ItemService-backed deployments don't expose them — leave /settings unmounted (404).
+    if isinstance(service, AggregatorService):
+        routes_settings.register(app, app.state.templates)
     return app
 
 

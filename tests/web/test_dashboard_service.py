@@ -37,7 +37,6 @@ def test_backend_card_dataclass_is_frozen() -> None:
         ratelimit_remaining=None,
         syncing=False,
         is_stale=False,
-        error=None,
     )
     with pytest.raises(FrozenInstanceError):
         card.backend = "other"  # type: ignore[misc]

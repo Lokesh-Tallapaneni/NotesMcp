@@ -20,8 +20,8 @@
   transition:background .25s ease, box-shadow .25s ease;
 }
 .backend-card[data-state="remote"]::before{background:var(--cyan);box-shadow:0 0 14px rgba(125,211,252,.4)}
-.backend-card[data-state="stale"]::before{background:var(--amber);box-shadow:0 0 18px rgba(247,181,0,.55)}
-.backend-card[data-state="error"]::before{background:var(--red);box-shadow:0 0 18px rgba(224,120,86,.45)}
+.backend-card[data-state="stale"]::before{background:var(--text-3);box-shadow:0 0 12px rgba(160,160,160,.35)}
+.backend-card[data-state="check-failed"]::before{background:var(--amber);box-shadow:0 0 18px rgba(247,181,0,.55)}
 
 .bk-id{display:flex;flex-direction:column;gap:6px;min-width:0}
 .bk-id .row1{
@@ -80,7 +80,7 @@
 }
 </style>
 
-{% set state = 'error' if view.backend.error else ('stale' if view.backend.is_stale else ('remote' if view.backend.is_remote else 'local')) %}
+{% set state = 'check-failed' if view.backend.error_class else ('stale' if view.backend.is_stale else ('remote' if view.backend.is_remote else 'local')) %}
 <section
   class="section backend-card {% if view.backend.syncing %}is-syncing{% endif %}"
   data-section="backend"
@@ -89,13 +89,13 @@
   <div class="bk-id">
     <div class="row1">
       <span class="name">Backend &nbsp;<b>{{ view.backend.backend }}</b></span>
-      {% if view.backend.error %}
-        <span class="chip error"><span class="chip-dot"></span> Unreachable &middot; {{ view.backend.error }}</span>
+      {% if view.backend.error_class %}
+        <span class="chip warn"><span class="chip-dot"></span> Check failed &middot; {{ view.backend.error_class }}</span>
       {% elif view.backend.is_remote %}
         {% if view.backend.syncing %}
           <span class="chip sync"><span class="chip-dot"></span> Syncing</span>
         {% elif view.backend.is_stale %}
-          <span class="chip warn"><span class="chip-dot"></span> Stale &middot; refresh recommended</span>
+          <span class="chip"><span class="chip-dot"></span> Stale &middot; data is old</span>
         {% else %}
           <span class="chip"><span class="chip-dot"></span> Remote OK</span>
         {% endif %}

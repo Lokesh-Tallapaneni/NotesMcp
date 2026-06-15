@@ -107,14 +107,11 @@ def register(app: Veloce, templates: Jinja2Templates) -> None:
 
     @require_master_session
     async def _settings_index(request: Request) -> Any:
-        svc = request.app.state.service
-        sources = getattr(svc, "_sources", None)
-        store = getattr(svc, "_credential_store", None)
-        if sources is None or store is None:
-            return templates.TemplateResponse(
-                "settings/index.html",
-                {"request": request, "cards": [], "locked": True},
-            )
+        from notesmcp.aggregator.service import AggregatorService
+
+        svc: AggregatorService = request.app.state.service
+        sources = svc._sources
+        store = svc._credential_store
         locked = store.is_locked
         cards: list[dict[str, Any]] = []
         for name in sorted(sources):
@@ -145,21 +142,13 @@ def register(app: Veloce, templates: Jinja2Templates) -> None:
 
     @require_master_session
     async def _settings_source_post(request: Request) -> Any:
-        source_name = request.path_params["source"]
-        svc = request.app.state.service
+        from notesmcp.aggregator.service import AggregatorService
 
-        sources = getattr(svc, "_sources", None)
-        store = getattr(svc, "_credential_store", None)
-        cache = getattr(svc, "_cache", None)
-        if sources is None or store is None or cache is None:
-            return templates.TemplateResponse(
-                "settings/_error.html",
-                {
-                    "request": request,
-                    "error": "Credential settings unavailable in this configuration.",
-                },
-                status_code=400,
-            )
+        source_name = request.path_params["source"]
+        svc: AggregatorService = request.app.state.service
+        sources = svc._sources
+        store = svc._credential_store
+        cache = svc._cache
 
         if source_name not in sources:
             return templates.TemplateResponse(

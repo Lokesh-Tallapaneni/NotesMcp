@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -52,7 +53,7 @@ class BackendCard:
     ratelimit_remaining: int | None
     syncing: bool
     is_stale: bool
-    error: str | None
+    error_class: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -290,24 +291,7 @@ class DashboardService:
         return view
 
     async def _build_backend_card(self, now: datetime) -> BackendCard:
-        try:
-            info = await self._svc.backend_info()
-        except Exception as exc:
-            logger.warning(
-                "dashboard_backend_probe_failed",
-                extra={"exc_class": type(exc).__name__},
-            )
-            return BackendCard(
-                backend="?",
-                identity_label="unreachable",
-                is_remote=False,
-                last_sync_at=None,
-                last_sync_age_label=None,
-                ratelimit_remaining=None,
-                syncing=False,
-                is_stale=False,
-                error=type(exc).__name__,
-            )
+        info = await self._svc.backend_info()
 
         identity_label = " · ".join(info["identity"].values()) or info["backend"]
 
@@ -321,12 +305,12 @@ class DashboardService:
                 ratelimit_remaining=None,
                 syncing=False,
                 is_stale=False,
-                error=None,
             )
 
         try:
             status = await self._svc.sync_status()
-        except Exception as exc:
+        except sqlite3.OperationalError as exc:
+            # Transient DB lock — surface as "check failed", not "data is stale".
             logger.warning(
                 "dashboard_sync_status_failed",
                 extra={"exc_class": type(exc).__name__, "backend": info["backend"]},
@@ -339,8 +323,8 @@ class DashboardService:
                 last_sync_age_label=None,
                 ratelimit_remaining=None,
                 syncing=self._sync_lock.locked(),
-                is_stale=True,
-                error=type(exc).__name__,
+                is_stale=False,
+                error_class=type(exc).__name__,
             )
 
         last_raw = status.get("last_sync_at")
@@ -370,7 +354,6 @@ class DashboardService:
             ratelimit_remaining=status.get("ratelimit_remaining"),
             syncing=self._sync_lock.locked(),
             is_stale=is_stale,
-            error=None,
         )
 
     async def _maybe_schedule_sync(self, card: BackendCard) -> None:
