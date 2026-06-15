@@ -14,7 +14,6 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.errors import RateLimitFloorReached
 
 if TYPE_CHECKING:
@@ -68,12 +67,9 @@ class BackgroundSync:
         for name, source in list(self._service.sources.items()):
             if name == "local":
                 continue
-            if isinstance(source, UnconfiguredSource):
-                continue
             if not self._service.is_configured(name):
                 continue
-            stale_secs = int(getattr(self._service.settings, f"{name}_stale_secs", 0) or 0)
-            if stale_secs <= 0:
+            if self._service.stale_secs_for(name) <= 0:
                 continue
             try:
                 status = await source.sync_status()
@@ -83,8 +79,7 @@ class BackgroundSync:
                     extra={"source": name, "reason": "sync_status_failed"},
                 )
                 continue
-            last = status.last_sync_at
-            if last is not None and (now - last).total_seconds() < stale_secs:
+            if not self._service.is_stale_at(name, status, now=now):
                 continue
             await self._sync_one(name)
 

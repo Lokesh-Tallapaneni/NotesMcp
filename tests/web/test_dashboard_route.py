@@ -97,6 +97,41 @@ def test_today_supports_source_query_param() -> None:
     assert r.status_code == 200
 
 
+def test_dashboard_kicks_stale_sources_on_access(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Loading /dashboard must call AggregatorService.kick_stale_syncs() once."""
+    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.config import Settings
+    from notesmcp.credentials.store import CredentialStore
+
+    async def build() -> AggregatorService:
+        cache = UnifiedCache(path=":memory:")
+        await cache.open()
+        await cache.migrate()
+        from notesmcp.sources.local import LocalSource
+
+        local = await LocalSource.from_credentials(cache=cache, creds={})
+        return AggregatorService(
+            cache=cache,
+            sources={"local": local},
+            settings=Settings(),
+            credential_store=CredentialStore(cache=cache, master_key=None),
+        )
+
+    svc = asyncio.run(build())
+    calls: list[None] = []
+
+    async def fake_kick() -> list[str]:
+        calls.append(None)
+        return []
+
+    monkeypatch.setattr(svc, "kick_stale_syncs", fake_kick)
+    c = TestClient(create_app(service=svc))
+    r = c.get("/dashboard")
+    assert r.status_code == 200
+    assert len(calls) == 1
+
+
 def test_dashboard_renders_unconfigured_source_as_yellow_tile() -> None:
     """An UnconfiguredSource registered with the aggregator surfaces as an
     amber tile linking to /settings instead of /source/<name>."""

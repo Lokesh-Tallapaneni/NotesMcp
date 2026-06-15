@@ -156,12 +156,16 @@ class DashboardService:
 
         now = datetime.now(UTC)
 
-        backend_card = await self._build_backend_card(now)
-        await self._maybe_schedule_sync(backend_card)
-
         agg: AggregatorService | None = (
             self._svc if isinstance(self._svc, AggregatorService) else None
         )
+        # On-access freshness kick. Non-blocking; the view still renders from
+        # cache. Background syncs land before the next page load.
+        if agg is not None:
+            await agg.kick_stale_syncs()
+
+        backend_card = await self._build_backend_card(now)
+        await self._maybe_schedule_sync(backend_card)
         sources: tuple[SourceCard, ...] = ()
         if agg is not None:
             sources = tuple(await agg.list_sources())

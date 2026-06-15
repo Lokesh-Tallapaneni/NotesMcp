@@ -53,6 +53,10 @@ if TYPE_CHECKING:
 MAX_TITLE_LEN = 200
 Clock = Callable[[], datetime]
 
+# Cooldown between on-access syncs scheduled per source. Prevents refresh-mash
+# from queuing redundant syncs behind the per-source lock.
+ON_ACCESS_KICK_THROTTLE_SECS = 10
+
 
 def _default_clock() -> datetime:
     return datetime.now(UTC)
@@ -150,6 +154,10 @@ class AggregatorService:
         self._clock = clock
         self._locks: dict[str, asyncio.Lock] = {n: asyncio.Lock() for n in sources}
         self._background_sync: BackgroundSync | None = None
+        # On-access kick bookkeeping: throttle timestamps + strong refs to
+        # fire-and-forget tasks (mirrors DashboardService._bg_tasks).
+        self._last_on_access_kick: dict[str, datetime] = {}
+        self._on_access_tasks: set[asyncio.Task[Any]] = set()
 
     @property
     def sources(self) -> dict[str, SourceProvider]:
@@ -258,6 +266,91 @@ class AggregatorService:
             *(self._run_sync(n) for n in targets), return_exceptions=False
         )
         return dict(zip(targets, results, strict=True))
+
+    def stale_secs_for(self, name: str) -> int:
+        """Configured staleness budget (`<source>_stale_secs`) for `name`, or 0."""
+        return int(getattr(self._settings, f"{name}_stale_secs", 0) or 0)
+
+    def is_stale_at(self, name: str, status: SourceStatus, *, now: datetime) -> bool:
+        """True if `status.last_sync_at` is older than the source's stale budget.
+
+        Sources with no configured budget or no prior successful sync are
+        treated as stale so the first access kicks an initial sync.
+        """
+        stale_secs = self.stale_secs_for(name)
+        if stale_secs <= 0:
+            return False
+        last = status.last_sync_at
+        if last is None:
+            return True
+        return (now - last).total_seconds() >= stale_secs
+
+    async def kick_stale_syncs(self) -> list[str]:
+        """Schedule fire-and-forget syncs for every stale remote source.
+
+        Called from on-access entry points (dashboard render, agent_context).
+        Non-blocking: returns immediately with the names of sources actually
+        scheduled. Throttled per source by `ON_ACCESS_KICK_THROTTLE_SECS`.
+        Skips `local`, unconfigured stubs, and sources without credentials.
+        """
+        now = self._clock()
+        scheduled: list[str] = []
+        for name, source in list(self._sources.items()):
+            if name == "local":
+                continue
+            if not self.is_configured(name):
+                continue
+            if self.stale_secs_for(name) <= 0:
+                continue
+            last_kick = self._last_on_access_kick.get(name)
+            if (
+                last_kick is not None
+                and (now - last_kick).total_seconds() < ON_ACCESS_KICK_THROTTLE_SECS
+            ):
+                continue
+            # Record the attempt before awaiting so concurrent callers cannot both
+            # pass the throttle and schedule duplicate tasks.
+            self._last_on_access_kick[name] = now
+            try:
+                status = await source.sync_status()
+            except Exception:
+                logger.warning(
+                    "on_access_sync_status_failed",
+                    extra={"source": name, "trigger": "on_access"},
+                )
+                continue
+            if not self.is_stale_at(name, status, now=now):
+                continue
+            task = asyncio.create_task(self._on_access_sync(name))
+            self._on_access_tasks.add(task)
+            task.add_done_callback(self._on_access_tasks.discard)
+            scheduled.append(name)
+            logger.info(
+                "on_access_sync_scheduled",
+                extra={"source": name, "trigger": "on_access"},
+            )
+        return scheduled
+
+    async def _on_access_sync(self, name: str) -> None:
+        """Run `sync_source` for an on-access kick, swallowing failures."""
+        try:
+            await self.sync_source(name)
+        except RateLimitFloorReached as e:
+            logger.info(
+                "on_access_sync_skipped_ratelimit",
+                extra={
+                    "source": name,
+                    "trigger": "on_access",
+                    "remaining": e.remaining,
+                    "floor": e.floor,
+                },
+            )
+        except Exception:
+            logger.warning(
+                "on_access_sync_failed",
+                extra={"source": name, "trigger": "on_access"},
+                exc_info=True,
+            )
 
     async def _run_sync(self, name: str) -> SyncResult:
         source = self._sources[name]
@@ -400,6 +493,13 @@ class AggregatorService:
         An item that satisfies multiple buckets appears only in the highest-priority one.
         Returns partial=True if any sub-query failed; the affected bucket is empty.
         """
+        # On-access freshness trigger — non-blocking. The briefing reflects
+        # whatever is currently cached; freshly-scheduled syncs land on the
+        # next call. Failures here must not crash the briefing.
+        try:
+            await self.kick_stale_syncs()
+        except Exception:
+            logger.warning("agent_context_kick_failed", exc_info=True)
         sub_labels = ("today", "inbox", "assigned_to_me", "stale_open_tasks", "list_sources")
         raw = await asyncio.gather(
             self.today(),
