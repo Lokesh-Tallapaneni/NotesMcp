@@ -147,6 +147,12 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "Items where assigned_to_me=True. Optional `source` filter narrows the query to one "
         "backend. Returns {items: [...]}."
     ),
+    "agent_context": (
+        "One-shot LLM briefing: overdue, due_today, assigned_to_me, inbox, stale, plus "
+        "snoozed_waking_today, recently_done, source health and counts. Deduplicated by item id "
+        "(an overdue assigned-to-me item appears only under overdue). Use as the FIRST call when "
+        "answering 'what's on my plate' — saves chaining 5+ tools."
+    ),
 }
 
 __all__ = ["TOOL_DESCRIPTIONS"]

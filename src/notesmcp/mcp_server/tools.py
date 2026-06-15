@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 from notesmcp.aggregator.errors import ReadOnlyError
 from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator.service import AgentContext, AggregatorService
 from notesmcp.core.errors import (
     AdapterError,
     BlockedByDependenciesError,
@@ -62,6 +62,32 @@ def _status_to_dict(s: SourceStatus) -> dict[str, Any]:
         "ratelimit_resets_at": s.ratelimit_resets_at.isoformat() if s.ratelimit_resets_at else None,
         "last_error": s.last_error,
         "next_retry_after": s.next_retry_after.isoformat() if s.next_retry_after else None,
+    }
+
+
+def _agent_context_to_dict(ctx: AgentContext) -> dict[str, Any]:
+    return {
+        "generated_at": ctx.generated_at,
+        "overdue": [serialize_item(i) for i in ctx.overdue],
+        "due_today": [serialize_item(i) for i in ctx.due_today],
+        "snoozed_waking_today": [serialize_item(i) for i in ctx.snoozed_waking_today],
+        "recently_done": [serialize_item(i) for i in ctx.recently_done],
+        "inbox": [serialize_item(i) for i in ctx.inbox],
+        "assigned_to_me": [serialize_item(i) for i in ctx.assigned_to_me],
+        "stale": [serialize_item(i) for i in ctx.stale],
+        "sources": [_card_to_dict(c) for c in ctx.sources],
+        "counts": {
+            "overdue": ctx.counts.overdue,
+            "due_today": ctx.counts.due_today,
+            "inbox": ctx.counts.inbox,
+            "assigned_to_me": ctx.counts.assigned_to_me,
+            "stale": ctx.counts.stale,
+            "sources_healthy": ctx.counts.sources_healthy,
+            "sources_amber": ctx.counts.sources_amber,
+            "sources_red": ctx.counts.sources_red,
+            "sources_grey": ctx.counts.sources_grey,
+        },
+        "partial": ctx.partial,
     }
 
 
@@ -513,6 +539,17 @@ class Tools:
         self._require_source(svc, name)
         hc = await svc.source_health_check(name)
         return {"healthy": hc.healthy, "latency_ms": hc.latency_ms, "exc_class": hc.exc_class}
+
+    @_wrap_errors
+    async def agent_context(self) -> dict[str, Any]:
+        """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale + sources.
+
+        Use this as the FIRST call when answering "what's on my plate" — saves chaining
+        today + inbox + find_assigned_to_me + stale_tasks + list_sources and deduping client-side.
+        """
+        svc = self._require_aggregator("agent_context")
+        ctx = await svc.agent_context()
+        return _agent_context_to_dict(ctx)
 
     @_wrap_errors
     async def find_assigned_to_me(self, *, source: str | None = None) -> dict[str, Any]:

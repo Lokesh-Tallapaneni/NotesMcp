@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -68,6 +69,43 @@ def _classify(item: Item) -> tuple[ActivityKind, datetime]:
 
 
 logger = logging.getLogger(__name__)
+
+# Caps on agent_context() bucket sizes — keeps the briefing payload bounded.
+AGENT_CONTEXT_PRIMARY_CAP = 50
+AGENT_CONTEXT_INBOX_CAP = 25
+AGENT_CONTEXT_STALE_CAP = 25
+AGENT_CONTEXT_RECENTLY_DONE_CAP = 10
+AGENT_CONTEXT_STALE_MIN_AGE_DAYS = 14
+
+
+@dataclass(frozen=True, slots=True)
+class AgentContextCounts:
+    overdue: int
+    due_today: int
+    inbox: int
+    assigned_to_me: int
+    stale: int
+    sources_healthy: int
+    sources_amber: int
+    sources_red: int
+    sources_grey: int
+
+
+@dataclass(frozen=True, slots=True)
+class AgentContext:
+    """One-shot briefing across overdue / due-today / assigned / inbox / stale + source health."""
+
+    generated_at: str
+    overdue: tuple[Item, ...]
+    due_today: tuple[Item, ...]
+    snoozed_waking_today: tuple[Item, ...]
+    recently_done: tuple[Item, ...]
+    inbox: tuple[Item, ...]
+    assigned_to_me: tuple[Item, ...]
+    stale: tuple[Item, ...]
+    sources: tuple[SourceCard, ...]
+    counts: AgentContextCounts
+    partial: bool = False
 
 
 class AggregatorService:
@@ -329,6 +367,108 @@ class AggregatorService:
     async def inbox(self, *, source: str | None = None) -> list[Item]:
         items = await self.find_items(ItemQuery(), source=source)
         return [i for i in items if i.project_id is None]
+
+    async def agent_context(self) -> AgentContext:
+        """Compose a single LLM-friendly briefing across all sources.
+
+        Dedup priority order: overdue > due_today > assigned_to_me > inbox > stale.
+        An item that satisfies multiple buckets appears only in the highest-priority one.
+        Returns partial=True if any sub-query failed; the affected bucket is empty.
+        """
+        sub_labels = ("today", "inbox", "assigned_to_me", "stale_open_tasks", "list_sources")
+        raw = await asyncio.gather(
+            self.today(),
+            self.inbox(),
+            self.find_assigned_to_me(source=None),
+            self.stale_open_tasks(min_age_days=AGENT_CONTEXT_STALE_MIN_AGE_DAYS),
+            self.list_sources(),
+            return_exceptions=True,
+        )
+        partial = False
+        for label, result in zip(sub_labels, raw, strict=True):
+            if isinstance(result, BaseException):
+                partial = True
+                logger.warning(
+                    "agent_context_subcall_failed",
+                    extra={"sub_call": label, "exc_class": type(result).__name__},
+                )
+
+        today_buckets = (
+            raw[0]
+            if not isinstance(raw[0], BaseException)
+            else TodayBuckets(overdue=(), due_today=(), snoozed_waking_today=(), recently_done=())
+        )
+        inbox_items: list[Item] = [] if isinstance(raw[1], BaseException) else raw[1]
+        assigned_items: list[Item] = [] if isinstance(raw[2], BaseException) else raw[2]
+        stale_items: list[Item] = [] if isinstance(raw[3], BaseException) else raw[3]
+        source_cards: list[SourceCard] = [] if isinstance(raw[4], BaseException) else raw[4]
+
+        seen: set[ItemId] = set()
+
+        def take(items: Iterable[Item], cap: int) -> tuple[Item, ...]:
+            picked: list[Item] = []
+            for it in items:
+                if it.id in seen:
+                    continue
+                seen.add(it.id)
+                picked.append(it)
+                if len(picked) >= cap:
+                    break
+            return tuple(picked)
+
+        # Cap by oldest-due-first for time-sensitive buckets so the most-overdue
+        # / earliest-due items survive cap pressure rather than being dropped.
+        far_future = datetime.max.replace(tzinfo=UTC)
+
+        def by_due_asc(items: Iterable[Item]) -> list[Item]:
+            return sorted(items, key=lambda i: i.due_at if i.due_at is not None else far_future)
+
+        def newest_first(items: Iterable[Item]) -> list[Item]:
+            return sorted(items, key=lambda i: i.updated_at, reverse=True)
+
+        overdue = take(by_due_asc(today_buckets.overdue), AGENT_CONTEXT_PRIMARY_CAP)
+        due_today = take(by_due_asc(today_buckets.due_today), AGENT_CONTEXT_PRIMARY_CAP)
+        assigned_to_me = take(newest_first(assigned_items), AGENT_CONTEXT_PRIMARY_CAP)
+        # inbox and stale: preserve the order returned by the underlying call.
+        inbox_dedup = take(inbox_items, AGENT_CONTEXT_INBOX_CAP)
+        stale = take(stale_items, AGENT_CONTEXT_STALE_CAP)
+
+        # Reference lists — overlap with the above by design.
+        recently_done = tuple(
+            newest_first(today_buckets.recently_done)[:AGENT_CONTEXT_RECENTLY_DONE_CAP]
+        )
+        snoozed_waking_today = tuple(today_buckets.snoozed_waking_today)
+
+        sources_healthy = sum(1 for c in source_cards if c.health == "green")
+        sources_amber = sum(1 for c in source_cards if c.health == "amber")
+        sources_red = sum(1 for c in source_cards if c.health == "red")
+        sources_grey = sum(1 for c in source_cards if c.health == "grey")
+
+        counts = AgentContextCounts(
+            overdue=len(overdue),
+            due_today=len(due_today),
+            inbox=len(inbox_dedup),
+            assigned_to_me=len(assigned_to_me),
+            stale=len(stale),
+            sources_healthy=sources_healthy,
+            sources_amber=sources_amber,
+            sources_red=sources_red,
+            sources_grey=sources_grey,
+        )
+
+        return AgentContext(
+            generated_at=datetime.now(UTC).isoformat(),
+            overdue=overdue,
+            due_today=due_today,
+            snoozed_waking_today=snoozed_waking_today,
+            recently_done=recently_done,
+            inbox=inbox_dedup,
+            assigned_to_me=assigned_to_me,
+            stale=stale,
+            sources=tuple(source_cards),
+            counts=counts,
+            partial=partial,
+        )
 
     async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
         return await self.find_items(
@@ -932,4 +1072,4 @@ def _replace_tag_ids(item: Item, tag_ids: frozenset[TagId]) -> Item:
     return replace(item, tag_ids=tag_ids)
 
 
-__all__ = ["AggregatorService"]
+__all__ = ["AgentContext", "AgentContextCounts", "AggregatorService"]

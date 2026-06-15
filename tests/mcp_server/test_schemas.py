@@ -1,10 +1,10 @@
-"""Drift guard for the 45-tool MCP surface.
+"""Drift guard for the 46-tool MCP surface.
 
 Seven tools (item CRUD) are dual-exposed via web API routes carrying
-`expose_as_mcp_tool=True`. The remaining 38 are `Tools`-class methods
+`expose_as_mcp_tool=True`. The remaining 39 are `Tools`-class methods
 registered through `app.mcp_tool`. The advertised list — measured by
 actually dispatching `tools/list` against a built server — must total
-45 and contain every key in `TOOL_DESCRIPTIONS` plus the seven dual-
+46 and contain every key in `TOOL_DESCRIPTIONS` plus the seven dual-
 exposed route names.
 """
 
@@ -100,8 +100,8 @@ def test_descriptions_are_non_empty() -> None:
         )
 
 
-def test_advertises_exactly_forty_five_tools(advertised_tools: set[str]) -> None:
-    assert len(advertised_tools) == 45, sorted(advertised_tools)
+def test_advertises_exactly_forty_six_tools(advertised_tools: set[str]) -> None:
+    assert len(advertised_tools) == 46, sorted(advertised_tools)
 
 
 def test_advertised_tools_match_registry_union(advertised_tools: set[str]) -> None:
