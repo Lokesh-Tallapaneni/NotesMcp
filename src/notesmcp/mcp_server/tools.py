@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 from notesmcp.aggregator.errors import ReadOnlyError
 from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
-from notesmcp.aggregator.service import AgentContext, AggregatorService
+from notesmcp.aggregator.service import AgentContext, AggregatorService, BulkResult
 from notesmcp.core.errors import (
     AdapterError,
     BlockedByDependenciesError,
@@ -91,6 +91,18 @@ def _agent_context_to_dict(ctx: AgentContext) -> dict[str, Any]:
     }
 
 
+def _bulk_result_to_dict(r: BulkResult) -> dict[str, Any]:
+    return {
+        "matched": r.matched,
+        "applied": r.applied,
+        "skipped": r.skipped,
+        "skipped_items": [
+            {"item_id": s.item_id, "source": s.source, "reason": s.reason} for s in r.skipped_items
+        ],
+        "duration_ms": r.duration_ms,
+    }
+
+
 def _sync_result_to_dict(r: SyncResult) -> dict[str, Any]:
     return {
         "items_upserted": r.items_upserted,
@@ -99,6 +111,33 @@ def _sync_result_to_dict(r: SyncResult) -> dict[str, Any]:
         "outcome": r.outcome,
         "error": r.error,
     }
+
+
+def _query_from_dict(q: dict[str, Any]) -> tuple[ItemQuery, str | None]:
+    """Build an ItemQuery from the same dict shape `find_items` accepts.
+
+    Returns (query, source). `source` is not an `ItemQuery` field — it's a
+    separate kwarg on the aggregator's find/bulk methods.
+    """
+    due_before = q.get("due_before")
+    due_after = q.get("due_after")
+    source = q.get("source")
+    query = ItemQuery(
+        project_id=q.get("project_id"),
+        tag_ids=frozenset(q.get("tag_ids") or ()),
+        is_task=q.get("is_task"),
+        done=q.get("done"),
+        due_before=parse_when(due_before) if due_before else None,
+        due_after=parse_when(due_after) if due_after else None,
+        include_snoozed=bool(q.get("include_snoozed", False)),
+        include_archived=bool(q.get("include_archived", False)),
+        ready_only=bool(q.get("ready_only", False)),
+        limit=int(q.get("limit", 100)),
+        offset=int(q.get("offset", 0)),
+        order_by=q.get("order_by", "updated"),
+        order=q.get("order", "desc"),
+    )
+    return query, source
 
 
 class ToolError(Exception):
@@ -565,6 +604,44 @@ class Tools:
             self._require_source(svc, source)
         items = await svc.find_assigned_to_me(source=source)
         return {"items": [_serialize_item(i) for i in items]}
+
+    @_wrap_errors
+    async def bulk_snooze(self, *, query: dict[str, Any], until: str) -> dict[str, Any]:
+        """Snooze every item matching `query` until `until`. Skips read-only items per-item."""
+        svc = self._require_aggregator("bulk_snooze")
+        when = parse_when(until)
+        if when is None:
+            raise ValidationError(field="until", reason="must not be null")
+        q, source = _query_from_dict(query)
+        result = await svc.bulk_snooze(query=q, until=when, source=source)
+        return _bulk_result_to_dict(result)
+
+    @_wrap_errors
+    async def bulk_archive(self, *, query: dict[str, Any]) -> dict[str, Any]:
+        """Archive every item matching `query`. Skips read-only items per-item."""
+        svc = self._require_aggregator("bulk_archive")
+        q, source = _query_from_dict(query)
+        result = await svc.bulk_archive(query=q, source=source)
+        return _bulk_result_to_dict(result)
+
+    @_wrap_errors
+    async def bulk_tag(
+        self,
+        *,
+        query: dict[str, Any],
+        add: list[str] | None = None,
+        remove: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Add and/or remove tags on every item matching `query`. Skips read-only items per-item."""
+        svc = self._require_aggregator("bulk_tag")
+        q, source = _query_from_dict(query)
+        result = await svc.bulk_tag(
+            query=q,
+            add=tuple(add or ()),
+            remove=tuple(remove or ()),
+            source=source,
+        )
+        return _bulk_result_to_dict(result)
 
     def _require_aggregator(self, tool: str) -> AggregatorService:
         if not isinstance(self._svc, AggregatorService):

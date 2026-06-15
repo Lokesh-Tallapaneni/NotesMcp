@@ -147,6 +147,24 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "Items where assigned_to_me=True. Optional `source` filter narrows the query to one "
         "backend. Returns {items: [...]}."
     ),
+    "bulk_snooze": (
+        "Snooze every item matching the query until `until`. Skips remote (read-only) items "
+        "per-item with reason='read_only'. Use this instead of calling snooze N times. "
+        "`query` accepts the same fields as find_items. Returns "
+        "{matched, applied, skipped, skipped_items, duration_ms}."
+    ),
+    "bulk_archive": (
+        "Archive every item matching the query. Skips remote (read-only) items per-item "
+        "with reason='read_only'. Use this instead of calling archive_item N times. "
+        "`query` accepts the same fields as find_items. Returns "
+        "{matched, applied, skipped, skipped_items, duration_ms}."
+    ),
+    "bulk_tag": (
+        "Add and/or remove tags on every item matching the query. At least one of `add` or "
+        "`remove` must be non-empty. Skips remote (read-only) items per-item with "
+        "reason='read_only'. `query` accepts the same fields as find_items. Returns "
+        "{matched, applied, skipped, skipped_items, duration_ms}."
+    ),
     "agent_context": (
         "One-shot LLM briefing: overdue, due_today, assigned_to_me, inbox, stale, plus "
         "snoozed_waking_today, recently_done, source health and counts. Deduplicated by item id "

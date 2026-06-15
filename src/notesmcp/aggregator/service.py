@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -89,6 +89,31 @@ class AgentContextCounts:
     sources_amber: int
     sources_red: int
     sources_grey: int
+
+
+# Bulk-op response shapes — see bulk_snooze / bulk_archive / bulk_tag.
+BULK_SKIPPED_REPORT_CAP = 50
+MAX_BULK_LIMIT = 1000
+
+
+@dataclass(frozen=True, slots=True)
+class BulkSkip:
+    """One item that was skipped during a bulk operation."""
+
+    item_id: str
+    source: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class BulkResult:
+    """Outcome of a bulk_* operation. applied + skipped == matched."""
+
+    matched: int
+    applied: int
+    skipped: int
+    skipped_items: tuple[BulkSkip, ...]
+    duration_ms: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -515,6 +540,94 @@ class AggregatorService:
             events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
         events.sort(key=lambda e: e.occurred_at, reverse=True)
         return events[:limit]
+
+    # --- bulk operations ------------------------------------------------
+
+    async def bulk_snooze(
+        self, *, query: ItemQuery, until: datetime, source: str | None = None
+    ) -> BulkResult:
+        """Snooze every item matching `query` until `until`. Skips read-only items per-item.
+
+        Per-item, not all-or-nothing: a non-ReadOnlyError on item N propagates after
+        items 0..N-1 have already been mutated.
+        """
+
+        async def op(item_id: ItemId) -> None:
+            await self.snooze(item_id, until)
+
+        return await self._run_bulk(query, op, source=source)
+
+    async def bulk_archive(self, *, query: ItemQuery, source: str | None = None) -> BulkResult:
+        """Archive every item matching `query`. Skips read-only items per-item.
+
+        Per-item, not all-or-nothing: a non-ReadOnlyError on item N propagates after
+        items 0..N-1 have already been mutated.
+        """
+
+        async def op(item_id: ItemId) -> None:
+            await self.archive_item(item_id)
+
+        return await self._run_bulk(query, op, source=source)
+
+    async def bulk_tag(
+        self,
+        *,
+        query: ItemQuery,
+        add: tuple[str, ...] = (),
+        remove: tuple[str, ...] = (),
+        source: str | None = None,
+    ) -> BulkResult:
+        """Apply tag mutations to every item matching `query`. Skips read-only items per-item.
+
+        At least one of `add` / `remove` must be non-empty. Per-item, not all-or-nothing.
+        """
+        if not add and not remove:
+            raise ValidationError(field="tags", reason="must specify add or remove")
+
+        async def op(item_id: ItemId) -> None:
+            if add:
+                await self.add_tags(item_id, add)
+            if remove:
+                await self.remove_tags(item_id, remove)
+
+        return await self._run_bulk(query, op, source=source)
+
+    async def _run_bulk(
+        self,
+        query: ItemQuery,
+        op: Callable[[ItemId], Awaitable[None]],
+        *,
+        source: str | None = None,
+    ) -> BulkResult:
+        t0 = self._clock()
+        matches = await self.find_items(query, source=source)
+        if len(matches) > MAX_BULK_LIMIT:
+            raise ValidationError(
+                field="query",
+                reason=f"bulk operation exceeds limit ({MAX_BULK_LIMIT}); narrow your filter",
+            )
+        applied = 0
+        skipped = 0
+        skipped_items: list[BulkSkip] = []
+        for item in matches:
+            try:
+                await op(item.id)
+            except ReadOnlyError as e:
+                skipped += 1
+                if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
+                    skipped_items.append(
+                        BulkSkip(item_id=str(item.id), source=e.source, reason="read_only")
+                    )
+                continue
+            applied += 1
+        duration_ms = int((self._clock() - t0).total_seconds() * 1000)
+        return BulkResult(
+            matched=len(matches),
+            applied=applied,
+            skipped=skipped,
+            skipped_items=tuple(skipped_items),
+            duration_ms=duration_ms,
+        )
 
     async def list_projects(
         self, *, include_archived: bool = False, source: str | None = None
@@ -1072,4 +1185,10 @@ def _replace_tag_ids(item: Item, tag_ids: frozenset[TagId]) -> Item:
     return replace(item, tag_ids=tag_ids)
 
 
-__all__ = ["AgentContext", "AgentContextCounts", "AggregatorService"]
+__all__ = [
+    "AgentContext",
+    "AgentContextCounts",
+    "AggregatorService",
+    "BulkResult",
+    "BulkSkip",
+]

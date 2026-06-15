@@ -1,0 +1,208 @@
+"""Service-layer tests for bulk_snooze / bulk_archive / bulk_tag.
+
+Mirrors the in-memory fixture style of test_agent_context.py.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.core.errors import ValidationError
+from notesmcp.core.models import ItemQuery
+from notesmcp.credentials.store import CredentialStore
+
+
+class _NoopSource:
+    def __init__(self, name: str, *, is_remote: bool = True) -> None:
+        self.name = name
+        self.is_remote = is_remote
+        self.gate = asyncio.Event()
+        self.gate.set()
+
+    async def sync(self, *, since, identity):
+        await self.gate.wait()
+        return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
+
+    async def sync_status(self) -> SourceStatus:
+        return SourceStatus(
+            name=self.name,
+            last_sync_at=None,
+            items_cached=0,
+            ratelimit_remaining=None,
+            ratelimit_resets_at=None,
+            last_error=None,
+            next_retry_after=None,
+        )
+
+    async def backend_info(self) -> dict[str, object]:
+        return {"backend": self.name, "identity": {}, "is_remote": self.is_remote}
+
+    async def health_check(self) -> HealthCheck:
+        return HealthCheck(healthy=True, latency_ms=1, exc_class=None)
+
+
+@pytest.fixture
+async def svc(tmp_path) -> AggregatorService:
+    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    s = AggregatorService(
+        cache=cache,
+        sources={
+            "local": _NoopSource("local", is_remote=False),
+            "github": _NoopSource("github"),
+        },
+        settings=Settings(),
+        credential_store=CredentialStore(cache=cache, master_key=None),
+    )
+    yield s
+    await cache.close()
+
+
+async def _seed_item(
+    svc: AggregatorService,
+    *,
+    item_id: str,
+    source: str,
+    is_task: bool = True,
+    done: bool = False,
+) -> None:
+    await svc._cache.upsert_item(
+        id=item_id,
+        source=source,
+        external_id=None if source == "local" else item_id,
+        title=f"{source}-{item_id}",
+        body="",
+        is_task=is_task,
+        done=done,
+    )
+
+
+@pytest.mark.asyncio
+async def test_bulk_snooze_skips_remote_items(svc) -> None:
+    for i in range(10):
+        await _seed_item(svc, item_id=f"L{i}", source="local")
+    for i in range(5):
+        await _seed_item(svc, item_id=f"G{i}", source="github")
+
+    until = datetime.now(UTC) + timedelta(days=1)
+    result = await svc.bulk_snooze(query=ItemQuery(is_task=True, done=False), until=until)
+
+    assert result.matched == 15
+    assert result.applied == 10
+    assert result.skipped == 5
+    assert len(result.skipped_items) == 5
+    assert all(s.reason == "read_only" for s in result.skipped_items)
+    assert all(s.source == "github" for s in result.skipped_items)
+
+
+@pytest.mark.asyncio
+async def test_bulk_snooze_until_propagates(svc) -> None:
+    await _seed_item(svc, item_id="L1", source="local")
+    until = datetime.now(UTC) + timedelta(hours=6)
+    await svc.bulk_snooze(query=ItemQuery(is_task=True, done=False), until=until)
+
+    row = await svc._cache.get_item_raw("L1")
+    assert row is not None
+    assert row["snoozed_until"] is not None
+    assert datetime.fromisoformat(str(row["snoozed_until"])) == until
+
+
+@pytest.mark.asyncio
+async def test_bulk_archive_empty_match_is_noop(svc) -> None:
+    result = await svc.bulk_archive(query=ItemQuery(is_task=True, done=False))
+    assert result.matched == 0
+    assert result.applied == 0
+    assert result.skipped == 0
+    assert result.skipped_items == ()
+
+
+@pytest.mark.asyncio
+async def test_bulk_archive_archives_matched_local_items(svc) -> None:
+    await _seed_item(svc, item_id="L1", source="local")
+    await _seed_item(svc, item_id="L2", source="local")
+
+    result = await svc.bulk_archive(query=ItemQuery(is_task=True, done=False))
+    assert result.applied == 2
+
+    row = await svc._cache.get_item_raw("L1")
+    assert row is not None
+    assert bool(row["archived"]) is True
+
+
+@pytest.mark.asyncio
+async def test_bulk_tag_requires_add_or_remove(svc) -> None:
+    with pytest.raises(ValidationError):
+        await svc.bulk_tag(query=ItemQuery(), add=(), remove=())
+
+
+@pytest.mark.asyncio
+async def test_bulk_tag_add_creates_missing_tags(svc) -> None:
+    await _seed_item(svc, item_id="L1", source="local")
+
+    result = await svc.bulk_tag(query=ItemQuery(is_task=True, done=False), add=("brand-new-tag",))
+    assert result.applied == 1
+
+    tag_row = await svc._cache.get_tag_by_name("brand-new-tag")
+    assert tag_row is not None
+
+
+@pytest.mark.asyncio
+async def test_bulk_tag_remove_skips_nonexistent_tag(svc) -> None:
+    await _seed_item(svc, item_id="L1", source="local")
+    # Removing a tag the item doesn't have is a per-item no-op, not a skip.
+    result = await svc.bulk_tag(
+        query=ItemQuery(is_task=True, done=False), remove=("never-applied",)
+    )
+    assert result.matched == 1
+    assert result.applied == 1
+    assert result.skipped == 0
+
+
+@pytest.mark.asyncio
+async def test_bulk_op_exceeding_max_limit_raises(svc) -> None:
+    for i in range(1001):
+        await _seed_item(svc, item_id=f"L{i:04d}", source="local")
+
+    until = datetime.now(UTC) + timedelta(days=1)
+    with pytest.raises(ValidationError):
+        await svc.bulk_snooze(query=ItemQuery(is_task=True, done=False, limit=2000), until=until)
+
+
+@pytest.mark.asyncio
+async def test_bulk_snooze_respects_source_filter(svc) -> None:
+    for i in range(3):
+        await _seed_item(svc, item_id=f"L{i}", source="local")
+    for i in range(3):
+        await _seed_item(svc, item_id=f"G{i}", source="github")
+
+    until = datetime.now(UTC) + timedelta(days=1)
+    result = await svc.bulk_snooze(
+        query=ItemQuery(is_task=True, done=False), until=until, source="local"
+    )
+
+    assert result.matched == 3
+    assert result.applied == 3
+    assert result.skipped == 0
+    assert result.skipped_items == ()
+
+
+@pytest.mark.asyncio
+async def test_skipped_items_capped_at_50(svc) -> None:
+    for i in range(60):
+        await _seed_item(svc, item_id=f"G{i:02d}", source="github")
+
+    until = datetime.now(UTC) + timedelta(days=1)
+    result = await svc.bulk_snooze(query=ItemQuery(is_task=True, done=False), until=until)
+
+    assert result.matched == 60
+    assert result.applied == 0
+    assert result.skipped == 60
+    assert len(result.skipped_items) == 50
