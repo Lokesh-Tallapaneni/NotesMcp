@@ -525,3 +525,71 @@ async def test_find_items_with_query_and_source(svc) -> None:
     )
     open_local = await svc.find_items(ItemQuery(is_task=True, done=False), source="local")
     assert {i.title for i in open_local} == {"open-task"}
+
+
+@pytest.mark.asyncio
+async def test_search_with_no_source_filter_returns_all(svc) -> None:
+    await svc._cache.upsert_item(
+        id="L1",
+        source="local",
+        external_id=None,
+        title="rollout plan",
+        body="",
+        is_task=False,
+        done=False,
+        assigned_to_me=False,
+    )
+    await svc._cache.upsert_item(
+        id="G1",
+        source="github",
+        external_id="1",
+        title="rollout issue",
+        body="",
+        is_task=True,
+        done=False,
+        assigned_to_me=False,
+    )
+    hits = await svc.search("rollout")
+    assert {i.title for i in hits} == {"rollout plan", "rollout issue"}
+
+
+@pytest.mark.asyncio
+async def test_search_with_source_filter_only_returns_that_source(svc) -> None:
+    await svc._cache.upsert_item(
+        id="L1",
+        source="local",
+        external_id=None,
+        title="rollout note",
+        body="",
+        is_task=False,
+        done=False,
+        assigned_to_me=False,
+    )
+    await svc._cache.upsert_item(
+        id="G1",
+        source="github",
+        external_id="1",
+        title="rollout bug",
+        body="",
+        is_task=True,
+        done=False,
+        assigned_to_me=False,
+    )
+    gh_only = await svc.search("rollout", source="github")
+    assert {i.title for i in gh_only} == {"rollout bug"}
+
+
+@pytest.mark.asyncio
+async def test_search_unknown_source_returns_empty(svc) -> None:
+    await svc._cache.upsert_item(
+        id="L1",
+        source="local",
+        external_id=None,
+        title="hit",
+        body="",
+        is_task=False,
+        done=False,
+        assigned_to_me=False,
+    )
+    hits = await svc.search("hit", source="nope")
+    assert hits == []

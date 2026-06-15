@@ -269,8 +269,14 @@ class Tools:
         }
 
     @_wrap_errors
-    async def search(self, *, text: str, limit: int = 50) -> dict[str, Any]:
-        return {"items": [_serialize_item(i) for i in await self._svc.search(text, limit=limit)]}
+    async def search(
+        self, *, text: str, limit: int = 50, source: str | None = None
+    ) -> dict[str, Any]:
+        if source is not None and isinstance(self._svc, AggregatorService):
+            items = await self._svc.search(text, limit=limit, source=source)
+        else:
+            items = await self._svc.search(text, limit=limit)
+        return {"items": [_serialize_item(i) for i in items]}
 
     @_wrap_errors
     async def today(self) -> dict[str, Any]:

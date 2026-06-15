@@ -918,8 +918,8 @@ class AggregatorService:
             blocked_by=blocked_by,
         )
 
-    async def search(self, text: str, limit: int = 50) -> list[Item]:
-        rows = await self._cache.search_items_raw(text, limit=limit)
+    async def search(self, text: str, limit: int = 50, *, source: str | None = None) -> list[Item]:
+        rows = await self._cache.search_items_raw(text, limit=limit, source=source)
         return [_row_to_item(r) for r in rows]
 
     async def review(self, since: datetime) -> ReviewBuckets:

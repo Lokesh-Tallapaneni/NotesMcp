@@ -251,9 +251,11 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
 
     @app.get("/search")
     async def _search(request: Request, q: str = "", source: str | None = None):  # type: ignore[no-untyped-def]
-        # svc.search() doesn't yet accept source=; surfaced as a feature gap.
-        items = await svc.search(q) if q else []
         agg = _agg(source)
+        if q:
+            items = await agg.search(q, source=source) if agg is not None else await svc.search(q)
+        else:
+            items = []
         projects = (
             await agg.list_projects(source=source) if agg is not None else await svc.list_projects()
         )
