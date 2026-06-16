@@ -170,6 +170,46 @@ class AzureSource:
             )
         return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
 
+    # Remote writes ------------------------------------------------------
+
+    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
+        """Set System.State to a Completed state (default: 'Closed')."""
+        await self._patch_workitem(
+            external_id,
+            [{"op": "add", "path": "/fields/System.State", "value": "Closed"}],
+        )
+
+    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
+        # Azure DevOps has no symmetric reopen — each project defines its own
+        # "active" state and re-opening rules. Out of scope for v1.
+        raise NotImplementedError
+
+    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        # System.Description is HTML; round-tripping plain text safely is out of scope.
+        raise NotImplementedError
+
+    async def set_due(
+        self, *, external_id: str, external_url: str | None, due_at: datetime | None
+    ) -> None:
+        """Set Microsoft.VSTS.Scheduling.DueDate (None to clear)."""
+        op = "add" if due_at is not None else "remove"
+        patch: dict[str, Any] = {
+            "op": op,
+            "path": "/fields/Microsoft.VSTS.Scheduling.DueDate",
+        }
+        if due_at is not None:
+            patch["value"] = due_at.isoformat()
+        await self._patch_workitem(external_id, [patch])
+
+    async def _patch_workitem(self, external_id: str, ops: list[dict[str, Any]]) -> None:
+        await self._ensure_open()
+        resp = await self._client.patch_json_patch(f"/wit/workitems/{external_id}", ops=ops)
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"azure work item update failed: {resp.status_code}",
+            )
+
     # Internal helpers ---------------------------------------------------
 
     async def _ensure_open(self) -> None:

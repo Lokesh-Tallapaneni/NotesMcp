@@ -23,6 +23,7 @@ from notesmcp.aggregator.provider import (
     SyncResult,
 )
 from notesmcp.core.errors import (
+    AdapterError,
     BlockedByDependenciesError,
     NotFoundError,
     ValidationError,
@@ -807,13 +808,74 @@ class AggregatorService:
             raw_payload=(str(merged["raw_payload"]) if merged.get("raw_payload") else None),
         )
 
-    async def _require_local(self, item_id: str) -> dict[str, Any]:
+    async def _write_cache_row(self, merged: dict[str, Any]) -> None:
+        """Persist an existing row preserving its source / external_id.
+
+        Used by the state-mutation paths (`mark_done`, `set_body`, etc.) after
+        a remote write succeeds — the local cache mirrors the new value but the
+        row keeps its remote provenance.
+        """
+        await self._cache.upsert_item(
+            id=str(merged["id"]),
+            source=str(merged["source"]),
+            external_id=(str(merged["external_id"]) if merged.get("external_id") else None),
+            external_url=(str(merged["external_url"]) if merged.get("external_url") else None),
+            title=str(merged["title"]),
+            body=str(merged["body"]) if merged.get("body") is not None else "",
+            is_task=bool(merged.get("is_task", False)),
+            done=bool(merged.get("done", False)),
+            done_at=_iso_to_dt(merged.get("done_at")),
+            due_at=_iso_to_dt(merged.get("due_at")),
+            snoozed_until=_iso_to_dt(merged.get("snoozed_until")),
+            project_id=(str(merged["project_id"]) if merged.get("project_id") else None),
+            assigned_to_me=bool(merged.get("assigned_to_me", False)),
+            archived=bool(merged.get("archived", False)),
+            created_at=_iso_to_dt(merged.get("created_at")),
+            updated_at=_iso_to_dt(merged.get("updated_at")),
+            raw_payload=(str(merged["raw_payload"]) if merged.get("raw_payload") else None),
+        )
+
+    async def _require_item(self, item_id: str) -> dict[str, Any]:
         row = await self._cache.get_item_raw(item_id)
         if row is None:
             raise NotFoundError(f"item not found: {item_id}")
+        return row
+
+    async def _require_local(self, item_id: str) -> dict[str, Any]:
+        row = await self._require_item(item_id)
         if row["source"] != "local":
             raise ReadOnlyError(source=str(row["source"]), item_id=item_id)
         return row
+
+    async def _remote_write(self, row: dict[str, Any], op: str, **kwargs: Any) -> None:
+        """Route a write to the source provider; surface NotConfigured / unsupported.
+
+        - `NotConfiguredError` (stub source) propagates as-is so MCP / web map it
+          to the existing `source_not_configured` error code.
+        - `NotImplementedError` from the provider → ReadOnlyError (provider
+          doesn't support this operation on this item type).
+        - Missing remote provenance on the cache row (`external_id`) → AdapterError;
+          providers raise the same for a missing `external_url`, so both
+          cache-corruption symptoms surface uniformly.
+        """
+        source_name = str(row["source"])
+        source = self._sources.get(source_name)
+        if source is None:
+            raise ReadOnlyError(source=source_name, item_id=str(row["id"]))
+        method = getattr(source, op, None)
+        if method is None:
+            raise ReadOnlyError(source=source_name, item_id=str(row["id"]))
+        external_id = row.get("external_id")
+        if not external_id:
+            raise AdapterError(
+                backend=source_name,
+                message=f"cannot resolve item: external_id missing on row {row['id']}",
+            )
+        external_url = str(row["external_url"]) if row.get("external_url") else None
+        try:
+            await method(external_id=str(external_id), external_url=external_url, **kwargs)
+        except NotImplementedError as e:
+            raise ReadOnlyError(source=source_name, item_id=str(row["id"])) from e
 
     async def _require_local_project(self, project_id: str) -> dict[str, Any]:
         row = await self._cache.get_project_raw(project_id)
@@ -882,9 +944,17 @@ class AggregatorService:
         return _replace_tag_ids(item, tag_ids)
 
     async def set_body(self, item_id: ItemId, body: str) -> Item:
-        row = await self._require_local(str(item_id))
-        merged = {**row, "body": body, "updated_at": self._clock().isoformat()}
-        await self._write_local_row(merged)
+        row = await self._require_item(str(item_id))
+        now = self._clock()
+        merged = {**row, "body": body, "updated_at": now.isoformat()}
+        if row["source"] != "local":
+            # Serialize against background sync on this source so an in-flight
+            # sync can't clobber the freshly-written cache row with stale data.
+            async with self._locks[str(row["source"])]:
+                await self._remote_write(row, "set_body", body=body)
+                await self._write_cache_row(merged)
+        else:
+            await self._write_cache_row(merged)
         updated = await self._cache.get_item_raw(str(item_id))
         assert updated is not None
         return await self._enrich(_row_to_item(updated))
@@ -895,7 +965,7 @@ class AggregatorService:
         await self._write_local_row(merged)
 
     async def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
-        row = await self._require_local(str(item_id))
+        row = await self._require_item(str(item_id))
         if not bool(row["is_task"]):
             raise ValidationError(field="is_task", reason="item is a note, not a task")
         if not force:
@@ -913,13 +983,18 @@ class AggregatorService:
             "done_at": now.isoformat(),
             "updated_at": now.isoformat(),
         }
-        await self._write_local_row(merged)
+        if row["source"] != "local":
+            async with self._locks[str(row["source"])]:
+                await self._remote_write(row, "mark_done")
+                await self._write_cache_row(merged)
+        else:
+            await self._write_cache_row(merged)
         updated = await self._cache.get_item_raw(str(item_id))
         assert updated is not None
         return await self._enrich(_row_to_item(updated))
 
     async def mark_undone(self, item_id: ItemId) -> Item:
-        row = await self._require_local(str(item_id))
+        row = await self._require_item(str(item_id))
         now = self._clock()
         merged = {
             **row,
@@ -927,7 +1002,12 @@ class AggregatorService:
             "done_at": None,
             "updated_at": now.isoformat(),
         }
-        await self._write_local_row(merged)
+        if row["source"] != "local":
+            async with self._locks[str(row["source"])]:
+                await self._remote_write(row, "mark_undone")
+                await self._write_cache_row(merged)
+        else:
+            await self._write_cache_row(merged)
         updated = await self._cache.get_item_raw(str(item_id))
         assert updated is not None
         return await self._enrich(_row_to_item(updated))
@@ -948,14 +1028,19 @@ class AggregatorService:
         return await self._enrich(_row_to_item(updated))
 
     async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
-        row = await self._require_local(str(item_id))
+        row = await self._require_item(str(item_id))
         now = self._clock()
         merged = {
             **row,
             "due_at": due.isoformat() if due else None,
             "updated_at": now.isoformat(),
         }
-        await self._write_local_row(merged)
+        if row["source"] != "local":
+            async with self._locks[str(row["source"])]:
+                await self._remote_write(row, "set_due", due_at=due)
+                await self._write_cache_row(merged)
+        else:
+            await self._write_cache_row(merged)
         updated = await self._cache.get_item_raw(str(item_id))
         assert updated is not None
         return await self._enrich(_row_to_item(updated))

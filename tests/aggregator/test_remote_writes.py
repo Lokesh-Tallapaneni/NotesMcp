@@ -1,0 +1,389 @@
+"""End-to-end aggregator tests for remote write-through.
+
+Verifies that AggregatorService routes mark_done / mark_undone / set_body /
+set_due on remote items through the source provider and only updates the
+local cache once the provider confirms. Provider failures must NOT touch
+the cache.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime
+
+import pytest
+
+from notesmcp.aggregator._stub import UnconfiguredSource
+from notesmcp.aggregator.errors import ReadOnlyError
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.core.errors import AdapterError, ValidationError
+from notesmcp.credentials.errors import NotConfiguredError
+from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.credentials.store import CredentialStore
+
+
+class _NoopSource:
+    """Test double matching the read surface of SourceProvider."""
+
+    name: str
+    is_remote: bool
+
+    def __init__(self, name: str, *, is_remote: bool = True) -> None:
+        self.name = name
+        self.is_remote = is_remote
+
+    async def sync(self, *, since, identity):
+        return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
+
+    async def sync_status(self) -> SourceStatus:
+        return SourceStatus(
+            name=self.name,
+            last_sync_at=None,
+            items_cached=0,
+            ratelimit_remaining=None,
+            ratelimit_resets_at=None,
+            last_error=None,
+            next_retry_after=None,
+        )
+
+    async def backend_info(self) -> dict[str, object]:
+        return {"backend": self.name, "identity": {}, "is_remote": self.is_remote}
+
+    async def health_check(self) -> HealthCheck:
+        return HealthCheck(healthy=True, latency_ms=1, exc_class=None)
+
+
+class _WritableSource(_NoopSource):
+    """Source that records write calls and fails on demand."""
+
+    def __init__(self, name: str, *, fail: bool = False) -> None:
+        super().__init__(name)
+        self._fail = fail
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    async def mark_done(self, *, external_id, external_url) -> None:
+        self.calls.append(("mark_done", {"external_id": external_id}))
+        if self._fail:
+            raise AdapterError(backend=self.name, message="remote rejected")
+
+    async def mark_undone(self, *, external_id, external_url) -> None:
+        self.calls.append(("mark_undone", {"external_id": external_id}))
+
+    async def set_body(self, *, external_id, external_url, body) -> None:
+        self.calls.append(("set_body", {"external_id": external_id, "body": body}))
+
+    async def set_due(self, *, external_id, external_url, due_at) -> None:
+        self.calls.append(("set_due", {"external_id": external_id, "due_at": due_at}))
+
+
+class _ReadOnlySource(_NoopSource):
+    """Source that supports nothing — every write attribute is absent."""
+
+
+@pytest.fixture
+async def cache(tmp_path):
+    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    await c.open()
+    await c.migrate()
+    yield c
+    await c.close()
+
+
+def _make_svc(cache: UnifiedCache, sources: dict[str, object]) -> AggregatorService:
+    return AggregatorService(
+        cache=cache,
+        sources=sources,  # type: ignore[arg-type]
+        settings=Settings(),
+        credential_store=CredentialStore(cache=cache, master_key=None),
+    )
+
+
+@pytest.mark.asyncio
+async def test_mark_done_local_item_stays_on_local_path(cache: UnifiedCache) -> None:
+    gh = _WritableSource("github")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="L1",
+        source="local",
+        external_id=None,
+        title="local task",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    item = await svc.mark_done("L1")  # type: ignore[arg-type]
+    assert item.done is True
+    assert gh.calls == []
+
+
+@pytest.mark.asyncio
+async def test_mark_done_remote_routes_to_provider_then_updates_cache(
+    cache: UnifiedCache,
+) -> None:
+    gh = _WritableSource("github")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="R1",
+        source="github",
+        external_id="42",
+        external_url="https://github.com/owner/repo/issues/42",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    item = await svc.mark_done("R1")  # type: ignore[arg-type]
+    assert item.done is True
+    assert gh.calls == [("mark_done", {"external_id": "42"})]
+    row = await cache.get_item_raw("R1")
+    assert row is not None
+    assert row["done"] == 1
+    # Cache row must keep its remote provenance — not get rewritten as local.
+    assert row["source"] == "github"
+    assert row["external_id"] == "42"
+
+
+@pytest.mark.asyncio
+async def test_remote_failure_does_not_update_cache(cache: UnifiedCache) -> None:
+    gh = _WritableSource("github", fail=True)
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="R1",
+        source="github",
+        external_id="42",
+        external_url="https://github.com/owner/repo/issues/42",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    with pytest.raises(AdapterError):
+        await svc.mark_done("R1")  # type: ignore[arg-type]
+    row = await cache.get_item_raw("R1")
+    assert row is not None
+    assert row["done"] == 0
+
+
+@pytest.mark.asyncio
+async def test_unsupported_operation_raises_read_only(cache: UnifiedCache) -> None:
+    ro = _ReadOnlySource("blob")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "blob": ro})
+    await cache.upsert_item(
+        id="B1",
+        source="blob",
+        external_id="abc",
+        title="blob row",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    with pytest.raises(ReadOnlyError) as ei:
+        await svc.mark_done("B1")  # type: ignore[arg-type]
+    assert ei.value.source == "blob"
+
+
+@pytest.mark.asyncio
+async def test_archive_item_on_remote_still_read_only(cache: UnifiedCache) -> None:
+    """archive_item is intentionally NOT in the write-through matrix."""
+    gh = _WritableSource("github")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="R2",
+        source="github",
+        external_id="7",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    with pytest.raises(ReadOnlyError):
+        await svc.archive_item("R2")  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_unconfigured_source_raises_not_configured(cache: UnifiedCache) -> None:
+    schema = CredentialSchema(source="github", title="GitHub", fields=())
+    stub = UnconfiguredSource(name="github", schema=schema)
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": stub})
+    await cache.upsert_item(
+        id="R3",
+        source="github",
+        external_id="9",
+        external_url="https://github.com/owner/repo/issues/9",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    with pytest.raises(NotConfiguredError) as ei:
+        await svc.mark_done("R3")  # type: ignore[arg-type]
+    assert ei.value.source == "github"
+
+
+@pytest.mark.asyncio
+async def test_set_body_remote_routes_to_provider(cache: UnifiedCache) -> None:
+    gh = _WritableSource("github")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="R4",
+        source="github",
+        external_id="42",
+        external_url="https://github.com/owner/repo/issues/42",
+        title="gh issue",
+        body="original",
+        is_task=True,
+        done=False,
+    )
+    item = await svc.set_body("R4", "updated body")  # type: ignore[arg-type]
+    assert item.body == "updated body"
+    assert gh.calls == [("set_body", {"external_id": "42", "body": "updated body"})]
+
+
+@pytest.mark.asyncio
+async def test_set_due_remote_routes_to_provider(cache: UnifiedCache) -> None:
+    gh = _WritableSource("github")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    when = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    await cache.upsert_item(
+        id="R5",
+        source="github",
+        external_id="42",
+        external_url="https://github.com/owner/repo/issues/42",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    await svc.set_due("R5", when)  # type: ignore[arg-type]
+    assert gh.calls == [("set_due", {"external_id": "42", "due_at": when})]
+
+
+@pytest.mark.asyncio
+async def test_mark_done_non_task_still_validates(cache: UnifiedCache) -> None:
+    """The is_task validation gate fires before the remote call."""
+    gh = _WritableSource("github")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="R6",
+        source="github",
+        external_id="42",
+        external_url="https://github.com/owner/repo/issues/42",
+        title="gh note",
+        body="",
+        is_task=False,
+        done=False,
+    )
+    with pytest.raises(ValidationError):
+        await svc.mark_done("R6")  # type: ignore[arg-type]
+    assert gh.calls == []
+
+
+@pytest.mark.asyncio
+async def test_mark_undone_remote_routes_to_provider(cache: UnifiedCache) -> None:
+    gh = _WritableSource("github")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="R7",
+        source="github",
+        external_id="42",
+        external_url="https://github.com/owner/repo/issues/42",
+        title="gh done",
+        body="",
+        is_task=True,
+        done=True,
+    )
+    item = await svc.mark_undone("R7")  # type: ignore[arg-type]
+    assert item.done is False
+    assert gh.calls == [("mark_undone", {"external_id": "42"})]
+
+
+class _SlowSyncSource(_WritableSource):
+    """Source whose sync() blocks until released — proves write-through serializes.
+
+    The test drives the race: starts a sync that has read a stale upstream
+    snapshot (done=False) and is paused mid-flight, then calls mark_done. If
+    the per-source lock is correctly held around the write-through, mark_done
+    blocks until the sync finishes; the final cache row reflects the user's
+    write rather than the stale upstream snapshot.
+    """
+
+    def __init__(self, name: str, cache: UnifiedCache, item_id: str) -> None:
+        super().__init__(name)
+        self._cache = cache
+        self._item_id = item_id
+        self._enter = asyncio.Event()
+        self._release = asyncio.Event()
+        self.sync_calls = 0
+
+    async def sync(self, *, since, identity):
+        self.sync_calls += 1
+        # Signal the test that we've entered the sync window.
+        self._enter.set()
+        # Hold here until the test releases — simulates an in-flight upstream
+        # fetch. When released, write the stale (done=False) snapshot to the
+        # cache, mirroring what a real sync would do.
+        await self._release.wait()
+        await self._cache.upsert_item(
+            id=self._item_id,
+            source=self.name,
+            external_id="42",
+            external_url="https://github.com/owner/repo/issues/42",
+            title="gh issue",
+            body="",
+            is_task=True,
+            done=False,
+        )
+        return SyncResult(items_upserted=1, items_deleted=0, duration_ms=0, outcome="ok")
+
+
+@pytest.mark.asyncio
+async def test_concurrent_sync_does_not_clobber_remote_write(cache: UnifiedCache) -> None:
+    """A background sync racing a write-through must not overwrite the new row.
+
+    Regression: prior to the per-source-lock fix, _remote_write + _write_cache_row
+    were not lock-protected. A sync that read upstream BEFORE the write-through
+    could finish AFTER the write-through and reset done back to False.
+    """
+    gh = _SlowSyncSource("github", cache, item_id="R_RACE")
+    svc = _make_svc(cache, {"local": _NoopSource("local", is_remote=False), "github": gh})
+    await cache.upsert_item(
+        id="R_RACE",
+        source="github",
+        external_id="42",
+        external_url="https://github.com/owner/repo/issues/42",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+
+    # Start the sync; it will block inside sync() awaiting _release.
+    sync_task = asyncio.create_task(svc.sync_source("github"))
+    await gh._enter.wait()
+
+    # Kick off mark_done while the sync is still in flight (and still holds the
+    # per-source lock). mark_done must wait for the lock and run AFTER sync.
+    mark_task = asyncio.create_task(svc.mark_done("R_RACE"))  # type: ignore[arg-type]
+    # Give mark_done a chance to attempt the lock; it should block.
+    await asyncio.sleep(0.05)
+    assert not mark_task.done(), "mark_done should be blocked on the per-source lock"
+
+    # Release the sync; it finishes (writes stale done=False), then mark_done
+    # acquires the lock and writes done=True.
+    gh._release.set()
+    await sync_task
+    item = await mark_task
+    assert item.done is True
+
+    # Final cache state reflects the user's write, not the stale sync snapshot.
+    row = await cache.get_item_raw("R_RACE")
+    assert row is not None
+    assert row["done"] == 1
+    assert gh.calls == [("mark_done", {"external_id": "42"})]
+
+
+# Silence asyncio's "coroutine never awaited" warnings on the helper class above.
+_ = asyncio  # keep import for type hints; tests use the asyncio plugin

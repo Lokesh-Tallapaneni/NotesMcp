@@ -25,6 +25,7 @@ from notesmcp.core.errors import (
 )
 from notesmcp.core.models import ItemQuery
 from notesmcp.core.services import ItemService
+from notesmcp.credentials.errors import NotConfiguredError
 from notesmcp.mcp_server.dates import parse_when
 from notesmcp.serialization import serialize_item, serialize_project
 
@@ -179,6 +180,12 @@ def _wrap_errors(func: F) -> F:
                 "read_only",
                 str(e),
                 {"source": e.source, "item_id": e.item_id},
+            ) from e
+        except NotConfiguredError as e:
+            raise ToolError(
+                "source_not_configured",
+                str(e),
+                {"source": e.source},
             ) from e
         except ToolError:
             raise

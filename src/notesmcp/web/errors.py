@@ -5,6 +5,7 @@ from typing import Any
 
 from veloce import JSONResponse, Request, Response, Veloce
 
+from notesmcp.aggregator.errors import ReadOnlyError
 from notesmcp.core.errors import (
     AdapterError,
     BlockedByDependenciesError,
@@ -13,6 +14,7 @@ from notesmcp.core.errors import (
     NotFoundError,
     ValidationError,
 )
+from notesmcp.credentials.errors import NotConfiguredError
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
 
@@ -60,6 +62,20 @@ def register_error_handlers(app: Veloce) -> None:
         return JSONResponse(
             _payload("adapter_error", str(exc), {"backend": exc.backend}),
             status_code=503,
+        )
+
+    @app.exception_handler(ReadOnlyError)
+    async def _ro(request: Request, exc: ReadOnlyError) -> JSONResponse:
+        return JSONResponse(
+            _payload("read_only", str(exc), {"source": exc.source, "item_id": exc.item_id}),
+            status_code=400,
+        )
+
+    @app.exception_handler(NotConfiguredError)
+    async def _nc(request: Request, exc: NotConfiguredError) -> JSONResponse:
+        return JSONResponse(
+            _payload("source_not_configured", str(exc), {"source": exc.source}),
+            status_code=400,
         )
 
     @app.exception_handler(Forbidden)

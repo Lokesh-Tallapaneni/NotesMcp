@@ -174,6 +174,78 @@ class NotionSource:
             )
         return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
 
+    # Remote writes ------------------------------------------------------
+
+    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
+        """Set the Notion page's "Done" checkbox property to True."""
+        await self._patch_done(external_id, True)
+
+    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
+        """Set the Notion page's "Done" checkbox property to False."""
+        await self._patch_done(external_id, False)
+
+    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        """Update the page's "Body" rich_text property.
+
+        Notion stores page content as block children, not as a single property.
+        This writes the simple-text mapping to the conventional "Body" rich_text
+        property — matching what the sync path reads via `_plain_rich_text`.
+        Databases without a "Body" rich_text property surface a clearer
+        AdapterError pointing at the missing schema property.
+        """
+        payload = {
+            "properties": {
+                "Body": {
+                    "rich_text": [{"type": "text", "text": {"content": body}}],
+                }
+            }
+        }
+        await self._patch_page(external_id, payload, hint_property="Body")
+
+    async def set_due(
+        self, *, external_id: str, external_url: str | None, due_at: datetime | None
+    ) -> None:
+        """Update the page's "Due" date property (None to clear)."""
+        date_value: dict[str, Any] | None
+        date_value = {"start": due_at.isoformat()} if due_at is not None else None
+        payload = {"properties": {"Due": {"date": date_value}}}
+        await self._patch_page(external_id, payload)
+
+    async def _patch_done(self, external_id: str, done: bool) -> None:
+        payload = {"properties": {"Done": {"checkbox": done}}}
+        await self._patch_page(external_id, payload)
+
+    async def _patch_page(
+        self,
+        external_id: str,
+        payload: dict[str, Any],
+        *,
+        hint_property: str | None = None,
+    ) -> None:
+        await self._ensure_open()
+        resp = await self._client.patch(f"/v1/pages/{external_id}", json=payload)
+        if resp.status_code >= 400:
+            message = f"notion page update failed: {resp.status_code}"
+            # Notion returns a validation_error when a property is missing from
+            # the database schema. Surface a hint so the user knows what to fix.
+            if resp.status_code == 400 and hint_property is not None:
+                body_json: dict[str, Any] = {}
+                try:
+                    parsed = resp.json()
+                except ValueError:
+                    parsed = None
+                if isinstance(parsed, dict):
+                    body_json = parsed
+                code = str(body_json.get("code") or "")
+                detail = str(body_json.get("message") or "")
+                if code == "validation_error" or hint_property in detail:
+                    message = (
+                        f"notion page update failed: database may be missing a "
+                        f"{hint_property!r} property — add it to the database "
+                        f"schema to support this operation"
+                    )
+            raise AdapterError(backend=_BACKEND, message=message)
+
     # Internal helpers ---------------------------------------------------
 
     async def _ensure_open(self) -> None:

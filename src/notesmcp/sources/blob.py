@@ -237,6 +237,21 @@ class BlobSource:
             )
         return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
 
+    # Blob storage isn't a work-item system; no write-through is supported.
+    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
+        raise NotImplementedError
+
+    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
+        raise NotImplementedError
+
+    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        raise NotImplementedError
+
+    async def set_due(
+        self, *, external_id: str, external_url: str | None, due_at: datetime | None
+    ) -> None:
+        raise NotImplementedError
+
     async def _ensure_open(self) -> None:
         if self._opened:
             return

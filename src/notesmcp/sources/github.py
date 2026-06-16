@@ -163,6 +163,48 @@ class GitHubSource:
             )
         return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
 
+    # Remote writes ------------------------------------------------------
+
+    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
+        """Close the GitHub issue corresponding to external_id."""
+        await self._patch_issue(external_id, external_url, {"state": "closed"})
+
+    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
+        """Reopen the GitHub issue corresponding to external_id."""
+        await self._patch_issue(external_id, external_url, {"state": "open"})
+
+    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        """Edit the body of the GitHub issue corresponding to external_id."""
+        await self._patch_issue(external_id, external_url, {"body": body})
+
+    async def set_due(
+        self, *, external_id: str, external_url: str | None, due_at: datetime | None
+    ) -> None:
+        # GitHub issues don't carry due dates — out of scope for write-through.
+        raise NotImplementedError
+
+    async def _patch_issue(
+        self,
+        external_id: str,
+        external_url: str | None,
+        payload: dict[str, Any],
+    ) -> None:
+        owner, repo = _parse_owner_repo(external_url)
+        async with self._http() as http:
+            try:
+                resp = await http.patch(f"/repos/{owner}/{repo}/issues/{external_id}", json=payload)
+            except httpx.HTTPError as e:
+                raise AdapterError(
+                    backend="github",
+                    message=f"cannot reach GitHub: {type(e).__name__}",
+                ) from e
+            self._record_rate_limit(resp)
+            if resp.status_code >= 400:
+                raise AdapterError(
+                    backend="github",
+                    message=f"github issue patch failed: {resp.status_code}",
+                )
+
     # Internal helpers ---------------------------------------------------
 
     def _parse_owners(self) -> list[str]:
@@ -275,6 +317,27 @@ class GitHubSource:
             with contextlib.suppress(ValueError):
                 ts = int(resp.headers["X-RateLimit-Reset"])
                 self._ratelimit_resets_at = datetime.fromtimestamp(ts, tz=UTC)
+
+
+def _parse_owner_repo(external_url: str | None) -> tuple[str, str]:
+    """Extract (owner, repo) from a GitHub issue/PR URL.
+
+    GitHub sync stores only the issue number in `external_id` because the
+    repo identity lives in `external_url`. Writes need both.
+    """
+    if not external_url:
+        raise AdapterError(
+            backend="github",
+            message="cannot resolve issue: external_url missing",
+        )
+    # Expect: https://github.com/{owner}/{repo}/issues/{n}
+    parts = external_url.rstrip("/").split("/")
+    if len(parts) < 7 or "github.com" not in parts[2]:
+        raise AdapterError(
+            backend="github",
+            message=f"unrecognised github URL: {external_url}",
+        )
+    return parts[3], parts[4]
 
 
 def _parse_iso(value: str) -> datetime:

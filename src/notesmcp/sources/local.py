@@ -55,5 +55,21 @@ class LocalSource:
     async def health_check(self) -> HealthCheck:
         return HealthCheck(healthy=True, latency_ms=0, exc_class=None)
 
+    # Local items go through UnifiedCache writes directly — the aggregator never
+    # routes write-through here. These exist only to satisfy SourceProvider.
+    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
+        raise NotImplementedError
+
+    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
+        raise NotImplementedError
+
+    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        raise NotImplementedError
+
+    async def set_due(
+        self, *, external_id: str, external_url: str | None, due_at: datetime | None
+    ) -> None:
+        raise NotImplementedError
+
 
 __all__ = ["LocalSource"]

@@ -100,6 +100,44 @@ class _TodoistClient:
                 extra={"remaining": self._ratelimit_remaining},
             )
 
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any | None = None,
+    ) -> httpx.Response:
+        """Send a request to the Todoist REST API.
+
+        Used for non-sync endpoints like `/api/v1/tasks/{id}/close`. The
+        legacy `sync()` helper above remains the way to pull task lists.
+        """
+        http = self._require_http()
+        if self._ratelimit_remaining == 0:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=(f"todoist rate limit exhausted; resets at {self._ratelimit_resets_at}"),
+            )
+        try:
+            resp = await http.request(method, path, json=json)
+        except httpx.HTTPError as e:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"cannot reach Todoist: {type(e).__name__}",
+            ) from e
+        self._record_rate_limit(resp)
+        if 500 <= resp.status_code < 600:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"todoist upstream error: {resp.status_code}",
+            )
+        if resp.status_code == 429:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"todoist rate limit (429); resets at {self._ratelimit_resets_at}",
+            )
+        return resp
+
     async def sync(
         self,
         *,

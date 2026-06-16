@@ -149,6 +149,55 @@ class TodoistSource:
             )
         return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
 
+    # Remote writes ------------------------------------------------------
+
+    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
+        """Close (complete) the Todoist task."""
+        await self._ensure_open()
+        resp = await self._client.request("POST", f"/api/v1/tasks/{external_id}/close")
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"todoist task close failed: {resp.status_code}",
+            )
+
+    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
+        """Reopen the Todoist task."""
+        await self._ensure_open()
+        resp = await self._client.request("POST", f"/api/v1/tasks/{external_id}/reopen")
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"todoist task reopen failed: {resp.status_code}",
+            )
+
+    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        # Todoist task `content` is title-only; `description` is the body but the
+        # mapping flow already syncs description → body, so editing the body
+        # back to Todoist isn't symmetric with our current model. Out of scope.
+        raise NotImplementedError
+
+    async def set_due(
+        self, *, external_id: str, external_url: str | None, due_at: datetime | None
+    ) -> None:
+        """Update the Todoist task's due_datetime (None to clear).
+
+        Clearing uses the documented null-clear semantics rather than the
+        natural-language `"no date"` parse — robust against NLP regressions.
+        """
+        await self._ensure_open()
+        payload: dict[str, Any]
+        if due_at is not None:
+            payload = {"due_datetime": due_at.isoformat()}
+        else:
+            payload = {"due_date": None, "due_datetime": None, "due_string": None}
+        resp = await self._client.request("POST", f"/api/v1/tasks/{external_id}", json=payload)
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"todoist task update failed: {resp.status_code}",
+            )
+
     # Internal helpers ---------------------------------------------------
 
     async def _ensure_open(self) -> None:

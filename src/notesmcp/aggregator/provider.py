@@ -70,6 +70,19 @@ class SourceProvider(Protocol):
     async def backend_info(self) -> dict[str, object]: ...
     async def health_check(self) -> HealthCheck: ...
 
+    # Optional write-through methods — declared so static analysis sees them as
+    # part of the surface, but enforcement is at runtime via getattr() lookup
+    # so test doubles and providers that don't support a given op stay valid.
+    # Concrete providers override the operations they support; the aggregator
+    # treats absence (AttributeError) or NotImplementedError as "not supported"
+    # and surfaces ReadOnlyError.
+    async def mark_done(self, *, external_id: str, external_url: str | None) -> None: ...
+    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None: ...
+    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None: ...
+    async def set_due(
+        self, *, external_id: str, external_url: str | None, due_at: datetime | None
+    ) -> None: ...
+
 
 __all__ = [
     "HealthCheck",

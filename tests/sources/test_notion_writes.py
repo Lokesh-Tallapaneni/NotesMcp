@@ -1,0 +1,128 @@
+"""Remote write-through tests for NotionSource."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+
+import pytest
+import respx
+from httpx import Response
+
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.core.errors import AdapterError
+from notesmcp.sources.notion import NotionSource
+
+_PAGE_ID = "1a2b3c-page"
+
+
+@pytest.fixture
+async def cache(tmp_path):
+    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    await c.open()
+    await c.migrate()
+    yield c
+    await c.close()
+
+
+def _make_source(cache: UnifiedCache) -> NotionSource:
+    settings = Settings()
+    settings.notion_token = "secret_test"
+    settings.notion_database_id = "db-123"
+    return NotionSource(cache=cache, settings=settings)
+
+
+def _ok_db_probe(mock: respx.MockRouter) -> None:
+    mock.get("/v1/databases/db-123").mock(
+        return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
+    )
+
+
+@pytest.mark.asyncio
+async def test_mark_done_patches_done_true(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.mark_done(external_id=_PAGE_ID, external_url=None)
+    body = json.loads(route.calls.last.request.content.decode())
+    assert body["properties"]["Done"]["checkbox"] is True
+
+
+@pytest.mark.asyncio
+async def test_mark_undone_patches_done_false(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.mark_undone(external_id=_PAGE_ID, external_url=None)
+    body = json.loads(route.calls.last.request.content.decode())
+    assert body["properties"]["Done"]["checkbox"] is False
+
+
+@pytest.mark.asyncio
+async def test_set_body_updates_body_rich_text(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_body(external_id=_PAGE_ID, external_url=None, body="hello world")
+    body = json.loads(route.calls.last.request.content.decode())
+    runs = body["properties"]["Body"]["rich_text"]
+    assert runs[0]["text"]["content"] == "hello world"
+
+
+@pytest.mark.asyncio
+async def test_set_due_sets_date_property(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    when = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_due(external_id=_PAGE_ID, external_url=None, due_at=when)
+    body = json.loads(route.calls.last.request.content.decode())
+    assert body["properties"]["Due"]["date"]["start"].startswith("2026-07-01")
+
+
+@pytest.mark.asyncio
+async def test_set_due_none_clears_date_property(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_due(external_id=_PAGE_ID, external_url=None, due_at=None)
+    body = json.loads(route.calls.last.request.content.decode())
+    assert body["properties"]["Due"]["date"] is None
+
+
+@pytest.mark.asyncio
+async def test_http_400_raises_adapter_error(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(400, json={}))
+        with pytest.raises(AdapterError) as ei:
+            await src.mark_done(external_id=_PAGE_ID, external_url=None)
+    assert ei.value.backend == "notion"
+
+
+@pytest.mark.asyncio
+async def test_set_body_400_hints_missing_body_property(cache: UnifiedCache) -> None:
+    """A 400 validation_error on set_body surfaces a hint about the schema."""
+    src = _make_source(cache)
+    notion_error = {
+        "object": "error",
+        "status": 400,
+        "code": "validation_error",
+        "message": "Body is not a property that exists.",
+    }
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        _ok_db_probe(mock)
+        mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(400, json=notion_error))
+        with pytest.raises(AdapterError) as ei:
+            await src.set_body(external_id=_PAGE_ID, external_url=None, body="hi")
+    assert ei.value.backend == "notion"
+    msg = str(ei.value)
+    assert "Body" in msg
+    assert "missing" in msg.lower() or "add it" in msg.lower()

@@ -1,0 +1,224 @@
+"""MCP-layer coverage for remote write-through error codes.
+
+`mark_done`, `set_body`, `set_due` are dual-exposed web routes — tests
+dispatch through the full server so the web error handler set fires
+(which is what real MCP clients hit). Verifies ReadOnlyError → 'read_only'
+and NotConfiguredError → 'source_not_configured' translation.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from notesmcp.aggregator._stub import UnconfiguredSource
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.credentials.store import CredentialStore
+from notesmcp.mcp_server.tools import ToolError, build_tools
+from tests.mcp_server._helpers import McpToolError, make_server, mcp_call
+
+
+class _WritableSource:
+    name: str
+    is_remote: bool = True
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.calls: list[str] = []
+
+    async def sync(self, *, since, identity):
+        return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
+
+    async def sync_status(self) -> SourceStatus:
+        return SourceStatus(
+            name=self.name,
+            last_sync_at=None,
+            items_cached=0,
+            ratelimit_remaining=None,
+            ratelimit_resets_at=None,
+            last_error=None,
+            next_retry_after=None,
+        )
+
+    async def backend_info(self) -> dict[str, object]:
+        return {"backend": self.name, "identity": {}, "is_remote": True}
+
+    async def health_check(self) -> HealthCheck:
+        return HealthCheck(healthy=True, latency_ms=0, exc_class=None)
+
+    async def mark_done(self, *, external_id, external_url) -> None:
+        self.calls.append("mark_done")
+
+
+class _ReadOnlyRemoteSource(_WritableSource):
+    """Remote source whose write methods all raise NotImplementedError."""
+
+    async def mark_done(self, *, external_id, external_url) -> None:  # type: ignore[override]
+        raise NotImplementedError
+
+    async def set_body(self, *, external_id, external_url, body) -> None:
+        raise NotImplementedError
+
+    async def set_due(self, *, external_id, external_url, due_at) -> None:
+        raise NotImplementedError
+
+
+class _LocalSource:
+    name = "local"
+    is_remote = False
+
+    async def sync(self, *, since, identity):
+        return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
+
+    async def sync_status(self) -> SourceStatus:
+        return SourceStatus(
+            name=self.name,
+            last_sync_at=None,
+            items_cached=0,
+            ratelimit_remaining=None,
+            ratelimit_resets_at=None,
+            last_error=None,
+            next_retry_after=None,
+        )
+
+    async def backend_info(self) -> dict[str, object]:
+        return {"backend": self.name, "identity": {}, "is_remote": False}
+
+    async def health_check(self) -> HealthCheck:
+        return HealthCheck(healthy=True, latency_ms=0, exc_class=None)
+
+
+async def _build(sources: dict[str, object]):
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    await cache.migrate()
+    svc = AggregatorService(
+        cache=cache,
+        sources=sources,  # type: ignore[arg-type]
+        settings=Settings(),
+        credential_store=CredentialStore(cache=cache, master_key=None),
+    )
+    return cache, svc
+
+
+@pytest.mark.asyncio
+async def test_mark_done_remote_item_returns_updated_item() -> None:
+    gh = _WritableSource("github")
+    cache, svc = await _build({"local": _LocalSource(), "github": gh})
+    await cache.upsert_item(
+        id="R1",
+        source="github",
+        external_id="42",
+        external_url="https://github.com/owner/repo/issues/42",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    server = await make_server(svc)
+    out = await mcp_call(server, "mark_done", item_id="R1")
+    assert out["done"] is True
+    assert gh.calls == ["mark_done"]
+
+
+@pytest.mark.asyncio
+async def test_set_body_on_unsupported_source_returns_read_only() -> None:
+    """A remote source that raises NotImplementedError surfaces as code=read_only."""
+    ro = _ReadOnlyRemoteSource("github")
+    cache, svc = await _build({"local": _LocalSource(), "github": ro})
+    await cache.upsert_item(
+        id="R2",
+        source="github",
+        external_id="42",
+        external_url="https://github.com/owner/repo/issues/42",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    server = await make_server(svc)
+    with pytest.raises(McpToolError) as ei:
+        await mcp_call(server, "mark_done", item_id="R2")
+    assert ei.value.code == "read_only"
+
+
+@pytest.mark.asyncio
+async def test_set_due_on_unconfigured_source_returns_source_not_configured() -> None:
+    """set_due is a Tools-class method — assert at that layer.
+
+    The Tools wrapper translates NotConfiguredError to ToolError with the
+    stable `source_not_configured` code (mirrors the web handler's mapping).
+    """
+    schema = CredentialSchema(source="github", title="GitHub", fields=())
+    stub = UnconfiguredSource(name="github", schema=schema)
+    cache, svc = await _build({"local": _LocalSource(), "github": stub})
+    await cache.upsert_item(
+        id="R3",
+        source="github",
+        external_id="9",
+        external_url="https://github.com/owner/repo/issues/9",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    tools = build_tools(svc)
+    with pytest.raises(ToolError) as ei:
+        await tools.set_due(item_id="R3", due="2026-07-01T12:00:00+00:00")
+    assert ei.value.code == "source_not_configured"
+    assert ei.value.details.get("source") == "github"
+
+
+@pytest.mark.asyncio
+async def test_mark_done_on_unconfigured_source_via_mcp_returns_source_not_configured() -> None:
+    """Dual-exposed mark_done routes through the web error handler.
+
+    The handler maps NotConfiguredError → {code: source_not_configured} so
+    real MCP clients see the same error code on either transport.
+    """
+    schema = CredentialSchema(source="github", title="GitHub", fields=())
+    stub = UnconfiguredSource(name="github", schema=schema)
+    cache, svc = await _build({"local": _LocalSource(), "github": stub})
+    await cache.upsert_item(
+        id="R5",
+        source="github",
+        external_id="9",
+        external_url="https://github.com/owner/repo/issues/9",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    server = await make_server(svc)
+    with pytest.raises(McpToolError) as ei:
+        await mcp_call(server, "mark_done", item_id="R5")
+    assert ei.value.code == "source_not_configured"
+
+
+@pytest.mark.asyncio
+async def test_set_due_tools_class_path_translates_to_read_only() -> None:
+    """The Tools-class set_due is what the MCP server calls for that tool name.
+
+    Sanity check: when the underlying provider lacks write support, the
+    Tools wrapper translates ReadOnlyError to a ToolError carrying source/item_id.
+    """
+    ro = _ReadOnlyRemoteSource("github")
+    cache, svc = await _build({"local": _LocalSource(), "github": ro})
+    await cache.upsert_item(
+        id="R4",
+        source="github",
+        external_id="42",
+        external_url="https://github.com/owner/repo/issues/42",
+        title="gh issue",
+        body="",
+        is_task=True,
+        done=False,
+    )
+    tools = build_tools(svc)
+    with pytest.raises(ToolError) as ei:
+        await tools.set_due(item_id="R4", due="2026-07-01T12:00:00+00:00")
+    assert ei.value.code == "read_only"
+    assert ei.value.details.get("source") == "github"

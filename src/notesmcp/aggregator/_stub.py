@@ -59,5 +59,19 @@ class UnconfiguredSource:
         # render a "needs configuration" tile rather than a red "auth failed".
         return HealthCheck(healthy=False, latency_ms=0, exc_class="NotConfiguredError")
 
+    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
+        raise NotConfiguredError(self.name)
+
+    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
+        raise NotConfiguredError(self.name)
+
+    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        raise NotConfiguredError(self.name)
+
+    async def set_due(
+        self, *, external_id: str, external_url: str | None, due_at: datetime | None
+    ) -> None:
+        raise NotConfiguredError(self.name)
+
 
 __all__ = ["UnconfiguredSource"]

@@ -5,6 +5,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- Remote write-through for `mark_done`, `mark_undone`, `set_body`, and `set_due` on items hosted by GitHub, Notion, Azure DevOps, and Todoist. The aggregator now routes those operations through the source provider's API and only updates the local cache once the remote confirms. Unsupported (operation, provider) pairs continue to raise `ReadOnlyError`; `archive_item`, `update_item`, `set_project`, tag, dependency, and link operations stay local-only. Support matrix: `mark_done` (all four), `mark_undone` (GitHub, Notion, Todoist), `set_body` (GitHub, Notion), `set_due` (Notion, Azure, Todoist).
+- `SourceProvider` Protocol grew optional `mark_done` / `mark_undone` / `set_body` / `set_due` methods. The `UnconfiguredSource` stub raises `NotConfiguredError` from each; concrete providers raise `NotImplementedError` for operations outside the matrix and the aggregator translates that to `ReadOnlyError`.
+- MCP and web error handlers now surface `NotConfiguredError` as `{code: 'source_not_configured', status: 400}` so callers get a distinct code from `read_only` when a write targets a still-unconfigured source.
 - Background sync ticker (`aggregator/background_sync.py`) that periodically syncs configured remote sources whose cached data has aged past their `<source>_stale_secs` budget. Activated by `AggregatorService.start_background_sync()` in both the web server and MCP stdio entry points. Interval configurable via `NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS` (default 30 s).
 - `aggregator.errors.RateLimitFloorReached` — raised by `AggregatorService.sync_source` when the source's `ratelimit_remaining` is below its configured `<source>_ratelimit_floor`. Background sync logs it at INFO; manual callers see it as an exception.
 - `notesmcp.security.errors.Forbidden(reason=...)` and `SessionExpired(next_path=...)` carry structured detail; the gating middleware and web error handlers share the same response builders so routes that raise these exceptions get identical output to middleware-triggered gates.
@@ -22,6 +25,12 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `AggregatorService.__init__` gains a required `credential_store` kwarg, stored as `self._credential_store` and used by `rebuild_source`.
 - Every `SourceProvider` declares a `CREDENTIAL_SCHEMA` class attribute; the registry resolves field values via env-then-store before constructing the source.
 - `web/app.py` is now an assembly file: all route handlers live in `src/notesmcp/web/routes/main.py` (extracted in the same release) and `src/notesmcp/web/routes/settings.py` (new).
+
+### Fixed
+- Remote write-through now serializes against background sync on the same source by acquiring `self._locks[source]` around the `_remote_write` + `_write_cache_row` pair in `mark_done` / `mark_undone` / `set_body` / `set_due`, so an in-flight sync cannot clobber a freshly-written cache row with stale upstream data.
+- `AggregatorService._remote_write` now raises `AdapterError` (not `ReadOnlyError`) when a remote cache row is missing `external_id`, matching the existing `external_url`-missing path; both are cache-corruption symptoms and now surface with the same category.
+- Notion `set_body` translates the Notion-side 400 validation error into a clearer `AdapterError` that hints "database may be missing a 'Body' property" when the response code is `validation_error`, instead of a generic `notion page update failed: 400`.
+- Todoist `set_due(due_at=None)` clears the due date via the documented null-clear payload (`{"due_date": null, "due_datetime": null, "due_string": null}`) rather than the natural-language `{"due_string": "no date"}` parse, so it's robust against Todoist's NLP changing.
 
 ### Removed
 - `Settings.sources_list` property — superseded by `bootstrap._resolve_source_names`, which handles legacy backend mapping and is the single source of truth for the active source list.
