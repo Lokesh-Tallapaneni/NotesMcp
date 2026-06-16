@@ -16,13 +16,14 @@ one degrade to `assigned_to_me=False`.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
 from notesmcp.adapters.notion.client import _NotionClient
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_item_id
@@ -210,6 +211,20 @@ class NotionSource:
         date_value = {"start": due_at.isoformat()} if due_at is not None else None
         payload = {"properties": {"Due": {"date": date_value}}}
         await self._patch_page(external_id, payload)
+
+    async def handle_webhook(
+        self,
+        *,
+        headers: Mapping[str, str],
+        body: bytes,
+        secret: str | None,
+    ) -> WebhookResult:
+        # Notion sends webhooks via "subscriptions" (preview). When implementing,
+        # follow GitHubSource.handle_webhook: verify the `X-Notion-Signature`
+        # header against `secret` using HMAC-SHA256, gate on `event` shape, then
+        # return a WebhookResult whose `changed_item_ids` matches the page id
+        # written into `external_id` by `_upsert_page`.
+        raise NotImplementedError("notion webhooks not implemented yet")
 
     async def _patch_done(self, external_id: str, done: bool) -> None:
         payload = {"properties": {"Done": {"checkbox": done}}}

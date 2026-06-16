@@ -184,5 +184,37 @@
     }
   });
 })();
+
+// SSE consumer — listens for push notifications and pulses the source tile
+// the event refers to. We never auto-reload: a refresh in the middle of a
+// keyboard-driven flow is destructive UX.
+(function() {
+  if (!window.EventSource) return;
+  function pulseSource(name) {
+    if (!name) return;
+    const tile = document.querySelector('[data-sync-source="' + name + '"]');
+    const card = tile ? tile.closest('.source-tile') : null;
+    if (!card) return;
+    card.classList.add('pulse-update');
+    setTimeout(() => card.classList.remove('pulse-update'), 2400);
+  }
+  function onEvent(e) {
+    let data = {};
+    try { data = JSON.parse(e.data || '{}'); } catch (_) { return; }
+    pulseSource(data.source);
+  }
+  const es = new EventSource('/api/events');
+  es.addEventListener('assigned_delta', onEvent);
+  es.addEventListener('source_webhook', onEvent);
+})();
 </script>
+<style>
+@keyframes pulse-update-anim {
+  0%, 100% { box-shadow: none; }
+  50% { box-shadow: 0 0 18px var(--amber); }
+}
+.source-tile.pulse-update {
+  animation: pulse-update-anim 2.4s var(--reveal);
+}
+</style>
 {% endblock %}

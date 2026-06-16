@@ -8,6 +8,8 @@ structural split to keep web/app.py focused on assembly.
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 from typing import Annotated, Any
 
 from veloce import (
@@ -16,6 +18,7 @@ from veloce import (
     RedirectResponse,
     Request,
     Response,
+    StreamingResponse,
     Veloce,
 )
 
@@ -27,6 +30,16 @@ from notesmcp.serialization import serialize_item
 from notesmcp.web.dashboard import DashboardService
 
 WriteService = ItemService | AggregatorService
+
+logger = logging.getLogger(__name__)
+
+# SSE heartbeat cadence — keepalives below typical proxy idle timeouts.
+SSE_HEARTBEAT_SECS = 30.0
+
+# Hard cap on webhook POST body size. Real issue/PR events sit well under
+# 100 KB; 1 MiB leaves headroom for unusually large payloads while bounding
+# the work a single sender can push through HMAC verification.
+WEBHOOK_MAX_BODY_BYTES = 1_048_576
 
 
 def register(app: Veloce) -> None:
@@ -471,6 +484,90 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
             )
         _spawn_bg(svc.sync_all())
         return Response(status_code=202)
+
+    @app.post("/webhooks/{source}")
+    async def _webhook_receiver(request: Request, source: str) -> Response:
+        """Receive a provider webhook, verify it, schedule a sync, fan out an SSE event."""
+        if not isinstance(svc, AggregatorService):
+            return JSONResponse(
+                {"code": "not_aggregator", "message": "webhooks require aggregator"},
+                status_code=400,
+            )
+        if not svc.has_source(source):
+            return JSONResponse(
+                {"code": "unknown_source", "message": f"no source named {source!r}"},
+                status_code=404,
+            )
+        if not svc.is_configured(source):
+            return JSONResponse(
+                {"code": "source_unconfigured", "message": f"source {source!r} unconfigured"},
+                status_code=503,
+            )
+        try:
+            content_length = int(request.headers.get("content-length", "0"))
+        except ValueError:
+            content_length = 0
+        if content_length > WEBHOOK_MAX_BODY_BYTES:
+            return JSONResponse(
+                {"error": "request_too_large", "max_bytes": WEBHOOK_MAX_BODY_BYTES},
+                status_code=413,
+            )
+        body = await request.body()
+        # Catches clients that under-report Content-Length.
+        if len(body) > WEBHOOK_MAX_BODY_BYTES:
+            return JSONResponse(
+                {"error": "request_too_large", "max_bytes": WEBHOOK_MAX_BODY_BYTES},
+                status_code=413,
+            )
+        headers = {k: v for k, v in request.headers.items()}
+        result = await svc.handle_webhook_for(source, headers=headers, body=body)
+        if not result["accepted"]:
+            return JSONResponse(
+                {"code": "webhook_rejected", "message": result["detail"]},
+                status_code=400,
+            )
+        if result["triggered_sync"]:
+            # TODO replay protection: deduplicate by delivery id before scheduling.
+            _spawn_bg(svc.sync_source(source))
+            await svc.publish_event(
+                {
+                    "type": "source_webhook",
+                    "source": source,
+                    "changed": result["changed_item_ids"],
+                }
+            )
+        return JSONResponse({"ok": True, "detail": result["detail"]})
+
+    @app.get("/api/events")
+    async def _api_events(request: Request) -> Response:
+        """Server-Sent Events stream for dashboard push notifications."""
+        if not isinstance(svc, AggregatorService):
+            return JSONResponse(
+                {"code": "not_aggregator", "message": "events require aggregator"},
+                status_code=400,
+            )
+        agg = svc
+
+        async def _stream() -> Any:
+            async with agg.subscribe_events() as queue:
+                yield b"event: connected\ndata: {}\n\n"
+                while True:
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=SSE_HEARTBEAT_SECS)
+                    except TimeoutError:
+                        yield b": keepalive\n\n"
+                    else:
+                        event_type = str(event.get("type") or "message")
+                        payload = json.dumps(event)
+                        yield f"event: {event_type}\ndata: {payload}\n\n".encode()
+                    if await request.is_disconnected():
+                        return
+
+        return StreamingResponse(
+            _stream(),
+            content_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+        )
 
 
 __all__ = ["register"]

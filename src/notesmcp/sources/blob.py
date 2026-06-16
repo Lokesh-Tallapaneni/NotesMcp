@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.ids import new_item_id
@@ -251,6 +252,21 @@ class BlobSource:
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
     ) -> None:
         raise NotImplementedError
+
+    async def handle_webhook(
+        self,
+        *,
+        headers: Mapping[str, str],
+        body: bytes,
+        secret: str | None,
+    ) -> WebhookResult:
+        # Blob storage doesn't push webhooks for individual document deltas.
+        return WebhookResult(
+            accepted=False,
+            triggered_sync=False,
+            changed_item_ids=[],
+            detail=f"{self.name} source has no webhook",
+        )
 
     async def _ensure_open(self) -> None:
         if self._opened:

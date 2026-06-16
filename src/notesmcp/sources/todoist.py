@@ -16,13 +16,14 @@ incremental sync state lived; the unified flow re-syncs in full per call.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
 from notesmcp.adapters.todoist.client import _TodoistClient
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_item_id
@@ -197,6 +198,20 @@ class TodoistSource:
                 backend=_BACKEND,
                 message=f"todoist task update failed: {resp.status_code}",
             )
+
+    async def handle_webhook(
+        self,
+        *,
+        headers: Mapping[str, str],
+        body: bytes,
+        secret: str | None,
+    ) -> WebhookResult:
+        # Todoist signs webhooks with HMAC-SHA256 in `X-Todoist-Hmac-SHA256`
+        # (base64). When implementing, follow GitHubSource.handle_webhook:
+        # verify the signature against `secret`, gate on `event_name`, then
+        # return changed_item_ids matching the task id written into
+        # `external_id` by TodoistSource sync.
+        raise NotImplementedError("todoist webhooks not implemented yet")
 
     # Internal helpers ---------------------------------------------------
 

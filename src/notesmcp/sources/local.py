@@ -7,10 +7,11 @@ strip, one entry in list_sources MCP tool, etc.).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import ClassVar
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.credentials.schema import CredentialSchema
 
@@ -70,6 +71,21 @@ class LocalSource:
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
     ) -> None:
         raise NotImplementedError
+
+    async def handle_webhook(
+        self,
+        *,
+        headers: Mapping[str, str],
+        body: bytes,
+        secret: str | None,
+    ) -> WebhookResult:
+        # Local has no external system to receive webhooks from.
+        return WebhookResult(
+            accepted=False,
+            triggered_sync=False,
+            changed_item_ids=[],
+            detail="local source has no webhook",
+        )
 
 
 __all__ = ["LocalSource"]

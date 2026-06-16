@@ -9,10 +9,11 @@ to avoid raising the exception every cycle — see _run_sync.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from typing import ClassVar
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.credentials.errors import NotConfiguredError
 from notesmcp.credentials.schema import CredentialSchema
 
@@ -72,6 +73,22 @@ class UnconfiguredSource:
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
     ) -> None:
         raise NotConfiguredError(self.name)
+
+    async def handle_webhook(
+        self,
+        *,
+        headers: Mapping[str, str],
+        body: bytes,
+        secret: str | None,
+    ) -> WebhookResult:
+        # Source not configured: refuse instead of raising — the route handler
+        # already 503s on `is_configured` before reaching here, but stay defensive.
+        return WebhookResult(
+            accepted=False,
+            triggered_sync=False,
+            changed_item_ids=[],
+            detail=f"source {self.name} unconfigured",
+        )
 
 
 __all__ = ["UnconfiguredSource"]

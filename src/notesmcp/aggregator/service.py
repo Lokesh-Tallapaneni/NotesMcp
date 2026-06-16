@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -21,6 +22,7 @@ from notesmcp.aggregator.provider import (
     SourceProvider,
     SourceStatus,
     SyncResult,
+    WebhookResult,
 )
 from notesmcp.core.errors import (
     AdapterError,
@@ -57,6 +59,11 @@ Clock = Callable[[], datetime]
 # Cooldown between on-access syncs scheduled per source. Prevents refresh-mash
 # from queuing redundant syncs behind the per-source lock.
 ON_ACCESS_KICK_THROTTLE_SECS = 10
+
+# Per-subscriber SSE queue size. Sized for one webhook burst per source plus
+# headroom; slow consumers see drops logged rather than back-pressure on the
+# publisher.
+SSE_QUEUE_MAXSIZE = 64
 
 
 def _default_clock() -> datetime:
@@ -159,6 +166,10 @@ class AggregatorService:
         # fire-and-forget tasks (mirrors DashboardService._bg_tasks).
         self._last_on_access_kick: dict[str, datetime] = {}
         self._on_access_tasks: set[asyncio.Task[Any]] = set()
+        # SSE event bus: per-subscriber bounded queue, fanned out from
+        # publish_event. In-memory and per-process — multi-worker deployments
+        # would need a broker, but the dashboard is single-worker today.
+        self._event_subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
 
     @property
     def sources(self) -> dict[str, SourceProvider]:
@@ -192,6 +203,90 @@ class AggregatorService:
         """True if `name` is registered with real credentials, not a stub."""
         src = self._sources.get(name)
         return src is not None and not isinstance(src, UnconfiguredSource)
+
+    def get_source(self, name: str) -> SourceProvider | None:
+        """Lookup a registered provider by name; None if unknown."""
+        return self._sources.get(name)
+
+    # --- credentials passthrough ----------------------------------------
+
+    async def resolve_credential(self, source: str, key: str) -> str | None:
+        """Read a single credential field via env-wins for the named source.
+
+        Used by the webhook route to fetch ``webhook_secret`` without exposing
+        the store directly to the transport layer.
+        """
+        if source not in self._sources:
+            return None
+        src = self._sources[source]
+        schema = src.CREDENTIAL_SCHEMA
+        try:
+            field = schema.field(key)
+        except KeyError:
+            return None
+        from notesmcp.credentials.resolver import resolve
+
+        return await resolve(field, source=source, store=self._credential_store)
+
+    # --- SSE event bus --------------------------------------------------
+
+    async def publish_event(self, event: dict[str, Any]) -> None:
+        """Broadcast an event to every connected SSE subscriber.
+
+        Non-blocking: a full subscriber queue logs a warning and drops the
+        event for that subscriber so a slow client cannot stall the publisher.
+        """
+        for q in list(self._event_subscribers):
+            try:
+                q.put_nowait(event)
+            except asyncio.QueueFull:
+                logger.warning(
+                    "sse_subscriber_slow",
+                    extra={"queue_size": q.qsize(), "dropped_event_type": event.get("type")},
+                )
+
+    @asynccontextmanager
+    async def subscribe_events(self) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
+        """Yield a per-connection event queue; the queue is unregistered on exit."""
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=SSE_QUEUE_MAXSIZE)
+        self._event_subscribers.add(q)
+        try:
+            yield q
+        finally:
+            self._event_subscribers.discard(q)
+
+    # --- webhook dispatch ----------------------------------------------
+
+    async def handle_webhook_for(
+        self, source: str, *, headers: Mapping[str, str], body: bytes
+    ) -> WebhookResult:
+        """Resolve the webhook secret and dispatch to the named provider.
+
+        Providers that don't implement `handle_webhook` (or raise
+        ``NotImplementedError`` from a stub) surface a uniform accepted=False
+        result so callers don't need provider-aware branching.
+        """
+        src = self._sources.get(source)
+        if src is None:
+            return WebhookResult(
+                accepted=False,
+                triggered_sync=False,
+                changed_item_ids=[],
+                detail=f"unknown source: {source}",
+            )
+        secret = await self.resolve_credential(source, "webhook_secret")
+        try:
+            result: WebhookResult = await src.handle_webhook(
+                headers=headers, body=body, secret=secret
+            )
+        except NotImplementedError:
+            return WebhookResult(
+                accepted=False,
+                triggered_sync=False,
+                changed_item_ids=[],
+                detail=f"source does not support webhooks: {source}",
+            )
+        return result
 
     # --- list_sources ----------------------------------------------------
 
@@ -374,6 +469,7 @@ class AggregatorService:
             # Use "source" rather than "name" — "name" collides with the
             # built-in LogRecord.name attribute and logging will reject it.
             logger.info("source_sync_start", extra={"source": name})
+            prior_assigned = await self._assigned_external_ids(name)
             try:
                 result = await source.sync(since=None, identity=self._identity_for(name) or None)
             except Exception as exc:
@@ -400,7 +496,39 @@ class AggregatorService:
                     "outcome": result.outcome,
                 },
             )
+            if result.outcome == "ok":
+                await self._emit_assigned_delta(name, prior_assigned)
             return result
+
+    async def _assigned_external_ids(self, name: str) -> set[str]:
+        """Snapshot the set of `external_id`s currently flagged assigned-to-me.
+
+        Includes archived and snoozed rows so a transition back into one of
+        those buckets after a webhook still counts as "still assigned" rather
+        than a phantom delta.
+        """
+        rows = await self._cache.find_items_raw(
+            source=name,
+            assigned_to_me=True,
+            include_archived=True,
+            include_snoozed=True,
+            limit=10_000,
+        )
+        return {str(r["external_id"]) for r in rows if r.get("external_id")}
+
+    async def _emit_assigned_delta(self, name: str, prior: set[str]) -> None:
+        """Diff assigned IDs against `prior`; publish if anything new appeared."""
+        current = await self._assigned_external_ids(name)
+        added = sorted(current - prior)
+        if not added:
+            return
+        await self.publish_event(
+            {
+                "type": "assigned_delta",
+                "source": name,
+                "added": added,
+            }
+        )
 
     # --- helpers --------------------------------------------------------
 

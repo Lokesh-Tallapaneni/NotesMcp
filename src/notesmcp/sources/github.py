@@ -10,13 +10,17 @@ the unified `items` table.
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import hmac
+import json
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_item_id
@@ -61,6 +65,20 @@ class GitHubSource:
                 kind="list",
                 required=True,
                 help_text="Comma-separated list of users/orgs to scan for assigned issues.",
+            ),
+            # Webhook field is opt-in. Operators register a webhook in GitHub's
+            # repo settings pointed at /webhooks/github with this shared secret;
+            # incoming deliveries get HMAC-SHA256 verified against it.
+            CredentialField(
+                key="webhook_secret",
+                env_var="NOTESMCP_GITHUB_WEBHOOK_SECRET",
+                label="Webhook secret",
+                kind="secret",
+                required=False,
+                help_text=(
+                    "Optional. Configure the same value in GitHub's webhook UI "
+                    "to enable push notifications for assigned-to-me deltas."
+                ),
             ),
         ),
     )
@@ -162,6 +180,85 @@ class GitHubSource:
                 exc_class=type(e).__name__,
             )
         return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
+
+    # Webhook ------------------------------------------------------------
+
+    async def handle_webhook(
+        self,
+        *,
+        headers: Mapping[str, str],
+        body: bytes,
+        secret: str | None,
+    ) -> WebhookResult:
+        """Verify and parse a GitHub webhook delivery.
+
+        Adding another provider (Notion / Azure / Todoist): implement the same
+        method, verify the provider's signature header, return
+        ``triggered_sync=True`` only after verification succeeds, and surface
+        the touched item's ``external_id`` in the format your sync writes.
+        """
+        # Header lookups are case-insensitive in webhook payloads but the
+        # Mapping handed in may be a plain dict from a TestClient; normalise.
+        lookup = {k.lower(): v for k, v in headers.items()}
+        if secret:
+            signature = lookup.get("x-hub-signature-256", "")
+            digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+            expected = f"sha256={digest}"
+            if not hmac.compare_digest(signature, expected):
+                return WebhookResult(
+                    accepted=False,
+                    triggered_sync=False,
+                    changed_item_ids=[],
+                    detail="signature verification failed",
+                )
+        else:
+            logger.warning(
+                "github_webhook_unsigned",
+                extra={
+                    "tool": "github_webhook",
+                    "hint": (
+                        "configure NOTESMCP_GITHUB_WEBHOOK_SECRET to verify webhook signatures"
+                    ),
+                },
+            )
+
+        event = lookup.get("x-github-event", "")
+        if event not in {"issues", "pull_request"}:
+            return WebhookResult(
+                accepted=True,
+                triggered_sync=False,
+                changed_item_ids=[],
+                detail=f"ignored event: {event or '<missing>'}",
+            )
+        try:
+            payload: dict[str, Any] = json.loads(body)
+        except json.JSONDecodeError:
+            return WebhookResult(
+                accepted=False,
+                triggered_sync=False,
+                changed_item_ids=[],
+                detail="invalid json body",
+            )
+        # /issues sync stores `str(issue["number"])` in external_id — the
+        # webhook must produce the same shape so downstream consumers can
+        # correlate the changed item with a cached row.
+        issue_obj = payload.get("issue") or payload.get("pull_request") or {}
+        number = issue_obj.get("number") if isinstance(issue_obj, dict) else None
+        if number is None:
+            return WebhookResult(
+                accepted=True,
+                triggered_sync=False,
+                changed_item_ids=[],
+                detail="missing issue number",
+            )
+        external_id = str(number)
+        action = payload.get("action") if isinstance(payload.get("action"), str) else "<unknown>"
+        return WebhookResult(
+            accepted=True,
+            triggered_sync=True,
+            changed_item_ids=[external_id],
+            detail=f"event={event} action={action}",
+        )
 
     # Remote writes ------------------------------------------------------
 

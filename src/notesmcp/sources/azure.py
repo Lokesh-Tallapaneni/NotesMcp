@@ -14,13 +14,14 @@ category, falling back to the legacy hardcoded set when the probe fails.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
 from notesmcp.adapters.azure.client import _AzureClient
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_item_id
@@ -200,6 +201,20 @@ class AzureSource:
         if due_at is not None:
             patch["value"] = due_at.isoformat()
         await self._patch_workitem(external_id, [patch])
+
+    async def handle_webhook(
+        self,
+        *,
+        headers: Mapping[str, str],
+        body: bytes,
+        secret: str | None,
+    ) -> WebhookResult:
+        # Azure DevOps webhooks ("service hooks") POST a typed payload per
+        # subscription. When implementing, follow GitHubSource.handle_webhook:
+        # verify the basic-auth secret on the subscription, gate on
+        # `eventType`, then return changed_item_ids matching the work-item id
+        # written into `external_id` by AzureSource sync.
+        raise NotImplementedError("azure webhooks not implemented yet")
 
     async def _patch_workitem(self, external_id: str, ops: list[dict[str, Any]]) -> None:
         await self._ensure_open()

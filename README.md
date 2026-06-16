@@ -48,6 +48,15 @@ Then visit `http://127.0.0.1:8765/settings/login`, enter the passphrase, and fil
 
 **Escape hatch.** If you lock yourself out via misconfigured allowlists, set `NOTESMCP_DISABLE_GATING=1` in the server environment to bypass the middleware entirely. Every request logs a warning when this is active.
 
+### Push notifications (webhooks)
+
+Open dashboards subscribe to `GET /api/events` (Server-Sent Events) and pulse the affected source tile whenever an assigned-to-me delta lands — no manual refresh required. Each provider posts to its own webhook endpoint:
+
+- **GitHub** (reference implementation): in your repo's **Settings → Webhooks**, add `https://<your-dashboard>/webhooks/github`, content-type `application/json`, secret = the value you save under "Webhook secret" on `/settings/github` (or `NOTESMCP_GITHUB_WEBHOOK_SECRET`). Select the `Issues` and `Pull requests` events. Deliveries are HMAC-SHA256 verified; missing secrets log a warning and accept (useful for local testing). **Always configure a webhook secret for production. Without one, any caller can POST to your `/webhooks/github` endpoint.**
+- **Notion / Azure DevOps / Todoist**: stubs in place; not wired yet. See `GitHubSource.handle_webhook` for the pattern.
+
+The dashboard at `/dashboard` and `/source/{name}` opens an EventSource connection automatically. SSE works through Cloudflare Tunnel, ngrok, or a reverse proxy that doesn't buffer `text/event-stream` (nginx: `proxy_buffering off` for the route). Public ingress is the operator's concern; this codebase only ships the receiver and event stream.
+
 ## Postgres / Supabase backend
 
 To use Postgres instead of SQLite, set:

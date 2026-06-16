@@ -13,9 +13,10 @@ def test_github_schema_fields() -> None:
     schema = GitHubSource.CREDENTIAL_SCHEMA
     assert schema.source == "github"
     keys = [f.key for f in schema.fields]
-    assert keys == ["token", "login", "owners"]
+    assert keys == ["token", "login", "owners", "webhook_secret"]
     assert schema.field("token").kind == "secret"
     assert schema.field("owners").kind == "list"
+    assert schema.field("webhook_secret").required is False
 
 
 async def test_github_from_credentials_happy(tmp_path: Path) -> None:

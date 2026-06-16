@@ -5,6 +5,13 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- Push notifications for assigned-to-me deltas via per-source webhooks plus a server-sent-events stream that the dashboard subscribes to. GitHub is wired end-to-end as the reference implementation; Notion / Azure / Todoist ship stub `handle_webhook` methods raising `NotImplementedError` with a documented add-here pattern. New surface:
+  - `POST /webhooks/{source}` — receiver. HMAC-SHA256 signature verified against a per-source `webhook_secret` credential (optional; missing secret logs a warning and accepts). On success, schedules a fire-and-forget `sync_source` and publishes a `source_webhook` event.
+  - `GET /api/events` — text/event-stream broadcast with a 30 s heartbeat. Each subscriber gets a bounded queue; slow consumers drop events with a logged warning instead of stalling the publisher.
+  - `SourceProvider.handle_webhook(headers, body, secret) -> WebhookResult` Protocol method.
+  - GitHub `webhook_secret` credential field (optional, env: `NOTESMCP_GITHUB_WEBHOOK_SECRET`). Configure the matching value in GitHub's webhook UI.
+  - `AggregatorService` event bus (`publish_event` / `subscribe_events`) and an `assigned_delta` event emitted automatically after a successful sync when new assigned-to-me items appear.
+  - Dashboard JS pulses the affected source tile on each event — no auto-reload.
 - Remote write-through for `mark_done`, `mark_undone`, `set_body`, and `set_due` on items hosted by GitHub, Notion, Azure DevOps, and Todoist. The aggregator now routes those operations through the source provider's API and only updates the local cache once the remote confirms. Unsupported (operation, provider) pairs continue to raise `ReadOnlyError`; `archive_item`, `update_item`, `set_project`, tag, dependency, and link operations stay local-only. Support matrix: `mark_done` (all four), `mark_undone` (GitHub, Notion, Todoist), `set_body` (GitHub, Notion), `set_due` (Notion, Azure, Todoist).
 - `SourceProvider` Protocol grew optional `mark_done` / `mark_undone` / `set_body` / `set_due` methods. The `UnconfiguredSource` stub raises `NotConfiguredError` from each; concrete providers raise `NotImplementedError` for operations outside the matrix and the aggregator translates that to `ReadOnlyError`.
 - MCP and web error handlers now surface `NotConfiguredError` as `{code: 'source_not_configured', status: 400}` so callers get a distinct code from `read_only` when a write targets a still-unconfigured source.

@@ -8,15 +8,25 @@ unified items table; reads always go through AggregatorService.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import ClassVar, Literal, Protocol
+from typing import ClassVar, Literal, Protocol, TypedDict
 
 from notesmcp.credentials.schema import CredentialSchema
 
 SourceName = str  # narrow later if needed
 HealthLight = Literal["green", "amber", "red", "grey"]
 SyncOutcome = Literal["ok", "failed", "skipped_ratelimit", "skipped_auth_locked"]
+
+
+class WebhookResult(TypedDict):
+    """Outcome of a single inbound webhook delivery."""
+
+    accepted: bool
+    triggered_sync: bool
+    changed_item_ids: list[str]
+    detail: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +93,18 @@ class SourceProvider(Protocol):
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
     ) -> None: ...
 
+    # Optional push-notification surface. Providers that support webhooks
+    # override; the default returns accepted=False so the receiver route can
+    # 400 without leaking any provider-specific behavior. Sources opt in by
+    # also declaring a `webhook_secret` CredentialField for HMAC verification.
+    async def handle_webhook(
+        self,
+        *,
+        headers: Mapping[str, str],
+        body: bytes,
+        secret: str | None,
+    ) -> WebhookResult: ...
+
 
 __all__ = [
     "HealthCheck",
@@ -93,4 +115,5 @@ __all__ = [
     "SourceStatus",
     "SyncOutcome",
     "SyncResult",
+    "WebhookResult",
 ]

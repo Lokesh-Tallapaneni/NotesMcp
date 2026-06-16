@@ -1,0 +1,120 @@
+"""GitHubSource.handle_webhook — signature, event filtering, payload extraction."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+from typing import Any
+
+import pytest
+
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.sources.github import GitHubSource
+
+
+@pytest.fixture
+async def cache(tmp_path: Any) -> Any:
+    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    await c.open()
+    await c.migrate()
+    yield c
+    await c.close()
+
+
+def _make_source(cache: UnifiedCache) -> GitHubSource:
+    settings = Settings()
+    settings.github_token = "ghp_test"
+    settings.github_owners = "owner"
+    return GitHubSource(cache=cache, settings=settings)
+
+
+def _sign(secret: str, body: bytes) -> str:
+    return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+_ISSUE_PAYLOAD = {
+    "action": "assigned",
+    "issue": {"number": 42, "title": "Hi"},
+    "repository": {"full_name": "owner/repo"},
+}
+
+
+@pytest.mark.asyncio
+async def test_handle_webhook_verifies_signature(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    body = json.dumps(_ISSUE_PAYLOAD).encode()
+    headers = {"X-GitHub-Event": "issues", "X-Hub-Signature-256": "sha256=deadbeef"}
+    result = await src.handle_webhook(headers=headers, body=body, secret="s3cret")
+    assert result["accepted"] is False
+    assert result["triggered_sync"] is False
+    assert "signature" in result["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_handle_webhook_valid_signature(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    body = json.dumps(_ISSUE_PAYLOAD).encode()
+    headers = {
+        "X-GitHub-Event": "issues",
+        "X-Hub-Signature-256": _sign("s3cret", body),
+    }
+    result = await src.handle_webhook(headers=headers, body=body, secret="s3cret")
+    assert result["accepted"] is True
+    assert result["triggered_sync"] is True
+    # external_id format must match GitHubSource._upsert_issue: str(number).
+    assert result["changed_item_ids"] == ["42"]
+    assert "event=issues" in result["detail"]
+
+
+@pytest.mark.asyncio
+async def test_handle_webhook_ignored_event(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    body = json.dumps({"ref": "refs/heads/main"}).encode()
+    headers = {
+        "X-GitHub-Event": "push",
+        "X-Hub-Signature-256": _sign("s3cret", body),
+    }
+    result = await src.handle_webhook(headers=headers, body=body, secret="s3cret")
+    assert result["accepted"] is True
+    assert result["triggered_sync"] is False
+    assert result["changed_item_ids"] == []
+    assert "ignored" in result["detail"]
+
+
+@pytest.mark.asyncio
+async def test_handle_webhook_no_secret_skips_verification(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    body = json.dumps(_ISSUE_PAYLOAD).encode()
+    headers = {"X-GitHub-Event": "issues"}
+    result = await src.handle_webhook(headers=headers, body=body, secret=None)
+    assert result["accepted"] is True
+    assert result["triggered_sync"] is True
+    assert result["changed_item_ids"] == ["42"]
+
+
+@pytest.mark.asyncio
+async def test_handle_webhook_pull_request_event(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    payload = {
+        "action": "review_requested",
+        "pull_request": {"number": 7},
+        "repository": {"full_name": "owner/repo"},
+    }
+    body = json.dumps(payload).encode()
+    headers = {"X-GitHub-Event": "pull_request"}
+    result = await src.handle_webhook(headers=headers, body=body, secret=None)
+    assert result["accepted"] is True
+    assert result["triggered_sync"] is True
+    assert result["changed_item_ids"] == ["7"]
+
+
+@pytest.mark.asyncio
+async def test_handle_webhook_malformed_json(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    body = b"not-json"
+    headers = {"X-GitHub-Event": "issues"}
+    result = await src.handle_webhook(headers=headers, body=body, secret=None)
+    assert result["accepted"] is False
+    assert "json" in result["detail"].lower()
