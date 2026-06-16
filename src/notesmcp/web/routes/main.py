@@ -156,6 +156,76 @@ def _register_api_routes(app: Veloce, svc: WriteService) -> None:
         await svc.archive_item(item_id)  # type: ignore[arg-type]
         return {"ok": True}
 
+    @app.post(
+        "/api/links",
+        expose_as_mcp_tool=True,
+        mcp_description=(
+            "Link two items together so they show up as related on each other's pages. "
+            "Use when a Notion design, a GitHub PR, and a Todoist task are about the same "
+            "piece of work. link_type is one of related_to, implements, references, "
+            "duplicates. Self-links are rejected; duplicate triples are idempotent."
+        ),
+    )
+    async def link_items(
+        from_item_id: Annotated[str, Body(embed=True)],
+        to_item_id: Annotated[str, Body(embed=True)],
+        link_type: Annotated[str | None, Body("related_to", embed=True)] = "related_to",
+    ) -> dict[str, Any]:
+        kind = link_type or "related_to"
+        agg = _require_aggregator(svc, "link_items")
+        await agg.link_items(
+            from_item_id=from_item_id,
+            to_item_id=to_item_id,
+            link_type=kind,  # type: ignore[arg-type]
+        )
+        return {
+            "ok": True,
+            "from_item_id": from_item_id,
+            "to_item_id": to_item_id,
+            "link_type": kind,
+        }
+
+    @app.post(
+        "/api/links/remove",
+        expose_as_mcp_tool=True,
+        mcp_description=(
+            "Remove a previously-recorded link between two items. Returns "
+            "{ok, removed} — removed=false means no matching link existed."
+        ),
+    )
+    async def unlink_items(
+        from_item_id: Annotated[str, Body(embed=True)],
+        to_item_id: Annotated[str, Body(embed=True)],
+        link_type: Annotated[str, Body(embed=True)],
+    ) -> dict[str, Any]:
+        agg = _require_aggregator(svc, "unlink_items")
+        removed = await agg.unlink_items(
+            from_item_id=from_item_id,
+            to_item_id=to_item_id,
+            link_type=link_type,  # type: ignore[arg-type]
+        )
+        return {"ok": True, "removed": removed}
+
+    @app.get(
+        "/api/items/{item_id}/links",
+        expose_as_mcp_tool=True,
+        mcp_description=(
+            "List all links touching this item. Returns {outgoing, incoming} where each "
+            "entry carries {item_id, link_type, created_at, item_title, item_source}."
+        ),
+    )
+    async def list_links(item_id: str) -> dict[str, Any]:
+        agg = _require_aggregator(svc, "list_links")
+        return await agg.list_links(item_id)
+
+
+def _require_aggregator(svc: WriteService, tool: str) -> AggregatorService:
+    from notesmcp.core.errors import AdapterError
+
+    if not isinstance(svc, AggregatorService):
+        raise AdapterError(backend="multi", message=f"{tool} requires multi-source aggregator")
+    return svc
+
 
 def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
     templates = app.state.templates
@@ -283,6 +353,10 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
         from notesmcp.web.markdown import render_markdown
 
         view = await svc.get_item(item_id)  # type: ignore[arg-type]
+        if isinstance(svc, AggregatorService):
+            links = await svc.list_links(item_id)
+        else:
+            links = {"outgoing": [], "incoming": []}
         return templates.TemplateResponse(
             "item.html",
             {
@@ -292,8 +366,43 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
                 "blockers": view.blockers,
                 "blocked_by": view.blocked_by,
                 "rendered_body": render_markdown(view.item.body),
+                "links": links,
             },
         )
+
+    @app.post("/api/items/{item_id}/links")
+    async def _add_link(request: Request, item_id: str):  # type: ignore[no-untyped-def]
+        if not isinstance(svc, AggregatorService):
+            return JSONResponse(
+                {"code": "not_aggregator", "message": "service is not AggregatorService"},
+                status_code=400,
+            )
+        form = await request.form()
+        to_item_id = str(form.get("to_item_id") or "").strip()
+        link_type = str(form.get("link_type") or "related_to")
+        await svc.link_items(
+            from_item_id=item_id,
+            to_item_id=to_item_id,
+            link_type=link_type,  # type: ignore[arg-type]
+        )
+        return RedirectResponse(f"/item/{item_id}", status_code=303)
+
+    @app.post("/api/items/{item_id}/links/remove")
+    async def _remove_link(request: Request, item_id: str):  # type: ignore[no-untyped-def]
+        if not isinstance(svc, AggregatorService):
+            return JSONResponse(
+                {"code": "not_aggregator", "message": "service is not AggregatorService"},
+                status_code=400,
+            )
+        form = await request.form()
+        to_item_id = str(form.get("to_item_id") or "").strip()
+        link_type = str(form.get("link_type") or "related_to")
+        await svc.unlink_items(
+            from_item_id=item_id,
+            to_item_id=to_item_id,
+            link_type=link_type,  # type: ignore[arg-type]
+        )
+        return RedirectResponse(f"/item/{item_id}", status_code=303)
 
     @app.get("/dashboard")
     async def _dashboard(request: Request, source: str | None = None):  # type: ignore[no-untyped-def]

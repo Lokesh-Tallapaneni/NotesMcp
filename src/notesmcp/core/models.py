@@ -56,6 +56,18 @@ class Dependency:
 
 OrderBy = Literal["created", "updated", "due", "title"]
 Order = Literal["asc", "desc"]
+LinkType = Literal["related_to", "implements", "references", "duplicates"]
+LINK_TYPES: frozenset[str] = frozenset(("related_to", "implements", "references", "duplicates"))
+
+
+@dataclass(slots=True, frozen=True)
+class ItemLink:
+    """Directed semantic link between two items."""
+
+    from_item_id: ItemId
+    to_item_id: ItemId
+    link_type: LinkType
+    created_at: datetime
 
 
 @dataclass(slots=True, frozen=True)

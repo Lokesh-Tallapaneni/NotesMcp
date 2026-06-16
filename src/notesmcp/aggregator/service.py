@@ -35,7 +35,7 @@ from notesmcp.core.ids import (
     new_project_id,
     new_tag_id,
 )
-from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.models import LINK_TYPES, Item, ItemQuery, LinkType, Project, Tag
 from notesmcp.core.views import (
     ActivityEvent,
     ActivityKind,
@@ -1017,6 +1017,80 @@ class AggregatorService:
 
     async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._cache.remove_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
+
+    # --- cross-source links --------------------------------------------
+
+    async def link_items(
+        self,
+        *,
+        from_item_id: str,
+        to_item_id: str,
+        link_type: LinkType = "related_to",
+    ) -> None:
+        """Create a semantic link between two items in any source.
+
+        Self-links raise ValidationError. Both items must exist. Idempotent.
+        """
+        if from_item_id == to_item_id:
+            raise ValidationError(field="to_item_id", reason="cannot link an item to itself")
+        if link_type not in LINK_TYPES:
+            raise ValidationError(field="link_type", reason=f"unknown link_type: {link_type!r}")
+        if await self._cache.get_item_raw(from_item_id) is None:
+            raise NotFoundError(f"item not found: {from_item_id}")
+        if await self._cache.get_item_raw(to_item_id) is None:
+            raise NotFoundError(f"item not found: {to_item_id}")
+        await self._cache.add_link(
+            from_item_id=from_item_id,
+            to_item_id=to_item_id,
+            link_type=link_type,
+            now=self._clock(),
+        )
+
+    async def unlink_items(
+        self,
+        *,
+        from_item_id: str,
+        to_item_id: str,
+        link_type: LinkType,
+    ) -> bool:
+        """Remove a link. Returns True if a row was deleted, False otherwise."""
+        if link_type not in LINK_TYPES:
+            raise ValidationError(field="link_type", reason=f"unknown link_type: {link_type!r}")
+        return await self._cache.remove_link(
+            from_item_id=from_item_id,
+            to_item_id=to_item_id,
+            link_type=link_type,
+        )
+
+    async def list_links(self, item_id: str) -> dict[str, list[dict[str, Any]]]:
+        """All links touching `item_id`, enriched with the other item's title and source."""
+        outgoing_rows = await self._cache.list_links_from(item_id)
+        incoming_rows = await self._cache.list_links_to(item_id)
+        outgoing: list[dict[str, Any]] = []
+        for row in outgoing_rows:
+            other = await self._cache.get_item_raw(row["to_item_id"])
+            outgoing.append(
+                {
+                    "item_id": row["to_item_id"],
+                    "link_type": row["link_type"],
+                    "created_at": row["created_at"],
+                    "item_title": other["title"] if other else None,
+                    "item_source": other["source"] if other else None,
+                }
+            )
+        incoming: list[dict[str, Any]] = []
+        for row in incoming_rows:
+            other = await self._cache.get_item_raw(row["from_item_id"])
+            incoming.append(
+                {
+                    "item_id": row["from_item_id"],
+                    "link_type": row["link_type"],
+                    "created_at": row["created_at"],
+                    "item_title": other["title"] if other else None,
+                    "item_source": other["source"] if other else None,
+                }
+            )
+        return {"outgoing": outgoing, "incoming": incoming}
 
     # --- projects -------------------------------------------------------
 

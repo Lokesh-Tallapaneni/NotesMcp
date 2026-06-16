@@ -438,6 +438,64 @@ class UnifiedCache:
         ) as cur:
             return [row["blocked_id"] async for row in cur]
 
+    async def add_link(
+        self,
+        *,
+        from_item_id: str,
+        to_item_id: str,
+        link_type: str,
+        now: datetime,
+    ) -> None:
+        """Insert a link. Raises ValueError on self-link. Idempotent on duplicates."""
+        if from_item_id == to_item_id:
+            raise ValueError("cannot link an item to itself")
+        conn = self._require_conn()
+        await conn.execute(
+            "INSERT OR IGNORE INTO item_links "
+            "(from_item_id, to_item_id, link_type, created_at) VALUES (?, ?, ?, ?)",
+            (from_item_id, to_item_id, link_type, now.isoformat()),
+        )
+
+    async def remove_link(
+        self,
+        *,
+        from_item_id: str,
+        to_item_id: str,
+        link_type: str,
+    ) -> bool:
+        """Returns True if a row was deleted, False if no match."""
+        conn = self._require_conn()
+        cur = await conn.execute(
+            "DELETE FROM item_links WHERE from_item_id = ? AND to_item_id = ? AND link_type = ?",
+            (from_item_id, to_item_id, link_type),
+        )
+        try:
+            return (cur.rowcount or 0) > 0
+        finally:
+            await cur.close()
+
+    async def list_links_from(self, item_id: str) -> list[dict[str, str]]:
+        """All outgoing links from item_id."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT to_item_id, link_type, created_at "
+            "FROM item_links WHERE from_item_id = ? "
+            "ORDER BY created_at ASC",
+            (item_id,),
+        ) as cur:
+            return [dict(row) async for row in cur]
+
+    async def list_links_to(self, item_id: str) -> list[dict[str, str]]:
+        """All incoming links to item_id."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT from_item_id, link_type, created_at "
+            "FROM item_links WHERE to_item_id = ? "
+            "ORDER BY created_at ASC",
+            (item_id,),
+        ) as cur:
+            return [dict(row) async for row in cur]
+
     def _require_conn(self) -> aiosqlite.Connection:
         if self._conn is None:
             raise AdapterError(backend=_BACKEND, message="cache not opened")

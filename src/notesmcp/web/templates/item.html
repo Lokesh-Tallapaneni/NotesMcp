@@ -127,6 +127,67 @@
 }
 .rels ul.bare a{color:var(--text-0);border:none}
 .rels ul.bare a:hover{color:var(--amber)}
+
+.links-block{
+  margin-top:18px;
+  border:1px solid var(--rule);
+  background:var(--ink-1);
+  opacity:0;transform:translateY(6px);
+  animation:sectionIn .7s var(--reveal) forwards;
+  animation-delay:.29s;
+}
+.links-block .head{
+  padding:12px 18px;
+  border-bottom:1px solid var(--rule);
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.28em;
+  text-transform:uppercase;
+  color:var(--text-2);
+}
+.links-block .body{padding:12px 18px}
+.links-block .group-label{
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  color:var(--text-3);
+  margin:6px 0 4px;
+}
+.links-block ul.links{padding:0;margin:0 0 10px;list-style:none}
+.links-block ul.links li{
+  display:flex;align-items:center;gap:10px;
+  padding:6px 0;
+  border-bottom:1px dashed var(--rule);
+  font-family:var(--font-display);
+  font-size:11.5px;
+}
+.links-block ul.links li:last-child{border-bottom:none}
+.links-block .chip{
+  font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  padding:1px 7px;border:1px solid var(--rule);color:var(--cyan);
+}
+.links-block .ltype{color:var(--amber);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase}
+.links-block .rm{margin-left:auto}
+.links-block .rm button{
+  background:transparent;border:1px solid var(--rule);color:var(--text-3);
+  padding:1px 7px;font-family:var(--font-display);font-size:10px;cursor:pointer;
+}
+.links-block .rm button:hover{color:var(--amber);border-color:var(--amber-dim)}
+.links-block form.add-link{
+  display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;
+}
+.links-block form.add-link input,
+.links-block form.add-link select{
+  background:var(--ink-0);border:1px solid var(--rule);color:var(--text-0);
+  padding:5px 8px;font-family:var(--font-display);font-size:11.5px;
+}
+.links-block form.add-link button{
+  background:var(--amber);border:none;color:var(--ink-0);
+  padding:5px 12px;font-family:var(--font-display);font-size:10.5px;
+  letter-spacing:.16em;text-transform:uppercase;cursor:pointer;
+}
+.links-block .empty-line{color:var(--text-3);font-size:11.5px;padding:6px 0}
 </style>
 
 <div class="crumbs">
@@ -183,4 +244,56 @@
     {% endif %}
   </section>
 </div>
+
+<section class="links-block">
+  <div class="head">// related items &middot; cross-source links</div>
+  <div class="body">
+    <div class="group-label">Outgoing</div>
+    {% if links.outgoing %}
+      <ul class="links">
+        {% for link in links.outgoing %}
+          <li>
+            <span class="chip">{{ link.item_source or "—" }}</span>
+            <a href="/item/{{ link.item_id }}">{{ link.item_title or link.item_id }}</a>
+            <span class="ltype">{{ link.link_type }}</span>
+            <form class="rm" method="post"
+                  action="/api/items/{{ item.id }}/links/remove">
+              <input type="hidden" name="to_item_id" value="{{ link.item_id }}">
+              <input type="hidden" name="link_type" value="{{ link.link_type }}">
+              <button type="submit" aria-label="Remove link">[x]</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty-line">No outgoing links.</p>
+    {% endif %}
+
+    <div class="group-label">Incoming</div>
+    {% if links.incoming %}
+      <ul class="links">
+        {% for link in links.incoming %}
+          <li>
+            <span class="chip">{{ link.item_source or "—" }}</span>
+            <a href="/item/{{ link.item_id }}">{{ link.item_title or link.item_id }}</a>
+            <span class="ltype">{{ link.link_type }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty-line">No incoming links.</p>
+    {% endif %}
+
+    <form class="add-link" method="post" action="/api/items/{{ item.id }}/links">
+      <input type="text" name="to_item_id" placeholder="target item id" required>
+      <select name="link_type">
+        <option value="related_to">related_to</option>
+        <option value="implements">implements</option>
+        <option value="references">references</option>
+        <option value="duplicates">duplicates</option>
+      </select>
+      <button type="submit">Link</button>
+    </form>
+  </div>
+</section>
 {% endblock %}

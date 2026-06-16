@@ -1,10 +1,10 @@
-"""Drift guard for the 49-tool MCP surface.
+"""Drift guard for the 52-tool MCP surface.
 
-Seven tools (item CRUD) are dual-exposed via web API routes carrying
+Ten tools are dual-exposed via web API routes carrying
 `expose_as_mcp_tool=True`. The remaining 42 are `Tools`-class methods
 registered through `app.mcp_tool`. The advertised list — measured by
 actually dispatching `tools/list` against a built server — must total
-49 and contain every key in `TOOL_DESCRIPTIONS` plus the seven dual-
+52 and contain every key in `TOOL_DESCRIPTIONS` plus the ten dual-
 exposed route names.
 """
 
@@ -22,17 +22,20 @@ from notesmcp.mcp_server.server import build_mcp_app
 from notesmcp.mcp_server.tools import Tools, build_tools
 from tests.core.fake_adapter import FakeAdapter
 
-# These seven names come from web routes (expose_as_mcp_tool=True), not
+# These ten names come from web routes (expose_as_mcp_tool=True), not
 # from Tools-class methods. Kept in lock-step with web/app.py.
 DUAL_EXPOSED_TOOL_NAMES = frozenset(
     {
         "add_item",
         "archive_item",
         "get_item",
+        "link_items",
+        "list_links",
         "mark_done",
         "mark_undone",
         "set_body",
         "snooze",
+        "unlink_items",
     }
 )
 
@@ -87,7 +90,7 @@ def test_every_tools_method_has_a_description() -> None:
 
 
 def test_dual_exposed_names_not_in_tools_class() -> None:
-    """The 7 dual-exposed names must not also exist on Tools (avoid dupes)."""
+    """The 10 dual-exposed names must not also exist on Tools (avoid dupes)."""
     overlap = DUAL_EXPOSED_TOOL_NAMES & _public_tool_methods()
     assert not overlap, f"these names live in both Tools and web routes: {overlap}"
 
@@ -100,8 +103,8 @@ def test_descriptions_are_non_empty() -> None:
         )
 
 
-def test_advertises_exactly_forty_six_tools(advertised_tools: set[str]) -> None:
-    assert len(advertised_tools) == 49, sorted(advertised_tools)
+def test_advertises_exactly_fifty_two_tools(advertised_tools: set[str]) -> None:
+    assert len(advertised_tools) == 52, sorted(advertised_tools)
 
 
 def test_advertised_tools_match_registry_union(advertised_tools: set[str]) -> None:

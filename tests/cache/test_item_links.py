@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+
+from notesmcp.cache.unified import UnifiedCache
+
+
+async def _seed_item(cache: UnifiedCache, *, id: str, source: str = "local") -> None:
+    await cache.upsert_item(
+        id=id,
+        source=source,
+        external_id=None,
+        title=f"t-{id}",
+        body="",
+        is_task=False,
+        done=False,
+        assigned_to_me=False,
+    )
+
+
+@pytest.fixture
+async def cache(tmp_path):
+    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    await c.open()
+    await c.migrate()
+    yield c
+    await c.close()
+
+
+@pytest.mark.asyncio
+async def test_add_link_persists(cache: UnifiedCache) -> None:
+    await _seed_item(cache, id="A")
+    await _seed_item(cache, id="B")
+    now = datetime.now(UTC)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
+    outgoing = await cache.list_links_from("A")
+    assert len(outgoing) == 1
+    assert outgoing[0]["to_item_id"] == "B"
+    assert outgoing[0]["link_type"] == "related_to"
+
+
+@pytest.mark.asyncio
+async def test_add_link_self_raises(cache: UnifiedCache) -> None:
+    await _seed_item(cache, id="A")
+    with pytest.raises(ValueError):
+        await cache.add_link(
+            from_item_id="A", to_item_id="A", link_type="related_to", now=datetime.now(UTC)
+        )
+
+
+@pytest.mark.asyncio
+async def test_add_link_idempotent(cache: UnifiedCache) -> None:
+    await _seed_item(cache, id="A")
+    await _seed_item(cache, id="B")
+    now = datetime.now(UTC)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
+    outgoing = await cache.list_links_from("A")
+    assert len(outgoing) == 1
+
+
+@pytest.mark.asyncio
+async def test_list_links_from_only_returns_outgoing(cache: UnifiedCache) -> None:
+    for x in ("A", "B", "C"):
+        await _seed_item(cache, id=x)
+    now = datetime.now(UTC)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
+    await cache.add_link(from_item_id="C", to_item_id="A", link_type="references", now=now)
+    outgoing = await cache.list_links_from("A")
+    assert {r["to_item_id"] for r in outgoing} == {"B"}
+
+
+@pytest.mark.asyncio
+async def test_list_links_to_only_returns_incoming(cache: UnifiedCache) -> None:
+    for x in ("A", "B", "C"):
+        await _seed_item(cache, id=x)
+    now = datetime.now(UTC)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
+    await cache.add_link(from_item_id="C", to_item_id="A", link_type="references", now=now)
+    incoming = await cache.list_links_to("A")
+    assert {r["from_item_id"] for r in incoming} == {"C"}
+
+
+@pytest.mark.asyncio
+async def test_remove_link_returns_true_when_deleted_false_when_not_present(
+    cache: UnifiedCache,
+) -> None:
+    await _seed_item(cache, id="A")
+    await _seed_item(cache, id="B")
+    now = datetime.now(UTC)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
+    assert await cache.remove_link(from_item_id="A", to_item_id="B", link_type="related_to") is True
+    assert (
+        await cache.remove_link(from_item_id="A", to_item_id="B", link_type="related_to") is False
+    )
+
+
+@pytest.mark.asyncio
+async def test_cascade_delete_with_items(cache: UnifiedCache) -> None:
+    await _seed_item(cache, id="A")
+    await _seed_item(cache, id="B")
+    now = datetime.now(UTC)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
+    async with cache.connect() as conn:
+        await conn.execute("DELETE FROM items WHERE id = ?", ("A",))
+    assert await cache.list_links_from("A") == []
+    assert await cache.list_links_to("B") == []

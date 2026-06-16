@@ -59,10 +59,10 @@ def _wrap_handler(name: str, handler: Any) -> Any:
 
 
 def build_mcp_app(service: WriteService, tools: Any) -> Veloce:
-    """Build the Veloce app exposing all 49 MCP tools.
+    """Build the Veloce app exposing all 52 MCP tools.
 
-    Seven come from the dual-exposed web API routes (item CRUD); the
-    remaining 42 come from Tools-class methods registered via
+    Ten come from the dual-exposed web API routes (item CRUD + links);
+    the remaining 42 come from Tools-class methods registered via
     `app.mcp_tool`. The same error-handler set the web app uses is
     registered so domain ToolErrors and core exceptions translate into
     `isError: true` MCP results consistently across both transports.
