@@ -239,19 +239,20 @@ class GitHubSource:
                 changed_item_ids=[],
                 detail="invalid json body",
             )
-        # /issues sync stores `str(issue["number"])` in external_id — the
-        # webhook must produce the same shape so downstream consumers can
-        # correlate the changed item with a cached row.
+        # Issue numbers are per-repo, so the composite (owner/repo#number)
+        # is the cross-repo unique key that matches what `_upsert_issue` writes.
         issue_obj = payload.get("issue") or payload.get("pull_request") or {}
         number = issue_obj.get("number") if isinstance(issue_obj, dict) else None
-        if number is None:
+        repo_obj = payload.get("repository") if isinstance(payload.get("repository"), dict) else {}
+        full_name = repo_obj.get("full_name") if isinstance(repo_obj, dict) else None
+        if number is None or not full_name:
             return WebhookResult(
                 accepted=True,
                 triggered_sync=False,
                 changed_item_ids=[],
-                detail="missing issue number",
+                detail="missing issue number" if number is None else "missing repository",
             )
-        external_id = str(number)
+        external_id = f"{full_name}#{number}"
         action = payload.get("action") if isinstance(payload.get("action"), str) else "<unknown>"
         return WebhookResult(
             accepted=True,
@@ -287,9 +288,12 @@ class GitHubSource:
         payload: dict[str, Any],
     ) -> None:
         owner, repo = _parse_owner_repo(external_url)
+        # Composite external_id looks like "owner/repo#42"; the API path needs
+        # just the number. Fall back to the raw value for legacy bare-number ids.
+        number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
         async with self._http() as http:
             try:
-                resp = await http.patch(f"/repos/{owner}/{repo}/issues/{external_id}", json=payload)
+                resp = await http.patch(f"/repos/{owner}/{repo}/issues/{number}", json=payload)
             except httpx.HTTPError as e:
                 raise AdapterError(
                     backend="github",
@@ -375,12 +379,22 @@ class GitHubSource:
             # /issues includes PRs; skip them so we don't pollute the cache.
             if issue.get("pull_request") is not None:
                 continue
-            await self._upsert_issue(issue, identity)
+            await self._upsert_issue(issue, identity, repo_full=repo_full)
             count += 1
         return count
 
-    async def _upsert_issue(self, issue: dict[str, Any], identity: str | None) -> None:
-        external_id = str(issue["number"])
+    async def _upsert_issue(
+        self, issue: dict[str, Any], identity: str | None, *, repo_full: str | None = None
+    ) -> None:
+        # Composite key keeps multi-repo issue numbers from colliding on the
+        # cache's UNIQUE(source, external_id) constraint.
+        repo_full = repo_full or _repo_full_from_html_url(str(issue.get("html_url") or ""))
+        if not repo_full:
+            raise AdapterError(
+                backend="github",
+                message="cannot derive owner/repo for issue upsert",
+            )
+        external_id = f"{repo_full}#{issue['number']}"
         existing = await self._find_existing_id(external_id)
         item_id = existing or str(new_item_id())
         assignees = issue.get("assignees") or []
@@ -414,6 +428,16 @@ class GitHubSource:
             with contextlib.suppress(ValueError):
                 ts = int(resp.headers["X-RateLimit-Reset"])
                 self._ratelimit_resets_at = datetime.fromtimestamp(ts, tz=UTC)
+
+
+def _repo_full_from_html_url(html_url: str) -> str | None:
+    """Extract "owner/repo" from a GitHub issue/PR URL, or None if unrecognised."""
+    if not html_url:
+        return None
+    parts = html_url.rstrip("/").split("/")
+    if len(parts) < 5 or "github.com" not in parts[2]:
+        return None
+    return f"{parts[3]}/{parts[4]}"
 
 
 def _parse_owner_repo(external_url: str | None) -> tuple[str, str]:

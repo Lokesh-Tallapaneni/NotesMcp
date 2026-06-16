@@ -126,3 +126,100 @@ async def test_set_body_400_hints_missing_body_property(cache: UnifiedCache) -> 
     msg = str(ei.value)
     assert "Body" in msg
     assert "missing" in msg.lower() or "add it" in msg.lower()
+
+
+@pytest.mark.asyncio
+async def test_set_body_uses_discovered_rich_text_property_name(cache: UnifiedCache) -> None:
+    """Bug 7: writes target whatever rich_text property the database has."""
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        # Database schema names the rich_text property "Description", not "Body".
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(
+                200,
+                json={
+                    "properties": {
+                        "Name": {"type": "title"},
+                        "Description": {"type": "rich_text"},
+                        "Complete": {"type": "checkbox"},
+                        "Deadline": {"type": "date"},
+                    }
+                },
+            )
+        )
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_body(external_id=_PAGE_ID, external_url=None, body="hello world")
+    body = json.loads(route.calls.last.request.content.decode())
+    assert "Description" in body["properties"]
+    assert "Body" not in body["properties"]
+
+
+@pytest.mark.asyncio
+async def test_mark_done_uses_discovered_checkbox_property_name(cache: UnifiedCache) -> None:
+    """Bug 7: mark_done writes to the first checkbox property of the schema."""
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(
+                200,
+                json={
+                    "properties": {
+                        "Name": {"type": "title"},
+                        "Complete": {"type": "checkbox"},
+                    }
+                },
+            )
+        )
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.mark_done(external_id=_PAGE_ID, external_url=None)
+    body = json.loads(route.calls.last.request.content.decode())
+    assert body["properties"]["Complete"]["checkbox"] is True
+
+
+@pytest.mark.asyncio
+async def test_set_body_prefers_property_named_Body_when_present(cache: UnifiedCache) -> None:
+    """Discovery prefers the conventional 'Body' name over any other rich_text column."""
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        # Notes appears before Body in iteration order; discovery must still
+        # pick Body because it is the conventional name.
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(
+                200,
+                json={
+                    "properties": {
+                        "Name": {"type": "title"},
+                        "Notes": {"type": "rich_text"},
+                        "Body": {"type": "rich_text"},
+                    }
+                },
+            )
+        )
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_body(external_id=_PAGE_ID, external_url=None, body="hello world")
+    body = json.loads(route.calls.last.request.content.decode())
+    assert "Body" in body["properties"]
+    assert "Notes" not in body["properties"]
+
+
+@pytest.mark.asyncio
+async def test_set_due_uses_discovered_date_property_name(cache: UnifiedCache) -> None:
+    """Bug 7: set_due writes to the first date property of the schema."""
+    src = _make_source(cache)
+    when = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    with respx.mock(base_url="https://api.notion.com") as mock:
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(
+                200,
+                json={
+                    "properties": {
+                        "Name": {"type": "title"},
+                        "Deadline": {"type": "date"},
+                    }
+                },
+            )
+        )
+        route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
+        await src.set_due(external_id=_PAGE_ID, external_url=None, due_at=when)
+    body = json.loads(route.calls.last.request.content.decode())
+    assert "Deadline" in body["properties"]

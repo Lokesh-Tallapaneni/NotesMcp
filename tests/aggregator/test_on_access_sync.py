@@ -203,12 +203,45 @@ async def test_kick_stale_syncs_returns_scheduled_names(tmp_path) -> None:  # ty
 
 
 @pytest.mark.asyncio
+async def test_kick_does_not_set_throttle_for_fresh_source(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """Bug 5: a fresh source must not bump the throttle — subsequent kicks
+    should still call sync_status to re-check, not silently short-circuit."""
+    fresh = datetime.now(UTC) - timedelta(seconds=5)
+    src = _FakeSource("github", last_sync_at=fresh)
+    svc, cache = await _make_service(
+        tmp_path,
+        {"github": src},
+        {"github_stale_secs": 600, "github_ratelimit_floor": 0},
+    )
+    status_calls = 0
+    original = src.sync_status
+
+    async def counting_status() -> SourceStatus:
+        nonlocal status_calls
+        status_calls += 1
+        return await original()
+
+    src.sync_status = counting_status  # type: ignore[method-assign]
+    try:
+        first = await svc.kick_stale_syncs()
+        second = await svc.kick_stale_syncs()
+        assert first == [] and second == []
+        # Both calls should have probed sync_status — throttle did not advance
+        # because nothing was actually scheduled.
+        assert status_calls == 2
+        assert src.sync_calls == 0
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
 async def test_kick_stale_syncs_throttle_under_concurrency(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """Two concurrent callers must not both pass the throttle and schedule.
 
-    The throttle timestamp is recorded before the sync_status() await, so the
-    second concurrent caller observes a recent kick and short-circuits without
-    even calling sync_status.
+    A `_kick_pending` sentinel is added before the sync_status() await so the
+    second concurrent caller observes an in-flight kick and short-circuits
+    without calling sync_status itself. The throttle timestamp only advances
+    if a sync is actually scheduled (see Bug 5).
     """
     stale = datetime.now(UTC) - timedelta(seconds=2000)
     src = _FakeSource("github", last_sync_at=stale)

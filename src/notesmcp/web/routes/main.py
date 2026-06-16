@@ -22,7 +22,7 @@ from veloce import (
     Veloce,
 )
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS, AggregatorService
 from notesmcp.core.models import ItemQuery
 from notesmcp.core.services import ItemService
 from notesmcp.mcp_server.tools import _card_to_dict
@@ -503,22 +503,26 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
                 {"code": "source_unconfigured", "message": f"source {source!r} unconfigured"},
                 status_code=503,
             )
-        try:
-            content_length = int(request.headers.get("content-length", "0"))
-        except ValueError:
-            content_length = 0
-        if content_length > WEBHOOK_MAX_BODY_BYTES:
-            return JSONResponse(
-                {"error": "request_too_large", "max_bytes": WEBHOOK_MAX_BODY_BYTES},
-                status_code=413,
-            )
+        # If the provider declares a webhook_secret field, require it at
+        # receive time. An unset secret would otherwise leave the endpoint
+        # unauthenticated since signature verification short-circuits.
+        provider = svc.get_source(source)
+        if provider is not None and any(
+            f.key == "webhook_secret" for f in provider.CREDENTIAL_SCHEMA.fields
+        ):
+            secret = await svc.resolve_credential(source, "webhook_secret")
+            if not secret:
+                return JSONResponse(
+                    {
+                        "error": "webhook_secret_required",
+                        "hint": (
+                            f"configure NOTESMCP_{source.upper()}_WEBHOOK_SECRET to enable "
+                            "webhook signature verification"
+                        ),
+                    },
+                    status_code=503,
+                )
         body = await request.body()
-        # Catches clients that under-report Content-Length.
-        if len(body) > WEBHOOK_MAX_BODY_BYTES:
-            return JSONResponse(
-                {"error": "request_too_large", "max_bytes": WEBHOOK_MAX_BODY_BYTES},
-                status_code=413,
-            )
         headers = {k: v for k, v in request.headers.items()}
         result = await svc.handle_webhook_for(source, headers=headers, body=body)
         if not result["accepted"]:
@@ -547,8 +551,25 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
                 status_code=400,
             )
         agg = svc
+        # Gate at the route boundary so an over-cap client sees a clean 503
+        # rather than a 200 followed by a broken stream. The matching check
+        # inside `subscribe_events` stays as defence-in-depth for non-HTTP
+        # subscribers (MCP tools, tests).
+        if len(agg._event_subscribers) >= MAX_SSE_SUBSCRIBERS:
+            return JSONResponse(
+                {
+                    "code": "too_many_subscribers",
+                    "message": "sse subscriber cap reached",
+                    "max": MAX_SSE_SUBSCRIBERS,
+                },
+                status_code=503,
+            )
 
         async def _stream() -> Any:
+            # `request.is_disconnected()` is dead code in this Veloce build
+            # (always returns False). Disconnect is detected by the ASGI
+            # server raising on the next yield; the `async with` cleanup then
+            # removes the subscriber.
             async with agg.subscribe_events() as queue:
                 yield b"event: connected\ndata: {}\n\n"
                 while True:
@@ -560,8 +581,6 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
                         event_type = str(event.get("type") or "message")
                         payload = json.dumps(event)
                         yield f"event: {event_type}\ndata: {payload}\n\n".encode()
-                    if await request.is_disconnected():
-                        return
 
         return StreamingResponse(
             _stream(),

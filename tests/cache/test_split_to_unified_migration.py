@@ -165,6 +165,11 @@ async def _seed_blob_table(path: str) -> None:
 
 @pytest.mark.asyncio
 async def test_migration_copies_gh_rows_into_unified_items(tmp_path) -> None:
+    """Bug 1 fix: 0006_github_recache.sql clears cached github rows so the next
+    sync repopulates with composite ``owner/repo#number`` external_ids. The
+    0002 split copies legacy rows into ``items``; 0006 then wipes them. This
+    test asserts the post-0006 end-state: the github source table is empty
+    and the legacy table is preserved as ``_legacy_gh_items_v1``."""
     db = str(tmp_path / "u.db")
     await _seed_gh_table(db)
     cache = UnifiedCache(path=db)
@@ -174,13 +179,8 @@ async def test_migration_copies_gh_rows_into_unified_items(tmp_path) -> None:
         rows = await cache.find_items_raw(source="github")
     finally:
         await cache.close()
-    assert {r["external_id"] for r in rows} == {"42", "43"}
-    assert {r["title"] for r in rows} == {"Fix login bug", "Add dark mode"}
-    # open → done=0, closed → done=1
-    done_by_eid = {r["external_id"]: r["done"] for r in rows}
-    assert done_by_eid["42"] == 0
-    assert done_by_eid["43"] == 1
-    # Legacy table renamed
+    assert rows == []
+    # Legacy table renamed but preserved for inspection.
     async with (
         aiosqlite.connect(db) as conn,
         conn.execute("SELECT name FROM sqlite_master WHERE type='table'") as cur,
@@ -293,6 +293,8 @@ async def test_migration_copies_blob_rows_into_unified_items(tmp_path) -> None:
 
 @pytest.mark.asyncio
 async def test_migration_idempotent(tmp_path) -> None:
+    """Re-running migrate is a no-op even after 0006_github_recache wipes
+    the github source rows on first apply."""
     db = str(tmp_path / "u.db")
     await _seed_gh_table(db)
     cache = UnifiedCache(path=db)
@@ -303,7 +305,8 @@ async def test_migration_idempotent(tmp_path) -> None:
         rows = await cache.find_items_raw(source="github")
     finally:
         await cache.close()
-    assert len(rows) == 2  # no duplicates
+    # 0006 deletes github rows so the next sync repopulates with composite keys.
+    assert rows == []
 
 
 @pytest.mark.asyncio

@@ -34,6 +34,15 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - `web/app.py` is now an assembly file: all route handlers live in `src/notesmcp/web/routes/main.py` (extracted in the same release) and `src/notesmcp/web/routes/settings.py` (new).
 
 ### Fixed
+- Post-roadmap audit fixes (eight bugs from `docs/bug-review-verified.md`):
+  - **GitHub multi-repo collision (HIGH).** Issue `external_id` is now `f"{owner}/{repo}#{number}"` so two repos sharing an issue number can't collide on the `UNIQUE(source, external_id)` cache constraint. Migration `0006_github_recache.sql` drops cached github items so the next sync repopulates with composite keys.
+  - **Webhook secret enforcement (HIGH).** `POST /webhooks/{source}` returns `503 webhook_secret_required` when the provider declares a `webhook_secret` field but it's unset or empty. Closes the unauthenticated-flood path that existed when GitHub was configured without a secret.
+  - **Webhook body-size cap (HIGH).** Set `app.config["MAX_CONTENT_LENGTH"] = WEBHOOK_MAX_BODY_BYTES` so Veloce rejects oversize bodies during dispatch instead of after the handler had already buffered the payload.
+  - **Bulk silent truncation (HIGH).** `_run_bulk` overrides the caller's `ItemQuery.limit` to `MAX_BULK_LIMIT + 1` so the existing guard fires. Previously the default `limit=100` silently truncated matches and reported partial work as success.
+  - **`kick_stale_syncs` throttle ordering (MEDIUM).** Throttle timestamp now advances only after a sync is actually scheduled. Fresh sources and `sync_status` failures no longer create 10 s blackouts. Concurrency safety preserved via a `_kick_pending` sentinel.
+  - **`rebuild_source` httpx leak (MEDIUM).** `NotionSource`, `AzureSource`, and `TodoistSource` now expose `async def close()` so `_safe_close` releases the underlying httpx pool on swap.
+  - **Notion property name discovery (MEDIUM).** `_ensure_open` discovers the first `rich_text` / `checkbox` / `date` property of the database schema; writes target those names with the legacy `"Body"` / `"Done"` / `"Due"` literals retained as fallback for existing-schema users.
+  - **SSE dead `is_disconnected` check + subscriber cap (MEDIUM).** Removed the always-`False` `is_disconnected` poll — Veloce cancels the generator on disconnect. Added `MAX_SSE_SUBSCRIBERS = 200` so `subscribe_events` refuses new subscribers beyond the cap.
 - Remote write-through now serializes against background sync on the same source by acquiring `self._locks[source]` around the `_remote_write` + `_write_cache_row` pair in `mark_done` / `mark_undone` / `set_body` / `set_due`, so an in-flight sync cannot clobber a freshly-written cache row with stale upstream data.
 - `AggregatorService._remote_write` now raises `AdapterError` (not `ReadOnlyError`) when a remote cache row is missing `external_id`, matching the existing `external_url`-missing path; both are cache-corruption symptoms and now surface with the same category.
 - Notion `set_body` translates the Notion-side 400 validation error into a clearer `AdapterError` that hints "database may be missing a 'Body' property" when the response code is `validation_error`, instead of a generic `notion page update failed: 400`.
@@ -41,6 +50,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Removed
 - `Settings.sources_list` property — superseded by `bootstrap._resolve_source_names`, which handles legacy backend mapping and is the single source of truth for the active source list.
+- GitHub item cache is rebuilt on first sync after upgrading. Bug fix for multi-repo issue-number collisions required re-keying by `{owner}/{repo}#{number}`. Local-only state on cached github items (snooze, archive, body edits made through the dashboard) will be reset to provider-canonical values on the next sync.
 
 ### Security
 - `/settings/*` is gated by a signed-cookie session (`notesmcp_session`) tied to `NOTESMCP_MASTER_KEY` via HMAC-SHA256. Sessions invalidate on server restart with a different master key (the HMAC key derives from the env var directly, so a key change invalidates every existing cookie).

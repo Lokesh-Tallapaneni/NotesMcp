@@ -213,6 +213,10 @@ class TodoistSource:
         # `external_id` by TodoistSource sync.
         raise NotImplementedError("todoist webhooks not implemented yet")
 
+    async def close(self) -> None:
+        """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""
+        await self._client.close()
+
     # Internal helpers ---------------------------------------------------
 
     async def _ensure_open(self) -> None:

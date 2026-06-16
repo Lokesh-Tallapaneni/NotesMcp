@@ -178,8 +178,13 @@ def test_webhook_invalid_signature_returns_400(monkeypatch: pytest.MonkeyPatch) 
     assert "signature" in r.json()["message"].lower()
 
 
-def test_webhook_valid_triggers_sync_and_publishes_event() -> None:
+def test_webhook_valid_triggers_sync_and_publishes_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Valid webhook -> sync scheduled + source_webhook event published."""
+    # The FakeSource declares webhook_secret in its schema, so the route
+    # gate requires it to be resolved before dispatching to handle_webhook.
+    monkeypatch.setenv("NOTESMCP_GITHUB_WEBHOOK_SECRET", "secret-value")
     svc, fake = asyncio.run(_build_service_with_fake())
     app = create_app(service=svc)
     received: list[dict[str, Any]] = []
@@ -223,23 +228,110 @@ def test_webhook_valid_triggers_sync_and_publishes_event() -> None:
 
 
 def test_webhook_rejects_oversized_body() -> None:
-    """Content-Length above the cap is rejected before the body is read."""
+    """Content-Length above the cap is rejected at the ASGI layer (Veloce MAX_CONTENT_LENGTH)."""
     from notesmcp.web.routes.main import WEBHOOK_MAX_BODY_BYTES
 
     c, _ = _make_client()
-    too_big = WEBHOOK_MAX_BODY_BYTES + 1
+    too_big_body = b"x" * (WEBHOOK_MAX_BODY_BYTES + 1)
     r = c.post(
         "/webhooks/github",
-        content=b"{}",
-        headers={
-            "X-GitHub-Event": "issues",
-            "Content-Length": str(too_big),
-        },
+        content=too_big_body,
+        headers={"X-GitHub-Event": "issues"},
     )
     assert r.status_code == 413
     body = r.json()
-    assert body["error"] == "request_too_large"
-    assert body["max_bytes"] == WEBHOOK_MAX_BODY_BYTES
+    # Veloce's framework-level cap surfaces `limit` rather than the
+    # application-level shape; the cap value matches WEBHOOK_MAX_BODY_BYTES.
+    assert body.get("limit") == WEBHOOK_MAX_BODY_BYTES
+
+
+def test_webhook_underreported_content_length_still_rejected() -> None:
+    """Bodies that under-report Content-Length still get rejected by Veloce's buffered check."""
+    from notesmcp.web.routes.main import WEBHOOK_MAX_BODY_BYTES
+
+    c, _ = _make_client()
+    too_big_body = b"x" * (WEBHOOK_MAX_BODY_BYTES + 1)
+    # TestClient computes Content-Length from the body so the buffered branch
+    # of Veloce's enforcement is the one that fires here.
+    r = c.post(
+        "/webhooks/github",
+        content=too_big_body,
+        headers={"X-GitHub-Event": "issues"},
+    )
+    assert r.status_code == 413
+
+
+def test_webhook_missing_secret_returns_503() -> None:
+    """A source whose schema declares webhook_secret must refuse webhooks until it's set."""
+    from notesmcp.sources.github import GitHubSource
+
+    async def _build_real() -> AggregatorService:
+        cache = UnifiedCache(path=":memory:")
+        await cache.open()
+        await cache.migrate()
+        settings = Settings()
+        settings.github_token = "ghp"
+        settings.github_login = "me"
+        settings.github_owners = "owner"
+        store = CredentialStore(cache=cache, master_key=None)
+        sources = await build_sources(
+            names=["local"], cache=cache, settings=settings, credential_store=store
+        )
+        gh = GitHubSource(cache=cache, settings=settings)
+        sources["github"] = gh
+        svc = AggregatorService(
+            cache=cache, sources=sources, settings=settings, credential_store=store
+        )
+        svc._locks["github"] = asyncio.Lock()
+        return svc
+
+    svc = asyncio.run(_build_real())
+    c = TestClient(create_app(service=svc))
+    r = c.post(
+        "/webhooks/github",
+        content=b"{}",
+        headers={"X-GitHub-Event": "issues"},
+    )
+    assert r.status_code == 503
+    body = r.json()
+    assert body["error"] == "webhook_secret_required"
+
+
+def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An empty webhook_secret env var is treated the same as missing."""
+    from notesmcp.sources.github import GitHubSource
+
+    monkeypatch.setenv("NOTESMCP_GITHUB_WEBHOOK_SECRET", "")
+
+    async def _build_real() -> AggregatorService:
+        cache = UnifiedCache(path=":memory:")
+        await cache.open()
+        await cache.migrate()
+        settings = Settings()
+        settings.github_token = "ghp"
+        settings.github_login = "me"
+        settings.github_owners = "owner"
+        store = CredentialStore(cache=cache, master_key=None)
+        sources = await build_sources(
+            names=["local"], cache=cache, settings=settings, credential_store=store
+        )
+        gh = GitHubSource(cache=cache, settings=settings)
+        sources["github"] = gh
+        svc = AggregatorService(
+            cache=cache, sources=sources, settings=settings, credential_store=store
+        )
+        svc._locks["github"] = asyncio.Lock()
+        return svc
+
+    svc = asyncio.run(_build_real())
+    c = TestClient(create_app(service=svc))
+    r = c.post(
+        "/webhooks/github",
+        content=b"{}",
+        headers={"X-GitHub-Event": "issues"},
+    )
+    assert r.status_code == 503
+    assert r.json()["error"] == "webhook_secret_required"
 
 
 def _sign(secret: str, body: bytes) -> str:

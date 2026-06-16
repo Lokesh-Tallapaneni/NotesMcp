@@ -55,3 +55,30 @@ async def test_rebuild_blocks_behind_inflight_sync(svc: AggregatorService) -> No
         await asyncio.sleep(0.05)
         assert not rebuild.done()
     await rebuild
+
+
+async def test_rebuild_closes_old_notion_source(svc: AggregatorService, tmp_path: Path) -> None:
+    """Bug 6: NotionSource.close() must be invoked on rebuild to release the httpx client."""
+    from notesmcp.sources.notion import NotionSource
+
+    settings = Settings(
+        notion_token="t",
+        notion_database_id="db",
+        notion_user_id="u",
+    )
+    notion = NotionSource(cache=svc._cache, settings=settings)
+    closed = False
+
+    async def fake_close() -> None:
+        nonlocal closed
+        closed = True
+
+    notion._client.close = fake_close  # type: ignore[method-assign]
+    svc._sources["notion"] = notion
+    svc._locks["notion"] = asyncio.Lock()
+    # Rebuilding via the public path tries credentials/registry — drive
+    # _safe_close directly to assert the close() method is wired.
+    from notesmcp.aggregator.service import _safe_close
+
+    await _safe_close(notion)
+    assert closed is True

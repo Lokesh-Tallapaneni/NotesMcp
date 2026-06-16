@@ -44,6 +44,11 @@ def create_app(*, service: WriteService, settings: Settings | None = None) -> Ve
                     await adapter.close()
 
     app = Veloce(title="NotesMCP", lifespan=_lifespan)
+    # Cap request body size at the wire before dispatch — Veloce buffers the
+    # whole body during dispatch, so per-handler size checks fire too late.
+    from notesmcp.web.routes.main import WEBHOOK_MAX_BODY_BYTES
+
+    app.config["MAX_CONTENT_LENGTH"] = WEBHOOK_MAX_BODY_BYTES
     app.state.service = service
     app.state.settings = settings or Settings()
     app.state.templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))

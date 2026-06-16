@@ -63,8 +63,9 @@ async def test_handle_webhook_valid_signature(cache: UnifiedCache) -> None:
     result = await src.handle_webhook(headers=headers, body=body, secret="s3cret")
     assert result["accepted"] is True
     assert result["triggered_sync"] is True
-    # external_id format must match GitHubSource._upsert_issue: str(number).
-    assert result["changed_item_ids"] == ["42"]
+    # external_id format must match GitHubSource._upsert_issue:
+    # "{owner}/{repo}#{number}" so multi-repo deliveries can't collide.
+    assert result["changed_item_ids"] == ["owner/repo#42"]
     assert "event=issues" in result["detail"]
 
 
@@ -84,14 +85,20 @@ async def test_handle_webhook_ignored_event(cache: UnifiedCache) -> None:
 
 
 @pytest.mark.asyncio
-async def test_handle_webhook_no_secret_skips_verification(cache: UnifiedCache) -> None:
+async def test_handle_webhook_no_secret_logs_but_does_not_block_at_provider(
+    cache: UnifiedCache,
+) -> None:
+    """Provider-level behavior is unchanged when no secret is passed;
+    the receiver route is now the gatekeeper that refuses the webhook
+    when the provider declares a webhook_secret but it's unset."""
     src = _make_source(cache)
     body = json.dumps(_ISSUE_PAYLOAD).encode()
     headers = {"X-GitHub-Event": "issues"}
     result = await src.handle_webhook(headers=headers, body=body, secret=None)
     assert result["accepted"] is True
     assert result["triggered_sync"] is True
-    assert result["changed_item_ids"] == ["42"]
+    # external_id now composite (owner/repo#number) — see Bug 1 fix.
+    assert result["changed_item_ids"] == ["owner/repo#42"]
 
 
 @pytest.mark.asyncio
@@ -107,7 +114,7 @@ async def test_handle_webhook_pull_request_event(cache: UnifiedCache) -> None:
     result = await src.handle_webhook(headers=headers, body=body, secret=None)
     assert result["accepted"] is True
     assert result["triggered_sync"] is True
-    assert result["changed_item_ids"] == ["7"]
+    assert result["changed_item_ids"] == ["owner/repo#7"]
 
 
 @pytest.mark.asyncio

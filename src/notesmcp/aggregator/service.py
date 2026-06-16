@@ -9,7 +9,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -64,6 +64,11 @@ ON_ACCESS_KICK_THROTTLE_SECS = 10
 # headroom; slow consumers see drops logged rather than back-pressure on the
 # publisher.
 SSE_QUEUE_MAXSIZE = 64
+
+# Hard cap on concurrent SSE subscribers — refuses new connections beyond this
+# so a connection flood (or a ghost-subscriber accumulation) cannot exhaust
+# memory.
+MAX_SSE_SUBSCRIBERS = 200
 
 
 def _default_clock() -> datetime:
@@ -164,7 +169,11 @@ class AggregatorService:
         self._background_sync: BackgroundSync | None = None
         # On-access kick bookkeeping: throttle timestamps + strong refs to
         # fire-and-forget tasks (mirrors DashboardService._bg_tasks).
+        # `_kick_pending` is the in-flight set — a concurrent caller observes
+        # it and skips, so the throttle timestamp itself only advances when
+        # a stale source actually gets scheduled.
         self._last_on_access_kick: dict[str, datetime] = {}
+        self._kick_pending: set[str] = set()
         self._on_access_tasks: set[asyncio.Task[Any]] = set()
         # SSE event bus: per-subscriber bounded queue, fanned out from
         # publish_event. In-memory and per-process — multi-worker deployments
@@ -248,6 +257,13 @@ class AggregatorService:
     @asynccontextmanager
     async def subscribe_events(self) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
         """Yield a per-connection event queue; the queue is unregistered on exit."""
+        if len(self._event_subscribers) >= MAX_SSE_SUBSCRIBERS:
+            raise AdapterError(
+                backend="aggregator",
+                message=(
+                    f"sse subscriber cap reached ({MAX_SSE_SUBSCRIBERS}); refusing new subscriber"
+                ),
+            )
         q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=SSE_QUEUE_MAXSIZE)
         self._event_subscribers.add(q)
         try:
@@ -404,27 +420,35 @@ class AggregatorService:
                 and (now - last_kick).total_seconds() < ON_ACCESS_KICK_THROTTLE_SECS
             ):
                 continue
-            # Record the attempt before awaiting so concurrent callers cannot both
-            # pass the throttle and schedule duplicate tasks.
-            self._last_on_access_kick[name] = now
+            # `_kick_pending` blocks a concurrent caller from racing past
+            # sync_status while the first is still in flight, without
+            # advancing the throttle for sources that turn out fresh or
+            # error out — those cases must remain re-checkable immediately.
+            if name in self._kick_pending:
+                continue
+            self._kick_pending.add(name)
             try:
-                status = await source.sync_status()
-            except Exception:
-                logger.warning(
-                    "on_access_sync_status_failed",
+                try:
+                    status = await source.sync_status()
+                except Exception:
+                    logger.warning(
+                        "on_access_sync_status_failed",
+                        extra={"source": name, "trigger": "on_access"},
+                    )
+                    continue
+                if not self.is_stale_at(name, status, now=now):
+                    continue
+                self._last_on_access_kick[name] = now
+                task = asyncio.create_task(self._on_access_sync(name))
+                self._on_access_tasks.add(task)
+                task.add_done_callback(self._on_access_tasks.discard)
+                scheduled.append(name)
+                logger.info(
+                    "on_access_sync_scheduled",
                     extra={"source": name, "trigger": "on_access"},
                 )
-                continue
-            if not self.is_stale_at(name, status, now=now):
-                continue
-            task = asyncio.create_task(self._on_access_sync(name))
-            self._on_access_tasks.add(task)
-            task.add_done_callback(self._on_access_tasks.discard)
-            scheduled.append(name)
-            logger.info(
-                "on_access_sync_scheduled",
-                extra={"source": name, "trigger": "on_access"},
-            )
+            finally:
+                self._kick_pending.discard(name)
         return scheduled
 
     async def _on_access_sync(self, name: str) -> None:
@@ -829,7 +853,12 @@ class AggregatorService:
         source: str | None = None,
     ) -> BulkResult:
         t0 = self._clock()
-        matches = await self.find_items(query, source=source)
+        # Override the caller's limit: the default `ItemQuery.limit=100` would
+        # otherwise silently truncate matches and the bulk op would report
+        # success on a partial set. MAX_BULK_LIMIT+1 lets the guard below fire
+        # exactly when the user really has more than MAX_BULK_LIMIT matches.
+        bulk_query = replace(query, limit=MAX_BULK_LIMIT + 1)
+        matches = await self.find_items(bulk_query, source=source)
         if len(matches) > MAX_BULK_LIMIT:
             raise ValidationError(
                 field="query",

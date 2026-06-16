@@ -84,6 +84,9 @@ class NotionSource:
         )
         self._opened = False
         self._title_prop: str = "Name"
+        self._body_prop: str = "Body"
+        self._done_prop: str = "Done"
+        self._due_prop: str = "Due"
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
 
@@ -186,31 +189,30 @@ class NotionSource:
         await self._patch_done(external_id, False)
 
     async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        """Update the page's "Body" rich_text property.
-
-        Notion stores page content as block children, not as a single property.
-        This writes the simple-text mapping to the conventional "Body" rich_text
-        property — matching what the sync path reads via `_plain_rich_text`.
-        Databases without a "Body" rich_text property surface a clearer
-        AdapterError pointing at the missing schema property.
-        """
+        """Update the page's first rich_text property (discovered from schema)."""
+        await self._ensure_open()
         payload = {
             "properties": {
-                "Body": {
+                self._body_prop: {
                     "rich_text": [{"type": "text", "text": {"content": body}}],
                 }
             }
         }
-        await self._patch_page(external_id, payload, hint_property="Body")
+        await self._patch_page(external_id, payload, hint_property=self._body_prop)
 
     async def set_due(
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
     ) -> None:
-        """Update the page's "Due" date property (None to clear)."""
+        """Update the page's first date property (discovered; None to clear)."""
+        await self._ensure_open()
         date_value: dict[str, Any] | None
         date_value = {"start": due_at.isoformat()} if due_at is not None else None
-        payload = {"properties": {"Due": {"date": date_value}}}
+        payload = {"properties": {self._due_prop: {"date": date_value}}}
         await self._patch_page(external_id, payload)
+
+    async def close(self) -> None:
+        """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""
+        await self._client.close()
 
     async def handle_webhook(
         self,
@@ -227,7 +229,8 @@ class NotionSource:
         raise NotImplementedError("notion webhooks not implemented yet")
 
     async def _patch_done(self, external_id: str, done: bool) -> None:
-        payload = {"properties": {"Done": {"checkbox": done}}}
+        await self._ensure_open()
+        payload = {"properties": {self._done_prop: {"checkbox": done}}}
         await self._patch_page(external_id, payload)
 
     async def _patch_page(
@@ -268,14 +271,19 @@ class NotionSource:
             return
         await self._client.open()
         self._opened = True
-        # Discover the title property name from the database schema; default
-        # "Name" already covers the conventional case.
+        # Discover property names from the database schema so writes target
+        # the user's actual properties rather than the hardcoded defaults.
+        # Prefer the conventional name before falling back to first-of-type:
+        # Notion does not guarantee property order, and databases with two
+        # rich_text columns (e.g. "Body" + "Notes") could otherwise route
+        # writes into the wrong column non-deterministically.
         resp = await self._client.get(f"/v1/databases/{self._database_id}")
         if resp.status_code == 200:
-            for name, spec in resp.json().get("properties", {}).items():
-                if spec.get("type") == "title":
-                    self._title_prop = name
-                    break
+            props = resp.json().get("properties", {})
+            self._title_prop = _discover_prop(props, "title", self._title_prop)
+            self._body_prop = _discover_prop(props, "rich_text", self._body_prop)
+            self._done_prop = _discover_prop(props, "checkbox", self._done_prop)
+            self._due_prop = _discover_prop(props, "date", self._due_prop)
 
     async def _upsert_page(self, page: dict[str, Any], identity: str | None) -> None:
         external_id = str(page["id"])
@@ -283,9 +291,9 @@ class NotionSource:
         item_id = existing or str(new_item_id())
         props = page.get("properties", {}) or {}
         title = _plain_title(props.get(self._title_prop, {}))
-        body = _plain_rich_text(props.get("Body", {}))
-        done = bool((props.get("Done") or {}).get("checkbox"))
-        due_at = _parse_due(props.get("Due", {}))
+        body = _plain_rich_text(props.get(self._body_prop, {}))
+        done = bool((props.get(self._done_prop) or {}).get("checkbox"))
+        due_at = _parse_due(props.get(self._due_prop, {}))
         assigned = _assigned_to_identity(props, identity)
         await self._cache.upsert_item(
             id=item_id,
@@ -309,6 +317,17 @@ class NotionSource:
             if row["external_id"] == external_id:
                 return str(row["id"])
         return None
+
+
+def _discover_prop(props: dict[str, Any], prop_type: str, preferred_name: str) -> str:
+    """Find a property of `prop_type`. Prefer the conventional name; else first match."""
+    candidate = props.get(preferred_name)
+    if isinstance(candidate, dict) and candidate.get("type") == prop_type:
+        return preferred_name
+    for name, spec in props.items():
+        if isinstance(spec, dict) and spec.get("type") == prop_type:
+            return name
+    return preferred_name
 
 
 def _plain_title(prop: dict[str, Any]) -> str:

@@ -216,6 +216,10 @@ class AzureSource:
         # written into `external_id` by AzureSource sync.
         raise NotImplementedError("azure webhooks not implemented yet")
 
+    async def close(self) -> None:
+        """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""
+        await self._client.close()
+
     async def _patch_workitem(self, external_id: str, ops: list[dict[str, Any]]) -> None:
         await self._ensure_open()
         resp = await self._client.patch_json_patch(f"/wit/workitems/{external_id}", ops=ops)

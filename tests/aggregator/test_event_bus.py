@@ -8,9 +8,14 @@ from typing import Any
 import pytest
 
 from notesmcp.aggregator.registry import build_sources
-from notesmcp.aggregator.service import SSE_QUEUE_MAXSIZE, AggregatorService
+from notesmcp.aggregator.service import (
+    MAX_SSE_SUBSCRIBERS,
+    SSE_QUEUE_MAXSIZE,
+    AggregatorService,
+)
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.errors import AdapterError
 from notesmcp.credentials.store import CredentialStore
 
 
@@ -70,6 +75,25 @@ async def test_slow_subscriber_does_not_block_publish(
             await asyncio.wait_for(svc.publish_event({"type": "overflow"}), timeout=0.5)
         assert any("sse_subscriber_slow" in r.message for r in caplog.records)
         assert q.qsize() == SSE_QUEUE_MAXSIZE
+
+
+@pytest.mark.asyncio
+async def test_subscribe_refuses_beyond_max_subscribers() -> None:
+    """Bug 8: a subscriber flood beyond MAX_SSE_SUBSCRIBERS must be refused."""
+    svc = await _build_service()
+    # Fill the slot table to the cap.
+    queues = []
+    cms = [svc.subscribe_events() for _ in range(MAX_SSE_SUBSCRIBERS)]
+    try:
+        for cm in cms:
+            queues.append(await cm.__aenter__())
+        assert len(svc._event_subscribers) == MAX_SSE_SUBSCRIBERS
+        with pytest.raises(AdapterError):
+            async with svc.subscribe_events():
+                pass
+    finally:
+        for cm in cms:
+            await cm.__aexit__(None, None, None)
 
 
 @pytest.mark.asyncio

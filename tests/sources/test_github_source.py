@@ -51,7 +51,7 @@ async def test_github_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     assert result.items_upserted == 1
     rows = await cache.find_items_raw(source="github")
     assert len(rows) == 1
-    assert rows[0]["external_id"] == "42"
+    assert rows[0]["external_id"] == "owner/repo#42"
     assert rows[0]["assigned_to_me"] == 1
     assert rows[0]["external_url"] == _ISSUE["html_url"]
 

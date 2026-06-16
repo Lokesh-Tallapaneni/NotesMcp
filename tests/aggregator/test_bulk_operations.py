@@ -195,6 +195,22 @@ async def test_bulk_snooze_respects_source_filter(svc) -> None:
 
 
 @pytest.mark.asyncio
+async def test_bulk_archive_does_not_silently_truncate_at_default_limit(svc) -> None:
+    """A bulk op with the default `ItemQuery.limit=100` must not silently truncate.
+
+    Regression for Bug 4 — `_run_bulk` previously honored the caller's limit
+    and reported `matched=100, applied=100` even when 800 rows matched.
+    """
+    for i in range(800):
+        await _seed_item(svc, item_id=f"L{i:04d}", source="local")
+
+    result = await svc.bulk_archive(query=ItemQuery(is_task=True, done=False))
+    assert result.matched == 800
+    assert result.applied == 800
+    assert result.skipped == 0
+
+
+@pytest.mark.asyncio
 async def test_skipped_items_capped_at_50(svc) -> None:
     for i in range(60):
         await _seed_item(svc, item_id=f"G{i:02d}", source="github")

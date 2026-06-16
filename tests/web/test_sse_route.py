@@ -78,3 +78,20 @@ async def test_sse_payload_is_json_for_each_event() -> None:
         await svc.publish_event(payload)
         event = await asyncio.wait_for(q.get(), timeout=0.5)
     assert json.dumps(event) == serialised
+
+
+def test_sse_route_returns_503_when_subscriber_ceiling_reached() -> None:
+    """An over-cap client must see a clean 503 instead of a broken stream."""
+    from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS
+
+    svc = asyncio.run(_build_service())
+    # Saturate the subscriber set directly — using `subscribe_events` would
+    # require keeping the contexts alive for the duration of the request.
+    for _ in range(MAX_SSE_SUBSCRIBERS):
+        svc._event_subscribers.add(asyncio.Queue(maxsize=1))
+    c = TestClient(create_app(service=svc))
+    r = c.get("/api/events")
+    assert r.status_code == 503
+    body = r.json()
+    assert body["code"] == "too_many_subscribers"
+    assert body["max"] == MAX_SSE_SUBSCRIBERS
