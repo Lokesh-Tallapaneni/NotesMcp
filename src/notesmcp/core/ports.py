@@ -1,7 +1,12 @@
-from typing import Protocol, TypedDict, runtime_checkable
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict, runtime_checkable
 
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+
+if TYPE_CHECKING:
+    from notesmcp.aggregator.provider import SyncResult
 
 
 class BackendInfo(TypedDict):
@@ -56,3 +61,25 @@ class StorageAdapter(Protocol):
     async def list_blocked_by_item(self, item_id: ItemId) -> list[ItemId]: ...
 
     async def search(self, text: str, limit: int = 50) -> list[Item]: ...
+
+
+@runtime_checkable
+class RemoteAdapter(StorageAdapter, Protocol):
+    """StorageAdapter that fronts a remote backend and exposes sync diagnostics."""
+
+    async def sync(self) -> None: ...
+    async def sync_status(self) -> dict[str, Any]: ...
+
+
+@runtime_checkable
+class SyncService(Protocol):
+    """Dispatch surface for per-source sync triggers.
+
+    Two implementers: ``AggregatorService`` (multi-source) and
+    ``SingleBackendSyncAdapter`` (single ItemService-backed adapter).
+    Keeps ``operations/backends.py`` and the dashboard route free of
+    ``isinstance`` branching.
+    """
+
+    async def sync_source(self, name: str) -> SyncResult: ...
+    async def sync_all(self) -> dict[str, SyncResult]: ...

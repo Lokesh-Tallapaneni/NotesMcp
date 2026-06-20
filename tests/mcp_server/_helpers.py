@@ -20,7 +20,6 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.mcp_server.server import build_mcp_app
-from notesmcp.mcp_server.tools import build_tools
 from notesmcp.serialization import serialize_item
 
 
@@ -41,7 +40,7 @@ async def make_service(clock: Any = None) -> AggregatorService:
 
 async def make_server(svc: AggregatorService) -> MCPServer:
     """Build an MCPServer driving the production app and complete the handshake."""
-    app = build_mcp_app(svc, build_tools(svc))
+    app = build_mcp_app(svc)
     server = MCPServer(app)
     await server.handle_message(
         {

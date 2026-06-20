@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
-
+from notesmcp.adapters._http_errors import translate_http_error
+from notesmcp.adapters._row_utils import parse_tag_csv as _parse_tag_csv
+from notesmcp.adapters.github._constants import CloseReason, IssueState
 from notesmcp.adapters.github._mapping import (
     UNSET,
     issue_label_names,
@@ -20,9 +20,12 @@ from notesmcp.adapters.github._mapping import (
     milestone_to_cache_row,
 )
 from notesmcp.adapters.github._row import (
+    item_to_cache_params,
+    project_to_cache_params,
     row_to_item,
     row_to_project,
     row_to_tag,
+    tag_to_cache_params,
 )
 from notesmcp.adapters.github.cache import _Cache
 from notesmcp.adapters.github.client import _GitHubClient
@@ -31,7 +34,6 @@ from notesmcp.core.errors import (
     ConflictError,
     CycleError,
     NotFoundError,
-    ValidationError,
 )
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
@@ -99,7 +101,7 @@ class GitHubAdapter:
         await self._sync_labels()
         await self._sync_milestones()
         await self._sync_issues()
-        await self._cache.set_last_sync_at(datetime.now(UTC).isoformat())
+        await self._cache.set_sync_state("last_sync_at", datetime.now(UTC).isoformat())
         logger.info(
             "github sync completed",
             extra={
@@ -134,21 +136,22 @@ class GitHubAdapter:
             if existing_id is not None:
                 row["id"] = existing_id
                 # Preserve local-only parent_id during re-sync
-                existing_rows = await self._cache.list_project_rows(include_archived=True)
-                existing = next((r for r in existing_rows if r["id"] == existing_id), None)
+                existing = await self._cache.get_project_row(existing_id)
                 if existing is not None:
                     row["parent_id"] = existing.get("parent_id")
             await self._cache.upsert_project(row)
 
     async def _sync_issues(self) -> None:
         params: dict[str, Any] = {"state": "all", "per_page": 100}
-        last = await self._cache.get_last_sync_at()
+        last = await self._cache.get_sync_state("last_sync_at")
         if last is not None:
             params["since"] = last
         issues = await self._client.get_paginated(
             f"/repos/{self._owner}/{self._repo}/issues",
             params=params,
         )
+        # Prefetch label name -> tag id once; labels were synced just above.
+        tag_map = {r["name"]: r["id"] for r in await self._cache.list_tag_rows()}
         for issue in issues:
             # Skip pull requests (the issues endpoint includes them).
             if "pull_request" in issue:
@@ -157,25 +160,18 @@ class GitHubAdapter:
             existing_id = await self._cache.get_item_id_by_gh_number(row["gh_number"])
             if existing_id is not None:
                 row["id"] = existing_id
-                existing_row = await self._cache.get_item_row(existing_id)
-                if existing_row is not None:
-                    # Preserve local-only fields the API does not know about.
-                    row["due_at"] = existing_row["due_at"]
-                    row["snoozed_until"] = existing_row["snoozed_until"]
-                    row["archived"] = existing_row["archived"]
-            # Resolve milestone link via existing project id if the cache uses
-            # a different (service-provided) id for this milestone.
+            # Resolve milestone link to an existing project row; if the milestone
+            # was not synced (race), null project_id rather than emit an orphan FK.
             if row["project_id"] is not None and issue.get("milestone"):
                 ms_id = await self._cache.get_project_id_by_gh_milestone_id(
                     int(issue["milestone"]["number"])
                 )
-                if ms_id is not None:
-                    row["project_id"] = ms_id
-            await self._cache.upsert_item(row)
-            # Replace label set in cache.
+                row["project_id"] = ms_id
+            await self._cache.upsert_item_preserving_local(row)
+            # Replace label set in cache using the prefetched name -> id map.
             label_tag_ids: set[str] = set()
             for label_name in issue_label_names(issue):
-                tid = await self._cache.get_tag_id_by_name(label_name)
+                tid = tag_map.get(label_name)
                 if tid:
                     label_tag_ids.add(tid)
             await self._cache.set_item_tag_ids(row["id"], label_tag_ids)
@@ -197,49 +193,40 @@ class GitHubAdapter:
             item, label_names=label_names, milestone_gh_id=milestone_gh_id
         )
         resp = await self._client.post(f"/repos/{self._owner}/{self._repo}/issues", json=body)
-        if resp.status_code == 422:
-            raise ValidationError(field="payload", reason=self._error_msg(resp))
         if resp.status_code != 201:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"create issue failed: {resp.status_code} {self._error_msg(resp)}",
-            )
+            raise translate_http_error(resp, backend=_BACKEND, what="create issue")
         issue = resp.json()
-        row = issue_to_cache_row(issue, etag=resp.headers.get("ETag"))
-        # Override deterministic id with the service-provided id
-        row["id"] = item.id
-        # Override deterministic project_id with the service-provided one — the
-        # FK in gh_items.project_id references gh_projects.id, which uses the
-        # service id (not the gh-milestone-{number} key).
-        row["project_id"] = item.project_id
-        # Re-overlay local-only fields from the inbound Item
-        row["due_at"] = item.due_at.isoformat() if item.due_at else None
-        row["snoozed_until"] = item.snoozed_until.isoformat() if item.snoozed_until else None
-        row["archived"] = 1 if item.archived else 0
-        # Close after creation if the item was already marked done
-        if item.done and issue["state"] != "closed":
+        gh_number = int(issue["number"])
+        state = IssueState(issue["state"])
+        closed_at_iso: str | None = issue.get("closed_at")
+        api_updated_at: str = issue["updated_at"]
+        api_created_at: str = issue["created_at"]
+        etag: str | None = resp.headers.get("ETag")
+        if item.done and state != IssueState.CLOSED:
             patch_resp = await self._client.patch(
-                f"/repos/{self._owner}/{self._repo}/issues/{issue['number']}",
-                json={"state": "closed", "state_reason": "completed"},
+                f"/repos/{self._owner}/{self._repo}/issues/{gh_number}",
+                json={
+                    "state": IssueState.CLOSED.value,
+                    "state_reason": CloseReason.COMPLETED.value,
+                },
             )
             if patch_resp.status_code != 200:
-                raise AdapterError(
-                    backend=_BACKEND,
-                    message=(
-                        f"close-after-create failed: {patch_resp.status_code} "
-                        f"{self._error_msg(patch_resp)}"
-                    ),
-                )
-            row.update(
-                state="closed",
-                closed_at=patch_resp.json().get("closed_at"),
-                updated_at=patch_resp.json().get("updated_at", row["updated_at"]),
-                etag=patch_resp.headers.get("ETag"),
-            )
-        try:
-            await self._cache.upsert_item(row)
-        except sqlite3.IntegrityError as e:
-            raise ConflictError(f"item {item.id} cache write failed: {e}") from e
+                raise translate_http_error(patch_resp, backend=_BACKEND, what="close-after-create")
+            patch_json = patch_resp.json()
+            state = IssueState.CLOSED
+            closed_at_iso = patch_json.get("closed_at")
+            api_updated_at = patch_json.get("updated_at", api_updated_at)
+            etag = patch_resp.headers.get("ETag")
+        row = item_to_cache_params(
+            item,
+            gh_number=gh_number,
+            state=state,
+            closed_at=closed_at_iso,
+            etag=etag,
+            created_at=api_created_at,
+            updated_at=api_updated_at,
+        )
+        await self._cache.upsert_item(row)
         await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
     async def update_item(self, item: Item) -> None:
@@ -250,12 +237,12 @@ class GitHubAdapter:
         new_milestone_gh_id = await self._resolve_milestone(item.project_id)
         label_names = await self._resolve_label_names(item.tag_ids)
         # Decide state field
-        currently_closed = current["state"] == "closed"
+        currently_closed = current["state"] == IssueState.CLOSED.value
         state_field: str | None = None
         if item.done and not currently_closed:
-            state_field = "closed"
+            state_field = IssueState.CLOSED.value
         elif not item.done and currently_closed:
-            state_field = "open"
+            state_field = IssueState.OPEN.value
         # Only send milestone if it changed
         milestone_field: Any = (
             new_milestone_gh_id if current["project_id"] != item.project_id else UNSET
@@ -267,27 +254,26 @@ class GitHubAdapter:
             state=state_field,
         )
         # state_reason rider when closing
-        if state_field == "closed":
-            body["state_reason"] = "completed"
+        if state_field == IssueState.CLOSED.value:
+            body["state_reason"] = CloseReason.COMPLETED.value
         resp = await self._client.patch(
             f"/repos/{self._owner}/{self._repo}/issues/{gh_number}", json=body
         )
         if resp.status_code == 404:
             raise NotFoundError(f"item {item.id} not found on GitHub")
-        if resp.status_code == 422:
-            raise ValidationError(field="payload", reason=self._error_msg(resp))
         if resp.status_code != 200:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"update failed: {resp.status_code} {self._error_msg(resp)}",
-            )
+            raise translate_http_error(resp, backend=_BACKEND, what="update")
         issue = resp.json()
-        row = issue_to_cache_row(issue, etag=resp.headers.get("ETag"))
-        row["id"] = item.id
-        row["project_id"] = item.project_id
-        row["due_at"] = item.due_at.isoformat() if item.due_at else None
-        row["snoozed_until"] = item.snoozed_until.isoformat() if item.snoozed_until else None
-        row["archived"] = 1 if item.archived else 0
+        api_state = IssueState(issue["state"])
+        row = item_to_cache_params(
+            item,
+            gh_number=gh_number,
+            state=api_state,
+            closed_at=issue.get("closed_at"),
+            etag=resp.headers.get("ETag"),
+            created_at=issue["created_at"],
+            updated_at=issue["updated_at"],
+        )
         await self._cache.upsert_item(row)
         await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
 
@@ -320,66 +306,47 @@ class GitHubAdapter:
 
     # Projects -----------------------------------------------------------
     async def get_project(self, project_id: ProjectId) -> Project:
-        rows = await self._cache.list_project_rows(include_archived=True)
-        for r in rows:
-            if r["id"] == project_id:
-                return row_to_project(r)
-        raise NotFoundError(f"project {project_id} not found")
+        row = await self._cache.get_project_row(str(project_id))
+        if row is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return row_to_project(row)
 
     async def create_project(self, project: Project) -> None:
-        existing = await self._cache.list_project_rows(include_archived=True)
-        if any(r["id"] == str(project.id) for r in existing):
+        if await self._cache.get_project_row(str(project.id)) is not None:
             raise ConflictError(f"project {project.id} already exists")
         # parent_id is cache-only; verify parent exists locally if set
-        if project.parent_id is not None and not any(
-            r["id"] == str(project.parent_id) for r in existing
+        if (
+            project.parent_id is not None
+            and await self._cache.get_project_row(str(project.parent_id)) is None
         ):
             raise NotFoundError(f"parent project {project.parent_id} not found")
         body = {
             "title": project.name,
-            "state": "closed" if project.archived else "open",
+            "state": IssueState.CLOSED.value if project.archived else IssueState.OPEN.value,
         }
         resp = await self._client.post(f"/repos/{self._owner}/{self._repo}/milestones", json=body)
-        if resp.status_code == 422:
-            raise ValidationError(field="payload", reason=self._error_msg(resp))
         if resp.status_code != 201:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"create milestone failed: {resp.status_code} {self._error_msg(resp)}",
-            )
+            raise translate_http_error(resp, backend=_BACKEND, what="create milestone")
         milestone = resp.json()
-        row = milestone_to_cache_row(milestone)
-        row["id"] = project.id  # preserve service-provided id
-        row["parent_id"] = str(project.parent_id) if project.parent_id else None
-        try:
-            await self._cache.upsert_project(row)
-        except sqlite3.IntegrityError as e:
-            raise ConflictError(f"project {project.id} cache write failed: {e}") from e
+        row = project_to_cache_params(
+            project,
+            gh_milestone_id=int(milestone["number"]),
+            created_at=milestone["created_at"],
+            updated_at=milestone["updated_at"],
+        )
+        await self._cache.upsert_project(row)
 
     async def update_project(self, project: Project) -> None:
-        # Cycle detection: walk parent_id ancestry in the cache
-        if project.parent_id is not None:
-            cursor: str | None = str(project.parent_id)
-            seen: set[str] = set()
-            while cursor is not None:
-                if cursor == str(project.id):
-                    raise CycleError(f"project {project.id} parent would create cycle")
-                if cursor in seen:
-                    break
-                seen.add(cursor)
-                rows = await self._cache.list_project_rows(include_archived=True)
-                next_cursor: str | None = None
-                for r in rows:
-                    if r["id"] == cursor:
-                        next_cursor = r.get("parent_id")
-                        break
-                cursor = next_cursor
+        if project.parent_id is not None and await self._cache.has_project_ancestor_cycle(
+            str(project.id), str(project.parent_id)
+        ):
+            raise CycleError(f"project {project.id} parent would create cycle")
         gh_number = await self._cache.get_project_gh_id(project.id)
         if gh_number is None:
             raise NotFoundError(f"project {project.id} not found")
         body = {
             "title": project.name,
-            "state": "closed" if project.archived else "open",
+            "state": IssueState.CLOSED.value if project.archived else IssueState.OPEN.value,
         }
         resp = await self._client.patch(
             f"/repos/{self._owner}/{self._repo}/milestones/{gh_number}",
@@ -387,13 +354,8 @@ class GitHubAdapter:
         )
         if resp.status_code == 404:
             raise NotFoundError(f"project {project.id} not found on GitHub")
-        if resp.status_code == 422:
-            raise ValidationError(field="payload", reason=self._error_msg(resp))
         if resp.status_code != 200:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"update milestone failed: {resp.status_code} {self._error_msg(resp)}",
-            )
+            raise translate_http_error(resp, backend=_BACKEND, what="update milestone")
         milestone = resp.json()
         row = milestone_to_cache_row(milestone)
         row["id"] = project.id
@@ -406,23 +368,13 @@ class GitHubAdapter:
             raise NotFoundError(f"project {project_id} not found")
         resp = await self._client.patch(
             f"/repos/{self._owner}/{self._repo}/milestones/{gh_number}",
-            json={"state": "closed"},
+            json={"state": IssueState.CLOSED.value},
         )
         if resp.status_code == 404:
             raise NotFoundError(f"project {project_id} not found on GitHub")
         if resp.status_code != 200:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"archive milestone failed: {resp.status_code} {self._error_msg(resp)}",
-            )
-        milestone = resp.json()
-        row = milestone_to_cache_row(milestone)
-        row["id"] = project_id
-        # Preserve existing parent_id (archive doesn't change hierarchy)
-        existing_rows = await self._cache.list_project_rows(include_archived=True)
-        existing = next((r for r in existing_rows if r["id"] == str(project_id)), None)
-        row["parent_id"] = existing.get("parent_id") if existing else None
-        await self._cache.upsert_project(row)
+            raise translate_http_error(resp, backend=_BACKEND, what="archive milestone")
+        await self._cache.set_project_archived(str(project_id), True)
 
     async def list_projects(self, include_archived: bool = False) -> list[Project]:
         rows = await self._cache.list_project_rows(include_archived=include_archived)
@@ -447,15 +399,13 @@ class GitHubAdapter:
                 )
             label = get_resp.json()
         elif resp.status_code != 201:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"create label failed: {resp.status_code} {self._error_msg(resp)}",
-            )
+            raise translate_http_error(resp, backend=_BACKEND, what="create label")
         else:
             label = resp.json()
-        row = label_to_cache_row(label)
-        await self._cache.upsert_tag(row)
-        return Tag(id=TagId(row["id"]), name=label["name"])
+        gh_label_id = int(label["id"])
+        tag = Tag(id=TagId(f"gh-label-{gh_label_id}"), name=label["name"])
+        await self._cache.upsert_tag(tag_to_cache_params(tag, gh_label_id=gh_label_id))
+        return tag
 
     async def list_tags(self) -> list[Tag]:
         rows = await self._cache.list_tag_rows()
@@ -490,20 +440,14 @@ class GitHubAdapter:
 
     async def sync_status(self) -> dict[str, Any]:
         """Diagnostic snapshot of cache state and rate-limit. No API call."""
-        last_sync = await self._cache.get_last_sync_at()
-        item_rows = await self._cache.find_item_rows(
-            include_archived=True, include_snoozed=True, limit=10_000
+        base = await self._cache.base_sync_status(
+            projects_key="milestones_cached", tags_key="labels_cached"
         )
-        project_rows = await self._cache.list_project_rows(include_archived=True)
-        tag_rows = await self._cache.list_tag_rows()
         return {
             "backend": _BACKEND,
             "owner": self._owner,
             "repo": self._repo,
-            "last_sync_at": last_sync,
-            "items_cached": len(item_rows),
-            "milestones_cached": len(project_rows),
-            "labels_cached": len(tag_rows),
+            **base,
             "ratelimit_remaining": self._client.ratelimit_remaining,
             "ratelimit_resets_at": self._client.ratelimit_resets_at,
         }
@@ -526,22 +470,6 @@ class GitHubAdapter:
                 raise NotFoundError(f"tag {tid} not found")
             names.append(name)
         return names
-
-    @staticmethod
-    def _error_msg(resp: httpx.Response) -> str:
-        try:
-            data = resp.json()
-            if isinstance(data, dict):
-                return str(data.get("message", resp.text[:200]))
-        except ValueError:
-            pass
-        return resp.text[:200]
-
-
-def _parse_tag_csv(value: str) -> frozenset[TagId]:
-    if not value:
-        return frozenset()
-    return frozenset(TagId(t) for t in value.split(","))
 
 
 __all__ = ["GitHubAdapter"]

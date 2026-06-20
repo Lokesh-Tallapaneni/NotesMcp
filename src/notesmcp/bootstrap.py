@@ -134,40 +134,43 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             request_timeout=settings.notion_request_timeout,
         )
     elif settings.storage_backend == "dropbox":
-        from notesmcp.adapters.blob import DropboxAdapter
+        from notesmcp.adapters.blob import BlobAdapter
 
         assert settings.dropbox_token is not None
-        adapter = DropboxAdapter(
+        adapter = BlobAdapter.for_store(
+            "dropbox",
+            cache_path=settings.blob_cache_path,
             token=settings.dropbox_token,
             path=settings.dropbox_path,
-            cache_path=settings.blob_cache_path,
             request_timeout=settings.blob_request_timeout,
         )
     elif settings.storage_backend == "s3":
-        from notesmcp.adapters.blob import S3Adapter
+        from notesmcp.adapters.blob import BlobAdapter
 
         assert settings.s3_bucket is not None
         assert settings.s3_region is not None
         assert settings.s3_access_key_id is not None
         assert settings.s3_secret_access_key is not None
-        adapter = S3Adapter(
+        adapter = BlobAdapter.for_store(
+            "s3",
+            cache_path=settings.blob_cache_path,
             bucket=settings.s3_bucket,
             key=settings.s3_key,
             region=settings.s3_region,
             access_key_id=settings.s3_access_key_id,
             secret_access_key=settings.s3_secret_access_key,
-            cache_path=settings.blob_cache_path,
             request_timeout=settings.blob_request_timeout,
         )
     elif settings.storage_backend == "gdrive":
-        from notesmcp.adapters.blob import GoogleDriveAdapter
+        from notesmcp.adapters.blob import BlobAdapter
 
         assert settings.gdrive_token is not None
         assert settings.gdrive_file_id is not None
-        adapter = GoogleDriveAdapter(
+        adapter = BlobAdapter.for_store(
+            "gdrive",
+            cache_path=settings.blob_cache_path,
             token=settings.gdrive_token,
             file_id=settings.gdrive_file_id,
-            cache_path=settings.blob_cache_path,
             request_timeout=settings.blob_request_timeout,
         )
     else:

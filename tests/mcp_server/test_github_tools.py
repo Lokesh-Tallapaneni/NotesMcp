@@ -12,8 +12,9 @@ import pytest_asyncio
 import respx
 
 from notesmcp.adapters.github import GitHubAdapter
+from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
-from notesmcp.mcp_server.tools import ToolError, Tools, build_tools
+from notesmcp.operations.backends import github_sync, github_sync_status
 from tests.core.fake_adapter import FakeAdapter
 
 pytestmark = pytest.mark.asyncio
@@ -24,8 +25,8 @@ def _clock() -> datetime:
 
 
 @pytest_asyncio.fixture
-async def gh_tools(tmp_path: Path) -> AsyncIterator[Tools]:
-    """Tools wired to a real GitHubAdapter against a respx-mocked GitHub."""
+async def gh_svc(tmp_path: Path) -> AsyncIterator[ItemService]:
+    """ItemService wired to a real GitHubAdapter against a respx-mocked GitHub."""
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         mock.get("/repos/o/r", name="probe").mock(
             return_value=httpx.Response(200, json={}, headers={"X-RateLimit-Remaining": "4999"})
@@ -51,28 +52,28 @@ async def gh_tools(tmp_path: Path) -> AsyncIterator[Tools]:
         )
         await adapter.open()
         try:
-            yield build_tools(ItemService(adapter=adapter, clock=_clock))
+            yield ItemService(adapter=adapter, clock=_clock)
         finally:
             await adapter.close()
 
 
 @pytest_asyncio.fixture
-async def fake_tools() -> Tools:
-    """Tools wired to a non-GitHub adapter (FakeAdapter)."""
-    return build_tools(ItemService(adapter=FakeAdapter(), clock=_clock))
+async def fake_svc() -> ItemService:
+    """ItemService wired to a non-GitHub adapter (FakeAdapter)."""
+    return ItemService(adapter=FakeAdapter(), clock=_clock)
 
 
-async def test_github_sync_dispatches_to_adapter(gh_tools: Tools) -> None:
-    result = await gh_tools.github_sync()
+async def test_github_sync_dispatches_to_adapter(gh_svc: ItemService) -> None:
+    result = await github_sync(gh_svc)
     assert result["ok"] is True
     assert "duration_ms" in result
     assert isinstance(result["duration_ms"], int)
 
 
 async def test_github_sync_status_returns_diagnostic_snapshot(
-    gh_tools: Tools,
+    gh_svc: ItemService,
 ) -> None:
-    status = await gh_tools.github_sync_status()
+    status = await github_sync_status(gh_svc)
     assert status["backend"] == "github"
     assert status["owner"] == "o"
     assert status["repo"] == "r"
@@ -84,17 +85,16 @@ async def test_github_sync_status_returns_diagnostic_snapshot(
 
 
 async def test_github_sync_rejects_non_github_backend(
-    fake_tools: Tools,
+    fake_svc: ItemService,
 ) -> None:
-    with pytest.raises(ToolError) as ei:
-        await fake_tools.github_sync()
-    assert ei.value.code == "adapter_error"
-    assert "github" in str(ei.value).lower()
+    with pytest.raises(AdapterError) as ei:
+        await github_sync(fake_svc)
+    assert ei.value.backend == "github"
 
 
 async def test_github_sync_status_rejects_non_github_backend(
-    fake_tools: Tools,
+    fake_svc: ItemService,
 ) -> None:
-    with pytest.raises(ToolError) as ei:
-        await fake_tools.github_sync_status()
-    assert ei.value.code == "adapter_error"
+    with pytest.raises(AdapterError) as ei:
+        await github_sync_status(fake_svc)
+    assert ei.value.backend == "github"

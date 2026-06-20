@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from notesmcp.mcp_server.tools import ToolError, build_tools
+from notesmcp.core.errors import ToolError
+from notesmcp.operations.state import set_due
 from tests.mcp_server._helpers import (
     McpToolError,
     add_item_via_service,
@@ -57,16 +58,13 @@ async def test_snooze_iso() -> None:
 
 
 async def test_set_due_clear() -> None:
-    # `set_due` is still a Tools-class method, so we call it directly to keep
-    # this assertion at the same layer as the original test.
     svc = await make_service(clock=_fixed_clock)
-    tools = build_tools(svc)
     task = await add_item_via_service(svc, title="t", is_task=True)
-    await tools.set_due(item_id=task["id"], due="2026-05-20T09:00:00+00:00")
-    cleared = await tools.set_due(item_id=task["id"], due=None)
+    await set_due(svc, item_id=task["id"], due="2026-05-20T09:00:00+00:00")
+    cleared = await set_due(svc, item_id=task["id"], due=None)
     assert cleared["due_at"] is None
 
 
-def test_tool_error_is_still_exported_for_handlers() -> None:
-    """The MCP wrapper still translates ToolError on Tools-class handlers."""
+def test_tool_error_lives_in_core_errors() -> None:
+    """ToolError now lives in core.errors as the canonical {code, message, details} shape."""
     assert issubclass(ToolError, Exception)

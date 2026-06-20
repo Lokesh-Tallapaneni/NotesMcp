@@ -173,28 +173,16 @@ class DashboardService:
         sf: str | None = source_filter if agg is not None else None
 
         stale_days = self._settings.dashboard_stale_task_days
-        if agg is not None:
-            all_items_task = asyncio.create_task(
-                agg.find_items(ItemQuery(limit=10_000, include_snoozed=True), source=sf)
-            )
-            projects_task = asyncio.create_task(agg.list_projects(source=sf))
-            today_task = asyncio.create_task(agg.today(source=sf))
-            recent_task = asyncio.create_task(agg.recent_activity(limit=10, source=sf))
-            ready_task = asyncio.create_task(agg.ready_to_work(limit=5, source=sf))
-            stale_task = asyncio.create_task(
-                agg.stale_open_tasks(min_age_days=stale_days, limit=5, source=sf)
-            )
-        else:
-            all_items_task = asyncio.create_task(
-                self._svc.find_items(ItemQuery(limit=10_000, include_snoozed=True))
-            )
-            projects_task = asyncio.create_task(self._svc.list_projects())
-            today_task = asyncio.create_task(self._svc.today())
-            recent_task = asyncio.create_task(self._svc.recent_activity(limit=10))
-            ready_task = asyncio.create_task(self._svc.ready_to_work(limit=5))
-            stale_task = asyncio.create_task(
-                self._svc.stale_open_tasks(min_age_days=stale_days, limit=5)
-            )
+        all_items_task = asyncio.create_task(
+            self._svc.find_items(ItemQuery(limit=10_000, include_snoozed=True), source=sf)
+        )
+        projects_task = asyncio.create_task(self._svc.list_projects(source=sf))
+        today_task = asyncio.create_task(self._svc.today(source=sf))
+        recent_task = asyncio.create_task(self._svc.recent_activity(limit=10, source=sf))
+        ready_task = asyncio.create_task(self._svc.ready_to_work(limit=5, source=sf))
+        stale_task = asyncio.create_task(
+            self._svc.stale_open_tasks(min_age_days=stale_days, limit=5, source=sf)
+        )
         tags_task = asyncio.create_task(self._svc.list_tags())
 
         all_items = await all_items_task
@@ -435,7 +423,7 @@ class DashboardService:
         """Map item id → source name. Empty for non-aggregator services (all 'local')."""
         if agg is None:
             return {}
-        rows = await agg._cache.find_items_raw(
+        rows = await agg.cache.find_items_raw(
             include_snoozed=True, include_archived=True, limit=10_000
         )
         return {str(r["id"]): str(r["source"]) for r in rows}

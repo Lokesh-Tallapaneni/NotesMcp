@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 
 import dateparser
 
+from notesmcp.core.errors import ValidationError
+
 
 def parse_when(
     value: str | datetime | None,
@@ -32,3 +34,19 @@ def parse_when(
     if parsed is None:
         raise ValueError(f"unrecognized date: {value!r}")
     return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def require_when(
+    field: str,
+    raw: str,
+    *,
+    relative_to: datetime | None = None,
+) -> datetime:
+    """Parse a required date input; raise ValidationError for empty/unparseable input."""
+    try:
+        when = parse_when(raw, relative_to=relative_to)
+    except ValueError as e:
+        raise ValidationError(field=field, reason="must be ISO 8601 or natural language") from e
+    if when is None:
+        raise ValidationError(field=field, reason="must be ISO 8601 or natural language")
+    return when

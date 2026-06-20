@@ -34,7 +34,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from notesmcp.adapters.blob import DropboxAdapter
+from notesmcp.adapters.blob import BlobAdapter
 from notesmcp.core.ids import new_item_id, new_project_id
 from notesmcp.core.models import Item, Project
 
@@ -63,7 +63,7 @@ async def smoke() -> int:
     cache_path = Path(tempfile.mkdtemp(prefix="nsmoke_")) / "cache.db"
     print(f"[1] cache_path = {cache_path}")
 
-    adapter = DropboxAdapter(token=token, path=path, cache_path=cache_path)
+    adapter = BlobAdapter.for_store("dropbox", cache_path=cache_path, token=token, path=path)
     await adapter.open()
     try:
         print("[2] adapter open OK")

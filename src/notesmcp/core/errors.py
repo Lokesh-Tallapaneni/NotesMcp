@@ -1,8 +1,20 @@
 """Project-rooted exception hierarchy."""
 
+from typing import Any
+
 
 class NotesMCPError(Exception):
     """Base class for all NotesMCP domain errors."""
+
+
+class ToolError(Exception):
+    """Stable {code, message, details} shape used across MCP and HTTP transports."""
+
+    def __init__(self, code: str, message: str, details: dict[str, Any] | None = None) -> None:
+        self.code = code
+        self.message = message
+        self.details = details or {}
+        super().__init__(message)
 
 
 class NotFoundError(NotesMCPError):
@@ -55,6 +67,7 @@ __all__ = [
     "NotFoundError",
     "NotesMCPError",
     "ReadOnlyError",  # noqa: F822 — exported via __getattr__ (PEP 562)
+    "ToolError",
     "ValidationError",
 ]
 

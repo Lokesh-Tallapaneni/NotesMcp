@@ -13,11 +13,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, ClassVar
 
 import aiosqlite
 
-from notesmcp.core.errors import AdapterError
+from notesmcp.adapters._sqlite_cache import SqliteCacheBase
+from notesmcp.core.errors import CycleError
+from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, LinkType, Order, OrderBy
 
 logger = logging.getLogger(__name__)
 
@@ -40,54 +42,24 @@ _BLOCK_RE = re.compile(
 )
 
 
-class UnifiedCache:
+class UnifiedCache(SqliteCacheBase):
     """Async SQLite cache shared across all sources."""
 
+    _BACKEND: ClassVar[str] = _BACKEND
+    _MIGRATIONS_DIR: ClassVar[Path] = _MIGRATIONS_DIR
+
     def __init__(self, *, path: str) -> None:
-        self._path = Path(path)
-        self._conn: aiosqlite.Connection | None = None
-
-    async def open(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        conn = await aiosqlite.connect(self._path, isolation_level=None)
-        conn.row_factory = aiosqlite.Row
-        await conn.execute("PRAGMA journal_mode=WAL")
-        await conn.execute("PRAGMA foreign_keys=ON")
-        await conn.execute("PRAGMA synchronous=NORMAL")
-        self._conn = conn
-
-    async def close(self) -> None:
-        if self._conn is not None:
-            await self._conn.close()
-            self._conn = None
+        super().__init__(path=Path(path))
 
     async def migrate(self) -> None:
-        conn = self._require_conn()
-        await conn.execute(
-            "CREATE TABLE IF NOT EXISTS _schema_version "
-            "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
-        )
-        async with conn.execute("SELECT version FROM _schema_version") as cur:
-            applied = {row[0] async for row in cur}
-        for migration in sorted(_MIGRATIONS_DIR.glob("*.sql")):
-            version = int(migration.stem.split("_", 1)[0])
-            if version in applied:
-                continue
-            sql = migration.read_text(encoding="utf-8")
-            try:
-                if version == 2:
-                    await self._run_migration_0002(sql)
-                else:
-                    await conn.executescript(sql)
-                await conn.execute(
-                    "INSERT INTO _schema_version(version, applied_at) VALUES (?, ?)",
-                    (version, datetime.now(UTC).isoformat()),
-                )
-            except sqlite3.Error as e:
-                raise AdapterError(
-                    backend=_BACKEND, message=f"migration {version} failed: {e}"
-                ) from e
+        await super().migrate()
         await self._rename_legacy_tables()
+
+    async def _run_migration_sql(self, version: int, sql: str) -> None:
+        if version == 2:
+            await self._run_migration_0002(sql)
+        else:
+            await super()._run_migration_sql(version, sql)
 
     async def _run_migration_0002(self, sql: str) -> None:
         """Run each BLOCK in 0002; skip missing tables or schema-drifted ones per block."""
@@ -219,8 +191,8 @@ class UnifiedCache:
         project_id: str | None = None,
         tag_ids: frozenset[str] | None = None,
         ready_only: bool = False,
-        order_by: Literal["created", "updated", "due", "title"] = "updated",
-        order: Literal["asc", "desc"] = "desc",
+        order_by: OrderBy = "updated",
+        order: Order = "desc",
         limit: int = 100,
         offset: int = 0,
     ) -> list[dict[str, Any]]:
@@ -273,13 +245,7 @@ class UnifiedCache:
             )
         if wheres:
             sql.append("WHERE " + " AND ".join(wheres))
-        order_col = {
-            "created": "created_at",
-            "updated": "updated_at",
-            "due": "due_at",
-            "title": "title",
-        }[order_by]
-        sql.append(f"ORDER BY {order_col} {'DESC' if order == 'desc' else 'ASC'}")
+        sql.append(f"ORDER BY {ORDER_BY_COLUMN[order_by]} {ORDER_DIRECTION[order]}")
         sql.append("LIMIT ? OFFSET ?")
         params.extend([limit, offset])
         async with conn.execute(" ".join(sql), params) as cur:
@@ -288,6 +254,22 @@ class UnifiedCache:
     async def get_item_raw(self, id: str) -> dict[str, Any] | None:
         conn = self._require_conn()
         async with conn.execute("SELECT * FROM items WHERE id = ?", (id,)) as cur:
+            async for row in cur:
+                return dict(row)
+        return None
+
+    async def get_item_by_external(self, *, source: str, external_id: str) -> dict[str, Any] | None:
+        """Indexed lookup of a single item via the UNIQUE(source, external_id) key.
+
+        Unfiltered: returns archived and snoozed rows too, since the UNIQUE
+        index covers all rows. Callers reusing an internal id only need
+        identity, not visibility.
+        """
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT * FROM items WHERE source = ? AND external_id = ? LIMIT 1",
+            (source, external_id),
+        ) as cur:
             async for row in cur:
                 return dict(row)
         return None
@@ -348,6 +330,19 @@ class UnifiedCache:
                 (updated_at or now).isoformat(),
             ),
         )
+
+    async def get_project_by_external(
+        self, *, source: str, external_id: str
+    ) -> dict[str, Any] | None:
+        """Indexed lookup of a single project via the UNIQUE(source, external_id) key."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT * FROM projects WHERE source = ? AND external_id = ? LIMIT 1",
+            (source, external_id),
+        ) as cur:
+            async for row in cur:
+                return dict(row)
+        return None
 
     async def get_project_raw(self, project_id: str) -> dict[str, Any] | None:
         conn = self._require_conn()
@@ -411,11 +406,33 @@ class UnifiedCache:
         )
 
     async def add_dependency(self, *, blocker_id: str, blocked_id: str) -> None:
+        if blocker_id == blocked_id:
+            raise CycleError("item cannot block itself")
+        if await self.has_dep_cycle(blocker_id=blocker_id, blocked_id=blocked_id):
+            raise CycleError(f"dependency {blocker_id}->{blocked_id} would create cycle")
         conn = self._require_conn()
         await conn.execute(
             "INSERT OR IGNORE INTO dependencies (blocker_id, blocked_id) VALUES (?, ?)",
             (blocker_id, blocked_id),
         )
+
+    async def has_dep_cycle(self, *, blocker_id: str, blocked_id: str) -> bool:
+        """True if adding `blocker_id -> blocked_id` would close a cycle."""
+        conn = self._require_conn()
+        stack: list[str] = [blocked_id]
+        seen: set[str] = set()
+        while stack:
+            current = stack.pop()
+            if current == blocker_id:
+                return True
+            if current in seen:
+                continue
+            seen.add(current)
+            async with conn.execute(
+                "SELECT blocked_id FROM dependencies WHERE blocker_id = ?", (current,)
+            ) as cur:
+                stack.extend([row["blocked_id"] async for row in cur])
+        return False
 
     async def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> None:
         conn = self._require_conn()
@@ -443,7 +460,7 @@ class UnifiedCache:
         *,
         from_item_id: str,
         to_item_id: str,
-        link_type: str,
+        link_type: LinkType,
         now: datetime,
     ) -> None:
         """Insert a link. Raises ValueError on self-link. Idempotent on duplicates."""
@@ -453,7 +470,7 @@ class UnifiedCache:
         await conn.execute(
             "INSERT OR IGNORE INTO item_links "
             "(from_item_id, to_item_id, link_type, created_at) VALUES (?, ?, ?, ?)",
-            (from_item_id, to_item_id, link_type, now.isoformat()),
+            (from_item_id, to_item_id, link_type.value, now.isoformat()),
         )
 
     async def remove_link(
@@ -461,13 +478,13 @@ class UnifiedCache:
         *,
         from_item_id: str,
         to_item_id: str,
-        link_type: str,
+        link_type: LinkType,
     ) -> bool:
         """Returns True if a row was deleted, False if no match."""
         conn = self._require_conn()
         cur = await conn.execute(
             "DELETE FROM item_links WHERE from_item_id = ? AND to_item_id = ? AND link_type = ?",
-            (from_item_id, to_item_id, link_type),
+            (from_item_id, to_item_id, link_type.value),
         )
         try:
             return (cur.rowcount or 0) > 0
@@ -495,11 +512,6 @@ class UnifiedCache:
             (item_id,),
         ) as cur:
             return [dict(row) async for row in cur]
-
-    def _require_conn(self) -> aiosqlite.Connection:
-        if self._conn is None:
-            raise AdapterError(backend=_BACKEND, message="cache not opened")
-        return self._conn
 
     @asynccontextmanager
     async def connect(self) -> AsyncIterator[aiosqlite.Connection]:

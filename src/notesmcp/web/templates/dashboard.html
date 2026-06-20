@@ -89,7 +89,11 @@
 <div class="page-title">
   <div>
     <h1>Dashboard</h1>
-    <div class="crumb"><b>{{ view.backend.backend }}</b> &middot; {{ view.backend.identity_label }}</div>
+    <div class="crumb">
+      <b>{{ view.kpis.items }}</b> items
+      {% if view.sources %}&middot; <b>{{ view.sources|length }}</b> source{{ '' if view.sources|length == 1 else 's' }}{% endif %}
+      {% if view.active_source %}&middot; filter <b>{{ view.active_source }}</b>{% endif %}
+    </div>
   </div>
   <div class="stamp" id="render-stamp">— rendered just now —</div>
 </div>

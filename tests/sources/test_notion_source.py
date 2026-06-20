@@ -102,3 +102,50 @@ async def test_notion_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
     rows = await cache.find_items_raw(source="notion")
     assert len(rows) == 1
     assert rows[0]["assigned_to_me"] == 0
+
+
+@pytest.mark.asyncio
+async def test_notion_sync_emits_database_project_with_title(cache: UnifiedCache) -> None:
+    """One project row per Notion database, named after the database title."""
+    settings = Settings()
+    settings.notion_token = "secret_test"
+    settings.notion_database_id = "db-123"
+    src = NotionSource(cache=cache, settings=settings)
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(
+                200,
+                json={
+                    "properties": {"Name": {"type": "title"}},
+                    "title": [{"plain_text": "Engineering Tasks"}],
+                },
+            )
+        )
+        mock.post("/v1/databases/db-123/query").mock(
+            return_value=Response(200, json={"results": [_PAGE], "has_more": False})
+        )
+        await src.sync(since=None, identity="notion-user-uuid-1")
+    projects = await cache.list_projects_raw(source="notion")
+    assert len(projects) == 1
+    assert projects[0]["external_id"] == "db-123"
+    assert projects[0]["name"] == "Engineering Tasks"
+    rows = await cache.find_items_raw(source="notion")
+    assert rows[0]["project_id"] == projects[0]["id"]
+
+
+@pytest.mark.asyncio
+async def test_notion_sync_falls_back_to_db_id_when_title_missing(cache: UnifiedCache) -> None:
+    settings = Settings()
+    settings.notion_token = "secret_test"
+    settings.notion_database_id = "db-123"
+    src = NotionSource(cache=cache, settings=settings)
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
+        )
+        mock.post("/v1/databases/db-123/query").mock(
+            return_value=Response(200, json={"results": [_PAGE], "has_more": False})
+        )
+        await src.sync(since=None, identity="notion-user-uuid-1")
+    projects = await cache.list_projects_raw(source="notion")
+    assert projects[0]["name"] == "db-123"

@@ -14,7 +14,7 @@ from functools import wraps
 from typing import Any
 from urllib.parse import quote
 
-from veloce import Jinja2Templates, RedirectResponse, Request, Veloce
+from veloce import Jinja2Templates, RedirectResponse, Request, Response, Veloce
 
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.trial import trial_health_check
@@ -68,6 +68,13 @@ def _schema_for(name: str, src: Any) -> CredentialSchema | None:
 def register(app: Veloce, templates: Jinja2Templates) -> None:
     """Mount login/logout routes on ``app``."""
 
+    def _error(request: Request, msg: str, *, status_code: int = 400) -> Response:
+        return templates.TemplateResponse(
+            "settings/_error.html",
+            {"request": request, "error": msg},
+            status_code=status_code,
+        )
+
     @app.get("/settings/login")
     async def _login_get(request: Request) -> Any:
         next_path = request.query_params.get("next", "/settings")
@@ -110,8 +117,8 @@ def register(app: Veloce, templates: Jinja2Templates) -> None:
         from notesmcp.aggregator.service import AggregatorService
 
         svc: AggregatorService = request.app.state.service
-        sources = svc._sources
-        store = svc._credential_store
+        sources = dict(svc.iter_sources())
+        store = svc.credential_store
         locked = store.is_locked
         cards: list[dict[str, Any]] = []
         for name in sorted(sources):
@@ -146,38 +153,23 @@ def register(app: Veloce, templates: Jinja2Templates) -> None:
 
         source_name = request.path_params["source"]
         svc: AggregatorService = request.app.state.service
-        sources = svc._sources
-        store = svc._credential_store
-        cache = svc._cache
+        sources = dict(svc.iter_sources())
+        store = svc.credential_store
+        cache = svc.cache
 
         if source_name not in sources:
-            return templates.TemplateResponse(
-                "settings/_error.html",
-                {"request": request, "error": f"Unknown source: {source_name}"},
-                status_code=404,
-            )
+            return _error(request, f"Unknown source: {source_name}", status_code=404)
 
         if store.is_locked:
-            return templates.TemplateResponse(
-                "settings/_error.html",
-                {
-                    "request": request,
-                    "error": ("Credential store locked — set NOTESMCP_MASTER_KEY to enable saves."),
-                },
-                status_code=400,
+            return _error(
+                request,
+                "Credential store locked — set NOTESMCP_MASTER_KEY to enable saves.",
             )
 
         src = sources[source_name]
         schema = _schema_for(source_name, src)
         if schema is None:
-            return templates.TemplateResponse(
-                "settings/_error.html",
-                {
-                    "request": request,
-                    "error": f"No credential schema for source {source_name!r}.",
-                },
-                status_code=400,
-            )
+            return _error(request, f"No credential schema for source {source_name!r}.")
 
         form = await request.form()
         submitted: dict[str, str | None] = {
@@ -198,21 +190,10 @@ def register(app: Veloce, templates: Jinja2Templates) -> None:
                 "settings_trial_failed",
                 extra={"source": source_name, "exc_class": type(exc).__name__},
             )
-            return templates.TemplateResponse(
-                "settings/_error.html",
-                {
-                    "request": request,
-                    "error": f"Test failed: {type(exc).__name__}: {exc}",
-                },
-                status_code=400,
-            )
+            return _error(request, f"Test failed: {type(exc).__name__}: {exc}")
         if not health.healthy:
             msg = health.exc_class or "unhealthy"
-            return templates.TemplateResponse(
-                "settings/_error.html",
-                {"request": request, "error": f"Provider health check failed: {msg}"},
-                status_code=400,
-            )
+            return _error(request, f"Provider health check failed: {msg}")
 
         for k, v in submitted.items():
             if v is not None:
@@ -231,11 +212,7 @@ def register(app: Veloce, templates: Jinja2Templates) -> None:
     async def _security_get(request: Request) -> Any:
         store = getattr(request.app.state, "app_settings_store", None)
         if store is None:
-            return templates.TemplateResponse(
-                "settings/_error.html",
-                {"request": request, "error": "Access control unavailable in this configuration."},
-                status_code=400,
-            )
+            return _error(request, "Access control unavailable in this configuration.")
         cfg = await store.snapshot()
         return templates.TemplateResponse(
             "settings/security.html",
@@ -248,11 +225,7 @@ def register(app: Veloce, templates: Jinja2Templates) -> None:
 
         store = getattr(request.app.state, "app_settings_store", None)
         if store is None:
-            return templates.TemplateResponse(
-                "settings/_error.html",
-                {"request": request, "error": "Access control unavailable in this configuration."},
-                status_code=400,
-            )
+            return _error(request, "Access control unavailable in this configuration.")
         form = await request.form()
         origins = tuple(
             line.strip()

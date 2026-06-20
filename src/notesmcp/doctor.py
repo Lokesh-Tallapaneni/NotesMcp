@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import os
 import sys
 
-from notesmcp.bootstrap import build_adapter
+from notesmcp.aggregator.provider import is_local
+from notesmcp.bootstrap import _resolve_source_names, build_adapter
+from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
+from notesmcp.credentials.trial import trial_health_check
+
+logger = logging.getLogger(__name__)
 
 _SECRET_FIELDS = {
     "api_key",
@@ -28,6 +36,59 @@ def _redact(d: dict[str, object]) -> dict[str, object]:
     return {k: ("***" if k in _SECRET_FIELDS else v) for k, v in d.items()}
 
 
+_LOCAL_STORAGE_BACKENDS = frozenset({"sqlite", "postgres"})
+
+
+async def _check_sources(settings: Settings) -> int:
+    """Probe each resolved source via the credentials/trial harness.
+
+    Returns the count of unhealthy sources. Locked credential store skips
+    the per-source probes entirely (informational only, not a failure).
+    """
+    print("== Source health ==")
+    # sqlite/postgres backends own the items table at sqlite_path with a
+    # schema that conflicts with UnifiedCache. There is no credential store
+    # in those deployments anyway, so source probes do not apply.
+    if settings.storage_backend in _LOCAL_STORAGE_BACKENDS:
+        print(f"  storage_backend={settings.storage_backend}, skipping source health")
+        return 0
+    names = _resolve_source_names(settings)
+    cache = UnifiedCache(path=str(settings.sqlite_path))
+    await cache.open()
+    await cache.migrate()
+    try:
+        master_key = os.environ.get("NOTESMCP_MASTER_KEY")
+        store = CredentialStore(cache=cache, master_key=master_key)
+        if store.is_locked:
+            print("  credentials locked, skipping source health")
+            return 0
+        failures = 0
+        for name in names:
+            creds: dict[str, str | None]
+            if is_local(name):
+                creds = {}
+            else:
+                stored = await store.list_for(name)
+                if not stored:
+                    print(f"  {name}: not configured")
+                    continue
+                creds = dict(stored.items())
+            try:
+                result = await trial_health_check(name, creds, cache=cache)
+            except Exception as exc:
+                failures += 1
+                print(f"  {name}: FAIL: {type(exc).__name__}")
+                continue
+            if result.healthy:
+                print(f"  {name}: ok ({result.latency_ms}ms)")
+            else:
+                failures += 1
+                print(f"  {name}: FAIL: {result.exc_class} ({result.latency_ms}ms)")
+        return failures
+    finally:
+        await cache.close()
+
+
 async def run_doctor() -> int:
     settings = Settings()
     print("== NotesMCP doctor ==")
@@ -37,10 +98,14 @@ async def run_doctor() -> int:
     try:
         versions = await adapter.schema_versions()
         print(f"  schema versions: {versions}")
-        print("OK")
-        return 0
     finally:
         await adapter.close()
+    failures = await _check_sources(settings)
+    if failures:
+        print(f"FAIL: {failures} source(s) unhealthy")
+        return 1
+    print("OK")
+    return 0
 
 
 def main() -> None:

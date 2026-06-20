@@ -131,6 +131,17 @@ async def test_create_item_400_raises_validation_error(
         await adapter.create_item(item)
 
 
+async def test_create_item_422_raises_validation_error(
+    adapter: NotionAdapter, respx_mock: respx.MockRouter
+) -> None:
+    item = _item()
+    respx_mock.post("/v1/pages").mock(
+        return_value=httpx.Response(422, json={"message": "unprocessable"})
+    )
+    with pytest.raises(ValidationError):
+        await adapter.create_item(item)
+
+
 async def test_create_item_unknown_tag_raises_not_found(
     adapter: NotionAdapter, respx_mock: respx.MockRouter
 ) -> None:

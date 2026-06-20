@@ -5,12 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from notesmcp.adapters._row_utils import parse_dt as _parse_dt
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, Project, Tag
-
-
-def _parse_dt(value: str | None) -> datetime | None:
-    return datetime.fromisoformat(value) if value else None
 
 
 def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId]) -> Item:

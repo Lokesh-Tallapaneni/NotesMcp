@@ -16,14 +16,16 @@ import json
 import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.ids import new_item_id
-from notesmcp.credentials.errors import CredentialValidationError
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.registry import source_provider
+from notesmcp.sources._sync_runner import track_sync
+from notesmcp.sources._time import ms_since, parse_iso
 
 if TYPE_CHECKING:
     from notesmcp.adapters.blob._store import _BlobStore
@@ -39,13 +41,19 @@ DROPBOX_CREDENTIAL_SCHEMA = CredentialSchema(
     source="dropbox",
     title="Dropbox",
     fields=(
-        CredentialField("token", "NOTESMCP_DROPBOX_TOKEN", "OAuth refresh token", "secret", True),
         CredentialField(
-            "path",
-            "NOTESMCP_DROPBOX_PATH",
-            "File path",
-            "text",
-            False,
+            key="token",
+            env_var="NOTESMCP_DROPBOX_TOKEN",
+            label="OAuth refresh token",
+            kind="secret",
+            required=True,
+        ),
+        CredentialField(
+            key="path",
+            env_var="NOTESMCP_DROPBOX_PATH",
+            label="File path",
+            kind="text",
+            required=False,
             help_text="Defaults to /notesmcp.json",
         ),
     ),
@@ -55,19 +63,41 @@ S3_CREDENTIAL_SCHEMA = CredentialSchema(
     source="s3",
     title="Amazon S3",
     fields=(
-        CredentialField("bucket", "NOTESMCP_S3_BUCKET", "Bucket name", "text", True),
-        CredentialField("region", "NOTESMCP_S3_REGION", "Region", "text", True),
         CredentialField(
-            "access_key_id", "NOTESMCP_S3_ACCESS_KEY_ID", "Access key ID", "secret", True
+            key="bucket",
+            env_var="NOTESMCP_S3_BUCKET",
+            label="Bucket name",
+            kind="text",
+            required=True,
         ),
         CredentialField(
-            "secret_access_key",
-            "NOTESMCP_S3_SECRET_ACCESS_KEY",
-            "Secret access key",
-            "secret",
-            True,
+            key="region",
+            env_var="NOTESMCP_S3_REGION",
+            label="Region",
+            kind="text",
+            required=True,
         ),
-        CredentialField("key", "NOTESMCP_S3_KEY", "Object key (path)", "text", False),
+        CredentialField(
+            key="access_key_id",
+            env_var="NOTESMCP_S3_ACCESS_KEY_ID",
+            label="Access key ID",
+            kind="secret",
+            required=True,
+        ),
+        CredentialField(
+            key="secret_access_key",
+            env_var="NOTESMCP_S3_SECRET_ACCESS_KEY",
+            label="Secret access key",
+            kind="secret",
+            required=True,
+        ),
+        CredentialField(
+            key="key",
+            env_var="NOTESMCP_S3_KEY",
+            label="Object key (path)",
+            kind="text",
+            required=False,
+        ),
     ),
 )
 
@@ -75,8 +105,20 @@ GDRIVE_CREDENTIAL_SCHEMA = CredentialSchema(
     source="gdrive",
     title="Google Drive",
     fields=(
-        CredentialField("token", "NOTESMCP_GDRIVE_TOKEN", "OAuth refresh token", "secret", True),
-        CredentialField("file_id", "NOTESMCP_GDRIVE_FILE_ID", "File ID", "text", True),
+        CredentialField(
+            key="token",
+            env_var="NOTESMCP_GDRIVE_TOKEN",
+            label="OAuth refresh token",
+            kind="secret",
+            required=True,
+        ),
+        CredentialField(
+            key="file_id",
+            env_var="NOTESMCP_GDRIVE_FILE_ID",
+            label="File ID",
+            kind="text",
+            required=True,
+        ),
     ),
 )
 
@@ -104,7 +146,7 @@ class BlobSource:
     async def from_credentials_dropbox(
         cls, *, cache: UnifiedCache, creds: dict[str, str | None]
     ) -> BlobSource:
-        cls._require(DROPBOX_CREDENTIAL_SCHEMA, creds)
+        DROPBOX_CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.adapters.blob.dropbox_store import _DropboxStore
 
         token = creds["token"]
@@ -120,7 +162,7 @@ class BlobSource:
     async def from_credentials_s3(
         cls, *, cache: UnifiedCache, creds: dict[str, str | None]
     ) -> BlobSource:
-        cls._require(S3_CREDENTIAL_SCHEMA, creds)
+        S3_CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.adapters.blob.s3_store import _S3Store
 
         bucket = creds["bucket"]
@@ -142,7 +184,7 @@ class BlobSource:
     async def from_credentials_gdrive(
         cls, *, cache: UnifiedCache, creds: dict[str, str | None]
     ) -> BlobSource:
-        cls._require(GDRIVE_CREDENTIAL_SCHEMA, creds)
+        GDRIVE_CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
 
         token = creds["token"]
@@ -155,53 +197,19 @@ class BlobSource:
         )
         return cls(cache=cache, store=store, name="gdrive")
 
-    @staticmethod
-    def _require(schema: CredentialSchema, creds: dict[str, str | None]) -> None:
-        for f in schema.required_fields():
-            if not creds.get(f.key):
-                raise CredentialValidationError(
-                    f"missing required credential: {f.key}",
-                    source=schema.source,
-                    field=f.key,
-                )
-
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
-        t0 = datetime.now(UTC)
-        upserted = 0
-        try:
+        async with track_sync(self.name, logger, retriable=(AdapterError, OSError)) as state:
             await self._ensure_open()
             data = await self._store.download()
-            if data is None:
-                self._last_sync_at = datetime.now(UTC)
-                self._last_error = None
-                return SyncResult(
-                    items_upserted=0,
-                    items_deleted=0,
-                    duration_ms=_ms_since(t0),
-                    outcome="ok",
-                )
-            payload = _parse_payload(data)
-            for raw in payload.get("items", []) or []:
-                await self._upsert_item(raw)
-                upserted += 1
-        except (AdapterError, OSError) as e:
-            self._last_error = f"{type(e).__name__}: {e}"
-            logger.exception("blob sync failed")
-            return SyncResult(
-                items_upserted=upserted,
-                items_deleted=0,
-                duration_ms=_ms_since(t0),
-                outcome="failed",
-                error=self._last_error,
-            )
-        self._last_sync_at = datetime.now(UTC)
-        self._last_error = None
-        return SyncResult(
-            items_upserted=upserted,
-            items_deleted=0,
-            duration_ms=_ms_since(t0),
-            outcome="ok",
-        )
+            if data is not None:
+                payload = _parse_payload(data)
+                for raw in payload.get("items", []) or []:
+                    await self._upsert_item(raw)
+                    state.upserted += 1
+        if state.result.outcome == "ok":
+            self._last_sync_at = datetime.now(UTC)
+        self._last_error = state.last_error
+        return state.result
 
     async def sync_status(self) -> SourceStatus:
         rows = await self._cache.find_items_raw(source=self.name)
@@ -233,25 +241,14 @@ class BlobSource:
         except Exception as e:
             return HealthCheck(
                 healthy=False,
-                latency_ms=_ms_since(t0),
+                latency_ms=ms_since(t0),
                 exc_class=type(e).__name__,
             )
-        return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
+        return HealthCheck(healthy=True, latency_ms=ms_since(t0), exc_class=None)
 
     # Blob storage isn't a work-item system; no write-through is supported.
-    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
-        raise NotImplementedError
-
-    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
-        raise NotImplementedError
-
-    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        raise NotImplementedError
-
-    async def set_due(
-        self, *, external_id: str, external_url: str | None, due_at: datetime | None
-    ) -> None:
-        raise NotImplementedError
+    # mark_done / mark_undone / set_body / set_due are intentionally absent;
+    # the aggregator's getattr-based dispatch surfaces ReadOnlyError.
 
     async def handle_webhook(
         self,
@@ -276,8 +273,8 @@ class BlobSource:
 
     async def _upsert_item(self, raw: dict[str, Any]) -> None:
         external_id = str(raw["id"])
-        existing = await self._find_existing_id(external_id)
-        item_id = existing or str(new_item_id())
+        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        item_id = str(existing["id"]) if existing else str(new_item_id())
         await self._cache.upsert_item(
             id=item_id,
             source=self.name,
@@ -286,24 +283,15 @@ class BlobSource:
             body=str(raw.get("body", "")),
             is_task=bool(raw.get("is_task", False)),
             done=bool(raw.get("done", False)),
-            done_at=_parse_iso(raw.get("done_at")),
-            due_at=_parse_iso(raw.get("due_at")),
-            snoozed_until=_parse_iso(raw.get("snoozed_until")),
+            done_at=parse_iso(raw.get("done_at")),
+            due_at=parse_iso(raw.get("due_at")),
+            snoozed_until=parse_iso(raw.get("snoozed_until")),
             project_id=raw.get("project_id"),
             assigned_to_me=False,
             archived=bool(raw.get("archived", False)),
-            created_at=_parse_iso(raw.get("created_at")),
-            updated_at=_parse_iso(raw.get("updated_at")),
+            created_at=parse_iso(raw.get("created_at")),
+            updated_at=parse_iso(raw.get("updated_at")),
         )
-
-    async def _find_existing_id(self, external_id: str) -> str | None:
-        rows = await self._cache.find_items_raw(
-            source=self.name, include_archived=True, include_snoozed=True
-        )
-        for row in rows:
-            if row["external_id"] == external_id:
-                return str(row["id"])
-        return None
 
 
 def _parse_payload(data: bytes) -> dict[str, Any]:
@@ -322,14 +310,42 @@ def _parse_payload(data: bytes) -> dict[str, Any]:
     return obj
 
 
-def _parse_iso(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value:
-        return None
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+# Thin per-backend wrappers so each blob backend registers with its own
+# CREDENTIAL_SCHEMA and an async ``from_credentials`` classmethod, matching the
+# SourceProvider conformance contract every other source satisfies. They are
+# instance-thin: the heavy lifting stays on ``BlobSource``; constructing one
+# returns a configured ``BlobSource`` rather than a subclass instance.
+@source_provider(name="dropbox", title="Dropbox")
+class DropboxSource(BlobSource):
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = DROPBOX_CREDENTIAL_SCHEMA
+
+    @classmethod
+    async def from_credentials(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> BlobSource:
+        return await BlobSource.from_credentials_dropbox(cache=cache, creds=creds)
 
 
-def _ms_since(t0: datetime) -> int:
-    return int((datetime.now(UTC) - t0).total_seconds() * 1000)
+@source_provider(name="s3", title="Amazon S3")
+class S3Source(BlobSource):
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = S3_CREDENTIAL_SCHEMA
+
+    @classmethod
+    async def from_credentials(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> BlobSource:
+        return await BlobSource.from_credentials_s3(cache=cache, creds=creds)
+
+
+@source_provider(name="gdrive", title="Google Drive")
+class GDriveSource(BlobSource):
+    CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = GDRIVE_CREDENTIAL_SCHEMA
+
+    @classmethod
+    async def from_credentials(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> BlobSource:
+        return await BlobSource.from_credentials_gdrive(cache=cache, creds=creds)
 
 
 __all__ = [
@@ -337,4 +353,7 @@ __all__ = [
     "GDRIVE_CREDENTIAL_SCHEMA",
     "S3_CREDENTIAL_SCHEMA",
     "BlobSource",
+    "DropboxSource",
+    "GDriveSource",
+    "S3Source",
 ]

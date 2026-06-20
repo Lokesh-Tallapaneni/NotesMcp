@@ -1,16 +1,10 @@
-"""MCP-layer tests for the agent_context tool — shape + serialization."""
+"""MCP wire-level tests for the agent_context tool — shape + serialization."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
-
-from notesmcp.mcp_server.tools import build_tools
-from tests.mcp_server._helpers import make_service
-
-pytestmark = pytest.mark.asyncio
-
+from tests.mcp_server._helpers import make_server, make_service, mcp_call
 
 _EXPECTED_KEYS = {
     "generated_at",
@@ -29,8 +23,8 @@ _EXPECTED_KEYS = {
 
 async def test_agent_context_returns_dict_shape() -> None:
     svc = await make_service()
-    tools = build_tools(svc)
-    payload = await tools.agent_context()
+    server = await make_server(svc)
+    payload = await mcp_call(server, "agent_context")
     assert set(payload.keys()) == _EXPECTED_KEYS
     assert isinstance(payload["overdue"], list)
     assert isinstance(payload["counts"], dict)
@@ -52,8 +46,8 @@ async def test_agent_context_items_serialize() -> None:
         assigned_to_me=False,
         due_at=yesterday,
     )
-    tools = build_tools(svc)
-    payload = await tools.agent_context()
+    server = await make_server(svc)
+    payload = await mcp_call(server, "agent_context")
     assert len(payload["overdue"]) == 1
     first = payload["overdue"][0]
     assert isinstance(first, dict)

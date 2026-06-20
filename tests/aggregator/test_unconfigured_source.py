@@ -9,7 +9,11 @@ from notesmcp.credentials.schema import CredentialField, CredentialSchema
 SCHEMA = CredentialSchema(
     source="github",
     title="GitHub",
-    fields=(CredentialField("token", "X_TOKEN", "Token", "secret", True),),
+    fields=(
+        CredentialField(
+            key="token", env_var="X_TOKEN", label="Token", kind="secret", required=True
+        ),
+    ),
 )
 
 

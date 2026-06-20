@@ -77,7 +77,9 @@ async def test_azure_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     assert len(rows) == 1
     assert rows[0]["external_id"] == "42"
     assert rows[0]["assigned_to_me"] == 1
-    assert rows[0]["external_url"] == _WORK_ITEM["url"]
+    # external_url is now the human-facing /_workitems/edit URL, not the API
+    # endpoint; the latter renders JSON in a browser tab.
+    assert rows[0]["external_url"] == "https://dev.azure.com/orgX/projectY/_workitems/edit/42"
     assert rows[0]["title"] == "Hello"
     assert rows[0]["body"] == "World"
     assert rows[0]["done"] == 0
@@ -115,3 +117,87 @@ async def test_azure_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
     assert len(rows) == 1
     assert rows[0]["assigned_to_me"] == 0
     assert rows[0]["done"] == 1
+
+
+@pytest.mark.asyncio
+async def test_azure_sync_extracts_metadata_and_tags(cache: UnifiedCache) -> None:
+    """Upstream metadata lands in raw_payload; System.Tags become real tags."""
+    import json as _json
+
+    rich_fields = {
+        **_WORK_ITEM["fields"],  # type: ignore[dict-item]
+        "System.Tags": "ui; security; p0",
+        "System.AreaPath": "BE04\\Frontend",
+        "System.IterationPath": "BE04\\Sprint 14",
+        "System.WorkItemType": "Bug",
+        "System.Reason": "New defect reported",
+        "Microsoft.VSTS.Common.Priority": 1,
+        "Microsoft.VSTS.Common.Severity": "2 - High",
+        "System.CreatedBy": {
+            "displayName": "Reporter Person",
+            "uniqueName": "reporter@example.com",
+        },
+    }
+    work_item = {**_WORK_ITEM, "fields": rich_fields, "rev": 17}
+    settings = Settings()
+    settings.azure_org = "orgX"
+    settings.azure_project = "projectY"
+    settings.azure_token = "pat_test"
+    src = AzureSource(cache=cache, settings=settings)
+    with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
+        _install_probe_mocks(mock)
+        mock.post("/orgX/projectY/_apis/wit/wiql").mock(
+            return_value=Response(200, json={"workItems": [{"id": 42}]})
+        )
+        mock.get("/orgX/projectY/_apis/wit/workitems").mock(
+            return_value=Response(200, json={"value": [work_item]})
+        )
+        await src.sync(since=None, identity="user@example.com")
+    rows = await cache.find_items_raw(source="azure")
+    meta = _json.loads(str(rows[0]["raw_payload"]))
+    assert meta["state"] == "Active"
+    assert meta["work_item_type"] == "Bug"
+    assert meta["priority"] == 1
+    assert meta["area_path"] == "BE04\\Frontend"
+    assert meta["iteration_path"] == "BE04\\Sprint 14"
+    assert meta["severity"] == "2 - High"
+    assert meta["reason"] == "New defect reported"
+    assert meta["revision"] == 17
+    assert meta["assignee"] == {
+        "displayName": "Test User",
+        "uniqueName": "user@example.com",
+    }
+    assert meta["created_by"]["displayName"] == "Reporter Person"
+    # Tags from System.Tags get upserted and linked.
+    item_tags = await cache.get_item_tag_ids(str(rows[0]["id"]))
+    assert len(item_tags) == 3
+    all_tag_names = sorted(t["name"] for t in await cache.list_tags_raw())
+    assert all_tag_names == ["p0", "security", "ui"]
+
+
+@pytest.mark.asyncio
+async def test_azure_sync_skips_empty_tags(cache: UnifiedCache) -> None:
+    """Empty / whitespace-only pieces in System.Tags don't create blank tags."""
+    work_item = {
+        **_WORK_ITEM,
+        "fields": {
+            **_WORK_ITEM["fields"],  # type: ignore[dict-item]
+            "System.Tags": "; ; valid ; ",
+        },
+    }
+    settings = Settings()
+    settings.azure_org = "orgX"
+    settings.azure_project = "projectY"
+    settings.azure_token = "pat_test"
+    src = AzureSource(cache=cache, settings=settings)
+    with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
+        _install_probe_mocks(mock)
+        mock.post("/orgX/projectY/_apis/wit/wiql").mock(
+            return_value=Response(200, json={"workItems": [{"id": 42}]})
+        )
+        mock.get("/orgX/projectY/_apis/wit/workitems").mock(
+            return_value=Response(200, json={"value": [work_item]})
+        )
+        await src.sync(since=None, identity="user@example.com")
+    names = sorted(t["name"] for t in await cache.list_tags_raw())
+    assert names == ["valid"]

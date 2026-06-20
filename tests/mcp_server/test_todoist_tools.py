@@ -12,8 +12,9 @@ import pytest_asyncio
 import respx
 
 from notesmcp.adapters.todoist import TodoistAdapter
+from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
-from notesmcp.mcp_server.tools import ToolError, Tools, build_tools
+from notesmcp.operations.backends import todoist_sync, todoist_sync_status
 from tests.core.fake_adapter import FakeAdapter
 
 pytestmark = pytest.mark.asyncio
@@ -36,7 +37,7 @@ _EMPTY_SYNC = {
 
 
 @pytest_asyncio.fixture
-async def td_tools(tmp_path: Path) -> AsyncIterator[Tools]:
+async def td_svc(tmp_path: Path) -> AsyncIterator[ItemService]:
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         # Auth probe + any subsequent sync calls return an empty body.
         mock.post("/api/v1/sync", name="post").mock(
@@ -52,27 +53,27 @@ async def td_tools(tmp_path: Path) -> AsyncIterator[Tools]:
         )
         await adapter.open()
         try:
-            yield build_tools(ItemService(adapter=adapter, clock=_clock))
+            yield ItemService(adapter=adapter, clock=_clock)
         finally:
             await adapter.close()
 
 
 @pytest_asyncio.fixture
-async def fake_tools() -> Tools:
-    return build_tools(ItemService(adapter=FakeAdapter(), clock=_clock))
+async def fake_svc() -> ItemService:
+    return ItemService(adapter=FakeAdapter(), clock=_clock)
 
 
-async def test_todoist_sync_dispatches_to_adapter(td_tools: Tools) -> None:
-    result = await td_tools.todoist_sync()
+async def test_todoist_sync_dispatches_to_adapter(td_svc: ItemService) -> None:
+    result = await todoist_sync(td_svc)
     assert result["ok"] is True
     assert "duration_ms" in result
     assert isinstance(result["duration_ms"], int)
 
 
 async def test_todoist_sync_status_returns_diagnostic_snapshot(
-    td_tools: Tools,
+    td_svc: ItemService,
 ) -> None:
-    status = await td_tools.todoist_sync_status()
+    status = await todoist_sync_status(td_svc)
     assert status["backend"] == "todoist"
     assert status["items_cached"] == 0
     assert status["projects_cached"] == 0
@@ -83,17 +84,16 @@ async def test_todoist_sync_status_returns_diagnostic_snapshot(
 
 
 async def test_todoist_sync_rejects_non_todoist_backend(
-    fake_tools: Tools,
+    fake_svc: ItemService,
 ) -> None:
-    with pytest.raises(ToolError) as ei:
-        await fake_tools.todoist_sync()
-    assert ei.value.code == "adapter_error"
-    assert "todoist" in str(ei.value).lower()
+    with pytest.raises(AdapterError) as ei:
+        await todoist_sync(fake_svc)
+    assert ei.value.backend == "todoist"
 
 
 async def test_todoist_sync_status_rejects_non_todoist_backend(
-    fake_tools: Tools,
+    fake_svc: ItemService,
 ) -> None:
-    with pytest.raises(ToolError) as ei:
-        await fake_tools.todoist_sync_status()
-    assert ei.value.code == "adapter_error"
+    with pytest.raises(AdapterError) as ei:
+        await todoist_sync_status(fake_svc)
+    assert ei.value.backend == "todoist"

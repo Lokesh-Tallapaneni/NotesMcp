@@ -32,12 +32,15 @@ _TASK: dict[str, object] = {
 }
 
 
-def _sync_response(items: list[dict[str, object]]) -> dict[str, object]:
+def _sync_response(
+    items: list[dict[str, object]],
+    projects: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
     return {
         "sync_token": "next-token",
         "full_sync": True,
         "items": items,
-        "projects": [],
+        "projects": projects or [],
         "labels": [],
         "sections": [],
         "temp_id_mapping": {},
@@ -93,3 +96,68 @@ async def test_todoist_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None
     rows = await cache.find_items_raw(source="todoist")
     assert len(rows) == 1
     assert rows[0]["assigned_to_me"] == 0
+
+
+@pytest.mark.asyncio
+async def test_todoist_sync_emits_projects_and_maps_task_project_id(cache: UnifiedCache) -> None:
+    """Projects come in alongside items; tasks get the matching internal id."""
+    project = {
+        "id": "proj-100",
+        "name": "Inbox",
+        "is_archived": False,
+        "is_deleted": False,
+    }
+    task = {**_TASK, "project_id": "proj-100"}
+    settings = Settings()
+    settings.todoist_token = "secret_test"
+    settings.todoist_user_id = "user-uuid-1"
+    src = TodoistSource(cache=cache, settings=settings)
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(
+            return_value=Response(200, json=_sync_response([task], [project]))
+        )
+        await src.sync(since=None, identity="user-uuid-1")
+    projects = await cache.list_projects_raw(source="todoist")
+    assert len(projects) == 1
+    assert projects[0]["external_id"] == "proj-100"
+    assert projects[0]["name"] == "Inbox"
+    rows = await cache.find_items_raw(source="todoist")
+    assert rows[0]["project_id"] == projects[0]["id"]
+
+
+@pytest.mark.asyncio
+async def test_todoist_sync_extracts_priority_and_labels(cache: UnifiedCache) -> None:
+    """Priority gets inverted to UI semantics; labels become tags."""
+    import json as _json
+
+    # Todoist's priority 4 is highest urgency; UI expects P1 highest.
+    task = {**_TASK, "priority": 4, "labels": ["urgent", "blocked", "  "]}
+    settings = Settings()
+    settings.todoist_token = "secret_test"
+    settings.todoist_user_id = "user-uuid-1"
+    src = TodoistSource(cache=cache, settings=settings)
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([task])))
+        await src.sync(since=None, identity="user-uuid-1")
+    rows = await cache.find_items_raw(source="todoist")
+    meta = _json.loads(str(rows[0]["raw_payload"]))
+    assert meta["priority"] == 1  # 4 inverted to P1
+    item_tags = await cache.get_item_tag_ids(str(rows[0]["id"]))
+    assert len(item_tags) == 2
+    names = sorted(t["name"] for t in await cache.list_tags_raw())
+    assert names == ["blocked", "urgent"]
+
+
+@pytest.mark.asyncio
+async def test_todoist_sync_skips_deleted_projects(cache: UnifiedCache) -> None:
+    project = {"id": "proj-1", "name": "Gone", "is_deleted": True}
+    settings = Settings()
+    settings.todoist_token = "secret_test"
+    settings.todoist_user_id = "user-uuid-1"
+    src = TodoistSource(cache=cache, settings=settings)
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(
+            return_value=Response(200, json=_sync_response([_TASK], [project]))
+        )
+        await src.sync(since=None, identity="user-uuid-1")
+    assert await cache.list_projects_raw(source="todoist") == []

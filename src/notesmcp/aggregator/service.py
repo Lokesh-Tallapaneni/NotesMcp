@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.errors import RateLimitFloorReached, ReadOnlyError
 from notesmcp.aggregator.provider import (
+    LOCAL_SOURCE,
     HealthCheck,
     HealthLight,
     SourceCard,
@@ -23,6 +24,7 @@ from notesmcp.aggregator.provider import (
     SourceStatus,
     SyncResult,
     WebhookResult,
+    is_local,
 )
 from notesmcp.core.errors import (
     AdapterError,
@@ -38,13 +40,23 @@ from notesmcp.core.ids import (
     new_project_id,
     new_tag_id,
 )
-from notesmcp.core.models import LINK_TYPES, Item, ItemQuery, LinkType, Project, Tag
+from notesmcp.core.models import (
+    DEFAULT_LINK_TYPE,
+    Item,
+    ItemQuery,
+    LinkType,
+    Project,
+    Tag,
+    first_line,
+    normalize_tag_name,
+    validate_title,
+)
 from notesmcp.core.views import (
     ActivityEvent,
-    ActivityKind,
     ItemView,
     ReviewBuckets,
     TodayBuckets,
+    classify_activity,
 )
 
 if TYPE_CHECKING:
@@ -53,7 +65,6 @@ if TYPE_CHECKING:
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore
 
-MAX_TITLE_LEN = 200
 Clock = Callable[[], datetime]
 
 # Cooldown between on-access syncs scheduled per source. Prevents refresh-mash
@@ -75,14 +86,14 @@ def _default_clock() -> datetime:
     return datetime.now(UTC)
 
 
-def _classify(item: Item) -> tuple[ActivityKind, datetime]:
-    if item.archived:
-        return "archived", item.updated_at
-    if item.is_task and item.done and item.done_at is not None:
-        return "completed", item.done_at
-    if item.updated_at > item.created_at:
-        return "edited", item.updated_at
-    return "created", item.created_at
+def _coerce_link_type(value: LinkType | str) -> LinkType:
+    """Accept either a LinkType member or its string value; raise ValidationError on miss."""
+    if isinstance(value, LinkType):
+        return value
+    try:
+        return LinkType(value)
+    except ValueError as e:
+        raise ValidationError(field="link_type", reason=f"unknown link_type: {value!r}") from e
 
 
 logger = logging.getLogger(__name__)
@@ -189,6 +200,29 @@ class AggregatorService:
     def settings(self) -> Settings:
         return self._settings
 
+    @property
+    def cache(self) -> UnifiedCache:
+        """The shared UnifiedCache backing every registered source."""
+        return self._cache
+
+    @property
+    def credential_store(self) -> CredentialStore:
+        """Credential store used to resolve and persist per-source secrets."""
+        return self._credential_store
+
+    def iter_sources(self) -> Iterable[tuple[str, SourceProvider]]:
+        """Iterate (name, provider) pairs over every registered source."""
+        return self._sources.items()
+
+    def event_subscriber_count(self) -> int:
+        """Current count of connected SSE event subscribers."""
+        return len(self._event_subscribers)
+
+    async def close_adapter(self) -> None:
+        """Close every registered source provider that exposes ``close``."""
+        for src in self._sources.values():
+            await _safe_close(src)
+
     def start_background_sync(self) -> None:
         """Start the periodic background sync ticker. Idempotent."""
         from notesmcp.aggregator.background_sync import BackgroundSync
@@ -216,6 +250,12 @@ class AggregatorService:
     def get_source(self, name: str) -> SourceProvider | None:
         """Lookup a registered provider by name; None if unknown."""
         return self._sources.get(name)
+
+    def require_source(self, name: str) -> SourceProvider:
+        """Return the registered source, or raise AdapterError if unknown."""
+        if name not in self._sources:
+            raise AdapterError(backend=name, message=f"{name} source not configured")
+        return self._sources[name]
 
     # --- credentials passthrough ----------------------------------------
 
@@ -408,7 +448,7 @@ class AggregatorService:
         now = self._clock()
         scheduled: list[str] = []
         for name, source in list(self._sources.items()):
-            if name == "local":
+            if is_local(name):
                 continue
             if not self.is_configured(name):
                 continue
@@ -636,7 +676,7 @@ class AggregatorService:
         )
 
     async def inbox(self, *, source: str | None = None) -> list[Item]:
-        items = await self.find_items(ItemQuery(), source=source)
+        items = await self.find_items(ItemQuery(limit=10_000), source=source)
         return [i for i in items if i.project_id is None]
 
     async def agent_context(self) -> AgentContext:
@@ -789,7 +829,7 @@ class AggregatorService:
         )
         events: list[ActivityEvent] = []
         for it in rows:
-            kind, when = _classify(it)
+            kind, when = classify_activity(it)
             events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
         events.sort(key=lambda e: e.occurred_at, reverse=True)
         return events[:limit]
@@ -916,16 +956,12 @@ class AggregatorService:
         row = await self._cache.get_item_raw(item_id)
         if row is None:
             raise NotFoundError(f"item not found: {item_id}")
-        if row["source"] != "local":
+        if not is_local(str(row["source"])):
             raise ReadOnlyError(source=str(row["source"]), item_id=item_id)
 
         # Service-shaped path: title/body/is_task validation.
         if title is not None or body is not None or is_task is not None:
-            new_title = row["title"] if title is None else str(title).strip()
-            if not new_title:
-                raise ValidationError(field="title", reason="must not be empty")
-            if len(new_title) > MAX_TITLE_LEN:
-                raise ValidationError(field="title", reason=f"must be <= {MAX_TITLE_LEN} chars")
+            new_title = row["title"] if title is None else validate_title(str(title))
             fields: dict[str, Any] = {
                 "title": new_title,
                 "updated_at": self._clock().isoformat(),
@@ -947,7 +983,7 @@ class AggregatorService:
         """Persist an existing local row using the merged dict."""
         await self._cache.upsert_item(
             id=str(merged["id"]),
-            source="local",
+            source=LOCAL_SOURCE,
             external_id=None,
             external_url=(str(merged["external_url"]) if merged.get("external_url") else None),
             title=str(merged["title"]),
@@ -1000,7 +1036,7 @@ class AggregatorService:
 
     async def _require_local(self, item_id: str) -> dict[str, Any]:
         row = await self._require_item(item_id)
-        if row["source"] != "local":
+        if not is_local(str(row["source"])):
             raise ReadOnlyError(source=str(row["source"]), item_id=item_id)
         return row
 
@@ -1038,7 +1074,7 @@ class AggregatorService:
         row = await self._cache.get_project_raw(project_id)
         if row is None:
             raise NotFoundError(f"project not found: {project_id}")
-        if row["source"] != "local":
+        if not is_local(str(row["source"])):
             raise ReadOnlyError(source=str(row["source"]), item_id=project_id)
         return row
 
@@ -1056,11 +1092,7 @@ class AggregatorService:
         snoozed_until: datetime | None = None,
     ) -> Item:
         body = body or ""
-        effective_title = title or _first_line(body)
-        if not effective_title:
-            raise ValidationError(field="title", reason="must not be empty")
-        if len(effective_title) > MAX_TITLE_LEN:
-            raise ValidationError(field="title", reason=f"must be <= {MAX_TITLE_LEN} chars")
+        effective_title = validate_title(title or first_line(body))
         if project_id is not None:
             proj = await self._cache.get_project_raw(str(project_id))
             if proj is None:
@@ -1070,7 +1102,7 @@ class AggregatorService:
 
         tag_ids_list: list[TagId] = []
         for t in tags:
-            tag = await self._get_or_create_tag(_normalize_tag_name(t))
+            tag = await self._get_or_create_tag(normalize_tag_name(t))
             tag_ids_list.append(tag.id)
         tag_ids = frozenset(tag_ids_list)
 
@@ -1078,9 +1110,9 @@ class AggregatorService:
         new_id = new_item_id()
         await self._cache.upsert_item(
             id=str(new_id),
-            source="local",
+            source=LOCAL_SOURCE,
             external_id=None,
-            title=effective_title.strip(),
+            title=effective_title,
             body=body,
             is_task=is_task,
             done=False,
@@ -1100,21 +1132,40 @@ class AggregatorService:
         item = _row_to_item(row)
         return _replace_tag_ids(item, tag_ids)
 
-    async def set_body(self, item_id: ItemId, body: str) -> Item:
+    async def _apply_mutation(
+        self,
+        item_id: ItemId,
+        *,
+        op: str,
+        field_updates: dict[str, Any],
+        remote_kwargs: dict[str, Any],
+    ) -> Item:
+        """Shared load -> merge -> branch -> reload -> enrich for state mutations.
+
+        On a remote source the per-source lock is held across the remote write
+        and the cache write so an in-flight sync cannot clobber the new row
+        with stale upstream data.
+        """
         row = await self._require_item(str(item_id))
-        now = self._clock()
-        merged = {**row, "body": body, "updated_at": now.isoformat()}
-        if row["source"] != "local":
-            # Serialize against background sync on this source so an in-flight
-            # sync can't clobber the freshly-written cache row with stale data.
+        merged = {**row, **field_updates}
+        if not is_local(str(row["source"])):
             async with self._locks[str(row["source"])]:
-                await self._remote_write(row, "set_body", body=body)
+                await self._remote_write(row, op, **remote_kwargs)
                 await self._write_cache_row(merged)
         else:
             await self._write_cache_row(merged)
         updated = await self._cache.get_item_raw(str(item_id))
         assert updated is not None
         return await self._enrich(_row_to_item(updated))
+
+    async def set_body(self, item_id: ItemId, body: str) -> Item:
+        now = self._clock()
+        return await self._apply_mutation(
+            item_id,
+            op="set_body",
+            field_updates={"body": body, "updated_at": now.isoformat()},
+            remote_kwargs={"body": body},
+        )
 
     async def archive_item(self, item_id: ItemId) -> None:
         row = await self._require_local(str(item_id))
@@ -1134,40 +1185,29 @@ class AggregatorService:
             if unresolved:
                 raise BlockedByDependenciesError(blocker_ids=tuple(unresolved))
         now = self._clock()
-        merged = {
-            **row,
-            "done": True,
-            "done_at": now.isoformat(),
-            "updated_at": now.isoformat(),
-        }
-        if row["source"] != "local":
-            async with self._locks[str(row["source"])]:
-                await self._remote_write(row, "mark_done")
-                await self._write_cache_row(merged)
-        else:
-            await self._write_cache_row(merged)
-        updated = await self._cache.get_item_raw(str(item_id))
-        assert updated is not None
-        return await self._enrich(_row_to_item(updated))
+        return await self._apply_mutation(
+            item_id,
+            op="mark_done",
+            field_updates={
+                "done": True,
+                "done_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+            },
+            remote_kwargs={},
+        )
 
     async def mark_undone(self, item_id: ItemId) -> Item:
-        row = await self._require_item(str(item_id))
         now = self._clock()
-        merged = {
-            **row,
-            "done": False,
-            "done_at": None,
-            "updated_at": now.isoformat(),
-        }
-        if row["source"] != "local":
-            async with self._locks[str(row["source"])]:
-                await self._remote_write(row, "mark_undone")
-                await self._write_cache_row(merged)
-        else:
-            await self._write_cache_row(merged)
-        updated = await self._cache.get_item_raw(str(item_id))
-        assert updated is not None
-        return await self._enrich(_row_to_item(updated))
+        return await self._apply_mutation(
+            item_id,
+            op="mark_undone",
+            field_updates={
+                "done": False,
+                "done_at": None,
+                "updated_at": now.isoformat(),
+            },
+            remote_kwargs={},
+        )
 
     async def snooze(self, item_id: ItemId, until: datetime) -> Item:
         if until <= self._clock():
@@ -1185,22 +1225,16 @@ class AggregatorService:
         return await self._enrich(_row_to_item(updated))
 
     async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
-        row = await self._require_item(str(item_id))
         now = self._clock()
-        merged = {
-            **row,
-            "due_at": due.isoformat() if due else None,
-            "updated_at": now.isoformat(),
-        }
-        if row["source"] != "local":
-            async with self._locks[str(row["source"])]:
-                await self._remote_write(row, "set_due", due_at=due)
-                await self._write_cache_row(merged)
-        else:
-            await self._write_cache_row(merged)
-        updated = await self._cache.get_item_raw(str(item_id))
-        assert updated is not None
-        return await self._enrich(_row_to_item(updated))
+        return await self._apply_mutation(
+            item_id,
+            op="set_due",
+            field_updates={
+                "due_at": due.isoformat() if due else None,
+                "updated_at": now.isoformat(),
+            },
+            remote_kwargs={"due_at": due},
+        )
 
     # --- organize -------------------------------------------------------
 
@@ -1224,7 +1258,7 @@ class AggregatorService:
     async def add_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
         row = await self._require_local(str(item_id))
         for n in names:
-            tag = await self._get_or_create_tag(_normalize_tag_name(n))
+            tag = await self._get_or_create_tag(normalize_tag_name(n))
             await self._cache.add_item_tag(item_id=str(item_id), tag_id=str(tag.id))
         now = self._clock()
         merged = {**row, "updated_at": now.isoformat()}
@@ -1236,7 +1270,7 @@ class AggregatorService:
     async def remove_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
         row = await self._require_local(str(item_id))
         for n in names:
-            tag_row = await self._cache.get_tag_by_name(_normalize_tag_name(n))
+            tag_row = await self._cache.get_tag_by_name(normalize_tag_name(n))
             if tag_row is None:
                 continue
             await self._cache.remove_item_tag(item_id=str(item_id), tag_id=str(tag_row["id"]))
@@ -1267,7 +1301,7 @@ class AggregatorService:
         *,
         from_item_id: str,
         to_item_id: str,
-        link_type: LinkType = "related_to",
+        link_type: LinkType | str = DEFAULT_LINK_TYPE,
     ) -> None:
         """Create a semantic link between two items in any source.
 
@@ -1275,8 +1309,7 @@ class AggregatorService:
         """
         if from_item_id == to_item_id:
             raise ValidationError(field="to_item_id", reason="cannot link an item to itself")
-        if link_type not in LINK_TYPES:
-            raise ValidationError(field="link_type", reason=f"unknown link_type: {link_type!r}")
+        kind = _coerce_link_type(link_type)
         if await self._cache.get_item_raw(from_item_id) is None:
             raise NotFoundError(f"item not found: {from_item_id}")
         if await self._cache.get_item_raw(to_item_id) is None:
@@ -1284,7 +1317,7 @@ class AggregatorService:
         await self._cache.add_link(
             from_item_id=from_item_id,
             to_item_id=to_item_id,
-            link_type=link_type,
+            link_type=kind,
             now=self._clock(),
         )
 
@@ -1293,15 +1326,14 @@ class AggregatorService:
         *,
         from_item_id: str,
         to_item_id: str,
-        link_type: LinkType,
+        link_type: LinkType | str,
     ) -> bool:
         """Remove a link. Returns True if a row was deleted, False otherwise."""
-        if link_type not in LINK_TYPES:
-            raise ValidationError(field="link_type", reason=f"unknown link_type: {link_type!r}")
+        kind = _coerce_link_type(link_type)
         return await self._cache.remove_link(
             from_item_id=from_item_id,
             to_item_id=to_item_id,
-            link_type=link_type,
+            link_type=kind,
         )
 
     async def list_links(self, item_id: str) -> dict[str, list[dict[str, Any]]]:
@@ -1347,7 +1379,7 @@ class AggregatorService:
         pid = new_project_id()
         await self._cache.upsert_project(
             id=str(pid),
-            source="local",
+            source=LOCAL_SOURCE,
             external_id=None,
             name=name.strip(),
             parent_id=str(parent_id) if parent_id is not None else None,
@@ -1366,7 +1398,7 @@ class AggregatorService:
         now = self._clock()
         await self._cache.upsert_project(
             id=str(row["id"]),
-            source="local",
+            source=LOCAL_SOURCE,
             external_id=None,
             name=name.strip(),
             parent_id=str(row["parent_id"]) if row["parent_id"] else None,
@@ -1387,7 +1419,7 @@ class AggregatorService:
         now = self._clock()
         await self._cache.upsert_project(
             id=str(row["id"]),
-            source="local",
+            source=LOCAL_SOURCE,
             external_id=None,
             name=str(row["name"]),
             parent_id=str(new_parent_id) if new_parent_id is not None else None,
@@ -1404,7 +1436,7 @@ class AggregatorService:
         now = self._clock()
         await self._cache.upsert_project(
             id=str(row["id"]),
-            source="local",
+            source=LOCAL_SOURCE,
             external_id=None,
             name=str(row["name"]),
             parent_id=str(row["parent_id"]) if row["parent_id"] else None,
@@ -1468,8 +1500,8 @@ class AggregatorService:
 
     async def backend_info(self) -> dict[str, Any]:
         names = sorted(self._sources.keys())
-        if names == ["local"]:
-            return {"backend": "local", "identity": {}, "is_remote": False}
+        if names == [LOCAL_SOURCE]:
+            return {"backend": LOCAL_SOURCE, "identity": {}, "is_remote": False}
         if len(self._sources) == 1:
             name = names[0]
             return await self._sources[name].backend_info()
@@ -1531,21 +1563,6 @@ async def _safe_close(source: object) -> None:
         await close()
     except Exception:
         logger.exception("error closing source during rebuild")
-
-
-def _normalize_tag_name(name: str) -> str:
-    cleaned = name.strip().lower().replace(" ", "-")
-    if not cleaned:
-        raise ValidationError(field="tags", reason="tag name must not be empty")
-    return cleaned
-
-
-def _first_line(body: str) -> str:
-    for line in body.splitlines():
-        stripped = line.strip()
-        if stripped:
-            return stripped[:MAX_TITLE_LEN]
-    return ""
 
 
 def _iso_to_dt(value: object) -> datetime | None:

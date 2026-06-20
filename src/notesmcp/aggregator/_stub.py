@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import ClassVar
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.cache.unified import UnifiedCache
 from notesmcp.credentials.errors import NotConfiguredError
 from notesmcp.credentials.schema import CredentialSchema
 
@@ -35,6 +36,14 @@ class UnconfiguredSource:
         # writing to a ClassVar via the instance, but that's exactly what we need
         # here so each stub carries its source's real schema.
         self.CREDENTIAL_SCHEMA = schema  # type: ignore[misc]
+
+    @classmethod
+    async def from_credentials(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> UnconfiguredSource:
+        # Stubs are constructed directly with their schema; never reached in
+        # practice but satisfies the SourceProvider Protocol surface.
+        raise NotConfiguredError("unknown")
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         raise NotConfiguredError(self.name)

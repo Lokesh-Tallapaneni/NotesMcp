@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.models import LinkType
 
 
 async def _seed_item(cache: UnifiedCache, *, id: str, source: str = "local") -> None:
@@ -34,7 +35,7 @@ async def test_add_link_persists(cache: UnifiedCache) -> None:
     await _seed_item(cache, id="A")
     await _seed_item(cache, id="B")
     now = datetime.now(UTC)
-    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type=LinkType.RELATED_TO, now=now)
     outgoing = await cache.list_links_from("A")
     assert len(outgoing) == 1
     assert outgoing[0]["to_item_id"] == "B"
@@ -46,7 +47,10 @@ async def test_add_link_self_raises(cache: UnifiedCache) -> None:
     await _seed_item(cache, id="A")
     with pytest.raises(ValueError):
         await cache.add_link(
-            from_item_id="A", to_item_id="A", link_type="related_to", now=datetime.now(UTC)
+            from_item_id="A",
+            to_item_id="A",
+            link_type=LinkType.RELATED_TO,
+            now=datetime.now(UTC),
         )
 
 
@@ -55,8 +59,8 @@ async def test_add_link_idempotent(cache: UnifiedCache) -> None:
     await _seed_item(cache, id="A")
     await _seed_item(cache, id="B")
     now = datetime.now(UTC)
-    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
-    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type=LinkType.RELATED_TO, now=now)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type=LinkType.RELATED_TO, now=now)
     outgoing = await cache.list_links_from("A")
     assert len(outgoing) == 1
 
@@ -66,8 +70,8 @@ async def test_list_links_from_only_returns_outgoing(cache: UnifiedCache) -> Non
     for x in ("A", "B", "C"):
         await _seed_item(cache, id=x)
     now = datetime.now(UTC)
-    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
-    await cache.add_link(from_item_id="C", to_item_id="A", link_type="references", now=now)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type=LinkType.RELATED_TO, now=now)
+    await cache.add_link(from_item_id="C", to_item_id="A", link_type=LinkType.REFERENCES, now=now)
     outgoing = await cache.list_links_from("A")
     assert {r["to_item_id"] for r in outgoing} == {"B"}
 
@@ -77,8 +81,8 @@ async def test_list_links_to_only_returns_incoming(cache: UnifiedCache) -> None:
     for x in ("A", "B", "C"):
         await _seed_item(cache, id=x)
     now = datetime.now(UTC)
-    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
-    await cache.add_link(from_item_id="C", to_item_id="A", link_type="references", now=now)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type=LinkType.RELATED_TO, now=now)
+    await cache.add_link(from_item_id="C", to_item_id="A", link_type=LinkType.REFERENCES, now=now)
     incoming = await cache.list_links_to("A")
     assert {r["from_item_id"] for r in incoming} == {"C"}
 
@@ -90,10 +94,14 @@ async def test_remove_link_returns_true_when_deleted_false_when_not_present(
     await _seed_item(cache, id="A")
     await _seed_item(cache, id="B")
     now = datetime.now(UTC)
-    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
-    assert await cache.remove_link(from_item_id="A", to_item_id="B", link_type="related_to") is True
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type=LinkType.RELATED_TO, now=now)
     assert (
-        await cache.remove_link(from_item_id="A", to_item_id="B", link_type="related_to") is False
+        await cache.remove_link(from_item_id="A", to_item_id="B", link_type=LinkType.RELATED_TO)
+        is True
+    )
+    assert (
+        await cache.remove_link(from_item_id="A", to_item_id="B", link_type=LinkType.RELATED_TO)
+        is False
     )
 
 
@@ -102,7 +110,7 @@ async def test_cascade_delete_with_items(cache: UnifiedCache) -> None:
     await _seed_item(cache, id="A")
     await _seed_item(cache, id="B")
     now = datetime.now(UTC)
-    await cache.add_link(from_item_id="A", to_item_id="B", link_type="related_to", now=now)
+    await cache.add_link(from_item_id="A", to_item_id="B", link_type=LinkType.RELATED_TO, now=now)
     async with cache.connect() as conn:
         await conn.execute("DELETE FROM items WHERE id = ?", ("A",))
     assert await cache.list_links_from("A") == []

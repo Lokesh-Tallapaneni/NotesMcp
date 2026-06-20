@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
-
+from notesmcp.adapters._http_errors import translate_http_error
+from notesmcp.adapters._row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.adapters.notion._mapping import (
     item_to_properties,
     page_project_name,
@@ -27,12 +27,10 @@ from notesmcp.adapters.notion._row import (
 from notesmcp.adapters.notion.cache import _Cache
 from notesmcp.adapters.notion.client import _NotionClient
 from notesmcp.core.errors import (
-    AdapterError,
     ConfigError,
     ConflictError,
     CycleError,
     NotFoundError,
-    ValidationError,
 )
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
@@ -95,6 +93,17 @@ class NotionAdapter:
                 f"/v1/databases/{self._database_id}",
                 json={"properties": missing},
             )
+        # Validate that pre-existing required properties have the expected type.
+        # A mismatch (e.g. Project as relation instead of select) silently drops data.
+        for name, spec in _REQUIRED_PROPS.items():
+            if name in missing:
+                continue
+            expected = next(iter(spec.keys()))
+            actual = props[name].get("type")
+            if actual != expected:
+                raise ConfigError(
+                    f"Notion property {name!r} must be of type {expected!r}; got {actual!r}"
+                )
 
     async def close(self) -> None:
         await self._client.close()
@@ -114,6 +123,8 @@ class NotionAdapter:
         }
 
     async def sync(self) -> None:
+        # Capture sync_started_at before fetching so edits during sync are not missed next time.
+        sync_started_at = datetime.now(UTC).isoformat()
         last = await self._cache.get_sync_state("last_sync_at")
         filter_: dict[str, Any] | None = None
         if last is not None:
@@ -124,7 +135,7 @@ class NotionAdapter:
         pages = await self._client.query_database(self._database_id, filter=filter_)
         for page in pages:
             await self._apply_page(page)
-        await self._cache.set_sync_state("last_sync_at", datetime.now(UTC).isoformat())
+        await self._cache.set_sync_state("last_sync_at", sync_started_at)
         logger.info(
             "notion sync completed",
             extra={"pages": len(pages)},
@@ -136,17 +147,12 @@ class NotionAdapter:
         existing_id = await self._cache.get_item_id_by_nt_id(nt_id)
         if existing_id is not None:
             row["id"] = existing_id
-            existing_row = await self._cache.get_item_row(existing_id)
-            if existing_row is not None:
-                # Preserve local-only fields the Notion page does not carry.
-                row["snoozed_until"] = existing_row["snoozed_until"]
         # Resolve the Project select value into a cached project.
         project_name = page_project_name(page)
         if project_name is not None:
             pid = project_cache_id(project_name)
             now = datetime.now(UTC).isoformat()
-            project_rows = await self._cache.list_project_rows(include_archived=True)
-            if not any(r["id"] == pid for r in project_rows):
+            if await self._cache.get_project_row(pid) is None:
                 await self._cache.upsert_project(
                     {
                         "id": pid,
@@ -158,7 +164,7 @@ class NotionAdapter:
                     }
                 )
             row["project_id"] = pid
-        await self._cache.upsert_item(row)
+        await self._cache.upsert_item_preserving_local(row)
         # Resolve Tags multi_select values into cached tags.
         tag_ids: set[str] = set()
         for name in page_tag_names(page):
@@ -180,11 +186,10 @@ class NotionAdapter:
     async def _resolve_project_name(self, project_id: ProjectId | None) -> str | None:
         if project_id is None:
             return None
-        rows = await self._cache.list_project_rows(include_archived=True)
-        for r in rows:
-            if r["id"] == project_id:
-                return str(r["name"])
-        raise NotFoundError(f"project {project_id} not found")
+        row = await self._cache.get_project_row(str(project_id))
+        if row is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return str(row["name"])
 
     async def _resolve_tag_names(self, tag_ids: frozenset[TagId]) -> list[str]:
         names: list[str] = []
@@ -194,28 +199,6 @@ class NotionAdapter:
                 raise NotFoundError(f"tag {tid} not found")
             names.append(name)
         return names
-
-    def _check_write_status(self, resp: httpx.Response, what: str) -> None:
-        if resp.status_code in (200, 201):
-            return
-        msg = self._error_msg(resp)
-        if resp.status_code == 400:
-            raise ValidationError(field="payload", reason=msg)
-        if resp.status_code == 401:
-            raise ConfigError(f"notion auth failed: {msg}")
-        if resp.status_code == 404:
-            raise NotFoundError(f"notion: {msg}")
-        raise AdapterError(backend=_BACKEND, message=f"{what} failed: {resp.status_code} {msg}")
-
-    @staticmethod
-    def _error_msg(resp: httpx.Response) -> str:
-        try:
-            data = resp.json()
-            if isinstance(data, dict):
-                return str(data.get("message", resp.text[:200]))
-        except ValueError:
-            pass
-        return resp.text[:200]
 
     async def create_item(self, item: Item) -> None:
         if await self._cache.get_item_row(item.id) is not None:
@@ -235,7 +218,8 @@ class NotionAdapter:
                 "properties": properties,
             },
         )
-        self._check_write_status(resp, "create page")
+        if resp.status_code not in (200, 201):
+            raise translate_http_error(resp, backend=_BACKEND, what="create page")
         nt_id = str(resp.json()["id"])
         row = item_to_cache_params(item, nt_id=nt_id)
         await self._cache.upsert_item(row)
@@ -255,7 +239,8 @@ class NotionAdapter:
             tag_names=tag_names,
         )
         resp = await self._client.patch(f"/v1/pages/{nt_id}", json={"properties": properties})
-        self._check_write_status(resp, "update page")
+        if resp.status_code not in (200, 201):
+            raise translate_http_error(resp, backend=_BACKEND, what="update page")
         row = item_to_cache_params(item, nt_id=nt_id)
         await self._cache.upsert_item(row)
         await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
@@ -266,7 +251,8 @@ class NotionAdapter:
             raise NotFoundError(f"item {item_id} not found")
         nt_id = str(current["nt_id"])
         resp = await self._client.patch(f"/v1/pages/{nt_id}", json={"archived": True})
-        self._check_write_status(resp, "archive page")
+        if resp.status_code not in (200, 201):
+            raise translate_http_error(resp, backend=_BACKEND, what="archive page")
         await self._cache.set_item_archived(item_id, True)
 
     async def find_items(self, query: ItemQuery) -> list[Item]:
@@ -290,41 +276,32 @@ class NotionAdapter:
         return [row_to_item(r, _parse_tag_csv(r["tag_ids_csv"])) for r in rows]
 
     async def get_project(self, project_id: ProjectId) -> Project:
-        rows = await self._cache.list_project_rows(include_archived=True)
-        for r in rows:
-            if r["id"] == project_id:
-                return row_to_project(r)
-        raise NotFoundError(f"project {project_id} not found")
+        row = await self._cache.get_project_row(str(project_id))
+        if row is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return row_to_project(row)
 
     async def create_project(self, project: Project) -> None:
-        rows = await self._cache.list_project_rows(include_archived=True)
-        if any(r["id"] == project.id for r in rows):
+        if await self._cache.get_project_row(str(project.id)) is not None:
             raise ConflictError(f"project {project.id} already exists")
-        if project.parent_id is not None and not any(r["id"] == project.parent_id for r in rows):
+        if (
+            project.parent_id is not None
+            and await self._cache.get_project_row(str(project.parent_id)) is None
+        ):
             raise NotFoundError(f"parent project {project.parent_id} not found")
         await self._cache.upsert_project(project_to_cache_params(project))
 
     async def update_project(self, project: Project) -> None:
-        rows = await self._cache.list_project_rows(include_archived=True)
-        rows_by_id = {r["id"]: r for r in rows}
-        if project.id not in rows_by_id:
+        if await self._cache.get_project_row(str(project.id)) is None:
             raise NotFoundError(f"project {project.id} not found")
-        if project.parent_id is not None:
-            cursor: str | None = str(project.parent_id)
-            seen: set[str] = set()
-            while cursor is not None:
-                if cursor == str(project.id):
-                    raise CycleError(f"project {project.id} parent would create cycle")
-                if cursor in seen:
-                    break
-                seen.add(cursor)
-                parent_row = rows_by_id.get(cursor)
-                cursor = parent_row.get("parent_id") if parent_row else None
+        if project.parent_id is not None and await self._cache.has_project_ancestor_cycle(
+            str(project.id), str(project.parent_id)
+        ):
+            raise CycleError(f"project {project.id} parent would create cycle")
         await self._cache.upsert_project(project_to_cache_params(project))
 
     async def archive_project(self, project_id: ProjectId) -> None:
-        rows = await self._cache.list_project_rows(include_archived=True)
-        row = next((r for r in rows if r["id"] == project_id), None)
+        row = await self._cache.get_project_row(str(project_id))
         if row is None:
             raise NotFoundError(f"project {project_id} not found")
         row["archived"] = 1
@@ -374,28 +351,14 @@ class NotionAdapter:
 
     async def sync_status(self) -> dict[str, Any]:
         """Diagnostic snapshot of cache state. No API call."""
-        last_sync = await self._cache.get_sync_state("last_sync_at")
-        item_rows = await self._cache.find_item_rows(
-            include_archived=True, include_snoozed=True, limit=10_000
-        )
-        project_rows = await self._cache.list_project_rows(include_archived=True)
-        tag_rows = await self._cache.list_tag_rows()
+        base = await self._cache.base_sync_status()
         return {
             "backend": _BACKEND,
             "database_id": self._database_id,
-            "last_sync_at": last_sync,
-            "items_cached": len(item_rows),
-            "projects_cached": len(project_rows),
-            "tags_cached": len(tag_rows),
+            **base,
             "ratelimit_remaining": self._client.ratelimit_remaining,
             "ratelimit_resets_at": self._client.ratelimit_resets_at,
         }
-
-
-def _parse_tag_csv(value: str) -> frozenset[TagId]:
-    if not value:
-        return frozenset()
-    return frozenset(TagId(t) for t in value.split(","))
 
 
 __all__ = ["NotionAdapter"]

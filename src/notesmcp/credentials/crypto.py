@@ -3,11 +3,18 @@
 The salt is a project-static 16-byte constant: rotating it would invalidate
 every stored ciphertext, so we hard-code it and document master-key rotation
 as a v2 concern (re-encrypt-in-place).
+
+Ciphertext format: a one-byte version prefix followed by the Fernet token.
+Version 0x01 is the current format. Tokens without a recognized prefix are
+treated as legacy v0 (raw Fernet) for backward compatibility — Fernet tokens
+always begin with the ASCII byte 'g' (0x67, the base64 encoding of Fernet's
+own 0x80 version), so 0x01 cannot collide with a legacy token.
 """
 
 from __future__ import annotations
 
 import base64
+from typing import Final
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.fernet import Fernet, InvalidToken
@@ -18,6 +25,8 @@ from notesmcp.credentials.errors import CredentialsLockedError
 
 _SALT = b"\x6a\x9f\xd4\x12\x88\x3b\xe1\x07\xc4\x02\xae\x55\x73\x91\xdc\x18"
 _ITERATIONS = 480_000
+_KEY_VERSION: Final[bytes] = b"\x01"
+_FERNET_LEGACY_PREFIX: Final[int] = 0x67
 
 
 def derive_key(master_key: str) -> bytes:
@@ -36,14 +45,24 @@ def derive_key(master_key: str) -> bytes:
 def encrypt(plaintext: str, *, master_key: str) -> bytes:
     if not master_key:
         raise CredentialsLockedError("master_key is empty")
-    return Fernet(derive_key(master_key)).encrypt(plaintext.encode("utf-8"))
+    token = Fernet(derive_key(master_key)).encrypt(plaintext.encode("utf-8"))
+    return _KEY_VERSION + token
 
 
 def decrypt(ciphertext: bytes, *, master_key: str) -> str:
     if not master_key:
         raise CredentialsLockedError("master_key is empty")
+    if not ciphertext:
+        raise CredentialsLockedError("ciphertext is empty")
+    first = ciphertext[0]
+    if first == _KEY_VERSION[0]:
+        payload = ciphertext[1:]
+    elif first == _FERNET_LEGACY_PREFIX:
+        payload = ciphertext
+    else:
+        raise ValueError(f"unknown ciphertext version byte: 0x{first:02x}")
     try:
-        return Fernet(derive_key(master_key)).decrypt(ciphertext).decode("utf-8")
+        return Fernet(derive_key(master_key)).decrypt(payload).decode("utf-8")
     except (InvalidToken, InvalidSignature) as e:
         raise CredentialsLockedError("ciphertext could not be decrypted") from e
 

@@ -27,8 +27,11 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.core.ids import new_item_id
-from notesmcp.credentials.errors import CredentialValidationError
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.registry import source_provider
+from notesmcp.sources._project_cache import _ProjectIdCache
+from notesmcp.sources._sync_runner import track_sync
+from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -38,6 +41,7 @@ logger = logging.getLogger(__name__)
 _BACKEND = "notion"
 
 
+@source_provider(name="notion", title="Notion")
 class NotionSource:
     name = "notion"
     is_remote = True
@@ -89,18 +93,16 @@ class NotionSource:
         self._due_prop: str = "Due"
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
+        self._projects = _ProjectIdCache(cache=cache, source=self.name)
+        # Database title resolved from /v1/databases/{id} on first open. Falls
+        # back to the database id so the projects panel always shows something.
+        self._database_title: str | None = None
 
     @classmethod
     async def from_credentials(
         cls, *, cache: UnifiedCache, creds: dict[str, str | None]
     ) -> NotionSource:
-        for f in cls.CREDENTIAL_SCHEMA.required_fields():
-            if not creds.get(f.key):
-                raise CredentialValidationError(
-                    f"missing required credential: {f.key}",
-                    source="notion",
-                    field=f.key,
-                )
+        cls.CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.config import Settings
 
         settings = Settings(
@@ -111,37 +113,20 @@ class NotionSource:
         return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
-        t0 = datetime.now(UTC)
-        upserted = 0
-        try:
+        async with track_sync(self.name, logger) as state:
             await self._ensure_open()
             pages = await self._client.query_database(self._database_id)
             for page in pages:
                 await self._upsert_page(page, identity)
-                upserted += 1
-        except (AdapterError, ConfigError, httpx.HTTPError) as e:
-            self._last_error = f"{type(e).__name__}: {e}"
-            duration_ms = _ms_since(t0)
-            logger.exception("notion sync failed")
-            return SyncResult(
-                items_upserted=upserted,
-                items_deleted=0,
-                duration_ms=duration_ms,
-                outcome="failed",
-                error=self._last_error,
-            )
-        self._last_sync_at = datetime.now(UTC)
-        self._last_error = None
-        return SyncResult(
-            items_upserted=upserted,
-            items_deleted=0,
-            duration_ms=_ms_since(t0),
-            outcome="ok",
-        )
+                state.upserted += 1
+        if state.result.outcome == "ok":
+            self._last_sync_at = datetime.now(UTC)
+        self._last_error = state.last_error
+        return state.result
 
     async def sync_status(self) -> SourceStatus:
         rows = await self._cache.find_items_raw(source=self.name)
-        resets_at = _parse_retry_after(self._client.ratelimit_resets_at)
+        resets_at = delta_seconds_to_wallclock(self._client.ratelimit_resets_at)
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
@@ -167,16 +152,16 @@ class NotionSource:
             if resp.status_code >= 400:
                 return HealthCheck(
                     healthy=False,
-                    latency_ms=_ms_since(t0),
+                    latency_ms=ms_since(t0),
                     exc_class=f"HTTP{resp.status_code}",
                 )
         except (AdapterError, ConfigError, httpx.HTTPError) as e:
             return HealthCheck(
                 healthy=False,
-                latency_ms=_ms_since(t0),
+                latency_ms=ms_since(t0),
                 exc_class=type(e).__name__,
             )
-        return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
+        return HealthCheck(healthy=True, latency_ms=ms_since(t0), exc_class=None)
 
     # Remote writes ------------------------------------------------------
 
@@ -279,22 +264,38 @@ class NotionSource:
         # writes into the wrong column non-deterministically.
         resp = await self._client.get(f"/v1/databases/{self._database_id}")
         if resp.status_code == 200:
-            props = resp.json().get("properties", {})
+            payload = resp.json()
+            props = payload.get("properties", {})
             self._title_prop = _discover_prop(props, "title", self._title_prop)
             self._body_prop = _discover_prop(props, "rich_text", self._body_prop)
             self._done_prop = _discover_prop(props, "checkbox", self._done_prop)
             self._due_prop = _discover_prop(props, "date", self._due_prop)
+            # Database title is an array of rich_text fragments; the first
+            # `plain_text` is the human label. Fall back to the database id.
+            title_frags = payload.get("title") or []
+            if isinstance(title_frags, list):
+                first = next(
+                    (
+                        f.get("plain_text")
+                        for f in title_frags
+                        if isinstance(f, dict) and f.get("plain_text")
+                    ),
+                    None,
+                )
+                if first:
+                    self._database_title = str(first)
 
     async def _upsert_page(self, page: dict[str, Any], identity: str | None) -> None:
         external_id = str(page["id"])
-        existing = await self._find_existing_id(external_id)
-        item_id = existing or str(new_item_id())
+        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        item_id = str(existing["id"]) if existing else str(new_item_id())
         props = page.get("properties", {}) or {}
         title = _plain_title(props.get(self._title_prop, {}))
         body = _plain_rich_text(props.get(self._body_prop, {}))
         done = bool((props.get(self._done_prop) or {}).get("checkbox"))
         due_at = _parse_due(props.get(self._due_prop, {}))
         assigned = _assigned_to_identity(props, identity)
+        project_id = await self._project_row_id()
         await self._cache.upsert_item(
             id=item_id,
             source=self.name,
@@ -305,18 +306,26 @@ class NotionSource:
             is_task=True,
             done=done,
             due_at=due_at,
+            project_id=project_id,
             assigned_to_me=assigned,
             archived=bool(page.get("archived")),
-            created_at=_parse_iso(page.get("created_time")),
-            updated_at=_parse_iso(page.get("last_edited_time")),
+            created_at=parse_iso(page.get("created_time")),
+            updated_at=parse_iso(page.get("last_edited_time")),
         )
 
-    async def _find_existing_id(self, external_id: str) -> str | None:
-        rows = await self._cache.find_items_raw(source=self.name)
-        for row in rows:
-            if row["external_id"] == external_id:
-                return str(row["id"])
-        return None
+    async def _project_row_id(self) -> str | None:
+        """Resolve the internal id of the database-as-project row.
+
+        Returns ``None`` when the database id isn't configured. The database
+        title is preferred for display, falling back to the bare database id
+        when the title fetch failed.
+        """
+        if not self._database_id:
+            return None
+        return await self._projects.ensure(
+            external_id=self._database_id,
+            display_name=self._database_title or self._database_id,
+        )
 
 
 def _discover_prop(props: dict[str, Any], prop_type: str, preferred_name: str) -> str:
@@ -352,7 +361,7 @@ def _parse_due(prop: dict[str, Any]) -> datetime | None:
     if not date:
         return None
     start = date.get("start")
-    return _parse_iso(start) if start else None
+    return parse_iso(start) if start else None
 
 
 def _assigned_to_identity(props: dict[str, Any], identity: str | None) -> bool:
@@ -365,27 +374,6 @@ def _assigned_to_identity(props: dict[str, Any], identity: str | None) -> bool:
         if any(isinstance(p, dict) and p.get("id") == identity for p in people):
             return True
     return False
-
-
-def _parse_iso(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
-def _parse_retry_after(value: str | None) -> datetime | None:
-    # Notion's Retry-After is delta-seconds; surface as an absolute wallclock.
-    if not value:
-        return None
-    try:
-        secs = int(value)
-    except ValueError:
-        return None
-    return datetime.fromtimestamp(datetime.now(UTC).timestamp() + secs, tz=UTC)
-
-
-def _ms_since(t0: datetime) -> int:
-    return int((datetime.now(UTC) - t0).total_seconds() * 1000)
 
 
 __all__ = ["NotionSource"]

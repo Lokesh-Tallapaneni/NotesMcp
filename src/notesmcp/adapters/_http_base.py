@@ -1,0 +1,198 @@
+"""Shared async HTTP client base for REST-style adapter backends."""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+from typing import Any, ClassVar
+
+import httpx
+
+from notesmcp.core.errors import AdapterError
+
+logger = logging.getLogger(__name__)
+
+
+class HttpClientBase:
+    """Async httpx wrapper with shared rate-limit + error translation scaffolding.
+
+    Subclasses provide the auth headers, the probe path, the probe failure
+    interpretation, and (optionally) a rate-limit-reset parser. The base owns
+    the AsyncClient lifecycle, the rate-limit-zero guard, and the 429/5xx +
+    transport-error translation in `_request`.
+    """
+
+    _BACKEND: ClassVar[str] = ""
+    _DISPLAY_NAME: ClassVar[str] = ""
+
+    def __init__(self, *, base_url: str, timeout: httpx.Timeout) -> None:
+        self._base_url = base_url
+        self._timeout = timeout
+        self._http: httpx.AsyncClient | None = None
+        self._ratelimit_remaining: int | None = None
+        self._ratelimit_resets_at: str | None = None
+
+    # Subclass hooks -----------------------------------------------------
+
+    def _build_auth_headers(self) -> dict[str, str]:
+        raise NotImplementedError
+
+    def _probe_path(self) -> str:
+        raise NotImplementedError
+
+    def _probe_method(self) -> str:
+        return "GET"
+
+    def _probe_params(self) -> dict[str, Any] | None:
+        return None
+
+    def _probe_data(self) -> dict[str, Any] | None:
+        return None
+
+    def _parse_rate_limit_reset(self, raw: str) -> str:
+        """Convert the X-RateLimit-Reset header value to an ISO timestamp string.
+
+        Default implementation passes the value through unchanged. Subclasses
+        whose backend returns a Unix epoch (e.g. GitHub) override this.
+        """
+        return raw
+
+    def _interpret_probe_status(self, resp: httpx.Response) -> None:
+        """Inspect a non-OK probe response and raise the appropriate error.
+
+        Subclasses translate backend-specific probe failures (401/403/404/etc.)
+        into ConfigError / AdapterError. The default raises AdapterError for any
+        status >= 400; ok statuses are caller-defined and handled in `open`.
+        """
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=self._BACKEND,
+                message=f"auth probe got {resp.status_code}",
+            )
+
+    def _probe_is_ok(self, resp: httpx.Response) -> bool:
+        """True if the probe response indicates a healthy connection."""
+        return resp.status_code == 200
+
+    def _warn_if_rate_limit_low(self) -> None:
+        """Hook for subclasses to log a warning when rate-limit nears exhaustion."""
+
+    # Lifecycle ----------------------------------------------------------
+
+    async def open(self) -> None:
+        self._http = httpx.AsyncClient(
+            base_url=self._base_url,
+            headers=self._build_auth_headers(),
+            timeout=self._timeout,
+        )
+        try:
+            try:
+                resp = await self._http.request(
+                    self._probe_method(),
+                    self._probe_path(),
+                    params=self._probe_params(),
+                    data=self._probe_data(),
+                )
+            except httpx.HTTPError as e:
+                label = self._DISPLAY_NAME or self._BACKEND
+                raise AdapterError(
+                    backend=self._BACKEND,
+                    message=f"cannot reach {label}: {type(e).__name__}",
+                ) from e
+            if not self._probe_is_ok(resp):
+                self._interpret_probe_status(resp)
+            self._record_rate_limit(resp)
+        except BaseException:
+            with contextlib.suppress(Exception):
+                await self._http.aclose()
+            self._http = None
+            raise
+
+    async def close(self) -> None:
+        if self._http is not None:
+            await self._http.aclose()
+            self._http = None
+
+    # Internals ----------------------------------------------------------
+
+    def _require_http(self) -> httpx.AsyncClient:
+        if self._http is None:
+            raise AdapterError(backend=self._BACKEND, message="client not opened")
+        return self._http
+
+    def _record_rate_limit(self, resp: httpx.Response) -> None:
+        rem = resp.headers.get("X-RateLimit-Remaining")
+        if rem is not None:
+            with contextlib.suppress(ValueError):
+                self._ratelimit_remaining = int(rem)
+        reset = resp.headers.get("X-RateLimit-Reset")
+        if reset is not None:
+            self._ratelimit_resets_at = self._parse_rate_limit_reset(reset)
+        self._warn_if_rate_limit_low()
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any | None = None,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        content_type: str | None = None,
+    ) -> httpx.Response:
+        """Issue an HTTP request and translate retryable failures to ``AdapterError``.
+
+        Status-code translation contract:
+        - **5xx** → raises ``AdapterError`` (transient upstream failure).
+        - **429** → raises ``AdapterError`` mentioning rate-limit reset.
+        - **4xx other than 429** → response returned unchanged; subclasses
+          interpret per-endpoint semantics (404 vs 403 vs 422) since they
+          carry adapter-specific meaning.
+        - **2xx / 3xx** → returned as-is.
+
+        Subclasses MUST NOT re-translate 5xx/429 to avoid double-wrapping.
+        """
+        http = self._require_http()
+        if self._ratelimit_remaining == 0:
+            raise AdapterError(
+                backend=self._BACKEND,
+                message=(
+                    f"{self._BACKEND} rate limit exhausted; resets at {self._ratelimit_resets_at}"
+                ),
+            )
+        send_headers = dict(headers) if headers else {}
+        if content_type is not None:
+            send_headers["Content-Type"] = content_type
+        try:
+            resp = await http.request(
+                method,
+                path,
+                json=json,
+                params=params,
+                headers=send_headers or None,
+            )
+        except httpx.HTTPError as e:
+            raise AdapterError(
+                backend=self._BACKEND,
+                message=f"cannot reach {self._DISPLAY_NAME or self._BACKEND}: {type(e).__name__}",
+            ) from e
+        self._record_rate_limit(resp)
+        if 500 <= resp.status_code < 600:
+            raise AdapterError(
+                backend=self._BACKEND,
+                message=f"{self._upstream_label()} upstream error: {resp.status_code}",
+            )
+        if resp.status_code == 429:
+            raise AdapterError(
+                backend=self._BACKEND,
+                message=(
+                    f"{self._BACKEND} rate limit (429); resets at {self._ratelimit_resets_at}"
+                ),
+            )
+        return resp
+
+    def _upstream_label(self) -> str:
+        return self._DISPLAY_NAME or self._BACKEND
+
+
+__all__ = ["HttpClientBase"]

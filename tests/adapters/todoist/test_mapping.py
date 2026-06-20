@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
 from notesmcp.adapters.todoist._mapping import (
+    SECTION_TAG_PREFIX,
+    SYNTHETIC_PRIORITY_TAG_NAMES,
+    ItemState,
+    TodoistPriority,
     item_cache_id,
     item_to_add_command_args,
     item_to_cache_row,
@@ -18,6 +24,7 @@ from notesmcp.adapters.todoist._mapping import (
     synthetic_priority_tag_id,
     synthetic_section_tag_id,
 )
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId
 from notesmcp.core.models import Item
 
@@ -190,3 +197,51 @@ def test_item_to_update_command_args() -> None:
     assert args["content"] == "renamed"
     assert args["project_id"] == "tp-1"
     assert args["labels"] == ["bug"]
+
+
+@pytest.mark.parametrize(
+    ("priority", "expected_tag"),
+    [
+        (TodoistPriority.URGENT, "p1"),
+        (TodoistPriority.HIGH, "p2"),
+        (TodoistPriority.MEDIUM, "p3"),
+        (TodoistPriority.NORMAL, None),
+    ],
+)
+def test_priority_tag_for_enum_round_trip(
+    priority: TodoistPriority, expected_tag: str | None
+) -> None:
+    assert priority_tag_for(priority) == expected_tag
+
+
+@pytest.mark.parametrize(
+    ("priority", "expected_id"),
+    [
+        (TodoistPriority.URGENT, "td-tag-p1"),
+        (TodoistPriority.HIGH, "td-tag-p2"),
+        (TodoistPriority.MEDIUM, "td-tag-p3"),
+    ],
+)
+def test_synthetic_priority_tag_id_for_enum(priority: TodoistPriority, expected_id: str) -> None:
+    assert synthetic_priority_tag_id(priority) == expected_id
+
+
+@pytest.mark.parametrize("priority", [0, 5, -1, TodoistPriority.NORMAL])
+def test_synthetic_priority_tag_id_invalid_raises(priority: int) -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        synthetic_priority_tag_id(priority)
+    assert excinfo.value.field == "priority"
+
+
+def test_synthetic_priority_tag_names_match_enum() -> None:
+    assert frozenset({"p1", "p2", "p3"}) == SYNTHETIC_PRIORITY_TAG_NAMES
+
+
+def test_section_tag_prefix_is_consistent() -> None:
+    assert section_tag_for("Backend").startswith(SECTION_TAG_PREFIX)
+    assert synthetic_section_tag_id("Backend") == f"td-tag-{SECTION_TAG_PREFIX}Backend"
+
+
+def test_item_state_enum_values() -> None:
+    assert ItemState.OPEN.value == "open"
+    assert ItemState.CLOSED.value == "closed"

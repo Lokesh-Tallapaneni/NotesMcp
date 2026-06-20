@@ -12,8 +12,9 @@ import pytest_asyncio
 import respx
 
 from notesmcp.adapters.notion import NotionAdapter
+from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
-from notesmcp.mcp_server.tools import ToolError, Tools, build_tools
+from notesmcp.operations.backends import notion_sync, notion_sync_status
 from tests.core.fake_adapter import FakeAdapter
 
 pytestmark = pytest.mark.asyncio
@@ -38,8 +39,8 @@ def _clock() -> datetime:
 
 
 @pytest_asyncio.fixture
-async def nt_tools(tmp_path: Path) -> AsyncIterator[Tools]:
-    """Tools wired to a real NotionAdapter against a respx-mocked Notion API."""
+async def nt_svc(tmp_path: Path) -> AsyncIterator[ItemService]:
+    """ItemService wired to a real NotionAdapter against a respx-mocked Notion API."""
     with respx.mock(base_url=_BASE, assert_all_called=False) as mock:
         mock.get("/v1/databases/db123", name="schema").mock(
             return_value=httpx.Response(200, json=_SCHEMA_BODY)
@@ -54,40 +55,39 @@ async def nt_tools(tmp_path: Path) -> AsyncIterator[Tools]:
         )
         await adapter.open()
         try:
-            yield build_tools(ItemService(adapter=adapter, clock=_clock))
+            yield ItemService(adapter=adapter, clock=_clock)
         finally:
             await adapter.close()
 
 
 @pytest_asyncio.fixture
-async def fake_tools() -> Tools:
-    """Tools wired to a non-Notion adapter (FakeAdapter)."""
-    return build_tools(ItemService(adapter=FakeAdapter(), clock=_clock))
+async def fake_svc() -> ItemService:
+    """ItemService wired to a non-Notion adapter (FakeAdapter)."""
+    return ItemService(adapter=FakeAdapter(), clock=_clock)
 
 
-async def test_notion_sync_dispatches(nt_tools: Tools) -> None:
-    result = await nt_tools.notion_sync()
+async def test_notion_sync_dispatches(nt_svc: ItemService) -> None:
+    result = await notion_sync(nt_svc)
     assert result["ok"] is True
     assert isinstance(result["duration_ms"], int)
 
 
-async def test_notion_sync_status_snapshot(nt_tools: Tools) -> None:
-    status = await nt_tools.notion_sync_status()
+async def test_notion_sync_status_snapshot(nt_svc: ItemService) -> None:
+    status = await notion_sync_status(nt_svc)
     assert status["backend"] == "notion"
     assert status["items_cached"] == 0
     assert "last_sync_at" in status
 
 
-async def test_notion_sync_rejects_non_notion_backend(fake_tools: Tools) -> None:
-    with pytest.raises(ToolError) as ei:
-        await fake_tools.notion_sync()
-    assert ei.value.code == "adapter_error"
-    assert "notion" in str(ei.value).lower()
+async def test_notion_sync_rejects_non_notion_backend(fake_svc: ItemService) -> None:
+    with pytest.raises(AdapterError) as ei:
+        await notion_sync(fake_svc)
+    assert ei.value.backend == "notion"
 
 
 async def test_notion_sync_status_rejects_non_notion_backend(
-    fake_tools: Tools,
+    fake_svc: ItemService,
 ) -> None:
-    with pytest.raises(ToolError) as ei:
-        await fake_tools.notion_sync_status()
-    assert ei.value.code == "adapter_error"
+    with pytest.raises(AdapterError) as ei:
+        await notion_sync_status(fake_svc)
+    assert ei.value.backend == "notion"

@@ -7,6 +7,7 @@ import logging
 
 import httpx
 
+from notesmcp.adapters.blob._registry import register_store
 from notesmcp.core.errors import AdapterError, ConfigError
 
 logger = logging.getLogger(__name__)
@@ -16,6 +17,7 @@ _API = "https://api.dropboxapi.com"
 _CONTENT = "https://content.dropboxapi.com"
 
 
+@register_store("dropbox")
 class _DropboxStore:
     """Stores the dataset blob as a single file in Dropbox."""
 

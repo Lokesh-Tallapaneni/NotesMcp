@@ -348,7 +348,7 @@ Pages: `/today`, `/inbox`, `/project/{id}`, `/tag/{name}`, `/search?q=...`, `/it
 
 ## Working with item IDs
 
-In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response includes the ID — copy it back into subsequent calls. Short-ID prefix resolution is shipped as a helper module (`notesmcp.mcp_server.ids.resolve_item_id`) but not wired into the tool surface; a v2 spec will add it when a non-Claude UI needs to accept short prefixes.
+In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response includes the ID — copy it back into subsequent calls. Short-ID prefix resolution is deferred to a v2 spec when a non-Claude UI needs to accept short prefixes.
 
 ## Data store
 

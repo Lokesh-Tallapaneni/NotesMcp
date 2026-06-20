@@ -13,9 +13,8 @@ from typing import Any
 from veloce.contrib.mcp.server import MCPServer
 
 from notesmcp.core.services import ItemService
-from notesmcp.mcp_server.schemas import TOOL_DESCRIPTIONS
 from notesmcp.mcp_server.server import build_mcp_app
-from notesmcp.mcp_server.tools import build_tools
+from notesmcp.registry import all_operations, discovery
 from tests.core.fake_adapter import FakeAdapter
 
 
@@ -24,8 +23,7 @@ async def _new_server() -> MCPServer:
     await adapter.open()
     await adapter.migrate()
     svc = ItemService(adapter=adapter)
-    tools = build_tools(svc)
-    app = build_mcp_app(svc, tools)
+    app = build_mcp_app(svc)
     return MCPServer(app)
 
 
@@ -64,6 +62,8 @@ def test_initialize_handshake() -> None:
 
 
 def test_tools_list_returns_every_registered_tool() -> None:
+    discovery.discover_all()
+    expected = {op.name for op in all_operations() if op.expose_as_mcp_tool}
     resps = _run(
         [
             _INIT,
@@ -73,21 +73,7 @@ def test_tools_list_returns_every_registered_tool() -> None:
     )
     listing = next(r for r in resps if r.get("id") == 2)
     names = {t["name"] for t in listing["result"]["tools"]}
-    # 42 Tools-class methods + 10 dual-exposed web API routes = 52.
-    dual_exposed = {
-        "add_item",
-        "archive_item",
-        "get_item",
-        "link_items",
-        "list_links",
-        "mark_done",
-        "mark_undone",
-        "set_body",
-        "snooze",
-        "unlink_items",
-    }
-    assert names == set(TOOL_DESCRIPTIONS) | dual_exposed
-    assert len(names) == 52
+    assert names == expected
 
 
 def test_tools_call_add_item_returns_item() -> None:

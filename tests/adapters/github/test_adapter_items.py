@@ -263,6 +263,41 @@ async def test_create_item_with_project_uses_service_project_id(
     assert row["project_id"] == project.id  # not "gh-milestone-3"
 
 
+async def test_create_item_cache_row_matches_helper_output(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    """The cache row written by `create_item` must equal what `item_to_cache_params`
+    produces directly. Guards against drift between the helper and the adapter."""
+    from notesmcp.adapters.github._constants import IssueState
+    from notesmcp.adapters.github._row import item_to_cache_params
+
+    due = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+    item = _item(title="canonical", body="b", due_at=due)
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(
+            201,
+            json=_issue_payload(number=77, title="canonical", body="b"),
+        )
+    )
+    await adapter.create_item(item)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None
+
+    expected = item_to_cache_params(
+        item,
+        gh_number=77,
+        state=IssueState.OPEN,
+        closed_at=None,
+        etag=None,
+        created_at="2026-05-18T12:00:00Z",
+        updated_at="2026-05-18T12:00:00Z",
+    )
+    # Cache materializes a tag_ids_csv column derived from the link table;
+    # compare only the columns the helper owns.
+    for key, value in expected.items():
+        assert row[key] == value, f"mismatch on {key}: {row[key]!r} vs {value!r}"
+
+
 async def test_upsert_operational_error_is_not_conflict(
     adapter: GitHubAdapter, respx_mock: respx.MockRouter, monkeypatch: pytest.MonkeyPatch
 ) -> None:

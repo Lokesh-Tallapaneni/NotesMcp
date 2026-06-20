@@ -8,6 +8,17 @@ from notesmcp.core.models import Item
 ActivityKind = Literal["created", "completed", "archived", "edited"]
 
 
+def classify_activity(item: Item) -> tuple[ActivityKind, datetime]:
+    """Classify an item's latest activity (archived > completed > edited > created)."""
+    if item.archived:
+        return "archived", item.updated_at
+    if item.is_task and item.done and item.done_at is not None:
+        return "completed", item.done_at
+    if item.updated_at > item.created_at:
+        return "edited", item.updated_at
+    return "created", item.created_at
+
+
 @dataclass(frozen=True, slots=True)
 class ActivityEvent:
     kind: ActivityKind

@@ -11,13 +11,25 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import ClassVar, Literal, Protocol, TypedDict
+from typing import TYPE_CHECKING, ClassVar, Final, Literal, Protocol, TypedDict
 
 from notesmcp.credentials.schema import CredentialSchema
+
+if TYPE_CHECKING:
+    from notesmcp.cache.unified import UnifiedCache
 
 SourceName = str  # narrow later if needed
 HealthLight = Literal["green", "amber", "red", "grey"]
 SyncOutcome = Literal["ok", "failed", "skipped_ratelimit", "skipped_auth_locked"]
+
+# Pseudo-source name for the local backend. Used wherever code distinguishes
+# the local store from remote providers (read-only guards, source registry).
+LOCAL_SOURCE: Final[SourceName] = "local"
+
+
+def is_local(name: SourceName) -> bool:
+    """True if `name` refers to the local pseudo-source."""
+    return name == LOCAL_SOURCE
 
 
 class WebhookResult(TypedDict):
@@ -75,6 +87,11 @@ class SourceProvider(Protocol):
     is_remote: bool
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema]
 
+    @classmethod
+    async def from_credentials(
+        cls, *, cache: UnifiedCache, creds: dict[str, str | None]
+    ) -> SourceProvider: ...
+
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult: ...
     async def sync_status(self) -> SourceStatus: ...
     async def backend_info(self) -> dict[str, object]: ...
@@ -107,6 +124,7 @@ class SourceProvider(Protocol):
 
 
 __all__ = [
+    "LOCAL_SOURCE",
     "HealthCheck",
     "HealthLight",
     "SourceCard",
@@ -116,4 +134,5 @@ __all__ = [
     "SyncOutcome",
     "SyncResult",
     "WebhookResult",
+    "is_local",
 ]

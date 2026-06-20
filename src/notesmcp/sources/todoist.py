@@ -15,6 +15,7 @@ incremental sync state lived; the unified flow re-syncs in full per call.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -26,9 +27,11 @@ from notesmcp.adapters.todoist.client import _TodoistClient
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
-from notesmcp.core.ids import new_item_id
-from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.core.ids import new_item_id, new_project_id, new_tag_id
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.registry import source_provider
+from notesmcp.sources._sync_runner import track_sync
+from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -36,9 +39,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _BACKEND = "todoist"
-_RESOURCE_TYPES = ["items"]
+# Pull projects alongside items so the dashboard's projects panel populates and
+# each task gets a project_id matching its Todoist project.
+_RESOURCE_TYPES = ["items", "projects"]
 
 
+@source_provider(name="todoist", title="Todoist")
 class TodoistSource:
     name = "todoist"
     is_remote = True
@@ -47,13 +53,19 @@ class TodoistSource:
         source="todoist",
         title="Todoist",
         fields=(
-            CredentialField("token", "NOTESMCP_TODOIST_TOKEN", "API token", "secret", True),
             CredentialField(
-                "user_id",
-                "NOTESMCP_TODOIST_USER_ID",
-                "Your Todoist user ID",
-                "text",
-                True,
+                key="token",
+                env_var="NOTESMCP_TODOIST_TOKEN",
+                label="API token",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="user_id",
+                env_var="NOTESMCP_TODOIST_USER_ID",
+                label="Your Todoist user ID",
+                kind="text",
+                required=True,
             ),
         ),
     )
@@ -69,18 +81,14 @@ class TodoistSource:
         self._opened = False
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
+        # Map Todoist project id → internal project id, refreshed every sync.
+        self._project_id_map: dict[str, str] = {}
 
     @classmethod
     async def from_credentials(
         cls, *, cache: UnifiedCache, creds: dict[str, str | None]
     ) -> TodoistSource:
-        for f in cls.CREDENTIAL_SCHEMA.required_fields():
-            if not creds.get(f.key):
-                raise CredentialValidationError(
-                    f"missing required credential: {f.key}",
-                    source="todoist",
-                    field=f.key,
-                )
+        cls.CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.config import Settings
 
         settings = Settings(
@@ -90,34 +98,21 @@ class TodoistSource:
         return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
-        t0 = datetime.now(UTC)
-        upserted = 0
-        try:
+        async with track_sync(self.name, logger) as state:
             await self._ensure_open()
             resp = await self._client.sync(sync_token="*", resource_types=_RESOURCE_TYPES)
+            # Projects first: tasks reference projects by id, so the mapping
+            # has to exist before any _upsert_task runs.
+            await self._sync_projects(resp.get("projects", []) or [])
             for task in resp.get("items", []) or []:
                 if task.get("is_deleted"):
                     continue
                 await self._upsert_task(task, identity)
-                upserted += 1
-        except (AdapterError, ConfigError, httpx.HTTPError) as e:
-            self._last_error = f"{type(e).__name__}: {e}"
-            logger.exception("todoist sync failed")
-            return SyncResult(
-                items_upserted=upserted,
-                items_deleted=0,
-                duration_ms=_ms_since(t0),
-                outcome="failed",
-                error=self._last_error,
-            )
-        self._last_sync_at = datetime.now(UTC)
-        self._last_error = None
-        return SyncResult(
-            items_upserted=upserted,
-            items_deleted=0,
-            duration_ms=_ms_since(t0),
-            outcome="ok",
-        )
+                state.upserted += 1
+        if state.result.outcome == "ok":
+            self._last_sync_at = datetime.now(UTC)
+        self._last_error = state.last_error
+        return state.result
 
     async def sync_status(self) -> SourceStatus:
         rows = await self._cache.find_items_raw(source=self.name)
@@ -126,7 +121,7 @@ class TodoistSource:
             last_sync_at=self._last_sync_at,
             items_cached=len(rows),
             ratelimit_remaining=self._client.ratelimit_remaining,
-            ratelimit_resets_at=_parse_reset(self._client.ratelimit_resets_at),
+            ratelimit_resets_at=delta_seconds_to_wallclock(self._client.ratelimit_resets_at),
             last_error=self._last_error,
             next_retry_after=None,
         )
@@ -145,10 +140,10 @@ class TodoistSource:
         except (AdapterError, ConfigError, httpx.HTTPError) as e:
             return HealthCheck(
                 healthy=False,
-                latency_ms=_ms_since(t0),
+                latency_ms=ms_since(t0),
                 exc_class=type(e).__name__,
             )
-        return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
+        return HealthCheck(healthy=True, latency_ms=ms_since(t0), exc_class=None)
 
     # Remote writes ------------------------------------------------------
 
@@ -171,12 +166,6 @@ class TodoistSource:
                 backend=_BACKEND,
                 message=f"todoist task reopen failed: {resp.status_code}",
             )
-
-    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        # Todoist task `content` is title-only; `description` is the body but the
-        # mapping flow already syncs description → body, so editing the body
-        # back to Todoist isn't symmetric with our current model. Out of scope.
-        raise NotImplementedError
 
     async def set_due(
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
@@ -227,9 +216,12 @@ class TodoistSource:
 
     async def _upsert_task(self, task: dict[str, Any], identity: str | None) -> None:
         external_id = str(task["id"])
-        existing = await self._find_existing_id(external_id)
-        item_id = existing or str(new_item_id())
+        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        item_id = str(existing["id"]) if existing else str(new_item_id())
         assigned = _assigned_to_identity(task, identity)
+        td_project_id = task.get("project_id")
+        project_id = self._project_id_map.get(str(td_project_id)) if td_project_id else None
+        meta = _extract_task_metadata(task)
         await self._cache.upsert_item(
             id=item_id,
             source=self.name,
@@ -239,17 +231,77 @@ class TodoistSource:
             body=str(task.get("description") or ""),
             is_task=True,
             done=bool(task.get("checked")),
+            project_id=project_id,
             assigned_to_me=assigned,
-            created_at=_parse_iso(task.get("added_at")),
-            updated_at=_parse_iso(task.get("updated_at")),
+            created_at=parse_iso(task.get("added_at")),
+            updated_at=parse_iso(task.get("updated_at")),
+            raw_payload=json.dumps(meta) if meta else None,
         )
+        await self._sync_task_labels(item_id, task.get("labels") or [])
 
-    async def _find_existing_id(self, external_id: str) -> str | None:
-        rows = await self._cache.find_items_raw(source=self.name)
-        for row in rows:
-            if row["external_id"] == external_id:
-                return str(row["id"])
-        return None
+    async def _sync_task_labels(self, item_id: str, labels: list[Any]) -> None:
+        """Upsert each Todoist label as a tag and link it to the item."""
+        for raw in labels:
+            if not isinstance(raw, str):
+                continue
+            name = raw.strip()
+            if not name:
+                continue
+            existing = await self._cache.get_tag_by_name(name)
+            tag_id = str(existing["id"]) if existing else str(new_tag_id())
+            await self._cache.upsert_tag(id=tag_id, name=name)
+            await self._cache.add_item_tag(item_id=item_id, tag_id=tag_id)
+
+    async def _sync_projects(self, projects: list[dict[str, Any]]) -> None:
+        """Upsert each Todoist project and record the id mapping for task sync.
+
+        Reads existing rows once per sync to recycle internal ids, then upserts
+        every non-deleted project. ``self._project_id_map`` is rebuilt fresh so
+        a project deleted upstream stops resolving on the next sync.
+        """
+        rows = await self._cache.list_projects_raw(source=self.name)
+        by_external = {str(r["external_id"]): str(r["id"]) for r in rows}
+        fresh: dict[str, str] = {}
+        for p in projects:
+            if p.get("is_deleted"):
+                continue
+            td_id = str(p.get("id") or "")
+            if not td_id:
+                continue
+            internal = by_external.get(td_id) or str(new_project_id())
+            await self._cache.upsert_project(
+                id=internal,
+                source=self.name,
+                external_id=td_id,
+                name=str(p.get("name") or td_id),
+                archived=bool(p.get("is_archived")),
+            )
+            fresh[td_id] = internal
+        self._project_id_map = fresh
+
+
+def _extract_task_metadata(task: dict[str, Any]) -> dict[str, Any]:
+    """Pull display-worthy Todoist fields into a JSON-able metadata dict.
+
+    Todoist priorities run inverted (4=highest, 1=lowest in the upstream API)
+    but the UI label uses P1=most urgent. Translate at extraction so the
+    template can render ``P{priority}`` consistently with Azure.
+    """
+    meta: dict[str, Any] = {}
+    raw_pri = task.get("priority")
+    if isinstance(raw_pri, int) and 1 <= raw_pri <= 4:
+        # 4 → P1, 3 → P2, 2 → P3, 1 → P4
+        meta["priority"] = 5 - raw_pri
+    section_id = task.get("section_id")
+    if isinstance(section_id, str):
+        meta["section_id"] = section_id
+    parent_id = task.get("parent_id")
+    if isinstance(parent_id, str):
+        meta["parent_task_id"] = parent_id
+    due = task.get("due")
+    if isinstance(due, dict) and due.get("string"):
+        meta["due_string"] = due["string"]
+    return meta
 
 
 def _assigned_to_identity(task: dict[str, Any], identity: str | None) -> bool:
@@ -259,27 +311,6 @@ def _assigned_to_identity(task: dict[str, Any], identity: str | None) -> bool:
     if not isinstance(uid, str):
         return False
     return uid == identity
-
-
-def _parse_iso(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value:
-        return None
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
-def _parse_reset(value: str | None) -> datetime | None:
-    # Todoist's X-RateLimit-Reset is delta-seconds. Surface as a wallclock.
-    if not value:
-        return None
-    try:
-        secs = int(value)
-    except ValueError:
-        return None
-    return datetime.fromtimestamp(datetime.now(UTC).timestamp() + secs, tz=UTC)
-
-
-def _ms_since(t0: datetime) -> int:
-    return int((datetime.now(UTC) - t0).total_seconds() * 1000)
 
 
 __all__ = ["TodoistSource"]

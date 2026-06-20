@@ -13,9 +13,29 @@ ID conventions:
 
 from __future__ import annotations
 
-from typing import Any
+from enum import IntEnum, StrEnum
+from typing import Any, Final
 
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import Item
+
+
+class TodoistPriority(IntEnum):
+    """Todoist priority levels. URGENT (4) is highest, NORMAL (1) is default."""
+
+    URGENT = 4
+    HIGH = 3
+    MEDIUM = 2
+    NORMAL = 1
+
+
+class ItemState(StrEnum):
+    OPEN = "open"
+    CLOSED = "closed"
+
+
+SYNTHETIC_PRIORITY_TAG_NAMES: Final[frozenset[str]] = frozenset({"p1", "p2", "p3"})
+SECTION_TAG_PREFIX: Final[str] = "section:"
 
 # Cache id helpers ---------------------------------------------------------
 
@@ -32,29 +52,36 @@ def label_cache_id(td_id: str) -> str:
     return f"td-label-{td_id}"
 
 
-def synthetic_priority_tag_id(priority: int) -> str:
-    """Todoist priority 4 (urgent) → 'p1', 3 → 'p2', 2 → 'p3', 1 → no tag."""
+def synthetic_priority_tag_id(priority: TodoistPriority | int) -> str:
+    """Todoist priority 4 (urgent) → 'p1', 3 → 'p2', 2 → 'p3'.
+
+    Raises ValidationError if priority is NORMAL or out of range.
+    """
     name = priority_tag_for(priority)
-    assert name is not None, "priority 1 has no synthetic tag"
+    if name is None:
+        raise ValidationError(
+            field="priority",
+            reason=f"priority {priority} has no synthetic tag",
+        )
     return f"td-tag-{name}"
 
 
 def synthetic_section_tag_id(name: str) -> str:
-    return f"td-tag-section:{name}"
+    return f"td-tag-{SECTION_TAG_PREFIX}{name}"
 
 
-def priority_tag_for(priority: int) -> str | None:
-    if priority == 4:
+def priority_tag_for(priority: TodoistPriority | int) -> str | None:
+    if priority == TodoistPriority.URGENT:
         return "p1"
-    if priority == 3:
+    if priority == TodoistPriority.HIGH:
         return "p2"
-    if priority == 2:
+    if priority == TodoistPriority.MEDIUM:
         return "p3"
     return None
 
 
 def section_tag_for(name: str) -> str:
-    return f"section:{name}"
+    return f"{SECTION_TAG_PREFIX}{name}"
 
 
 # Item ---------------------------------------------------------------------
@@ -68,7 +95,7 @@ def item_to_cache_row(api_item: dict[str, Any]) -> dict[str, Any]:
     """
     td_id = api_item["id"]
     is_done = bool(api_item.get("checked"))
-    state = "closed" if is_done else "open"
+    state = ItemState.CLOSED if is_done else ItemState.OPEN
     project_td_id = api_item.get("project_id")
     project_id = project_cache_id(project_td_id) if project_td_id else None
     due = api_item.get("due")
@@ -81,12 +108,12 @@ def item_to_cache_row(api_item: dict[str, Any]) -> dict[str, Any]:
         "td_id": td_id,
         "title": api_item.get("content") or "",
         "body": api_item.get("description") or "",
-        "state": state,
+        "state": state.value,
         "closed_at": api_item.get("completed_at"),
         "due_at": due_at,
         "snoozed_until": None,
         "project_id": project_id,
-        "priority": int(api_item.get("priority", 1)),
+        "priority": int(api_item.get("priority", TodoistPriority.NORMAL)),
         "created_at": api_item["added_at"],
         "updated_at": api_item["updated_at"],
         "archived": 0,

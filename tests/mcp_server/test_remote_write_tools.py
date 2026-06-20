@@ -11,13 +11,15 @@ from __future__ import annotations
 import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
+from notesmcp.aggregator.errors import ReadOnlyError
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.credentials.errors import NotConfiguredError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.mcp_server.tools import ToolError, build_tools
+from notesmcp.operations.state import set_due
 from tests.mcp_server._helpers import McpToolError, make_server, mcp_call
 
 
@@ -146,11 +148,12 @@ async def test_set_body_on_unsupported_source_returns_read_only() -> None:
 
 
 @pytest.mark.asyncio
-async def test_set_due_on_unconfigured_source_returns_source_not_configured() -> None:
-    """set_due is a Tools-class method — assert at that layer.
+async def test_set_due_on_unconfigured_source_raises_not_configured() -> None:
+    """The registry-mounted ``set_due`` lets NotConfiguredError surface.
 
-    The Tools wrapper translates NotConfiguredError to ToolError with the
-    stable `source_not_configured` code (mirrors the web handler's mapping).
+    Veloce's ``register_error_handlers`` maps NotConfiguredError to the
+    stable ``source_not_configured`` MCP/HTTP error code; the operation
+    itself simply propagates the domain exception.
     """
     schema = CredentialSchema(source="github", title="GitHub", fields=())
     stub = UnconfiguredSource(name="github", schema=schema)
@@ -165,11 +168,9 @@ async def test_set_due_on_unconfigured_source_returns_source_not_configured() ->
         is_task=True,
         done=False,
     )
-    tools = build_tools(svc)
-    with pytest.raises(ToolError) as ei:
-        await tools.set_due(item_id="R3", due="2026-07-01T12:00:00+00:00")
-    assert ei.value.code == "source_not_configured"
-    assert ei.value.details.get("source") == "github"
+    with pytest.raises(NotConfiguredError) as ei:
+        await set_due(svc, item_id="R3", due="2026-07-01T12:00:00+00:00")
+    assert ei.value.source == "github"
 
 
 @pytest.mark.asyncio
@@ -199,11 +200,11 @@ async def test_mark_done_on_unconfigured_source_via_mcp_returns_source_not_confi
 
 
 @pytest.mark.asyncio
-async def test_set_due_tools_class_path_translates_to_read_only() -> None:
-    """The Tools-class set_due is what the MCP server calls for that tool name.
+async def test_set_due_raises_read_only_on_unsupported_source() -> None:
+    """When the underlying provider lacks write support, set_due raises ReadOnlyError.
 
-    Sanity check: when the underlying provider lacks write support, the
-    Tools wrapper translates ReadOnlyError to a ToolError carrying source/item_id.
+    Veloce's error handlers translate ReadOnlyError to the stable
+    ``read_only`` MCP/HTTP error code; the operation simply propagates it.
     """
     ro = _ReadOnlyRemoteSource("github")
     cache, svc = await _build({"local": _LocalSource(), "github": ro})
@@ -217,8 +218,6 @@ async def test_set_due_tools_class_path_translates_to_read_only() -> None:
         is_task=True,
         done=False,
     )
-    tools = build_tools(svc)
-    with pytest.raises(ToolError) as ei:
-        await tools.set_due(item_id="R4", due="2026-07-01T12:00:00+00:00")
-    assert ei.value.code == "read_only"
-    assert ei.value.details.get("source") == "github"
+    with pytest.raises(ReadOnlyError) as ei:
+        await set_due(svc, item_id="R4", due="2026-07-01T12:00:00+00:00")
+    assert ei.value.source == "github"

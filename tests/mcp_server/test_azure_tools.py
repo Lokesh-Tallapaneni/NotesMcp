@@ -12,8 +12,9 @@ import pytest_asyncio
 import respx
 
 from notesmcp.adapters.azure import AzureDevOpsAdapter
+from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
-from notesmcp.mcp_server.tools import ToolError, Tools, build_tools
+from notesmcp.operations.backends import azure_sync, azure_sync_status
 from tests.core.fake_adapter import FakeAdapter
 
 pytestmark = pytest.mark.asyncio
@@ -26,7 +27,7 @@ def _clock() -> datetime:
 
 
 @pytest_asyncio.fixture
-async def az_tools(tmp_path: Path) -> AsyncIterator[Tools]:
+async def az_svc(tmp_path: Path) -> AsyncIterator[ItemService]:
     with respx.mock(base_url=_BASE, assert_all_called=False) as mock:
         mock.get("/wit/fields", name="probe").mock(
             return_value=httpx.Response(200, json={"value": []})
@@ -63,39 +64,38 @@ async def az_tools(tmp_path: Path) -> AsyncIterator[Tools]:
         )
         await adapter.open()
         try:
-            yield build_tools(ItemService(adapter=adapter, clock=_clock))
+            yield ItemService(adapter=adapter, clock=_clock)
         finally:
             await adapter.close()
 
 
 @pytest_asyncio.fixture
-async def fake_tools() -> Tools:
-    return build_tools(ItemService(adapter=FakeAdapter(), clock=_clock))
+async def fake_svc() -> ItemService:
+    return ItemService(adapter=FakeAdapter(), clock=_clock)
 
 
-async def test_azure_sync_dispatches(az_tools: Tools) -> None:
-    result = await az_tools.azure_sync()
+async def test_azure_sync_dispatches(az_svc: ItemService) -> None:
+    result = await azure_sync(az_svc)
     assert result["ok"] is True
     assert isinstance(result["duration_ms"], int)
 
 
-async def test_azure_sync_status_snapshot(az_tools: Tools) -> None:
-    status = await az_tools.azure_sync_status()
+async def test_azure_sync_status_snapshot(az_svc: ItemService) -> None:
+    status = await azure_sync_status(az_svc)
     assert status["backend"] == "azure"
     assert status["items_cached"] == 0
     assert "last_sync_at" in status
 
 
-async def test_azure_sync_rejects_non_azure_backend(fake_tools: Tools) -> None:
-    with pytest.raises(ToolError) as ei:
-        await fake_tools.azure_sync()
-    assert ei.value.code == "adapter_error"
-    assert "azure" in str(ei.value).lower()
+async def test_azure_sync_rejects_non_azure_backend(fake_svc: ItemService) -> None:
+    with pytest.raises(AdapterError) as ei:
+        await azure_sync(fake_svc)
+    assert ei.value.backend == "azure"
 
 
 async def test_azure_sync_status_rejects_non_azure_backend(
-    fake_tools: Tools,
+    fake_svc: ItemService,
 ) -> None:
-    with pytest.raises(ToolError) as ei:
-        await fake_tools.azure_sync_status()
-    assert ei.value.code == "adapter_error"
+    with pytest.raises(AdapterError) as ei:
+        await azure_sync_status(fake_svc)
+    assert ei.value.backend == "azure"

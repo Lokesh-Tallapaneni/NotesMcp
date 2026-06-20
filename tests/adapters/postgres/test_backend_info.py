@@ -12,7 +12,7 @@ async def test_postgres_backend_info_shape() -> None:
     a = PostgresAdapter(url="postgresql://user:secret@db.example.com:5433/mydb")
     info = await a.backend_info()
     assert info["backend"] == "postgres"
-    assert info["is_remote"] is False
+    assert info["is_remote"] is True
     assert set(info["identity"]).issubset({"host", "port", "database"})
     assert info["identity"]["host"] == "db.example.com"
     assert info["identity"]["port"] == "5433"

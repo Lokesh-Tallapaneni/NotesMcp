@@ -14,8 +14,10 @@ from typing import ClassVar
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.registry import source_provider
 
 
+@source_provider(name="local", title="Local")
 class LocalSource:
     name = "local"
     is_remote = False
@@ -57,20 +59,8 @@ class LocalSource:
         return HealthCheck(healthy=True, latency_ms=0, exc_class=None)
 
     # Local items go through UnifiedCache writes directly — the aggregator never
-    # routes write-through here. These exist only to satisfy SourceProvider.
-    async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
-        raise NotImplementedError
-
-    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
-        raise NotImplementedError
-
-    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        raise NotImplementedError
-
-    async def set_due(
-        self, *, external_id: str, external_url: str | None, due_at: datetime | None
-    ) -> None:
-        raise NotImplementedError
+    # routes write-through here, so mark_done / mark_undone / set_body / set_due
+    # are intentionally absent.
 
     async def handle_webhook(
         self,

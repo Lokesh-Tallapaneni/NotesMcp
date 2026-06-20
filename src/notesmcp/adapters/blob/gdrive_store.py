@@ -6,6 +6,7 @@ import logging
 
 import httpx
 
+from notesmcp.adapters.blob._registry import register_store
 from notesmcp.core.errors import AdapterError, ConfigError
 
 logger = logging.getLogger(__name__)
@@ -14,6 +15,7 @@ _BACKEND = "blob"
 _BASE = "https://www.googleapis.com"
 
 
+@register_store("gdrive")
 class _GoogleDriveStore:
     """Stores the dataset blob as a single Google Drive file."""
 

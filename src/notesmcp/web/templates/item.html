@@ -59,6 +59,62 @@
   margin-left:8px;
   letter-spacing:.04em;
 }
+.item-head .meta a.open-upstream{
+  font-family:var(--font-display);
+  font-size:10.5px;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--amber);
+  border:1px solid var(--amber-dim);
+  padding:2px 10px;
+  text-decoration:none;
+  transition:all .12s ease;
+}
+.item-head .meta a.open-upstream:hover{
+  background:var(--amber);
+  color:var(--ink-0);
+}
+
+.details-card{
+  border:1px solid var(--rule);
+  background:var(--ink-1);
+  margin-bottom:18px;
+  opacity:0;transform:translateY(6px);
+  animation:sectionIn .7s var(--reveal) forwards;
+  animation-delay:.09s;
+}
+.details-card .head{
+  padding:12px 18px;
+  border-bottom:1px solid var(--rule);
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.28em;
+  text-transform:uppercase;
+  color:var(--text-2);
+}
+.details-card dl.details{
+  display:grid;
+  grid-template-columns:max-content 1fr;
+  column-gap:24px;
+  row-gap:10px;
+  padding:14px 22px;
+  margin:0;
+  font-size:13px;
+}
+.details-card dl.details dt{
+  font-family:var(--font-display);
+  font-size:10px;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  color:var(--text-2);
+  align-self:center;
+}
+.details-card dl.details dd{
+  margin:0;
+  color:var(--text-0);
+  font-variant-numeric:tabular-nums;
+  word-break:break-word;
+}
 
 .body-card{
   border:1px solid var(--rule);
@@ -101,6 +157,56 @@
 .body-card #body ul, .body-card #body ol{margin:0 0 12px;padding-left:24px}
 .body-card #body a{color:var(--cyan);border-bottom:1px dotted rgba(125,211,252,.4)}
 .body-card #body a:hover{color:var(--amber);border-bottom-color:var(--amber-dim)}
+.body-card #body img{
+  max-width:100%;
+  height:auto;
+  display:block;
+  margin:14px 0;
+  border:1px solid var(--rule);
+  background:var(--ink-2);
+}
+.body-card #body table{
+  width:100%;
+  border-collapse:collapse;
+  margin:14px 0;
+  font-size:12.5px;
+  border:1px solid var(--rule);
+  background:var(--ink-0);
+}
+.body-card #body th, .body-card #body td{
+  padding:8px 12px;
+  border:1px solid var(--rule);
+  text-align:left;
+  vertical-align:top;
+  line-height:1.5;
+}
+.body-card #body thead th, .body-card #body tr:first-child th{
+  font-family:var(--font-display);
+  font-weight:700;
+  font-size:10.5px;
+  letter-spacing:.18em;
+  text-transform:uppercase;
+  color:var(--text-2);
+  background:var(--ink-2);
+  border-bottom:2px solid var(--rule-bright);
+}
+.body-card #body tbody tr:nth-child(even) td{background:rgba(255,255,255,.015)}
+.body-card #body tbody tr:hover td{background:var(--hover-tint)}
+.body-card #body td a{
+  word-break:break-all;
+}
+.body-card #body blockquote{
+  border-left:3px solid var(--amber-dim);
+  background:var(--ink-2);
+  margin:14px 0;
+  padding:10px 16px;
+  color:var(--text-1);
+}
+.body-card #body hr{
+  border:none;
+  border-top:1px dashed var(--rule);
+  margin:18px 0;
+}
 
 .rels{
   display:grid;
@@ -201,11 +307,39 @@
 <header class="item-head">
   <h1>{{ item.title }}</h1>
   <div class="meta">
+    <span>Source <b>{{ source|upper }}</b></span>
     <span>Project <b>{{ project_name or "—" }}</b></span>
     <span>Tags <b>{{ tag_names|join(", ") or "—" }}</b></span>
     <span>Due <b>{{ item.due_at or "—" }}</b></span>
+    {% if meta.state %}<span>State <b>{{ meta.state }}</b></span>{% endif %}
+    {% if meta.priority is not none and meta.priority != '' %}<span>Priority <b>P{{ meta.priority }}</b></span>{% endif %}
+    {% if meta.work_item_type %}<span>Type <b>{{ meta.work_item_type }}</b></span>{% endif %}
+    {% if meta.assignee and meta.assignee.displayName %}<span>Assignee <b>{{ meta.assignee.displayName }}</b></span>{% endif %}
+    {% if external_url %}
+      <a class="open-upstream" href="{{ external_url }}" target="_blank" rel="noopener">
+        [ Open in {{ source|upper }} &nearr; ]
+      </a>
+    {% endif %}
   </div>
 </header>
+
+{% if meta and (meta.area_path or meta.iteration_path or meta.story_points or meta.severity or meta.remaining_work or meta.original_estimate or meta.created_by or meta.changed_by or meta.reason) %}
+<section class="details-card">
+  <div class="head">// upstream details</div>
+  <dl class="details">
+    {% if meta.area_path %}<dt>Area path</dt><dd>{{ meta.area_path }}</dd>{% endif %}
+    {% if meta.iteration_path %}<dt>Iteration</dt><dd>{{ meta.iteration_path }}</dd>{% endif %}
+    {% if meta.severity %}<dt>Severity</dt><dd>{{ meta.severity }}</dd>{% endif %}
+    {% if meta.story_points %}<dt>Story points</dt><dd>{{ meta.story_points }}</dd>{% endif %}
+    {% if meta.original_estimate %}<dt>Est. (hrs)</dt><dd>{{ meta.original_estimate }}</dd>{% endif %}
+    {% if meta.remaining_work %}<dt>Remaining (hrs)</dt><dd>{{ meta.remaining_work }}</dd>{% endif %}
+    {% if meta.completed_work %}<dt>Completed (hrs)</dt><dd>{{ meta.completed_work }}</dd>{% endif %}
+    {% if meta.reason %}<dt>Reason</dt><dd>{{ meta.reason }}</dd>{% endif %}
+    {% if meta.created_by and meta.created_by.displayName %}<dt>Created by</dt><dd>{{ meta.created_by.displayName }} &middot; {{ item.created_at }}</dd>{% endif %}
+    {% if meta.changed_by and meta.changed_by.displayName %}<dt>Last changed by</dt><dd>{{ meta.changed_by.displayName }} &middot; {{ item.updated_at }}</dd>{% endif %}
+  </dl>
+</section>
+{% endif %}
 
 <article class="body-card">
   <div class="head">
@@ -287,10 +421,7 @@
     <form class="add-link" method="post" action="/api/items/{{ item.id }}/links">
       <input type="text" name="to_item_id" placeholder="target item id" required>
       <select name="link_type">
-        <option value="related_to">related_to</option>
-        <option value="implements">implements</option>
-        <option value="references">references</option>
-        <option value="duplicates">duplicates</option>
+        {% for lt in link_types %}<option value="{{ lt.value }}">{{ lt.value }}</option>{% endfor %}
       </select>
       <button type="submit">Link</button>
     </form>

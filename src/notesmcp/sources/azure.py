@@ -13,7 +13,9 @@ category, falling back to the legacy hardcoded set when the probe fails.
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -24,9 +26,13 @@ from notesmcp.adapters.azure.client import _AzureClient
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError
-from notesmcp.core.ids import new_item_id
-from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.registry import source_provider
+from notesmcp.sources._html import html_to_markdown
+from notesmcp.sources._project_cache import _ProjectIdCache
+from notesmcp.sources._sync_runner import track_sync
+from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -36,7 +42,38 @@ logger = logging.getLogger(__name__)
 _BACKEND = "azure"
 _DEFAULT_DONE_STATES = frozenset({"Closed", "Done", "Resolved", "Completed"})
 
+# Azure DevOps attachment URLs always include this segment followed by a GUID.
+_ATTACHMENT_GUID = re.compile(
+    r"_apis/wit/attachments/"
+    r"([a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12})"
+)
 
+
+_ATTACHMENT_QS_ALLOWED: frozenset[str] = frozenset({"fileName", "download"})
+
+
+def _rewrite_attachment_url(src: str, alt: str) -> tuple[str, str]:
+    """If `src` is an Azure attachment URL, rewrite to our authenticated proxy.
+
+    Preserves only well-known query params (``fileName``, ``download``) so a
+    malicious upstream description can't reflect arbitrary attacker-controlled
+    parameters into the proxy response URL.
+    """
+    from urllib.parse import parse_qsl, urlencode
+
+    match = _ATTACHMENT_GUID.search(src)
+    if not match:
+        return src, alt
+    guid = match.group(1)
+    raw_qs = src.split("?", 1)[1] if "?" in src else ""
+    allowed = [
+        (k, v) for k, v in parse_qsl(raw_qs, keep_blank_values=False) if k in _ATTACHMENT_QS_ALLOWED
+    ]
+    qs = f"?{urlencode(allowed)}" if allowed else ""
+    return f"/api/sources/azure/attachment/{guid}{qs}", alt
+
+
+@source_provider(name="azure", title="Azure DevOps")
 class AzureSource:
     name = "azure"
     is_remote = True
@@ -45,21 +82,33 @@ class AzureSource:
         source="azure",
         title="Azure DevOps",
         fields=(
-            CredentialField("org", "NOTESMCP_AZURE_ORG", "Azure DevOps org", "text", True),
-            CredentialField("project", "NOTESMCP_AZURE_PROJECT", "Project name", "text", True),
             CredentialField(
-                "token",
-                "NOTESMCP_AZURE_TOKEN",
-                "Personal Access Token",
-                "secret",
-                True,
+                key="org",
+                env_var="NOTESMCP_AZURE_ORG",
+                label="Azure DevOps org",
+                kind="text",
+                required=True,
             ),
             CredentialField(
-                "upn",
-                "NOTESMCP_AZURE_UPN",
-                "Your UPN (user@org)",
-                "text",
-                True,
+                key="project",
+                env_var="NOTESMCP_AZURE_PROJECT",
+                label="Project name",
+                kind="text",
+                required=True,
+            ),
+            CredentialField(
+                key="token",
+                env_var="NOTESMCP_AZURE_TOKEN",
+                label="Personal Access Token",
+                kind="secret",
+                required=True,
+            ),
+            CredentialField(
+                key="upn",
+                env_var="NOTESMCP_AZURE_UPN",
+                label="Your UPN (user@org)",
+                kind="text",
+                required=True,
                 help_text="Used to filter work items assigned to you.",
             ),
         ),
@@ -69,13 +118,7 @@ class AzureSource:
     async def from_credentials(
         cls, *, cache: UnifiedCache, creds: dict[str, str | None]
     ) -> AzureSource:
-        for f in cls.CREDENTIAL_SCHEMA.required_fields():
-            if not creds.get(f.key):
-                raise CredentialValidationError(
-                    f"missing required credential: {f.key}",
-                    source="azure",
-                    field=f.key,
-                )
+        cls.CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.config import Settings
 
         settings = Settings()
@@ -98,13 +141,16 @@ class AzureSource:
         )
         self._opened = False
         self._done_states: frozenset[str] = _DEFAULT_DONE_STATES
+        # Write-path state: only set once the probe in _load_done_states succeeds.
+        # Left None on probe failure so mark_done raises loudly instead of falling
+        # back to a stale literal that may not exist in the project's process.
+        self._default_done_state: str | None = None
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
+        self._projects = _ProjectIdCache(cache=cache, source=self.name)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
-        t0 = datetime.now(UTC)
-        upserted = 0
-        try:
+        async with track_sync(self.name, logger) as state:
             await self._ensure_open()
             query = self._build_wiql(since)
             ids = await self._client.wiql(query)
@@ -112,26 +158,11 @@ class AzureSource:
                 items = await self._client.get_work_items(ids)
                 for wi in items:
                     await self._upsert_workitem(wi, identity)
-                    upserted += 1
-        except (AdapterError, ConfigError, httpx.HTTPError) as e:
-            self._last_error = f"{type(e).__name__}: {e}"
-            duration_ms = _ms_since(t0)
-            logger.exception("azure sync failed")
-            return SyncResult(
-                items_upserted=upserted,
-                items_deleted=0,
-                duration_ms=duration_ms,
-                outcome="failed",
-                error=self._last_error,
-            )
-        self._last_sync_at = datetime.now(UTC)
-        self._last_error = None
-        return SyncResult(
-            items_upserted=upserted,
-            items_deleted=0,
-            duration_ms=_ms_since(t0),
-            outcome="ok",
-        )
+                    state.upserted += 1
+        if state.result.outcome == "ok":
+            self._last_sync_at = datetime.now(UTC)
+        self._last_error = state.last_error
+        return state.result
 
     async def sync_status(self) -> SourceStatus:
         rows = await self._cache.find_items_raw(source=self.name)
@@ -140,7 +171,7 @@ class AzureSource:
             last_sync_at=self._last_sync_at,
             items_cached=len(rows),
             ratelimit_remaining=self._client.ratelimit_remaining,
-            ratelimit_resets_at=_parse_reset(self._client.ratelimit_resets_at),
+            ratelimit_resets_at=delta_seconds_to_wallclock(self._client.ratelimit_resets_at),
             last_error=self._last_error,
             next_retry_after=None,
         )
@@ -160,34 +191,34 @@ class AzureSource:
             if resp.status_code >= 400:
                 return HealthCheck(
                     healthy=False,
-                    latency_ms=_ms_since(t0),
+                    latency_ms=ms_since(t0),
                     exc_class=f"HTTP{resp.status_code}",
                 )
         except (AdapterError, ConfigError, httpx.HTTPError) as e:
             return HealthCheck(
                 healthy=False,
-                latency_ms=_ms_since(t0),
+                latency_ms=ms_since(t0),
                 exc_class=type(e).__name__,
             )
-        return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
+        return HealthCheck(healthy=True, latency_ms=ms_since(t0), exc_class=None)
 
     # Remote writes ------------------------------------------------------
 
     async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
-        """Set System.State to a Completed state (default: 'Closed')."""
+        """Set System.State to the discovered Completed state (prefers 'Closed')."""
+        await self._ensure_open()
+        if self._default_done_state is None:
+            raise ConfigError("azure: no Completed state discovered for Task work-item-type")
         await self._patch_workitem(
             external_id,
-            [{"op": "add", "path": "/fields/System.State", "value": "Closed"}],
+            [
+                {
+                    "op": "add",
+                    "path": "/fields/System.State",
+                    "value": self._default_done_state,
+                }
+            ],
         )
-
-    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
-        # Azure DevOps has no symmetric reopen — each project defines its own
-        # "active" state and re-opening rules. Out of scope for v1.
-        raise NotImplementedError
-
-    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
-        # System.Description is HTML; round-tripping plain text safely is out of scope.
-        raise NotImplementedError
 
     async def set_due(
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
@@ -220,6 +251,22 @@ class AzureSource:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""
         await self._client.close()
 
+    async def fetch_attachment(self, attachment_id: str) -> tuple[bytes, str]:
+        """Download an Azure DevOps work-item attachment with the configured PAT.
+
+        Returns ``(content, content_type)``. Used by the web layer's
+        ``/api/sources/azure/attachment/{id}`` proxy so embedded images in
+        work-item descriptions render in the browser despite requiring auth.
+        """
+        await self._ensure_open()
+        resp = await self._client.get(f"/wit/attachments/{attachment_id}")
+        if resp.status_code != 200:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"azure attachment fetch failed: {resp.status_code}",
+            )
+        return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+
     async def _patch_workitem(self, external_id: str, ops: list[dict[str, Any]]) -> None:
         await self._ensure_open()
         resp = await self._client.patch_json_patch(f"/wit/workitems/{external_id}", ops=ops)
@@ -247,8 +294,12 @@ class AzureSource:
             return
         states = resp.json().get("value", [])
         done = {s["name"] for s in states if s.get("category") == "Completed"}
-        if done:
-            self._done_states = frozenset(done)
+        if not done:
+            return
+        self._done_states = frozenset(done)
+        # Prefer 'Closed' when the project's process keeps it; otherwise pick a
+        # deterministic discovered state so the write path stays reproducible.
+        self._default_done_state = "Closed" if "Closed" in done else sorted(done)[0]
 
     def _build_wiql(self, since: datetime | None) -> str:
         # Mirrors the legacy adapter's query so behavior stays consistent.
@@ -261,32 +312,127 @@ class AzureSource:
     async def _upsert_workitem(self, wi: dict[str, Any], identity: str | None) -> None:
         az_id = int(wi["id"])
         external_id = str(az_id)
-        existing = await self._find_existing_id(external_id)
-        item_id = existing or str(new_item_id())
+        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        item_id = str(existing["id"]) if existing else str(new_item_id())
         fields = wi.get("fields", {}) or {}
         state = str(fields.get("System.State") or "")
         done = state in self._done_states
         assigned = _assigned_to_identity(fields, identity)
+        # Azure descriptions are HTML; normalise to markdown so the body
+        # renders consistently with every other source. Attachment URLs
+        # require PAT auth so we route them through the local proxy.
+        raw_body = str(fields.get("System.Description") or "")
+        body = html_to_markdown(raw_body, image_resolver=_rewrite_attachment_url)
+        project_id = await self._project_row_id()
+        # Carry through useful upstream metadata in raw_payload so the item
+        # detail view can render assignee, state, priority, work-item-type,
+        # iteration/area path — fields the unified `items` schema doesn't have
+        # dedicated columns for. JSON-serialised here, parsed at render time.
+        meta = _extract_metadata(fields, wi)
         await self._cache.upsert_item(
             id=item_id,
             source=self.name,
             external_id=external_id,
-            external_url=str(wi.get("url") or ""),
+            external_url=_browser_url(self._org, self._project, az_id),
             title=str(fields.get("System.Title") or ""),
-            body=str(fields.get("System.Description") or ""),
+            body=body,
             is_task=True,
             done=done,
+            project_id=project_id,
             assigned_to_me=assigned,
-            created_at=_parse_iso(fields.get("System.CreatedDate")),
-            updated_at=_parse_iso(fields.get("System.ChangedDate")),
+            created_at=parse_iso(fields.get("System.CreatedDate")),
+            updated_at=parse_iso(fields.get("System.ChangedDate")),
+            raw_payload=json.dumps(meta) if meta else None,
+        )
+        await self._sync_item_tags(item_id, str(fields.get("System.Tags") or ""))
+
+    async def _sync_item_tags(self, item_id: str, system_tags: str) -> None:
+        """Upsert each `System.Tags` value as a tag and link it to the item.
+
+        Azure stores tags as a semicolon-separated string. Empty pieces and
+        whitespace-only values are dropped. Idempotent re-syncs are safe;
+        ``add_item_tag`` is INSERT OR IGNORE and ``upsert_tag`` keys on name.
+        """
+        names = [t.strip() for t in system_tags.split(";") if t.strip()]
+        if not names:
+            return
+        for name in names:
+            existing = await self._cache.get_tag_by_name(name)
+            tag_id = str(existing["id"]) if existing else str(new_tag_id())
+            await self._cache.upsert_tag(id=tag_id, name=name)
+            await self._cache.add_item_tag(item_id=item_id, tag_id=tag_id)
+
+    async def _project_row_id(self) -> str | None:
+        """Resolve the internal id of the (org, project) Project row.
+
+        Returns ``None`` when the source isn't configured with an org/project
+        pair so the caller still upserts an item without a project link.
+        """
+        if not self._org or not self._project:
+            return None
+        return await self._projects.ensure(
+            external_id=f"{self._org}/{self._project}",
+            display_name=self._project,
         )
 
-    async def _find_existing_id(self, external_id: str) -> str | None:
-        rows = await self._cache.find_items_raw(source=self.name)
-        for row in rows:
-            if row["external_id"] == external_id:
-                return str(row["id"])
-        return None
+
+_META_FIELD_MAP: dict[str, str] = {
+    "System.State": "state",
+    "System.Reason": "reason",
+    "System.WorkItemType": "work_item_type",
+    "System.AreaPath": "area_path",
+    "System.IterationPath": "iteration_path",
+    "System.Tags": "tags",
+    "Microsoft.VSTS.Common.Priority": "priority",
+    "Microsoft.VSTS.Common.Severity": "severity",
+    "Microsoft.VSTS.Scheduling.StoryPoints": "story_points",
+    "Microsoft.VSTS.Scheduling.OriginalEstimate": "original_estimate",
+    "Microsoft.VSTS.Scheduling.RemainingWork": "remaining_work",
+    "Microsoft.VSTS.Scheduling.CompletedWork": "completed_work",
+}
+
+
+def _extract_metadata(fields: dict[str, Any], wi: dict[str, Any]) -> dict[str, Any]:
+    """Pull display-worthy Azure fields into a JSON-able metadata dict.
+
+    Only fields present on the work item are included so the resulting blob
+    stays small. People fields (`System.AssignedTo`, `System.CreatedBy`,
+    `System.ChangedBy`) are flattened to ``{"displayName", "uniqueName"}``
+    pairs — the raw upstream object includes avatar URLs and descriptor
+    strings we don't render and don't want to bloat the cache with.
+    """
+    meta: dict[str, Any] = {}
+    for raw_key, out_key in _META_FIELD_MAP.items():
+        value = fields.get(raw_key)
+        if value is None or value == "":
+            continue
+        meta[out_key] = value
+    for raw_key, out_key in (
+        ("System.AssignedTo", "assignee"),
+        ("System.CreatedBy", "created_by"),
+        ("System.ChangedBy", "changed_by"),
+    ):
+        person = fields.get(raw_key)
+        if isinstance(person, dict):
+            display = person.get("displayName")
+            unique = person.get("uniqueName")
+            if display or unique:
+                meta[out_key] = {"displayName": display, "uniqueName": unique}
+    rev = wi.get("rev")
+    if isinstance(rev, int):
+        meta["revision"] = rev
+    return meta
+
+
+def _browser_url(org: str, project: str, az_id: int) -> str:
+    """Build the human-facing edit URL for an Azure work item.
+
+    The REST `url` field points at the API endpoint, which dumps JSON in a
+    browser tab. The `_workitems/edit/{id}` path is what users actually open.
+    """
+    if not org or not project:
+        return ""
+    return f"https://dev.azure.com/{org}/{project}/_workitems/edit/{az_id}"
 
 
 def _assigned_to_identity(fields: dict[str, Any], identity: str | None) -> bool:
@@ -299,29 +445,6 @@ def _assigned_to_identity(fields: dict[str, Any], identity: str | None) -> bool:
     if not isinstance(unique, str):
         return False
     return unique.casefold() == identity.casefold()
-
-
-def _parse_iso(value: Any) -> datetime | None:
-    if not isinstance(value, str) or not value:
-        return None
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
-def _parse_reset(value: str | None) -> datetime | None:
-    # Azure DevOps surfaces X-RateLimit-Reset as a delta-seconds value
-    # (see _AzureClient._record_rate_limit). Convert to an absolute wallclock
-    # so SourceStatus.ratelimit_resets_at carries a meaningful datetime.
-    if not value:
-        return None
-    try:
-        secs = int(value)
-    except ValueError:
-        return None
-    return datetime.fromtimestamp(datetime.now(UTC).timestamp() + secs, tz=UTC)
-
-
-def _ms_since(t0: datetime) -> int:
-    return int((datetime.now(UTC) - t0).total_seconds() * 1000)
 
 
 __all__ = ["AzureSource"]

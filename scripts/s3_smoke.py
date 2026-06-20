@@ -37,7 +37,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from notesmcp.adapters.blob import S3Adapter
+from notesmcp.adapters.blob import BlobAdapter
 from notesmcp.core.ids import new_item_id, new_project_id
 from notesmcp.core.models import Item, Project
 
@@ -73,13 +73,14 @@ async def smoke() -> int:
     cache_path = Path(tempfile.mkdtemp(prefix="nsmoke_")) / "cache.db"
     print(f"[1] cache_path = {cache_path}")
 
-    adapter = S3Adapter(
+    adapter = BlobAdapter.for_store(
+        "s3",
+        cache_path=cache_path,
         bucket=bucket,
         key=key,
         region=region,
         access_key_id=access_key_id,
         secret_access_key=secret_access_key,
-        cache_path=cache_path,
     )
     await adapter.open()
     try:

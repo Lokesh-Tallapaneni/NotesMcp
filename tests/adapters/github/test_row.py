@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
+from notesmcp.adapters.github._constants import IssueState
 from notesmcp.adapters.github._row import (
     item_to_cache_params,
     project_to_cache_params,
@@ -110,7 +111,9 @@ async def test_item_to_cache_params_round_trips(cache: _Cache) -> None:
         updated_at=_now(),
         archived=False,
     )
-    params = item_to_cache_params(item, gh_number=9, state="open", closed_at=None, etag=None)
+    params = item_to_cache_params(
+        item, gh_number=9, state=IssueState.OPEN, closed_at=None, etag=None
+    )
     await cache.upsert_item(params)
     row = await cache.get_item_row("i-3")
     assert row is not None
@@ -160,3 +163,35 @@ async def test_tag_round_trip(cache: _Cache) -> None:
     rows = await cache.list_tag_rows()
     assert len(rows) == 1
     assert row_to_tag(rows[0]) == tag
+
+
+@pytest.mark.parametrize(
+    ("state", "expected_done"),
+    [(IssueState.OPEN, False), (IssueState.CLOSED, True)],
+)
+async def test_row_to_item_done_derives_from_issue_state(
+    cache: _Cache, state: IssueState, expected_done: bool
+) -> None:
+    closed_iso = _now().isoformat() if expected_done else None
+    await cache.upsert_item(
+        {
+            "id": f"i-{state.value}",
+            "gh_number": 100,
+            "title": "t",
+            "body": "",
+            "state": state.value,
+            "closed_at": closed_iso,
+            "due_at": None,
+            "snoozed_until": None,
+            "project_id": None,
+            "created_at": _now().isoformat(),
+            "updated_at": _now().isoformat(),
+            "archived": 0,
+            "etag": None,
+        }
+    )
+    row = await cache.get_item_row(f"i-{state.value}")
+    assert row is not None
+    item = row_to_item(row, frozenset())
+    assert item.done is expected_done
+    assert (item.done_at is not None) is expected_done

@@ -17,6 +17,7 @@ from notesmcp.core.errors import (
 from notesmcp.credentials.errors import NotConfiguredError
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
+from notesmcp.web.guards import NotAggregatorError, UnknownSourceError
 
 logger = logging.getLogger(__name__)
 
@@ -85,3 +86,11 @@ def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(SessionExpired)
     async def _se(request: Request, exc: SessionExpired) -> Response:
         return session_expired_response(exc)
+
+    @app.exception_handler(NotAggregatorError)
+    async def _na(request: Request, exc: NotAggregatorError) -> JSONResponse:
+        return JSONResponse({"code": "not_aggregator", "message": str(exc)}, status_code=400)
+
+    @app.exception_handler(UnknownSourceError)
+    async def _us(request: Request, exc: UnknownSourceError) -> JSONResponse:
+        return JSONResponse({"code": "unknown_source", "message": str(exc)}, status_code=404)

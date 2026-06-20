@@ -1,4 +1,4 @@
-"""MCP-layer tests for bulk_snooze / bulk_archive / bulk_tag tools."""
+"""MCP-layer tests for bulk_snooze / bulk_archive / bulk_tag operations."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notesmcp.mcp_server.tools import build_tools
+from notesmcp.operations.bulk import bulk_archive, bulk_snooze, bulk_tag
 from tests.mcp_server._helpers import make_service
 
 pytestmark = pytest.mark.asyncio
@@ -31,10 +31,9 @@ async def test_bulk_snooze_tool_accepts_dict_query_and_iso_until() -> None:
     svc = await make_service()
     await _seed_local_task(svc, "L1")
     await _seed_local_task(svc, "L2")
-    tools = build_tools(svc)
 
     until = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-    payload = await tools.bulk_snooze(query={"is_task": True, "done": False}, until=until)
+    payload = await bulk_snooze(svc, query={"is_task": True, "done": False}, until=until)
 
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["matched"] == 2
@@ -46,9 +45,8 @@ async def test_bulk_snooze_tool_accepts_dict_query_and_iso_until() -> None:
 async def test_bulk_archive_tool_response_keys() -> None:
     svc = await make_service()
     await _seed_local_task(svc, "L1")
-    tools = build_tools(svc)
 
-    payload = await tools.bulk_archive(query={"is_task": True, "done": False})
+    payload = await bulk_archive(svc, query={"is_task": True, "done": False})
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["matched"] == 1
     assert payload["applied"] == 1
@@ -58,11 +56,8 @@ async def test_bulk_archive_tool_response_keys() -> None:
 async def test_bulk_tag_tool_signature_matches_schema() -> None:
     svc = await make_service()
     await _seed_local_task(svc, "L1")
-    tools = build_tools(svc)
 
-    payload = await tools.bulk_tag(
-        query={"is_task": True, "done": False}, add=["urgent"], remove=[]
-    )
+    payload = await bulk_tag(svc, query={"is_task": True, "done": False}, add=["urgent"], remove=[])
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["applied"] == 1
 

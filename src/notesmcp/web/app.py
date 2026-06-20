@@ -12,6 +12,7 @@ from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.core.services import ItemService
 from notesmcp.logging_setup import configure_logging
+from notesmcp.registry import mount_all
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.web.dashboard import DashboardService
@@ -36,12 +37,11 @@ def create_app(*, service: WriteService, settings: Settings | None = None) -> Ve
         finally:
             svc = getattr(app.state, "service", None)
             if svc is not None:
-                stop_bg = getattr(svc, "stop_background_sync", None)
-                if stop_bg is not None:
-                    await stop_bg()
-                adapter = getattr(svc, "_adapter", None)
-                if adapter is not None:
-                    await adapter.close()
+                if isinstance(svc, AggregatorService):
+                    await svc.stop_background_sync()
+                    await svc.close_adapter()
+                else:
+                    await svc._adapter.close()
 
     app = Veloce(title="NotesMCP", lifespan=_lifespan)
     # Cap request body size at the wire before dispatch — Veloce buffers the
@@ -62,9 +62,8 @@ def create_app(*, service: WriteService, settings: Settings | None = None) -> Ve
     # subset of tests) has no cache, so the gate is only mounted when an
     # aggregator is active. Defaults stay permissive until the operator
     # writes settings via /settings/security.
-    cache = getattr(service, "_cache", None)
-    if cache is not None:
-        app.state.app_settings_store = AppSettingsStore(cache=cache)
+    if isinstance(service, AggregatorService):
+        app.state.app_settings_store = AppSettingsStore(cache=service.cache)
         app.middleware("http")(build_gate(app.state.app_settings_store))
 
     @app.middleware("http")  # type: ignore[untyped-decorator]
@@ -83,27 +82,13 @@ def create_app(*, service: WriteService, settings: Settings | None = None) -> Ve
         return {"status": "ok"}
 
     register_error_handlers(app)
+    mount_all(app, service)
     routes_main.register(app)
     # Settings routes depend on aggregator-only state (_sources, _credential_store).
     # ItemService-backed deployments don't expose them — leave /settings unmounted (404).
     if isinstance(service, AggregatorService):
         routes_settings.register(app, app.state.templates)
     return app
-
-
-def register_api_routes(app: Veloce, svc: WriteService) -> None:
-    """Re-export of the API route registrar for the MCP stdio server.
-
-    The handlers themselves live in :mod:`notesmcp.web.routes.main`; this
-    shim keeps the historical import path stable. The MCP server constructs
-    a bare Veloce app without ``app.state.service`` set, so it calls this
-    function directly with its own service reference.
-    """
-    # Stash the service on app.state so the routes module can read it
-    # uniformly, then delegate to the private registrar.
-    if not hasattr(app.state, "service"):
-        app.state.service = svc
-    routes_main._register_api_routes(app, svc)
 
 
 def main() -> None:

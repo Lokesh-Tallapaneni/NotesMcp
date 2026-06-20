@@ -7,12 +7,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
-
+from notesmcp.adapters._http_errors import translate_http_error
+from notesmcp.adapters._row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.adapters.azure._mapping import (
     item_to_create_patch,
     item_to_update_patch,
     project_cache_id,
+    tag_cache_id,
     workitem_tag_names,
     workitem_to_cache_row,
 )
@@ -26,12 +27,9 @@ from notesmcp.adapters.azure._row import (
 from notesmcp.adapters.azure.cache import _Cache
 from notesmcp.adapters.azure.client import _AzureClient
 from notesmcp.core.errors import (
-    AdapterError,
-    ConfigError,
     ConflictError,
     CycleError,
     NotFoundError,
-    ValidationError,
 )
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
@@ -79,7 +77,7 @@ class AzureDevOpsAdapter:
         done = {s["name"] for s in states if s.get("category") == "Completed"}
         if done:
             self._done_states = done
-            self._done_state = next(s["name"] for s in states if s.get("category") == "Completed")
+            self._done_state = "Closed" if "Closed" in done else next(iter(done))
         proposed = [s["name"] for s in states if s.get("category") == "Proposed"]
         in_progress = [s["name"] for s in states if s.get("category") == "InProgress"]
         if proposed:
@@ -88,6 +86,7 @@ class AzureDevOpsAdapter:
             self._open_state = in_progress[0]
         if not self._done_states:
             self._done_states = {"Closed", "Done", "Resolved", "Completed"}
+            self._done_state = "Closed"
 
     async def close(self) -> None:
         await self._client.close()
@@ -136,8 +135,7 @@ class AzureDevOpsAdapter:
             row_id = existing_id if existing_id is not None else cache_id
             archived = 0
             if existing_id is not None:
-                rows = await self._cache.list_project_rows(include_archived=True)
-                ex = next((r for r in rows if r["id"] == existing_id), None)
+                ex = await self._cache.get_project_row(existing_id)
                 if ex is not None:
                     archived = ex["archived"]
             await self._cache.upsert_project(
@@ -167,27 +165,25 @@ class AzureDevOpsAdapter:
         work_items = await self._client.get_work_items(ids)
         project_rows = await self._cache.list_project_rows(include_archived=True)
         path_to_pid = {r["az_path"]: r["id"] for r in project_rows}
+        # Prefetch tag name -> id once; new tags discovered below extend the map.
+        tag_map = {r["name"]: r["id"] for r in await self._cache.list_tag_rows()}
         for wi in work_items:
             row = workitem_to_cache_row(wi, done_states=self._done_states)
             az_id = int(wi["id"])
             existing_id = await self._cache.get_item_id_by_az_id(az_id)
             if existing_id is not None:
                 row["id"] = existing_id
-                existing_row = await self._cache.get_item_row(existing_id)
-                if existing_row is not None:
-                    row["due_at"] = existing_row["due_at"]
-                    row["snoozed_until"] = existing_row["snoozed_until"]
-                    row["archived"] = existing_row["archived"]
             area_path = wi.get("fields", {}).get("System.AreaPath")
             if area_path and area_path in path_to_pid:
                 row["project_id"] = path_to_pid[area_path]
-            await self._cache.upsert_item(row)
+            await self._cache.upsert_item_preserving_local(row)
             tag_ids: set[str] = set()
             for name in workitem_tag_names(wi):
-                tid = await self._cache.get_tag_id_by_name(name)
+                tid = tag_map.get(name)
                 if tid is None:
-                    tid = f"az-tag-{name}"
+                    tid = tag_cache_id(name)
                     await self._cache.upsert_tag({"id": tid, "name": name})
+                    tag_map[name] = tid
                 tag_ids.add(tid)
             await self._cache.set_item_tag_ids(row["id"], tag_ids)
 
@@ -205,7 +201,8 @@ class AzureDevOpsAdapter:
         tag_names = await self._resolve_tag_names(item.tag_ids)
         ops = item_to_create_patch(item, tag_names=tag_names, area_path=area_path)
         resp = await self._client.post_patch("/wit/workitems/$Task", ops=ops)
-        self._check_write_status(resp, "create work item")
+        if resp.status_code not in (200, 201):
+            raise translate_http_error(resp, backend=_BACKEND, what="create work item")
         body = resp.json()
         az_id = int(body["id"])
         created_state = body.get("fields", {}).get("System.State", self._open_state)
@@ -214,7 +211,8 @@ class AzureDevOpsAdapter:
                 f"/wit/workitems/{az_id}",
                 ops=[{"op": "add", "path": "/fields/System.State", "value": self._done_state}],
             )
-            self._check_write_status(patch_resp, "close work item")
+            if patch_resp.status_code not in (200, 201):
+                raise translate_http_error(patch_resp, backend=_BACKEND, what="close work item")
             state = self._done_state
         else:
             state = created_state
@@ -248,7 +246,8 @@ class AzureDevOpsAdapter:
             state=state_to_set,
         )
         resp = await self._client.patch_json_patch(f"/wit/workitems/{az_id}", ops=ops)
-        self._check_write_status(resp, "update work item")
+        if resp.status_code not in (200, 201):
+            raise translate_http_error(resp, backend=_BACKEND, what="update work item")
         new_state = state_to_set if state_to_set is not None else current["state"]
         row = item_to_cache_params(
             item,
@@ -286,15 +285,13 @@ class AzureDevOpsAdapter:
         return [row_to_item(r, _parse_tag_csv(r["tag_ids_csv"])) for r in rows]
 
     async def get_project(self, project_id: ProjectId) -> Project:
-        rows = await self._cache.list_project_rows(include_archived=True)
-        for r in rows:
-            if r["id"] == project_id:
-                return row_to_project(r)
-        raise NotFoundError(f"project {project_id} not found")
+        row = await self._cache.get_project_row(str(project_id))
+        if row is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return row_to_project(row)
 
     async def create_project(self, project: Project) -> None:
-        existing = await self._cache.list_project_rows(include_archived=True)
-        if any(r["id"] == project.id for r in existing):
+        if await self._cache.get_project_row(str(project.id)) is not None:
             raise ConflictError(f"project {project.id} already exists")
         parent_sub_path = ""
         if project.parent_id is not None:
@@ -313,26 +310,18 @@ class AzureDevOpsAdapter:
             az_path = f"{self._project}\\{project.name}"
         post_path = f"/wit/classificationnodes/areas/{parent_sub_path}".rstrip("/")
         resp = await self._client.post_json(post_path, json={"name": project.name})
-        self._check_write_status(resp, "create area node")
+        if resp.status_code not in (200, 201):
+            raise translate_http_error(resp, backend=_BACKEND, what="create area node")
         node = resp.json()
         az_node_id = int(node["id"])
         row = project_to_cache_params(project, az_node_id=az_node_id, az_path=az_path)
         await self._cache.upsert_project(row)
 
     async def update_project(self, project: Project) -> None:
-        if project.parent_id is not None:
-            cursor: str | None = str(project.parent_id)
-            seen: set[str] = set()
-            rows = await self._cache.list_project_rows(include_archived=True)
-            rows_by_id = {r["id"]: r for r in rows}
-            while cursor is not None:
-                if cursor == str(project.id):
-                    raise CycleError(f"project {project.id} parent would create cycle")
-                if cursor in seen:
-                    break
-                seen.add(cursor)
-                parent_row = rows_by_id.get(cursor)
-                cursor = parent_row.get("parent_id") if parent_row else None
+        if project.parent_id is not None and await self._cache.has_project_ancestor_cycle(
+            str(project.id), str(project.parent_id)
+        ):
+            raise CycleError(f"project {project.id} parent would create cycle")
         az_path = await self._cache.get_project_az_path(project.id)
         if az_path is None:
             raise NotFoundError(f"project {project.id} not found")
@@ -342,7 +331,8 @@ class AzureDevOpsAdapter:
             f"/wit/classificationnodes/areas/{sub_path}",
             json={"name": project.name},
         )
-        self._check_write_status(resp, "update area node")
+        if resp.status_code not in (200, 201):
+            raise translate_http_error(resp, backend=_BACKEND, what="update area node")
         az_node_id = await self._cache.get_project_az_node_id(project.id)
         assert az_node_id is not None
         parent_path = az_path.rsplit("\\", 1)[0]
@@ -351,12 +341,9 @@ class AzureDevOpsAdapter:
         await self._cache.upsert_project(row)
 
     async def archive_project(self, project_id: ProjectId) -> None:
-        rows = await self._cache.list_project_rows(include_archived=True)
-        row = next((r for r in rows if r["id"] == project_id), None)
-        if row is None:
+        if await self._cache.get_project_row(str(project_id)) is None:
             raise NotFoundError(f"project {project_id} not found")
-        row["archived"] = 1
-        await self._cache.upsert_project(row)
+        await self._cache.set_project_archived(str(project_id), True)
 
     async def list_projects(self, include_archived: bool = False) -> list[Project]:
         rows = await self._cache.list_project_rows(include_archived=include_archived)
@@ -366,7 +353,7 @@ class AzureDevOpsAdapter:
         existing_id = await self._cache.get_tag_id_by_name(name)
         if existing_id is not None:
             return Tag(id=TagId(existing_id), name=name)
-        tag_id = f"az-tag-{name}"
+        tag_id = tag_cache_id(name)
         await self._cache.upsert_tag({"id": tag_id, "name": name})
         return Tag(id=TagId(tag_id), name=name)
 
@@ -402,20 +389,12 @@ class AzureDevOpsAdapter:
 
     async def sync_status(self) -> dict[str, Any]:
         """Diagnostic snapshot of cache state and rate-limit. No API call."""
-        last_sync = await self._cache.get_sync_state("last_sync_at")
-        item_rows = await self._cache.find_item_rows(
-            include_archived=True, include_snoozed=True, limit=10_000
-        )
-        project_rows = await self._cache.list_project_rows(include_archived=True)
-        tag_rows = await self._cache.list_tag_rows()
+        base = await self._cache.base_sync_status()
         return {
             "backend": _BACKEND,
             "org": self._org,
             "project": self._project,
-            "last_sync_at": last_sync,
-            "items_cached": len(item_rows),
-            "projects_cached": len(project_rows),
-            "tags_cached": len(tag_rows),
+            **base,
             "ratelimit_remaining": self._client.ratelimit_remaining,
             "ratelimit_resets_at": self._client.ratelimit_resets_at,
         }
@@ -438,37 +417,6 @@ class AzureDevOpsAdapter:
                 raise NotFoundError(f"tag {tid} not found")
             names.append(name)
         return names
-
-    def _check_write_status(self, resp: httpx.Response, what: str) -> None:
-        if resp.status_code in (200, 201):
-            return
-        msg = self._error_msg(resp)
-        if resp.status_code == 400:
-            raise ValidationError(field="payload", reason=msg)
-        if resp.status_code in (401, 403):
-            raise ConfigError(f"azure auth failed: {msg}")
-        if resp.status_code == 404:
-            raise NotFoundError(f"azure: {msg}")
-        raise AdapterError(
-            backend=_BACKEND,
-            message=f"{what} failed: {resp.status_code} {msg}",
-        )
-
-    @staticmethod
-    def _error_msg(resp: httpx.Response) -> str:
-        try:
-            data = resp.json()
-            if isinstance(data, dict):
-                return str(data.get("message", resp.text[:200]))
-        except ValueError:
-            pass
-        return resp.text[:200]
-
-
-def _parse_tag_csv(value: str) -> frozenset[TagId]:
-    if not value:
-        return frozenset()
-    return frozenset(TagId(t) for t in value.split(","))
 
 
 __all__ = ["AzureDevOpsAdapter"]

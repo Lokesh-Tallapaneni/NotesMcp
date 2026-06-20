@@ -13,7 +13,7 @@ from psycopg_pool import AsyncConnectionPool
 from notesmcp.adapters.postgres._row import item_to_params, row_to_item, row_to_project, row_to_tag
 from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId, new_tag_id
-from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Project, Tag
 from notesmcp.core.ports import BackendInfo
 
 logger = logging.getLogger(__name__)
@@ -102,7 +102,8 @@ class PostgresAdapter:
             identity["port"] = str(parts.port)
         if parts.path and parts.path != "/":
             identity["database"] = parts.path.lstrip("/")
-        return {"backend": _BACKEND, "identity": identity, "is_remote": False}
+        is_remote = parts.hostname not in (None, "", "localhost", "127.0.0.1", "::1")
+        return {"backend": _BACKEND, "identity": identity, "is_remote": is_remote}
 
     async def schema_versions(self) -> list[int]:
         pool = self._require_pool()
@@ -247,13 +248,9 @@ class PostgresAdapter:
         if wheres:
             sql.append("WHERE " + " AND ".join(wheres))
         sql.append("GROUP BY items.id")
-        order_col = {
-            "created": "created_at",
-            "updated": "updated_at",
-            "due": "due_at",
-            "title": "title",
-        }[query.order_by]
-        sql.append(f"ORDER BY items.{order_col} {'DESC' if query.order == 'desc' else 'ASC'}")
+        sql.append(
+            f"ORDER BY items.{ORDER_BY_COLUMN[query.order_by]} {ORDER_DIRECTION[query.order]}"
+        )
         sql.append("LIMIT %(limit)s OFFSET %(offset)s")
         params["limit"] = query.limit
         params["offset"] = query.offset
@@ -298,11 +295,11 @@ class PostgresAdapter:
 
     async def update_project(self, project: Project) -> None:
         pool = self._require_pool()
-        if project.parent_id is not None and await self._project_cycle(
-            project.id, project.parent_id
-        ):
-            raise CycleError(f"project {project.id} parent would create cycle")
-        async with pool.connection() as conn:
+        async with pool.connection() as conn, conn.transaction():
+            if project.parent_id is not None and await self._project_cycle_locked(
+                conn, project.id, project.parent_id
+            ):
+                raise CycleError(f"project {project.id} parent would create cycle")
             cur = await conn.execute(
                 "UPDATE projects SET name=%s, parent_id=%s, archived=%s, updated_at=%s WHERE id=%s",
                 (
@@ -316,21 +313,30 @@ class PostgresAdapter:
             if cur.rowcount == 0:
                 raise NotFoundError(f"project {project.id} not found")
 
-    async def _project_cycle(self, project_id: ProjectId, new_parent_id: ProjectId) -> bool:
-        pool = self._require_pool()
+    async def _project_cycle_locked(
+        self,
+        conn: psycopg.AsyncConnection[Any],
+        project_id: ProjectId,
+        new_parent_id: ProjectId,
+    ) -> bool:
+        # Walk parent chain inside the caller's transaction, locking each ancestor
+        # row with FOR UPDATE so a concurrent update_project cannot insert a cycle
+        # between this check and the UPDATE that follows.
         cursor_id: str | None = new_parent_id
         seen: set[str] = set()
-        async with pool.connection() as conn:
-            while cursor_id is not None:
-                if cursor_id == project_id:
-                    return True
-                if cursor_id in seen:
-                    return False
-                seen.add(cursor_id)
-                async with conn.cursor() as c:
-                    await c.execute("SELECT parent_id FROM projects WHERE id = %s", (cursor_id,))
-                    row = await c.fetchone()
-                cursor_id = row["parent_id"] if row else None  # type: ignore[call-overload]
+        while cursor_id is not None:
+            if cursor_id == project_id:
+                return True
+            if cursor_id in seen:
+                return False
+            seen.add(cursor_id)
+            async with conn.cursor() as c:
+                await c.execute(
+                    "SELECT parent_id FROM projects WHERE id = %s FOR UPDATE",
+                    (cursor_id,),
+                )
+                row = await c.fetchone()
+            cursor_id = row["parent_id"] if row else None
         return False
 
     async def archive_project(self, project_id: ProjectId) -> None:

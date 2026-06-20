@@ -22,10 +22,13 @@ import httpx
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError, ConfigError
-from notesmcp.core.ids import new_item_id
-from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.core.errors import AdapterError
+from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.registry import source_provider
+from notesmcp.sources._project_cache import _ProjectIdCache
+from notesmcp.sources._sync_runner import track_sync
+from notesmcp.sources._time import ms_since, parse_iso
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -36,6 +39,7 @@ _BASE_URL = "https://api.github.com"
 _API_VERSION = "2022-11-28"
 
 
+@source_provider(name="github", title="GitHub")
 class GitHubSource:
     name = "github"
     is_remote = True
@@ -93,18 +97,13 @@ class GitHubSource:
         self._last_error: str | None = None
         self._ratelimit_remaining: int | None = None
         self._ratelimit_resets_at: datetime | None = None
+        self._projects = _ProjectIdCache(cache=cache, source="github")
 
     @classmethod
     async def from_credentials(
         cls, *, cache: UnifiedCache, creds: dict[str, str | None]
     ) -> GitHubSource:
-        for f in cls.CREDENTIAL_SCHEMA.required_fields():
-            if not creds.get(f.key):
-                raise CredentialValidationError(
-                    f"missing required credential: {f.key}",
-                    source="github",
-                    field=f.key,
-                )
+        cls.CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.config import Settings
 
         settings = Settings()
@@ -114,34 +113,15 @@ class GitHubSource:
         return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
-        t0 = datetime.now(UTC)
-        upserted = 0
-        try:
-            async with self._http() as http:
-                for owner_or_repo in self._parse_owners():
-                    repos = await self._resolve_repos(http, owner_or_repo)
-                    for repo_full in repos:
-                        upserted += await self._sync_repo(http, repo_full, identity, since)
-        except (AdapterError, ConfigError, httpx.HTTPError) as e:
-            self._last_error = f"{type(e).__name__}: {e}"
-            duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
-            logger.exception("github sync failed")
-            return SyncResult(
-                items_upserted=upserted,
-                items_deleted=0,
-                duration_ms=duration_ms,
-                outcome="failed",
-                error=self._last_error,
-            )
-        self._last_sync_at = datetime.now(UTC)
-        self._last_error = None
-        duration_ms = int((self._last_sync_at - t0).total_seconds() * 1000)
-        return SyncResult(
-            items_upserted=upserted,
-            items_deleted=0,
-            duration_ms=duration_ms,
-            outcome="ok",
-        )
+        async with track_sync(self.name, logger) as state, self._http() as http:
+            for owner_or_repo in self._parse_owners():
+                repos = await self._resolve_repos(http, owner_or_repo)
+                for repo_full in repos:
+                    state.upserted += await self._sync_repo(http, repo_full, identity, since)
+        if state.result.outcome == "ok":
+            self._last_sync_at = datetime.now(UTC)
+        self._last_error = state.last_error
+        return state.result
 
     async def sync_status(self) -> SourceStatus:
         rows = await self._cache.find_items_raw(source="github")
@@ -170,16 +150,16 @@ class GitHubSource:
                 if resp.status_code >= 400:
                     return HealthCheck(
                         healthy=False,
-                        latency_ms=_ms_since(t0),
+                        latency_ms=ms_since(t0),
                         exc_class=f"HTTP{resp.status_code}",
                     )
         except httpx.HTTPError as e:
             return HealthCheck(
                 healthy=False,
-                latency_ms=_ms_since(t0),
+                latency_ms=ms_since(t0),
                 exc_class=type(e).__name__,
             )
-        return HealthCheck(healthy=True, latency_ms=_ms_since(t0), exc_class=None)
+        return HealthCheck(healthy=True, latency_ms=ms_since(t0), exc_class=None)
 
     # Webhook ------------------------------------------------------------
 
@@ -340,19 +320,42 @@ class GitHubSource:
         self._record_rate_limit(resp)
         return resp
 
+    async def _get_all(
+        self,
+        http: httpx.AsyncClient,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+    ) -> list[Any]:
+        # Follow Link: rel="next" until exhausted; GitHub paginates lists at
+        # 30 by default, capped at 100/page, so any owner/repo over one page
+        # would silently truncate without this loop.
+        results: list[Any] = []
+        next_url: str | None = path
+        next_params: dict[str, Any] | None = params
+        while next_url is not None:
+            resp = await self._get(http, next_url, params=next_params)
+            if resp.status_code != 200:
+                raise AdapterError(
+                    backend="github",
+                    message=f"unexpected status {resp.status_code} for {next_url}",
+                )
+            body = resp.json()
+            if not isinstance(body, list):
+                raise AdapterError(
+                    backend="github",
+                    message=f"expected list response from {next_url}",
+                )
+            results.extend(body)
+            next_url = _parse_next_link(resp.headers.get("Link"))
+            next_params = None  # follow-up URL already carries query
+        return results
+
     async def _resolve_repos(self, http: httpx.AsyncClient, owner_or_repo: str) -> list[str]:
         if "/" in owner_or_repo:
             return [owner_or_repo]
-        resp = await self._get(http, f"/users/{owner_or_repo}/repos", params={"per_page": 100})
-        if resp.status_code != 200:
-            raise AdapterError(
-                backend="github",
-                message=f"list user repos failed: {resp.status_code}",
-            )
-        body = resp.json()
-        if not isinstance(body, list):
-            raise AdapterError(backend="github", message="expected list from /users/{owner}/repos")
-        return [str(r["full_name"]) for r in body if r.get("full_name")]
+        body = await self._get_all(http, f"/users/{owner_or_repo}/repos", params={"per_page": 100})
+        return [str(r["full_name"]) for r in body if isinstance(r, dict) and r.get("full_name")]
 
     async def _sync_repo(
         self,
@@ -365,15 +368,7 @@ class GitHubSource:
         params: dict[str, Any] = {"state": "all", "per_page": 100}
         if since is not None:
             params["since"] = since.isoformat()
-        resp = await self._get(http, f"/repos/{owner}/{repo}/issues", params=params)
-        if resp.status_code != 200:
-            raise AdapterError(
-                backend="github",
-                message=f"list issues failed for {repo_full}: {resp.status_code}",
-            )
-        issues = resp.json()
-        if not isinstance(issues, list):
-            raise AdapterError(backend="github", message=f"expected list from {repo_full}/issues")
+        issues = await self._get_all(http, f"/repos/{owner}/{repo}/issues", params=params)
         count = 0
         for issue in issues:
             # /issues includes PRs; skip them so we don't pollute the cache.
@@ -395,10 +390,12 @@ class GitHubSource:
                 message="cannot derive owner/repo for issue upsert",
             )
         external_id = f"{repo_full}#{issue['number']}"
-        existing = await self._find_existing_id(external_id)
-        item_id = existing or str(new_item_id())
+        existing = await self._cache.get_item_by_external(source="github", external_id=external_id)
+        item_id = str(existing["id"]) if existing else str(new_item_id())
         assignees = issue.get("assignees") or []
         assigned = bool(identity and identity in {a.get("login") for a in assignees})
+        project_id = await self._projects.ensure(external_id=repo_full, display_name=repo_full)
+        meta = _extract_issue_metadata(issue)
         await self._cache.upsert_item(
             id=item_id,
             source="github",
@@ -408,17 +405,25 @@ class GitHubSource:
             body=str(issue.get("body") or ""),
             is_task=True,
             done=issue.get("state") == "closed",
+            project_id=project_id,
             assigned_to_me=assigned,
-            created_at=_parse_iso(str(issue["created_at"])),
-            updated_at=_parse_iso(str(issue["updated_at"])),
+            created_at=parse_iso(str(issue["created_at"])),
+            updated_at=parse_iso(str(issue["updated_at"])),
+            raw_payload=json.dumps(meta) if meta else None,
         )
+        await self._sync_issue_labels(item_id, issue.get("labels") or [])
 
-    async def _find_existing_id(self, external_id: str) -> str | None:
-        rows = await self._cache.find_items_raw(source="github")
-        for row in rows:
-            if row["external_id"] == external_id:
-                return str(row["id"])
-        return None
+    async def _sync_issue_labels(self, item_id: str, labels: list[Any]) -> None:
+        """Upsert each GitHub label as a tag and link it to the item."""
+        for label in labels:
+            name = label.get("name") if isinstance(label, dict) else None
+            if not isinstance(name, str) or not name.strip():
+                continue
+            name = name.strip()
+            existing = await self._cache.get_tag_by_name(name)
+            tag_id = str(existing["id"]) if existing else str(new_tag_id())
+            await self._cache.upsert_tag(id=tag_id, name=name)
+            await self._cache.add_item_tag(item_id=item_id, tag_id=tag_id)
 
     def _record_rate_limit(self, resp: httpx.Response) -> None:
         if "X-RateLimit-Remaining" in resp.headers:
@@ -428,6 +433,63 @@ class GitHubSource:
             with contextlib.suppress(ValueError):
                 ts = int(resp.headers["X-RateLimit-Reset"])
                 self._ratelimit_resets_at = datetime.fromtimestamp(ts, tz=UTC)
+
+
+def _extract_issue_metadata(issue: dict[str, Any]) -> dict[str, Any]:
+    """Pull display-worthy GitHub fields into a JSON-able metadata dict.
+
+    Issues carry richer context than the unified ``items`` schema captures:
+    multiple assignees, the state-reason transition, milestone, author, and
+    label list. The web view surfaces these so the GitHub-source item page
+    has parity with the Azure one.
+    """
+    meta: dict[str, Any] = {}
+    state = issue.get("state")
+    if isinstance(state, str) and state:
+        meta["state"] = state
+    state_reason = issue.get("state_reason")
+    if isinstance(state_reason, str) and state_reason:
+        meta["reason"] = state_reason
+    assignees = issue.get("assignees") or []
+    if isinstance(assignees, list):
+        logins = [a.get("login") for a in assignees if isinstance(a, dict) and a.get("login")]
+        if logins:
+            primary = logins[0]
+            meta["assignee"] = {"displayName": primary, "uniqueName": primary}
+            if len(logins) > 1:
+                meta["co_assignees"] = logins[1:]
+    user = issue.get("user")
+    if isinstance(user, dict) and user.get("login"):
+        meta["created_by"] = {"displayName": user["login"], "uniqueName": user["login"]}
+    milestone = issue.get("milestone")
+    if isinstance(milestone, dict) and milestone.get("title"):
+        meta["milestone"] = milestone["title"]
+    comments = issue.get("comments")
+    if isinstance(comments, int):
+        meta["comments"] = comments
+    if issue.get("pull_request") is not None:
+        meta["work_item_type"] = "Pull Request"
+    else:
+        meta["work_item_type"] = "Issue"
+    return meta
+
+
+def _parse_next_link(header: str | None) -> str | None:
+    """Extract the rel="next" URL from a GitHub Link header, or None."""
+    if not header:
+        return None
+    for part in header.split(","):
+        segs = part.strip().split(";")
+        if len(segs) < 2:
+            continue
+        url_seg = segs[0].strip()
+        if not (url_seg.startswith("<") and url_seg.endswith(">")):
+            continue
+        url = url_seg[1:-1]
+        for attr in segs[1:]:
+            if attr.strip() == 'rel="next"':
+                return url
+    return None
 
 
 def _repo_full_from_html_url(html_url: str) -> str | None:
@@ -459,14 +521,6 @@ def _parse_owner_repo(external_url: str | None) -> tuple[str, str]:
             message=f"unrecognised github URL: {external_url}",
         )
     return parts[3], parts[4]
-
-
-def _parse_iso(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
-def _ms_since(t0: datetime) -> int:
-    return int((datetime.now(UTC) - t0).total_seconds() * 1000)
 
 
 __all__ = ["GitHubSource"]

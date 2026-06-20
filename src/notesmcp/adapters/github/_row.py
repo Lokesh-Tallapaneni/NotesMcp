@@ -1,16 +1,13 @@
-"""Row ↔ domain object mapping for the GitHub adapter cache."""
+"""Row <-> domain object mapping for the GitHub adapter cache."""
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
+from notesmcp.adapters._row_utils import parse_dt as _parse_dt
+from notesmcp.adapters.github._constants import IssueState
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, Project, Tag
-
-
-def _parse_dt(value: str | None) -> datetime | None:
-    return datetime.fromisoformat(value) if value else None
 
 
 def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId]) -> Item:
@@ -20,7 +17,7 @@ def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId]) -> Item:
     `state == "closed"`, and `done_at` mirrors `closed_at`.
     """
     state = row["state"]
-    done = state == "closed"
+    done = state == IssueState.CLOSED.value
     return Item(
         id=ItemId(row["id"]),
         title=row["title"],
@@ -39,21 +36,34 @@ def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId]) -> Item:
 
 
 def item_to_cache_params(
-    item: Item, *, gh_number: int, state: str, closed_at: datetime | None, etag: str | None
+    item: Item,
+    *,
+    gh_number: int,
+    state: IssueState,
+    closed_at: str | None,
+    etag: str | None,
+    created_at: str | None = None,
+    updated_at: str | None = None,
 ) -> dict[str, Any]:
-    """Serialize an Item plus GitHub-side fields into named params for `upsert_item`."""
+    """Serialize an Item plus GitHub-side fields into named params for `upsert_item`.
+
+    `closed_at`, `created_at`, and `updated_at` are GitHub-side ISO strings;
+    when `created_at`/`updated_at` are None, they fall back to the Item's
+    domain timestamps. Local-only fields (due_at, snoozed_until, archived)
+    come from the Item.
+    """
     return {
         "id": item.id,
         "gh_number": gh_number,
         "title": item.title,
         "body": item.body,
-        "state": state,
-        "closed_at": closed_at.isoformat() if closed_at else None,
+        "state": state.value,
+        "closed_at": closed_at,
         "due_at": item.due_at.isoformat() if item.due_at else None,
         "snoozed_until": item.snoozed_until.isoformat() if item.snoozed_until else None,
         "project_id": item.project_id,
-        "created_at": item.created_at.isoformat(),
-        "updated_at": item.updated_at.isoformat(),
+        "created_at": created_at if created_at is not None else item.created_at.isoformat(),
+        "updated_at": updated_at if updated_at is not None else item.updated_at.isoformat(),
         "archived": int(item.archived),
         "etag": etag,
     }
@@ -71,16 +81,26 @@ def row_to_project(row: dict[str, Any]) -> Project:
     )
 
 
-def project_to_cache_params(project: Project, *, gh_milestone_id: int) -> dict[str, Any]:
-    """Serialize a Project into named params for the cache `upsert_project` call."""
+def project_to_cache_params(
+    project: Project,
+    *,
+    gh_milestone_id: int,
+    created_at: str | None = None,
+    updated_at: str | None = None,
+) -> dict[str, Any]:
+    """Serialize a Project into named params for the cache `upsert_project` call.
+
+    `created_at`/`updated_at` accept GitHub-side ISO strings; when None they
+    fall back to the Project's domain timestamps.
+    """
     return {
         "id": project.id,
         "gh_milestone_id": gh_milestone_id,
         "name": project.name,
         "parent_id": str(project.parent_id) if project.parent_id else None,
         "archived": int(project.archived),
-        "created_at": project.created_at.isoformat(),
-        "updated_at": project.updated_at.isoformat(),
+        "created_at": created_at if created_at is not None else project.created_at.isoformat(),
+        "updated_at": updated_at if updated_at is not None else project.updated_at.isoformat(),
     }
 
 

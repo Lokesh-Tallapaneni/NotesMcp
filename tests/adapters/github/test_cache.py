@@ -207,9 +207,9 @@ async def test_search_fts(cache: _Cache) -> None:
 
 
 async def test_last_sync_at_round_trip(cache: _Cache) -> None:
-    assert await cache.get_last_sync_at() is None
-    await cache.set_last_sync_at("2026-05-18T12:00:00+00:00")
-    assert await cache.get_last_sync_at() == "2026-05-18T12:00:00+00:00"
+    assert await cache.get_sync_state("last_sync_at") is None
+    await cache.set_sync_state("last_sync_at", "2026-05-18T12:00:00+00:00")
+    assert await cache.get_sync_state("last_sync_at") == "2026-05-18T12:00:00+00:00"
 
 
 async def test_list_project_rows_excludes_archived(cache: _Cache) -> None:

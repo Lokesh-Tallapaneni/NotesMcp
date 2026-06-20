@@ -10,10 +10,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Annotated, Any
+import re
+from typing import Any
 
 from veloce import (
-    Body,
     JSONResponse,
     RedirectResponse,
     Request,
@@ -23,13 +23,73 @@ from veloce import (
 )
 
 from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS, AggregatorService
-from notesmcp.core.models import ItemQuery
-from notesmcp.core.services import ItemService
-from notesmcp.mcp_server.tools import _card_to_dict
-from notesmcp.serialization import serialize_item
+from notesmcp.core.models import DEFAULT_LINK_TYPE, ItemQuery, LinkType
+from notesmcp.serialization import serialize_source_card
 from notesmcp.web.dashboard import DashboardService
+from notesmcp.web.guards import WriteService, require_aggregator, require_source
 
-WriteService = ItemService | AggregatorService
+# List views render this many records per page. Large enough to skim a backlog,
+# small enough that a single fetch + Python slice stays cheap.
+LIST_PAGE_SIZE = 100
+
+
+def _paginate(items: list[Any], page: int, page_size: int = LIST_PAGE_SIZE) -> dict[str, Any]:
+    """Slice `items` into a page and return template-ready pager metadata."""
+    total = len(items)
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    page = max(1, min(page, total_pages))
+    start = (page - 1) * page_size
+    end = start + page_size
+    return {
+        "items": items[start:end],
+        "pager": {
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+            "total_pages": total_pages,
+            "has_prev": page > 1,
+            "has_next": page < total_pages,
+            "prev_page": page - 1,
+            "next_page": page + 1,
+            "start": start + 1 if total else 0,
+            "end": min(end, total),
+        },
+    }
+
+
+def _page_param(request: Request) -> int:
+    """Coerce the ?page= query parameter into a 1-based int; clamp non-positive."""
+    raw = request.query_params.get("page", "1")
+    try:
+        return max(1, int(raw))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _sniff_image_type(data: bytes) -> str | None:
+    """Return an image/* content-type for known magic bytes; None otherwise.
+
+    Deliberately omits SVG. SVG payloads served same-origin are an XSS vector
+    (inline ``<script>`` runs when the URL is opened directly or embedded via
+    ``<object>``), and any Azure-write-capable user can upload one. Treat
+    unrecognised payloads as ``application/octet-stream``.
+    """
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+# Querystring params we allow to round-trip from the description-rewritten URL
+# back to the Azure attachment endpoint. Anything else gets stripped to avoid
+# reflecting attacker-controlled data into the response.
+_AZURE_ATTACHMENT_QS_WHITELIST: frozenset[str] = frozenset({"fileName", "download"})
+
 
 logger = logging.getLogger(__name__)
 
@@ -43,313 +103,89 @@ WEBHOOK_MAX_BODY_BYTES = 1_048_576
 
 
 def register(app: Veloce) -> None:
-    """Mount all pre-existing dashboard and API routes on `app`."""
-    svc: WriteService = app.state.service
-    _register_api_routes(app, svc)
-    _register_ui_routes(app, svc)
+    """Mount the dashboard pages and the remaining (non-MCP) API routes on `app`.
 
-
-def _register_api_routes(app: Veloce, svc: WriteService) -> None:
-    """Attach the seven dual-exposed JSON API routes to `app`.
-
-    Each handler is also discoverable as an MCP tool because the decorators
-    carry `expose_as_mcp_tool=True`. Reused by the MCP stdio server so the
-    same handlers serve both transports.
+    The 10 dual-exposed item/link operations moved to ``notesmcp.operations.*``
+    and are now wired by ``notesmcp.registry.mount_all``. This module owns the
+    UI views, the form-style link endpoints, the source / webhook / SSE
+    routes, and the dashboard-sync action.
     """
-
-    @app.get(
-        "/api/items/{item_id}",
-        expose_as_mcp_tool=True,
-        mcp_description=(
-            "Read a single item with expanded relations: project name, tag "
-            "names, blocker IDs, and IDs of items this one blocks."
-        ),
-    )
-    async def get_item(item_id: str) -> dict[str, Any]:
-        view = await svc.get_item(item_id)  # type: ignore[arg-type]
-        return {
-            "item": serialize_item(view.item),
-            "project_name": view.project_name,
-            "tag_names": list(view.tag_names),
-            "blockers": list(view.blockers),
-            "blocked_by": list(view.blocked_by),
-            "id": view.item.id,
-            "title": view.item.title,
-        }
-
-    @app.post(
-        "/api/items",
-        expose_as_mcp_tool=True,
-        mcp_description=(
-            "Capture a new item (note or task). If 'title' is omitted, it is "
-            "derived from the first non-empty line of 'body'. Tags are auto-"
-            "created by name (lowercased, dash-case). Returns the created item."
-        ),
-    )
-    async def add_item(
-        title: Annotated[str | None, Body(None, embed=True)] = None,
-        body: Annotated[str | None, Body(None, embed=True)] = None,
-        project_id: Annotated[str | None, Body(None, embed=True)] = None,
-        tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-        is_task: Annotated[bool | None, Body(False, embed=True)] = False,
-    ) -> dict[str, Any]:
-        # Veloce passes None when the MCP/HTTP client omits the field;
-        # coerce so the service sees the documented default.
-        item = await svc.add_item(
-            title=title,
-            body=body,
-            project_id=project_id,  # type: ignore[arg-type]
-            tags=list(tags or ()),
-            is_task=bool(is_task),
-        )
-        return serialize_item(item)
-
-    @app.post(
-        "/api/items/{item_id}/done",
-        expose_as_mcp_tool=True,
-        mcp_description=(
-            "Mark a task done. Refuses if the item is a note (not a task) or "
-            "has unresolved blocker dependencies. Pass force=true to override "
-            "blockers."
-        ),
-    )
-    async def mark_done(
-        item_id: str,
-        force: Annotated[bool | None, Body(False, embed=True)] = False,
-    ) -> dict[str, Any]:
-        return serialize_item(await svc.mark_done(item_id, force=bool(force)))  # type: ignore[arg-type]
-
-    @app.post(
-        "/api/items/{item_id}/undone",
-        expose_as_mcp_tool=True,
-        mcp_description="Re-open a previously completed task.",
-    )
-    async def mark_undone(item_id: str) -> dict[str, Any]:
-        return serialize_item(await svc.mark_undone(item_id))  # type: ignore[arg-type]
-
-    @app.post(
-        "/api/items/{item_id}/snooze",
-        expose_as_mcp_tool=True,
-        mcp_description=(
-            "Hide item from default reads until a future time. 'until' accepts "
-            "ISO 8601 (e.g. 2026-05-18T09:00:00+00:00) or natural language "
-            "(e.g. 'tomorrow 9am')."
-        ),
-    )
-    async def snooze(
-        item_id: str,
-        until: Annotated[str, Body(embed=True)],
-    ) -> dict[str, Any]:
-        from notesmcp.mcp_server.dates import parse_when
-
-        when = parse_when(until)
-        assert when is not None
-        return serialize_item(await svc.snooze(item_id, when))  # type: ignore[arg-type]
-
-    @app.patch(
-        "/api/items/{item_id}/body",
-        expose_as_mcp_tool=True,
-        mcp_description=("Replace an item's markdown body in one call. Use for note-style edits."),
-    )
-    async def set_body(
-        item_id: str,
-        body: Annotated[str, Body(embed=True)],
-    ) -> dict[str, Any]:
-        return serialize_item(await svc.set_body(item_id, body))  # type: ignore[arg-type]
-
-    @app.post(
-        "/api/items/{item_id}/archive",
-        expose_as_mcp_tool=True,
-        mcp_description=(
-            "Soft-delete (archive) an item. Hidden from default reads; visible "
-            "with include_archived=true."
-        ),
-    )
-    async def archive_item(item_id: str) -> dict[str, Any]:
-        await svc.archive_item(item_id)  # type: ignore[arg-type]
-        return {"ok": True}
-
-    @app.post(
-        "/api/links",
-        expose_as_mcp_tool=True,
-        mcp_description=(
-            "Link two items together so they show up as related on each other's pages. "
-            "Use when a Notion design, a GitHub PR, and a Todoist task are about the same "
-            "piece of work. link_type is one of related_to, implements, references, "
-            "duplicates. Self-links are rejected; duplicate triples are idempotent."
-        ),
-    )
-    async def link_items(
-        from_item_id: Annotated[str, Body(embed=True)],
-        to_item_id: Annotated[str, Body(embed=True)],
-        link_type: Annotated[str | None, Body("related_to", embed=True)] = "related_to",
-    ) -> dict[str, Any]:
-        kind = link_type or "related_to"
-        agg = _require_aggregator(svc, "link_items")
-        await agg.link_items(
-            from_item_id=from_item_id,
-            to_item_id=to_item_id,
-            link_type=kind,  # type: ignore[arg-type]
-        )
-        return {
-            "ok": True,
-            "from_item_id": from_item_id,
-            "to_item_id": to_item_id,
-            "link_type": kind,
-        }
-
-    @app.post(
-        "/api/links/remove",
-        expose_as_mcp_tool=True,
-        mcp_description=(
-            "Remove a previously-recorded link between two items. Returns "
-            "{ok, removed} — removed=false means no matching link existed."
-        ),
-    )
-    async def unlink_items(
-        from_item_id: Annotated[str, Body(embed=True)],
-        to_item_id: Annotated[str, Body(embed=True)],
-        link_type: Annotated[str, Body(embed=True)],
-    ) -> dict[str, Any]:
-        agg = _require_aggregator(svc, "unlink_items")
-        removed = await agg.unlink_items(
-            from_item_id=from_item_id,
-            to_item_id=to_item_id,
-            link_type=link_type,  # type: ignore[arg-type]
-        )
-        return {"ok": True, "removed": removed}
-
-    @app.get(
-        "/api/items/{item_id}/links",
-        expose_as_mcp_tool=True,
-        mcp_description=(
-            "List all links touching this item. Returns {outgoing, incoming} where each "
-            "entry carries {item_id, link_type, created_at, item_title, item_source}."
-        ),
-    )
-    async def list_links(item_id: str) -> dict[str, Any]:
-        agg = _require_aggregator(svc, "list_links")
-        return await agg.list_links(item_id)
-
-
-def _require_aggregator(svc: WriteService, tool: str) -> AggregatorService:
-    from notesmcp.core.errors import AdapterError
-
-    if not isinstance(svc, AggregatorService):
-        raise AdapterError(backend="multi", message=f"{tool} requires multi-source aggregator")
-    return svc
+    svc: WriteService = app.state.service
+    _register_ui_routes(app, svc)
 
 
 def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
     templates = app.state.templates
 
+    async def _render_list_view(
+        request: Request,
+        *,
+        view_title: str,
+        items: list[Any],
+        source: str | None,
+    ) -> Response:
+        """Render the shared list view (`index.html`) with pager + sidebar projects."""
+        projects = await svc.list_projects(source=source)
+        page = _paginate(items, _page_param(request))
+        response: Response = templates.TemplateResponse(
+            "index.html",
+            {
+                "view_title": view_title,
+                "projects": projects,
+                "active_source": source,
+                **page,
+            },
+        )
+        return response
+
     @app.get("/")
     async def _root() -> RedirectResponse:
         return RedirectResponse("/today", status_code=307)
 
-    def _agg(source: str | None) -> AggregatorService | None:
-        return svc if (source and isinstance(svc, AggregatorService)) else None
-
     @app.get("/today")
     async def _today(request: Request, source: str | None = None):  # type: ignore[no-untyped-def]
-        agg = _agg(source)
-        if agg is not None:
-            buckets = await agg.today(source=source)
-            projects = await agg.list_projects(source=source)
-        else:
-            buckets = await svc.today()
-            projects = await svc.list_projects()
-        return templates.TemplateResponse(
-            "index.html",
-            {
-                "view_title": "Today",
-                "items": list(buckets.overdue) + list(buckets.due_today),
-                "projects": projects,
-                "active_source": source,
-            },
-        )
+        buckets = await svc.today(source=source)
+        items = list(buckets.overdue) + list(buckets.due_today)
+        return await _render_list_view(request, view_title="Today", items=items, source=source)
 
     @app.get("/inbox")
     async def _inbox(request: Request, source: str | None = None):  # type: ignore[no-untyped-def]
-        agg = _agg(source)
-        if agg is not None:
-            items = await agg.inbox(source=source)
-            projects = await agg.list_projects(source=source)
-        else:
-            items = await svc.inbox()
-            projects = await svc.list_projects()
-        return templates.TemplateResponse(
-            "index.html",
-            {
-                "view_title": "Inbox",
-                "items": items,
-                "projects": projects,
-                "active_source": source,
-            },
+        items = await svc.inbox(source=source)
+        return await _render_list_view(
+            request, view_title="Inbox", items=list(items), source=source
         )
 
     @app.get("/project/{project_id}")
     async def _project(request: Request, project_id: str, source: str | None = None):  # type: ignore[no-untyped-def]
-        agg = _agg(source)
         project = await svc.get_project(project_id)  # type: ignore[arg-type]
-        if agg is not None:
-            items = await agg.find_items(ItemQuery(project_id=project_id), source=source)  # type: ignore[arg-type]
-            projects = await agg.list_projects(source=source)
-        else:
-            items = await svc.find_items(ItemQuery(project_id=project_id))  # type: ignore[arg-type]
-            projects = await svc.list_projects()
-        return templates.TemplateResponse(
-            "index.html",
-            {
-                "view_title": project.name,
-                "items": items,
-                "projects": projects,
-                "active_source": source,
-            },
+        items = await svc.find_items(
+            ItemQuery(project_id=project_id, limit=10_000),  # type: ignore[arg-type]
+            source=source,
+        )
+        return await _render_list_view(
+            request, view_title=project.name, items=list(items), source=source
         )
 
     @app.get("/tag/{name}")
     async def _tag(request: Request, name: str, source: str | None = None):  # type: ignore[no-untyped-def]
-        agg = _agg(source)
         tags = {t.name: t.id for t in await svc.list_tags()}
-        items = []
+        items: list[Any] = []
         if name in tags:
-            q = ItemQuery(tag_ids=frozenset([tags[name]]))
-            if agg is not None:
-                items = await agg.find_items(q, source=source)
-            else:
-                items = await svc.find_items(q)
-        projects = (
-            await agg.list_projects(source=source) if agg is not None else await svc.list_projects()
-        )
-        return templates.TemplateResponse(
-            "index.html",
-            {
-                "view_title": f"Tag: {name}",
-                "items": items,
-                "projects": projects,
-                "active_source": source,
-            },
+            items = list(
+                await svc.find_items(
+                    ItemQuery(tag_ids=frozenset([tags[name]]), limit=10_000),
+                    source=source,
+                )
+            )
+        return await _render_list_view(
+            request, view_title=f"Tag: {name}", items=items, source=source
         )
 
     @app.get("/search")
     async def _search(request: Request, q: str = "", source: str | None = None):  # type: ignore[no-untyped-def]
-        agg = _agg(source)
-        if q:
-            items = await agg.search(q, source=source) if agg is not None else await svc.search(q)
-        else:
-            items = []
-        projects = (
-            await agg.list_projects(source=source) if agg is not None else await svc.list_projects()
-        )
-        return templates.TemplateResponse(
-            "index.html",
-            {
-                "view_title": f"Search: {q}",
-                "items": items,
-                "projects": projects,
-                "active_source": source,
-            },
+        items = await svc.search(q, limit=10_000, source=source) if q else []
+        return await _render_list_view(
+            request, view_title=f"Search: {q}", items=list(items), source=source
         )
 
     @app.get("/source/{name}")
@@ -368,8 +204,20 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
         view = await svc.get_item(item_id)  # type: ignore[arg-type]
         if isinstance(svc, AggregatorService):
             links = await svc.list_links(item_id)
+            raw = await svc.cache.get_item_raw(item_id)
         else:
             links = {"outgoing": [], "incoming": []}
+            raw = None
+        source = str(raw.get("source") or "local") if raw else "local"
+        external_url = str(raw.get("external_url") or "") if raw else ""
+        meta: dict[str, Any] = {}
+        if raw and raw.get("raw_payload"):
+            try:
+                parsed = json.loads(str(raw["raw_payload"]))
+                if isinstance(parsed, dict):
+                    meta = parsed
+            except json.JSONDecodeError:
+                logger.warning("item_raw_payload_invalid_json", extra={"item_id": item_id})
         return templates.TemplateResponse(
             "item.html",
             {
@@ -380,40 +228,38 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
                 "blocked_by": view.blocked_by,
                 "rendered_body": render_markdown(view.item.body),
                 "links": links,
+                "link_types": list(LinkType),
+                "source": source,
+                "external_url": external_url,
+                "meta": meta,
             },
         )
 
     @app.post("/api/items/{item_id}/links")
     async def _add_link(request: Request, item_id: str):  # type: ignore[no-untyped-def]
-        if not isinstance(svc, AggregatorService):
-            return JSONResponse(
-                {"code": "not_aggregator", "message": "service is not AggregatorService"},
-                status_code=400,
-            )
+        from notesmcp.operations.links import link_items
+
+        agg = require_aggregator(svc, what="links")
         form = await request.form()
-        to_item_id = str(form.get("to_item_id") or "").strip()
-        link_type = str(form.get("link_type") or "related_to")
-        await svc.link_items(
+        await link_items(
+            agg,
             from_item_id=item_id,
-            to_item_id=to_item_id,
-            link_type=link_type,  # type: ignore[arg-type]
+            to_item_id=str(form.get("to_item_id") or "").strip(),
+            link_type=str(form.get("link_type") or DEFAULT_LINK_TYPE.value),
         )
         return RedirectResponse(f"/item/{item_id}", status_code=303)
 
     @app.post("/api/items/{item_id}/links/remove")
     async def _remove_link(request: Request, item_id: str):  # type: ignore[no-untyped-def]
-        if not isinstance(svc, AggregatorService):
-            return JSONResponse(
-                {"code": "not_aggregator", "message": "service is not AggregatorService"},
-                status_code=400,
-            )
+        from notesmcp.operations.links import unlink_items
+
+        agg = require_aggregator(svc, what="links")
         form = await request.form()
-        to_item_id = str(form.get("to_item_id") or "").strip()
-        link_type = str(form.get("link_type") or "related_to")
-        await svc.unlink_items(
+        await unlink_items(
+            agg,
             from_item_id=item_id,
-            to_item_id=to_item_id,
-            link_type=link_type,  # type: ignore[arg-type]
+            to_item_id=str(form.get("to_item_id") or "").strip(),
+            link_type=str(form.get("link_type") or DEFAULT_LINK_TYPE.value),
         )
         return RedirectResponse(f"/item/{item_id}", status_code=303)
 
@@ -434,6 +280,8 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
 
     @app.post("/api/dashboard/sync")
     async def _dashboard_sync() -> Response:
+        # ItemService keeps the not_remote 400 + lock semantics; AggregatorService
+        # fans out via sync_all(). Wire format diverges per branch by design.
         if isinstance(svc, AggregatorService):
             _spawn_bg(svc.sync_all())
             return Response(status_code=202)
@@ -452,53 +300,86 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
 
     @app.get("/api/sources")
     async def _api_list_sources() -> Response:
-        if not isinstance(svc, AggregatorService):
+        agg = require_aggregator(svc, what="sources listing")
+        cards = await agg.list_sources()
+        return JSONResponse({"sources": [serialize_source_card(c) for c in cards]})
+
+    @app.get("/api/sources/azure/attachment/{attachment_id}")
+    async def _azure_attachment(request: Request, attachment_id: str) -> Response:
+        """Stream an Azure DevOps work-item attachment with the configured PAT.
+
+        Embedded ``<img>`` tags in Azure descriptions get rewritten to this
+        path at ingestion. We re-issue the request with auth so the browser
+        can render images that would otherwise 401.
+        """
+        from notesmcp.sources.azure import AzureSource
+
+        agg = require_aggregator(svc, what="azure attachment")
+        require_source(agg, "azure")
+        # Lightweight GUID validation — Azure attachment IDs are UUIDs.
+        if not re.fullmatch(
+            r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}",
+            attachment_id,
+        ):
             return JSONResponse(
-                {"code": "not_aggregator", "message": "service is not AggregatorService"},
+                {"code": "invalid_attachment_id", "message": "expected a UUID"},
                 status_code=400,
             )
-        cards = await svc.list_sources()
-        return JSONResponse({"sources": [_card_to_dict(c) for c in cards]})
+        source = agg.get_source("azure")
+        if not isinstance(source, AzureSource):
+            return JSONResponse(
+                {"code": "azure_unconfigured", "message": "azure source not configured"},
+                status_code=503,
+            )
+        try:
+            content, _content_type = await source.fetch_attachment(attachment_id)
+        except Exception:
+            logger.exception("azure_attachment_fetch_failed")
+            return JSONResponse(
+                {"code": "attachment_fetch_failed", "message": "upstream fetch failed"},
+                status_code=502,
+            )
+        # Azure returns `application/octet-stream` for most downloads, which
+        # browsers won't render in <img>. Sniff the well-known image magic
+        # bytes so embedded screenshots render inline; fall back to whatever
+        # Azure said. SVG is intentionally NOT sniffed — same-origin SVG with
+        # inline <script> is an XSS vector for any user who can write a work
+        # item description.
+        resolved_type = _sniff_image_type(content) or "application/octet-stream"
+        # Defense-in-depth headers. CSP `sandbox` neutralises any script that
+        # somehow sneaks through (e.g. an SVG that bypasses sniffing because
+        # Azure mislabeled it); X-Content-Type-Options stops the browser from
+        # re-sniffing into something more permissive. `private` cache scope
+        # because the bytes are tied to the configured PAT.
+        return Response(
+            body=content,
+            content_type=resolved_type,
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "Content-Security-Policy": "default-src 'none'; sandbox",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @app.post("/api/sources/{name}/sync")
     async def _api_sync_source(name: str) -> Response:
-        if not isinstance(svc, AggregatorService):
-            return JSONResponse(
-                {"code": "not_aggregator", "message": "service is not AggregatorService"},
-                status_code=400,
-            )
-        if not svc.has_source(name):
-            return JSONResponse(
-                {"code": "unknown_source", "message": f"no source named {name!r}"},
-                status_code=404,
-            )
-        _spawn_bg(svc.sync_source(name))
+        agg = require_aggregator(svc, what="source sync")
+        require_source(agg, name)
+        _spawn_bg(agg.sync_source(name))
         return Response(status_code=202)
 
     @app.post("/api/sources/sync-all")
     async def _api_sync_all() -> Response:
-        if not isinstance(svc, AggregatorService):
-            return JSONResponse(
-                {"code": "not_aggregator", "message": "service is not AggregatorService"},
-                status_code=400,
-            )
-        _spawn_bg(svc.sync_all())
+        agg = require_aggregator(svc, what="sync-all")
+        _spawn_bg(agg.sync_all())
         return Response(status_code=202)
 
     @app.post("/webhooks/{source}")
     async def _webhook_receiver(request: Request, source: str) -> Response:
         """Receive a provider webhook, verify it, schedule a sync, fan out an SSE event."""
-        if not isinstance(svc, AggregatorService):
-            return JSONResponse(
-                {"code": "not_aggregator", "message": "webhooks require aggregator"},
-                status_code=400,
-            )
-        if not svc.has_source(source):
-            return JSONResponse(
-                {"code": "unknown_source", "message": f"no source named {source!r}"},
-                status_code=404,
-            )
-        if not svc.is_configured(source):
+        agg = require_aggregator(svc, what="webhooks")
+        require_source(agg, source)
+        if not agg.is_configured(source):
             return JSONResponse(
                 {"code": "source_unconfigured", "message": f"source {source!r} unconfigured"},
                 status_code=503,
@@ -506,11 +387,11 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
         # If the provider declares a webhook_secret field, require it at
         # receive time. An unset secret would otherwise leave the endpoint
         # unauthenticated since signature verification short-circuits.
-        provider = svc.get_source(source)
+        provider = agg.get_source(source)
         if provider is not None and any(
             f.key == "webhook_secret" for f in provider.CREDENTIAL_SCHEMA.fields
         ):
-            secret = await svc.resolve_credential(source, "webhook_secret")
+            secret = await agg.resolve_credential(source, "webhook_secret")
             if not secret:
                 return JSONResponse(
                     {
@@ -524,7 +405,7 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
                 )
         body = await request.body()
         headers = {k: v for k, v in request.headers.items()}
-        result = await svc.handle_webhook_for(source, headers=headers, body=body)
+        result = await agg.handle_webhook_for(source, headers=headers, body=body)
         if not result["accepted"]:
             return JSONResponse(
                 {"code": "webhook_rejected", "message": result["detail"]},
@@ -532,8 +413,8 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
             )
         if result["triggered_sync"]:
             # TODO replay protection: deduplicate by delivery id before scheduling.
-            _spawn_bg(svc.sync_source(source))
-            await svc.publish_event(
+            _spawn_bg(agg.sync_source(source))
+            await agg.publish_event(
                 {
                     "type": "source_webhook",
                     "source": source,
@@ -545,17 +426,12 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
     @app.get("/api/events")
     async def _api_events(request: Request) -> Response:
         """Server-Sent Events stream for dashboard push notifications."""
-        if not isinstance(svc, AggregatorService):
-            return JSONResponse(
-                {"code": "not_aggregator", "message": "events require aggregator"},
-                status_code=400,
-            )
-        agg = svc
+        agg = require_aggregator(svc, what="events")
         # Gate at the route boundary so an over-cap client sees a clean 503
         # rather than a 200 followed by a broken stream. The matching check
         # inside `subscribe_events` stays as defence-in-depth for non-HTTP
         # subscribers (MCP tools, tests).
-        if len(agg._event_subscribers) >= MAX_SSE_SUBSCRIBERS:
+        if agg.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
             return JSONResponse(
                 {
                     "code": "too_many_subscribers",

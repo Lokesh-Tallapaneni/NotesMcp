@@ -8,7 +8,12 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from notesmcp.adapters._row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.adapters.todoist._mapping import (
+    SECTION_TAG_PREFIX,
+    SYNTHETIC_PRIORITY_TAG_NAMES,
+    ItemState,
+    TodoistPriority,
     item_to_add_command_args,
     item_to_cache_row,
     item_to_update_command_args,
@@ -102,8 +107,7 @@ class TodoistAdapter:
                 td_id = api_project["id"]
                 existing_id = await self._cache.get_project_id_by_td_id(td_id)
                 if existing_id is not None:
-                    existing_rows = await self._cache.list_project_rows(include_archived=True)
-                    existing_row = next((r for r in existing_rows if r["id"] == existing_id), None)
+                    existing_row = await self._cache.get_project_row(existing_id)
                     if existing_row is not None:
                         existing_row["archived"] = 1
                         await self._cache.upsert_project(existing_row)
@@ -112,8 +116,7 @@ class TodoistAdapter:
             existing_id = await self._cache.get_project_id_by_td_id(api_project["id"])
             if existing_id is not None:
                 row["id"] = existing_id
-                existing_rows = await self._cache.list_project_rows(include_archived=True)
-                existing_row = next((r for r in existing_rows if r["id"] == existing_id), None)
+                existing_row = await self._cache.get_project_row(existing_id)
                 if existing_row is not None:
                     row["parent_id"] = existing_row.get("parent_id")
             await self._cache.upsert_project(row)
@@ -162,23 +165,19 @@ class TodoistAdapter:
             existing_id = await self._cache.get_item_id_by_td_id(td_id)
             if existing_id is not None:
                 row["id"] = existing_id
-                existing_row = await self._cache.get_item_row(existing_id)
-                if existing_row is not None:
-                    row["snoozed_until"] = existing_row["snoozed_until"]
-                    row["archived"] = existing_row["archived"]
             if row["project_id"] is not None:
                 proj_td_id = api_item.get("project_id")
                 if proj_td_id:
                     cached_pid = await self._cache.get_project_id_by_td_id(proj_td_id)
                     if cached_pid is not None:
                         row["project_id"] = cached_pid
-            await self._cache.upsert_item(row)
+            await self._cache.upsert_item_preserving_local(row)
             tag_ids: set[str] = set()
             for label_name in api_item.get("labels", []) or []:
                 tid = await self._cache.get_tag_id_by_name(label_name)
                 if tid:
                     tag_ids.add(tid)
-            prio = api_item.get("priority", 1)
+            prio = api_item.get("priority", TodoistPriority.NORMAL)
             tag_name = priority_tag_for(prio)
             if tag_name:
                 synth_tag_id = synthetic_priority_tag_id(prio)
@@ -241,9 +240,9 @@ class TodoistAdapter:
         row = item_to_cache_params(
             item,
             td_id=td_id,
-            state="closed" if item.done else "open",
+            state=ItemState.CLOSED.value if item.done else ItemState.OPEN.value,
             closed_at=item.done_at if item.done else None,
-            priority=1,
+            priority=int(TodoistPriority.NORMAL),
         )
         await self._cache.upsert_item(row)
         await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
@@ -255,7 +254,7 @@ class TodoistAdapter:
         td_id: str = current["td_id"]
         project_td_id = await self._resolve_project_td_id(item.project_id)
         label_names = await self._resolve_label_names(item.tag_ids)
-        currently_done = current["state"] == "closed"
+        currently_done = current["state"] == ItemState.CLOSED
         commands: list[dict[str, Any]] = []
         cmd_uuid = str(uuid4())
         commands.append(
@@ -298,7 +297,7 @@ class TodoistAdapter:
         row = item_to_cache_params(
             item,
             td_id=td_id,
-            state="closed" if item.done else "open",
+            state=ItemState.CLOSED.value if item.done else ItemState.OPEN.value,
             closed_at=item.done_at if item.done else None,
             priority=current["priority"],
         )
@@ -331,11 +330,10 @@ class TodoistAdapter:
         return [row_to_item(r, _parse_tag_csv(r["tag_ids_csv"])) for r in rows]
 
     async def get_project(self, project_id: ProjectId) -> Project:
-        rows = await self._cache.list_project_rows(include_archived=True)
-        for r in rows:
-            if r["id"] == project_id:
-                return row_to_project(r)
-        raise NotFoundError(f"project {project_id} not found")
+        row = await self._cache.get_project_row(str(project_id))
+        if row is None:
+            raise NotFoundError(f"project {project_id} not found")
+        return row_to_project(row)
 
     async def create_project(self, project: Project) -> None:
         rows = await self._cache.list_project_rows(include_archived=True)
@@ -364,19 +362,10 @@ class TodoistAdapter:
         await self._cache.upsert_project(project_to_cache_params(project, td_id=td_id))
 
     async def update_project(self, project: Project) -> None:
-        if project.parent_id is not None:
-            cursor: str | None = str(project.parent_id)
-            seen: set[str] = set()
-            rows = await self._cache.list_project_rows(include_archived=True)
-            rows_by_id = {r["id"]: r for r in rows}
-            while cursor is not None:
-                if cursor == str(project.id):
-                    raise CycleError(f"project {project.id} parent would create cycle")
-                if cursor in seen:
-                    break
-                seen.add(cursor)
-                parent_row = rows_by_id.get(cursor)
-                cursor = parent_row.get("parent_id") if parent_row else None
+        if project.parent_id is not None and await self._cache.has_project_ancestor_cycle(
+            str(project.id), str(project.parent_id)
+        ):
+            raise CycleError(f"project {project.id} parent would create cycle")
         td_id = await self._cache.get_project_td_id(project.id)
         if td_id is None:
             raise NotFoundError(f"project {project.id} not found")
@@ -395,8 +384,7 @@ class TodoistAdapter:
         cmd = {"type": "project_archive", "uuid": cmd_uuid, "args": {"id": td_id}}
         resp = await self._client.sync(commands=[cmd])
         self._sync_status_error(resp, cmd_uuid)
-        existing = await self._cache.list_project_rows(include_archived=True)
-        existing_row = next((r for r in existing if r["id"] == project_id), None)
+        existing_row = await self._cache.get_project_row(str(project_id))
         if existing_row is not None:
             existing_row["archived"] = 1
             await self._cache.upsert_project(existing_row)
@@ -409,7 +397,7 @@ class TodoistAdapter:
         existing_id = await self._cache.get_tag_id_by_name(name)
         if existing_id is not None:
             return Tag(id=TagId(existing_id), name=name)
-        if name in ("p1", "p2", "p3") or name.startswith("section:"):
+        if name in SYNTHETIC_PRIORITY_TAG_NAMES or name.startswith(SECTION_TAG_PREFIX):
             synthetic_id = f"td-tag-{name}"
             await self._cache.upsert_tag({"id": synthetic_id, "td_id": None, "name": name})
             return Tag(id=TagId(synthetic_id), name=name)
@@ -462,20 +450,12 @@ class TodoistAdapter:
 
     async def sync_status(self) -> dict[str, Any]:
         """Diagnostic snapshot of cache state and rate-limit. No API call."""
-        last_sync = await self._cache.get_sync_state("last_sync_at")
+        base = await self._cache.base_sync_status(tags_key="labels_cached")
         sync_token = await self._cache.get_sync_state("sync_token")
-        item_rows = await self._cache.find_item_rows(
-            include_archived=True, include_snoozed=True, limit=10_000
-        )
-        project_rows = await self._cache.list_project_rows(include_archived=True)
-        tag_rows = await self._cache.list_tag_rows()
         return {
             "backend": _BACKEND,
-            "last_sync_at": last_sync,
+            **base,
             "sync_token": sync_token,
-            "items_cached": len(item_rows),
-            "projects_cached": len(project_rows),
-            "labels_cached": len(tag_rows),
             "ratelimit_remaining": self._client.ratelimit_remaining,
             "ratelimit_resets_at": self._client.ratelimit_resets_at,
         }
@@ -513,12 +493,6 @@ class TodoistAdapter:
         if code in (8, 15, 28):
             raise ValidationError(field="payload", reason=msg)
         raise AdapterError(backend=_BACKEND, message=f"todoist command failed (code {code}): {msg}")
-
-
-def _parse_tag_csv(value: str) -> frozenset[TagId]:
-    if not value:
-        return frozenset()
-    return frozenset(TagId(t) for t in value.split(","))
 
 
 __all__ = ["TodoistAdapter"]

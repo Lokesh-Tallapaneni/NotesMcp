@@ -5,21 +5,19 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from notesmcp.adapters._row_utils import parse_dt as _parse_dt
+from notesmcp.adapters.todoist._mapping import ItemState
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, Project, Tag
-
-
-def _parse_dt(value: str | None) -> datetime | None:
-    return datetime.fromisoformat(value) if value else None
 
 
 def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId]) -> Item:
     """Build an Item from a td_items row plus its associated tag IDs.
 
     Every Todoist-backed item is treated as a task. `done` derives from
-    `state == "closed"`, and `done_at` mirrors `closed_at`.
+    `state == ItemState.CLOSED`, and `done_at` mirrors `closed_at`.
     """
-    done = row["state"] == "closed"
+    done = row["state"] == ItemState.CLOSED
     return Item(
         id=ItemId(row["id"]),
         title=row["title"],

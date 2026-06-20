@@ -205,6 +205,40 @@ ul.items{list-style:none}
   color:var(--text-0);
   border-radius:2px;
 }
+
+.pager{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:11px 18px;
+  border-top:1px solid var(--rule);
+  background:var(--ink-0);
+  font-family:var(--font-display);
+  font-size:10.5px;
+  letter-spacing:.22em;
+  text-transform:uppercase;
+  color:var(--text-2);
+}
+.pager .range b{color:var(--text-0);font-weight:700;font-variant-numeric:tabular-nums}
+.pager .controls{display:flex;gap:6px;align-items:center}
+.pager a, .pager span.disabled{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:5px 11px;
+  border:1px solid var(--rule-bright);
+  background:var(--ink-2);
+  color:var(--text-0);
+  letter-spacing:.18em;
+  transition:all .12s ease;
+  font-weight:700;
+}
+.pager a:hover{border-color:var(--amber-dim);color:var(--amber);background:var(--ink-1)}
+.pager span.disabled{color:var(--text-3);opacity:.55;cursor:not-allowed}
+.pager .pos{
+  padding:0 14px;
+  color:var(--amber);
+  letter-spacing:.28em;
+  font-weight:500;
+  font-variant-numeric:tabular-nums;
+}
+.pager .pos b{color:var(--text-0);font-weight:700}
 </style>
 
 <div class="page-title">
@@ -243,13 +277,19 @@ ul.items{list-style:none}
   <section class="main">
     <div class="main-head">
       <span>// items</span>
-      <span class="count"><b>{{ items|length }}</b> records</span>
+      <span class="count">
+        {% if pager and pager.total %}
+          <b>{{ pager.start }}</b>–<b>{{ pager.end }}</b> of <b>{{ pager.total }}</b>
+        {% else %}
+          <b>{{ items|length }}</b> records
+        {% endif %}
+      </span>
     </div>
     {% if items %}
       <ul class="items">
         {% for item in items %}
           <li class="item {% if item.done %}done{% endif %}" data-id="{{ item.id }}">
-            <span class="marker">{% if item.done %}✓{% else %}{{ "%02d"|format(loop.index) }}{% endif %}</span>
+            <span class="marker">{% if item.done %}✓{% else %}{{ "%02d"|format(loop.index + (pager.start - 1 if pager else 0)) }}{% endif %}</span>
             <a class="title" href="/item/{{ item.id }}">{{ item.title }}</a>
             <span class="meta">
               {% if item.due_at %}due {{ item.due_at }}{% else %}—{% endif %}
@@ -257,6 +297,24 @@ ul.items{list-style:none}
           </li>
         {% endfor %}
       </ul>
+      {% if pager and pager.total_pages > 1 %}
+        <nav class="pager" aria-label="pagination">
+          <span class="range">Showing <b>{{ pager.start }}</b>–<b>{{ pager.end }}</b> of <b>{{ pager.total }}</b></span>
+          <div class="controls">
+            {% if pager.has_prev %}
+              <a href="?page={{ pager.prev_page }}{% if active_source %}&source={{ active_source }}{% endif %}" rel="prev">[ &lt; PREV ]</a>
+            {% else %}
+              <span class="disabled">[ &lt; PREV ]</span>
+            {% endif %}
+            <span class="pos">PAGE <b>{{ pager.page }}</b> / <b>{{ pager.total_pages }}</b></span>
+            {% if pager.has_next %}
+              <a href="?page={{ pager.next_page }}{% if active_source %}&source={{ active_source }}{% endif %}" rel="next">[ NEXT &gt; ]</a>
+            {% else %}
+              <span class="disabled">[ NEXT &gt; ]</span>
+            {% endif %}
+          </div>
+        </nav>
+      {% endif %}
       <div class="kbd-hint">
         <span><kbd>J</kbd>/<kbd>K</kbd> move</span>
         <span><kbd>X</kbd> done</span>

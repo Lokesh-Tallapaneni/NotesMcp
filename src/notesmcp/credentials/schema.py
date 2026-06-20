@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Literal
+
+from notesmcp.credentials.errors import CredentialValidationError
 
 CredentialKind = Literal["secret", "text", "list"]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CredentialField:
     key: str
     env_var: str
@@ -31,6 +33,15 @@ class CredentialSchema:
 
     def required_fields(self) -> Iterator[CredentialField]:
         return (f for f in self.fields if f.required)
+
+    def validate_required(self, creds: Mapping[str, str | None]) -> None:
+        for f in self.required_fields():
+            if not creds.get(f.key):
+                raise CredentialValidationError(
+                    f"missing required credential: {f.key}",
+                    source=self.source,
+                    field=f.key,
+                )
 
 
 __all__ = ["CredentialField", "CredentialKind", "CredentialSchema"]

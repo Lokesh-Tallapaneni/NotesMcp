@@ -3,90 +3,35 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
-import aiosqlite
-
+from notesmcp.adapters._row_utils import parse_tag_csv as _parse_tag_csv
+from notesmcp.adapters._sqlite_cache import SqliteCacheBase
 from notesmcp.adapters.sqlite._row import item_to_params, row_to_item, row_to_project, row_to_tag
 from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId, new_tag_id
-from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Project, Tag
 from notesmcp.core.ports import BackendInfo
 
 _BACKEND = "sqlite"
-_MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 
-class SQLiteAdapter:
+class SQLiteAdapter(SqliteCacheBase):
     """Async SQLite-backed StorageAdapter via aiosqlite."""
 
-    def __init__(self, *, path: Path) -> None:
-        self._path = path
-        self._conn: aiosqlite.Connection | None = None
+    _BACKEND: ClassVar[str] = _BACKEND
+    _MIGRATIONS_DIR: ClassVar[Path] = Path(__file__).parent / "migrations"
+    _NOT_OPEN_MESSAGE: ClassVar[str] = "adapter not opened"
 
     @property
     def path(self) -> Path:
         return self._path
-
-    async def open(self) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        conn = await aiosqlite.connect(self._path, isolation_level=None)
-        conn.row_factory = aiosqlite.Row
-        await conn.execute("PRAGMA journal_mode=WAL")
-        await conn.execute("PRAGMA foreign_keys=ON")
-        await conn.execute("PRAGMA synchronous=NORMAL")
-        self._conn = conn
-
-    async def close(self) -> None:
-        if self._conn is not None:
-            await self._conn.close()
-            self._conn = None
-
-    async def _pragma(self, name: str) -> Any:
-        conn = self._require_conn()
-        async with conn.execute(f"PRAGMA {name}") as cur:
-            row = await cur.fetchone()
-        return row[0] if row else None
-
-    async def migrate(self) -> None:
-        conn = self._require_conn()
-        await conn.execute(
-            "CREATE TABLE IF NOT EXISTS _schema_version "
-            "(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)"
-        )
-        async with conn.execute("SELECT version FROM _schema_version") as cur:
-            applied = {row[0] async for row in cur}
-        for migration in sorted(_MIGRATIONS_DIR.glob("*.sql")):
-            version = int(migration.stem.split("_", 1)[0])
-            if version in applied:
-                continue
-            sql = migration.read_text(encoding="utf-8")
-            try:
-                await conn.executescript(sql)
-                await conn.execute(
-                    "INSERT INTO _schema_version(version, applied_at) VALUES (?, ?)",
-                    (version, datetime.now(UTC).isoformat()),
-                )
-            except sqlite3.Error as e:
-                raise AdapterError(
-                    backend=_BACKEND, message=f"migration {version} failed: {e}"
-                ) from e
 
     async def sync(self) -> None:
         return None
 
     async def backend_info(self) -> BackendInfo:
         return {"backend": _BACKEND, "identity": {"path": self._path.name}, "is_remote": False}
-
-    async def schema_versions(self) -> list[int]:
-        conn = self._require_conn()
-        async with conn.execute("SELECT version FROM _schema_version ORDER BY version") as cur:
-            return [row[0] async for row in cur]
-
-    def _require_conn(self) -> aiosqlite.Connection:
-        if self._conn is None:
-            raise AdapterError(backend=_BACKEND, message="adapter not opened")
-        return self._conn
 
     # items --------------------------------------------------------------
     async def get_item(self, item_id: ItemId) -> Item:
@@ -198,13 +143,9 @@ class SQLiteAdapter:
         if wheres:
             sql.append("WHERE " + " AND ".join(wheres))
         sql.append("GROUP BY items.id")
-        order_col = {
-            "created": "created_at",
-            "updated": "updated_at",
-            "due": "due_at",
-            "title": "title",
-        }[query.order_by]
-        sql.append(f"ORDER BY items.{order_col} {'DESC' if query.order == 'desc' else 'ASC'}")
+        sql.append(
+            f"ORDER BY items.{ORDER_BY_COLUMN[query.order_by]} {ORDER_DIRECTION[query.order]}"
+        )
         sql.append("LIMIT ? OFFSET ?")
         params.extend([query.limit, query.offset])
 
@@ -298,20 +239,16 @@ class SQLiteAdapter:
     # tags ---------------------------------------------------------------
     async def get_or_create_tag(self, name: str) -> Tag:
         conn = self._require_conn()
-        async with conn.execute("SELECT * FROM tags WHERE name = ?", (name,)) as cur:
+        tag_id = new_tag_id()
+        async with conn.execute(
+            "INSERT INTO tags(id, name) VALUES(?, ?) "
+            "ON CONFLICT(name) DO NOTHING RETURNING id, name",
+            (tag_id, name),
+        ) as cur:
             row = await cur.fetchone()
         if row is not None:
             return row_to_tag(row)
-        tag_id = new_tag_id()
-        try:
-            await conn.execute("INSERT INTO tags(id, name) VALUES(?, ?)", (tag_id, name))
-        except sqlite3.IntegrityError:
-            async with conn.execute("SELECT * FROM tags WHERE name = ?", (name,)) as cur:
-                row = await cur.fetchone()
-            if row is None:
-                raise
-            return row_to_tag(row)
-        async with conn.execute("SELECT * FROM tags WHERE id = ?", (tag_id,)) as cur:
+        async with conn.execute("SELECT * FROM tags WHERE name = ?", (name,)) as cur:
             row = await cur.fetchone()
         assert row is not None
         return row_to_tag(row)
@@ -392,9 +329,3 @@ class SQLiteAdapter:
         ) as cur:
             rows = await cur.fetchall()
         return [row_to_item(row, _parse_tag_csv(row["tag_ids_csv"])) for row in rows]
-
-
-def _parse_tag_csv(csv: str) -> frozenset[TagId]:
-    if not csv:
-        return frozenset()
-    return frozenset(TagId(t) for t in csv.split(","))

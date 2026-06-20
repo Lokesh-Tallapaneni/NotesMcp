@@ -5,56 +5,58 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 
+from notesmcp.aggregator.provider import is_local
 from notesmcp.core.errors import (
     BlockedByDependenciesError,
     ValidationError,
 )
 from notesmcp.core.ids import ItemId, ProjectId, TagId, new_item_id, new_project_id
-from notesmcp.core.models import Item, ItemQuery, Project, Tag
-from notesmcp.core.ports import BackendInfo, StorageAdapter
-from notesmcp.core.views import ActivityEvent, ActivityKind, ItemView, ReviewBuckets, TodayBuckets
+from notesmcp.core.models import (
+    Item,
+    ItemQuery,
+    Project,
+    Tag,
+    first_line,
+    normalize_tag_name,
+    validate_title,
+)
+from notesmcp.core.ports import BackendInfo, RemoteAdapter, StorageAdapter
+from notesmcp.core.views import (
+    ActivityEvent,
+    ItemView,
+    ReviewBuckets,
+    TodayBuckets,
+    classify_activity,
+)
 
-MAX_TITLE_LEN = 200
 Clock = Callable[[], datetime]
-
-
-def _classify(item: Item) -> tuple[ActivityKind, datetime]:
-    # archived dominates; completed is more specific than edited
-    if item.archived:
-        return "archived", item.updated_at
-    if item.is_task and item.done and item.done_at is not None:
-        return "completed", item.done_at
-    if item.updated_at > item.created_at:
-        return "edited", item.updated_at
-    return "created", item.created_at
 
 
 def _default_clock() -> datetime:
     return datetime.now(UTC)
 
 
-def _normalize_tag_name(name: str) -> str:
-    cleaned = name.strip().lower().replace(" ", "-")
-    if not cleaned:
-        raise ValidationError(field="tags", reason="tag name must not be empty")
-    return cleaned
-
-
-def _first_line(body: str) -> str:
-    for line in body.splitlines():
-        stripped = line.strip()
-        if stripped:
-            return stripped[:MAX_TITLE_LEN]
-    return ""
+def _reject_cross_source(source: str | None) -> None:
+    """Single-backend ItemService only knows the local pseudo-source."""
+    if source is not None and not is_local(source):
+        raise ValidationError(
+            field="source",
+            reason=(
+                "single-backend ItemService does not support cross-source filtering "
+                f"(got {source!r})"
+            ),
+        )
 
 
 class ItemService:
     """Application service for item capture and editing use-cases."""
 
-    def __init__(self, *, adapter: StorageAdapter, clock: Clock = _default_clock) -> None:
-        self._adapter = adapter
+    def __init__(
+        self, *, adapter: StorageAdapter | RemoteAdapter, clock: Clock = _default_clock
+    ) -> None:
+        self._adapter: StorageAdapter | RemoteAdapter = adapter
         self._clock = clock
 
     # capture & edit ------------------------------------------------------
@@ -70,11 +72,7 @@ class ItemService:
         snoozed_until: datetime | None = None,
     ) -> Item:
         body = body or ""
-        title = title or _first_line(body)
-        if not title:
-            raise ValidationError(field="title", reason="must not be empty")
-        if len(title) > MAX_TITLE_LEN:
-            raise ValidationError(field="title", reason=f"must be <= {MAX_TITLE_LEN} chars")
+        title = validate_title(title or first_line(body))
         if project_id is not None:
             await self._adapter.get_project(project_id)
         if snoozed_until is not None and snoozed_until <= self._clock():
@@ -82,14 +80,14 @@ class ItemService:
 
         tag_ids_list: list[TagId] = []
         for t in tags:
-            tag = await self._adapter.get_or_create_tag(_normalize_tag_name(t))
+            tag = await self._adapter.get_or_create_tag(normalize_tag_name(t))
             tag_ids_list.append(tag.id)
         tag_ids = frozenset(tag_ids_list)
 
         now = self._clock()
         item = Item(
             id=new_item_id(),
-            title=title.strip(),
+            title=title,
             body=body,
             is_task=is_task,
             done=False,
@@ -114,11 +112,7 @@ class ItemService:
         is_task: bool | None = None,
     ) -> Item:
         current = await self._adapter.get_item(item_id)
-        new_title = current.title if title is None else title.strip()
-        if not new_title:
-            raise ValidationError(field="title", reason="must not be empty")
-        if len(new_title) > MAX_TITLE_LEN:
-            raise ValidationError(field="title", reason=f"must be <= {MAX_TITLE_LEN} chars")
+        new_title = current.title if title is None else validate_title(title)
         updated = replace(
             current,
             title=new_title,
@@ -194,7 +188,7 @@ class ItemService:
         current = await self._adapter.get_item(item_id)
         new_ids_list: list[TagId] = []
         for n in names:
-            tag = await self._adapter.get_or_create_tag(_normalize_tag_name(n))
+            tag = await self._adapter.get_or_create_tag(normalize_tag_name(n))
             new_ids_list.append(tag.id)
         new_ids = frozenset(new_ids_list)
         updated = replace(current, tag_ids=current.tag_ids | new_ids, updated_at=self._clock())
@@ -205,7 +199,7 @@ class ItemService:
         current = await self._adapter.get_item(item_id)
         drop_ids_list: list[TagId] = []
         for n in names:
-            tag = await self._adapter.get_or_create_tag(_normalize_tag_name(n))
+            tag = await self._adapter.get_or_create_tag(normalize_tag_name(n))
             drop_ids_list.append(tag.id)
         drop_ids = frozenset(drop_ids_list)
         updated = replace(current, tag_ids=current.tag_ids - drop_ids, updated_at=self._clock())
@@ -255,7 +249,10 @@ class ItemService:
     async def get_project(self, project_id: ProjectId) -> Project:
         return await self._adapter.get_project(project_id)
 
-    async def list_projects(self, *, include_archived: bool = False) -> list[Project]:
+    async def list_projects(
+        self, *, include_archived: bool = False, source: str | None = None
+    ) -> list[Project]:
+        _reject_cross_source(source)
         return await self._adapter.list_projects(include_archived=include_archived)
 
     async def list_tags(self) -> list[Tag]:
@@ -266,17 +263,17 @@ class ItemService:
 
     async def sync_status(self) -> dict[str, Any]:
         """Diagnostic snapshot of cache/rate-limit state. Raises if backend has no remote."""
-        adapter_sync_status = getattr(self._adapter, "sync_status", None)
-        if adapter_sync_status is None:
+        if not isinstance(self._adapter, RemoteAdapter):
             raise AttributeError("backend has no sync_status")
-        return cast(dict[str, Any], await adapter_sync_status())
+        return await self._adapter.sync_status()
 
     async def sync(self) -> None:
         """Pull from the remote backend into the local cache."""
         await self._adapter.sync()
 
     # read & review ------------------------------------------------------
-    async def find_items(self, query: ItemQuery) -> list[Item]:
+    async def find_items(self, query: ItemQuery, *, source: str | None = None) -> list[Item]:
+        _reject_cross_source(source)
         return await self._adapter.find_items(query)
 
     async def get_item(self, item_id: ItemId) -> ItemView:
@@ -299,10 +296,12 @@ class ItemService:
             blocked_by=blocked_by,
         )
 
-    async def search(self, text: str, limit: int = 50) -> list[Item]:
+    async def search(self, text: str, limit: int = 50, *, source: str | None = None) -> list[Item]:
+        _reject_cross_source(source)
         return await self._adapter.search(text, limit=limit)
 
-    async def today(self) -> TodayBuckets:
+    async def today(self, *, source: str | None = None) -> TodayBuckets:
+        _reject_cross_source(source)
         now = self._clock()
         start = now.replace(hour=0, minute=0, second=0, microsecond=0)
         tomorrow = start + timedelta(days=1)
@@ -335,8 +334,9 @@ class ItemService:
             recently_done=tuple(recently_done),
         )
 
-    async def inbox(self) -> list[Item]:
-        items = await self._adapter.find_items(ItemQuery())
+    async def inbox(self, *, source: str | None = None) -> list[Item]:
+        _reject_cross_source(source)
+        items = await self._adapter.find_items(ItemQuery(limit=10_000))
         return [i for i in items if i.project_id is None]
 
     async def review(self, since: datetime) -> ReviewBuckets:
@@ -354,18 +354,22 @@ class ItemService:
             stale=tuple(stale),
         )
 
-    async def ready_to_work(self, limit: int = 50) -> list[Item]:
+    async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
+        _reject_cross_source(source)
         return await self._adapter.find_items(
             ItemQuery(is_task=True, done=False, ready_only=True, limit=limit)
         )
 
-    async def stale_open_tasks(self, min_age_days: int, limit: int = 50) -> list[Item]:
+    async def stale_open_tasks(
+        self, min_age_days: int, limit: int = 50, *, source: str | None = None
+    ) -> list[Item]:
         """Open tasks whose updated_at is older than `min_age_days`.
 
         Accuracy depends on the over-fetch multiplier: use a generous `limit`
         when surveying a busy workspace. For exact filtering add updated_before
         to ItemQuery (v2 work).
         """
+        _reject_cross_source(source)
         if min_age_days < 1:
             raise ValidationError(field="min_age_days", reason="must be >= 1")
         if limit < 1:
@@ -384,7 +388,10 @@ class ItemService:
         )
         return [it for it in rows if it.updated_at < cutoff][:limit]
 
-    async def recent_activity(self, limit: int = 10) -> list[ActivityEvent]:
+    async def recent_activity(
+        self, limit: int = 10, *, source: str | None = None
+    ) -> list[ActivityEvent]:
+        _reject_cross_source(source)
         # Over-fetch so archived items surface even when sorted below recent edits
         rows = await self._adapter.find_items(
             ItemQuery(
@@ -397,7 +404,7 @@ class ItemService:
         )
         events: list[ActivityEvent] = []
         for it in rows:
-            kind, when = _classify(it)
+            kind, when = classify_activity(it)
             events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
         events.sort(key=lambda e: e.occurred_at, reverse=True)
         return events[:limit]

@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from notesmcp.adapters._row_utils import parse_tag_csv
 from notesmcp.adapters.blob._row import (
     item_to_row,
-    parse_tag_csv,
     project_to_row,
     row_to_item,
     row_to_project,
@@ -18,7 +20,7 @@ from notesmcp.adapters.blob._row import (
 from notesmcp.adapters.blob._serde import dump_document, load_document
 from notesmcp.adapters.blob._store import _BlobStore
 from notesmcp.adapters.blob.cache import _Cache
-from notesmcp.core.errors import CycleError, NotFoundError
+from notesmcp.core.errors import ConfigError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 from notesmcp.core.ports import BackendInfo
@@ -37,6 +39,22 @@ class BlobAdapter:
     def __init__(self, *, store: _BlobStore, cache_path: Path) -> None:
         self._store = store
         self._cache = _Cache(path=cache_path)
+        # >0 while inside a transaction(); suppresses per-mutation _flush().
+        self._tx_depth = 0
+
+    @classmethod
+    def for_store(cls, name: str, *, cache_path: Path, **store_kwargs: Any) -> BlobAdapter:
+        """Build a BlobAdapter from a registered store factory by name."""
+        # Importing notesmcp.adapters.blob ensures every store module's
+        # @register_store decorator has applied (handled by package __init__).
+        import notesmcp.adapters.blob  # noqa: F401
+        from notesmcp.adapters.blob._registry import _STORE_REGISTRY
+
+        factory = _STORE_REGISTRY.get(name)
+        if factory is None:
+            known = ", ".join(sorted(_STORE_REGISTRY)) or "<empty>"
+            raise ConfigError(f"unknown blob store {name!r}; known: {known}")
+        return cls(store=factory(**store_kwargs), cache_path=cache_path)
 
     async def open(self) -> None:
         await self._cache.open()
@@ -61,7 +79,30 @@ class BlobAdapter:
             await load_document(self._cache, data)
 
     async def _flush(self) -> None:
+        if self._tx_depth > 0:
+            return
         await self._store.upload(await dump_document(self._cache))
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[None]:
+        """Batch mutations into one remote upload at commit.
+
+        Each mutation normally re-uploads the whole blob. Wrapping N mutations
+        in ``async with adapter.transaction():`` collapses that to a single
+        upload at successful exit. If the block raises, no upload happens — the
+        cache may be ahead of the remote until the next successful mutation or
+        ``sync()``.
+        """
+        self._tx_depth += 1
+        try:
+            yield
+        except BaseException:
+            self._tx_depth -= 1
+            raise
+        else:
+            self._tx_depth -= 1
+            if self._tx_depth == 0:
+                await self._flush()
 
     async def backend_info(self) -> BackendInfo:
         return {

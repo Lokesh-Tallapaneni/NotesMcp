@@ -27,6 +27,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Blob source split into three registry names — `dropbox`, `s3`, `gdrive` — each with its own `CredentialSchema` and `from_credentials_*` classmethod. Legacy `NOTESMCP_SOURCES=blob` is auto-rewritten by bootstrap (with a logged warning) based on `NOTESMCP_STORAGE_BACKEND`.
 
 ### Changed
+- `notesmcp.core.models.LinkType` is now a `StrEnum` (was `Literal[...]`). String equality and `in` membership behave identically (e.g. `link_type == "related_to"` still works). The legacy `LINK_TYPES: frozenset[str]` constant is preserved as a compatibility shim so existing callers doing `link_type in LINK_TYPES` continue to compile and run. The enum members (`LinkType.RELATED_TO` etc.) expose the same string values as before.
 - The gating middleware (`security/middleware.py`) refactored to raise `Forbidden` / `SessionExpired` via a shared `_check()` helper, with response shaping in `forbidden_response` / `session_expired_response`. Behaviour-preserving — same status codes, same redirect target.
 - `aggregator.build_sources()` now requires a `credential_store` kwarg (a `CredentialStore` instance).
 - `AggregatorService.__init__` gains a required `credential_store` kwarg, stored as `self._credential_store` and used by `rebuild_source`.
@@ -55,3 +56,5 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ### Security
 - `/settings/*` is gated by a signed-cookie session (`notesmcp_session`) tied to `NOTESMCP_MASTER_KEY` via HMAC-SHA256. Sessions invalidate on server restart with a different master key (the HMAC key derives from the env var directly, so a key change invalidates every existing cookie).
 - Default behavior is permissive — empty allowlists / disabled master-key gate let everything through, matching pre-release behavior. The dashboard only enforces restrictions an operator explicitly saves via `/settings/security`.
+- The Azure attachment proxy at `/api/sources/azure/attachment/{guid}` no longer labels SVG payloads as `image/svg+xml`. Same-origin SVG with inline `<script>` is an XSS vector for any user who can write to an Azure work item description; unrecognised payloads now fall back to `application/octet-stream`. The response additionally carries `Content-Security-Policy: default-src 'none'; sandbox` and `X-Content-Type-Options: nosniff` as defense-in-depth.
+- The Azure attachment URL rewriter in `sources/azure.py` now strips all query string parameters except an explicit allowlist (`fileName`, `download`). Previously a malicious description embedding extra params would round-trip them through the proxy URL, allowing reflection of attacker-controlled strings into the user's browser bar.

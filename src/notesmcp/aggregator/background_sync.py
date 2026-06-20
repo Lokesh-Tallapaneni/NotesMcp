@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from notesmcp.aggregator.errors import RateLimitFloorReached
+from notesmcp.aggregator.provider import is_local
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.service import AggregatorService
@@ -65,7 +66,7 @@ class BackgroundSync:
     async def _tick(self) -> None:
         now = datetime.now(UTC)
         for name, source in list(self._service.sources.items()):
-            if name == "local":
+            if is_local(name):
                 continue
             if not self._service.is_configured(name):
                 continue

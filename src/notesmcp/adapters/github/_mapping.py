@@ -12,8 +12,9 @@ ID conventions:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Final
 
+from notesmcp.adapters.github._constants import IssueState
 from notesmcp.core.models import Item
 
 # Cache id helpers ----------------------------------------------------------
@@ -43,6 +44,11 @@ def issue_to_cache_row(
 
     Local-only fields (due_at, snoozed_until, archived) default to None/0.
     Callers re-syncing existing items should merge with current cache state.
+
+    `project_id` is synthesized from the milestone number and may not exist
+    in the cache yet (milestone sync races). Callers MUST resolve it against
+    `gh_projects` and null it when no matching row exists to avoid orphan FK
+    inserts.
     """
     number = int(issue["number"])
     milestone = issue.get("milestone")
@@ -93,11 +99,15 @@ def item_to_issue_create_body(
     return body
 
 
+# Sentinel for omit-vs-clear semantics in update payloads.
+UNSET: Final[object] = object()
+
+
 def item_to_issue_update_body(
     item: Item,
     *,
     label_names: list[str] | None,
-    milestone_gh_id: int | None | _Unset,
+    milestone_gh_id: int | None | object,
     state: str | None,
 ) -> dict[str, Any]:
     """Build a PATCH /issues/{n} body.
@@ -111,28 +121,11 @@ def item_to_issue_update_body(
     }
     if label_names is not None:
         body["labels"] = label_names
-    if not isinstance(milestone_gh_id, _Unset):
+    if milestone_gh_id is not UNSET:
         body["milestone"] = milestone_gh_id
     if state is not None:
         body["state"] = state
     return body
-
-
-class _Unset:
-    """Sentinel type for omit-vs-clear semantics in update payloads."""
-
-    _instance: _Unset | None = None
-
-    def __new__(cls) -> _Unset:
-        if cls._instance is None:
-            cls._instance = super().__new__(cls)
-        return cls._instance
-
-    def __repr__(self) -> str:
-        return "UNSET"
-
-
-UNSET = _Unset()
 
 
 # Milestone ----------------------------------------------------------------
@@ -150,7 +143,7 @@ def milestone_to_cache_row(milestone: dict[str, Any]) -> dict[str, Any]:
         "gh_milestone_id": number,
         "name": milestone["title"],
         "parent_id": None,
-        "archived": 1 if milestone.get("state") == "closed" else 0,
+        "archived": 1 if milestone.get("state") == IssueState.CLOSED.value else 0,
         "created_at": milestone["created_at"],
         "updated_at": milestone["updated_at"],
     }

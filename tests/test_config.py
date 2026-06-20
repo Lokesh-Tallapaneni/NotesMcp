@@ -76,8 +76,8 @@ async def test_postgres_pool_min_le_max(monkeypatch: pytest.MonkeyPatch, tmp_pat
 def test_github_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
-    monkeypatch.setenv("NOTESMCP_GITHUB_OWNER", "o")
-    monkeypatch.setenv("NOTESMCP_GITHUB_REPO", "r")
+    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "octocat")
+    monkeypatch.setenv("NOTESMCP_GITHUB_OWNERS", "octocat")
     monkeypatch.delenv("NOTESMCP_GITHUB_TOKEN", raising=False)
     from pydantic import ValidationError
 
@@ -85,27 +85,27 @@ def test_github_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path
         Settings()
 
 
-def test_github_backend_requires_owner(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_github_backend_requires_login(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
     monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
-    monkeypatch.setenv("NOTESMCP_GITHUB_REPO", "r")
-    monkeypatch.delenv("NOTESMCP_GITHUB_OWNER", raising=False)
+    monkeypatch.setenv("NOTESMCP_GITHUB_OWNERS", "octocat")
+    monkeypatch.delenv("NOTESMCP_GITHUB_LOGIN", raising=False)
     from pydantic import ValidationError
 
-    with pytest.raises(ValidationError, match="NOTESMCP_GITHUB_OWNER"):
+    with pytest.raises(ValidationError, match="NOTESMCP_GITHUB_LOGIN"):
         Settings()
 
 
-def test_github_backend_requires_repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_github_backend_requires_owners(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
     monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
-    monkeypatch.setenv("NOTESMCP_GITHUB_OWNER", "o")
-    monkeypatch.delenv("NOTESMCP_GITHUB_REPO", raising=False)
+    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "octocat")
+    monkeypatch.delenv("NOTESMCP_GITHUB_OWNERS", raising=False)
     from pydantic import ValidationError
 
-    with pytest.raises(ValidationError, match="NOTESMCP_GITHUB_REPO"):
+    with pytest.raises(ValidationError, match="NOTESMCP_GITHUB_OWNERS"):
         Settings()
 
 
@@ -115,13 +115,13 @@ def test_github_backend_loads_when_all_present(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "github")
     monkeypatch.setenv("NOTESMCP_GITHUB_TOKEN", "ghp_x")
-    monkeypatch.setenv("NOTESMCP_GITHUB_OWNER", "o")
-    monkeypatch.setenv("NOTESMCP_GITHUB_REPO", "r")
+    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "octocat")
+    monkeypatch.setenv("NOTESMCP_GITHUB_OWNERS", "octocat,anthropics")
     s = Settings()
     assert s.storage_backend == "github"
     assert s.github_token == "ghp_x"
-    assert s.github_owner == "o"
-    assert s.github_repo == "r"
+    assert s.github_login == "octocat"
+    assert s.github_owners == "octocat,anthropics"
     assert s.github_request_timeout == 30.0
 
 
@@ -142,6 +142,7 @@ def test_github_settings_unaffected_for_sqlite(
 def test_todoist_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "todoist")
+    monkeypatch.setenv("NOTESMCP_TODOIST_USER_ID", "42")
     monkeypatch.delenv("NOTESMCP_TODOIST_TOKEN", raising=False)
     from pydantic import ValidationError
 
@@ -155,6 +156,7 @@ def test_todoist_backend_loads_when_token_present(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "todoist")
     monkeypatch.setenv("NOTESMCP_TODOIST_TOKEN", "td_test")
+    monkeypatch.setenv("NOTESMCP_TODOIST_USER_ID", "42")
     s = Settings()
     assert s.storage_backend == "todoist"
     assert s.todoist_token == "td_test"
@@ -180,6 +182,7 @@ def test_azure_backend_requires_org(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
     monkeypatch.setenv("NOTESMCP_AZURE_PROJECT", "p")
     monkeypatch.setenv("NOTESMCP_AZURE_TOKEN", "pat_x")
+    monkeypatch.setenv("NOTESMCP_AZURE_UPN", "u@org")
     monkeypatch.delenv("NOTESMCP_AZURE_ORG", raising=False)
     from pydantic import ValidationError
 
@@ -192,6 +195,7 @@ def test_azure_backend_requires_project(monkeypatch: pytest.MonkeyPatch, tmp_pat
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
     monkeypatch.setenv("NOTESMCP_AZURE_ORG", "o")
     monkeypatch.setenv("NOTESMCP_AZURE_TOKEN", "pat_x")
+    monkeypatch.setenv("NOTESMCP_AZURE_UPN", "u@org")
     monkeypatch.delenv("NOTESMCP_AZURE_PROJECT", raising=False)
     from pydantic import ValidationError
 
@@ -204,6 +208,7 @@ def test_azure_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "azure")
     monkeypatch.setenv("NOTESMCP_AZURE_ORG", "o")
     monkeypatch.setenv("NOTESMCP_AZURE_PROJECT", "p")
+    monkeypatch.setenv("NOTESMCP_AZURE_UPN", "u@org")
     monkeypatch.delenv("NOTESMCP_AZURE_TOKEN", raising=False)
     from pydantic import ValidationError
 
@@ -219,11 +224,13 @@ def test_azure_backend_loads_when_all_present(
     monkeypatch.setenv("NOTESMCP_AZURE_ORG", "o")
     monkeypatch.setenv("NOTESMCP_AZURE_PROJECT", "p")
     monkeypatch.setenv("NOTESMCP_AZURE_TOKEN", "pat_x")
+    monkeypatch.setenv("NOTESMCP_AZURE_UPN", "u@org")
     s = Settings()
     assert s.storage_backend == "azure"
     assert s.azure_org == "o"
     assert s.azure_project == "p"
     assert s.azure_token == "pat_x"
+    assert s.azure_upn == "u@org"
     assert s.azure_request_timeout == 30.0
 
 
@@ -247,6 +254,7 @@ def test_notion_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "notion")
     monkeypatch.setenv("NOTESMCP_NOTION_DATABASE_ID", "db_x")
+    monkeypatch.setenv("NOTESMCP_NOTION_USER_ID", "user-x")
     monkeypatch.delenv("NOTESMCP_NOTION_TOKEN", raising=False)
     from pydantic import ValidationError
 
@@ -260,6 +268,7 @@ def test_notion_backend_requires_database_id(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "notion")
     monkeypatch.setenv("NOTESMCP_NOTION_TOKEN", "secret_x")
+    monkeypatch.setenv("NOTESMCP_NOTION_USER_ID", "user-x")
     monkeypatch.delenv("NOTESMCP_NOTION_DATABASE_ID", raising=False)
     from pydantic import ValidationError
 
@@ -274,10 +283,12 @@ def test_notion_backend_loads_when_all_present(
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "notion")
     monkeypatch.setenv("NOTESMCP_NOTION_TOKEN", "secret_x")
     monkeypatch.setenv("NOTESMCP_NOTION_DATABASE_ID", "db_x")
+    monkeypatch.setenv("NOTESMCP_NOTION_USER_ID", "user-x")
     s = Settings()
     assert s.storage_backend == "notion"
     assert s.notion_token == "secret_x"
     assert s.notion_database_id == "db_x"
+    assert s.notion_user_id == "user-x"
     assert s.notion_request_timeout == 30.0
 
 

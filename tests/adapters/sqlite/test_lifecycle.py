@@ -41,11 +41,16 @@ async def test_pragmas_applied(tmp_path: Path) -> None:
     a = SQLiteAdapter(path=db)
     await a.open()
     await a.migrate()
-    journal_mode = await a._pragma("journal_mode")
-    fk = await a._pragma("foreign_keys")
+    conn = a._require_conn()
+    async with conn.execute("PRAGMA journal_mode") as cur:
+        journal_row = await cur.fetchone()
+    async with conn.execute("PRAGMA foreign_keys") as cur:
+        fk_row = await cur.fetchone()
     await a.close()
-    assert journal_mode.lower() == "wal"
-    assert fk == 1
+    assert journal_row is not None
+    assert fk_row is not None
+    assert str(journal_row[0]).lower() == "wal"
+    assert fk_row[0] == 1
 
 
 async def test_schema_version_recorded(adapter: SQLiteAdapter) -> None:

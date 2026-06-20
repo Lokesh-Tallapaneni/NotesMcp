@@ -1,51 +1,28 @@
-"""Drift guard for the 52-tool MCP surface.
+"""Drift guard for the MCP-tool surface.
 
-Ten tools are dual-exposed via web API routes carrying
-`expose_as_mcp_tool=True`. The remaining 42 are `Tools`-class methods
-registered through `app.mcp_tool`. The advertised list — measured by
-actually dispatching `tools/list` against a built server — must total
-52 and contain every key in `TOOL_DESCRIPTIONS` plus the ten dual-
-exposed route names.
+Every MCP tool now lives in the unified operation registry. The advertised
+list — measured by actually dispatching ``tools/list`` against a built
+server — must equal the set of ``@operation`` entries with
+``expose_as_mcp_tool=True``. Adding or removing a registered operation
+adjusts the expected set automatically; no magic count to bump.
 """
 
 from __future__ import annotations
 
 import asyncio
-import inspect
 
 import pytest
 from veloce.contrib.mcp.server import MCPServer
 
 from notesmcp.core.services import ItemService
-from notesmcp.mcp_server.schemas import TOOL_DESCRIPTIONS
 from notesmcp.mcp_server.server import build_mcp_app
-from notesmcp.mcp_server.tools import Tools, build_tools
+from notesmcp.registry import all_operations, discovery
 from tests.core.fake_adapter import FakeAdapter
 
-# These ten names come from web routes (expose_as_mcp_tool=True), not
-# from Tools-class methods. Kept in lock-step with web/app.py.
-DUAL_EXPOSED_TOOL_NAMES = frozenset(
-    {
-        "add_item",
-        "archive_item",
-        "get_item",
-        "link_items",
-        "list_links",
-        "mark_done",
-        "mark_undone",
-        "set_body",
-        "snooze",
-        "unlink_items",
-    }
-)
 
-
-def _public_tool_methods() -> set[str]:
-    return {
-        name
-        for name, _ in inspect.getmembers(Tools, predicate=inspect.isfunction)
-        if not name.startswith("_")
-    }
+def _expected_mcp_tool_names() -> frozenset[str]:
+    discovery.discover_all()
+    return frozenset(op.name for op in all_operations() if op.expose_as_mcp_tool)
 
 
 @pytest.fixture
@@ -57,7 +34,7 @@ def advertised_tools() -> set[str]:
         await adapter.open()
         await adapter.migrate()
         svc = ItemService(adapter=adapter)
-        app = build_mcp_app(svc, build_tools(svc))
+        app = build_mcp_app(svc)
         server = MCPServer(app)
         await server.handle_message(
             {
@@ -80,36 +57,10 @@ def advertised_tools() -> set[str]:
     return asyncio.run(_go())
 
 
-def test_every_tools_method_has_a_description() -> None:
-    expected = _public_tool_methods()
-    described = set(TOOL_DESCRIPTIONS)
-    missing = expected - described
-    extra = described - expected
-    assert not missing, f"tools.Tools has methods with no description: {missing}"
-    assert not extra, f"TOOL_DESCRIPTIONS has entries with no method: {extra}"
-
-
-def test_dual_exposed_names_not_in_tools_class() -> None:
-    """The 10 dual-exposed names must not also exist on Tools (avoid dupes)."""
-    overlap = DUAL_EXPOSED_TOOL_NAMES & _public_tool_methods()
-    assert not overlap, f"these names live in both Tools and web routes: {overlap}"
-
-
-def test_descriptions_are_non_empty() -> None:
-    for name, description in TOOL_DESCRIPTIONS.items():
-        assert description, f"{name} has empty description"
-        assert len(description) >= 20, (
-            f"{name} description is suspiciously short ({len(description)} chars)"
-        )
-
-
-def test_advertises_exactly_fifty_two_tools(advertised_tools: set[str]) -> None:
-    assert len(advertised_tools) == 52, sorted(advertised_tools)
-
-
-def test_advertised_tools_match_registry_union(advertised_tools: set[str]) -> None:
-    expected = set(TOOL_DESCRIPTIONS) | DUAL_EXPOSED_TOOL_NAMES
+def test_advertises_exactly_the_registry_mcp_tools(advertised_tools: set[str]) -> None:
+    expected = _expected_mcp_tool_names()
     missing = expected - advertised_tools
     extra = advertised_tools - expected
     assert not missing, f"expected tools not advertised: {missing}"
     assert not extra, f"unexpected tools advertised: {extra}"
+    assert len(advertised_tools) == len(expected)

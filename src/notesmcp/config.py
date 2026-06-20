@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfoNotFoundError
@@ -10,6 +11,13 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
+
+# storage_backend values that map 1:1 to a source registered via
+# @source_provider(name=...). sqlite/postgres are local-storage backends with
+# no source CREDENTIAL_SCHEMA, so they are validated separately below.
+_SCHEMA_DRIVEN_BACKENDS: frozenset[str] = frozenset(
+    {"github", "todoist", "azure", "notion", "dropbox", "s3", "gdrive"}
+)
 
 
 def _default_sqlite_path() -> Path:
@@ -27,6 +35,25 @@ def _default_timezone() -> str:
     except (ZoneInfoNotFoundError, LookupError, ValueError) as e:  # pragma: no cover
         logger.warning("tzlocal detection failed: %s; falling back to UTC", e)
         return "UTC"
+
+
+def _missing_env_vars_for_backend(backend: str) -> list[str]:
+    """Return env vars required by the backend's source CREDENTIAL_SCHEMA but unset.
+
+    Walks the source registry instead of hand-listing fields so a new required
+    credential in any source schema is enforced at startup automatically.
+    """
+    from notesmcp.registry import all_sources
+    from notesmcp.registry.discovery import discover_all
+
+    discover_all()
+    entry = next((e for e in all_sources() if e.name == backend), None)
+    if entry is None:  # pragma: no cover - guarded by storage_backend Literal
+        return []
+    schema = getattr(entry.cls, "CREDENTIAL_SCHEMA", None)
+    if schema is None:  # pragma: no cover - registered sources declare a schema
+        return []
+    return [f.env_var for f in schema.required_fields() if not os.environ.get(f.env_var)]
 
 
 class Settings(BaseSettings):
@@ -144,67 +171,10 @@ class Settings(BaseSettings):
             )
         if self.postgres_pool_min > self.postgres_pool_max:
             raise ValueError("postgres_pool_min must be <= postgres_pool_max")
-        if self.storage_backend == "github":
-            missing = [
-                name
-                for name, val in (
-                    ("NOTESMCP_GITHUB_TOKEN", self.github_token),
-                    ("NOTESMCP_GITHUB_OWNER", self.github_owner),
-                    ("NOTESMCP_GITHUB_REPO", self.github_repo),
-                )
-                if not val
-            ]
+        if self.storage_backend in _SCHEMA_DRIVEN_BACKENDS:
+            missing = _missing_env_vars_for_backend(self.storage_backend)
             if missing:
-                raise ValueError(f"storage_backend=github requires {', '.join(missing)}")
-        if self.storage_backend == "todoist" and not self.todoist_token:
-            raise ValueError("storage_backend=todoist requires NOTESMCP_TODOIST_TOKEN")
-        if self.storage_backend == "azure":
-            missing = [
-                name
-                for name, val in (
-                    ("NOTESMCP_AZURE_ORG", self.azure_org),
-                    ("NOTESMCP_AZURE_PROJECT", self.azure_project),
-                    ("NOTESMCP_AZURE_TOKEN", self.azure_token),
+                raise ValueError(
+                    f"storage_backend={self.storage_backend} requires {', '.join(missing)}"
                 )
-                if not val
-            ]
-            if missing:
-                raise ValueError(f"storage_backend=azure requires {', '.join(missing)}")
-        if self.storage_backend == "notion":
-            missing = [
-                name
-                for name, val in (
-                    ("NOTESMCP_NOTION_TOKEN", self.notion_token),
-                    ("NOTESMCP_NOTION_DATABASE_ID", self.notion_database_id),
-                )
-                if not val
-            ]
-            if missing:
-                raise ValueError(f"storage_backend=notion requires {', '.join(missing)}")
-        if self.storage_backend == "dropbox" and not self.dropbox_token:
-            raise ValueError("storage_backend=dropbox requires NOTESMCP_DROPBOX_TOKEN")
-        if self.storage_backend == "s3":
-            missing = [
-                name
-                for name, val in (
-                    ("NOTESMCP_S3_BUCKET", self.s3_bucket),
-                    ("NOTESMCP_S3_REGION", self.s3_region),
-                    ("NOTESMCP_S3_ACCESS_KEY_ID", self.s3_access_key_id),
-                    ("NOTESMCP_S3_SECRET_ACCESS_KEY", self.s3_secret_access_key),
-                )
-                if not val
-            ]
-            if missing:
-                raise ValueError(f"storage_backend=s3 requires {', '.join(missing)}")
-        if self.storage_backend == "gdrive":
-            missing = [
-                name
-                for name, val in (
-                    ("NOTESMCP_GDRIVE_TOKEN", self.gdrive_token),
-                    ("NOTESMCP_GDRIVE_FILE_ID", self.gdrive_file_id),
-                )
-                if not val
-            ]
-            if missing:
-                raise ValueError(f"storage_backend=gdrive requires {', '.join(missing)}")
         return self

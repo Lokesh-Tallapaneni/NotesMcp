@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
+from notesmcp.adapters._row_utils import parse_dt as _parse_dt
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, Project, Tag
-
-
-def _parse_dt(value: str | None) -> datetime | None:
-    return datetime.fromisoformat(value) if value else None
 
 
 def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId]) -> Item:
@@ -72,9 +68,3 @@ def project_to_row(project: Project) -> dict[str, Any]:
 
 def row_to_tag(row: dict[str, Any]) -> Tag:
     return Tag(id=TagId(row["id"]), name=row["name"])
-
-
-def parse_tag_csv(value: str) -> frozenset[TagId]:
-    if not value:
-        return frozenset()
-    return frozenset(TagId(t) for t in value.split(","))

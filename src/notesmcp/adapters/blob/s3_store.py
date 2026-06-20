@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 import httpx
 
+from notesmcp.adapters.blob._registry import register_store
 from notesmcp.adapters.blob._sigv4 import amz_datestamp, sign_request
 from notesmcp.core.errors import AdapterError, ConfigError
 
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 _BACKEND = "blob"
 
 
+@register_store("s3")
 class _S3Store:
     """Stores the dataset blob as a single S3 object."""
 

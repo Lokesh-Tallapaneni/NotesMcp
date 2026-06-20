@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
+from notesmcp.aggregator.provider import is_local
 from notesmcp.core.errors import ConfigError
 
 if TYPE_CHECKING:
@@ -28,10 +29,14 @@ async def trial_health_check(
 async def _build_trial_source(
     name: str, creds: dict[str, str | None], *, cache: UnifiedCache
 ) -> SourceProvider:
-    if name == "local":
+    # SourceProvider Protocol advertises write methods (mark_done / set_body /
+    # …) but enforcement is at runtime via getattr; concrete sources omit ops
+    # they don't support. `cast` bridges the structural gap for static analysis.
+    if is_local(name):
+        from notesmcp.aggregator.provider import SourceProvider
         from notesmcp.sources.local import LocalSource
 
-        return await LocalSource.from_credentials(cache=cache, creds=creds)
+        return cast(SourceProvider, await LocalSource.from_credentials(cache=cache, creds=creds))
     if name == "github":
         from notesmcp.sources.github import GitHubSource
 
@@ -41,13 +46,15 @@ async def _build_trial_source(
 
         return await NotionSource.from_credentials(cache=cache, creds=creds)
     if name == "azure":
+        from notesmcp.aggregator.provider import SourceProvider
         from notesmcp.sources.azure import AzureSource
 
-        return await AzureSource.from_credentials(cache=cache, creds=creds)
+        return cast(SourceProvider, await AzureSource.from_credentials(cache=cache, creds=creds))
     if name == "todoist":
+        from notesmcp.aggregator.provider import SourceProvider
         from notesmcp.sources.todoist import TodoistSource
 
-        return await TodoistSource.from_credentials(cache=cache, creds=creds)
+        return cast(SourceProvider, await TodoistSource.from_credentials(cache=cache, creds=creds))
     if name == "dropbox":
         from notesmcp.aggregator.provider import SourceProvider
         from notesmcp.sources.blob import BlobSource
