@@ -91,6 +91,7 @@ class GitHubSource:
         self._cache = cache
         self._settings = settings
         self._token = settings.github_token or ""
+        self._login = settings.github_login or ""
         self._owners_raw = settings.github_owners or ""
         self._timeout = httpx.Timeout(10.0, read=settings.github_request_timeout)
         self._last_sync_at: datetime | None = None
@@ -135,10 +136,14 @@ class GitHubSource:
             next_retry_after=None,
         )
 
+    @property
+    def identity(self) -> str:
+        return self._login
+
     async def backend_info(self) -> dict[str, object]:
         return {
             "backend": "github",
-            "identity": {"login": self._settings.github_login or ""},
+            "identity": {"login": self._login},
             "is_remote": True,
         }
 

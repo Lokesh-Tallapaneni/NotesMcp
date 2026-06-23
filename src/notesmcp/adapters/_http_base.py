@@ -136,6 +136,7 @@ class HttpClientBase:
         path: str,
         *,
         json: Any | None = None,
+        data: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         content_type: str | None = None,
@@ -150,8 +151,14 @@ class HttpClientBase:
           carry adapter-specific meaning.
         - **2xx / 3xx** → returned as-is.
 
-        Subclasses MUST NOT re-translate 5xx/429 to avoid double-wrapping.
+        ``data`` sends a form-encoded body (``application/x-www-form-urlencoded``);
+        ``json`` sends a JSON body. Pass at most one of ``json`` or ``data`` —
+        passing both raises ``ValueError``; passing neither is fine (GET, no-body
+        POST/PATCH, etc.). Subclasses MUST NOT re-translate 5xx/429 to avoid
+        double-wrapping.
         """
+        if json is not None and data is not None:
+            raise ValueError("HttpClientBase._request: pass either `json` or `data`, not both")
         http = self._require_http()
         if self._ratelimit_remaining == 0:
             raise AdapterError(
@@ -168,6 +175,7 @@ class HttpClientBase:
                 method,
                 path,
                 json=json,
+                data=data,
                 params=params,
                 headers=send_headers or None,
             )

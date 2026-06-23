@@ -18,6 +18,7 @@ class _FakeSource:
     def __init__(self, *, ratelimit_remaining: int | None) -> None:
         self.name = "github"
         self.is_remote = True
+        self.identity = ""
         self.sync_calls = 0
         self._ratelimit_remaining = ratelimit_remaining
 

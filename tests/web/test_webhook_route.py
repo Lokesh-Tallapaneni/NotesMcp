@@ -48,6 +48,7 @@ class _FakeSource:
 
     name: str = "github"
     is_remote: bool = True
+    identity: str = ""
     sync_calls: int = 0
     last_webhook: tuple[dict[str, str], bytes, str | None] | None = None
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = _FAKE_SCHEMA

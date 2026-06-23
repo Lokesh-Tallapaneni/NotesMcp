@@ -24,6 +24,7 @@ class _FakeSource:
     ) -> None:
         self.name = name
         self.is_remote = is_remote
+        self.identity = ""
         self.sync_calls = 0
         self._last_sync_at = last_sync_at
         self._ratelimit_remaining = ratelimit_remaining

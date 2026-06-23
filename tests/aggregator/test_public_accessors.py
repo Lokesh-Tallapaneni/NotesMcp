@@ -70,6 +70,8 @@ async def test_close_adapter_closes_every_source_with_close() -> None:
     closed: list[str] = []
 
     class _FakeSource:
+        identity = ""
+
         def __init__(self, name: str) -> None:
             self._name = name
 

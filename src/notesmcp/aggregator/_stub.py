@@ -45,6 +45,10 @@ class UnconfiguredSource:
         # practice but satisfies the SourceProvider Protocol surface.
         raise NotConfiguredError("unknown")
 
+    @property
+    def identity(self) -> str:
+        return ""
+
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         raise NotConfiguredError(self.name)
 

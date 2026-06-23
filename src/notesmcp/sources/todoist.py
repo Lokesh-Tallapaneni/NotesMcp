@@ -126,6 +126,10 @@ class TodoistSource:
             next_retry_after=None,
         )
 
+    @property
+    def identity(self) -> str:
+        return self._user_id
+
     async def backend_info(self) -> dict[str, object]:
         return {
             "backend": self.name,

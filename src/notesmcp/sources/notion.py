@@ -80,6 +80,7 @@ class NotionSource:
         self._cache = cache
         self._settings = settings
         self._token = settings.notion_token or ""
+        self._user_id = settings.notion_user_id or ""
         self._database_id = settings.notion_database_id or ""
         self._client = _NotionClient(
             token=self._token,
@@ -136,6 +137,10 @@ class NotionSource:
             last_error=self._last_error,
             next_retry_after=None,
         )
+
+    @property
+    def identity(self) -> str:
+        return self._user_id
 
     async def backend_info(self) -> dict[str, object]:
         return {

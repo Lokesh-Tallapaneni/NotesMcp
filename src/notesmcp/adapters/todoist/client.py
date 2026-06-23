@@ -105,12 +105,6 @@ class _TodoistClient(HttpClientBase):
         """POST to the Todoist Sync endpoint; returns the full response body."""
         import json
 
-        http = self._require_http()
-        if self._ratelimit_remaining == 0:
-            raise AdapterError(
-                backend=self._BACKEND,
-                message=(f"todoist rate limit exhausted; resets at {self._ratelimit_resets_at}"),
-            )
         data: dict[str, Any] = {}
         if sync_token is not None:
             data["sync_token"] = sync_token
@@ -118,24 +112,7 @@ class _TodoistClient(HttpClientBase):
             data["resource_types"] = json.dumps(resource_types)
         if commands is not None:
             data["commands"] = json.dumps(commands)
-        try:
-            resp = await http.post(_SYNC_PATH, data=data)
-        except httpx.HTTPError as e:
-            raise AdapterError(
-                backend=self._BACKEND,
-                message=f"cannot reach Todoist: {type(e).__name__}",
-            ) from e
-        self._record_rate_limit(resp)
-        if 500 <= resp.status_code < 600:
-            raise AdapterError(
-                backend=self._BACKEND,
-                message=f"todoist upstream error: {resp.status_code}",
-            )
-        if resp.status_code == 429:
-            raise AdapterError(
-                backend=self._BACKEND,
-                message=f"todoist rate limit (429); resets at {self._ratelimit_resets_at}",
-            )
+        resp = await self._request("POST", _SYNC_PATH, data=data)
         if resp.status_code != 200:
             raise AdapterError(
                 backend=self._BACKEND,

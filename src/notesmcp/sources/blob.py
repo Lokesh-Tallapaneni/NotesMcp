@@ -223,6 +223,10 @@ class BlobSource:
             next_retry_after=None,
         )
 
+    @property
+    def identity(self) -> str:
+        return ""
+
     async def backend_info(self) -> dict[str, object]:
         return {
             "backend": self.name,

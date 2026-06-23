@@ -133,6 +133,7 @@ class AzureSource:
         self._settings = settings
         self._org = settings.azure_org or ""
         self._project = settings.azure_project or ""
+        self._upn = settings.azure_upn or ""
         self._client = _AzureClient(
             org=self._org,
             project=self._project,
@@ -175,6 +176,10 @@ class AzureSource:
             last_error=self._last_error,
             next_retry_after=None,
         )
+
+    @property
+    def identity(self) -> str:
+        return self._upn
 
     async def backend_info(self) -> dict[str, object]:
         return {

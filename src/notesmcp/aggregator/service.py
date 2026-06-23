@@ -597,12 +597,10 @@ class AggregatorService:
     # --- helpers --------------------------------------------------------
 
     def _identity_for(self, name: str) -> str:
-        return {
-            "github": self._settings.github_login or "",
-            "notion": self._settings.notion_user_id or "",
-            "azure": self._settings.azure_upn or "",
-            "todoist": self._settings.todoist_user_id or "",
-        }.get(name, "")
+        source = self._sources.get(name)
+        if source is None:
+            return ""
+        return source.identity
 
     def _age_secs(self, last: datetime | None) -> int | None:
         if last is None:

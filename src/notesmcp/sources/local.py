@@ -52,6 +52,10 @@ class LocalSource:
             next_retry_after=None,
         )
 
+    @property
+    def identity(self) -> str:
+        return ""
+
     async def backend_info(self) -> dict[str, object]:
         return {"backend": "local", "identity": {}, "is_remote": False}
 
