@@ -34,7 +34,7 @@ def build_mcp_app(service: WriteService) -> Veloce:
 async def _run() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
-    service = await build_service(settings)
+    service, _master_key = await build_service(settings)
     if isinstance(service, AggregatorService):
         service.start_background_sync()
     app = build_mcp_app(service)

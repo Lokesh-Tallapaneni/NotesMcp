@@ -9,9 +9,10 @@ from notesmcp.bootstrap import _resolve_source_names, build_service
 from notesmcp.config import Settings
 
 
-async def test_build_service_with_sqlite(tmp_path: Path) -> None:
+async def test_build_service_with_sqlite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "_cfg"))
     s = Settings(sqlite_path=tmp_path / "notes.db")
-    svc = await build_service(s)
+    svc, _ = await build_service(s)
     item = await svc.add_item(title="hi")
     assert item.title == "hi"
 
@@ -56,7 +57,8 @@ def test_explicit_sources_env_honored(tmp_path: Path) -> None:
     assert names == ["local", "github"]
 
 
-async def test_unknown_backend_raises(tmp_path: Path) -> None:
+async def test_unknown_backend_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "_cfg"))
     s = Settings(sqlite_path=tmp_path / "notes.db")
     object.__setattr__(s, "storage_backend", "unknown")
     from notesmcp.core.errors import ConfigError
@@ -76,7 +78,7 @@ async def test_build_service_with_postgres(postgres_container) -> None:
     raw_url = postgres_container.get_connection_url()
     url = raw_url.replace("postgresql+psycopg2://", "postgresql://")
     s = Settings(storage_backend="postgres", postgres_url=url)
-    svc = await build_service(s)
+    svc, _ = await build_service(s)
     try:
         item = await svc.add_item(title="hi")
         assert item.title == "hi"

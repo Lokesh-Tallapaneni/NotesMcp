@@ -11,6 +11,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.core.services import ItemService
+from notesmcp.credentials.master_key import MasterKey
 from notesmcp.logging_setup import configure_logging
 from notesmcp.registry import mount_all
 from notesmcp.security.middleware import build_gate
@@ -27,7 +28,12 @@ _TEMPLATES_DIR = Path(__file__).parent / "templates"
 _STATIC_DIR = Path(__file__).parent / "static"
 
 
-def create_app(*, service: WriteService, settings: Settings | None = None) -> Veloce:
+def create_app(
+    *,
+    service: WriteService,
+    settings: Settings | None = None,
+    master_key: MasterKey | None = None,
+) -> Veloce:
     """Factory that wires middleware, error handlers, and routes onto a Veloce instance."""
 
     @asynccontextmanager
@@ -51,6 +57,7 @@ def create_app(*, service: WriteService, settings: Settings | None = None) -> Ve
     app.config["MAX_CONTENT_LENGTH"] = WEBHOOK_MAX_BODY_BYTES
     app.state.service = service
     app.state.settings = settings or Settings()
+    app.state.master_key = master_key
     app.state.templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
     app.state.dashboard = DashboardService(service=service, settings=app.state.settings)
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
@@ -110,10 +117,10 @@ def main() -> None:
         # Build adapter + service inside the running event loop so aiosqlite/psycopg
         # connections are tied to the loop that will actually drive them. Veloce is
         # ASGI-compatible; uvicorn drives it the same way it drives FastAPI/Starlette.
-        service = await build_service(settings)
+        service, master_key = await build_service(settings)
         if isinstance(service, AggregatorService):
             service.start_background_sync()
-        app = create_app(service=service, settings=settings)
+        app = create_app(service=service, settings=settings, master_key=master_key)
         config = uvicorn.Config(
             app, host=settings.web_host, port=settings.web_port, log_config=None
         )

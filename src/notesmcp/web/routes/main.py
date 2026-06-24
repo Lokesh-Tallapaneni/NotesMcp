@@ -267,9 +267,16 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
     async def _dashboard(request: Request, source: str | None = None):  # type: ignore[no-untyped-def]
         ds: DashboardService = app.state.dashboard
         view = await ds.build_view(source_filter=source)
+        mk_obj = getattr(app.state, "master_key", None)
         return templates.TemplateResponse(
             "dashboard.html",
-            {"view_title": "Dashboard", "view": view, "active_source": source},
+            {
+                "view_title": "Dashboard",
+                "view": view,
+                "active_source": source,
+                "master_key_source": getattr(mk_obj, "source", None),
+                "master_key_path": str(getattr(mk_obj, "path", "") or ""),
+            },
         )
 
     def _spawn_bg(coro: Any) -> None:

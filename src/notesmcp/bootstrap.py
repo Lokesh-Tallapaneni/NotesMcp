@@ -11,6 +11,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.core.ports import StorageAdapter
+from notesmcp.credentials.master_key import MasterKey, load_or_generate
 from notesmcp.credentials.store import CredentialStore
 
 logger = logging.getLogger(__name__)
@@ -181,23 +182,28 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
     return adapter
 
 
-async def build_service(settings: Settings) -> AggregatorService:
+async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKey]:
     cache = UnifiedCache(path=str(settings.sqlite_path))
     await cache.open()
     await cache.migrate()
-    master_key = os.environ.get("NOTESMCP_MASTER_KEY")
-    credential_store = CredentialStore(cache=cache, master_key=master_key)
+    master_key = load_or_generate()
+    credential_store = CredentialStore(cache=cache, master_key=master_key.value)
     names = _resolve_source_names(settings)
     sources = await build_sources(
         names=names, cache=cache, settings=settings, credential_store=credential_store
     )
     logger.info(
         "opened aggregator",
-        extra={"sources": names, "credential_store_locked": credential_store.is_locked},
+        extra={
+            "sources": names,
+            "credential_store_locked": credential_store.is_locked,
+            "master_key_source": master_key.source,
+        },
     )
-    return AggregatorService(
+    svc = AggregatorService(
         cache=cache,
         sources=sources,
         settings=settings,
         credential_store=credential_store,
     )
+    return svc, master_key

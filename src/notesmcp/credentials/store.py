@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,12 @@ class CredentialStore:
     def __init__(self, *, cache: UnifiedCache, master_key: str | None) -> None:
         self._cache = cache
         self._master_key = master_key
+        # Serialise rotations so two concurrent /settings/security/master-key
+        # POSTs cannot interleave their decrypt-encrypt-update loops. Without
+        # this, caller B could read the row set after caller A's COMMIT and
+        # then attempt to decrypt rows that are already encrypted under
+        # caller A's new key.
+        self._rotation_lock = asyncio.Lock()
 
     @property
     def is_locked(self) -> bool:
@@ -74,6 +81,47 @@ class CredentialStore:
         ):
             rows = await cur.fetchall()
         return {k: decrypt(ct, master_key=mk) for (k, ct) in rows}
+
+    async def rotate_master_key(self, *, new_key: str) -> int:
+        """Re-encrypt every stored credential under ``new_key`` and swap.
+
+        Decrypts each row with the current key, re-encrypts with ``new_key``,
+        and updates the row in a single transaction. On any failure the
+        transaction rolls back and the in-memory key stays unchanged so a
+        wrong-key submission can't half-rotate the store. Returns the number
+        of credential rows re-encrypted.
+
+        Raises ``CredentialsLockedError`` if the store is currently locked
+        (no current key to decrypt with) or ``ValueError`` if ``new_key`` is
+        empty.
+        """
+        if not new_key:
+            raise ValueError("new master key must be non-empty")
+        async with self._rotation_lock:
+            old = self._require_key()
+            async with self._cache.connect() as conn:
+                await conn.execute("BEGIN")
+                try:
+                    # ORDER BY pins the per-row update sequence so the rollback
+                    # behaviour stays deterministic across SQLite versions and
+                    # makes the corresponding rollback test reproducible.
+                    async with conn.execute(
+                        "SELECT source, key, value_encrypted FROM credentials ORDER BY source, key"
+                    ) as cur:
+                        rows = list(await cur.fetchall())
+                    for source, key, ct in rows:
+                        plaintext = decrypt(ct, master_key=old)
+                        new_ct = encrypt(plaintext, master_key=new_key)
+                        await conn.execute(
+                            "UPDATE credentials SET value_encrypted=? WHERE source=? AND key=?",
+                            (new_ct, source, key),
+                        )
+                    await conn.execute("COMMIT")
+                except BaseException:
+                    await conn.execute("ROLLBACK")
+                    raise
+            self._master_key = new_key
+            return len(rows)
 
 
 __all__ = ["CredentialStore"]
