@@ -14,6 +14,7 @@ from notesmcp.core.services import ItemService
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.logging_setup import configure_logging
 from notesmcp.registry import mount_all
+from notesmcp.security.api_key_middleware import build_api_key_gate
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.web.dashboard import DashboardService
@@ -72,6 +73,11 @@ def create_app(
     if isinstance(service, AggregatorService):
         app.state.app_settings_store = AppSettingsStore(cache=service.cache)
         app.middleware("http")(build_gate(app.state.app_settings_store))
+        # API key gate runs after the IP/origin gate so a banned IP can't
+        # mint or test tokens even on /api/*. Mounted only when an aggregator
+        # is active (ItemService deployments share the same posture as MCP
+        # stdio: process-owner trust).
+        app.middleware("http")(build_api_key_gate(service.cache))
 
     @app.middleware("http")  # type: ignore[untyped-decorator]
     async def _request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
