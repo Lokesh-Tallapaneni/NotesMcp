@@ -40,6 +40,8 @@ pytestmark = pytest.mark.asyncio
 class _NoopSource:
     """SourceProvider test double for sync routing tests."""
 
+    identity = ""
+
     def __init__(self, name: str, *, is_remote: bool = True) -> None:
         self.name = name
         self.is_remote = is_remote

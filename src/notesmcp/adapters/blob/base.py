@@ -139,7 +139,7 @@ class BlobAdapter:
         if row is None:
             raise NotFoundError(f"item {item_id} not found")
         tag_ids = await self._cache.get_item_tag_ids(item_id)
-        return row_to_item(row, frozenset(TagId(t) for t in tag_ids))
+        return row_to_item(row, frozenset(TagId(t) for t in tag_ids), source=self._store.name)
 
     async def create_item(self, item: Item) -> None:
         await self._cache.create_item(item_to_row(item))
@@ -171,11 +171,15 @@ class BlobAdapter:
             order_by=query.order_by,
             order=query.order,
         )
-        return [row_to_item(r, parse_tag_csv(r["tag_ids_csv"])) for r in rows]
+        return [
+            row_to_item(r, parse_tag_csv(r["tag_ids_csv"]), source=self._store.name) for r in rows
+        ]
 
     async def search(self, text: str, limit: int = 50) -> list[Item]:
         rows = await self._cache.search_item_rows(text, limit)
-        return [row_to_item(r, parse_tag_csv(r["tag_ids_csv"])) for r in rows]
+        return [
+            row_to_item(r, parse_tag_csv(r["tag_ids_csv"]), source=self._store.name) for r in rows
+        ]
 
     async def get_project(self, project_id: ProjectId) -> Project:
         row = await self._cache.get_project_row(project_id)

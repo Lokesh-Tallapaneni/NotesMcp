@@ -32,6 +32,7 @@ def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId]) -> Item:
         created_at=_parse_dt(row["created_at"]),  # type: ignore[arg-type]
         updated_at=_parse_dt(row["updated_at"]),  # type: ignore[arg-type]
         archived=bool(row["archived"]),
+        source="github",
     )
 
 

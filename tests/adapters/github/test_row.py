@@ -110,6 +110,7 @@ async def test_item_to_cache_params_round_trips(cache: _Cache) -> None:
         created_at=_now(),
         updated_at=_now(),
         archived=False,
+        source="github",
     )
     params = item_to_cache_params(
         item, gh_number=9, state=IssueState.OPEN, closed_at=None, etag=None

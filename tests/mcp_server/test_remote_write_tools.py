@@ -26,6 +26,7 @@ from tests.mcp_server._helpers import McpToolError, make_server, mcp_call
 class _WritableSource:
     name: str
     is_remote: bool = True
+    identity = ""
 
     def __init__(self, name: str) -> None:
         self.name = name
@@ -71,6 +72,7 @@ class _ReadOnlyRemoteSource(_WritableSource):
 class _LocalSource:
     name = "local"
     is_remote = False
+    identity = ""
 
     async def sync(self, *, since, identity):
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")

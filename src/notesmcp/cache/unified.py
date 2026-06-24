@@ -123,6 +123,8 @@ class UnifiedCache(SqliteCacheBase):
         updated_at: datetime | None = None,
         raw_payload: str | None = None,
     ) -> None:
+        if not source:
+            raise ValueError("UnifiedCache.upsert_item requires a non-empty source")
         conn = self._require_conn()
         now = datetime.now(UTC)
         # Local-source rows use id as external_id so (source, external_id) is

@@ -30,6 +30,8 @@ class Item:
     created_at: datetime
     updated_at: datetime
     archived: bool
+    # Provenance: configured source name; defaults to "local" for single-backend flows.
+    source: str = "local"
 
 
 @dataclass(slots=True, frozen=True)

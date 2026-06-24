@@ -1573,7 +1573,7 @@ def _iso_to_dt(value: object) -> datetime | None:
 
 
 def _row_to_item(row: dict[str, Any]) -> Item:
-    """Map a raw cache row to a domain Item."""
+    """Map a raw cache row to a domain Item, preserving its `source` column."""
     return Item(
         id=ItemId(str(row["id"])),
         title=str(row["title"]),
@@ -1590,6 +1590,7 @@ def _row_to_item(row: dict[str, Any]) -> Item:
         created_at=datetime.fromisoformat(str(row["created_at"])),
         updated_at=datetime.fromisoformat(str(row["updated_at"])),
         archived=bool(row["archived"]),
+        source=str(row["source"]),
     )
 
 

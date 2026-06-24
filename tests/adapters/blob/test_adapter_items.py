@@ -59,6 +59,15 @@ async def test_create_item_round_trips_fields(
     assert fetched.due_at == due
 
 
+async def test_blob_item_source_matches_store_name(adapter: BlobAdapter) -> None:
+    """Round-tripping an Item through BlobAdapter attributes it to the store name."""
+    item = _item()
+    await adapter.create_item(item)
+    fetched = await adapter.get_item(item.id)
+    # _FakeBlobStore.name == "fake"; previously the hardcoded "blob" hid this
+    assert fetched.source == "fake"
+
+
 async def test_create_item_duplicate_raises_conflict(
     adapter: BlobAdapter, store: _FakeBlobStore
 ) -> None:

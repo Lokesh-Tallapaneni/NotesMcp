@@ -20,6 +20,8 @@ from notesmcp.credentials.store import CredentialStore
 
 
 class _NoopSource:
+    identity = ""
+
     def __init__(self, name: str, *, is_remote: bool = True) -> None:
         self.name = name
         self.is_remote = is_remote

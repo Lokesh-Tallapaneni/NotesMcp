@@ -30,6 +30,7 @@ class _NoopSource:
 
     name: str
     is_remote: bool
+    identity = ""
 
     def __init__(self, name: str, *, is_remote: bool = True) -> None:
         self.name = name

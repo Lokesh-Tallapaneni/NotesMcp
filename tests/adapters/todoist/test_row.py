@@ -142,6 +142,7 @@ async def test_item_to_cache_params_round_trip(tmp_path: Path) -> None:
             created_at=_now(),
             updated_at=_now(),
             archived=False,
+            source="todoist",
         )
         params = item_to_cache_params(
             item,

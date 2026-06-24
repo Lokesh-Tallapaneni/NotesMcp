@@ -21,6 +21,7 @@ def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId]) -> Item:
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         archived=row["archived"],
+        source="local",
     )
 
 

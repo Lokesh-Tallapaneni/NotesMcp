@@ -9,7 +9,14 @@ from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, Project, Tag
 
 
-def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId]) -> Item:
+def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId], *, source: str = "blob") -> Item:
+    """Decode a row, attributing `source` to the caller-supplied store name.
+
+    `BlobAdapter` registers under one of three names — `dropbox` / `s3` /
+    `gdrive` — so the adapter passes its `self._store.name` here. The
+    default `"blob"` is a safety net for code paths that don't know the
+    store name yet.
+    """
     return Item(
         id=ItemId(row["id"]),
         title=row["title"],
@@ -24,6 +31,7 @@ def row_to_item(row: dict[str, Any], tag_ids: frozenset[TagId]) -> Item:
         created_at=_parse_dt(row["created_at"]),  # type: ignore[arg-type]
         updated_at=_parse_dt(row["updated_at"]),  # type: ignore[arg-type]
         archived=bool(row["archived"]),
+        source=source,
     )
 
 
