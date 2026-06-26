@@ -1234,6 +1234,145 @@ class AggregatorService:
             remote_kwargs={"due_at": due},
         )
 
+    # --- remote-only write-through (no local mirror) -------------------
+
+    async def add_comment(self, item_id: ItemId, body: str) -> None:
+        """Append a comment to the remote item. No local cache change.
+
+        Comments are append-only on every supported remote and have no
+        first-class representation in the unified cache, so this skips
+        ``_apply_mutation`` and just calls ``_remote_write``.
+        """
+        row = await self._require_item(str(item_id))
+        if is_local(str(row["source"])):
+            raise ReadOnlyError(source=str(row["source"]), item_id=str(item_id))
+        async with self._locks[str(row["source"])]:
+            await self._remote_write(row, op="add_comment", body=body)
+
+    async def set_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
+        """Set or clear the remote assignee. Local ``assigned_to_me`` is
+        recomputed from the new value vs the source's known identity.
+
+        Identity match delegates to the source via ``identity_matches`` so
+        per-source canonicalisation (Azure UPN is case-insensitive, GitHub
+        login is case-sensitive, etc.) stays consistent with whatever the
+        sync path uses. Sources that don't define it fall back to plain
+        case-sensitive equality.
+        """
+        row = await self._require_item(str(item_id))
+        if is_local(str(row["source"])):
+            raise ReadOnlyError(source=str(row["source"]), item_id=str(item_id))
+        now = self._clock()
+        source = self._sources.get(str(row["source"]))
+        is_me = False
+        if assignee and source is not None:
+            matcher = getattr(source, "identity_matches", None)
+            if callable(matcher):
+                is_me = bool(matcher(assignee))
+            else:
+                my_identity = getattr(source, "identity", "")
+                is_me = bool(my_identity) and assignee == my_identity
+        return await self._apply_mutation(
+            item_id,
+            op="set_assignee",
+            field_updates={
+                "assigned_to_me": 1 if is_me else 0,
+                "updated_at": now.isoformat(),
+            },
+            remote_kwargs={"assignee": assignee},
+        )
+
+    async def set_remote_status(self, item_id: ItemId, status: str) -> None:
+        """Push a status string to the remote source's native state machine.
+
+        Status semantics differ per source (github = state_reason, azure =
+        System.State, notion = Status property option). The local cache row
+        has no status column, so after the remote write returns we fire a
+        non-blocking on-access sync for that source — that way the cache's
+        derived ``done`` / ``open`` state catches up without the caller
+        having to remember to ``sync_source`` separately.
+        """
+        row = await self._require_item(str(item_id))
+        source_name = str(row["source"])
+        if is_local(source_name):
+            raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        async with self._locks[source_name]:
+            await self._remote_write(row, op="set_remote_status", status=status)
+        # Best-effort post-write sync. Errors here must not mask the success
+        # of the remote write; _on_access_sync already swallows failures. We
+        # piggy-back on the existing strong-ref set so the task isn't GC'd
+        # mid-flight.
+        task = asyncio.create_task(self._on_access_sync(source_name))
+        self._on_access_tasks.add(task)
+        task.add_done_callback(self._on_access_tasks.discard)
+
+    async def add_remote_label(self, item_id: ItemId, label: str) -> Item:
+        """Add a label to the remote item AND mirror as a local tag.
+
+        Failure mode: if the remote write succeeds but the local tag mirror
+        raises, the divergence is logged at ERROR with ``tag_mirror_drift``
+        (full traceback via ``logger.exception``) and the original exception
+        propagates. The next full source sync re-derives tags from the
+        remote, healing the local state.
+        """
+        row = await self._require_item(str(item_id))
+        source_name = str(row["source"])
+        if is_local(source_name):
+            raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        async with self._locks[source_name]:
+            await self._remote_write(row, op="add_remote_label", label=label)
+            try:
+                tag = await self._get_or_create_tag(normalize_tag_name(label))
+                await self._cache.add_item_tag(item_id=str(item_id), tag_id=str(tag.id))
+            except Exception:
+                logger.exception(
+                    "tag_mirror_drift",
+                    extra={
+                        "op": "add_remote_label",
+                        "source": source_name,
+                        "item_id": str(item_id),
+                        "label": label,
+                        "hint": "remote write succeeded; cache mirror failed — next sync will heal",
+                    },
+                )
+                raise
+        refreshed = await self._cache.get_item_raw(str(item_id))
+        assert refreshed is not None
+        return await self._enrich(_row_to_item(refreshed))
+
+    async def remove_remote_label(self, item_id: ItemId, label: str) -> Item:
+        """Remove a label from the remote item AND drop the matching local tag.
+
+        Same divergence semantics as ``add_remote_label``.
+        """
+        row = await self._require_item(str(item_id))
+        source_name = str(row["source"])
+        if is_local(source_name):
+            raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        async with self._locks[source_name]:
+            await self._remote_write(row, op="remove_remote_label", label=label)
+            try:
+                existing = await self._cache.get_tag_by_name(normalize_tag_name(label))
+                if existing is not None:
+                    await self._cache.remove_item_tag(
+                        item_id=str(item_id), tag_id=str(existing["id"])
+                    )
+            except Exception:
+                logger.exception(
+                    "tag_mirror_drift",
+                    extra={
+                        "op": "remove_remote_label",
+                        "source": source_name,
+                        "item_id": str(item_id),
+                        "label": label,
+                        "hint": "remote write succeeded; cache mirror failed — next sync will heal",
+                    },
+                )
+                raise
+        refreshed = await self._cache.get_item_raw(str(item_id))
+        assert refreshed is not None
+        return await self._enrich(_row_to_item(refreshed))
+
     # --- organize -------------------------------------------------------
 
     async def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item:
@@ -1564,12 +1703,19 @@ async def _safe_close(source: object) -> None:
 
 
 def _iso_to_dt(value: object) -> datetime | None:
-    """Parse an ISO-8601 string back to datetime; None / empty pass through."""
+    """Parse an ISO-8601 string back to datetime; None / empty pass through.
+
+    Naive timestamps (legacy DBs that stored ``'2026-01-01'`` etc. without a
+    zone) get treated as UTC so downstream arithmetic against a tz-aware
+    ``datetime.now(UTC)`` does not raise. Real wall-clock skew is impossible
+    to recover here — assuming UTC is the documented convention.
+    """
     if value is None or value == "":
         return None
     if isinstance(value, datetime):
-        return value
-    return datetime.fromisoformat(str(value))
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    parsed = datetime.fromisoformat(str(value))
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
 
 
 def _row_to_item(row: dict[str, Any]) -> Item:
@@ -1580,15 +1726,13 @@ def _row_to_item(row: dict[str, Any]) -> Item:
         body=str(row["body"]) if row["body"] is not None else "",
         is_task=bool(row["is_task"]),
         done=bool(row["done"]),
-        done_at=datetime.fromisoformat(str(row["done_at"])) if row["done_at"] else None,
-        due_at=datetime.fromisoformat(str(row["due_at"])) if row["due_at"] else None,
-        snoozed_until=(
-            datetime.fromisoformat(str(row["snoozed_until"])) if row["snoozed_until"] else None
-        ),
+        done_at=_iso_to_dt(row["done_at"]),
+        due_at=_iso_to_dt(row["due_at"]),
+        snoozed_until=_iso_to_dt(row["snoozed_until"]),
         project_id=ProjectId(str(row["project_id"])) if row["project_id"] else None,
         tag_ids=frozenset(),  # item_tags join deferred
-        created_at=datetime.fromisoformat(str(row["created_at"])),
-        updated_at=datetime.fromisoformat(str(row["updated_at"])),
+        created_at=_iso_to_dt(row["created_at"]) or datetime.now(UTC),
+        updated_at=_iso_to_dt(row["updated_at"]) or datetime.now(UTC),
         archived=bool(row["archived"]),
         source=str(row["source"]),
     )
@@ -1601,8 +1745,8 @@ def _row_to_project(row: dict[str, Any]) -> Project:
         name=str(row["name"]),
         parent_id=ProjectId(str(row["parent_id"])) if row["parent_id"] else None,
         archived=bool(row["archived"]),
-        created_at=datetime.fromisoformat(str(row["created_at"])),
-        updated_at=datetime.fromisoformat(str(row["updated_at"])),
+        created_at=_iso_to_dt(row["created_at"]) or datetime.now(UTC),
+        updated_at=_iso_to_dt(row["updated_at"]) or datetime.now(UTC),
     )
 
 

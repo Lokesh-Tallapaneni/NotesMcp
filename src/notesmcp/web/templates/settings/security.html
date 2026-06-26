@@ -248,6 +248,50 @@
   </div>
 </div>
 
+<nav class="ac-subnav" aria-label="Security sections">
+  <a class="ac-subnav__link" href="/settings/security/master-key">
+    <span class="ac-subnav__kicker">⌘ M</span>
+    <span class="ac-subnav__title">Master key</span>
+    <span class="ac-subnav__sub">Rotate the passphrase that unlocks stored source credentials.</span>
+  </a>
+  <a class="ac-subnav__link" href="/settings/security/api-keys">
+    <span class="ac-subnav__kicker">⌘ K</span>
+    <span class="ac-subnav__title">API keys</span>
+    <span class="ac-subnav__sub">Mint header tokens for Claude / Cursor / scripts hitting <code>/api/*</code>.</span>
+  </a>
+</nav>
+<style>
+.ac-subnav{
+  display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0 24px;
+}
+.ac-subnav__link{
+  display:block;padding:14px 16px;
+  border:1px solid var(--rule);background:var(--bg-1);
+  text-decoration:none;color:var(--text-0);
+  transition:border-color .15s,background .15s;
+}
+.ac-subnav__link:hover{border-color:var(--amber);background:var(--bg-2)}
+.ac-subnav__kicker{
+  display:block;font-family:var(--font-display);font-size:10.5px;
+  letter-spacing:.22em;color:var(--amber);text-transform:uppercase;
+  margin-bottom:6px;
+}
+.ac-subnav__title{
+  display:block;font-family:var(--font-display);font-size:15px;
+  font-weight:800;letter-spacing:.06em;color:var(--ink-0);
+  margin-bottom:4px;
+}
+.ac-subnav__sub{
+  display:block;font-size:12px;line-height:1.5;color:var(--text-1);
+}
+.ac-subnav__sub code{
+  font-family:var(--font-display);color:var(--amber);
+  background:rgba(0,0,0,.18);padding:0 4px;
+}
+:root[data-theme="light"] .ac-subnav__sub code{background:rgba(0,0,0,.06)}
+@media (max-width:680px){.ac-subnav{grid-template-columns:1fr}}
+</style>
+
 <form method="post" action="/settings/security">
   <div class="parchment">
     <div class="parchment-col">

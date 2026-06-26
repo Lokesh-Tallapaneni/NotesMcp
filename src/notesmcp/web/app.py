@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
-from veloce import Jinja2Templates, Request, Veloce
+from veloce import Jinja2Templates, Request, Response, Veloce
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.bootstrap import build_service
@@ -27,6 +29,41 @@ WriteService = ItemService | AggregatorService
 logger = logging.getLogger(__name__)
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
 _STATIC_DIR = Path(__file__).parent / "static"
+
+
+class _AppStateTemplates(Jinja2Templates):
+    """Jinja2Templates that auto-injects master_key context from ``app.state``.
+
+    Lets the shared ``_auto_key_banner.html`` partial render on every page
+    without each route remembering to thread the context through. Reads
+    ``app.state.master_key`` lazily on each render so rotation reflects.
+    """
+
+    def __init__(self, *, directory: str, app: Veloce) -> None:
+        super().__init__(directory=directory)
+        self._app = app
+
+    def TemplateResponse(
+        self,
+        name: str | Sequence[str],
+        context: dict[str, Any],
+        status_code: int = 200,
+        headers: dict[str, str] | None = None,
+        *,
+        media_type: str | None = None,
+        background: Any = None,
+    ) -> Response:
+        mk = getattr(self._app.state, "master_key", None)
+        context.setdefault("master_key_source", getattr(mk, "source", None))
+        context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
+        return super().TemplateResponse(
+            name,
+            context,
+            status_code,
+            headers,
+            media_type=media_type,
+            background=background,
+        )
 
 
 def create_app(
@@ -59,7 +96,7 @@ def create_app(
     app.state.service = service
     app.state.settings = settings or Settings()
     app.state.master_key = master_key
-    app.state.templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
+    app.state.templates = _AppStateTemplates(directory=str(_TEMPLATES_DIR), app=app)
     app.state.dashboard = DashboardService(service=service, settings=app.state.settings)
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()
@@ -101,6 +138,12 @@ def create_app(
     # ItemService-backed deployments don't expose them — leave /settings unmounted (404).
     if isinstance(service, AggregatorService):
         routes_settings.register(app, app.state.templates)
+    # Streamable-HTTP MCP transport at /mcp for remote clients (Claude Code,
+    # Cursor over the network). The stdio transport keeps running in the
+    # separate notesmcp-mcp binary for local subprocess clients. The same
+    # operations registered via mount_all are now reachable both ways. The
+    # API-key gate already covers /mcp under the same posture as /api/*.
+    app.mount_mcp(transport="http", path="/mcp")
     return app
 
 

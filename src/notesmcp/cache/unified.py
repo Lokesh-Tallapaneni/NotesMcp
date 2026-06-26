@@ -52,6 +52,7 @@ class UnifiedCache(SqliteCacheBase):
         super().__init__(path=Path(path))
 
     async def migrate(self) -> None:
+        await self._align_legacy_unified_columns()
         await super().migrate()
         await self._rename_legacy_tables()
 
@@ -60,6 +61,72 @@ class UnifiedCache(SqliteCacheBase):
             await self._run_migration_0002(sql)
         else:
             await super()._run_migration_sql(version, sql)
+
+    async def _align_legacy_unified_columns(self) -> None:
+        """Add unified-schema columns to legacy items/projects tables in-place.
+
+        Some early local-only DBs created ``items`` / ``projects`` before the
+        unified-source schema landed. Later ``CREATE TABLE IF NOT EXISTS``
+        migrations did not replace them, so the tables still lack ``source``,
+        ``external_id``, and friends. The first migration that references
+        ``source`` at the top level then aborts startup. Idempotent: a fresh
+        DB (table not yet created) or an already-aligned table is a no-op.
+        """
+        conn = self._require_conn()
+        # If items doesn't exist yet, migration 0001 will create it with the
+        # correct unified shape.
+        async with conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='items'"
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return
+        items_cols = await self._column_names("items")
+        if "source" not in items_cols:
+            await conn.execute("ALTER TABLE items ADD COLUMN source TEXT NOT NULL DEFAULT 'local'")
+            logger.info("aligned_legacy_items_added_source")
+        if "external_id" not in items_cols:
+            await conn.execute("ALTER TABLE items ADD COLUMN external_id TEXT")
+            # Local-source rows use id as external_id so (source, external_id) is
+            # non-null and the unique key fires correctly on re-upsert.
+            await conn.execute("UPDATE items SET external_id = id WHERE external_id IS NULL")
+        if "external_url" not in items_cols:
+            await conn.execute("ALTER TABLE items ADD COLUMN external_url TEXT")
+        if "assigned_to_me" not in items_cols:
+            await conn.execute(
+                "ALTER TABLE items ADD COLUMN assigned_to_me INTEGER NOT NULL DEFAULT 0"
+            )
+        if "raw_payload" not in items_cols:
+            await conn.execute("ALTER TABLE items ADD COLUMN raw_payload TEXT")
+        await conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS items_source_external_uq "
+            "ON items(source, external_id)"
+        )
+        # Projects got the same retrofit treatment.
+        async with conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='projects'"
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return
+        projects_cols = await self._column_names("projects")
+        if "source" not in projects_cols:
+            await conn.execute(
+                "ALTER TABLE projects ADD COLUMN source TEXT NOT NULL DEFAULT 'local'"
+            )
+            logger.info("aligned_legacy_projects_added_source")
+        if "external_id" not in projects_cols:
+            await conn.execute("ALTER TABLE projects ADD COLUMN external_id TEXT")
+            await conn.execute("UPDATE projects SET external_id = id WHERE external_id IS NULL")
+        await conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS projects_source_external_uq "
+            "ON projects(source, external_id)"
+        )
+
+    async def _column_names(self, table: str) -> set[str]:
+        conn = self._require_conn()
+        async with conn.execute(f"PRAGMA table_info({table})") as cur:
+            return {str(row["name"]) async for row in cur}
 
     async def _run_migration_0002(self, sql: str) -> None:
         """Run each BLOCK in 0002; skip missing tables or schema-drifted ones per block."""

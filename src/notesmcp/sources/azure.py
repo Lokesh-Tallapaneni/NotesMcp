@@ -13,6 +13,7 @@ category, falling back to the legacy hardcoded set when the probe fails.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -25,7 +26,7 @@ import httpx
 from notesmcp.adapters.azure.client import _AzureClient
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import source_provider
@@ -149,6 +150,8 @@ class AzureSource:
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
         self._projects = _ProjectIdCache(cache=cache, source=self.name)
+        # Defense-in-depth for read-modify-write tag ops (see Todoist).
+        self._tags_lock = asyncio.Lock()
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         async with track_sync(self.name, logger) as state:
@@ -180,6 +183,14 @@ class AzureSource:
     @property
     def identity(self) -> str:
         return self._upn
+
+    def identity_matches(self, value: str) -> bool:
+        """Azure UPN comparison is canonically case-insensitive — must mirror
+        the sync-side rule so set_assignee's immediate ``assigned_to_me`` flip
+        agrees with the next full sync's flag."""
+        if not value or not self._upn:
+            return False
+        return value.casefold() == self._upn.casefold()
 
     async def backend_info(self) -> dict[str, object]:
         return {
@@ -237,6 +248,129 @@ class AzureSource:
         if due_at is not None:
             patch["value"] = due_at.isoformat()
         await self._patch_workitem(external_id, [patch])
+
+    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        """Append a discussion comment to the Azure DevOps work item.
+
+        Uses the Comments REST API (preview 3.1-preview.4). The work-item
+        comment lands in the History tab and triggers default notifications.
+        """
+        if not body or not body.strip():
+            raise ValidationError(field="body", reason="comment body must not be empty")
+        await self._ensure_open()
+        # Comments API lives on a different api-version channel than the rest of
+        # the work-item REST surface; pass it via params so the client's default
+        # api-version doesn't double-up in the query string.
+        resp = await self._client.post_json(
+            f"/wit/workItems/{external_id}/comments",
+            json={"text": body},
+            params={"api-version": "7.1-preview.4"},
+        )
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"azure comment failed: {resp.status_code}",
+            )
+
+    async def set_assignee(
+        self, *, external_id: str, external_url: str | None, assignee: str | None
+    ) -> None:
+        """Set System.AssignedTo. Value is the user's email / UPN; empty clears."""
+        value = (assignee or "").strip()
+        op = "add" if value else "remove"
+        patch: dict[str, Any] = {"op": op, "path": "/fields/System.AssignedTo"}
+        if value:
+            patch["value"] = value
+        await self._patch_workitem(external_id, [patch])
+
+    async def set_remote_status(
+        self, *, external_id: str, external_url: str | None, status: str
+    ) -> None:
+        """Set System.State to an arbitrary process-template value.
+
+        Azure exposes a per-work-item-type state machine — caller passes the
+        exact string (``Active``, ``Resolved``, ``Closed``, ``New``, etc.).
+        The remote validates against the process template and rejects unknown
+        values with 400, which surfaces as AdapterError.
+        """
+        value = (status or "").strip()
+        if not value:
+            raise ValidationError(field="status", reason="status must not be empty")
+        await self._patch_workitem(
+            external_id,
+            [{"op": "add", "path": "/fields/System.State", "value": value}],
+        )
+
+    async def add_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None:
+        """Add a tag to System.Tags. Idempotent — does not duplicate.
+
+        Azure DevOps disallows ``;`` and ``,`` in tag names; the ``;`` is what
+        we split on in ``_read_tags`` so we also reject it on input to keep
+        round-trip parity. Read-modify-write is serialized by
+        ``_tags_lock`` so concurrent calls cannot lose a tag.
+        """
+        name = (label or "").strip()
+        if not name:
+            raise ValidationError(field="label", reason="label must not be empty")
+        if ";" in name:
+            raise ValidationError(
+                field="label",
+                reason="azure tags may not contain ';' (used as the separator in System.Tags)",
+            )
+        await self._ensure_open()
+        async with self._tags_lock:
+            existing = await self._read_tags(external_id)
+            if name in existing:
+                return
+            existing.append(name)
+            await self._patch_workitem(
+                external_id,
+                [{"op": "add", "path": "/fields/System.Tags", "value": "; ".join(existing)}],
+            )
+
+    async def remove_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None:
+        """Remove a tag from System.Tags. No-op if absent."""
+        name = (label or "").strip()
+        if not name:
+            raise ValidationError(field="label", reason="label must not be empty")
+        if ";" in name:
+            # Symmetric with add_remote_label so accidental `;` from a caller
+            # produces a clear ValidationError instead of a silent no-op (the
+            # name can never have been stored on the remote anyway).
+            raise ValidationError(
+                field="label",
+                reason="azure tags may not contain ';' (used as the separator in System.Tags)",
+            )
+        await self._ensure_open()
+        async with self._tags_lock:
+            existing = await self._read_tags(external_id)
+            if name not in existing:
+                return
+            remaining = [t for t in existing if t != name]
+            if remaining:
+                await self._patch_workitem(
+                    external_id,
+                    [{"op": "add", "path": "/fields/System.Tags", "value": "; ".join(remaining)}],
+                )
+            else:
+                await self._patch_workitem(
+                    external_id, [{"op": "remove", "path": "/fields/System.Tags"}]
+                )
+
+    async def _read_tags(self, external_id: str) -> list[str]:
+        await self._ensure_open()
+        resp = await self._client.get(f"/wit/workitems/{external_id}?fields=System.Tags")
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"azure work item fetch failed: {resp.status_code}",
+            )
+        raw = ((resp.json() or {}).get("fields") or {}).get("System.Tags") or ""
+        return [t.strip() for t in str(raw).split(";") if t.strip()]
 
     async def handle_webhook(
         self,

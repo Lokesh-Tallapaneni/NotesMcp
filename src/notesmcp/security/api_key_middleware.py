@@ -47,6 +47,17 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _API_PREFIX: Final[str] = "/api/"
+# The streamable-HTTP MCP transport is mounted at /mcp (exact path, plus
+# /mcp/anything for any sub-routes the transport adds). Gated under the same
+# trust model as /api/* — any non-loopback caller needs a valid token.
+_MCP_EXACT: Final[str] = "/mcp"
+_MCP_PREFIX: Final[str] = "/mcp/"
+
+
+def _is_gated_path(path: str) -> bool:
+    return path.startswith(_API_PREFIX) or path == _MCP_EXACT or path.startswith(_MCP_PREFIX)
+
+
 # Hosts considered "same process / same machine" for the trust model.
 # "testclient" is what Starlette/Veloce TestClient sets — those requests are
 # in-process and unreachable from outside the Python process.
@@ -90,15 +101,16 @@ def _unauthenticated_allowed() -> bool:
 
 
 def build_api_key_gate(cache: UnifiedCache) -> Gate:
-    """Construct middleware that gates ``/api/*`` on a valid API key."""
+    """Construct middleware that gates ``/api/*`` and ``/mcp`` on a valid API key."""
 
     async def gate(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         path = request.url.path
-        # Only gate /api/*. Webhooks are HMAC-signed at the route; SSE,
-        # settings, /static, /health, dashboard pages are unaffected.
-        if not path.startswith(_API_PREFIX):
+        # Only gate /api/* and the streamable-HTTP MCP transport. Webhooks
+        # are HMAC-signed at the route; SSE, settings, /static, /health,
+        # dashboard pages are unaffected.
+        if not _is_gated_path(path):
             return await call_next(request)
 
         # Loopback clients are trusted under the same trust model as the

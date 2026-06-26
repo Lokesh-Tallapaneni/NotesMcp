@@ -22,7 +22,7 @@ import httpx
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import source_provider
@@ -266,6 +266,79 @@ class GitHubSource:
         # GitHub issues don't carry due dates — out of scope for write-through.
         raise NotImplementedError
 
+    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        """Append a comment to the GitHub issue."""
+        if not body or not body.strip():
+            raise ValidationError(field="body", reason="comment body must not be empty")
+        owner, repo = _parse_owner_repo(external_url)
+        number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
+        await self._post(f"/repos/{owner}/{repo}/issues/{number}/comments", {"body": body})
+
+    async def set_assignee(
+        self, *, external_id: str, external_url: str | None, assignee: str | None
+    ) -> None:
+        """Replace the assignee set with a single login, or clear all assignees.
+
+        GitHub treats this as a set operation: PATCH /issues/{n} with the full
+        ``assignees`` array. Pass ``assignee=None`` (or empty string) to remove
+        every assignee on the issue.
+        """
+        login = (assignee or "").strip()
+        await self._patch_issue(external_id, external_url, {"assignees": [login] if login else []})
+
+    async def set_remote_status(
+        self, *, external_id: str, external_url: str | None, status: str
+    ) -> None:
+        """Refine the close reason on a GitHub issue.
+
+        Accepted values: ``completed``, ``not_planned``, ``reopened``.
+        ``reopened`` opens the issue; the others close it with the matching
+        ``state_reason``. (``duplicate`` exists in GitHub's GraphQL
+        ``IssueStateReason`` enum but is **not** accepted on the REST PATCH
+        ``state_reason`` field as of mid-2025; rejecting here avoids a
+        confusing 422 round-trip.)
+        """
+        value = (status or "").strip().lower()
+        if value not in {"completed", "not_planned", "reopened"}:
+            raise ValidationError(
+                field="status",
+                reason=("github status must be one of: completed, not_planned, reopened"),
+            )
+        if value == "reopened":
+            payload: dict[str, Any] = {"state": "open", "state_reason": "reopened"}
+        else:
+            payload = {"state": "closed", "state_reason": value}
+        await self._patch_issue(external_id, external_url, payload)
+
+    async def add_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None:
+        """Add a label to the GitHub issue (additive — does not displace others)."""
+        name = (label or "").strip()
+        if not name:
+            raise ValidationError(field="label", reason="label must not be empty")
+        owner, repo = _parse_owner_repo(external_url)
+        number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
+        await self._post(f"/repos/{owner}/{repo}/issues/{number}/labels", {"labels": [name]})
+
+    async def remove_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None:
+        """Remove a single label from the GitHub issue. 404 from GitHub (label
+        not on issue) is treated as success — the post-condition is the same."""
+        name = (label or "").strip()
+        if not name:
+            raise ValidationError(field="label", reason="label must not be empty")
+        owner, repo = _parse_owner_repo(external_url)
+        number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
+        # GitHub URL-encodes the label name in the path.
+        from urllib.parse import quote
+
+        await self._delete(
+            f"/repos/{owner}/{repo}/issues/{number}/labels/{quote(name, safe='')}",
+            allow_404=True,
+        )
+
     async def _patch_issue(
         self,
         external_id: str,
@@ -289,6 +362,40 @@ class GitHubSource:
                 raise AdapterError(
                     backend="github",
                     message=f"github issue patch failed: {resp.status_code}",
+                )
+
+    async def _post(self, path: str, payload: dict[str, Any]) -> None:
+        async with self._http() as http:
+            try:
+                resp = await http.post(path, json=payload)
+            except httpx.HTTPError as e:
+                raise AdapterError(
+                    backend="github",
+                    message=f"cannot reach GitHub: {type(e).__name__}",
+                ) from e
+            self._record_rate_limit(resp)
+            if resp.status_code >= 400:
+                raise AdapterError(
+                    backend="github",
+                    message=f"github POST {path} failed: {resp.status_code}",
+                )
+
+    async def _delete(self, path: str, *, allow_404: bool = False) -> None:
+        async with self._http() as http:
+            try:
+                resp = await http.delete(path)
+            except httpx.HTTPError as e:
+                raise AdapterError(
+                    backend="github",
+                    message=f"cannot reach GitHub: {type(e).__name__}",
+                ) from e
+            self._record_rate_limit(resp)
+            if resp.status_code == 404 and allow_404:
+                return
+            if resp.status_code >= 400:
+                raise AdapterError(
+                    backend="github",
+                    message=f"github DELETE {path} failed: {resp.status_code}",
                 )
 
     # Internal helpers ---------------------------------------------------

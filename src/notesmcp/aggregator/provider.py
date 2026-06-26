@@ -114,6 +114,21 @@ class SourceProvider(Protocol):
     async def set_due(
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
     ) -> None: ...
+    async def add_comment(
+        self, *, external_id: str, external_url: str | None, body: str
+    ) -> None: ...
+    async def set_assignee(
+        self, *, external_id: str, external_url: str | None, assignee: str | None
+    ) -> None: ...
+    async def set_remote_status(
+        self, *, external_id: str, external_url: str | None, status: str
+    ) -> None: ...
+    async def add_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None: ...
+    async def remove_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None: ...
 
     # Optional push-notification surface. Providers that support webhooks
     # override; the default returns accepted=False so the receiver route can

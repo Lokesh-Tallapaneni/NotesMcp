@@ -31,6 +31,11 @@ logger = logging.getLogger(__name__)
 def format_relative_time(then: datetime, *, now: datetime | None = None) -> str:
     """Render `then` as 'just now' / '4m ago' / '2h ago' / '3d ago'."""
     now = now or datetime.now(UTC)
+    # Legacy DBs (and CSV imports) can hand us naive timestamps. Treat them
+    # as UTC so the subtraction below never trips ``TypeError: can't subtract
+    # offset-naive and offset-aware datetimes``.
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=UTC)
     delta = now - then
     if delta < timedelta(0):
         return "just now"  # future timestamps clamped — clock skew tolerance
@@ -333,6 +338,10 @@ class DashboardService:
                 last = None
         else:
             last = None
+        # Naive timestamps (legacy DBs, partial ISO strings) get assumed-UTC
+        # so the downstream subtractions never raise.
+        if last is not None and last.tzinfo is None:
+            last = last.replace(tzinfo=UTC)
         age_label = format_relative_time(last, now=now) if last else None
         stale_secs = self._settings.dashboard_stale_secs
         is_stale = last is None or (now - last).total_seconds() > stale_secs

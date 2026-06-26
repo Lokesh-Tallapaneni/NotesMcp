@@ -1,0 +1,171 @@
+"""Regression: pre-source-schema items/projects tables must align cleanly.
+
+Older single-source NotesMCP DBs created `items` and `projects` without the
+unified-source columns. Later `CREATE TABLE IF NOT EXISTS` migrations skipped
+those tables, leaving them column-short. The first downstream migration that
+referenced `source` (0006 github recache) then aborted startup.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import aiosqlite
+import pytest
+
+from notesmcp.cache.unified import UnifiedCache
+
+
+async def _seed_legacy_unified_tables(path: str) -> None:
+    """Mirror the real pre-source-schema shape we found in the wild."""
+    async with aiosqlite.connect(path) as conn:
+        await conn.executescript(
+            """
+            CREATE TABLE items (
+              id            TEXT PRIMARY KEY,
+              title         TEXT NOT NULL,
+              body          TEXT NOT NULL DEFAULT '',
+              is_task       INTEGER NOT NULL DEFAULT 0,
+              done          INTEGER NOT NULL DEFAULT 0,
+              done_at       TEXT,
+              due_at        TEXT,
+              snoozed_until TEXT,
+              project_id    TEXT,
+              created_at    TEXT NOT NULL,
+              updated_at    TEXT NOT NULL,
+              archived      INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE projects (
+              id          TEXT PRIMARY KEY,
+              name        TEXT NOT NULL,
+              parent_id   TEXT,
+              archived    INTEGER NOT NULL DEFAULT 0,
+              created_at  TEXT NOT NULL,
+              updated_at  TEXT NOT NULL
+            );
+            INSERT INTO items (id, title, created_at, updated_at)
+            VALUES
+              ('i1', 'note one',  '2026-01-01', '2026-01-02'),
+              ('i2', 'note two',  '2026-01-03', '2026-01-04');
+            INSERT INTO projects (id, name, created_at, updated_at)
+            VALUES ('p1', 'inbox', '2026-01-01', '2026-01-02');
+            """
+        )
+        await conn.commit()
+
+
+@pytest.mark.asyncio
+async def test_migrate_aligns_legacy_items_in_place(tmp_path: Path) -> None:
+    db_path = str(tmp_path / "legacy.db")
+    await _seed_legacy_unified_tables(db_path)
+
+    cache = UnifiedCache(path=db_path)
+    await cache.open()
+    try:
+        await cache.migrate()  # must not raise
+        versions = await cache.schema_versions()
+        assert max(versions) >= 7  # every shipped migration applied
+        items_cols = await cache._column_names("items")
+        assert "source" in items_cols
+        assert "external_id" in items_cols
+        assert "external_url" in items_cols
+        assert "assigned_to_me" in items_cols
+        assert "raw_payload" in items_cols
+        projects_cols = await cache._column_names("projects")
+        assert "source" in projects_cols
+        assert "external_id" in projects_cols
+        # Legacy rows survive and get the local-source default.
+        conn = cache._require_conn()
+        async with conn.execute("SELECT id, source, external_id FROM items ORDER BY id") as cur:
+            rows = [dict(row) async for row in cur]
+        assert [r["id"] for r in rows] == ["i1", "i2"]
+        assert {r["source"] for r in rows} == {"local"}
+        # external_id backfilled to id so the unique key has no NULLs.
+        assert {r["external_id"] for r in rows} == {"i1", "i2"}
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_align_is_idempotent_on_fresh_db(tmp_path: Path) -> None:
+    """Fresh DB must still migrate cleanly; alignment is a no-op there."""
+    cache = UnifiedCache(path=str(tmp_path / "fresh.db"))
+    await cache.open()
+    try:
+        await cache.migrate()
+        await cache.migrate()  # second call must not raise either
+        items_cols = await cache._column_names("items")
+        assert "source" in items_cols
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_align_is_idempotent_on_already_unified_db(tmp_path: Path) -> None:
+    """A DB that already has unified columns must not re-add or error."""
+    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    await cache.open()
+    try:
+        await cache.migrate()
+    finally:
+        await cache.close()
+
+    cache2 = UnifiedCache(path=str(tmp_path / "u.db"))
+    await cache2.open()
+    try:
+        await cache2.migrate()  # must not raise on second open
+    finally:
+        await cache2.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_items_dashboard_view_does_not_raise(tmp_path: Path) -> None:
+    """Regression: dashboard build_view used to crash with TypeError on naive
+    timestamps from legacy DBs (`created_at='2026-01-01'`). The fixed read
+    path treats naive datetimes as UTC so subtractions don't blow up."""
+    from notesmcp.aggregator.registry import build_sources
+    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.config import Settings
+    from notesmcp.credentials.store import CredentialStore
+    from notesmcp.web.dashboard import DashboardService
+
+    db_path = str(tmp_path / "legacy.db")
+    await _seed_legacy_unified_tables(db_path)
+    cache = UnifiedCache(path=db_path)
+    await cache.open()
+    try:
+        await cache.migrate()
+        settings = Settings()
+        store = CredentialStore(cache=cache, master_key="k" * 43)
+        sources = await build_sources(
+            names=["local"], cache=cache, settings=settings, credential_store=store
+        )
+        svc = AggregatorService(
+            cache=cache, sources=sources, settings=settings, credential_store=store
+        )
+        ds = DashboardService(service=svc, settings=settings)
+        view = await ds.build_view()  # must not raise TypeError
+        assert view.kpis.items == 2
+        assert len(view.recent) >= 1
+        assert all(r.relative_label for r in view.recent)
+    finally:
+        await cache.close()
+
+
+@pytest.mark.asyncio
+async def test_legacy_items_remain_findable_after_alignment(tmp_path: Path) -> None:
+    """After alignment, legacy items show up through the unified read path."""
+    db_path = str(tmp_path / "legacy.db")
+    await _seed_legacy_unified_tables(db_path)
+    cache = UnifiedCache(path=db_path)
+    await cache.open()
+    try:
+        await cache.migrate()
+        rows = await cache.find_items_raw(limit=10)
+        ids = {r["id"] for r in rows}
+        assert ids == {"i1", "i2"}
+        # Filtering by source='local' returns the aligned rows.
+        local_rows = await cache.find_items_raw(source="local", limit=10)
+        assert {r["id"] for r in local_rows} == {"i1", "i2"}
+    finally:
+        await cache.close()

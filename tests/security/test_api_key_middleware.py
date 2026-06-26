@@ -83,6 +83,63 @@ def test_authenticated_request_state_carries_prefix_through_to_route(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/some/sub", "/api/sources"])
+async def test_mcp_and_api_paths_are_both_gated(tmp_path, path: str) -> None:  # type: ignore[no-untyped-def]
+    """The streamable-HTTP MCP endpoint is gated under the same posture as /api/*."""
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.security.api_key_middleware import build_api_key_gate
+
+    cache = UnifiedCache(path=str(tmp_path / "u.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        await ak.mint(cache, label="t")
+        gate = build_api_key_gate(cache)
+
+        class _FakeClient:
+            host = "10.0.0.5"
+
+        class _FakeURL:
+            def __init__(self, p: str) -> None:
+                self.path = p
+
+        class _FakeRequest:
+            client = _FakeClient()
+            headers: dict[str, str] = {}  # noqa: RUF012
+            state = type("S", (), {})()
+
+            def __init__(self, p: str) -> None:
+                self.url = _FakeURL(p)
+
+        async def passthrough(_req: object) -> object:
+            raise AssertionError("must not pass through")
+
+        resp = await gate(_FakeRequest(path), passthrough)  # type: ignore[arg-type]
+        assert resp.status_code == 401
+    finally:
+        await cache.close()
+
+
+def test_unrelated_paths_are_not_gated_even_when_keys_exist() -> None:
+    """Static, settings, dashboard, webhooks, health stay un-gated."""
+    from notesmcp.security.api_key_middleware import _is_gated_path
+
+    for p in (
+        "/today",
+        "/dashboard",
+        "/health",
+        "/settings/security/api-keys",
+        "/static/main.css",
+        "/webhooks/github",
+        "/mcpfake",  # not /mcp or /mcp/
+        "/api",  # no trailing slash → not /api/
+    ):
+        assert not _is_gated_path(p), f"{p} should NOT be gated"
+    for p in ("/api/", "/api/sources", "/mcp", "/mcp/", "/mcp/something"):
+        assert _is_gated_path(p), f"{p} SHOULD be gated"
+
+
+@pytest.mark.asyncio
 async def test_non_loopback_request_with_no_keys_blocks(tmp_path) -> None:  # type: ignore[no-untyped-def]
     """Drive the gate directly with a fake non-loopback request to assert
     the no-keys-and-not-loopback branch returns 401."""

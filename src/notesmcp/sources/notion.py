@@ -15,6 +15,7 @@ one degrade to `assigned_to_me=False`.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -25,7 +26,7 @@ import httpx
 from notesmcp.adapters.notion.client import _NotionClient
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import source_provider
@@ -92,9 +93,17 @@ class NotionSource:
         self._body_prop: str = "Body"
         self._done_prop: str = "Done"
         self._due_prop: str = "Due"
+        # Conventional names; the schema-discovery in _ensure_open will
+        # override these with the actual property names of the configured
+        # database when matching property types are found.
+        self._assignee_prop: str = "Assignee"
+        self._status_prop: str = "Status"
+        self._tags_prop: str = "Tags"
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
         self._projects = _ProjectIdCache(cache=cache, source=self.name)
+        # Defense-in-depth for read-modify-write tag ops (see Todoist).
+        self._tags_lock = asyncio.Lock()
         # Database title resolved from /v1/databases/{id} on first open. Falls
         # back to the database id so the projects panel always shows something.
         self._database_title: str | None = None
@@ -200,6 +209,129 @@ class NotionSource:
         payload = {"properties": {self._due_prop: {"date": date_value}}}
         await self._patch_page(external_id, payload)
 
+    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        """Append a comment to the Notion page using the Comments API."""
+        if not body or not body.strip():
+            raise ValidationError(field="body", reason="comment body must not be empty")
+        await self._ensure_open()
+        payload = {
+            "parent": {"page_id": external_id},
+            "rich_text": [{"type": "text", "text": {"content": body}}],
+        }
+        resp = await self._client.post("/v1/comments", json=payload)
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend="notion",
+                message=f"notion comment failed: {resp.status_code}",
+            )
+
+    async def set_assignee(
+        self, *, external_id: str, external_url: str | None, assignee: str | None
+    ) -> None:
+        """Set a single person on the "Assignee" people property; empty clears.
+
+        ``assignee`` is a Notion user id (UUID). The page's database must
+        carry a property named ``Assignee`` of type ``people`` — Notion's
+        property names are not first-class enums; we use a conventional name.
+        """
+        await self._ensure_open()
+        value = (assignee or "").strip()
+        people = [{"object": "user", "id": value}] if value else []
+        payload = {"properties": {self._assignee_prop: {"people": people}}}
+        await self._patch_page(external_id, payload, hint_property=self._assignee_prop)
+
+    async def set_remote_status(
+        self, *, external_id: str, external_url: str | None, status: str
+    ) -> None:
+        """Set the discovered status-shaped property to a named option.
+
+        Notion has both ``status`` and ``select`` property types. Try
+        ``status`` first; only on a 400 (property-shape mismatch) fall back
+        to ``select``. Other status codes propagate immediately so genuine
+        auth / not-found / server errors aren't masked.
+        """
+        value = (status or "").strip()
+        if not value:
+            raise ValidationError(field="status", reason="status must not be empty")
+        await self._ensure_open()
+        prop = self._status_prop
+        first_code = await self._raw_patch_page(
+            external_id, {"properties": {prop: {"status": {"name": value}}}}
+        )
+        if first_code < 400:
+            return
+        if first_code != 400:
+            # Real error (401/403/404/5xx). Re-issue through the canonical
+            # path so the operator sees the standard error message shape.
+            await self._patch_page(
+                external_id,
+                {"properties": {prop: {"status": {"name": value}}}},
+                hint_property=prop,
+            )
+            return
+        await self._patch_page(
+            external_id,
+            {"properties": {prop: {"select": {"name": value}}}},
+            hint_property=prop,
+        )
+
+    async def add_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None:
+        """Append a multi-select option to the discovered tags property.
+
+        Read-modify-write is serialized by ``_tags_lock`` so concurrent
+        adds can't interleave and lose a tag. The schema probe in
+        ``_ensure_open`` runs before lock acquisition so the very first
+        label op doesn't pin a slow schema fetch behind the tag lock.
+        """
+        name = (label or "").strip()
+        if not name:
+            raise ValidationError(field="label", reason="label must not be empty")
+        await self._ensure_open()
+        async with self._tags_lock:
+            existing = await self._read_tags(external_id)
+            if name in existing:
+                return
+            new_options = [{"name": x} for x in [*existing, name]]
+            await self._patch_page(
+                external_id,
+                {"properties": {self._tags_prop: {"multi_select": new_options}}},
+                hint_property=self._tags_prop,
+            )
+
+    async def remove_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None:
+        """Remove a multi-select option from the discovered tags property."""
+        name = (label or "").strip()
+        if not name:
+            raise ValidationError(field="label", reason="label must not be empty")
+        await self._ensure_open()
+        async with self._tags_lock:
+            existing = await self._read_tags(external_id)
+            if name not in existing:
+                return
+            remaining = [{"name": x} for x in existing if x != name]
+            await self._patch_page(
+                external_id,
+                {"properties": {self._tags_prop: {"multi_select": remaining}}},
+                hint_property=self._tags_prop,
+            )
+
+    async def _read_tags(self, page_id: str) -> list[str]:
+        await self._ensure_open()
+        resp = await self._client.get(f"/v1/pages/{page_id}")
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend="notion",
+                message=f"notion page fetch failed: {resp.status_code}",
+            )
+        props = (resp.json() or {}).get("properties") or {}
+        tags_prop = props.get(self._tags_prop) or {}
+        opts = tags_prop.get("multi_select") or []
+        return [str(o.get("name")) for o in opts if isinstance(o, dict) and o.get("name")]
+
     async def close(self) -> None:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""
         await self._client.close()
@@ -222,6 +354,17 @@ class NotionSource:
         await self._ensure_open()
         payload = {"properties": {self._done_prop: {"checkbox": done}}}
         await self._patch_page(external_id, payload)
+
+    async def _raw_patch_page(self, external_id: str, payload: dict[str, Any]) -> int:
+        """Send a PATCH to a page and return the raw status code without raising.
+
+        Used by ``set_remote_status`` to distinguish a 400 (property-shape
+        mismatch — fallback acceptable) from any other non-2xx status (real
+        failure — must surface). Callers handle the result themselves.
+        """
+        await self._ensure_open()
+        resp = await self._client.patch(f"/v1/pages/{external_id}", json=payload)
+        return int(resp.status_code)
 
     async def _patch_page(
         self,
@@ -275,6 +418,17 @@ class NotionSource:
             self._body_prop = _discover_prop(props, "rich_text", self._body_prop)
             self._done_prop = _discover_prop(props, "checkbox", self._done_prop)
             self._due_prop = _discover_prop(props, "date", self._due_prop)
+            # Write-path properties for the new ops (assignee / status /
+            # labels). Same conventional-name-first-then-first-of-type policy
+            # so user-customised databases don't 400 with a property name the
+            # operator never set. Notion has both `status` and `select` for
+            # status-shaped fields; either is acceptable.
+            self._assignee_prop = _discover_prop(props, "people", self._assignee_prop)
+            status_match = _discover_prop(props, "status", self._status_prop)
+            if status_match == self._status_prop:
+                status_match = _discover_prop(props, "select", self._status_prop)
+            self._status_prop = status_match
+            self._tags_prop = _discover_prop(props, "multi_select", self._tags_prop)
             # Database title is an array of rich_text fragments; the first
             # `plain_text` is the human label. Fall back to the database id.
             title_frags = payload.get("title") or []

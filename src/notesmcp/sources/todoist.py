@@ -15,6 +15,7 @@ incremental sync state lived; the unified flow re-syncs in full per call.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Mapping
@@ -26,7 +27,7 @@ import httpx
 from notesmcp.adapters.todoist.client import _TodoistClient
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError, ConfigError
+from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id, new_project_id, new_tag_id
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import source_provider
@@ -83,6 +84,11 @@ class TodoistSource:
         self._last_error: str | None = None
         # Map Todoist project id → internal project id, refreshed every sync.
         self._project_id_map: dict[str, str] = {}
+        # Defense-in-depth for read-modify-write label ops. The aggregator's
+        # per-source lock covers calls via AggregatorService; this lock covers
+        # any direct provider invocation (tests, webhook handlers, future
+        # callers that bypass the aggregator).
+        self._labels_lock = asyncio.Lock()
 
     @classmethod
     async def from_credentials(
@@ -190,6 +196,114 @@ class TodoistSource:
             raise AdapterError(
                 backend=_BACKEND,
                 message=f"todoist task update failed: {resp.status_code}",
+            )
+
+    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        """Add a comment to the Todoist task."""
+        if not body or not body.strip():
+            raise ValidationError(field="body", reason="comment body must not be empty")
+        await self._ensure_open()
+        resp = await self._client.request(
+            "POST",
+            "/api/v1/comments",
+            json={"task_id": external_id, "content": body},
+        )
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"todoist comment failed: {resp.status_code}",
+            )
+
+    async def set_assignee(
+        self, *, external_id: str, external_url: str | None, assignee: str | None
+    ) -> None:
+        """Set ``responsible_uid`` on the task. ``assignee`` is a Todoist user id
+        (numeric string). ``None`` or empty clears it.
+
+        Todoist only allows assignment within shared projects — POSTing a uid
+        from a private project returns 4xx, which surfaces as AdapterError.
+        """
+        uid = (assignee or "").strip() or None
+        await self._ensure_open()
+        resp = await self._client.request(
+            "POST",
+            f"/api/v1/tasks/{external_id}",
+            json={"responsible_uid": uid},
+        )
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"todoist assignee update failed: {resp.status_code}",
+            )
+
+    async def set_remote_status(
+        self, *, external_id: str, external_url: str | None, status: str
+    ) -> None:
+        """Todoist has no first-class status field beyond open/closed.
+
+        Use ``mark_done`` / ``mark_undone`` for the binary state; use
+        ``add_remote_label`` for workflow stages encoded as labels. The
+        message rides through ``_remote_write``'s NotImplementedError →
+        ReadOnlyError translation so callers see the hint.
+        """
+        raise NotImplementedError(
+            "todoist has no native status — use mark_done / mark_undone or labels"
+        )
+
+    async def add_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None:
+        """Append a label to the Todoist task (additive — preserves existing).
+
+        Read-modify-write is serialized by ``_labels_lock`` so two concurrent
+        adds on the same task can't interleave and lose a label. The first
+        ``_ensure_open`` runs before lock acquisition for consistency with
+        the other write methods on this provider.
+        """
+        name = (label or "").strip()
+        if not name:
+            raise ValidationError(field="label", reason="label must not be empty")
+        await self._ensure_open()
+        async with self._labels_lock:
+            labels = await self._read_task_labels(external_id)
+            if name in labels:
+                return
+            labels.append(name)
+            await self._write_task_labels(external_id, labels)
+
+    async def remove_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None:
+        """Remove a label from the Todoist task. No-op if absent."""
+        name = (label or "").strip()
+        if not name:
+            raise ValidationError(field="label", reason="label must not be empty")
+        await self._ensure_open()
+        async with self._labels_lock:
+            labels = await self._read_task_labels(external_id)
+            if name not in labels:
+                return
+            labels = [x for x in labels if x != name]
+            await self._write_task_labels(external_id, labels)
+
+    async def _read_task_labels(self, task_id: str) -> list[str]:
+        resp = await self._client.request("GET", f"/api/v1/tasks/{task_id}")
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"todoist task fetch failed: {resp.status_code}",
+            )
+        labels = resp.json().get("labels") or []
+        return [str(x) for x in labels]
+
+    async def _write_task_labels(self, task_id: str, labels: list[str]) -> None:
+        resp = await self._client.request(
+            "POST", f"/api/v1/tasks/{task_id}", json={"labels": labels}
+        )
+        if resp.status_code >= 400:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"todoist label update failed: {resp.status_code}",
             )
 
     async def handle_webhook(

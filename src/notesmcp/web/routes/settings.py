@@ -23,6 +23,28 @@ from notesmcp.security.session import COOKIE_NAME, issue, verify
 logger = logging.getLogger(__name__)
 
 
+def _safe_next_path(raw: Any, *, default: str = "/settings") -> str:
+    """Constrain a ``next`` redirect target to local paths.
+
+    Rejects anything that could route the browser off-site after login:
+    schemes, protocol-relative URLs (``//evil``), backslash splits Windows
+    treats as ``/``, and CR/LF that could split the response. Returns
+    ``default`` for anything that fails the check.
+    """
+    if not isinstance(raw, str):
+        return default
+    candidate = raw.strip()
+    if not candidate.startswith("/"):
+        return default
+    if candidate.startswith("//") or candidate.startswith("/\\"):
+        return default
+    # CR/LF/NUL split the HTTP response; U+2028/U+2029 are JS line terminators
+    # some contexts treat the same way. Reject defensively.
+    if any(c in candidate for c in ("\r", "\n", "\x00", "\u2028", "\u2029")):
+        return default
+    return candidate
+
+
 def _current_master_key(request: Request) -> str:
     """Resolve the active master key from app.state, falling back to env."""
     mk_obj = getattr(request.app.state, "master_key", None)
@@ -85,7 +107,7 @@ def register(app: Veloce, templates: Jinja2Templates) -> None:
 
     @app.get("/settings/login")
     async def _login_get(request: Request) -> Any:
-        next_path = request.query_params.get("next", "/settings")
+        next_path = _safe_next_path(request.query_params.get("next"))
         return templates.TemplateResponse(
             "settings/login.html",
             {"request": request, "next_path": next_path, "error": None},
@@ -95,7 +117,7 @@ def register(app: Veloce, templates: Jinja2Templates) -> None:
     async def _login_post(request: Request) -> Any:
         form = await request.form()
         attempted = form.get("passphrase", "")
-        next_path = form.get("next", "/settings")
+        next_path = _safe_next_path(form.get("next"))
         mk = _current_master_key(request)
         if not mk or attempted != mk:
             return templates.TemplateResponse(

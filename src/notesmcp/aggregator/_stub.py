@@ -87,6 +87,29 @@ class UnconfiguredSource:
     ) -> None:
         raise NotConfiguredError(self.name)
 
+    async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
+        raise NotConfiguredError(self.name)
+
+    async def set_assignee(
+        self, *, external_id: str, external_url: str | None, assignee: str | None
+    ) -> None:
+        raise NotConfiguredError(self.name)
+
+    async def set_remote_status(
+        self, *, external_id: str, external_url: str | None, status: str
+    ) -> None:
+        raise NotConfiguredError(self.name)
+
+    async def add_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None:
+        raise NotConfiguredError(self.name)
+
+    async def remove_remote_label(
+        self, *, external_id: str, external_url: str | None, label: str
+    ) -> None:
+        raise NotConfiguredError(self.name)
+
     async def handle_webhook(
         self,
         *,
