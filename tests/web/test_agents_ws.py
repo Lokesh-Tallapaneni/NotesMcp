@@ -1,0 +1,199 @@
+"""End-to-end coverage for the /api/agents/ws WebSocket push channel.
+
+Two-key setup mirrors ``test_agents_route_e2e.py``. The middleware bypass
+via ``_is_loopback_client`` doesn't apply — WebSocket upgrades never run
+that HTTP-only middleware, so the handler's own trust decisions are what
+gets exercised.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.security import api_keys as ak
+from notesmcp.web.app import create_app
+from tests.web.conftest import _build_aggregator
+
+
+def _mint_two_keys() -> tuple[Any, str, str, str, str]:
+    """Return (svc, claude_token, claude_prefix, codex_token, codex_prefix)."""
+    svc = asyncio.run(_build_aggregator())
+    claude = asyncio.run(ak.mint(svc.cache, label="claude-ws"))
+    codex = asyncio.run(ak.mint(svc.cache, label="codex-ws"))
+    return svc, claude.token, claude.prefix, codex.token, codex.prefix
+
+
+def test_ws_receives_frame_for_this_recipient_only() -> None:
+    """Claude subscribes; a send TO Claude surfaces, a send TO Codex does not."""
+    svc, claude_token, claude_prefix, codex_token, codex_prefix = _mint_two_keys()
+    client = TestClient(create_app(service=svc))
+
+    def _auth(t: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {t}"}
+
+    client.post(
+        "/api/agents/register", json={"display_name": "Claude"}, headers=_auth(claude_token)
+    )
+    client.post("/api/agents/register", json={"display_name": "Codex"}, headers=_auth(codex_token))
+
+    with client.websocket_connect(f"/api/agents/ws?token={claude_token}") as ws:
+        # A send addressed to Codex must NOT reach Claude's WS.
+        client.post(
+            "/api/agents/send",
+            json={"to_prefix": claude_prefix, "body": "hi claude"},
+            headers=_auth(codex_token),
+        )
+        frame = ws.receive_json()
+        assert frame["from_prefix"] == codex_prefix
+        assert frame["id"]
+
+        # A send addressed to Codex should NOT show up on Claude's socket.
+        client.post(
+            "/api/agents/send",
+            json={"to_prefix": codex_prefix, "body": "hi codex"},
+            headers=_auth(claude_token),
+        )
+        # Send another one to Claude — if the codex frame had leaked, we'd
+        # see it first here. Instead we should immediately get the claude one.
+        client.post(
+            "/api/agents/send",
+            json={"to_prefix": claude_prefix, "body": "second"},
+            headers=_auth(codex_token),
+        )
+        frame2 = ws.receive_json()
+        assert frame2["from_prefix"] == codex_prefix
+        assert frame2["id"] != frame["id"]
+
+
+def test_ws_rejects_bad_token_with_close_4001() -> None:
+    """Invalid bearer → close code 4001, no frames delivered."""
+    svc, _claude_token, _cp, _codex_token, _xp = _mint_two_keys()
+    client = TestClient(create_app(service=svc))
+
+    with (
+        pytest.raises(RuntimeError) as ei,
+        client.websocket_connect("/api/agents/ws?token=nmcp_bogus.token"),
+    ):
+        pass
+    assert "4001" in str(ei.value)
+
+
+def test_ws_loopback_no_token_uses_local_identity() -> None:
+    """Loopback caller with no token → identity ``__local__``; messages TO
+    ``__local__`` flow, messages TO other prefixes do not."""
+    svc = asyncio.run(_build_aggregator())
+    other = asyncio.run(ak.mint(svc.cache, label="other-ws"))
+    client = TestClient(create_app(service=svc))
+
+    # Register both identities so the send validator accepts them.
+    client.post("/api/agents/register", json={"display_name": "Local"})
+    client.post(
+        "/api/agents/register",
+        json={"display_name": "Other"},
+        headers={"Authorization": f"Bearer {other.token}"},
+    )
+
+    with client.websocket_connect("/api/agents/ws") as ws:
+        client.post(
+            "/api/agents/send",
+            json={"to_prefix": "__local__", "body": "loopback pings me"},
+            headers={"Authorization": f"Bearer {other.token}"},
+        )
+        frame = ws.receive_json()
+        assert frame["from_prefix"] == other.prefix
+
+
+def test_ws_accepts_authorization_header() -> None:
+    """Headers work as a query-string-free alternative (avoids access-log leaks)."""
+    svc, claude_token, claude_prefix, codex_token, codex_prefix = _mint_two_keys()
+    client = TestClient(create_app(service=svc))
+
+    def _auth(t: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {t}"}
+
+    client.post("/api/agents/register", json={"display_name": "C"}, headers=_auth(claude_token))
+    client.post("/api/agents/register", json={"display_name": "X"}, headers=_auth(codex_token))
+
+    with client.websocket_connect("/api/agents/ws", headers=_auth(claude_token)) as ws:
+        client.post(
+            "/api/agents/send",
+            json={"to_prefix": claude_prefix, "body": "via-header"},
+            headers=_auth(codex_token),
+        )
+        frame = ws.receive_json()
+        assert frame["from_prefix"] == codex_prefix
+        assert frame["id"]
+
+
+def test_ws_x_notesmcp_api_key_header_also_accepted() -> None:
+    """Second header form matches the HTTP gate's dual acceptance."""
+    svc, claude_token, claude_prefix, codex_token, _ = _mint_two_keys()
+    client = TestClient(create_app(service=svc))
+
+    client.post(
+        "/api/agents/register",
+        json={"display_name": "C"},
+        headers={"Authorization": f"Bearer {claude_token}"},
+    )
+    client.post(
+        "/api/agents/register",
+        json={"display_name": "X"},
+        headers={"Authorization": f"Bearer {codex_token}"},
+    )
+
+    with client.websocket_connect(
+        "/api/agents/ws", headers={"X-NotesMCP-API-Key": claude_token}
+    ) as ws:
+        client.post(
+            "/api/agents/send",
+            json={"to_prefix": claude_prefix, "body": "via-x-header"},
+            headers={"Authorization": f"Bearer {codex_token}"},
+        )
+        assert ws.receive_json()["id"]
+
+
+def test_ws_drain_race_no_lost_messages_under_concurrent_send() -> None:
+    """A send that lands during drain's SELECT window must not be silently acked.
+
+    Regression for the SELECT-then-UPDATE gap in the earlier drain_inbox impl:
+    an insert between the two statements previously matched the UPDATE's
+    ``acked_at IS NULL`` predicate without ever being returned to the caller.
+    The RETURNING-based rewrite makes ack + read one statement.
+    """
+    from notesmcp.agents.messaging import drain_inbox, register, send
+    from notesmcp.agents.wake_registry import WakeRegistry
+
+    async def _drive() -> None:
+        svc = await _build_aggregator()
+        wake = WakeRegistry()
+        await register(svc.cache, prefix="a", display_name="A")
+        await register(svc.cache, prefix="b", display_name="B")
+        # Two concurrent sends AND two concurrent drains, repeated 20 rounds.
+        # If either statement pair was racy, some message id would land in an
+        # UPDATE without ever appearing in a RETURNING output — the union of
+        # everything drained across all callers would then be a strict subset
+        # of everything sent.
+        all_sent: list[str] = []
+        all_drained: list[str] = []
+        for _ in range(20):
+            msgs = await asyncio.gather(
+                send(svc.cache, wake, from_prefix="a", to_prefix="b", body="x"),
+                send(svc.cache, wake, from_prefix="a", to_prefix="b", body="y"),
+            )
+            all_sent.extend(m.id for m in msgs)
+            drained = await asyncio.gather(
+                drain_inbox(svc.cache, prefix="b"),
+                drain_inbox(svc.cache, prefix="b"),
+            )
+            for batch in drained:
+                all_drained.extend(m.id for m in batch)
+        assert set(all_sent) == set(all_drained), (
+            f"lost {len(set(all_sent) - set(all_drained))} messages, "
+            f"double-returned {len(all_drained) - len(set(all_drained))}"
+        )
+
+    asyncio.run(_drive())

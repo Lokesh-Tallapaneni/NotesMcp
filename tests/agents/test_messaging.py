@@ -1,0 +1,404 @@
+"""Unit coverage for the agent-to-agent messaging surface.
+
+Operates on a real on-disk UnifiedCache (tmp_path) so the SQLite migration
+runs and the WAL-mode read-after-write semantics are exercised.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+
+import pytest
+
+from notesmcp.agents import messaging
+from notesmcp.agents.messaging import (
+    AGENT_MESSAGE_EVENT_TYPE,
+    MAX_BODY_BYTES,
+    MAX_WAIT_SECS,
+    ack,
+    drain_inbox,
+    list_agents,
+    list_messages,
+    recv,
+    register,
+    send,
+)
+from notesmcp.agents.wake_registry import WakeRegistry
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import NotFoundError, ValidationError
+
+
+@pytest.fixture
+async def cache(tmp_path):
+    c = UnifiedCache(path=str(tmp_path / "agents.db"))
+    await c.open()
+    await c.migrate()
+    yield c
+    await c.close()
+
+
+@pytest.fixture
+def wake() -> WakeRegistry:
+    return WakeRegistry()
+
+
+# 1 ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_send_recv_round_trip_immediate(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="claude", display_name="Claude")
+    await register(cache, prefix="codex", display_name="Codex")
+    msg = await send(cache, wake, from_prefix="claude", to_prefix="codex", body="hi")
+
+    inbox = await recv(cache, wake, recipient_prefix="codex", wait_secs=0)
+    assert [m.id for m in inbox] == [msg.id]
+    assert inbox[0].body == "hi"
+    assert inbox[0].from_prefix == "claude"
+
+
+# 2 ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_recv_wakeup_returns_within_50ms_of_send(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await register(cache, prefix="claude", display_name="C")
+    await register(cache, prefix="codex", display_name="X")
+
+    async def _delayed_send() -> None:
+        await asyncio.sleep(0.05)
+        await send(cache, wake, from_prefix="claude", to_prefix="codex", body="ping")
+
+    task = asyncio.create_task(_delayed_send())
+    t0 = time.monotonic()
+    inbox = await recv(cache, wake, recipient_prefix="codex", wait_secs=5)
+    elapsed = time.monotonic() - t0
+    await task
+    assert len(inbox) == 1
+    # 50ms send delay + reasonable wake-up budget. 500ms total is generous.
+    assert elapsed < 0.5, f"wake-up took {elapsed:.3f}s; expected < 0.5s"
+
+
+# 3 ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_recv_times_out_returning_empty(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="claude", display_name="C")
+    t0 = time.monotonic()
+    inbox = await recv(cache, wake, recipient_prefix="claude", wait_secs=1)
+    elapsed = time.monotonic() - t0
+    assert inbox == []
+    # Approx 1s; the timer may overshoot slightly but should not undershoot.
+    assert 0.95 <= elapsed < 1.5, f"wait_secs=1 took {elapsed:.3f}s"
+
+
+# 4 ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_cursor_skips_already_seen(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    m1 = await send(cache, wake, from_prefix="a", to_prefix="b", body="1")
+    m2 = await send(cache, wake, from_prefix="a", to_prefix="b", body="2")
+    m3 = await send(cache, wake, from_prefix="a", to_prefix="b", body="3")
+    fresh = await recv(cache, wake, recipient_prefix="b", after_message_id=m1.id)
+    assert [m.id for m in fresh] == [m2.id, m3.id]
+
+
+# 5 ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_recv_from_prefix_filters_by_sender(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    await register(cache, prefix="c", display_name="C")
+    await send(cache, wake, from_prefix="a", to_prefix="c", body="from-a")
+    await send(cache, wake, from_prefix="b", to_prefix="c", body="from-b")
+    only_a = await recv(cache, wake, recipient_prefix="c", from_prefix="a")
+    assert {m.from_prefix for m in only_a} == {"a"}
+
+
+# 6 ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_messages_persist_across_restart(tmp_path) -> None:
+    db_path = str(tmp_path / "agents.db")
+    wake = WakeRegistry()
+    c1 = UnifiedCache(path=db_path)
+    await c1.open()
+    await c1.migrate()
+    await register(c1, prefix="a", display_name="A")
+    await register(c1, prefix="b", display_name="B")
+    sent = await send(c1, wake, from_prefix="a", to_prefix="b", body="persists")
+    await c1.close()
+
+    c2 = UnifiedCache(path=db_path)
+    await c2.open()
+    await c2.migrate()
+    try:
+        inbox = await recv(c2, WakeRegistry(), recipient_prefix="b")
+        assert [m.id for m in inbox] == [sent.id]
+        assert inbox[0].body == "persists"
+    finally:
+        await c2.close()
+
+
+# 7 ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_two_waiters_both_wake_on_single_send(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+
+    async def _wait_for_one():
+        return await recv(cache, wake, recipient_prefix="b", wait_secs=5)
+
+    w1 = asyncio.create_task(_wait_for_one())
+    w2 = asyncio.create_task(_wait_for_one())
+    await asyncio.sleep(0.05)  # ensure both are parked on the event
+    await send(cache, wake, from_prefix="a", to_prefix="b", body="broadcast")
+    r1, r2 = await asyncio.gather(w1, w2)
+    assert len(r1) == 1 and len(r2) == 1
+    assert r1[0].id == r2[0].id
+
+
+# 8 ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_send_to_unknown_recipient_raises(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="a", display_name="A")
+    with pytest.raises(ValidationError) as ei:
+        await send(cache, wake, from_prefix="a", to_prefix="ghost", body="hi")
+    assert "unknown_recipient" in str(ei.value)
+
+
+# 9 ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_empty_body_rejected(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    with pytest.raises(ValidationError):
+        await send(cache, wake, from_prefix="a", to_prefix="b", body="")
+
+
+# 10 --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_oversize_body_rejected(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    big = "x" * (MAX_BODY_BYTES + 1)
+    with pytest.raises(ValidationError) as ei:
+        await send(cache, wake, from_prefix="a", to_prefix="b", body=big)
+    assert "message_too_large" in str(ei.value)
+
+
+# 11 --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_wait_secs_clamped_with_warning(
+    cache: UnifiedCache,
+    wake: WakeRegistry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await register(cache, prefix="a", display_name="A")
+    # Force a TimeoutError path so the clamp branch is the only side effect.
+    with caplog.at_level(logging.WARNING, logger="notesmcp.agents.messaging"):
+        t0 = time.monotonic()
+        # Clamp to MAX_WAIT_SECS; we don't actually wait that long — patch the
+        # event so it wakes immediately.
+        await asyncio.gather(
+            recv(cache, wake, recipient_prefix="a", wait_secs=MAX_WAIT_SECS + 999),
+            _wake_soon(wake, "a"),
+        )
+        elapsed = time.monotonic() - t0
+    assert any("agent_recv_wait_clamped" in r.message for r in caplog.records)
+    assert elapsed < 2  # the actual wait should be near zero
+
+
+async def _wake_soon(wake: WakeRegistry, prefix: str) -> None:
+    await asyncio.sleep(0.05)
+    wake.wake(prefix)
+
+
+# 12 --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_ack_idempotent(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    msg = await send(cache, wake, from_prefix="a", to_prefix="b", body="ack me")
+    first = await ack(cache, prefix="b", message_id=msg.id)
+    second = await ack(cache, prefix="b", message_id=msg.id)
+    assert first.acked_at == second.acked_at  # second is a no-op
+
+
+@pytest.mark.asyncio
+async def test_ack_wrong_recipient_raises(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    msg = await send(cache, wake, from_prefix="a", to_prefix="b", body="not yours")
+    with pytest.raises(NotFoundError):
+        await ack(cache, prefix="a", message_id=msg.id)  # sender tries to ack — wrong
+
+
+# 13 --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_list_messages_paginates_with_before(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    sent = []
+    for i in range(5):
+        sent.append(await send(cache, wake, from_prefix="a", to_prefix="b", body=f"m{i}"))
+    # Newest first; page 1 = 2 most recent
+    page1 = await list_messages(cache, prefix="a", with_prefix="b", limit=2)
+    assert [m.id for m in page1] == [sent[4].id, sent[3].id]
+    # Page 2 = next 2 older than page1's last
+    page2 = await list_messages(
+        cache, prefix="a", with_prefix="b", limit=2, before_message_id=page1[-1].id
+    )
+    assert [m.id for m in page2] == [sent[2].id, sent[1].id]
+
+
+@pytest.mark.asyncio
+async def test_list_messages_returns_both_directions(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    a2b = await send(cache, wake, from_prefix="a", to_prefix="b", body="a->b")
+    b2a = await send(cache, wake, from_prefix="b", to_prefix="a", body="b->a")
+    rows = await list_messages(cache, prefix="a", with_prefix="b")
+    assert {m.id for m in rows} == {a2b.id, b2a.id}
+
+
+# Backpressure (research-driven) -----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_per_pair_unacked_cap_blocks_send(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    """At MAX_UNACKED_PER_PAIR unacked messages, the next send must fail.
+
+    Tests with a temporarily lowered cap so the test stays fast.
+    """
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    real_cap = messaging.MAX_UNACKED_PER_PAIR
+    messaging.MAX_UNACKED_PER_PAIR = 3  # type: ignore[misc]
+    try:
+        for i in range(3):
+            await send(cache, wake, from_prefix="a", to_prefix="b", body=f"x{i}")
+        with pytest.raises(ValidationError) as ei:
+            await send(cache, wake, from_prefix="a", to_prefix="b", body="overflow")
+        assert "pending_limit_exceeded" in str(ei.value)
+        # After an ack, the next send must succeed again.
+        msgs = await recv(cache, wake, recipient_prefix="b")
+        await ack(cache, prefix="b", message_id=msgs[0].id)
+        await send(cache, wake, from_prefix="a", to_prefix="b", body="post-ack")
+    finally:
+        messaging.MAX_UNACKED_PER_PAIR = real_cap  # type: ignore[misc]
+
+
+# Misc safety -----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_self_send_rejected(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    await register(cache, prefix="a", display_name="A")
+    with pytest.raises(ValidationError):
+        await send(cache, wake, from_prefix="a", to_prefix="a", body="me")
+
+
+@pytest.mark.asyncio
+async def test_list_agents_orders_by_last_seen(cache: UnifiedCache) -> None:
+    await register(cache, prefix="a", display_name="A")
+    await asyncio.sleep(0.01)
+    await register(cache, prefix="b", display_name="B")
+    await asyncio.sleep(0.01)
+    await register(cache, prefix="a", display_name="A")  # bumps a's last_seen
+    agents = await list_agents(cache)
+    assert [a.prefix for a in agents][:2] == ["a", "b"]
+
+
+# Push-delivery layer ---------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_send_publishes_agent_message_event(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    """send() fans an ``agent_message`` event when a publisher is supplied."""
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+
+    seen: list[dict[str, object]] = []
+
+    async def _publisher(event: dict[str, object]) -> None:
+        seen.append(event)
+
+    msg = await send(
+        cache, wake, from_prefix="a", to_prefix="b", body="hi", publish_event=_publisher
+    )
+    assert len(seen) == 1
+    ev = seen[0]
+    assert ev["type"] == AGENT_MESSAGE_EVENT_TYPE
+    assert ev["recipient_prefix"] == "b"
+    assert ev["from_prefix"] == "a"
+    assert ev["message_id"] == msg.id
+
+
+@pytest.mark.asyncio
+async def test_send_without_publisher_is_silent(cache: UnifiedCache, wake: WakeRegistry) -> None:
+    """No publisher = no fanout, no crash — event bus is optional."""
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    msg = await send(cache, wake, from_prefix="a", to_prefix="b", body="hi")
+    assert msg.body == "hi"
+
+
+@pytest.mark.asyncio
+async def test_drain_inbox_returns_and_acks_atomically(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    """drain returns every unacked message AND acks them; second call = []."""
+    await register(cache, prefix="a", display_name="A")
+    await register(cache, prefix="b", display_name="B")
+    m1 = await send(cache, wake, from_prefix="a", to_prefix="b", body="one")
+    m2 = await send(cache, wake, from_prefix="a", to_prefix="b", body="two")
+
+    drained = await drain_inbox(cache, prefix="b")
+    assert [m.id for m in drained] == [m1.id, m2.id]
+    # Second drain immediately after is empty — proves ack side-effect fired.
+    assert await drain_inbox(cache, prefix="b") == []
+    # Every drained message has acked_at populated (drain acks atomically).
+    assert all(m.acked_at is not None for m in drained)
+
+
+@pytest.mark.asyncio
+async def test_drain_inbox_empty_returns_empty_list(cache: UnifiedCache) -> None:
+    """No pending messages → empty list, not an error."""
+    await register(cache, prefix="b", display_name="B")
+    assert await drain_inbox(cache, prefix="b") == []
+
+
+@pytest.mark.asyncio
+async def test_drain_inbox_rejects_empty_prefix(cache: UnifiedCache) -> None:
+    with pytest.raises(ValidationError):
+        await drain_inbox(cache, prefix="")

@@ -115,7 +115,15 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
 
         # Loopback clients are trusted under the same trust model as the
         # MCP stdio process owner: the request came from the same host.
+        # But: if the caller DID supply a token, bind it so downstream
+        # identity-based features (agent_send, agent_recv) see the real
+        # prefix instead of falling back to __local__.
         if _is_loopback_client(request):
+            token = _extract_token(request)
+            if token is not None:
+                key = await verify(cache, token=token)
+                if key is not None:
+                    request.state.api_key_prefix = key.prefix
             return await call_next(request)
 
         any_active = await has_any_active_key(cache)

@@ -1,0 +1,137 @@
+"""End-to-end coverage for /api/agents/* over the Veloce HTTP surface.
+
+Exercises the full path: API-key gate → operation handler → messaging.py →
+SQLite. Two distinct API keys are minted to simulate Claude and Codex
+talking to each other.
+
+Tests are sync (not ``@pytest.mark.asyncio``) because Veloce's TestClient
+creates its own loop; mixing the two yields a "loop is already running" race.
+Async setup happens through ``asyncio.run`` before the TestClient is built.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.security import api_key_middleware as akmw
+from notesmcp.security import api_keys as ak
+from notesmcp.web.app import create_app
+from tests.web.conftest import _build_aggregator
+
+
+def _client_with_minted_keys(
+    monkeypatch: pytest.MonkeyPatch, *, defeat_loopback: bool
+) -> tuple[TestClient, Any, str, str]:
+    """Return (client, svc, claude_token, codex_token) with two minted API keys.
+
+    ``defeat_loopback=True`` patches ``_is_loopback_client`` to False so the
+    API-key gate actually evaluates — otherwise the TestClient (host=
+    ``testclient``) bypasses authentication.
+    """
+    svc = asyncio.run(_build_aggregator())
+    minted_claude = asyncio.run(ak.mint(svc.cache, label="claude-e2e"))
+    minted_codex = asyncio.run(ak.mint(svc.cache, label="codex-e2e"))
+    app = create_app(service=svc)
+    if defeat_loopback:
+        monkeypatch.setattr(akmw, "_is_loopback_client", lambda _req: False)
+    return TestClient(app), svc, minted_claude.token, minted_codex.token
+
+
+@pytest.fixture
+def two_keys_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, str, str]]:
+    """Two-API-key fixture with the loopback bypass disabled so /api/agents/*
+    actually exercises the API-key middleware."""
+    client, _svc, claude_token, codex_token = _client_with_minted_keys(
+        monkeypatch, defeat_loopback=True
+    )
+    yield client, claude_token, codex_token
+
+
+def test_loopback_register_uses_local_identity() -> None:
+    """Loopback client without a key gets the reserved __local__ identity."""
+    svc = asyncio.run(_build_aggregator())
+    client = TestClient(create_app(service=svc))
+    r = client.post("/api/agents/register", json={"display_name": "Local"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["prefix"] == "__local__"
+    assert body["display_name"] == "Local"
+
+
+def test_two_keys_mutual_messaging(
+    two_keys_client: tuple[TestClient, str, str],
+) -> None:
+    """Claude → Codex → reply → ack, with two distinct API tokens."""
+    client, claude_token, codex_token = two_keys_client
+
+    def _auth(token: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {token}"}
+
+    # Both agents register their display names.
+    r = client.post(
+        "/api/agents/register", json={"display_name": "Claude"}, headers=_auth(claude_token)
+    )
+    assert r.status_code == 200, r.text
+    claude_prefix = r.json()["prefix"]
+
+    r = client.post(
+        "/api/agents/register", json={"display_name": "Codex"}, headers=_auth(codex_token)
+    )
+    assert r.status_code == 200, r.text
+    codex_prefix = r.json()["prefix"]
+    assert claude_prefix != codex_prefix
+
+    # Claude sends a message to Codex.
+    r = client.post(
+        "/api/agents/send",
+        json={"to_prefix": codex_prefix, "body": "hi codex"},
+        headers=_auth(claude_token),
+    )
+    assert r.status_code == 200, r.text
+    first_id = r.json()["id"]
+
+    # Codex polls and sees the message.
+    r = client.post("/api/agents/recv", json={"wait_secs": 0}, headers=_auth(codex_token))
+    assert r.status_code == 200, r.text
+    inbox = r.json()["messages"]
+    assert len(inbox) == 1
+    assert inbox[0]["from_prefix"] == claude_prefix
+    assert inbox[0]["body"] == "hi codex"
+
+    # Codex acks AND sends a threaded reply.
+    r = client.post("/api/agents/ack", json={"message_id": first_id}, headers=_auth(codex_token))
+    assert r.status_code == 200, r.text
+
+    r = client.post(
+        "/api/agents/send",
+        json={
+            "to_prefix": claude_prefix,
+            "body": "hi back claude",
+            "reply_to": first_id,
+        },
+        headers=_auth(codex_token),
+    )
+    assert r.status_code == 200, r.text
+
+    # Claude polls and sees the threaded reply.
+    r = client.post("/api/agents/recv", json={"wait_secs": 0}, headers=_auth(claude_token))
+    assert r.status_code == 200, r.text
+    inbox = r.json()["messages"]
+    assert len(inbox) == 1
+    assert inbox[0]["from_prefix"] == codex_prefix
+    assert inbox[0]["reply_to"] == first_id
+
+
+def test_non_loopback_no_token_returns_401(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The /api/agents/* surface is gated by the existing API-key middleware."""
+    svc = asyncio.run(_build_aggregator())
+    asyncio.run(ak.mint(svc.cache, label="seed"))  # has_any_active_key() must be True
+    monkeypatch.setattr(akmw, "_is_loopback_client", lambda _req: False)
+    client = TestClient(create_app(service=svc))
+    r = client.post("/api/agents/register", json={"display_name": "anon"})
+    assert r.status_code == 401, r.text

@@ -21,6 +21,7 @@ from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.errors import register_error_handlers
+from notesmcp.web.routes import agents_ws as routes_agents_ws
 from notesmcp.web.routes import main as routes_main
 from notesmcp.web.routes import settings as routes_settings
 
@@ -98,6 +99,16 @@ def create_app(
     app.state.master_key = master_key
     app.state.templates = _AppStateTemplates(directory=str(_TEMPLATES_DIR), app=app)
     app.state.dashboard = DashboardService(service=service, settings=app.state.settings)
+    # In-process wake registry for agent_recv waiters. Single instance shared
+    # across requests so a writer's wake() reaches every concurrent waiter.
+    from notesmcp.agents.mcp_instructions import apply as _apply_mcp_instructions
+    from notesmcp.agents.wake_registry import WakeRegistry as _WakeRegistry
+
+    app.state.wake_registry = _WakeRegistry()
+    # Inject `instructions` into the MCP initialize response so clients that
+    # honour it (Claude Code, Gemini CLI) auto-load the agent-messaging
+    # protocol primer into the model's system prompt every turn.
+    _apply_mcp_instructions()
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()
     app.mount_static(prefix="/static", directory=str(_STATIC_DIR))
@@ -138,6 +149,7 @@ def create_app(
     # ItemService-backed deployments don't expose them — leave /settings unmounted (404).
     if isinstance(service, AggregatorService):
         routes_settings.register(app, app.state.templates)
+        routes_agents_ws.register(app, service)
     # Streamable-HTTP MCP transport at /mcp for remote clients (Claude Code,
     # Cursor over the network). The stdio transport keeps running in the
     # separate notesmcp-mcp binary for local subprocess clients. The same

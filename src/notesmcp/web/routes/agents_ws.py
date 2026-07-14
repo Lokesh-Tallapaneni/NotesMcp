@@ -1,0 +1,118 @@
+"""WebSocket push channel for agent-to-agent messages.
+
+Companion to the REST/MCP surface in ``notesmcp.operations.agents``. A caller
+subscribes to ``/api/agents/ws?token=nmcp_<prefix>.<secret>`` and receives one
+JSON frame per incoming ``agent_message`` addressed to their identity:
+
+    {"id": "<message_id>", "from_prefix": "<sender_prefix>"}
+
+Bodies are intentionally omitted — subscribers fetch them via
+``agent_drain_inbox`` so this channel stays lightweight and single-purpose.
+
+Auth model matches ``build_api_key_gate`` (the HTTP middleware does not run
+on WebSocket upgrades, so this handler duplicates the trust decisions):
+
+- loopback caller without a token → identity ``__local__``
+- loopback caller with a token → verified identity (real prefix)
+- non-loopback caller: token required; invalid/missing token → close 4001
+
+Token is read from ``Authorization: Bearer …`` / ``X-NotesMCP-API-Key``
+headers first and ``?token=`` query only as a fallback. Prefer headers —
+query strings routinely land in reverse-proxy access logs, headers do not.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Final
+
+from veloce import Veloce, WebSocket, WebSocketDisconnect
+
+from notesmcp.agents.messaging import (
+    AGENT_MESSAGE_EVENT_TYPE,
+    LOOPBACK_PREFIX,
+)
+from notesmcp.security.api_keys import has_any_active_key, verify
+from notesmcp.web.guards import WriteService, require_aggregator
+
+logger = logging.getLogger(__name__)
+
+_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+# Match the SSE / MCP error taxonomy; used in the 4001 close payload.
+_CLOSE_INVALID_TOKEN: Final[int] = 4001
+_CLOSE_NO_KEYS: Final[int] = 4003
+
+
+def _is_loopback(ws: WebSocket) -> bool:
+    client = ws.client
+    if client is None:
+        return True
+    host = getattr(client, "host", "") or ""
+    return host in _LOOPBACK_HOSTS
+
+
+def _token_from_ws(ws: WebSocket) -> str | None:
+    """Prefer headers over query string; the latter leaks to access logs."""
+    headers = ws.headers
+    auth = headers.get("authorization")
+    if auth and auth.strip():
+        return str(auth)
+    x_key = headers.get("x-notesmcp-api-key")
+    if x_key and x_key.strip():
+        return str(x_key)
+    raw = ws.query_params.get("token")
+    if raw and raw.strip():
+        return str(raw)
+    return None
+
+
+def register(app: Veloce, svc: WriteService) -> None:
+    """Mount ``/api/agents/ws`` on the Veloce app."""
+
+    @app.websocket("/api/agents/ws")
+    async def _agents_ws(ws: WebSocket) -> None:
+        agg = require_aggregator(svc, what="agents_ws")
+        cache = agg.cache
+
+        token = _token_from_ws(ws)
+        loopback = _is_loopback(ws)
+        prefix: str | None = None
+
+        if token is not None:
+            key = await verify(cache, token=token)
+            if key is None:
+                await ws.close(code=_CLOSE_INVALID_TOKEN, reason="invalid_api_key")
+                return
+            prefix = key.prefix
+        elif loopback:
+            # Same trust model as the HTTP gate — loopback callers without a
+            # key fall back to the reserved identity.
+            prefix = LOOPBACK_PREFIX
+        else:
+            if not await has_any_active_key(cache):
+                await ws.close(code=_CLOSE_NO_KEYS, reason="no_api_keys")
+            else:
+                await ws.close(code=_CLOSE_INVALID_TOKEN, reason="missing_api_key")
+            return
+
+        await ws.accept()
+        try:
+            async with agg.subscribe_events() as queue:
+                while True:
+                    event: dict[str, Any] = await queue.get()
+                    if event.get("type") != AGENT_MESSAGE_EVENT_TYPE:
+                        continue
+                    if event.get("recipient_prefix") != prefix:
+                        continue
+                    await ws.send_json(
+                        {
+                            "id": event.get("message_id"),
+                            "from_prefix": event.get("from_prefix"),
+                        }
+                    )
+        except WebSocketDisconnect:
+            return
+
+
+__all__ = ["register"]

@@ -26,6 +26,15 @@ def build_mcp_app(service: WriteService) -> Veloce:
     web app uses translate domain errors into ``isError: true`` MCP results.
     """
     app = Veloce(title="notesmcp")
+    # Wake registry for agent_recv waiters — single instance shared across
+    # concurrent stdio tool calls. Stdio is one client at a time but each
+    # client may still issue concurrent tool calls; the registry keeps the
+    # wake event semantics correct.
+    from notesmcp.agents.mcp_instructions import apply as _apply_mcp_instructions
+    from notesmcp.agents.wake_registry import WakeRegistry as _WakeRegistry
+
+    app.state.wake_registry = _WakeRegistry()
+    _apply_mcp_instructions()
     register_error_handlers(app)
     mount_all(app, service)
     return app

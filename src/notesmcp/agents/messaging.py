@@ -1,0 +1,520 @@
+"""Pure agent-to-agent messaging functions.
+
+Operate on a ``UnifiedCache`` (storage) + a ``WakeRegistry`` (wake-up). No
+HTTP, no MCP, no auth — those concerns live in ``operations/agents.py`` and
+the API-key middleware. Identity is just a string ``prefix`` argument; the
+caller (the operation handler) maps an API-key prefix from
+``request.state.api_key_prefix`` onto it.
+
+Conversation model: every unordered ``(A, B)`` prefix pair shares one
+thread. Each ``recv`` SELECT filters by ``to_prefix = me`` (and optionally
+``from_prefix``); cursor is the message ULID so callers loop with
+``after = last_msg.id``.
+
+Body cap: 64 KiB. wait_secs cap: 60 s (clamped + WARNING log).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, Final
+
+from notesmcp.agents.ulid import new_ulid
+from notesmcp.core.errors import NotFoundError, ValidationError
+
+if TYPE_CHECKING:
+    from notesmcp.agents.wake_registry import WakeRegistry
+    from notesmcp.cache.unified import UnifiedCache
+
+# Signature of the event-bus publish callable — matches
+# AggregatorService.publish_event so we can pass it directly.
+EventPublisher = Callable[[dict[str, Any]], Awaitable[None]]
+
+# Event type emitted on every successful send. WebSocket / SSE subscribers
+# filter on this to build a push channel.
+AGENT_MESSAGE_EVENT_TYPE: Final[str] = "agent_message"
+
+logger = logging.getLogger(__name__)
+
+MAX_BODY_BYTES: Final[int] = 64 * 1024
+# Tuned for production-grade reliability behind common reverse proxies
+# (Cloudflare 120s, ALB 60s, nginx 60s defaults). 60s keeps held responses
+# under the ALB ceiling while still useful for batched RPC-style replies.
+MAX_WAIT_SECS: Final[int] = 60
+# Per-pair unacked cap. Modelled on NATS JetStream's MaxAckPending=1000
+# default — bounds log growth when one consumer is stuck without breaking
+# normal traffic.
+MAX_UNACKED_PER_PAIR: Final[int] = 1000
+DEFAULT_LIST_LIMIT: Final[int] = 50
+MAX_LIST_LIMIT: Final[int] = 500
+LOOPBACK_PREFIX: Final[str] = "__local__"
+
+
+@dataclass(slots=True, frozen=True)
+class Agent:
+    """Public view of a registered agent."""
+
+    prefix: str
+    display_name: str
+    registered_at: str
+    last_seen_at: str
+
+
+@dataclass(slots=True, frozen=True)
+class Message:
+    """One row from the agent_messages table."""
+
+    id: str
+    from_prefix: str
+    to_prefix: str
+    reply_to: str | None
+    body: str
+    created_at: str
+    acked_at: str | None
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Agent:
+    """Create or update an agent's display name + last_seen.
+
+    Idempotent: re-registering with the same display_name only bumps
+    last_seen_at. Re-registering with a different display_name overwrites it.
+    """
+    if not prefix:
+        raise ValidationError(field="prefix", reason="agent prefix must be non-empty")
+    if not display_name or not display_name.strip():
+        raise ValidationError(field="display_name", reason="display_name must be non-empty")
+    display_name = display_name.strip()
+    now = _now_iso()
+    async with cache.connect() as conn:
+        await conn.execute(
+            """
+            INSERT INTO agents (prefix, display_name, registered_at, last_seen_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(prefix) DO UPDATE SET
+              display_name  = excluded.display_name,
+              last_seen_at  = excluded.last_seen_at
+            """,
+            (prefix, display_name, now, now),
+        )
+        async with conn.execute(
+            "SELECT prefix, display_name, registered_at, last_seen_at FROM agents WHERE prefix=?",
+            (prefix,),
+        ) as cur:
+            row = await cur.fetchone()
+    assert row is not None
+    return Agent(
+        prefix=str(row["prefix"]),
+        display_name=str(row["display_name"]),
+        registered_at=str(row["registered_at"]),
+        last_seen_at=str(row["last_seen_at"]),
+    )
+
+
+async def _touch_last_seen(cache: UnifiedCache, prefix: str) -> None:
+    """Bump last_seen_at without changing display_name. Best-effort."""
+    async with cache.connect() as conn:
+        await conn.execute("UPDATE agents SET last_seen_at=? WHERE prefix=?", (_now_iso(), prefix))
+
+
+async def _agent_exists(cache: UnifiedCache, prefix: str) -> bool:
+    async with (
+        cache.connect() as conn,
+        conn.execute("SELECT 1 FROM agents WHERE prefix=? LIMIT 1", (prefix,)) as cur,
+    ):
+        return (await cur.fetchone()) is not None
+
+
+async def _count_unacked_for_pair(cache: UnifiedCache, *, to_prefix: str, from_prefix: str) -> int:
+    """Count unacked messages from one sender to one recipient — used for backpressure."""
+    async with (
+        cache.connect() as conn,
+        conn.execute(
+            "SELECT COUNT(*) AS n FROM agent_messages "
+            "WHERE to_prefix=? AND from_prefix=? AND acked_at IS NULL",
+            (to_prefix, from_prefix),
+        ) as cur,
+    ):
+        row = await cur.fetchone()
+    return int(row["n"]) if row is not None else 0
+
+
+async def send(
+    cache: UnifiedCache,
+    wake: WakeRegistry,
+    *,
+    from_prefix: str,
+    to_prefix: str,
+    body: str,
+    reply_to: str | None = None,
+    publish_event: EventPublisher | None = None,
+) -> Message:
+    """Insert a message and signal the recipient's waiters.
+
+    Recipient must already be registered — silent black-hole sends are a
+    surprising failure mode. Sender does NOT need a prior register call; the
+    first send auto-creates the sender row with ``display_name = prefix`` so
+    later registrations can overwrite it.
+    """
+    if not from_prefix:
+        raise ValidationError(field="from_prefix", reason="sender prefix must be non-empty")
+    if not to_prefix:
+        raise ValidationError(field="to_prefix", reason="recipient prefix must be non-empty")
+    if from_prefix == to_prefix:
+        raise ValidationError(field="to_prefix", reason="cannot send to self")
+    if not body:
+        raise ValidationError(field="body", reason="empty_body")
+    body_bytes = body.encode("utf-8")
+    if len(body_bytes) > MAX_BODY_BYTES:
+        raise ValidationError(
+            field="body",
+            reason=f"message_too_large; cap={MAX_BODY_BYTES} bytes",
+        )
+
+    if not await _agent_exists(cache, to_prefix):
+        raise ValidationError(
+            field="to_prefix",
+            reason=f"unknown_recipient: {to_prefix!r} has not registered",
+        )
+
+    pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)
+    if pending >= MAX_UNACKED_PER_PAIR:
+        raise ValidationError(
+            field="to_prefix",
+            reason=(
+                f"pending_limit_exceeded; {pending} unacked messages from "
+                f"{from_prefix!r} to {to_prefix!r} (cap={MAX_UNACKED_PER_PAIR}). "
+                f"Recipient must agent_ack older messages first."
+            ),
+        )
+
+    # Auto-register sender so list_agents shows them and so the FK-like
+    # invariant (every message references a known agent) holds.
+    if not await _agent_exists(cache, from_prefix):
+        await register(cache, prefix=from_prefix, display_name=from_prefix)
+    else:
+        await _touch_last_seen(cache, from_prefix)
+
+    if reply_to is not None and not reply_to:
+        raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
+
+    message_id = new_ulid()
+    now = _now_iso()
+    async with cache.connect() as conn:
+        await conn.execute(
+            """
+            INSERT INTO agent_messages
+              (id, from_prefix, to_prefix, reply_to, body, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (message_id, from_prefix, to_prefix, reply_to, body, now),
+        )
+    # Wake any current waiters on to_prefix AFTER the commit so their re-read
+    # is guaranteed to see the row.
+    wake.wake(to_prefix)
+    # Emit for out-of-process subscribers (WebSocket push, SSE). Body is
+    # deliberately NOT in the frame — subscribers fetch via agent_drain_inbox
+    # so the event bus stays cheap and large bodies aren't double-encoded.
+    if publish_event is not None:
+        await publish_event(
+            {
+                "type": AGENT_MESSAGE_EVENT_TYPE,
+                "recipient_prefix": to_prefix,
+                "from_prefix": from_prefix,
+                "message_id": message_id,
+            }
+        )
+    logger.info(
+        "agent_message_sent",
+        extra={
+            "message_id": message_id,
+            "from_prefix": from_prefix,
+            "to_prefix": to_prefix,
+            "bytes": len(body_bytes),
+            "is_reply": reply_to is not None,
+        },
+    )
+    return Message(
+        id=message_id,
+        from_prefix=from_prefix,
+        to_prefix=to_prefix,
+        reply_to=reply_to,
+        body=body,
+        created_at=now,
+        acked_at=None,
+    )
+
+
+async def _select_inbox(
+    cache: UnifiedCache,
+    *,
+    recipient_prefix: str,
+    from_prefix: str | None,
+    after_message_id: str | None,
+    limit: int,
+) -> list[Message]:
+    sql = ["SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at"]
+    sql.append("FROM agent_messages WHERE to_prefix = ?")
+    params: list[object] = [recipient_prefix]
+    if from_prefix is not None:
+        sql.append("AND from_prefix = ?")
+        params.append(from_prefix)
+    if after_message_id is not None:
+        sql.append("AND id > ?")
+        params.append(after_message_id)
+    sql.append("ORDER BY id ASC LIMIT ?")
+    params.append(limit)
+    async with (
+        cache.connect() as conn,
+        conn.execute(" ".join(sql), params) as cur,
+    ):
+        rows = [dict(row) async for row in cur]
+    return [
+        Message(
+            id=str(r["id"]),
+            from_prefix=str(r["from_prefix"]),
+            to_prefix=str(r["to_prefix"]),
+            reply_to=str(r["reply_to"]) if r["reply_to"] else None,
+            body=str(r["body"]),
+            created_at=str(r["created_at"]),
+            acked_at=str(r["acked_at"]) if r["acked_at"] else None,
+        )
+        for r in rows
+    ]
+
+
+async def recv(
+    cache: UnifiedCache,
+    wake: WakeRegistry,
+    *,
+    recipient_prefix: str,
+    from_prefix: str | None = None,
+    after_message_id: str | None = None,
+    wait_secs: int = 0,
+    limit: int = DEFAULT_LIST_LIMIT,
+) -> list[Message]:
+    """Fetch (or wait for) inbox messages for ``recipient_prefix``.
+
+    ``wait_secs == 0`` → poll-only, returns immediately.
+    ``wait_secs > 0`` → if the DB has nothing new, await the recipient's
+    wake event with that timeout; on wake or timeout, re-query and return.
+    Returning ``[]`` after a timeout is a normal outcome, not an error.
+    """
+    if not recipient_prefix:
+        raise ValidationError(field="recipient_prefix", reason="recipient prefix must be non-empty")
+    if wait_secs < 0:
+        raise ValidationError(field="wait_secs", reason="wait_secs must be >= 0")
+    if wait_secs > MAX_WAIT_SECS:
+        logger.warning(
+            "agent_recv_wait_clamped",
+            extra={"requested": wait_secs, "clamped_to": MAX_WAIT_SECS},
+        )
+        wait_secs = MAX_WAIT_SECS
+    if limit <= 0 or limit > MAX_LIST_LIMIT:
+        limit = DEFAULT_LIST_LIMIT
+
+    await _touch_last_seen(cache, recipient_prefix)
+
+    rows = await _select_inbox(
+        cache,
+        recipient_prefix=recipient_prefix,
+        from_prefix=from_prefix,
+        after_message_id=after_message_id,
+        limit=limit,
+    )
+    if rows or wait_secs == 0:
+        return rows
+
+    event = wake.subscribe(recipient_prefix)
+    try:
+        await asyncio.wait_for(event.wait(), timeout=wait_secs)
+    except TimeoutError:
+        return []
+    # Re-read after wake; concurrent sends between wake and select are fine
+    # because we filter by `id > after_message_id` (and limit by `to_prefix`).
+    return await _select_inbox(
+        cache,
+        recipient_prefix=recipient_prefix,
+        from_prefix=from_prefix,
+        after_message_id=after_message_id,
+        limit=limit,
+    )
+
+
+async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
+    """Mark a message as read by its recipient.
+
+    Idempotent: a second ack returns the existing row unchanged. The
+    recipient's prefix must match the row's ``to_prefix`` — acking someone
+    else's message raises NotFoundError.
+    """
+    if not prefix:
+        raise ValidationError(field="prefix", reason="prefix must be non-empty")
+    if not message_id:
+        raise ValidationError(field="message_id", reason="message_id must be non-empty")
+    async with cache.connect() as conn:
+        async with conn.execute(
+            "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at "
+            "FROM agent_messages WHERE id=? AND to_prefix=?",
+            (message_id, prefix),
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            raise NotFoundError(f"agent message not found: {message_id}")
+        acked_at = row["acked_at"]
+        if acked_at is None:
+            acked_at = _now_iso()
+            await conn.execute(
+                "UPDATE agent_messages SET acked_at=? WHERE id=?",
+                (acked_at, message_id),
+            )
+    return Message(
+        id=str(row["id"]),
+        from_prefix=str(row["from_prefix"]),
+        to_prefix=str(row["to_prefix"]),
+        reply_to=str(row["reply_to"]) if row["reply_to"] else None,
+        body=str(row["body"]),
+        created_at=str(row["created_at"]),
+        acked_at=str(acked_at),
+    )
+
+
+async def drain_inbox(cache: UnifiedCache, *, prefix: str) -> list[Message]:
+    """Fetch every unacked message addressed to ``prefix`` AND ack them atomically.
+
+    Purpose: one-call drain for push-notification handlers (Claude Monitor,
+    Codex bridge) — avoids the drain-then-ack loop callers would otherwise
+    write themselves. Different from ``recv(wait_secs=0)`` in two ways:
+    it returns ONLY unacked rows (not a cursor-scan of everything), and it
+    marks them acked as part of the same transaction so a re-drain returns
+    an empty list. The ack is what frees the sender's per-pair backpressure
+    budget, so push handlers should call this instead of ``recv``.
+    """
+    if not prefix:
+        raise ValidationError(field="prefix", reason="prefix must be non-empty")
+    now = _now_iso()
+    await _touch_last_seen(cache, prefix)
+    # UPDATE ... RETURNING is a single statement, so the ack and the read
+    # of what got acked are one atomic unit — a concurrent send that lands
+    # after the WHERE match cannot slip into the RETURNING output nor be
+    # silently acked without delivery. ORDER BY on the RETURNING clause
+    # is not portable; sort by id in Python.
+    async with cache.connect() as conn, conn.execute(
+        "UPDATE agent_messages SET acked_at=? "
+        "WHERE to_prefix=? AND acked_at IS NULL "
+        "RETURNING id, from_prefix, to_prefix, reply_to, body, created_at, acked_at",
+        (now, prefix),
+    ) as cur:
+        rows = [dict(row) async for row in cur]
+    rows.sort(key=lambda r: r["id"])
+    return [
+        Message(
+            id=str(r["id"]),
+            from_prefix=str(r["from_prefix"]),
+            to_prefix=str(r["to_prefix"]),
+            reply_to=str(r["reply_to"]) if r["reply_to"] else None,
+            body=str(r["body"]),
+            created_at=str(r["created_at"]),
+            acked_at=now,
+        )
+        for r in rows
+    ]
+
+
+async def list_agents(cache: UnifiedCache) -> list[Agent]:
+    """Return every registered agent ordered by most-recently-seen first."""
+    async with (
+        cache.connect() as conn,
+        conn.execute(
+            "SELECT prefix, display_name, registered_at, last_seen_at "
+            "FROM agents ORDER BY last_seen_at DESC"
+        ) as cur,
+    ):
+        rows = [dict(row) async for row in cur]
+    return [
+        Agent(
+            prefix=str(r["prefix"]),
+            display_name=str(r["display_name"]),
+            registered_at=str(r["registered_at"]),
+            last_seen_at=str(r["last_seen_at"]),
+        )
+        for r in rows
+    ]
+
+
+async def list_messages(
+    cache: UnifiedCache,
+    *,
+    prefix: str,
+    with_prefix: str,
+    limit: int = DEFAULT_LIST_LIMIT,
+    before_message_id: str | None = None,
+) -> list[Message]:
+    """Paged conversation history between ``prefix`` and ``with_prefix``.
+
+    Returns BOTH directions of the thread (messages from prefix→with_prefix
+    AND from with_prefix→prefix), newest first. Use ``before_message_id`` to
+    page backward in time.
+    """
+    if not prefix or not with_prefix:
+        raise ValidationError(
+            field="prefix", reason="prefix and with_prefix must both be non-empty"
+        )
+    if limit <= 0 or limit > MAX_LIST_LIMIT:
+        limit = DEFAULT_LIST_LIMIT
+    sql = [
+        "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at",
+        "FROM agent_messages",
+        "WHERE ((from_prefix=? AND to_prefix=?) OR (from_prefix=? AND to_prefix=?))",
+    ]
+    params: list[object] = [prefix, with_prefix, with_prefix, prefix]
+    if before_message_id is not None:
+        sql.append("AND id < ?")
+        params.append(before_message_id)
+    sql.append("ORDER BY id DESC LIMIT ?")
+    params.append(limit)
+    async with (
+        cache.connect() as conn,
+        conn.execute(" ".join(sql), params) as cur,
+    ):
+        rows = [dict(row) async for row in cur]
+    return [
+        Message(
+            id=str(r["id"]),
+            from_prefix=str(r["from_prefix"]),
+            to_prefix=str(r["to_prefix"]),
+            reply_to=str(r["reply_to"]) if r["reply_to"] else None,
+            body=str(r["body"]),
+            created_at=str(r["created_at"]),
+            acked_at=str(r["acked_at"]) if r["acked_at"] else None,
+        )
+        for r in rows
+    ]
+
+
+__all__ = [
+    "AGENT_MESSAGE_EVENT_TYPE",
+    "DEFAULT_LIST_LIMIT",
+    "LOOPBACK_PREFIX",
+    "MAX_BODY_BYTES",
+    "MAX_LIST_LIMIT",
+    "MAX_UNACKED_PER_PAIR",
+    "MAX_WAIT_SECS",
+    "Agent",
+    "EventPublisher",
+    "Message",
+    "ack",
+    "drain_inbox",
+    "list_agents",
+    "list_messages",
+    "recv",
+    "register",
+    "send",
+]
