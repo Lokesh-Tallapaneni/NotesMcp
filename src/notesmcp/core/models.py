@@ -11,6 +11,24 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 
 MAX_TITLE_LEN: Final[int] = 200
+# Item body length ceiling — bounds a single POST /api/items or set_body call
+# so an unbounded string can't be pushed into a SQLite TEXT field. 256 KiB
+# is generous (fits a longer note, pasted stack trace, or a small screenshot
+# data-URI); ceiling exists to close the "one POST per MAX_CONTENT_LENGTH"
+# amplification path. Callers wanting to store more should attach a file.
+MAX_BODY_LEN: Final[int] = 256 * 1024
+
+
+def validate_body(body: str | None) -> str:
+    """Coerce None → '' and enforce the MAX_BODY_LEN ceiling."""
+    if body is None:
+        return ""
+    if len(body) > MAX_BODY_LEN:
+        raise ValidationError(
+            field="body",
+            reason=f"must be <= {MAX_BODY_LEN} bytes (got {len(body)})",
+        )
+    return body
 
 
 @dataclass(slots=True, frozen=True)

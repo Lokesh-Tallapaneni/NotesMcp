@@ -360,6 +360,50 @@ A single SQLite file at `NOTESMCP_SQLITE_PATH`. Back it up by copying the file w
 
 Ports-and-adapters. The domain core in `src/notesmcp/core/` does not import anything from `adapters/`, `mcp_server/`, or `web/`. Delivery layers — MCP server and FastAPI web — both consume the same `ItemService` constructed by `bootstrap.py`. Storage is pluggable via the `StorageAdapter` Protocol; SQLite is the only v1 implementation. Future backends (Notion, Supabase, etc.) drop into the same Protocol and must pass the conformance suite in `tests/adapters/_conformance.py`.
 
+## Deploy (single-host Linux, personal use)
+
+Meant for a small VPS, single user, single process. Not multi-tenant.
+
+**systemd unit** (`/etc/systemd/system/notesmcp-web.service`):
+
+```ini
+[Unit]
+Description=NotesMCP web view
+After=network.target
+
+[Service]
+User=notesmcp
+WorkingDirectory=/opt/notesmcp
+Environment=NOTESMCP_MASTER_KEY_FILE=/etc/notesmcp/master.key
+Environment=NOTESMCP_TRUST_PROXY_HEADERS=1
+ExecStart=/usr/local/bin/uv run notesmcp-web
+Restart=on-failure
+RestartSec=3
+# One worker: SQLite + WAL + per-source asyncio.Lock is not multi-worker safe.
+
+[Install]
+WantedBy=multi-user.target
+```
+
+**Reverse proxy** (nginx / Caddy / Traefik) on the same box: set `NOTESMCP_TRUST_PROXY_HEADERS=1` so the API-key gate honours `X-Forwarded-For` when deciding loopback. Without this, every remote request looks like `127.0.0.1` and bypasses auth.
+
+**Backup** (SQLite WAL-safe — do NOT `cp` while running):
+
+```bash
+sqlite3 "$NOTESMCP_SQLITE_PATH" ".backup /var/backups/notesmcp-$(date +%F).db"
+```
+
+Restore is `cp /var/backups/notesmcp-YYYY-MM-DD.db "$NOTESMCP_SQLITE_PATH"` with the service stopped.
+
+**Master-key rotation** — the encrypted credentials in the DB are pinned to the master key. Rotate via `/settings/security/master-key` from the UI; the transaction re-encrypts every stored credential atomically and swaps the on-disk key file. Old session cookies are invalidated automatically.
+
+- If you ALSO set `NOTESMCP_MASTER_KEY` in the environment, that always wins over the file. Rotating from the UI leaves the env var stale, so remove it first (or the app boots on the old key).
+- Run `notesmcp-doctor` after rotation — it verifies the key resolves and credentials decrypt.
+
+**API key rotation** — mint a new key at `/settings/security/api-keys`, copy the secret shown once, update every MCP client / agent to use the new bearer, then revoke the old one from the same page. Keys are stored as `sha256(secret)` so a DB snapshot never leaks the raw token.
+
+**Recovery from stale sync** — if a source's `last_sync_age` grows unbounded and the sync-now pill shows `error`, check the process logs for `bg_task_failed`; the error class is in `extra.exc_class`. Common cause: rotated OAuth token — re-authenticate at `/settings/security/{source}` and the next sync cycle picks up.
+
 ## Development
 
 ```bash

@@ -59,28 +59,92 @@ def _is_gated_path(path: str) -> bool:
 
 
 # Hosts considered "same process / same machine" for the trust model.
-# "testclient" is what Starlette/Veloce TestClient sets — those requests are
-# in-process and unreachable from outside the Python process.
-_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+# `testclient` is Starlette/Veloce's in-process shim — safe to include here
+# because `request.client.host` is the socket peer, not a resolvable hostname,
+# so a real remote client cannot set it to the literal string "testclient".
+_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset(
+    {"127.0.0.1", "::1", "localhost", "testclient"}
+)
 _BEARER_HEADER: Final[str] = "authorization"
 _X_API_KEY_HEADER: Final[str] = "x-notesmcp-api-key"
+_XFF_HEADER: Final[str] = "x-forwarded-for"
 _DISABLE_ENV: Final[str] = "NOTESMCP_ALLOW_UNAUTHENTICATED_API"
+_TRUST_PROXY_ENV: Final[str] = "NOTESMCP_TRUST_PROXY_HEADERS"
 
 Gate = Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]
 
 
-def _is_loopback_client(request: Request) -> bool:
-    """Detect requests from the same host as the server (process-owner trust).
+_STATE_CHANGING_METHODS: Final[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_XRW_HEADER: Final[str] = "x-requested-with"
+_XRW_MARKER: Final[str] = "notesmcp"
 
-    Veloce's ``TestClient`` runs in-process and may set ``request.client``
-    to None (no real socket). That case is also treated as loopback under
-    the same process-owner trust model — it isn't reachable from outside
-    the Python process.
+
+def _is_cross_origin_csrf(request: Request) -> bool:
+    """Return True if the request looks like a cross-origin browser POST.
+
+    CSRF only matters when the browser is attaching AMBIENT credentials —
+    i.e. a Cookie header the site set itself, which cross-origin pages can't
+    read but WILL cause the browser to auto-attach. API clients (curl,
+    agents, MCP tools, our own tests) don't send cookies, so we don't need
+    to gate them.
+
+    When a cookie IS present, a same-origin `fetch()` from our own pages
+    sets either `X-Requested-With: NotesMCP` (our convention) OR uses
+    `Content-Type: application/json` — neither of which a plain cross-origin
+    HTML form can send without triggering a CORS preflight. Cross-origin
+    form POSTs land here with `application/x-www-form-urlencoded` /
+    `multipart/form-data` and no `X-Requested-With`; we reject those.
+
+    Webhooks live under `/webhooks/*` and never reach this gate.
+    """
+    # No cookie = no ambient credential to abuse. Not a CSRF target.
+    if not request.headers.get("cookie"):
+        return False
+    ctype = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+    if ctype == "application/json":
+        return False
+    xrw = (request.headers.get(_XRW_HEADER) or "").strip().lower()
+    return xrw != _XRW_MARKER
+
+
+def _trust_proxy_headers() -> bool:
+    """Opt-in via env — behind nginx/Caddy on the same box the operator sets
+    NOTESMCP_TRUST_PROXY_HEADERS=1 so XFF is consulted for the loopback check."""
+    return os.environ.get(_TRUST_PROXY_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
+def _is_loopback_client(request: Request) -> bool:
+    """Detect requests from the same host as the server.
+
+    Trust decisions:
+    - ``client is None`` is trusted ONLY when the ASGI scope type suggests
+      a genuinely in-process shim (Starlette TestClient host = "testclient").
+      Any other None (unusual proxy, custom transport) is treated as REMOTE
+      so the API-key gate still applies — never blank-check the caller.
+    - Behind a reverse proxy on the same box (nginx / Caddy / Traefik) the
+      socket peer is always 127.0.0.1, which would falsely mark every remote
+      request as loopback. Opt-in via NOTESMCP_TRUST_PROXY_HEADERS=1 so the
+      middleware honours the left-most X-Forwarded-For entry as the true
+      client IP for the loopback decision.
     """
     client = request.client
     if client is None:
-        return True
+        # No socket peer info at all — most commonly a Starlette/Veloce
+        # TestClient (in-process shim, Host header set to "testclient") but
+        # potentially a misconfigured custom ASGI transport. Trust ONLY the
+        # in-process test shim; anything else is treated as remote so the
+        # API-key gate still fires — never blank-check a None-client caller.
+        host_hdr = (request.headers.get("host") or "").split(":")[0].lower()
+        return host_hdr == "testclient"
     host = getattr(client, "host", "") or ""
+    if _trust_proxy_headers():
+        xff = request.headers.get(_XFF_HEADER, "")
+        if xff:
+            # X-Forwarded-For: <client>, <proxy1>, <proxy2>...
+            # The left-most entry is the real client; anything after is added
+            # by intermediate proxies and cannot be trusted.
+            real = xff.split(",", 1)[0].strip()
+            return real in _LOOPBACK_HOSTS
     return host in _LOOPBACK_HOSTS
 
 
@@ -119,6 +183,22 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         # identity-based features (agent_send, agent_recv) see the real
         # prefix instead of falling back to __local__.
         if _is_loopback_client(request):
+            # CSRF gate: state-changing routes require the same-origin marker
+            # or a JSON content-type. A cross-origin page in the browser can
+            # POST form-encoded bodies without preflight — this closes that
+            # by rejecting anything that isn't clearly same-origin.
+            if request.method in _STATE_CHANGING_METHODS and _is_cross_origin_csrf(request):
+                return JSONResponse(
+                    {
+                        "code": "csrf_blocked",
+                        "message": (
+                            "State-changing requests need either "
+                            "'X-Requested-With: NotesMCP' or a JSON body "
+                            "(Content-Type: application/json)."
+                        ),
+                    },
+                    status_code=403,
+                )
             token = _extract_token(request)
             if token is not None:
                 key = await verify(cache, token=token)

@@ -1643,10 +1643,19 @@ class AggregatorService:
             name = names[0]
             return await self._sources[name].backend_info()
         identity = {n: self._identity_for(n) for n in names if self._identity_for(n)}
+        # Only CONFIGURED remote sources count for is_remote — an aggregator
+        # with local + 7 unconfigured providers is still effectively local, and
+        # marking it remote makes the dashboard show a permanent "Stale · data
+        # is old" chip with an active Sync Now button that has nothing to sync.
+        # That reads to the user as a persistent sync failure.
+        configured_remote = any(
+            s.is_remote and not isinstance(s, UnconfiguredSource)
+            for s in self._sources.values()
+        )
         return {
             "backend": ",".join(names),
             "identity": identity,
-            "is_remote": any(s.is_remote for s in self._sources.values()),
+            "is_remote": configured_remote,
         }
 
     async def sync(self) -> None:

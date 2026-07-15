@@ -100,9 +100,13 @@
 
 <div class="dashboard">
 
-  {% include "_dashboard_backend.html" %}
+  {# Backend banner retired — sync status lives in the header pill on every page. #}
   {% include "_source_strip.html" %}
   {% include "_dashboard_kpis.html" %}
+  {% if view.velocity %}{% include "_dashboard_velocity.html" %}{% endif %}
+  {% if view.source_load and view.source_load.rows %}
+    {% include "_dashboard_source_load.html" %}
+  {% endif %}
 
   {% if view.is_empty %}
     <section class="empty-state" data-section="empty">
@@ -174,7 +178,10 @@
     e.preventDefault();
     startDots();
     try {
-      const r = await fetch('/api/dashboard/sync', { method: 'POST' });
+      const r = await fetch('/api/dashboard/sync', {
+        method: 'POST',
+        headers: {'X-Requested-With': 'NotesMCP'},
+      });
       if (r.status === 202 || r.status === 200) {
         stopDots('OK — RELOADING');
         setTimeout(() => location.reload(), 900);

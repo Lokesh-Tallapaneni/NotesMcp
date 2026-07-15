@@ -7,7 +7,7 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;1,400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;1,9..144,400&family=Inter+Tight:wght@400;500;600;700&display=swap">
 
 <script>
 // Theme bootstrap (runs BEFORE paint to avoid flash-of-wrong-theme)
@@ -21,92 +21,112 @@
 </script>
 
 <style>
-/* ---------- DARK (default) ---------- */
+/* ---------- DARK (default) — Recipe A "Editor's console", dark mirror ---------- */
 :root{
-  --ink-0:#0a0908;
-  --ink-1:#13110e;
-  --ink-2:#1c1a15;
-  --ink-3:#26221b;
-  --rule:#2b2620;
-  --rule-bright:#3a3328;
-  --text-0:#f0ead2;
-  --text-1:#a39c8e;
-  --text-2:#736d62;
-  --text-3:#4f4a42;
-  --amber:#f7b500;
-  --amber-dim:#a87a00;
-  --cyan:#7dd3fc;
-  --cyan-dim:#4d9fff;
-  --red:#e07856;
-  --green:#87a96b;
-  /* chip backgrounds (tuned per theme) */
-  --chip-warn-bg: rgba(247,181,0,.08);
-  --chip-error-bg: rgba(224,120,86,.10);
-  --chip-local-bg: rgba(135,169,107,.08);
-  --chip-sync-bg:  rgba(125,211,252,.08);
-  /* radial atmosphere */
-  --atmosphere: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(247,181,0,.04), transparent 60%),
-                radial-gradient(ellipse 60% 40% at 100% 100%, rgba(125,211,252,.03), transparent 70%);
-  /* grain — additive cream noise on dark */
-  --grain-svg: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.94 0 0 0 0 0.92 0 0 0 0 0.82 0 0 0 0.06 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  --grain-opacity: .5;
-  --grain-blend: overlay;
-  --brand-shadow: 0 0 10px rgba(247,181,0,.4);
-  --panel-grad: linear-gradient(180deg, rgba(20,17,14,.95), rgba(10,9,8,.92));
-  --backend-grad: linear-gradient(120deg, var(--ink-1), var(--ink-2) 60%, var(--ink-1));
-  --hover-tint: rgba(247,181,0,.04);
+  /* Surfaces */
+  --ink-0:#12100e;          /* paper (surface) */
+  --ink-1:#1a1814;          /* panel */
+  --ink-2:#221f1a;          /* raised tint */
+  --ink-3:#2a2620;          /* deeper raised */
+  --rule:#2a2620;           /* hairline divider */
+  --rule-bright:#3a3328;    /* stronger border */
+  /* Ink */
+  --text-0:#e5e0d4;         /* primary ink */
+  --text-1:#8f8b81;         /* muted */
+  --text-2:#6b6759;         /* quiet */
+  --text-3:#3a3328;         /* very quiet / disabled */
+  /* Semantic colors — reserved uses only.
+     --amber neutralised so old decorative uses fade to a soft ink; only
+     --red keeps a saturated value because it now carries the ONE signal:
+     "acts now" (overdue / error / blocked / rank-1). */
+  --amber:#8f8b81;
+  --amber-dim:#6b6759;
+  --cyan:#8f8b81;
+  --cyan-dim:#6b6759;
+  --red:#e04e40;            /* SIGNAL — persian red (dark mirror) */
+  --green:#87a96b;          /* POSITIVE — done/positive delta */
 
-  --font-display: "JetBrains Mono", ui-monospace, monospace;
-  --font-body: "IBM Plex Mono", ui-monospace, monospace;
+  /* Chip backgrounds — kept for legacy templates; muted */
+  --chip-warn-bg: rgba(143,139,129,.10);
+  --chip-error-bg: rgba(224,78,64,.10);
+  --chip-local-bg: rgba(135,169,107,.10);
+  --chip-sync-bg:  rgba(143,139,129,.08);
+  /* Decorations neutralised — the design carries via type + hairlines */
+  --atmosphere: none;
+  --grain-svg: none;
+  --grain-opacity: 0;
+  --grain-blend: normal;
+  --brand-shadow: 0 0 0 1px rgba(224,78,64,.35);
+  --panel-grad: var(--ink-1);
+  --backend-grad: var(--ink-1);
+  --hover-tint: rgba(255,255,255,.03);
+
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;   /* editorial — page + section titles */
+  --font-body:    'IBM Plex Mono', ui-monospace, monospace;         /* numeric + labels */
+  --font-ui:      'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-serif:   var(--font-display);
+  --font-num:     var(--font-body);
+
+  /* New canonical aliases — new templates should reference these */
+  --paper:        var(--ink-0);
+  --paper-hi:     var(--ink-1);
+  --ink:          var(--text-0);
+  --ink-mute:     var(--text-1);
+  --ink-quiet:    var(--text-2);
+  --signal:       var(--red);
+  --positive:     var(--green);
+
   --step:24px;
   --rail:3px;
   --reveal: cubic-bezier(.2,.7,.2,1);
 }
 
-/* ---------- LIGHT ---------- */
+/* ---------- LIGHT — Recipe A "Editor's console", canonical ---------- */
 :root[data-theme="light"]{
-  --ink-0:#f3ecd9;        /* warm cream paper */
-  --ink-1:#faf4e3;        /* lighter panel */
-  --ink-2:#ece2c8;        /* raised tint */
-  --ink-3:#dfd3b5;        /* deeper raised */
-  --rule:#c8bca2;         /* hairline */
-  --rule-bright:#a89b7e;  /* visible border */
-  --text-0:#1a1814;       /* warm near-black */
-  --text-1:#56523f;       /* mid */
-  --text-2:#7c7866;       /* secondary */
-  --text-3:#a39b85;       /* tertiary */
-  --amber:#b35803;        /* rich ochre; readable on cream */
-  --amber-dim:#8b4203;
-  --cyan:#1d6890;         /* deep teal */
-  --cyan-dim:#0f4769;
-  --red:#9e2b1a;          /* terracotta */
-  --green:#4a6b34;        /* moss */
-  --chip-warn-bg: rgba(179,88,3,.10);
-  --chip-error-bg: rgba(158,43,26,.10);
-  --chip-local-bg: rgba(74,107,52,.10);
-  --chip-sync-bg:  rgba(29,104,144,.10);
-  --atmosphere: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(179,88,3,.07), transparent 60%),
-                radial-gradient(ellipse 60% 40% at 100% 100%, rgba(29,104,144,.05), transparent 70%);
-  /* grain — subtractive ink dots; reads as paper fiber */
-  --grain-svg: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.18 0 0 0 0 0.16 0 0 0 0 0.12 0 0 0 0.10 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  --grain-opacity: .35;
-  --grain-blend: multiply;
-  --brand-shadow: 0 1px 0 rgba(0,0,0,.05), 0 0 0 1px rgba(179,88,3,.18);
-  --panel-grad: linear-gradient(180deg, rgba(250,244,227,.97), rgba(243,236,217,.94));
-  --backend-grad: linear-gradient(120deg, var(--ink-1), var(--ink-2) 60%, var(--ink-1));
-  --hover-tint: rgba(179,88,3,.06);
+  --ink-0:#f6f3ec;          /* paper */
+  --ink-1:#fbf9f2;          /* panel */
+  --ink-2:#f2eee5;          /* raised */
+  --ink-3:#e8e4d8;          /* deeper */
+  --rule:#c8c3b6;
+  --rule-bright:#a89b7e;
+  --text-0:#12100e;         /* ink */
+  --text-1:#5c584f;         /* muted */
+  --text-2:#8f8b81;         /* quiet */
+  --text-3:#c8c3b6;         /* very quiet */
+  --amber:#5c584f;          /* neutralised */
+  --amber-dim:#8f8b81;
+  --cyan:#5c584f;
+  --cyan-dim:#8f8b81;
+  --red:#d13c4d;            /* SIGNAL — warm coral-rose; matches the dark
+                               mirror's #e04e40 in warmth so both themes carry
+                               the same visual identity. Persian-red (#a52a20)
+                               read too muted on paper; this one has bite. */
+  --green:#4a5d3a;          /* POSITIVE — deep olive */
+
+  --chip-warn-bg: rgba(92,88,79,.08);
+  --chip-error-bg: rgba(199,58,46,.10);
+  --chip-local-bg: rgba(74,93,58,.08);
+  --chip-sync-bg:  rgba(92,88,79,.08);
+  --atmosphere: none;
+  --grain-svg: none;
+  --grain-opacity: 0;
+  --grain-blend: normal;
+  --brand-shadow: 0 0 0 1px rgba(165,42,32,.20);
+  --panel-grad: var(--ink-1);
+  --backend-grad: var(--ink-1);
+  --hover-tint: rgba(0,0,0,.03);
 }
 
 *{box-sizing:border-box;margin:0;padding:0}
 html{font-size:14px;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 body{
-  font-family:var(--font-body);
+  font-family:var(--font-ui);
   background:var(--ink-0);
   color:var(--text-0);
   line-height:1.55;
   min-height:100vh;
   overflow-x:hidden;
-  font-feature-settings:"ss02","cv05","cv11";
+  font-feature-settings:"ss01","cv11";
   transition: background-color .28s var(--reveal), color .28s var(--reveal);
 }
 
@@ -144,7 +164,7 @@ body::after{
 }
 
 a{color:var(--text-0);text-decoration:none;border-bottom:1px dotted transparent;transition:border-color .15s ease, color .15s ease}
-a:hover{color:var(--amber);border-bottom-color:var(--amber-dim)}
+a:hover{color:var(--signal);border-bottom-color:var(--signal)}
 
 /* Top frame */
 .frame{
@@ -250,6 +270,78 @@ a:hover{color:var(--amber);border-bottom-color:var(--amber-dim)}
   letter-spacing:.18em;
   text-transform:uppercase;
   color:var(--text-2);
+}
+
+/* Compact sync-status pill in the topbar — one place on every page.
+   State drives the dot color and the tooltip text; the button POSTs
+   /api/dashboard/sync on click and shows "SYNCING" until the poll
+   next reports a fresh state. Replaces the full backend-card banner. */
+.sync-pill{
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 10px;
+  font-family: var(--font-num); font-size: 10.5px;
+  color: var(--text-2);
+  letter-spacing: .04em; text-transform: uppercase;
+  border-left: 1px solid var(--rule);
+  cursor: pointer;
+  height: 100%;
+  background: transparent;
+  border-top: 0; border-right: 0; border-bottom: 0;
+}
+.sync-pill:hover{ color: var(--text-0); background: var(--ink-2); }
+.sync-pill .dot{
+  width: 7px; height: 7px; display: inline-block; border-radius: 50%;
+  background: var(--text-2);
+  flex: 0 0 auto;
+}
+.sync-pill[data-state="ok"] .dot,
+.sync-pill[data-state="local"] .dot{ background: var(--green); }
+.sync-pill[data-state="syncing"] .dot{ background: var(--signal); animation: sync-pulse 1.2s ease-in-out infinite; }
+.sync-pill[data-state="stale"] .dot{ background: var(--amber); }
+.sync-pill[data-state="error"] .dot{ background: var(--signal); }
+.sync-pill[data-state="error"]{ color: var(--signal); }
+@keyframes sync-pulse{
+  0%,100%{ opacity: 1 }
+  50%{ opacity: .35 }
+}
+
+/* Persistent header search — visible on every page, submits to /console.
+   The `⌘K` chip on the right hints at the palette power-mode. */
+.header-search{
+  display:flex; align-items:center; gap:8px;
+  padding:0 14px;
+  min-width: 260px; max-width: 380px;
+  border-right:1px solid var(--rule);
+}
+.header-search input{
+  flex:1; min-width:0;
+  background:transparent;
+  border:0; outline:0;
+  color: var(--text-0);
+  font-family: var(--font-num);
+  font-size: 12.5px;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 6px 0;
+}
+.header-search input::placeholder{
+  color: var(--text-2);
+  font-family: var(--font-num);
+  font-size: 11.5px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.header-search:focus-within{ background: var(--ink-2); }
+.header-search-kbd{
+  font-family: var(--font-num); font-size: 10px;
+  color: var(--text-2);
+  padding: 1px 6px;
+  border: 1px solid var(--rule);
+  letter-spacing: 0;
+  text-transform: none;
+}
+@media (max-width: 880px){
+  .header-search{ min-width: 0; max-width: none; width: 100%; border-right: none; border-top: 1px solid var(--rule); }
 }
 .topbar-meta .group{
   display:flex;
@@ -533,12 +625,128 @@ ul.bare{list-style:none}
 /* Empty-state CTA — softer cream border feels more invitational than dashed */
 :root[data-theme="light"] .empty-state{border-style:solid; border-color:var(--rule)}
 
+/* ---------- RECIPE A OVERRIDES — kill decorations, unify colors ---------- */
+/* Kill every page-load reveal animation. Data appears immediately. */
+.section, .item-head, .body-card, .backend-card, .kpi-strip,
+.section-body, .crumbs, .page-title, .empty-state,
+.side, .main, .main-head, .footer, .item{
+  animation: none !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+/* Kill infinite pulses — chrome that never rests is chrome that always distracts. */
+.brand-mark::after, .live-dot{ animation: none !important; }
+.brand-mark{ box-shadow: none !important; background: var(--signal) !important; }
+
+/* Active nav uses the ONE signal color across themes */
+.topnav a.active,
+:root[data-theme="light"] .topnav a.active{
+  color: var(--signal);
+  background: var(--ink-2);
+}
+.topnav a.active::after{ background: var(--signal); }
+
+/* Hover state uses signal too */
+.theme-toggle:hover{ color: var(--signal); border-color: var(--rule-bright); }
+
+/* Brand mark: colored square becomes muted; brand-name serif for personality */
+.brand-name{
+  font-family: var(--font-serif) !important;
+  font-weight: 400 !important;
+  font-style: italic !important;
+  font-size: 20px !important;
+  letter-spacing: -.01em !important;
+  text-transform: none !important;
+}
+.brand-name small{
+  font-family: var(--font-num);
+  font-size: 10px;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+/* Kill backdrop-filter (blurs behind content, expensive + optional) */
+.topbar{ backdrop-filter: none; background: var(--ink-1); }
+
+/* ---------- COMMAND PALETTE — mounted globally ---------- */
+.cmdk-veil{
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(0,0,0,.35);
+  display: none;
+  align-items: flex-start; justify-content: center;
+  padding-top: 12vh;
+}
+.cmdk-veil.open{ display: flex; }
+.cmdk-panel{
+  width: min(640px, 92vw);
+  background: var(--ink-0);
+  border: 1px solid var(--rule);
+  box-shadow: 0 24px 48px rgba(0,0,0,.28);
+  display: flex; flex-direction: column;
+  max-height: 68vh;
+}
+.cmdk-input{
+  width: 100%;
+  background: transparent; border: 0; outline: 0;
+  padding: 14px 18px;
+  font-family: var(--font-num);
+  font-size: 15px;
+  color: var(--ink);
+  border-bottom: 1px solid var(--rule-lo, var(--rule));
+}
+.cmdk-input::placeholder{ color: var(--text-2); font-family: var(--font-num); }
+.cmdk-list{
+  list-style: none; padding: 4px 0; margin: 0;
+  overflow-y: auto;
+}
+.cmdk-item{
+  padding: 8px 18px;
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  color: var(--text-0);
+  cursor: pointer;
+}
+.cmdk-item .cmdk-kind{
+  font-family: var(--font-num);
+  font-size: 10px; color: var(--text-2);
+  padding: 1px 5px;
+  border: 1px solid var(--rule);
+  min-width: 60px; text-align: center;
+}
+.cmdk-item .cmdk-sub{
+  color: var(--text-2);
+  font-family: var(--font-num);
+  font-size: 11px;
+  margin-left: auto;
+}
+.cmdk-item.active, .cmdk-item:hover{
+  background: var(--ink-2);
+  box-shadow: inset 3px 0 0 var(--signal);
+}
+.cmdk-hint{
+  padding: 8px 18px;
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-num); font-size: 10.5px;
+  color: var(--text-2);
+  display: flex; justify-content: space-between;
+}
+.cmdk-hint kbd{
+  font-family: var(--font-num); font-size: 10px;
+  padding: 1px 5px; border: 1px solid var(--rule);
+  margin: 0 3px; color: var(--text-1);
+}
+
 /* ---------- RESPONSIVE ---------- */
 @media (max-width: 880px){
   .topbar{flex-wrap:wrap}
   .brand{width:100%}
   .topnav{overflow-x:auto}
   .shell{padding:18px}
+}
+@media (prefers-reduced-motion: reduce){
+  *, ::before, ::after{ animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 </style>
 <script src="https://unpkg.com/htmx.org@1.9.10" integrity="sha384-D1Kt99CQMDuVetoL1lrYwg5t+9QdHe7NLX/SoJYkXDFfX37iInKRy5xLSi8nO7UC" crossorigin="anonymous"></script>
@@ -553,16 +761,25 @@ ul.bare{list-style:none}
   </div>
   <nav class="topnav" id="topnav">
     <a href="/dashboard">Dashboard</a>
+    <a href="/console">Console</a>
     <a href="/today">Today</a>
     <a href="/inbox">Inbox</a>
     <a href="/search">Search</a>
     <a href="/settings">Settings</a>
   </nav>
   <div class="topbar-meta">
-    <div class="group">
-      <span class="live-dot" aria-hidden="true"></span>
-      <span>System OK</span>
-    </div>
+    <form class="header-search" action="/console" method="get" role="search">
+      <input type="text" name="q" placeholder="search or filter · try #tag, project:X, is:doing, due:today"
+             autocomplete="off" aria-label="Search items and filters">
+      <input type="hidden" name="scope" value="today">
+      <span class="header-search-kbd" aria-hidden="true">⌘K</span>
+    </form>
+    <button class="sync-pill" type="button"
+            title="Sync status" data-state="local"
+            aria-label="Sync status — click to sync">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="lbl">local</span>
+    </button>
     <div class="group">
       <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle theme">
         <span class="glyph glyph-dark" aria-hidden="true">☾</span>
@@ -583,6 +800,19 @@ ul.bare{list-style:none}
   <span class="ascii">// no telemetry · local-first · keyboard-driven</span>
 </footer>
 
+<!-- Global ⌘K command palette (available on every page) -->
+<div class="cmdk-veil" id="cmdk">
+  <div class="cmdk-panel" role="dialog" aria-modal="true" aria-label="Command palette">
+    <input class="cmdk-input" id="cmdk-input" type="text" autocomplete="off"
+           placeholder="Search items · type project:… #tag due:… · Enter to go, Esc to close">
+    <ul class="cmdk-list" id="cmdk-list"></ul>
+    <div class="cmdk-hint">
+      <span><kbd>↑</kbd><kbd>↓</kbd> navigate · <kbd>Enter</kbd> open · <kbd>Esc</kbd> close</span>
+      <span>NotesMCP command palette</span>
+    </div>
+  </div>
+</div>
+
 </div>
 
 <script>
@@ -592,6 +822,188 @@ ul.bare{list-style:none}
   document.querySelectorAll('#topnav a').forEach(function(a){
     if (a.getAttribute('href') === path) a.classList.add('active');
   });
+})();
+
+// Global sync-status pill — polls /api/backend/status every 30s so the
+// header dot always reflects reality without a page reload. Any page can
+// mint its own `<button class="sync-pill">` (the console has one in its
+// own topbar) and it'll pick up the shared state + click handler.
+(function(){
+  var pills = document.querySelectorAll('.sync-pill');
+  if (!pills.length) return;
+
+  var SHORT = { ok: 'synced', syncing: 'syncing', stale: 'stale', error: 'error', local: 'local' };
+
+  function paintAll(data){
+    if (!data) return;
+    pills.forEach(function(p){
+      p.setAttribute('data-state', data.state || 'local');
+      var lbl = p.querySelector('.lbl');
+      if (lbl) lbl.textContent = SHORT[data.state] || data.state;
+      var tip = data.label || SHORT[data.state];
+      if (data.detail && data.detail !== SHORT[data.state]) tip += ' — ' + data.detail;
+      p.setAttribute('title', tip);
+    });
+  }
+
+  async function poll(){
+    try {
+      var r = await fetch('/api/backend/status', {headers: {Accept: 'application/json'}});
+      if (!r.ok) return;
+      paintAll(await r.json());
+    } catch (e) { /* silent — offline is fine */ }
+  }
+
+  pills.forEach(function(pill){
+    pill.addEventListener('click', async function(){
+      if (pill.getAttribute('data-state') === 'local') { poll(); return; }
+      pills.forEach(function(p){
+        p.setAttribute('data-state', 'syncing');
+        var l = p.querySelector('.lbl'); if (l) l.textContent = 'syncing';
+      });
+      try {
+        await fetch('/api/dashboard/sync', {
+          method: 'POST',
+          headers: {'X-Requested-With': 'NotesMCP'},
+        });
+      }
+      catch (e) { return; }
+      setTimeout(poll, 800);
+      setTimeout(poll, 2500);
+    });
+  });
+
+  poll();
+  setInterval(poll, 30000);
+})();
+
+// ⌘K / Ctrl+K / "/" — global command palette
+// Fetches /api/cmdk?q=... and shows items + scopes + projects + tags.
+(function(){
+  var veil = document.getElementById('cmdk');
+  var input = document.getElementById('cmdk-input');
+  var list = document.getElementById('cmdk-list');
+  if (!veil || !input || !list) return;
+
+  var activeIdx = 0;
+  var results = [];
+  var seq = 0;
+
+  function open(){
+    veil.classList.add('open');
+    input.value = '';
+    activeIdx = 0;
+    render([]);
+    load('');
+    setTimeout(function(){ input.focus(); }, 0);
+  }
+  function close(){ veil.classList.remove('open'); }
+
+  function render(items){
+    results = items;
+    if (items.length === 0){
+      list.innerHTML = '<li class="cmdk-item" style="color:var(--text-2);cursor:default"><span>Type to search — projects, tags, items, scopes.</span></li>';
+      return;
+    }
+    list.innerHTML = items.map(function(it, i){
+      var cls = 'cmdk-item' + (i === activeIdx ? ' active' : '');
+      var sub = it.sub ? '<span class="cmdk-sub">' + escapeHtml(it.sub) + '</span>' : '';
+      return '<li class="' + cls + '" data-i="' + i + '"><span class="cmdk-kind">' + escapeHtml(it.kind) + '</span><span>' + escapeHtml(it.label) + '</span>' + sub + '</li>';
+    }).join('');
+    list.querySelectorAll('.cmdk-item').forEach(function(el){
+      el.addEventListener('click', function(){
+        activeIdx = parseInt(el.dataset.i, 10);
+        commit();
+      });
+      el.addEventListener('mouseenter', function(){
+        activeIdx = parseInt(el.dataset.i, 10);
+        highlight();
+      });
+    });
+  }
+  function highlight(){
+    var kids = list.querySelectorAll('.cmdk-item');
+    kids.forEach(function(k, i){ k.classList.toggle('active', i === activeIdx); });
+    var el = kids[activeIdx];
+    if (el) el.scrollIntoView({block:'nearest'});
+  }
+  function commit(){
+    var it = results[activeIdx];
+    if (!it || !it.href) return;
+    location.href = it.href;
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  async function load(q){
+    var mySeq = ++seq;
+    try {
+      var res = await fetch('/api/cmdk?q=' + encodeURIComponent(q), {headers:{'Accept':'application/json'}});
+      if (!res.ok) return;
+      var data = await res.json();
+      if (mySeq !== seq) return; // stale — a newer query fired
+      activeIdx = 0;
+      render(data.items || []);
+    } catch (e) { /* silent */ }
+  }
+
+  input.addEventListener('input', function(){ load(input.value); });
+  input.addEventListener('keydown', function(e){
+    if (e.key === 'ArrowDown'){ e.preventDefault(); if (activeIdx < results.length - 1) { activeIdx++; highlight(); } }
+    else if (e.key === 'ArrowUp'){ e.preventDefault(); if (activeIdx > 0) { activeIdx--; highlight(); } }
+    else if (e.key === 'Enter'){ e.preventDefault(); commit(); }
+    else if (e.key === 'Escape'){ e.preventDefault(); close(); }
+  });
+  veil.addEventListener('click', function(e){ if (e.target === veil) close(); });
+
+  document.addEventListener('keydown', function(e){
+    var tag = (e.target && e.target.tagName) || '';
+    var typing = tag === 'INPUT' || tag === 'TEXTAREA';
+    if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) ||
+        (e.key === '/' && !typing && !veil.classList.contains('open'))){
+      e.preventDefault();
+      if (veil.classList.contains('open')) close(); else open();
+    } else if (e.key === 'Escape' && veil.classList.contains('open')){
+      e.preventDefault(); close();
+    }
+  });
+
+  // Wire the persistent header search input into the palette so a keystroke
+  // there shows live results (no duplicate render/fetch code) — Enter still
+  // submits the form and lands on /console with the query bound as usual.
+  var header = document.querySelector('.header-search input[name="q"]');
+  if (header){
+    header.addEventListener('focus', function(){
+      if (!veil.classList.contains('open')) open();
+      // open() sets its own value=''; carry the header's current text over.
+      input.value = header.value;
+      load(header.value);
+    });
+    header.addEventListener('input', function(){
+      if (!veil.classList.contains('open')) open();
+      input.value = header.value;
+      load(header.value);
+    });
+    header.addEventListener('keydown', function(e){
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter'){
+        // Hand these off to the palette so ↓↑ navigate results and Enter
+        // commits the highlighted item instead of submitting the raw query.
+        if (veil.classList.contains('open') && results.length){
+          e.preventDefault();
+          if (e.key === 'ArrowDown' && activeIdx < results.length - 1) { activeIdx++; highlight(); }
+          else if (e.key === 'ArrowUp' && activeIdx > 0) { activeIdx--; highlight(); }
+          else if (e.key === 'Enter') { commit(); }
+        }
+      } else if (e.key === 'Escape'){
+        header.blur();
+        if (veil.classList.contains('open')) close();
+      }
+    });
+  }
 })();
 
 // Theme toggle — persists to localStorage, animates via CSS transitions

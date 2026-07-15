@@ -315,8 +315,9 @@
     {% if meta.priority is not none and meta.priority != '' %}<span>Priority <b>P{{ meta.priority }}</b></span>{% endif %}
     {% if meta.work_item_type %}<span>Type <b>{{ meta.work_item_type }}</b></span>{% endif %}
     {% if meta.assignee and meta.assignee.displayName %}<span>Assignee <b>{{ meta.assignee.displayName }}</b></span>{% endif %}
-    {% if external_url %}
-      <a class="open-upstream" href="{{ external_url }}" target="_blank" rel="noopener">
+    {% set _safe_ext = external_url|safe_url %}
+    {% if _safe_ext %}
+      <a class="open-upstream" href="{{ _safe_ext }}" target="_blank" rel="noopener">
         [ Open in {{ source|upper }} &nearr; ]
       </a>
     {% endif %}

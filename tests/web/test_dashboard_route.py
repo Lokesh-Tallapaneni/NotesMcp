@@ -18,12 +18,13 @@ def _client_with_items(*titles: str) -> TestClient:
 
 
 def test_get_dashboard_returns_200_with_section_markers() -> None:
+    """Backend banner retired (moved to header sync-pill); remaining section
+    markers are what the /dashboard analytics view carries."""
     c = _client_with_items("alpha", "bravo")
     r = c.get("/dashboard")
     assert r.status_code == 200
     body = r.text
     for marker in (
-        'data-section="backend"',
         'data-section="kpis"',
         'data-section="backlog"',
         'data-section="recent"',
@@ -84,17 +85,20 @@ def test_dashboard_source_filter_query_param_renders() -> None:
     assert 'data-section="kpis"' in r.text
 
 
-def test_source_page_renders() -> None:
+def test_source_page_redirects_to_console_with_source_filter() -> None:
+    """/source/{name} now 307-redirects into /console?source=X."""
     c = _client_with_items()
-    r = c.get("/source/local")
-    assert r.status_code == 200
-    assert "local" in r.text
+    r = c.get("/source/local", follow_redirects=False)
+    assert r.status_code in (302, 307)
+    assert "source=local" in r.headers["location"]
 
 
-def test_today_supports_source_query_param() -> None:
+def test_today_source_query_param_survives_redirect() -> None:
+    """/today?source=X → /console?scope=today&source=X (307)."""
     c = _client_with_items("alpha")
-    r = c.get("/today?source=local")
-    assert r.status_code == 200
+    r = c.get("/today?source=local", follow_redirects=False)
+    assert r.status_code in (302, 307)
+    assert "source=local" in r.headers["location"]
 
 
 def test_dashboard_kicks_stale_sources_on_access(monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -132,9 +136,10 @@ def test_dashboard_kicks_stale_sources_on_access(monkeypatch) -> None:  # type: 
     assert len(calls) == 1
 
 
-def test_dashboard_renders_unconfigured_source_as_yellow_tile() -> None:
-    """An UnconfiguredSource registered with the aggregator surfaces as an
-    amber tile linking to /settings instead of /source/<name>."""
+def test_dashboard_hides_unconfigured_source_tiles() -> None:
+    """Post-review: unconfigured sources are HIDDEN from the source strip
+    (they clutter operational surfaces). The Configure affordance lives on
+    /settings — the dashboard shows only what's actually connected."""
     from notesmcp.aggregator._stub import UnconfiguredSource
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.cache.unified import UnifiedCache
@@ -163,8 +168,10 @@ def test_dashboard_renders_unconfigured_source_as_yellow_tile() -> None:
     r = c.get("/dashboard")
     assert r.status_code == 200
     body = r.text
-    assert "source-tile--amber" in body
-    assert "source-tile--unconfigured" in body
-    assert "needs configuration" in body
-    assert "/settings#source-github" in body
-    assert "Configure" in body
+    # The unconfigured github source must NOT appear on /dashboard. The
+    # "settings" href is the tile action; its absence proves no unconfigured
+    # tile rendered. (Checking the CSS class alone would false-hit on the
+    # embedded stylesheet.)
+    assert "/settings#source-github" not in body
+    # But the connected local source is still visible.
+    assert 'data-section="sources"' in body

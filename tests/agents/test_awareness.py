@@ -129,12 +129,27 @@ def test_initialize_through_mcp_endpoint_returns_instructions() -> None:
         },
     )
     assert r.status_code == 200, r.text
-    # The streamable-HTTP transport may stream back as SSE; pull the data line.
+    # The streamable-HTTP transport streams back as SSE — walk the frames,
+    # concatenate every `data: <line>` (SSE allows a multi-line data field
+    # by prefixing each continuation with `data: `), stop at the first blank
+    # line that ends the event, then json.loads that.
     raw = r.text
-    body_str = raw.split("data: ", 1)[1] if "data: " in raw else raw
+    payload = None
     import json as _json
 
-    payload = _json.loads(body_str)
+    for chunk in raw.split("\n\n"):
+        data_lines = [
+            line[len("data: ") :] for line in chunk.splitlines() if line.startswith("data: ")
+        ]
+        if not data_lines:
+            continue
+        try:
+            payload = _json.loads("\n".join(data_lines))
+        except _json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict) and "result" in payload:
+            break
+    assert payload is not None and "result" in payload, f"no MCP result in response: {raw[:200]!r}"
     result = payload["result"]
     assert "instructions" in result, f"no instructions in {result!r}"
     assert "agent_register" in result["instructions"].lower()

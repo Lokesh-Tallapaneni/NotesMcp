@@ -7,6 +7,7 @@ routes (index, per-source POST, /settings/security).
 
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 from collections.abc import Awaitable, Callable
@@ -119,7 +120,12 @@ def register(app: Veloce, templates: Jinja2Templates) -> None:
         attempted = form.get("passphrase", "")
         next_path = _safe_next_path(form.get("next"))
         mk = _current_master_key(request)
-        if not mk or attempted != mk:
+        # Constant-time compare — even a personal deploy shouldn't leak
+        # per-character timing on the passphrase field.
+        if not mk or not hmac.compare_digest(
+            (attempted or "").encode("utf-8"),
+            (mk or "").encode("utf-8"),
+        ):
             return templates.TemplateResponse(
                 "settings/login.html",
                 {"request": request, "next_path": next_path, "error": "Invalid passphrase."},

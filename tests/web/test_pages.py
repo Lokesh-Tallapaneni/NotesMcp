@@ -53,38 +53,47 @@ def test_root_redirects_today() -> None:
     assert r.headers["location"].endswith("/today")
 
 
-def test_today_renders() -> None:
+# Legacy list routes now 307-redirect into /console (one triage template).
+# These tests verify the redirect target is correct — the content lives
+# in the console template + is exercised by tests/web/test_console_route.py.
+
+
+def test_today_redirects_to_console() -> None:
     c = _client()
-    r = c.get("/today")
-    assert r.status_code == 200
-    assert "Today" in r.text
+    r = c.get("/today", follow_redirects=False)
+    assert r.status_code in (302, 307)
+    assert "/console" in r.headers["location"]
+    assert "scope=today" in r.headers["location"]
 
 
-def test_inbox_renders() -> None:
+def test_inbox_redirects_to_console() -> None:
     c = _client()
-    r = c.get("/inbox")
-    assert r.status_code == 200
+    r = c.get("/inbox", follow_redirects=False)
+    assert r.status_code in (302, 307)
+    assert "scope=inbox" in r.headers["location"]
 
 
-def test_search_renders() -> None:
+def test_search_redirects_to_console() -> None:
     c = _client()
-    r = c.get("/search", params={"q": "anything"})
-    assert r.status_code == 200
+    r = c.get("/search", params={"q": "anything"}, follow_redirects=False)
+    assert r.status_code in (302, 307)
+    assert "/console" in r.headers["location"]
+    assert "q=anything" in r.headers["location"]
 
 
 def test_search_route_accepts_source_query_param() -> None:
     svc = asyncio.run(_build_aggregator_with_mixed_items())
     c = TestClient(create_app(service=svc))
-    r = c.get("/search", params={"q": "rollout", "source": "github"})
-    assert r.status_code == 200
-    assert "rollout github issue" in r.text
-    assert "rollout local note" not in r.text
+    r = c.get("/search", params={"q": "rollout", "source": "github"}, follow_redirects=False)
+    assert r.status_code in (302, 307)
+    loc = r.headers["location"]
+    assert "source=github" in loc and "q=rollout" in loc
 
 
 def test_search_route_default_returns_all_sources() -> None:
     svc = asyncio.run(_build_aggregator_with_mixed_items())
     c = TestClient(create_app(service=svc))
-    r = c.get("/search", params={"q": "rollout"})
-    assert r.status_code == 200
-    assert "rollout github issue" in r.text
-    assert "rollout local note" in r.text
+    r = c.get("/search", params={"q": "rollout"}, follow_redirects=False)
+    assert r.status_code in (302, 307)
+    # No source param → console shows all sources by default.
+    assert "source=" not in r.headers["location"]

@@ -30,7 +30,7 @@ def parse_when(
     }
     if relative_to is not None:
         settings["RELATIVE_BASE"] = relative_to
-    parsed = dateparser.parse(value, settings=settings)
+    parsed: datetime | None = dateparser.parse(value, settings=settings)
     if parsed is None:
         raise ValueError(f"unrecognized date: {value!r}")
     return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)

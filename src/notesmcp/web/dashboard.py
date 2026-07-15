@@ -128,6 +128,48 @@ class TagsCloud:
 
 
 @dataclass(frozen=True, slots=True)
+class VelocityWindow:
+    """14-day activity trend — created vs completed per day, oldest-first.
+
+    Rendered as a small SVG bar chart on the dashboard. `days_labels` are
+    the M/D short dates for the x-axis (also 14 slots). `max_daily` bounds
+    the y-axis so bars scale together.
+    """
+
+    created: tuple[int, ...]
+    completed: tuple[int, ...]
+    days_labels: tuple[str, ...]
+    max_daily: int
+    total_created: int
+    total_completed: int
+    # Week-over-week: this-week counts + delta vs prior week (positive means
+    # more activity than last week). Signed ints so the template can render
+    # ▲ / ▼ with colour.
+    week_created: int = 0
+    week_completed: int = 0
+    week_created_delta: int = 0
+    week_completed_delta: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class SourceLoadRow:
+    """One row in the "workload by source" analytics widget."""
+
+    source: str
+    total: int
+    open: int
+    done: int
+
+
+@dataclass(frozen=True, slots=True)
+class SourceLoad:
+    """Per-source item breakdown, ordered by total item count desc."""
+
+    rows: tuple[SourceLoadRow, ...]
+    max_total: int
+
+
+@dataclass(frozen=True, slots=True)
 class DashboardView:
     backend: BackendCard
     kpis: KPIStrip
@@ -136,6 +178,8 @@ class DashboardView:
     projects: ProjectsBreakdown
     tags: TagsCloud
     is_empty: bool
+    velocity: VelocityWindow | None = None
+    source_load: SourceLoad | None = None
     sources: tuple[SourceCard, ...] = ()
     active_source: str | None = None
 
@@ -173,7 +217,10 @@ class DashboardService:
         await self._maybe_schedule_sync(backend_card)
         sources: tuple[SourceCard, ...] = ()
         if agg is not None:
-            sources = tuple(await agg.list_sources())
+            # Hide unconfigured sources — the source strip should show what
+            # the user actually connected, not the catalogue of what could be.
+            # A separate "Connect a source" affordance lives in /settings.
+            sources = tuple(s for s in await agg.list_sources() if not s.unconfigured)
 
         sf: str | None = source_filter if agg is not None else None
 
@@ -256,6 +303,9 @@ class DashboardService:
         )
         tags_cloud = TagsCloud(tags=tuple(tag_rows[:15]), total_tags=len(tags))
 
+        velocity = self._build_velocity(all_items, now, window_days=14)
+        source_load = self._build_source_load(all_items)
+
         view = DashboardView(
             backend=backend_card,
             kpis=kpis,
@@ -264,6 +314,8 @@ class DashboardService:
             projects=projects_breakdown,
             tags=tags_cloud,
             is_empty=(kpis.items == 0 and not recent_events),
+            velocity=velocity,
+            source_load=source_load,
             sources=sources,
             active_source=source_filter,
         )
@@ -288,13 +340,32 @@ class DashboardService:
         return view
 
     async def _build_backend_card(self, now: datetime) -> BackendCard:
+        from notesmcp.aggregator.service import AggregatorService
+
         info = await self._svc.backend_info()
 
+        # Prefer a configured-only label over the raw comma-blob so the card
+        # reads "github · notion · todoist" (what the user connected) instead
+        # of "azure,dropbox,gdrive,github,local,notion,s3,todoist" (the whole
+        # provider catalogue). Fall back to the raw identity for non-aggregator
+        # backends that don't expose list_sources.
         identity_label = " · ".join(info["identity"].values()) or info["backend"]
+        backend_label = info["backend"]
+        if isinstance(self._svc, AggregatorService):
+            try:
+                configured = [
+                    s.name for s in await self._svc.list_sources() if not s.unconfigured
+                ]
+                if configured:
+                    joined = " · ".join(configured)
+                    identity_label = joined
+                    backend_label = joined
+            except Exception:
+                pass
 
         if not info["is_remote"]:
             return BackendCard(
-                backend=info["backend"],
+                backend=backend_label,
                 identity_label=identity_label,
                 is_remote=False,
                 last_sync_at=None,
@@ -313,7 +384,7 @@ class DashboardService:
                 extra={"exc_class": type(exc).__name__, "backend": info["backend"]},
             )
             return BackendCard(
-                backend=info["backend"],
+                backend=backend_label,
                 identity_label=identity_label,
                 is_remote=True,
                 last_sync_at=None,
@@ -347,7 +418,7 @@ class DashboardService:
         is_stale = last is None or (now - last).total_seconds() > stale_secs
 
         return BackendCard(
-            backend=info["backend"],
+            backend=backend_label,
             identity_label=identity_label,
             is_remote=True,
             last_sync_at=last,
@@ -457,6 +528,75 @@ class DashboardService:
                     counts[tag_id] += 1
         return counts
 
+    def _build_velocity(
+        self, items: list[Item], now: datetime, *, window_days: int = 14
+    ) -> VelocityWindow:
+        """Bucket item.created_at + item.done_at over the trailing N days.
+
+        Returned arrays are oldest-first so the SVG can render left-to-right
+        without reversing on the frontend. Missing days render as zero-height
+        bars, which is a real signal (nothing happened) rather than a gap.
+        """
+        created = [0] * window_days
+        completed = [0] * window_days
+        for it in items:
+            for ts, bucket in ((it.created_at, created), (it.done_at, completed)):
+                if ts is None:
+                    continue
+                stamp = ts if ts.tzinfo else ts.replace(tzinfo=UTC)
+                age = (now.date() - stamp.date()).days
+                if 0 <= age < window_days:
+                    bucket[window_days - 1 - age] += 1
+        # M/D labels for x-axis; show every other one so the chart isn't crowded.
+        labels: list[str] = []
+        for i in range(window_days):
+            d = (now - timedelta(days=window_days - 1 - i)).date()
+            labels.append(f"{d.month}/{d.day}" if i % 2 == 0 else "")
+        max_daily = max([*created, *completed, 1])
+        # Week-over-week: assumes window_days >= 14 (last 7 vs previous 7).
+        week_created = sum(created[-7:])
+        prev_week_created = sum(created[-14:-7]) if window_days >= 14 else 0
+        week_completed = sum(completed[-7:])
+        prev_week_completed = sum(completed[-14:-7]) if window_days >= 14 else 0
+        return VelocityWindow(
+            created=tuple(created),
+            completed=tuple(completed),
+            days_labels=tuple(labels),
+            max_daily=max_daily,
+            total_created=sum(created),
+            total_completed=sum(completed),
+            week_created=week_created,
+            week_completed=week_completed,
+            week_created_delta=week_created - prev_week_created,
+            week_completed_delta=week_completed - prev_week_completed,
+        )
+
+    def _build_source_load(self, items: list[Item]) -> SourceLoad:
+        """Bucket every item by its source; return rows ordered by total desc.
+
+        Sources that contribute nothing are omitted — the widget shows what
+        the workload actually distributes across, not the catalogue.
+        """
+        counts: dict[str, dict[str, int]] = {}
+        for it in items:
+            src = it.source or "local"
+            bucket = counts.setdefault(src, {"total": 0, "open": 0, "done": 0})
+            bucket["total"] += 1
+            if it.done:
+                bucket["done"] += 1
+            else:
+                bucket["open"] += 1
+        rows = tuple(
+            sorted(
+                (
+                    SourceLoadRow(source=s, total=c["total"], open=c["open"], done=c["done"])
+                    for s, c in counts.items()
+                ),
+                key=lambda r: (-r.total, r.source),
+            )
+        )
+        return SourceLoad(rows=rows, max_total=max((r.total for r in rows), default=1))
+
 
 __all__ = [
     "ActivityEventRow",
@@ -468,7 +608,10 @@ __all__ = [
     "KPIStrip",
     "ProjectRow",
     "ProjectsBreakdown",
+    "SourceLoad",
+    "SourceLoadRow",
     "TagRow",
     "TagsCloud",
+    "VelocityWindow",
     "format_relative_time",
 ]

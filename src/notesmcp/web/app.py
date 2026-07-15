@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Sequence
@@ -80,6 +81,14 @@ def create_app(
         try:
             yield
         finally:
+            # Drain any in-flight background tasks (sync-all, webhook-triggered
+            # syncs, dashboard on-access kicks) BEFORE closing the adapter so
+            # they don't get killed mid-write against a torn-down DB handle.
+            bg: set[Any] = getattr(app.state, "bg_tasks", set())
+            if bg:
+                for t in list(bg):
+                    t.cancel()
+                await asyncio.gather(*list(bg), return_exceptions=True)
             svc = getattr(app.state, "service", None)
             if svc is not None:
                 if isinstance(svc, AggregatorService):
@@ -91,13 +100,23 @@ def create_app(
     app = Veloce(title="NotesMCP", lifespan=_lifespan)
     # Cap request body size at the wire before dispatch — Veloce buffers the
     # whole body during dispatch, so per-handler size checks fire too late.
-    from notesmcp.web.routes.main import WEBHOOK_MAX_BODY_BYTES
-
-    app.config["MAX_CONTENT_LENGTH"] = WEBHOOK_MAX_BODY_BYTES
+    # 8 MiB is generous for /api/items (screenshot data-URIs in note bodies)
+    # while still bounding attacker-controlled webhook payloads. Webhooks
+    # additionally cap themselves at WEBHOOK_MAX_BODY_BYTES (1 MiB) inside
+    # the handler to keep HMAC verification work bounded.
+    app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
     app.state.service = service
     app.state.settings = settings or Settings()
     app.state.master_key = master_key
     app.state.templates = _AppStateTemplates(directory=str(_TEMPLATES_DIR), app=app)
+    # `safe_url` filter — for any URL derived from upstream provider payloads
+    # (external_url on items, comment attachments, etc). Only http/https/mailto
+    # survive; javascript:, data:text/html:, vbscript:, file:, and unknown
+    # schemes collapse to an empty string. Templates render `{{ url|safe_url }}`
+    # into href attributes to close XSS via `javascript:foo()`.
+    from notesmcp.web.markdown import safe_url
+
+    app.state.templates.env.filters["safe_url"] = safe_url
     app.state.dashboard = DashboardService(service=service, settings=app.state.settings)
     # In-process wake registry for agent_recv waiters. Single instance shared
     # across requests so a writer's wake() reaches every concurrent waiter.
@@ -130,11 +149,40 @@ def create_app(
     @app.middleware("http")  # type: ignore[untyped-decorator]
     async def _request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
         rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:8]
-        logger.info(
+        # Log AFTER the response so status + duration are captured; 4xx and
+        # 5xx get elevated levels so failures are visible in default logs.
+        started = asyncio.get_event_loop().time()
+        try:
+            response = await call_next(request)
+        except Exception:
+            logger.exception(
+                "http_error",
+                extra={
+                    "request_id": rid,
+                    "path": request.url.path,
+                    "method": request.method,
+                    "duration_ms": int((asyncio.get_event_loop().time() - started) * 1000),
+                },
+            )
+            raise
+        duration_ms = int((asyncio.get_event_loop().time() - started) * 1000)
+        status = int(getattr(response, "status_code", 0) or 0)
+        level = logging.INFO
+        if status >= 500:
+            level = logging.ERROR
+        elif status >= 400:
+            level = logging.WARNING
+        logger.log(
+            level,
             "http",
-            extra={"request_id": rid, "path": request.url.path, "method": request.method},
+            extra={
+                "request_id": rid,
+                "path": request.url.path,
+                "method": request.method,
+                "status": status,
+                "duration_ms": duration_ms,
+            },
         )
-        response = await call_next(request)
         response.headers["x-request-id"] = rid
         return response
 

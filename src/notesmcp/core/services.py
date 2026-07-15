@@ -20,6 +20,7 @@ from notesmcp.core.models import (
     Tag,
     first_line,
     normalize_tag_name,
+    validate_body,
     validate_title,
 )
 from notesmcp.core.ports import BackendInfo, RemoteAdapter, StorageAdapter
@@ -71,7 +72,7 @@ class ItemService:
         due_at: datetime | None = None,
         snoozed_until: datetime | None = None,
     ) -> Item:
-        body = body or ""
+        body = validate_body(body)
         title = validate_title(title or first_line(body))
         if project_id is not None:
             await self._adapter.get_project(project_id)
@@ -124,6 +125,7 @@ class ItemService:
         return updated
 
     async def set_body(self, item_id: ItemId, body: str) -> Item:
+        body = validate_body(body)
         current = await self._adapter.get_item(item_id)
         updated = replace(current, body=body, updated_at=self._clock())
         await self._adapter.update_item(updated)
