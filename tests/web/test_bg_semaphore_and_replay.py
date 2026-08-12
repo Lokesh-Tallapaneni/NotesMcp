@@ -37,7 +37,7 @@ def test_webhook_delivery_seen_lru_trim_keeps_newest_half() -> None:
 
 
 def test_bg_semaphore_bounds_concurrency() -> None:
-    """Semaphore cap = _BG_CONCURRENCY. Schedule 4× the cap in short tasks;
+    """Semaphore cap = _BG_CONCURRENCY. Schedule 4x the cap in short tasks;
     peak in-flight count should never exceed the cap."""
     cap = routes_main._BG_CONCURRENCY
 

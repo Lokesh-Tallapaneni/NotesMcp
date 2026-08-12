@@ -391,12 +391,10 @@
             <span class="chip">{{ link.item_source or "—" }}</span>
             <a href="/item/{{ link.item_id }}">{{ link.item_title or link.item_id }}</a>
             <span class="ltype">{{ link.link_type }}</span>
-            <form class="rm" method="post"
-                  action="/api/items/{{ item.id }}/links/remove">
-              <input type="hidden" name="to_item_id" value="{{ link.item_id }}">
-              <input type="hidden" name="link_type" value="{{ link.link_type }}">
-              <button type="submit" aria-label="Remove link">[x]</button>
-            </form>
+            <button type="button" class="rm-link" aria-label="Remove link"
+                    data-from-id="{{ item.id }}"
+                    data-to-id="{{ link.item_id }}"
+                    data-link-type="{{ link.link_type }}">[x]</button>
           </li>
         {% endfor %}
       </ul>
@@ -419,7 +417,7 @@
       <p class="empty-line">No incoming links.</p>
     {% endif %}
 
-    <form class="add-link" method="post" action="/api/items/{{ item.id }}/links">
+    <form class="add-link" id="add-link-form" data-from-id="{{ item.id }}">
       <input type="text" name="to_item_id" placeholder="target item id" required>
       <select name="link_type">
         {% for lt in link_types %}<option value="{{ lt.value }}">{{ lt.value }}</option>{% endfor %}
@@ -428,4 +426,38 @@
     </form>
   </div>
 </section>
+
+<script>
+// Link add / remove — talks to the canonical /api/links (JSON) operation
+// instead of the retired /api/items/{id}/links form shims. Reload on 200
+// so the outgoing/incoming lists refresh.
+(function(){
+  const XRW = {'Content-Type': 'application/json', 'X-Requested-With': 'NotesMCP'};
+  const form = document.getElementById('add-link-form');
+  if (form){
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const from_item_id = form.dataset.fromId;
+      const to_item_id = form.querySelector('input[name="to_item_id"]').value.trim();
+      const link_type = form.querySelector('select[name="link_type"]').value;
+      if (!to_item_id) return;
+      const r = await fetch('/api/links', {
+        method: 'POST', headers: XRW,
+        body: JSON.stringify({from_item_id, to_item_id, link_type}),
+      });
+      if (r.ok) location.reload();
+    });
+  }
+  document.querySelectorAll('.rm-link').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const {fromId, toId, linkType} = btn.dataset;
+      const r = await fetch('/api/links/remove', {
+        method: 'POST', headers: XRW,
+        body: JSON.stringify({from_item_id: fromId, to_item_id: toId, link_type: linkType}),
+      });
+      if (r.ok) location.reload();
+    });
+  });
+})();
+</script>
 {% endblock %}

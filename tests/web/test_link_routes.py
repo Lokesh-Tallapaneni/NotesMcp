@@ -1,3 +1,10 @@
+"""Tests for the canonical /api/links (JSON) operation surface.
+
+Item-scoped shim routes (/api/items/{id}/links[/remove]) were retired —
+the item.html page now hits /api/links directly via JSON fetch, and MCP
+clients + agents were always on /api/links. Same operation, one surface.
+"""
+
 from __future__ import annotations
 
 from veloce import TestClient
@@ -9,42 +16,40 @@ def _add_item(client: TestClient, title: str) -> str:
     return r.json()["id"]
 
 
-def test_post_add_link_redirects_to_item(client: TestClient) -> None:
+def test_post_add_link_returns_ok(client: TestClient) -> None:
     a = _add_item(client, "A")
     b = _add_item(client, "B")
     r = client.post(
-        f"/api/items/{a}/links",
-        data={"to_item_id": b, "link_type": "related_to"},
-        follow_redirects=False,
+        "/api/links",
+        json={"from_item_id": a, "to_item_id": b, "link_type": "related_to"},
     )
-    assert r.status_code == 303
-    assert r.headers["location"] == f"/item/{a}"
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] is True
+    assert body["from_item_id"] == a and body["to_item_id"] == b
 
 
-def test_post_remove_link_redirects_to_item(client: TestClient) -> None:
+def test_post_remove_link_returns_ok(client: TestClient) -> None:
     a = _add_item(client, "A")
     b = _add_item(client, "B")
     client.post(
-        f"/api/items/{a}/links",
-        data={"to_item_id": b, "link_type": "implements"},
-        follow_redirects=False,
+        "/api/links",
+        json={"from_item_id": a, "to_item_id": b, "link_type": "implements"},
     )
     r = client.post(
-        f"/api/items/{a}/links/remove",
-        data={"to_item_id": b, "link_type": "implements"},
-        follow_redirects=False,
+        "/api/links/remove",
+        json={"from_item_id": a, "to_item_id": b, "link_type": "implements"},
     )
-    assert r.status_code == 303
-    assert r.headers["location"] == f"/item/{a}"
+    assert r.status_code == 200, r.text
+    assert r.json()["removed"] is True
 
 
 def test_item_page_renders_links_section_when_present(client: TestClient) -> None:
     a = _add_item(client, "A")
     b = _add_item(client, "B-target-title")
     client.post(
-        f"/api/items/{a}/links",
-        data={"to_item_id": b, "link_type": "references"},
-        follow_redirects=False,
+        "/api/links",
+        json={"from_item_id": a, "to_item_id": b, "link_type": "references"},
     )
     r = client.get(f"/item/{a}")
     assert r.status_code == 200

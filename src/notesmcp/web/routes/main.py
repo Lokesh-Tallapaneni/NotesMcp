@@ -24,7 +24,7 @@ from veloce import (
 )
 
 from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS, AggregatorService
-from notesmcp.core.models import DEFAULT_LINK_TYPE, ItemQuery, LinkType
+from notesmcp.core.models import ItemQuery, LinkType
 from notesmcp.serialization import serialize_source_card
 from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.guards import WriteService, require_aggregator, require_source
@@ -199,34 +199,6 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
                 "meta": meta,
             },
         )
-
-    @app.post("/api/items/{item_id}/links")
-    async def _add_link(request: Request, item_id: str):  # type: ignore[no-untyped-def]
-        from notesmcp.operations.links import link_items
-
-        agg = require_aggregator(svc, what="links")
-        form = await request.form()
-        await link_items(
-            agg,
-            from_item_id=item_id,
-            to_item_id=str(form.get("to_item_id") or "").strip(),
-            link_type=str(form.get("link_type") or DEFAULT_LINK_TYPE.value),
-        )
-        return RedirectResponse(f"/item/{item_id}", status_code=303)
-
-    @app.post("/api/items/{item_id}/links/remove")
-    async def _remove_link(request: Request, item_id: str):  # type: ignore[no-untyped-def]
-        from notesmcp.operations.links import unlink_items
-
-        agg = require_aggregator(svc, what="links")
-        form = await request.form()
-        await unlink_items(
-            agg,
-            from_item_id=item_id,
-            to_item_id=str(form.get("to_item_id") or "").strip(),
-            link_type=str(form.get("link_type") or DEFAULT_LINK_TYPE.value),
-        )
-        return RedirectResponse(f"/item/{item_id}", status_code=303)
 
     async def _tag_id_for(name: str) -> str | None:
         """Resolve a tag name to its id, or None if unknown."""
