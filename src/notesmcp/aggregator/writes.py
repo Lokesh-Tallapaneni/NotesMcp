@@ -1,0 +1,751 @@
+"""Item / project / tag / link mutations — local plus remote write-through."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable, Iterable
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from notesmcp.aggregator._row import (
+    iso_to_dt,
+    replace_tag_ids,
+    row_to_item,
+    row_to_project,
+    row_to_tag,
+)
+from notesmcp.aggregator.errors import ReadOnlyError
+from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
+from notesmcp.core.errors import (
+    AdapterError,
+    BlockedByDependenciesError,
+    NotFoundError,
+    ValidationError,
+)
+from notesmcp.core.ids import (
+    ItemId,
+    ProjectId,
+    TagId,
+    new_item_id,
+    new_project_id,
+    new_tag_id,
+)
+from notesmcp.core.models import (
+    DEFAULT_LINK_TYPE,
+    Item,
+    LinkType,
+    Project,
+    Tag,
+    first_line,
+    normalize_tag_name,
+    validate_title,
+)
+
+if TYPE_CHECKING:
+    from notesmcp.aggregator.sync import SyncCollaborator
+    from notesmcp.cache.unified import UnifiedCache
+
+logger = logging.getLogger(__name__)
+
+Clock = Callable[[], datetime]
+
+
+def _coerce_link_type(value: LinkType | str) -> LinkType:
+    """Accept either a LinkType member or its string value; raise ValidationError on miss."""
+    if isinstance(value, LinkType):
+        return value
+    try:
+        return LinkType(value)
+    except ValueError as e:
+        raise ValidationError(field="link_type", reason=f"unknown link_type: {value!r}") from e
+
+
+class WritesCollaborator:
+    """All item / project / tag / link / dependency mutations plus row writers."""
+
+    def __init__(
+        self,
+        *,
+        cache: UnifiedCache,
+        sources: dict[str, SourceProvider],
+        clock: Clock,
+        locks: dict[str, asyncio.Lock],
+        sync: SyncCollaborator,
+    ) -> None:
+        self._cache = cache
+        self._sources = sources
+        self._clock = clock
+        self._locks = locks
+        self._sync = sync
+
+    # --- row-write helpers ---------------------------------------------
+
+    async def _write_local_row(self, merged: dict[str, Any]) -> None:
+        """Persist an existing local row using the merged dict."""
+        await self._cache.upsert_item(
+            id=str(merged["id"]),
+            source=LOCAL_SOURCE,
+            external_id=None,
+            external_url=(str(merged["external_url"]) if merged.get("external_url") else None),
+            title=str(merged["title"]),
+            body=str(merged["body"]) if merged.get("body") is not None else "",
+            is_task=bool(merged.get("is_task", False)),
+            done=bool(merged.get("done", False)),
+            done_at=iso_to_dt(merged.get("done_at")),
+            due_at=iso_to_dt(merged.get("due_at")),
+            snoozed_until=iso_to_dt(merged.get("snoozed_until")),
+            project_id=(str(merged["project_id"]) if merged.get("project_id") else None),
+            assigned_to_me=bool(merged.get("assigned_to_me", False)),
+            archived=bool(merged.get("archived", False)),
+            created_at=iso_to_dt(merged.get("created_at")),
+            updated_at=iso_to_dt(merged.get("updated_at")),
+            raw_payload=(str(merged["raw_payload"]) if merged.get("raw_payload") else None),
+        )
+
+    async def _write_cache_row(self, merged: dict[str, Any]) -> None:
+        """Persist an existing row preserving its source / external_id.
+
+        Used by the state-mutation paths (`mark_done`, `set_body`, etc.) after
+        a remote write succeeds — the local cache mirrors the new value but the
+        row keeps its remote provenance.
+        """
+        await self._cache.upsert_item(
+            id=str(merged["id"]),
+            source=str(merged["source"]),
+            external_id=(str(merged["external_id"]) if merged.get("external_id") else None),
+            external_url=(str(merged["external_url"]) if merged.get("external_url") else None),
+            title=str(merged["title"]),
+            body=str(merged["body"]) if merged.get("body") is not None else "",
+            is_task=bool(merged.get("is_task", False)),
+            done=bool(merged.get("done", False)),
+            done_at=iso_to_dt(merged.get("done_at")),
+            due_at=iso_to_dt(merged.get("due_at")),
+            snoozed_until=iso_to_dt(merged.get("snoozed_until")),
+            project_id=(str(merged["project_id"]) if merged.get("project_id") else None),
+            assigned_to_me=bool(merged.get("assigned_to_me", False)),
+            archived=bool(merged.get("archived", False)),
+            created_at=iso_to_dt(merged.get("created_at")),
+            updated_at=iso_to_dt(merged.get("updated_at")),
+            raw_payload=(str(merged["raw_payload"]) if merged.get("raw_payload") else None),
+        )
+
+    async def _require_item(self, item_id: str) -> dict[str, Any]:
+        row = await self._cache.get_item_raw(item_id)
+        if row is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        return row
+
+    async def _require_local(self, item_id: str) -> dict[str, Any]:
+        row = await self._require_item(item_id)
+        if not is_local(str(row["source"])):
+            raise ReadOnlyError(source=str(row["source"]), item_id=item_id)
+        return row
+
+    async def _require_local_project(self, project_id: str) -> dict[str, Any]:
+        row = await self._cache.get_project_raw(project_id)
+        if row is None:
+            raise NotFoundError(f"project not found: {project_id}")
+        if not is_local(str(row["source"])):
+            raise ReadOnlyError(source=str(row["source"]), item_id=project_id)
+        return row
+
+    async def _remote_write(self, row: dict[str, Any], op: str, **kwargs: Any) -> None:
+        """Route a write to the source provider; surface NotConfigured / unsupported.
+
+        - `NotConfiguredError` (stub source) propagates as-is so MCP / web map it
+          to the existing `source_not_configured` error code.
+        - `NotImplementedError` from the provider → ReadOnlyError (provider
+          doesn't support this operation on this item type).
+        - Missing remote provenance on the cache row (`external_id`) → AdapterError;
+          providers raise the same for a missing `external_url`, so both
+          cache-corruption symptoms surface uniformly.
+        """
+        source_name = str(row["source"])
+        source = self._sources.get(source_name)
+        if source is None:
+            raise ReadOnlyError(source=source_name, item_id=str(row["id"]))
+        method = getattr(source, op, None)
+        if method is None:
+            raise ReadOnlyError(source=source_name, item_id=str(row["id"]))
+        external_id = row.get("external_id")
+        if not external_id:
+            raise AdapterError(
+                backend=source_name,
+                message=f"cannot resolve item: external_id missing on row {row['id']}",
+            )
+        external_url = str(row["external_url"]) if row.get("external_url") else None
+        try:
+            await method(external_id=str(external_id), external_url=external_url, **kwargs)
+        except NotImplementedError as e:
+            raise ReadOnlyError(source=source_name, item_id=str(row["id"])) from e
+
+    # --- item capture / state ------------------------------------------
+
+    async def add_item(
+        self,
+        *,
+        title: str | None = None,
+        body: str | None = None,
+        project_id: ProjectId | None = None,
+        tags: Iterable[str] = (),
+        is_task: bool = False,
+        due_at: datetime | None = None,
+        snoozed_until: datetime | None = None,
+    ) -> Item:
+        body = body or ""
+        effective_title = validate_title(title or first_line(body))
+        if project_id is not None:
+            proj = await self._cache.get_project_raw(str(project_id))
+            if proj is None:
+                raise NotFoundError(f"project not found: {project_id}")
+        if snoozed_until is not None and snoozed_until <= self._clock():
+            raise ValidationError(field="snoozed_until", reason="must be in the future")
+
+        tag_ids_list: list[TagId] = []
+        for t in tags:
+            tag = await self._get_or_create_tag(normalize_tag_name(t))
+            tag_ids_list.append(tag.id)
+        tag_ids = frozenset(tag_ids_list)
+
+        now = self._clock()
+        new_id = new_item_id()
+        await self._cache.upsert_item(
+            id=str(new_id),
+            source=LOCAL_SOURCE,
+            external_id=None,
+            title=effective_title,
+            body=body,
+            is_task=is_task,
+            done=False,
+            done_at=None,
+            due_at=due_at,
+            snoozed_until=snoozed_until,
+            project_id=str(project_id) if project_id is not None else None,
+            assigned_to_me=False,
+            archived=False,
+            created_at=now,
+            updated_at=now,
+        )
+        for tid in tag_ids:
+            await self._cache.add_item_tag(item_id=str(new_id), tag_id=str(tid))
+        row = await self._cache.get_item_raw(str(new_id))
+        assert row is not None
+        item = row_to_item(row)
+        return replace_tag_ids(item, tag_ids)
+
+    async def update_item(self, *args: Any, **kwargs: Any) -> Item:
+        """Edit fields on a local item.
+
+        Accepted call shapes (for ItemService parity):
+          - update_item(item_id, title=..., body=..., is_task=...)
+          - update_item(item_id=..., title=..., body=..., is_task=...)
+          - update_item(item_id=..., **arbitrary_fields)  # internal use
+        """
+        item_id = str(args[0]) if args and "item_id" not in kwargs else str(kwargs.pop("item_id"))
+        title = kwargs.pop("title", None)
+        body = kwargs.pop("body", None)
+        is_task = kwargs.pop("is_task", None)
+
+        row = await self._cache.get_item_raw(item_id)
+        if row is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        if not is_local(str(row["source"])):
+            raise ReadOnlyError(source=str(row["source"]), item_id=item_id)
+
+        # Service-shaped path: title/body/is_task validation.
+        if title is not None or body is not None or is_task is not None:
+            new_title = row["title"] if title is None else validate_title(str(title))
+            fields: dict[str, Any] = {
+                "title": new_title,
+                "updated_at": self._clock().isoformat(),
+            }
+            if body is not None:
+                fields["body"] = body
+            if is_task is not None:
+                fields["is_task"] = is_task
+        else:
+            fields = dict(kwargs)
+
+        merged = {**row, **fields}
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(item_id)
+        assert updated is not None
+        return row_to_item(updated)
+
+    async def _apply_mutation(
+        self,
+        item_id: ItemId,
+        *,
+        op: str,
+        field_updates: dict[str, Any],
+        remote_kwargs: dict[str, Any],
+    ) -> Item:
+        """Shared load -> merge -> branch -> reload -> enrich for state mutations.
+
+        On a remote source the per-source lock is held across the remote write
+        and the cache write so an in-flight sync cannot clobber the new row
+        with stale upstream data.
+        """
+        row = await self._require_item(str(item_id))
+        merged = {**row, **field_updates}
+        if not is_local(str(row["source"])):
+            async with self._locks[str(row["source"])]:
+                await self._remote_write(row, op, **remote_kwargs)
+                await self._write_cache_row(merged)
+        else:
+            await self._write_cache_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(row_to_item(updated))
+
+    async def set_body(self, item_id: ItemId, body: str) -> Item:
+        now = self._clock()
+        return await self._apply_mutation(
+            item_id,
+            op="set_body",
+            field_updates={"body": body, "updated_at": now.isoformat()},
+            remote_kwargs={"body": body},
+        )
+
+    async def archive_item(self, item_id: ItemId) -> None:
+        row = await self._require_local(str(item_id))
+        merged = {**row, "archived": True, "updated_at": self._clock().isoformat()}
+        await self._write_local_row(merged)
+
+    async def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
+        row = await self._require_item(str(item_id))
+        if not bool(row["is_task"]):
+            raise ValidationError(field="is_task", reason="item is a note, not a task")
+        if not force:
+            unresolved: list[ItemId] = []
+            for bid in await self._cache.list_blockers(item_id=str(item_id)):
+                blocker_row = await self._cache.get_item_raw(bid)
+                if blocker_row is not None and not bool(blocker_row["done"]):
+                    unresolved.append(ItemId(bid))
+            if unresolved:
+                raise BlockedByDependenciesError(blocker_ids=tuple(unresolved))
+        now = self._clock()
+        return await self._apply_mutation(
+            item_id,
+            op="mark_done",
+            field_updates={
+                "done": True,
+                "done_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+            },
+            remote_kwargs={},
+        )
+
+    async def mark_undone(self, item_id: ItemId) -> Item:
+        now = self._clock()
+        return await self._apply_mutation(
+            item_id,
+            op="mark_undone",
+            field_updates={
+                "done": False,
+                "done_at": None,
+                "updated_at": now.isoformat(),
+            },
+            remote_kwargs={},
+        )
+
+    async def snooze(self, item_id: ItemId, until: datetime) -> Item:
+        if until <= self._clock():
+            raise ValidationError(field="snoozed_until", reason="must be in the future")
+        row = await self._require_local(str(item_id))
+        now = self._clock()
+        merged = {
+            **row,
+            "snoozed_until": until.isoformat(),
+            "updated_at": now.isoformat(),
+        }
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(row_to_item(updated))
+
+    async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
+        now = self._clock()
+        return await self._apply_mutation(
+            item_id,
+            op="set_due",
+            field_updates={
+                "due_at": due.isoformat() if due else None,
+                "updated_at": now.isoformat(),
+            },
+            remote_kwargs={"due_at": due},
+        )
+
+    # --- remote-only write-through (no local mirror) -------------------
+
+    async def add_comment(self, item_id: ItemId, body: str) -> None:
+        """Append a comment to the remote item. No local cache change.
+
+        Comments are append-only on every supported remote and have no
+        first-class representation in the unified cache, so this skips
+        ``_apply_mutation`` and just calls ``_remote_write``.
+        """
+        row = await self._require_item(str(item_id))
+        if is_local(str(row["source"])):
+            raise ReadOnlyError(source=str(row["source"]), item_id=str(item_id))
+        async with self._locks[str(row["source"])]:
+            await self._remote_write(row, op="add_comment", body=body)
+
+    async def set_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
+        """Set or clear the remote assignee. Local ``assigned_to_me`` is
+        recomputed from the new value vs the source's known identity.
+
+        Identity match delegates to the source via ``identity_matches`` so
+        per-source canonicalisation (Azure UPN is case-insensitive, GitHub
+        login is case-sensitive, etc.) stays consistent with whatever the
+        sync path uses. Sources that don't define it fall back to plain
+        case-sensitive equality.
+        """
+        row = await self._require_item(str(item_id))
+        if is_local(str(row["source"])):
+            raise ReadOnlyError(source=str(row["source"]), item_id=str(item_id))
+        now = self._clock()
+        source = self._sources.get(str(row["source"]))
+        is_me = False
+        if assignee and source is not None:
+            matcher = getattr(source, "identity_matches", None)
+            if callable(matcher):
+                is_me = bool(matcher(assignee))
+            else:
+                my_identity = getattr(source, "identity", "")
+                is_me = bool(my_identity) and assignee == my_identity
+        return await self._apply_mutation(
+            item_id,
+            op="set_assignee",
+            field_updates={
+                "assigned_to_me": 1 if is_me else 0,
+                "updated_at": now.isoformat(),
+            },
+            remote_kwargs={"assignee": assignee},
+        )
+
+    async def set_remote_status(self, item_id: ItemId, status: str) -> None:
+        """Push a status string to the remote source's native state machine.
+
+        Status semantics differ per source (github = state_reason, azure =
+        System.State, notion = Status property option). The local cache row
+        has no status column, so after the remote write returns we fire a
+        non-blocking on-access sync for that source — that way the cache's
+        derived ``done`` / ``open`` state catches up without the caller
+        having to remember to ``sync_source`` separately.
+        """
+        row = await self._require_item(str(item_id))
+        source_name = str(row["source"])
+        if is_local(source_name):
+            raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        async with self._locks[source_name]:
+            await self._remote_write(row, op="set_remote_status", status=status)
+        # Best-effort post-write sync. Errors here must not mask the success
+        # of the remote write; _on_access_sync already swallows failures. We
+        # piggy-back on the existing strong-ref set so the task isn't GC'd
+        # mid-flight.
+        self._sync.spawn_on_access_sync(source_name)
+
+    async def add_remote_label(self, item_id: ItemId, label: str) -> Item:
+        """Add a label to the remote item AND mirror as a local tag.
+
+        Failure mode: if the remote write succeeds but the local tag mirror
+        raises, the divergence is logged at ERROR with ``tag_mirror_drift``
+        (full traceback via ``logger.exception``) and the original exception
+        propagates. The next full source sync re-derives tags from the
+        remote, healing the local state.
+        """
+        row = await self._require_item(str(item_id))
+        source_name = str(row["source"])
+        if is_local(source_name):
+            raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        async with self._locks[source_name]:
+            await self._remote_write(row, op="add_remote_label", label=label)
+            try:
+                tag = await self._get_or_create_tag(normalize_tag_name(label))
+                await self._cache.add_item_tag(item_id=str(item_id), tag_id=str(tag.id))
+            except Exception:
+                logger.exception(
+                    "tag_mirror_drift",
+                    extra={
+                        "op": "add_remote_label",
+                        "source": source_name,
+                        "item_id": str(item_id),
+                        "label": label,
+                        "hint": "remote write succeeded; cache mirror failed — next sync will heal",
+                    },
+                )
+                raise
+        refreshed = await self._cache.get_item_raw(str(item_id))
+        assert refreshed is not None
+        return await self._enrich(row_to_item(refreshed))
+
+    async def remove_remote_label(self, item_id: ItemId, label: str) -> Item:
+        """Remove a label from the remote item AND drop the matching local tag.
+
+        Same divergence semantics as ``add_remote_label``.
+        """
+        row = await self._require_item(str(item_id))
+        source_name = str(row["source"])
+        if is_local(source_name):
+            raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        async with self._locks[source_name]:
+            await self._remote_write(row, op="remove_remote_label", label=label)
+            try:
+                existing = await self._cache.get_tag_by_name(normalize_tag_name(label))
+                if existing is not None:
+                    await self._cache.remove_item_tag(
+                        item_id=str(item_id), tag_id=str(existing["id"])
+                    )
+            except Exception:
+                logger.exception(
+                    "tag_mirror_drift",
+                    extra={
+                        "op": "remove_remote_label",
+                        "source": source_name,
+                        "item_id": str(item_id),
+                        "label": label,
+                        "hint": "remote write succeeded; cache mirror failed — next sync will heal",
+                    },
+                )
+                raise
+        refreshed = await self._cache.get_item_raw(str(item_id))
+        assert refreshed is not None
+        return await self._enrich(row_to_item(refreshed))
+
+    # --- organize -------------------------------------------------------
+
+    async def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item:
+        row = await self._require_local(str(item_id))
+        if project_id is not None:
+            proj = await self._cache.get_project_raw(str(project_id))
+            if proj is None:
+                raise NotFoundError(f"project not found: {project_id}")
+        now = self._clock()
+        merged = {
+            **row,
+            "project_id": str(project_id) if project_id is not None else None,
+            "updated_at": now.isoformat(),
+        }
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(row_to_item(updated))
+
+    async def add_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
+        row = await self._require_local(str(item_id))
+        for n in names:
+            tag = await self._get_or_create_tag(normalize_tag_name(n))
+            await self._cache.add_item_tag(item_id=str(item_id), tag_id=str(tag.id))
+        now = self._clock()
+        merged = {**row, "updated_at": now.isoformat()}
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(row_to_item(updated))
+
+    async def remove_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
+        row = await self._require_local(str(item_id))
+        for n in names:
+            tag_row = await self._cache.get_tag_by_name(normalize_tag_name(n))
+            if tag_row is None:
+                continue
+            await self._cache.remove_item_tag(item_id=str(item_id), tag_id=str(tag_row["id"]))
+        now = self._clock()
+        merged = {**row, "updated_at": now.isoformat()}
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_raw(str(item_id))
+        assert updated is not None
+        return await self._enrich(row_to_item(updated))
+
+    async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
+        # Both items must exist; either being remote is fine for reads but
+        # the edge itself is recorded locally and only meaningful for local
+        # items. Match ItemService: existence-check both sides.
+        if await self._cache.get_item_raw(str(blocker_id)) is None:
+            raise NotFoundError(f"item not found: {blocker_id}")
+        if await self._cache.get_item_raw(str(blocked_id)) is None:
+            raise NotFoundError(f"item not found: {blocked_id}")
+        await self._cache.add_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
+
+    async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
+        await self._cache.remove_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
+
+    # --- cross-source links --------------------------------------------
+
+    async def link_items(
+        self,
+        *,
+        from_item_id: str,
+        to_item_id: str,
+        link_type: LinkType | str = DEFAULT_LINK_TYPE,
+    ) -> None:
+        """Create a semantic link between two items in any source.
+
+        Self-links raise ValidationError. Both items must exist. Idempotent.
+        """
+        if from_item_id == to_item_id:
+            raise ValidationError(field="to_item_id", reason="cannot link an item to itself")
+        kind = _coerce_link_type(link_type)
+        if await self._cache.get_item_raw(from_item_id) is None:
+            raise NotFoundError(f"item not found: {from_item_id}")
+        if await self._cache.get_item_raw(to_item_id) is None:
+            raise NotFoundError(f"item not found: {to_item_id}")
+        await self._cache.add_link(
+            from_item_id=from_item_id,
+            to_item_id=to_item_id,
+            link_type=kind,
+            now=self._clock(),
+        )
+
+    async def unlink_items(
+        self,
+        *,
+        from_item_id: str,
+        to_item_id: str,
+        link_type: LinkType | str,
+    ) -> bool:
+        """Remove a link. Returns True if a row was deleted, False otherwise."""
+        kind = _coerce_link_type(link_type)
+        return await self._cache.remove_link(
+            from_item_id=from_item_id,
+            to_item_id=to_item_id,
+            link_type=kind,
+        )
+
+    async def list_links(self, item_id: str) -> dict[str, list[dict[str, Any]]]:
+        """All links touching `item_id`, enriched with the other item's title and source."""
+        outgoing_rows = await self._cache.list_links_from(item_id)
+        incoming_rows = await self._cache.list_links_to(item_id)
+        outgoing: list[dict[str, Any]] = []
+        for row in outgoing_rows:
+            other = await self._cache.get_item_raw(row["to_item_id"])
+            outgoing.append(
+                {
+                    "item_id": row["to_item_id"],
+                    "link_type": row["link_type"],
+                    "created_at": row["created_at"],
+                    "item_title": other["title"] if other else None,
+                    "item_source": other["source"] if other else None,
+                }
+            )
+        incoming: list[dict[str, Any]] = []
+        for row in incoming_rows:
+            other = await self._cache.get_item_raw(row["from_item_id"])
+            incoming.append(
+                {
+                    "item_id": row["from_item_id"],
+                    "link_type": row["link_type"],
+                    "created_at": row["created_at"],
+                    "item_title": other["title"] if other else None,
+                    "item_source": other["source"] if other else None,
+                }
+            )
+        return {"outgoing": outgoing, "incoming": incoming}
+
+    # --- projects -------------------------------------------------------
+
+    async def create_project(self, name: str, parent_id: ProjectId | None = None) -> Project:
+        if not name.strip():
+            raise ValidationError(field="name", reason="must not be empty")
+        if parent_id is not None:
+            parent = await self._cache.get_project_raw(str(parent_id))
+            if parent is None:
+                raise NotFoundError(f"project not found: {parent_id}")
+        now = self._clock()
+        pid = new_project_id()
+        await self._cache.upsert_project(
+            id=str(pid),
+            source=LOCAL_SOURCE,
+            external_id=None,
+            name=name.strip(),
+            parent_id=str(parent_id) if parent_id is not None else None,
+            archived=False,
+            created_at=now,
+            updated_at=now,
+        )
+        row = await self._cache.get_project_raw(str(pid))
+        assert row is not None
+        return row_to_project(row)
+
+    async def rename_project(self, project_id: ProjectId, name: str) -> Project:
+        if not name.strip():
+            raise ValidationError(field="name", reason="must not be empty")
+        row = await self._require_local_project(str(project_id))
+        now = self._clock()
+        await self._cache.upsert_project(
+            id=str(row["id"]),
+            source=LOCAL_SOURCE,
+            external_id=None,
+            name=name.strip(),
+            parent_id=str(row["parent_id"]) if row["parent_id"] else None,
+            archived=bool(row["archived"]),
+            created_at=iso_to_dt(row["created_at"]),
+            updated_at=now,
+        )
+        updated = await self._cache.get_project_raw(str(project_id))
+        assert updated is not None
+        return row_to_project(updated)
+
+    async def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
+        row = await self._require_local_project(str(project_id))
+        if new_parent_id is not None:
+            parent = await self._cache.get_project_raw(str(new_parent_id))
+            if parent is None:
+                raise NotFoundError(f"project not found: {new_parent_id}")
+        now = self._clock()
+        await self._cache.upsert_project(
+            id=str(row["id"]),
+            source=LOCAL_SOURCE,
+            external_id=None,
+            name=str(row["name"]),
+            parent_id=str(new_parent_id) if new_parent_id is not None else None,
+            archived=bool(row["archived"]),
+            created_at=iso_to_dt(row["created_at"]),
+            updated_at=now,
+        )
+        updated = await self._cache.get_project_raw(str(project_id))
+        assert updated is not None
+        return row_to_project(updated)
+
+    async def archive_project(self, project_id: ProjectId) -> None:
+        row = await self._require_local_project(str(project_id))
+        now = self._clock()
+        await self._cache.upsert_project(
+            id=str(row["id"]),
+            source=LOCAL_SOURCE,
+            external_id=None,
+            name=str(row["name"]),
+            parent_id=str(row["parent_id"]) if row["parent_id"] else None,
+            archived=True,
+            created_at=iso_to_dt(row["created_at"]),
+            updated_at=now,
+        )
+
+    async def get_project(self, project_id: ProjectId) -> Project:
+        row = await self._cache.get_project_raw(str(project_id))
+        if row is None:
+            raise NotFoundError(f"project not found: {project_id}")
+        return row_to_project(row)
+
+    # --- tag helpers ----------------------------------------------------
+
+    async def _get_or_create_tag(self, name: str) -> Tag:
+        existing = await self._cache.get_tag_by_name(name)
+        if existing is not None:
+            return row_to_tag(existing)
+        tid = new_tag_id()
+        await self._cache.upsert_tag(id=str(tid), name=name)
+        # The upsert may have collapsed onto an existing row with a different id.
+        actual = await self._cache.get_tag_by_name(name)
+        assert actual is not None
+        return row_to_tag(actual)
+
+    async def _enrich(self, item: Item) -> Item:
+        """Attach tag_ids from item_tags to the freshly-loaded item."""
+        tag_id_list = await self._cache.get_item_tag_ids(str(item.id))
+        return replace_tag_ids(item, frozenset(TagId(t) for t in tag_id_list))
+
+
+__all__ = ["WritesCollaborator"]

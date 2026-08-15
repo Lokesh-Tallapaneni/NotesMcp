@@ -1,0 +1,68 @@
+"""SSE event bus — per-subscriber bounded queue, drop-on-slow-consumer fanout."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
+
+from notesmcp.core.errors import AdapterError
+
+logger = logging.getLogger(__name__)
+
+# Per-subscriber SSE queue size. Sized for one webhook burst per source plus
+# headroom; slow consumers see drops logged rather than back-pressure on the
+# publisher.
+SSE_QUEUE_MAXSIZE = 64
+
+# Hard cap on concurrent SSE subscribers — refuses new connections beyond this
+# so a connection flood (or a ghost-subscriber accumulation) cannot exhaust
+# memory.
+MAX_SSE_SUBSCRIBERS = 200
+
+
+class EventBus:
+    """In-memory, per-process fanout to bounded per-subscriber SSE queues."""
+
+    def __init__(self) -> None:
+        self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+
+    def subscriber_count(self) -> int:
+        return len(self._subscribers)
+
+    async def publish(self, event: dict[str, Any]) -> None:
+        """Broadcast an event to every connected SSE subscriber.
+
+        Non-blocking: a full subscriber queue logs a warning and drops the
+        event for that subscriber so a slow client cannot stall the publisher.
+        """
+        for q in list(self._subscribers):
+            try:
+                q.put_nowait(event)
+            except asyncio.QueueFull:
+                logger.warning(
+                    "sse_subscriber_slow",
+                    extra={"queue_size": q.qsize(), "dropped_event_type": event.get("type")},
+                )
+
+    @asynccontextmanager
+    async def subscribe(self) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
+        """Yield a per-connection event queue; the queue is unregistered on exit."""
+        if len(self._subscribers) >= MAX_SSE_SUBSCRIBERS:
+            raise AdapterError(
+                backend="aggregator",
+                message=(
+                    f"sse subscriber cap reached ({MAX_SSE_SUBSCRIBERS}); refusing new subscriber"
+                ),
+            )
+        q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=SSE_QUEUE_MAXSIZE)
+        self._subscribers.add(q)
+        try:
+            yield q
+        finally:
+            self._subscribers.discard(q)
+
+
+__all__ = ["MAX_SSE_SUBSCRIBERS", "SSE_QUEUE_MAXSIZE", "EventBus"]

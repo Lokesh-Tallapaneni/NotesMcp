@@ -1,0 +1,22 @@
+"""Public surface of the ``aggregator`` package.
+
+Types that live in collaborator modules (``BulkResult`` / ``BulkSkip`` in
+``bulk``, ``AgentContext`` in ``views``, ``MAX_SSE_SUBSCRIBERS`` in
+``events``) are re-exported here so external callers can keep importing
+them from ``notesmcp.aggregator`` without depending on the internal split.
+"""
+
+from __future__ import annotations
+
+from notesmcp.aggregator.bulk import BulkResult, BulkSkip
+from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator.views import AgentContext
+
+__all__ = [
+    "MAX_SSE_SUBSCRIBERS",
+    "AgentContext",
+    "AggregatorService",
+    "BulkResult",
+    "BulkSkip",
+]

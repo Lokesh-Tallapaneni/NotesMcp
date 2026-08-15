@@ -1,0 +1,332 @@
+"""Sync orchestration — per-source lock, staleness, rebuild, webhook dispatch."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from notesmcp.aggregator._stub import UnconfiguredSource
+from notesmcp.aggregator.errors import RateLimitFloorReached
+from notesmcp.aggregator.events import EventBus
+from notesmcp.aggregator.provider import (
+    SourceProvider,
+    SourceStatus,
+    SyncResult,
+    WebhookResult,
+    is_local,
+)
+
+if TYPE_CHECKING:
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.config import Settings
+    from notesmcp.credentials.store import CredentialStore
+
+logger = logging.getLogger(__name__)
+
+Clock = Callable[[], datetime]
+
+# Cooldown between on-access syncs scheduled per source. Prevents refresh-mash
+# from queuing redundant syncs behind the per-source lock.
+ON_ACCESS_KICK_THROTTLE_SECS = 10
+
+
+class SyncCollaborator:
+    """Owns sync scheduling, per-source locking, staleness kicks, webhook dispatch."""
+
+    def __init__(
+        self,
+        *,
+        cache: UnifiedCache,
+        sources: dict[str, SourceProvider],
+        settings: Settings,
+        credential_store: CredentialStore,
+        clock: Clock,
+        locks: dict[str, asyncio.Lock],
+        events: EventBus,
+        identity_for: Callable[[str], str],
+        resolve_credential: Callable[[str, str], Awaitable[str | None]],
+    ) -> None:
+        self._cache = cache
+        self._sources = sources
+        self._settings = settings
+        self._credential_store = credential_store
+        self._clock = clock
+        self._locks = locks
+        self._events = events
+        self._identity_for = identity_for
+        self._resolve_credential = resolve_credential
+        # On-access kick bookkeeping: throttle timestamps + strong refs to
+        # fire-and-forget tasks (mirrors DashboardService._bg_tasks).
+        # `_kick_pending` is the in-flight set — a concurrent caller observes
+        # it and skips, so the throttle timestamp itself only advances when
+        # a stale source actually gets scheduled.
+        self._last_on_access_kick: dict[str, datetime] = {}
+        self._kick_pending: set[str] = set()
+        self._on_access_tasks: set[asyncio.Task[Any]] = set()
+
+    def is_configured(self, name: str) -> bool:
+        src = self._sources.get(name)
+        return src is not None and not isinstance(src, UnconfiguredSource)
+
+    async def sync_source(self, name: str) -> SyncResult:
+        if name not in self._sources:
+            raise KeyError(f"unknown source: {name!r}")
+        return await self._run_sync(name)
+
+    async def sync_all(self) -> dict[str, SyncResult]:
+        targets = [
+            n
+            for n, s in self._sources.items()
+            if s.is_remote and not isinstance(s, UnconfiguredSource)
+        ]
+        results = await asyncio.gather(
+            *(self._run_sync(n) for n in targets), return_exceptions=False
+        )
+        return dict(zip(targets, results, strict=True))
+
+    async def rebuild_source(self, name: str) -> None:
+        """Rebuild one source in place: drain in-flight syncs, close old, swap new."""
+        from notesmcp.aggregator.registry import build_sources
+        from notesmcp.core.errors import ConfigError
+
+        if name not in self._sources:
+            raise ConfigError(f"unknown source: {name!r}")
+        async with self._locks[name]:
+            new = await build_sources(
+                names=[name],
+                cache=self._cache,
+                settings=self._settings,
+                credential_store=self._credential_store,
+            )
+            old = self._sources[name]
+            await _safe_close(old)
+            self._sources[name] = new[name]
+            logger.info("rebuilt_source", extra={"source": name})
+
+    def stale_secs_for(self, name: str) -> int:
+        """Configured staleness budget (`<source>_stale_secs`) for `name`, or 0."""
+        return int(getattr(self._settings, f"{name}_stale_secs", 0) or 0)
+
+    def is_stale_at(self, name: str, status: SourceStatus, *, now: datetime) -> bool:
+        """True if `status.last_sync_at` is older than the source's stale budget.
+
+        Sources with no configured budget or no prior successful sync are
+        treated as stale so the first access kicks an initial sync.
+        """
+        stale_secs = self.stale_secs_for(name)
+        if stale_secs <= 0:
+            return False
+        last = status.last_sync_at
+        if last is None:
+            return True
+        return (now - last).total_seconds() >= stale_secs
+
+    async def kick_stale_syncs(self) -> list[str]:
+        """Schedule fire-and-forget syncs for every stale remote source.
+
+        Called from on-access entry points (dashboard render, agent_context).
+        Non-blocking: returns immediately with the names of sources actually
+        scheduled. Throttled per source by `ON_ACCESS_KICK_THROTTLE_SECS`.
+        Skips `local`, unconfigured stubs, and sources without credentials.
+        """
+        now = self._clock()
+        scheduled: list[str] = []
+        for name, source in list(self._sources.items()):
+            if is_local(name):
+                continue
+            if not self.is_configured(name):
+                continue
+            if self.stale_secs_for(name) <= 0:
+                continue
+            last_kick = self._last_on_access_kick.get(name)
+            if (
+                last_kick is not None
+                and (now - last_kick).total_seconds() < ON_ACCESS_KICK_THROTTLE_SECS
+            ):
+                continue
+            # `_kick_pending` blocks a concurrent caller from racing past
+            # sync_status while the first is still in flight, without
+            # advancing the throttle for sources that turn out fresh or
+            # error out — those cases must remain re-checkable immediately.
+            if name in self._kick_pending:
+                continue
+            self._kick_pending.add(name)
+            try:
+                try:
+                    status = await source.sync_status()
+                except Exception:
+                    logger.warning(
+                        "on_access_sync_status_failed",
+                        extra={"source": name, "trigger": "on_access"},
+                    )
+                    continue
+                if not self.is_stale_at(name, status, now=now):
+                    continue
+                self._last_on_access_kick[name] = now
+                task = asyncio.create_task(self._on_access_sync(name))
+                self._on_access_tasks.add(task)
+                task.add_done_callback(self._on_access_tasks.discard)
+                scheduled.append(name)
+                logger.info(
+                    "on_access_sync_scheduled",
+                    extra={"source": name, "trigger": "on_access"},
+                )
+            finally:
+                self._kick_pending.discard(name)
+        return scheduled
+
+    async def _on_access_sync(self, name: str) -> None:
+        """Run `sync_source` for an on-access kick, swallowing failures."""
+        try:
+            await self.sync_source(name)
+        except RateLimitFloorReached as e:
+            logger.info(
+                "on_access_sync_skipped_ratelimit",
+                extra={
+                    "source": name,
+                    "trigger": "on_access",
+                    "remaining": e.remaining,
+                    "floor": e.floor,
+                },
+            )
+        except Exception:
+            logger.warning(
+                "on_access_sync_failed",
+                extra={"source": name, "trigger": "on_access"},
+                exc_info=True,
+            )
+
+    def spawn_on_access_sync(self, name: str) -> None:
+        """Fire-and-forget an on-access sync; strong-refs the task locally."""
+        task = asyncio.create_task(self._on_access_sync(name))
+        self._on_access_tasks.add(task)
+        task.add_done_callback(self._on_access_tasks.discard)
+
+    async def _run_sync(self, name: str) -> SyncResult:
+        source = self._sources[name]
+        if isinstance(source, UnconfiguredSource):
+            logger.debug("source_skipped_unconfigured", extra={"source": name})
+            return SyncResult(
+                items_upserted=0,
+                items_deleted=0,
+                duration_ms=0,
+                outcome="ok",
+            )
+        floor = int(getattr(self._settings, f"{name}_ratelimit_floor", 0) or 0)
+        if floor > 0:
+            status = await source.sync_status()
+            remaining = status.ratelimit_remaining
+            if remaining is not None and remaining < floor:
+                raise RateLimitFloorReached(source=name, remaining=remaining, floor=floor)
+        async with self._locks[name]:
+            t0 = datetime.now(UTC)
+            # Use "source" rather than "name" — "name" collides with the
+            # built-in LogRecord.name attribute and logging will reject it.
+            logger.info("source_sync_start", extra={"source": name})
+            prior_assigned = await self._assigned_external_ids(name)
+            try:
+                result = await source.sync(since=None, identity=self._identity_for(name) or None)
+            except Exception as exc:
+                duration_ms = int((datetime.now(UTC) - t0).total_seconds() * 1000)
+                # logger.exception captures the traceback; surfaces programming bugs
+                # while the catch still prevents asyncio.gather cascade-cancel in sync_all.
+                logger.exception(
+                    "source_sync_failed",
+                    extra={"source": name, "duration_ms": duration_ms},
+                )
+                return SyncResult(
+                    items_upserted=0,
+                    items_deleted=0,
+                    duration_ms=duration_ms,
+                    outcome="failed",
+                    error=type(exc).__name__,
+                )
+            logger.info(
+                "source_sync_finish",
+                extra={
+                    "source": name,
+                    "duration_ms": result.duration_ms,
+                    "items_upserted": result.items_upserted,
+                    "outcome": result.outcome,
+                },
+            )
+            if result.outcome == "ok":
+                await self._emit_assigned_delta(name, prior_assigned)
+            return result
+
+    async def _assigned_external_ids(self, name: str) -> set[str]:
+        """Snapshot the set of `external_id`s currently flagged assigned-to-me.
+
+        Includes archived and snoozed rows so a transition back into one of
+        those buckets after a webhook still counts as "still assigned" rather
+        than a phantom delta.
+        """
+        rows = await self._cache.find_items_raw(
+            source=name,
+            assigned_to_me=True,
+            include_archived=True,
+            include_snoozed=True,
+            limit=10_000,
+        )
+        return {str(r["external_id"]) for r in rows if r.get("external_id")}
+
+    async def _emit_assigned_delta(self, name: str, prior: set[str]) -> None:
+        """Diff assigned IDs against `prior`; publish if anything new appeared."""
+        current = await self._assigned_external_ids(name)
+        added = sorted(current - prior)
+        if not added:
+            return
+        await self._events.publish(
+            {
+                "type": "assigned_delta",
+                "source": name,
+                "added": added,
+            }
+        )
+
+    async def handle_webhook_for(
+        self, source: str, *, headers: Mapping[str, str], body: bytes
+    ) -> WebhookResult:
+        """Resolve the webhook secret and dispatch to the named provider.
+
+        Providers that don't implement `handle_webhook` (or raise
+        ``NotImplementedError`` from a stub) surface a uniform accepted=False
+        result so callers don't need provider-aware branching.
+        """
+        src = self._sources.get(source)
+        if src is None:
+            return WebhookResult(
+                accepted=False,
+                triggered_sync=False,
+                changed_item_ids=[],
+                detail=f"unknown source: {source}",
+            )
+        secret = await self._resolve_credential(source, "webhook_secret")
+        try:
+            result: WebhookResult = await src.handle_webhook(
+                headers=headers, body=body, secret=secret
+            )
+        except NotImplementedError:
+            return WebhookResult(
+                accepted=False,
+                triggered_sync=False,
+                changed_item_ids=[],
+                detail=f"source does not support webhooks: {source}",
+            )
+        return result
+
+
+async def _safe_close(source: object) -> None:
+    close = getattr(source, "close", None)
+    if close is None:
+        return
+    try:
+        await close()
+    except Exception:
+        logger.exception("error closing source during rebuild")
+
+
+__all__ = ["ON_ACCESS_KICK_THROTTLE_SECS", "SyncCollaborator"]
