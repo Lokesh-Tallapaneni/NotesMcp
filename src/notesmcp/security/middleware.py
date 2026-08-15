@@ -65,10 +65,19 @@ def _is_disabled() -> bool:
 
 
 def _client_ip(request: Request, *, trust_proxy: bool) -> str:
+    """Return the client IP the allowlist should check.
+
+    With ``trust_proxy=True`` we consult ``X-Forwarded-For`` and take the
+    RIGHT-most entry — the value our immediate trusted proxy appended. The
+    left-most entry is attacker-controlled (a client can send
+    ``X-Forwarded-For: 10.0.0.1`` before hitting the proxy, and every proxy
+    in the chain APPENDS its observed peer), so trusting it would let any
+    remote client trivially satisfy an IP allowlist.
+    """
     if trust_proxy:
         xff: str | None = request.headers.get("x-forwarded-for")
         if xff:
-            return xff.split(",")[0].strip()
+            return xff.rsplit(",", 1)[-1].strip()
     client = getattr(request, "client", None)
     host = getattr(client, "host", None)
     return str(host) if host else ""
