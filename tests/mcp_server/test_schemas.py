@@ -15,8 +15,8 @@ import pytest
 from veloce.contrib.mcp.server import MCPServer
 
 from notesmcp.core.services import ItemService
-from notesmcp.mcp_server.server import build_mcp_app
 from notesmcp.registry import all_operations, discovery
+from notesmcp.web.app import create_app
 from tests.core.fake_adapter import FakeAdapter
 
 
@@ -34,7 +34,7 @@ def advertised_tools() -> set[str]:
         await adapter.open()
         await adapter.migrate()
         svc = ItemService(adapter=adapter)
-        app = build_mcp_app(svc)
+        app = create_app(service=svc)
         server = MCPServer(app)
         await server.handle_message(
             {
