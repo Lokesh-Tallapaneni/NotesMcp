@@ -1,0 +1,315 @@
+"""Settings login/logout, security config, and shared session helpers.
+
+Owns the module-level primitives every other settings sub-module depends on:
+the ``require_master_session`` decorator (which also enforces CSRF), the
+``_current_master_key`` resolver, the ``_safe_next_path`` open-redirect
+guard, the login-throttle bookkeeping (N-022), and ``current_csrf_token``
+for template rendering.
+"""
+
+from __future__ import annotations
+
+import hmac
+import logging
+import os
+from collections.abc import Awaitable, Callable
+from functools import wraps
+from typing import Any
+from urllib.parse import quote
+
+from veloce import (
+    Jinja2Templates,
+    JSONResponse,
+    RedirectResponse,
+    Request,
+    Response,
+    Veloce,
+)
+
+from notesmcp.security.middleware import resolve_master_key
+from notesmcp.security.session import (
+    COOKIE_NAME,
+    CSRF_FIELD,
+    CSRF_HEADER,
+    csrf_token,
+    issue,
+    verify,
+    verify_csrf,
+)
+
+logger = logging.getLogger(__name__)
+
+
+# --- login throttling (N-022) ----------------------------------------------
+# Loopback callers (the normal single-user deployment) are never throttled.
+# For non-loopback clients, failed passphrase attempts back off exponentially
+# per client IP: after each failure the IP must wait 2^(n-1) seconds (capped)
+# before another attempt is evaluated. In-process state matches the app's
+# documented single-process deployment model. Successful login clears the
+# counter.
+_LOGIN_BACKOFF_BASE_SECS = 1.0
+_LOGIN_BACKOFF_CAP_SECS = 60.0
+_LOGIN_FAILURES: dict[str, tuple[int, float]] = {}
+_LOGIN_FAILURES_MAX = 1024
+
+
+def _login_client_ip(request: Request) -> str:
+    """Resolve the true client IP honouring the reverse-proxy config.
+
+    Behind nginx / Caddy / Traefik on the same box, request.client.host is
+    always 127.0.0.1; without consulting X-Forwarded-For the throttle would
+    treat every remote login attempt as loopback and silently disable the
+    N-022 backoff. Reuses the same helper the API-key gate uses so the two
+    surfaces can never diverge.
+    """
+    from notesmcp.security.middleware import _client_ip
+
+    # Read the in-memory snapshot the middleware already populates. Env var
+    # NOTESMCP_TRUST_PROXY_HEADERS is the fallback for the boot window before
+    # the first middleware pass populates the store.
+    trust_proxy = False
+    store = getattr(request.app.state, "app_settings_store", None)
+    if store is not None:
+        snapshot = getattr(store, "_snapshot", None)
+        if snapshot is not None:
+            trust_proxy = bool(getattr(snapshot, "trust_proxy_headers", False))
+    if not trust_proxy:
+        trust_proxy = os.environ.get("NOTESMCP_TRUST_PROXY_HEADERS", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+    return _client_ip(request, trust_proxy=trust_proxy)
+
+
+def _login_is_loopback(ip: str) -> bool:
+    # Empty IP is treated as remote here (fall through to throttling) —
+    # a client with no peer info shouldn't get a blank check on the login
+    # backoff. Loopback-only trust is limited to the literal loopback hosts.
+    return ip in {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _login_retry_after(ip: str, now: float) -> float:
+    """Seconds the caller must still wait, or 0.0 when an attempt is allowed."""
+    entry = _LOGIN_FAILURES.get(ip)
+    if entry is None:
+        return 0.0
+    failures, last_at = entry
+    wait = min(_LOGIN_BACKOFF_BASE_SECS * (2 ** (failures - 1)), _LOGIN_BACKOFF_CAP_SECS)
+    remaining = (last_at + wait) - now
+    return remaining if remaining > 0 else 0.0
+
+
+def _login_record_failure(ip: str, now: float) -> None:
+    failures, _ = _LOGIN_FAILURES.get(ip, (0, 0.0))
+    _LOGIN_FAILURES[ip] = (failures + 1, now)
+    if len(_LOGIN_FAILURES) > _LOGIN_FAILURES_MAX:
+        # Bound memory: drop the oldest half by last-attempt time.
+        for stale_ip, _ in sorted(_LOGIN_FAILURES.items(), key=lambda kv: kv[1][1])[
+            : _LOGIN_FAILURES_MAX // 2
+        ]:
+            _LOGIN_FAILURES.pop(stale_ip, None)
+
+
+def _login_clear(ip: str) -> None:
+    _LOGIN_FAILURES.pop(ip, None)
+
+
+def _safe_next_path(raw: Any, *, default: str = "/settings") -> str:
+    """Constrain a ``next`` redirect target to local paths.
+
+    Rejects anything that could route the browser off-site after login:
+    schemes, protocol-relative URLs (``//evil``), backslash splits Windows
+    treats as ``/``, and CR/LF that could split the response. Returns
+    ``default`` for anything that fails the check.
+    """
+    if not isinstance(raw, str):
+        return default
+    candidate = raw.strip()
+    if not candidate.startswith("/"):
+        return default
+    if candidate.startswith("//") or candidate.startswith("/\\"):
+        return default
+    # CR/LF/NUL split the HTTP response; U+2028/U+2029 are JS line terminators
+    # some contexts treat the same way. Reject defensively.
+    if any(c in candidate for c in ("\r", "\n", "\x00", "\u2028", "\u2029")):
+        return default
+    return candidate
+
+
+def _current_master_key(request: Request) -> str:
+    """Resolve the active master key (shared logic with the gating middleware)."""
+    return resolve_master_key(request)
+
+
+_STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+async def _presented_csrf_token(request: Request) -> str | None:
+    """Pull the CSRF token from the form body or the header."""
+    header: str | None = request.headers.get(CSRF_HEADER)
+    if header:
+        return header
+    form = await request.form()
+    value = form.get(CSRF_FIELD)
+    return value if isinstance(value, str) else None
+
+
+def current_csrf_token(request: Request) -> str:
+    """Token to embed in forms rendered for the current session (or "")."""
+    return csrf_token(request.cookies.get(COOKIE_NAME), master_key=_current_master_key(request))
+
+
+def require_master_session(
+    handler: Callable[..., Awaitable[Any]],
+) -> Callable[..., Awaitable[Any]]:
+    """Redirect to /settings/login when no valid session cookie is present.
+
+    Also enforces CSRF on state-changing methods — every authenticated POST/
+    PUT/PATCH/DELETE must present the cookie-bound token (hidden form field
+    or X-CSRF header). Protects the dashboard even when it is exposed beyond
+    localhost, where SameSite alone is insufficient.
+    """
+
+    @wraps(handler)
+    async def wrapped(request: Request, *args: Any, **kwargs: Any) -> Any:
+        mk = _current_master_key(request)
+        cookie = request.cookies.get(COOKIE_NAME)
+        if not verify(cookie, master_key=mk):
+            return RedirectResponse(
+                url=f"/settings/login?next={quote(str(request.url.path))}",
+                status_code=303,
+            )
+        if request.method in _STATE_CHANGING_METHODS:
+            presented = await _presented_csrf_token(request)
+            if not verify_csrf(presented, cookie, master_key=mk):
+                return JSONResponse(
+                    {"code": "csrf_failed", "message": "missing or invalid CSRF token"},
+                    status_code=403,
+                )
+        return await handler(request, *args, **kwargs)
+
+    return wrapped
+
+
+def register(app: Veloce, templates: Jinja2Templates) -> None:
+    """Mount login/logout and /settings/security routes on ``app``."""
+
+    def _error(request: Request, msg: str, *, status_code: int = 400) -> Response:
+        return templates.TemplateResponse(
+            "settings/_error.html",
+            {"request": request, "error": msg},
+            status_code=status_code,
+        )
+
+    @app.get("/settings/login")
+    async def _login_get(request: Request) -> Any:
+        next_path = _safe_next_path(request.query_params.get("next"))
+        return templates.TemplateResponse(
+            "settings/login.html",
+            {"request": request, "next_path": next_path, "error": None},
+        )
+
+    @app.post("/settings/login")
+    async def _login_post(request: Request) -> Any:
+        import time as _time
+
+        form = await request.form()
+        attempted = form.get("passphrase", "")
+        next_path = _safe_next_path(form.get("next"))
+        ip = _login_client_ip(request)
+        throttled_client = not _login_is_loopback(ip)
+        if throttled_client:
+            remaining = _login_retry_after(ip, _time.monotonic())
+            if remaining > 0:
+                logger.warning("login_throttled", extra={"ip": ip, "retry_after": remaining})
+                return templates.TemplateResponse(
+                    "settings/login.html",
+                    {
+                        "request": request,
+                        "next_path": next_path,
+                        "error": "Too many attempts — try again shortly.",
+                    },
+                    status_code=429,
+                    headers={"Retry-After": str(int(remaining) + 1)},
+                )
+        mk = _current_master_key(request)
+        # Constant-time compare — even a personal deploy shouldn't leak
+        # per-character timing on the passphrase field.
+        if not mk or not hmac.compare_digest(
+            (attempted or "").encode("utf-8"),
+            (mk or "").encode("utf-8"),
+        ):
+            if throttled_client:
+                _login_record_failure(ip, _time.monotonic())
+            return templates.TemplateResponse(
+                "settings/login.html",
+                {"request": request, "next_path": next_path, "error": "Invalid passphrase."},
+                status_code=401,
+            )
+        if throttled_client:
+            _login_clear(ip)
+        resp = RedirectResponse(url=next_path, status_code=303)
+        resp.set_cookie(
+            COOKIE_NAME,
+            issue(master_key=mk),
+            httponly=True,
+            samesite="lax",
+            secure=request.url.scheme == "https",
+            max_age=24 * 3600,
+        )
+        return resp
+
+    @app.post("/settings/logout")
+    async def _logout_post(request: Request) -> Any:
+        resp = RedirectResponse(url="/dashboard", status_code=303)
+        resp.delete_cookie(COOKIE_NAME)
+        return resp
+
+    @require_master_session
+    async def _security_get(request: Request) -> Any:
+        store = getattr(request.app.state, "app_settings_store", None)
+        if store is None:
+            return _error(request, "Access control unavailable in this configuration.")
+        cfg = await store.snapshot()
+        return templates.TemplateResponse(
+            "settings/security.html",
+            {"request": request, "cfg": cfg},
+        )
+
+    @require_master_session
+    async def _security_post(request: Request) -> Any:
+        from notesmcp.security.settings_store import AppSettings
+
+        store = getattr(request.app.state, "app_settings_store", None)
+        if store is None:
+            return _error(request, "Access control unavailable in this configuration.")
+        form = await request.form()
+        origins = tuple(
+            line.strip()
+            for line in (form.get("allowed_origins") or "").splitlines()
+            if line.strip()
+        )
+        ips = tuple(
+            line.strip() for line in (form.get("allowed_ips") or "").splitlines() if line.strip()
+        )
+        cfg = AppSettings(
+            allowed_origins=origins,
+            allowed_ips=ips,
+            require_master_key_for_dashboard=form.get("require_master_key_for_dashboard") == "on",
+            trust_proxy_headers=form.get("trust_proxy_headers") == "on",
+        )
+        await store.save(cfg)
+        return RedirectResponse(url="/settings/security", status_code=303)
+
+    app.get("/settings/security")(_security_get)
+    app.post("/settings/security")(_security_post)
+
+
+__all__ = [
+    "_current_master_key",
+    "_safe_next_path",
+    "current_csrf_token",
+    "register",
+    "require_master_session",
+]
