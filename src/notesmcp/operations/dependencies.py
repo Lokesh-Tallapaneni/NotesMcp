@@ -4,53 +4,48 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from veloce import Body
+from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id
 from notesmcp.core.services import ItemService
-from notesmcp.registry import operation
 
 WriteService = AggregatorService | ItemService
 
+router = APIRouter(tags=["dependencies"])
 
-@operation(
-    name="add_dependency",
-    expose_as_mcp_tool=False,  # folded into manage_dependency; HTTP route retained
-    description=(
-        "Record that 'blocker_id' must be done before 'blocked_id'. Rejects "
-        "cycles and self-dependencies."
-    ),
-)
+
+# HTTP-only (folded into manage_dependency on the MCP surface).
+@router.post("/api/add-dependency")
 async def add_dependency(
-    svc: WriteService,
+    request: Request,
     blocker_id: str,
     blocked_id: str,
 ) -> dict[str, Any]:
     """Record that ``blocker_id`` blocks ``blocked_id``."""
+    svc: WriteService = request.app.state.service
     await svc.add_dependency(as_item_id(blocker_id), as_item_id(blocked_id))
     return {"ok": True}
 
 
-@operation(
-    name="remove_dependency",
-    expose_as_mcp_tool=False,  # folded into manage_dependency; HTTP route retained
-    description="Remove a previously recorded blocker→blocked edge.",
-)
+# HTTP-only (folded into manage_dependency on the MCP surface).
+@router.post("/api/remove-dependency")
 async def remove_dependency(
-    svc: WriteService,
+    request: Request,
     blocker_id: str,
     blocked_id: str,
 ) -> dict[str, Any]:
     """Remove a previously recorded blocker→blocked edge."""
+    svc: WriteService = request.app.state.service
     await svc.remove_dependency(as_item_id(blocker_id), as_item_id(blocked_id))
     return {"ok": True}
 
 
-@operation(
-    name="manage_dependency",
-    description=(
+@router.post(
+    "/api/manage-dependency",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Add or remove a blocker→blocked dependency edge.\n"
         "- action=add: record that blocker_id must be done before blocked_id "
         "(rejects cycles and self-dependencies)\n"
@@ -59,12 +54,13 @@ async def remove_dependency(
     ),
 )
 async def manage_dependency(
-    svc: WriteService,
+    request: Request,
     action: str,
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
     """Consolidated dependency edge tool (add/remove_dependency stay HTTP-only)."""
+    svc: WriteService = request.app.state.service
     a, b = as_item_id(blocker_id), as_item_id(blocked_id)
     if action == "add":
         await svc.add_dependency(a, b)
@@ -73,3 +69,6 @@ async def manage_dependency(
     else:
         raise ValidationError(field="action", reason="must be one of add|remove")
     return {"ok": True}
+
+
+__all__ = ["router"]

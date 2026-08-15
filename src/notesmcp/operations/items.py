@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from veloce import Body
+from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
@@ -12,22 +12,23 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_item
-from notesmcp.registry import operation
 
 WriteService = AggregatorService | ItemService
 
+router = APIRouter(tags=["items"])
 
-@operation(
-    name="get_item",
-    description=(
+
+@router.get(
+    "/api/items/{item_id}",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Read a single item with expanded relations: project name, tag "
         "names, blocker IDs, and IDs of items this one blocks."
     ),
-    path="/api/items/{item_id}",
-    methods=("GET",),
 )
-async def get_item(svc: WriteService, item_id: str) -> dict[str, Any]:
+async def get_item(request: Request, item_id: str) -> dict[str, Any]:
     """Return an item plus its project name, tag names, and dependency edges."""
+    svc: WriteService = request.app.state.service
     view = await svc.get_item(as_item_id(item_id))
     return {
         "item": serialize_item(view.item),
@@ -40,18 +41,17 @@ async def get_item(svc: WriteService, item_id: str) -> dict[str, Any]:
     }
 
 
-@operation(
-    name="add_item",
-    description=(
+@router.post(
+    "/api/items",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Capture a new item (note or task). If 'title' is omitted, it is "
         "derived from the first non-empty line of 'body'. Tags are auto-"
         "created by name (lowercased, dash-case). Returns the created item."
     ),
-    path="/api/items",
-    methods=("POST",),
 )
 async def add_item(
-    svc: WriteService,
+    request: Request,
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
@@ -59,6 +59,7 @@ async def add_item(
     is_task: Annotated[bool | None, Body(False, embed=True)] = False,
 ) -> dict[str, Any]:
     """Create an item; coerce None defaults so the service sees documented defaults."""
+    svc: WriteService = request.app.state.service
     item = await svc.add_item(
         title=title,
         body=body,
@@ -69,118 +70,104 @@ async def add_item(
     return serialize_item(item)
 
 
-@operation(
-    name="mark_done",
-    expose_as_mcp_tool=False,  # folded into complete_item; HTTP route retained
-    description=(
-        "Mark a task done. Refuses if the item is a note (not a task) or "
-        "has unresolved blocker dependencies. Pass force=true to override "
-        "blockers."
-    ),
-    path="/api/items/{item_id}/done",
-    methods=("POST",),
-)
+# HTTP-only (folded into complete_item on the MCP surface).
+@router.post("/api/items/{item_id}/done")
 async def mark_done(
-    svc: WriteService,
+    request: Request,
     item_id: str,
     force: Annotated[bool | None, Body(False, embed=True)] = False,
 ) -> dict[str, Any]:
     """Complete a task; honour blockers unless ``force`` is truthy."""
+    svc: WriteService = request.app.state.service
     return serialize_item(await svc.mark_done(as_item_id(item_id), force=bool(force)))
 
 
-@operation(
-    name="mark_undone",
-    expose_as_mcp_tool=False,  # folded into complete_item; HTTP route retained
-    description="Re-open a previously completed task.",
-    path="/api/items/{item_id}/undone",
-    methods=("POST",),
-)
-async def mark_undone(svc: WriteService, item_id: str) -> dict[str, Any]:
+# HTTP-only (folded into complete_item on the MCP surface).
+@router.post("/api/items/{item_id}/undone")
+async def mark_undone(request: Request, item_id: str) -> dict[str, Any]:
     """Re-open a completed task."""
+    svc: WriteService = request.app.state.service
     return serialize_item(await svc.mark_undone(as_item_id(item_id)))
 
 
-@operation(
-    name="complete_item",
-    description=(
+@router.post(
+    "/api/items/{item_id}/complete",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Toggle a task's completion. Default marks it done; pass undo=true to "
         "re-open. Marking done refuses a note (non-task) or a task with "
         "unresolved blockers unless force=true. Example: finish task → "
         "{item_id}; reopen → {item_id, undo: true}."
     ),
-    path="/api/items/{item_id}/complete",
-    methods=("POST",),
 )
 async def complete_item(
-    svc: WriteService,
+    request: Request,
     item_id: str,
     undo: Annotated[bool, Body(False, embed=True)] = False,
     force: Annotated[bool, Body(False, embed=True)] = False,
 ) -> dict[str, Any]:
     """Consolidated done/undone toggle (mark_done/mark_undone stay HTTP-only)."""
+    svc: WriteService = request.app.state.service
     iid = as_item_id(item_id)
     if undo:
         return serialize_item(await svc.mark_undone(iid))
     return serialize_item(await svc.mark_done(iid, force=bool(force)))
 
 
-@operation(
-    name="snooze",
-    description=(
+@router.post(
+    "/api/items/{item_id}/snooze",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Hide item from default reads until a future time. 'until' accepts "
         "ISO 8601 (e.g. 2026-05-18T09:00:00+00:00) or natural language "
         "(e.g. 'tomorrow 9am')."
     ),
-    path="/api/items/{item_id}/snooze",
-    methods=("POST",),
 )
 async def snooze(
-    svc: WriteService,
+    request: Request,
     item_id: str,
     until: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
     """Snooze an item until the parsed ``until`` timestamp."""
+    svc: WriteService = request.app.state.service
     when = require_when("until", until)
     return serialize_item(await svc.snooze(as_item_id(item_id), when))
 
 
-@operation(
-    name="set_body",
-    expose_as_mcp_tool=False,  # folded into update_item; HTTP route retained
-    description="Replace an item's markdown body in one call. Use for note-style edits.",
-    path="/api/items/{item_id}/body",
-    methods=("PATCH",),
-)
+# HTTP-only PATCH (folded into update_item on the MCP surface).
+@router.patch("/api/items/{item_id}/body")
 async def set_body(
-    svc: WriteService,
+    request: Request,
     item_id: str,
     body: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
     """Replace an item's body in one call."""
+    svc: WriteService = request.app.state.service
     return serialize_item(await svc.set_body(as_item_id(item_id), body))
 
 
-@operation(
-    name="archive_item",
-    description=(
+@router.post(
+    "/api/items/{item_id}/archive",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Soft-delete (archive) an item. Hidden from default reads; visible "
         "with include_archived=true."
     ),
-    path="/api/items/{item_id}/archive",
-    methods=("POST",),
 )
-async def archive_item(svc: WriteService, item_id: str) -> dict[str, Any]:
+async def archive_item(request: Request, item_id: str) -> dict[str, Any]:
     """Archive an item; safe-delete that hides it from default reads."""
+    svc: WriteService = request.app.state.service
     await svc.archive_item(as_item_id(item_id))
     return {"ok": True}
 
 
-@operation(
-    name="update_item",
-    path="/api/items/{item_id}",
-    methods=("PATCH", "POST"),
-    description=(
+# update_item registers on both PATCH (canonical) and POST (deprecation alias).
+# The MCP tool rides only the FIRST decorator (PATCH) — otherwise Veloce would
+# try to register the same tool name twice.
+@router.patch(
+    "/api/items/{item_id}",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Edit an existing item. Pass only the fields to change:\n"
         "- title / body / is_task: core fields\n"
         "- due: ISO 8601 or natural language ('next friday'); pass \"\" to clear\n"
@@ -190,8 +177,9 @@ async def archive_item(svc: WriteService, item_id: str) -> dict[str, Any]:
         "{item_id, body: '...', add_tags: ['urgent']}."
     ),
 )
+@router.post("/api/items/{item_id}")
 async def update_item(
-    svc: WriteService,
+    request: Request,
     item_id: str,
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
@@ -210,6 +198,7 @@ async def update_item(
     order so the returned item reflects every mutation; each delegates to the
     existing service method, so there is no duplicated business logic.
     """
+    svc: WriteService = request.app.state.service
     iid = as_item_id(item_id)
     # Empty string on due / project_id = "clear this field", per the tool
     # description. Sugar for the explicit clear_due / clear_project booleans.
@@ -245,3 +234,6 @@ async def update_item(
         # current state so serialize_item always has an Item to work with.
         item = (await svc.get_item(iid)).item
     return serialize_item(item)
+
+
+__all__ = ["router"]

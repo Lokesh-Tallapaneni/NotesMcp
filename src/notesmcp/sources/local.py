@@ -15,10 +15,8 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.registry import source_provider
 
 
-@source_provider(name=SourceName.LOCAL.value, title="Local")
 class LocalSource:
     name = SourceName.LOCAL.value
     is_remote = False

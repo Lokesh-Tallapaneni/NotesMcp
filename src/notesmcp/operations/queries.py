@@ -1,26 +1,23 @@
-"""Read-side query operations.
-
-MCP-only operations use plain Python defaults rather than ``Body(...)``
-markers. Veloce's MCP argument binding does not propagate a marker's
-``default=`` value onto the handler kwarg for a pure ``@app.mcp_tool``
-(no HTTP route), so a missing argument arrives as ``None`` instead of
-the documented default. Routed operations (see ``items.py``) keep
-``Body`` markers because the HTTP body resolver uses them.
-"""
+"""Read-side query operations."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
+
+from veloce import APIRouter, Request
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import TagId, as_project_id
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_agent_context, serialize_item
-from notesmcp.registry import operation
+from notesmcp.web.guards import require_aggregator
 
 WriteService = AggregatorService | ItemService
+
+router = APIRouter(tags=["queries"])
 
 # Server-side pagination caps for the list-style read ops. Every dashboard
 # and enumeration op honours these so a hostile or accidental huge result
@@ -35,17 +32,33 @@ def _clip_limit(limit: int) -> int:
     return max(1, min(limit, MAX_LIMIT))
 
 
-@operation(
-    name="today",
-    methods=("GET", "POST"),  # GET is canonical (read); POST is a deprecation-window alias
-    description=(
+def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
+    """Validate wire order params against the allowed literals (422 on bad input)."""
+    if order_by not in ORDER_BY_COLUMN:
+        raise ValidationError(field="order_by", reason=f"must be one of {sorted(ORDER_BY_COLUMN)}")
+    if order not in ORDER_DIRECTION:
+        raise ValidationError(field="order", reason=f"must be one of {sorted(ORDER_DIRECTION)}")
+    return cast(OrderBy, order_by), cast(Order, order)
+
+
+# Read ops register on both GET (canonical) and POST (deprecation-window alias).
+# The MCP tool tag rides ONLY the first decorator (GET) so Veloce doesn't
+# collide on the tool name; POST is HTTP-only.
+
+
+@router.get(
+    "/api/today",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Daily triage view. Returns four buckets: overdue, due_today, "
         "snoozed_waking_today, recently_done (last 24h). Each bucket is capped "
         "at 500 rows; the per-bucket `truncated` flags say when the cap hit."
     ),
 )
-async def today(svc: WriteService) -> dict[str, Any]:
+@router.post("/api/today")
+async def today(request: Request) -> dict[str, Any]:
     """Return today's overdue / due / waking / recently-done buckets."""
+    svc: WriteService = request.app.state.service
     buckets = await svc.today()
     cap = MAX_LIMIT
     return {
@@ -64,21 +77,16 @@ async def today(svc: WriteService) -> dict[str, Any]:
     }
 
 
-@operation(
-    name="inbox",
-    expose_as_mcp_tool=False,  # HTTP-only; agents use find_items/sources instead
-    methods=("GET", "POST"),  # GET is canonical (read); POST is a deprecation-window alias
-    description=(
-        "Items with no project, not snoozed, not archived. Paginated with "
-        "limit/offset (defaults: limit=100, offset=0)."
-    ),
-)
+# HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
+@router.get("/api/inbox")
+@router.post("/api/inbox")
 async def inbox(
-    svc: WriteService,
+    request: Request,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
 ) -> dict[str, Any]:
     """Return items with no project assignment."""
+    svc: WriteService = request.app.state.service
     limit = _clip_limit(limit)
     items = await svc.inbox()
     window = items[offset : offset + limit]
@@ -88,17 +96,19 @@ async def inbox(
     }
 
 
-@operation(
-    name="review",
-    methods=("GET", "POST"),  # GET is canonical (read); POST is a deprecation-window alias
-    description=(
+@router.get(
+    "/api/review",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Weekly review buckets since a date. Returns created, completed, "
         "still_open, stale — each capped at 500. Per-bucket `truncated` flags "
         "indicate when the cap hit."
     ),
 )
-async def review(svc: WriteService, since: str) -> dict[str, Any]:
+@router.post("/api/review")
+async def review(request: Request, since: str) -> dict[str, Any]:
     """Return the review buckets since the given timestamp."""
+    svc: WriteService = request.app.state.service
     when = require_when("since", since)
     b = await svc.review(since=when)
     cap = MAX_LIMIT
@@ -116,21 +126,16 @@ async def review(svc: WriteService, since: str) -> dict[str, Any]:
     }
 
 
-@operation(
-    name="ready_to_work",
-    expose_as_mcp_tool=False,  # HTTP-only; agents use find_items/sources instead
-    methods=("GET", "POST"),  # GET is canonical (read); POST is a deprecation-window alias
-    description=(
-        "Open tasks whose every blocker is already done. Useful for "
-        "'what should I pick up next?'. Paginated: limit/offset (defaults: 100/0)."
-    ),
-)
+# HTTP-only.
+@router.get("/api/ready-to-work")
+@router.post("/api/ready-to-work")
 async def ready_to_work(
-    svc: WriteService,
+    request: Request,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
 ) -> dict[str, Any]:
     """Return open tasks whose blockers are all done."""
+    svc: WriteService = request.app.state.service
     limit = _clip_limit(limit)
     items = await svc.ready_to_work()
     window = items[offset : offset + limit]
@@ -140,22 +145,17 @@ async def ready_to_work(
     }
 
 
-@operation(
-    name="stale_tasks",
-    expose_as_mcp_tool=False,  # HTTP-only; agents use find_items/sources instead
-    methods=("GET", "POST"),  # GET is canonical (read); POST is a deprecation-window alias
-    description=(
-        "Open tasks not updated in min_age_days. Helps spot abandoned work. "
-        "Paginated: limit/offset (defaults: 100/0)."
-    ),
-)
+# HTTP-only.
+@router.get("/api/stale-tasks")
+@router.post("/api/stale-tasks")
 async def stale_tasks(
-    svc: WriteService,
+    request: Request,
     min_age_days: int = 14,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
 ) -> dict[str, Any]:
     """Return open tasks idle for at least ``min_age_days``."""
+    svc: WriteService = request.app.state.service
     limit = _clip_limit(limit)
     items = await svc.stale_open_tasks(min_age_days=min_age_days)
     window = items[offset : offset + limit]
@@ -165,25 +165,17 @@ async def stale_tasks(
     }
 
 
-@operation(
-    name="recent_activity",
-    expose_as_mcp_tool=False,  # HTTP-only; agents use find_items/sources instead
-    methods=("GET", "POST"),  # GET is canonical (read); POST is a deprecation-window alias
-    description=(
-        "Last N item events across the workspace: created / completed / archived / "
-        "edited. Returns {events: [{kind, item_id, title, occurred_at}, ...], "
-        "truncated} ordered newest first. Defaults: limit=10, offset=0."
-    ),
-)
+# HTTP-only.
+@router.get("/api/recent-activity")
+@router.post("/api/recent-activity")
 async def recent_activity(
-    svc: WriteService,
+    request: Request,
     limit: int = 10,
     offset: int = 0,
 ) -> dict[str, Any]:
     """Return the last ``limit`` item events newest-first."""
+    svc: WriteService = request.app.state.service
     limit = _clip_limit(limit)
-    # Overfetch to size the truncated flag without a second query; the extra
-    # row is discarded before serialization.
     events = await svc.recent_activity(limit=offset + limit + 1)
     window = events[offset : offset + limit]
     return {
@@ -200,30 +192,18 @@ async def recent_activity(
     }
 
 
-def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
-    """Validate wire order params against the allowed literals (422 on bad input)."""
-    from typing import cast
-
-    from notesmcp.core.errors import ValidationError
-
-    if order_by not in ORDER_BY_COLUMN:
-        raise ValidationError(field="order_by", reason=f"must be one of {sorted(ORDER_BY_COLUMN)}")
-    if order not in ORDER_DIRECTION:
-        raise ValidationError(field="order", reason=f"must be one of {sorted(ORDER_DIRECTION)}")
-    return cast(OrderBy, order_by), cast(Order, order)
-
-
-@operation(
-    name="find_items",
-    methods=("GET", "POST"),  # GET is canonical (read); POST is a deprecation-window alias
-    description=(
+@router.get(
+    "/api/find-items",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Filter items by project, tags, task/done flags, due window, etc. "
         "Returns {items, truncated}. Use this for any list-style read. Defaults "
         "hide archived items and snoozed items."
     ),
 )
+@router.post("/api/find-items")
 async def find_items(
-    svc: WriteService,
+    request: Request,
     project_id: str | None = None,
     tag_ids: list[str] | None = None,
     is_task: bool | None = None,
@@ -240,6 +220,7 @@ async def find_items(
     source: str | None = None,
 ) -> dict[str, Any]:
     """Filter items by the provided dimensions."""
+    svc: WriteService = request.app.state.service
     validated_order_by, validated_order = _validate_order(order_by, order)
     query = ItemQuery(
         project_id=as_project_id(project_id),
@@ -263,23 +244,25 @@ async def find_items(
     }
 
 
-@operation(
-    name="search",
-    methods=("GET", "POST"),  # GET is canonical (read); POST is a deprecation-window alias
-    description=(
+@router.get(
+    "/api/search",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Full-text search across item title and body. Returns matching live "
         "items, each with a highlighted snippet excerpt ([term] marks matches). "
         "Paginated: limit/offset (defaults: 50/0); limits above 500 are clipped."
     ),
 )
+@router.post("/api/search")
 async def search(
-    svc: WriteService,
+    request: Request,
     text: str,
     limit: int = 50,
     offset: int = 0,
     source: str | None = None,
 ) -> dict[str, Any]:
     """Full-text search across item title and body, with highlighted snippets."""
+    svc: WriteService = request.app.state.service
     limit = _clip_limit(limit)
     # Overfetch by one to detect additional pages without a count query.
     hits = await svc.search_with_snippets(text, limit=offset + limit + 1, source=source)
@@ -290,9 +273,10 @@ async def search(
     }
 
 
-@operation(
-    name="agent_context",
-    description=(
+@router.post(
+    "/api/agent-context",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "One-shot LLM briefing: overdue, due_today, assigned_to_me, inbox, stale, plus "
         "snoozed_waking_today, recently_done, source health and counts. Deduplicated by item id "
         "(an overdue assigned-to-me item appears only under overdue). Use as the FIRST call when "
@@ -300,29 +284,23 @@ async def search(
         "'anything urgent?' → call agent_context, then narrate the overdue + due_today "
         "buckets and mention the count of assigned_to_me items."
     ),
-    requires_aggregator=True,
 )
-async def agent_context(svc: AggregatorService) -> dict[str, Any]:
-    """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale.
-
-    Folded here from the retired ``operations/agent.py`` (F21) — it is a
-    read/briefing operation and belongs beside the other briefing-shaped
-    queries; a whole module for one 3-line handler was thinner than the
-    package's other members.
-    """
+async def agent_context(request: Request) -> dict[str, Any]:
+    """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
+    svc: AggregatorService = require_aggregator(
+        request.app.state.service, what="agent_context"
+    )
     ctx = await svc.agent_context()
     return serialize_agent_context(ctx)
 
 
-@operation(
-    name="backend_info",
-    expose_as_mcp_tool=False,  # HTTP-only; agents use find_items/sources instead
-    methods=("GET", "POST"),  # GET is canonical (read); POST is a deprecation-window alias
-    description=(
-        "Identity of the active storage backend: {backend, identity, is_remote}. "
-        "identity is a secrets-free dict (e.g. {repo: owner/name} for github)."
-    ),
-)
-async def backend_info(svc: WriteService) -> dict[str, Any]:
+# HTTP-only.
+@router.get("/api/backend-info")
+@router.post("/api/backend-info")
+async def backend_info(request: Request) -> dict[str, Any]:
     """Return the active backend identity."""
+    svc: WriteService = request.app.state.service
     return await svc.backend_info()  # type: ignore[return-value]
+
+
+__all__ = ["router"]

@@ -17,8 +17,7 @@ from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.provider import SourceProvider
 from notesmcp.core.errors import ConfigError
 from notesmcp.credentials.resolver import is_source_configured, resolve_all
-from notesmcp.registry import all_sources, get_source
-from notesmcp.registry.discovery import discover_all
+from notesmcp.sources._registry import all_sources, get_source
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -38,7 +37,6 @@ async def build_sources(
     Unknown names raise ``ConfigError``. Sources with missing required
     credentials are returned as ``UnconfiguredSource`` stubs.
     """
-    discover_all()
     out: dict[str, SourceProvider] = {}
     for name in names:
         entry = get_source(name)

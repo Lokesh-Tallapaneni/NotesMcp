@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Annotated, Any
 
-from veloce import Body, Request
+from veloce import APIRouter, Body, Request
 
 from notesmcp.agents.messaging import (
     LOOPBACK_PREFIX,
@@ -45,24 +45,13 @@ from notesmcp.agents.messaging import (
 )
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import AdapterError
-from notesmcp.core.services import ItemService
-from notesmcp.registry import operation
+from notesmcp.web.guards import require_aggregator
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.cache.unified import UnifiedCache
 
-WriteService = AggregatorService | ItemService
-
-
-def _require_aggregator(svc: WriteService) -> AggregatorService:
-    """Agent messaging needs the aggregator's UnifiedCache."""
-    if not isinstance(svc, AggregatorService):
-        raise AdapterError(
-            backend="agents",
-            message="agent messaging requires the aggregator (UnifiedCache backend)",
-        )
-    return svc
+router = APIRouter(tags=["agents"])
 
 
 def _identity(request: Request) -> str:
@@ -78,8 +67,10 @@ def _identity(request: Request) -> str:
     return LOOPBACK_PREFIX
 
 
-def _cache_and_wake(svc: WriteService, request: Request) -> tuple[UnifiedCache, WakeRegistry]:
-    agg = _require_aggregator(svc)
+def _cache_and_wake(request: Request) -> tuple[UnifiedCache, WakeRegistry]:
+    agg: AggregatorService = require_aggregator(
+        request.app.state.service, what="agent messaging"
+    )
     wake = getattr(request.app.state, "wake_registry", None)
     if wake is None:
         raise AdapterError(
@@ -89,14 +80,18 @@ def _cache_and_wake(svc: WriteService, request: Request) -> tuple[UnifiedCache, 
     return agg.cache, wake
 
 
-def _event_publisher(svc: WriteService) -> EventPublisher:
+def _event_publisher(request: Request) -> EventPublisher:
     """Return the aggregator's `publish_event` callable for out-of-process fanout."""
-    return _require_aggregator(svc).publish_event
+    agg: AggregatorService = require_aggregator(
+        request.app.state.service, what="agent messaging"
+    )
+    return agg.publish_event
 
 
-@operation(
-    name="agent_register",
-    description=(
+@router.post(
+    "/api/agents/register",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "AGENT MESSAGING — START HERE. You are connected to a NotesMCP server "
         "that brokers messages between MULTIPLE AI AGENTS. You are very likely "
         "NOT the only agent here. Call this FIRST every session to introduce "
@@ -108,17 +103,13 @@ def _event_publisher(svc: WriteService) -> EventPublisher:
         "API-key prefix (unspoofable); display_name is for humans. "
         "Idempotent — safe to re-call on every session start."
     ),
-    path="/api/agents/register",
-    methods=("POST",),
-    requires_aggregator=True,
 )
 async def agent_register(
-    svc: WriteService,
     request: Request,
     display_name: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
     """Set the caller's display name for the agent directory."""
-    cache, _ = _cache_and_wake(svc, request)
+    cache, _ = _cache_and_wake(request)
     me = await msg_register(cache, prefix=_identity(request), display_name=display_name)
     others = [a for a in await msg_list_agents(cache) if a.prefix != me.prefix]
     return {
@@ -138,9 +129,10 @@ async def agent_register(
     }
 
 
-@operation(
-    name="agent_send",
-    description=(
+@router.post(
+    "/api/agents/send",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Send a message to ANOTHER AI agent connected to this NotesMCP server. "
         "to_prefix is their API-key prefix from `agent_list_agents`. Optional "
         "reply_to threads onto a prior message. The recipient must have "
@@ -149,19 +141,15 @@ async def agent_register(
         "capped at 64 KiB. If you don't see the agent you want, call "
         "`agent_list_agents` again — peers come and go."
     ),
-    path="/api/agents/send",
-    methods=("POST",),
-    requires_aggregator=True,
 )
 async def agent_send(
-    svc: WriteService,
     request: Request,
     to_prefix: Annotated[str, Body(embed=True)],
     body: Annotated[str, Body(embed=True)],
     reply_to: Annotated[str | None, Body(embed=True)] = None,
 ) -> dict[str, Any]:
     """Send a message to another agent."""
-    cache, wake = _cache_and_wake(svc, request)
+    cache, wake = _cache_and_wake(request)
     msg = await msg_send(
         cache,
         wake,
@@ -169,14 +157,15 @@ async def agent_send(
         to_prefix=to_prefix,
         body=body,
         reply_to=reply_to,
-        publish_event=_event_publisher(svc),
+        publish_event=_event_publisher(request),
     )
     return asdict(msg)
 
 
-@operation(
-    name="agent_recv",
-    description=(
+@router.post(
+    "/api/agents/recv",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Receive messages from other agents OR BLOCK waiting for one. "
         "wait_secs=0 returns any pending messages immediately (poll). "
         "wait_secs>0 BLOCKS this tool call up to that many seconds (cap 60s) "
@@ -186,19 +175,15 @@ async def agent_send(
         "saw to skip rows. Returning [] after a timeout is NORMAL (just "
         "means no one wrote to you in that window) — re-call to keep waiting."
     ),
-    path="/api/agents/recv",
-    methods=("POST",),
-    requires_aggregator=True,
 )
 async def agent_recv(
-    svc: WriteService,
     request: Request,
     from_prefix: Annotated[str | None, Body(embed=True)] = None,
     after_message_id: Annotated[str | None, Body(embed=True)] = None,
     wait_secs: Annotated[int, Body(embed=True)] = 0,
 ) -> dict[str, Any]:
     """Receive (or wait for) messages for the caller."""
-    cache, wake = _cache_and_wake(svc, request)
+    cache, wake = _cache_and_wake(request)
     msgs = await msg_recv(
         cache,
         wake,
@@ -213,9 +198,10 @@ async def agent_recv(
     }
 
 
-@operation(
-    name="agent_ack",
-    description=(
+@router.post(
+    "/api/agents/ack",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Acknowledge reading a message another agent sent you. Call this "
         "after you finish processing a message from agent_recv. Important: "
         "ack feeds backpressure — a sender accumulating 1000+ unacked "
@@ -224,24 +210,21 @@ async def agent_recv(
         "else's message raises NotFoundError (you can only ack messages "
         "addressed to YOU)."
     ),
-    path="/api/agents/ack",
-    methods=("POST",),
-    requires_aggregator=True,
 )
 async def agent_ack(
-    svc: WriteService,
     request: Request,
     message_id: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
     """Mark a message as read."""
-    cache, _ = _cache_and_wake(svc, request)
+    cache, _ = _cache_and_wake(request)
     msg = await msg_ack(cache, prefix=_identity(request), message_id=message_id)
     return asdict(msg)
 
 
-@operation(
-    name="agent_list_agents",
-    description=(
+@router.get(
+    "/api/agents/list",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "DISCOVER PEERS — list every AI agent currently registered on this "
         "NotesMCP server, ordered by most-recently-seen first. Use this to "
         "find out who you can talk to (other Claudes, GPT/Codex instances, "
@@ -250,16 +233,10 @@ async def agent_ack(
         "`last_seen_at`. The response also includes a `you` field with your "
         "own identity for self-check."
     ),
-    path="/api/agents/list",
-    methods=("GET",),
-    requires_aggregator=True,
 )
-async def agent_list_agents(
-    svc: WriteService,
-    request: Request,
-) -> dict[str, Any]:
+async def agent_list_agents(request: Request) -> dict[str, Any]:
     """List every registered agent + your own identity for self-check."""
-    cache, _ = _cache_and_wake(svc, request)
+    cache, _ = _cache_and_wake(request)
     my_prefix = _identity(request)
     agents = await msg_list_agents(cache)
     return {
@@ -269,9 +246,10 @@ async def agent_list_agents(
     }
 
 
-@operation(
-    name="agent_list_messages",
-    description=(
+@router.get(
+    "/api/agents/messages",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "Show conversation history with another agent — both directions of "
         "the thread (you->them AND them->you), newest first. Use this for "
         "context recovery on session start (e.g. 'what did Codex and I "
@@ -279,19 +257,15 @@ async def agent_list_agents(
         "oldest id from a previous page). The next_cursor in the response "
         "is the right value for the next page's before_message_id."
     ),
-    path="/api/agents/messages",
-    methods=("GET",),
-    requires_aggregator=True,
 )
 async def agent_list_messages(
-    svc: WriteService,
     request: Request,
     with_prefix: str,
     limit: int = 50,
     before_message_id: str | None = None,
 ) -> dict[str, Any]:
     """Paged history of the (you, with_prefix) thread."""
-    cache, _ = _cache_and_wake(svc, request)
+    cache, _ = _cache_and_wake(request)
     msgs = await msg_list_messages(
         cache,
         prefix=_identity(request),
@@ -305,9 +279,10 @@ async def agent_list_messages(
     }
 
 
-@operation(
-    name="agent_drain_inbox",
-    description=(
+@router.post(
+    "/api/agents/drain",
+    expose_as_mcp_tool=True,
+    mcp_description=(
         "PUSH-HANDLER SHORTHAND. Fetch up to `max_messages` (default 500, hard "
         "cap 500) unacked messages addressed to YOU AND ack them in one atomic "
         "call. Use this from a push handler (e.g. a Monitor watching the "
@@ -318,17 +293,13 @@ async def agent_list_messages(
         "remain (call again to drain the rest). An empty list means nothing "
         "was pending. Idempotent."
     ),
-    path="/api/agents/drain",
-    methods=("POST",),
-    requires_aggregator=True,
 )
 async def agent_drain_inbox(
-    svc: WriteService,
     request: Request,
     max_messages: Annotated[int, Body(500, embed=True)] = 500,
 ) -> dict[str, Any]:
     """Fetch + ack unacked messages for the caller (bounded per call)."""
-    cache, _ = _cache_and_wake(svc, request)
+    cache, _ = _cache_and_wake(request)
     # Overfetch by one to detect that more messages are queued without a
     # second round-trip; drop the sentinel before the caller sees it.
     cap = max(1, min(max_messages, 500))
@@ -337,3 +308,6 @@ async def agent_drain_inbox(
     if truncated:
         msgs = msgs[:cap]
     return {"messages": [asdict(m) for m in msgs], "truncated": truncated}
+
+
+__all__ = ["router"]

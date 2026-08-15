@@ -26,7 +26,6 @@ from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.registry import source_provider
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
@@ -40,7 +39,6 @@ _BASE_URL = "https://api.github.com"
 _API_VERSION = "2022-11-28"
 
 
-@source_provider(name=SourceName.GITHUB.value, title="GitHub")
 class GitHubSource:
     name = SourceName.GITHUB.value
     is_remote = True

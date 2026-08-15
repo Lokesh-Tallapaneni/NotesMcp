@@ -30,7 +30,6 @@ from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.registry import source_provider
 from notesmcp.sources._html import html_to_markdown
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._sync_runner import track_sync
@@ -75,7 +74,6 @@ def _rewrite_attachment_url(src: str, alt: str) -> tuple[str, str]:
     return f"/api/sources/azure/attachment/{guid}{qs}", alt
 
 
-@source_provider(name=SourceName.AZURE.value, title="Azure DevOps")
 class AzureSource:
     name = SourceName.AZURE.value
     is_remote = True

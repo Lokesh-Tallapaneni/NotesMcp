@@ -30,7 +30,6 @@ from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.registry import source_provider
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
@@ -43,7 +42,6 @@ logger = logging.getLogger(__name__)
 _BACKEND = SourceName.NOTION.value
 
 
-@source_provider(name=SourceName.NOTION.value, title="Notion")
 class NotionSource:
     name = SourceName.NOTION.value
     is_remote = True

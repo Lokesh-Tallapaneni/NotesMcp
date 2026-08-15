@@ -46,10 +46,8 @@ def _missing_env_vars_for_backend(backend: str) -> list[str]:
     Walks the source registry instead of hand-listing fields so a new required
     credential in any source schema is enforced at startup automatically.
     """
-    from notesmcp.registry import all_sources
-    from notesmcp.registry.discovery import discover_all
+    from notesmcp.sources._registry import all_sources
 
-    discover_all()
     entry = next((e for e in all_sources() if e.name == backend), None)
     if entry is None:  # pragma: no cover - guarded by storage_backend Literal
         return []

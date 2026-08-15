@@ -29,7 +29,8 @@ from notesmcp.config import Settings
 from notesmcp.core.services import ItemService
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.observability import metrics
-from notesmcp.registry import mount_all
+from notesmcp.observability.operation_metrics import operation_metrics_hook
+from notesmcp.operations import router as operations_router
 from notesmcp.security.api_key_middleware import build_api_key_gate
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
@@ -350,7 +351,14 @@ def create_app(
         )
 
     register_error_handlers(app)
-    mount_all(app, service)
+    # Every @router-registered operation is mounted here. HTTP routes go on
+    # the app; routes tagged expose_as_mcp_tool=True are also exposed as MCP
+    # tools when app.mount_mcp() is called by the entry point.
+    app.include_router(operations_router)
+    # Per-operation metrics + structured log line, transport-agnostic —
+    # fires on both HTTP requests and MCP tool calls (Veloce's
+    # add_instrumentation contract).
+    app.add_instrumentation(operation_metrics_hook)
     app.include_router(routes_main.router)
     # Settings routes depend on aggregator-only state (_sources, _credential_store).
     # ItemService-backed deployments don't expose them — leave /settings unmounted (404).

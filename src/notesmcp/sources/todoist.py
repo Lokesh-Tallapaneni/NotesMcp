@@ -31,7 +31,6 @@ from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id, new_project_id, new_tag_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.registry import source_provider
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
 
@@ -46,7 +45,6 @@ _BACKEND = SourceName.TODOIST.value
 _RESOURCE_TYPES = ["items", "projects"]
 
 
-@source_provider(name=SourceName.TODOIST.value, title="Todoist")
 class TodoistSource:
     name = SourceName.TODOIST.value
     is_remote = True
