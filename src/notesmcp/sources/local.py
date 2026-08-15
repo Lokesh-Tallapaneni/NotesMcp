@@ -13,13 +13,14 @@ from typing import ClassVar
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.registry import source_provider
 
 
-@source_provider(name="local", title="Local")
+@source_provider(name=SourceName.LOCAL.value, title="Local")
 class LocalSource:
-    name = "local"
+    name = SourceName.LOCAL.value
     is_remote = False
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
         source="local",

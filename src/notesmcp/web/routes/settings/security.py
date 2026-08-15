@@ -12,14 +12,13 @@ from __future__ import annotations
 import hmac
 import logging
 import os
-from collections.abc import Awaitable, Callable
-from functools import wraps
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import quote
 
 from veloce import (
     APIRouter,
     JSONResponse,
+    Middleware,
     RedirectResponse,
     Request,
     Response,
@@ -159,36 +158,48 @@ def current_csrf_token(request: Request) -> str:
     return csrf_token(request.cookies.get(COOKIE_NAME), master_key=_current_master_key(request))
 
 
-def require_master_session(
-    handler: Callable[..., Awaitable[Any]],
-) -> Callable[..., Awaitable[Any]]:
-    """Redirect to /settings/login when no valid session cookie is present.
+class SettingsAuthMiddleware(Middleware):
+    """Session + CSRF gate for every ``/settings/*`` route.
 
-    Also enforces CSRF on state-changing methods — every authenticated POST/
-    PUT/PATCH/DELETE must present the cookie-bound token (hidden form field
-    or X-CSRF header). Protects the dashboard even when it is exposed beyond
-    localhost, where SameSite alone is insufficient.
+    Replaces the per-handler ``@require_master_session`` decorator that used
+    to guard 9 individual handlers. The rule is uniform — "everything under
+    /settings/* except login/logout needs a valid session, and every
+    state-changing method under that scope needs a matching CSRF token" — so
+    it lives in one middleware instead of being reasserted per route.
+
+    Non-``/settings`` paths early-exit in O(1). Public settings paths
+    (``/settings/login``, ``/settings/logout``) are exempt because they have
+    no session yet (login) or must always work (logout).
     """
 
-    @wraps(handler)
-    async def wrapped(request: Request, *args: Any, **kwargs: Any) -> Any:
+    _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset(
+        {"/settings/login", "/settings/logout"}
+    )
+    _STATE_CHANGING: ClassVar[frozenset[str]] = frozenset(
+        {"POST", "PUT", "PATCH", "DELETE"}
+    )
+
+    async def process_request(self, request: Request) -> Response | None:
+        path = request.url.path
+        if not path.startswith("/settings"):
+            return None
+        if path in self._EXEMPT_PATHS:
+            return None
         mk = _current_master_key(request)
         cookie = request.cookies.get(COOKIE_NAME)
         if not verify(cookie, master_key=mk):
             return RedirectResponse(
-                url=f"/settings/login?next={quote(str(request.url.path))}",
+                url=f"/settings/login?next={quote(path)}",
                 status_code=303,
             )
-        if request.method in _STATE_CHANGING_METHODS:
+        if request.method in self._STATE_CHANGING:
             presented = await _presented_csrf_token(request)
             if not verify_csrf(presented, cookie, master_key=mk):
                 return JSONResponse(
                     {"code": "csrf_failed", "message": "missing or invalid CSRF token"},
                     status_code=403,
                 )
-        return await handler(request, *args, **kwargs)
-
-    return wrapped
+        return None
 
 
 router = APIRouter(tags=["settings", "security"])
@@ -283,7 +294,6 @@ async def logout_post(request: Request) -> Any:
 
 
 @router.get("/settings/security")
-@require_master_session
 async def security_get(request: Request) -> Any:
     store = getattr(request.app.state, "app_settings_store", None)
     if store is None:
@@ -296,7 +306,6 @@ async def security_get(request: Request) -> Any:
 
 
 @router.post("/settings/security")
-@require_master_session
 async def security_post(request: Request) -> Any:
     from notesmcp.security.settings_store import AppSettings
 
@@ -323,10 +332,10 @@ async def security_post(request: Request) -> Any:
 
 
 __all__ = [
+    "SettingsAuthMiddleware",
     "_current_master_key",
     "_safe_next_path",
     "current_csrf_token",
-    "require_master_session",
     "router",
     "settings_error",
 ]

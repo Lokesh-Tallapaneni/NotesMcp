@@ -6,13 +6,13 @@ from typing import Any
 
 from veloce import APIRouter, RedirectResponse, Request
 
-from notesmcp.web.routes.settings.security import require_master_session
-
+# Auth is enforced by SettingsAuthMiddleware (see settings/security.py) —
+# every /settings/* path except /login and /logout requires a valid session
+# cookie, and every state-changing method also requires the CSRF token.
 router = APIRouter(tags=["settings", "api-keys"])
 
 
 @router.get("/settings/security/api-keys")
-@require_master_session
 async def api_keys_get(request: Request) -> Any:
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.security import api_keys as ak
@@ -26,7 +26,6 @@ async def api_keys_get(request: Request) -> Any:
 
 
 @router.post("/settings/security/api-keys")
-@require_master_session
 async def api_keys_post(request: Request) -> Any:
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.security import api_keys as ak
@@ -64,7 +63,6 @@ async def api_keys_post(request: Request) -> Any:
 
 
 @router.post("/settings/security/api-keys/{prefix}/revoke")
-@require_master_session
 async def api_keys_revoke_post(request: Request) -> Any:
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.security import api_keys as ak

@@ -10,7 +10,7 @@ from veloce import APIRouter, Request
 
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.trial import trial_health_check
-from notesmcp.web.routes.settings.security import require_master_session, settings_error
+from notesmcp.web.routes.settings.security import settings_error
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,6 @@ def _schema_for(name: str, src: Any) -> CredentialSchema | None:
 
 
 @router.get("/settings")
-@require_master_session
 async def settings_index(request: Request) -> Any:
     from notesmcp.aggregator.service import AggregatorService
 
@@ -76,7 +75,6 @@ async def settings_index(request: Request) -> Any:
 
 
 @router.post("/settings/{source}")
-@require_master_session
 async def settings_source_post(request: Request) -> Any:
     from notesmcp.aggregator.service import AggregatorService
 

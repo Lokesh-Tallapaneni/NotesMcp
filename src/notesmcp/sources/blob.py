@@ -22,6 +22,7 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.ids import new_item_id
+from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import source_provider
 from notesmcp.sources._sync_runner import track_sync
@@ -322,7 +323,7 @@ def _parse_payload(data: bytes) -> dict[str, Any]:
 # SourceProvider conformance contract every other source satisfies. They are
 # instance-thin: the heavy lifting stays on ``BlobSource``; constructing one
 # returns a configured ``BlobSource`` rather than a subclass instance.
-@source_provider(name="dropbox", title="Dropbox")
+@source_provider(name=SourceName.DROPBOX.value, title="Dropbox")
 class DropboxSource(BlobSource):
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = DROPBOX_CREDENTIAL_SCHEMA
 
@@ -333,7 +334,7 @@ class DropboxSource(BlobSource):
         return await BlobSource.from_credentials_dropbox(cache=cache, creds=creds)
 
 
-@source_provider(name="s3", title="Amazon S3")
+@source_provider(name=SourceName.S3.value, title="Amazon S3")
 class S3Source(BlobSource):
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = S3_CREDENTIAL_SCHEMA
 
@@ -344,7 +345,7 @@ class S3Source(BlobSource):
         return await BlobSource.from_credentials_s3(cache=cache, creds=creds)
 
 
-@source_provider(name="gdrive", title="Google Drive")
+@source_provider(name=SourceName.GDRIVE.value, title="Google Drive")
 class GDriveSource(BlobSource):
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = GDRIVE_CREDENTIAL_SCHEMA
 

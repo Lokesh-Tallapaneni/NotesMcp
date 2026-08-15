@@ -8,7 +8,7 @@ constants live in their sibling modules.
 
 from __future__ import annotations
 
-from veloce import APIRouter, RedirectResponse, Veloce
+from veloce import APIRouter, RedirectResponse
 
 from notesmcp.web.routes import console as routes_console
 from notesmcp.web.routes import dashboard as routes_dashboard
@@ -43,11 +43,6 @@ router.include_router(routes_items.router)
 router.include_router(routes_console.router)
 
 
-def register(app: Veloce) -> None:
-    """Back-compat entry point — ``app.include_router(router)`` is preferred."""
-    app.include_router(router)
-
-
 __all__ = [
     "SSE_HEARTBEAT_SECS",
     "WEBHOOK_MAX_BODY_BYTES",
@@ -57,6 +52,5 @@ __all__ = [
     "_WEBHOOK_DELIVERY_SEEN",
     "_sniff_image_type",
     "_spawn_bg",
-    "register",
     "router",
 ]

@@ -28,6 +28,7 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
+from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import source_provider
 from notesmcp.sources._html import html_to_markdown
@@ -40,7 +41,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_BACKEND = "azure"
+_BACKEND = SourceName.AZURE.value
 _DEFAULT_DONE_STATES = frozenset({"Closed", "Done", "Resolved", "Completed"})
 
 # Azure DevOps attachment URLs always include this segment followed by a GUID.
@@ -74,9 +75,9 @@ def _rewrite_attachment_url(src: str, alt: str) -> tuple[str, str]:
     return f"/api/sources/azure/attachment/{guid}{qs}", alt
 
 
-@source_provider(name="azure", title="Azure DevOps")
+@source_provider(name=SourceName.AZURE.value, title="Azure DevOps")
 class AzureSource:
-    name = "azure"
+    name = SourceName.AZURE.value
     is_remote = True
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(

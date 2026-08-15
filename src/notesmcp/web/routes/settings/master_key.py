@@ -8,11 +8,7 @@ from typing import Any
 from veloce import APIRouter, RedirectResponse, Request
 
 from notesmcp.security.session import COOKIE_NAME
-from notesmcp.web.routes.settings.security import (
-    _current_master_key,
-    require_master_session,
-    settings_error,
-)
+from notesmcp.web.routes.settings.security import _current_master_key, settings_error
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +16,6 @@ router = APIRouter(tags=["settings", "master-key"])
 
 
 @router.get("/settings/security/master-key")
-@require_master_session
 async def master_key_get(request: Request) -> Any:
     mk_obj = getattr(request.app.state, "master_key", None)
     return request.app.state.templates.TemplateResponse(
@@ -35,7 +30,6 @@ async def master_key_get(request: Request) -> Any:
 
 
 @router.post("/settings/security/master-key")
-@require_master_session
 async def master_key_post(request: Request) -> Any:
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.credentials.master_key import MasterKey, rotate_to

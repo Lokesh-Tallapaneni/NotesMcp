@@ -267,6 +267,10 @@ def create_app(
         overrides=_RATE_LIMIT_OVERRIDES,
         name="ratelimit",
     )
+    # Session + CSRF gate for every /settings/* path (except /login and
+    # /logout). Replaces the per-handler @require_master_session decorator
+    # that used to sit on 9 individual handlers.
+    app.add_middleware(routes_settings.SettingsAuthMiddleware, name="settings_auth")
 
     # The gating middleware needs the aggregator's UnifiedCache as its
     # backing store. ItemService (used by direct-backend deployments and a
@@ -354,7 +358,7 @@ def create_app(
     # ItemService-backed deployments don't expose them — leave /settings unmounted (404).
     if isinstance(service, AggregatorService):
         app.include_router(routes_settings.router)
-        routes_agents_ws.register(app, service)
+        app.include_router(routes_agents_ws.router)
     # Streamable-HTTP MCP transport at /mcp for remote clients (Claude Code,
     # Cursor over the network). The stdio transport keeps running in the
     # separate notesmcp-mcp binary for local subprocess clients. The same

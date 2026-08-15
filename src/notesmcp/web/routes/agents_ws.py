@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Final
 
-from veloce import Veloce, WebSocket, WebSocketDisconnect
+from veloce import APIRouter, WebSocket, WebSocketDisconnect
 
 from notesmcp.agents.messaging import (
     AGENT_MESSAGE_EVENT_TYPE,
@@ -67,52 +67,60 @@ def _token_from_ws(ws: WebSocket) -> str | None:
     return None
 
 
-def register(app: Veloce, svc: WriteService) -> None:
-    """Mount ``/api/agents/ws`` on the Veloce app."""
+router = APIRouter(tags=["agents", "ws"])
 
-    @app.websocket("/api/agents/ws")
-    async def _agents_ws(ws: WebSocket) -> None:
-        agg = require_aggregator(svc, what="agents_ws")
-        cache = agg.cache
 
-        token = _token_from_ws(ws)
-        loopback = _is_loopback(ws)
-        prefix: str | None = None
+@router.websocket("/api/agents/ws")
+async def agents_ws(ws: WebSocket) -> None:
+    # ASGI-standard app handle — WebSocket doesn't expose `.app` directly in
+    # Veloce, so we go through scope. The scope is populated by ASGI on
+    # every ws upgrade.
+    app = ws.scope["app"] if ws.scope else None
+    if app is None:
+        await ws.close(code=1011, reason="no_asgi_scope")
+        return
+    svc: WriteService = app.state.service
+    agg = require_aggregator(svc, what="agents_ws")
+    cache = agg.cache
 
-        if token is not None:
-            key = await verify(cache, token=token)
-            if key is None:
-                await ws.close(code=_CLOSE_INVALID_TOKEN, reason="invalid_api_key")
-                return
-            prefix = key.prefix
-        elif loopback:
-            # Same trust model as the HTTP gate — loopback callers without a
-            # key fall back to the reserved identity.
-            prefix = LOOPBACK_PREFIX
+    token = _token_from_ws(ws)
+    loopback = _is_loopback(ws)
+    prefix: str | None = None
+
+    if token is not None:
+        key = await verify(cache, token=token)
+        if key is None:
+            await ws.close(code=_CLOSE_INVALID_TOKEN, reason="invalid_api_key")
+            return
+        prefix = key.prefix
+    elif loopback:
+        # Same trust model as the HTTP gate — loopback callers without a key
+        # fall back to the reserved identity.
+        prefix = LOOPBACK_PREFIX
+    else:
+        if not await has_any_active_key(cache):
+            await ws.close(code=_CLOSE_NO_KEYS, reason="no_api_keys")
         else:
-            if not await has_any_active_key(cache):
-                await ws.close(code=_CLOSE_NO_KEYS, reason="no_api_keys")
-            else:
-                await ws.close(code=_CLOSE_INVALID_TOKEN, reason="missing_api_key")
-            return
+            await ws.close(code=_CLOSE_INVALID_TOKEN, reason="missing_api_key")
+        return
 
-        await ws.accept()
-        try:
-            async with agg.subscribe_events() as queue:
-                while True:
-                    event: dict[str, Any] = await queue.get()
-                    if event.get("type") != AGENT_MESSAGE_EVENT_TYPE:
-                        continue
-                    if event.get("recipient_prefix") != prefix:
-                        continue
-                    await ws.send_json(
-                        {
-                            "id": event.get("message_id"),
-                            "from_prefix": event.get("from_prefix"),
-                        }
-                    )
-        except WebSocketDisconnect:
-            return
+    await ws.accept()
+    try:
+        async with agg.subscribe_events() as queue:
+            while True:
+                event: dict[str, Any] = await queue.get()
+                if event.get("type") != AGENT_MESSAGE_EVENT_TYPE:
+                    continue
+                if event.get("recipient_prefix") != prefix:
+                    continue
+                await ws.send_json(
+                    {
+                        "id": event.get("message_id"),
+                        "from_prefix": event.get("from_prefix"),
+                    }
+                )
+    except WebSocketDisconnect:
+        return
 
 
-__all__ = ["register"]
+__all__ = ["router"]

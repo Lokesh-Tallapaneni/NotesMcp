@@ -29,6 +29,7 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id, new_project_id, new_tag_id
+from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.registry import source_provider
 from notesmcp.sources._sync_runner import track_sync
@@ -39,15 +40,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_BACKEND = "todoist"
+_BACKEND = SourceName.TODOIST.value
 # Pull projects alongside items so the dashboard's projects panel populates and
 # each task gets a project_id matching its Todoist project.
 _RESOURCE_TYPES = ["items", "projects"]
 
 
-@source_provider(name="todoist", title="Todoist")
+@source_provider(name=SourceName.TODOIST.value, title="Todoist")
 class TodoistSource:
-    name = "todoist"
+    name = SourceName.TODOIST.value
     is_remote = True
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(

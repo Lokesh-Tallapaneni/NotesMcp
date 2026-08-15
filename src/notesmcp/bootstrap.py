@@ -88,6 +88,9 @@ def _require(settings: Settings, field: str, backend: str) -> Any:
 
 async def build_adapter(settings: Settings) -> StorageAdapter:
     backend = settings.storage_backend
+    # Dispatch keyed by the SourceName enum so a rename of "github" → "gh"
+    # would surface as one central diff, not eight scattered string edits.
+    # sqlite/postgres are local-storage backends (no SourceName member).
     if backend == "sqlite":
         adapter: StorageAdapter = SQLiteAdapter(path=settings.sqlite_path)
     elif backend == "postgres":
@@ -96,7 +99,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             pool_min=settings.postgres_pool_min,
             pool_max=settings.postgres_pool_max,
         )
-    elif backend == "github":
+    elif backend == SourceName.GITHUB.value:
         from notesmcp.adapters.github import GitHubAdapter
 
         adapter = GitHubAdapter(
@@ -106,7 +109,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             cache_path=settings.github_cache_path,
             request_timeout=settings.github_request_timeout,
         )
-    elif backend == "todoist":
+    elif backend == SourceName.TODOIST.value:
         from notesmcp.adapters.todoist import TodoistAdapter
 
         adapter = TodoistAdapter(
@@ -114,7 +117,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             cache_path=settings.todoist_cache_path,
             request_timeout=settings.todoist_request_timeout,
         )
-    elif backend == "azure":
+    elif backend == SourceName.AZURE.value:
         from notesmcp.adapters.azure import AzureDevOpsAdapter
 
         adapter = AzureDevOpsAdapter(
@@ -124,7 +127,7 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             cache_path=settings.azure_cache_path,
             request_timeout=settings.azure_request_timeout,
         )
-    elif backend == "notion":
+    elif backend == SourceName.NOTION.value:
         from notesmcp.adapters.notion import NotionAdapter
 
         adapter = NotionAdapter(
@@ -133,21 +136,21 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             cache_path=settings.notion_cache_path,
             request_timeout=settings.notion_request_timeout,
         )
-    elif backend == "dropbox":
+    elif backend == SourceName.DROPBOX.value:
         from notesmcp.adapters.blob import BlobAdapter
 
         adapter = BlobAdapter.for_store(
-            "dropbox",
+            SourceName.DROPBOX.value,
             cache_path=settings.blob_cache_path,
             token=_require(settings, "dropbox_token", backend),
             path=settings.dropbox_path,
             request_timeout=settings.blob_request_timeout,
         )
-    elif backend == "s3":
+    elif backend == SourceName.S3.value:
         from notesmcp.adapters.blob import BlobAdapter
 
         adapter = BlobAdapter.for_store(
-            "s3",
+            SourceName.S3.value,
             cache_path=settings.blob_cache_path,
             bucket=_require(settings, "s3_bucket", backend),
             key=settings.s3_key,
@@ -156,11 +159,11 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
             secret_access_key=_require(settings, "s3_secret_access_key", backend),
             request_timeout=settings.blob_request_timeout,
         )
-    elif backend == "gdrive":
+    elif backend == SourceName.GDRIVE.value:
         from notesmcp.adapters.blob import BlobAdapter
 
         adapter = BlobAdapter.for_store(
-            "gdrive",
+            SourceName.GDRIVE.value,
             cache_path=settings.blob_cache_path,
             token=_require(settings, "gdrive_token", backend),
             file_id=_require(settings, "gdrive_file_id", backend),
