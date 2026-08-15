@@ -23,6 +23,7 @@ from notesmcp.aggregator.provider import (
     SourceProvider,
     SourceStatus,
     SyncResult,
+    WebhookAcceptingSource,
     WebhookResult,
     is_local,
 )
@@ -55,6 +56,7 @@ from notesmcp.core.views import (
     ActivityEvent,
     ItemView,
     ReviewBuckets,
+    SearchHit,
     TodayBuckets,
     classify_activity,
 )
@@ -121,6 +123,10 @@ class AgentContextCounts:
 
 # Bulk-op response shapes — see bulk_snooze / bulk_archive / bulk_tag.
 BULK_SKIPPED_REPORT_CAP = 50
+# Max in-flight per-item ops inside one bulk call. Modest on purpose: each
+# remote op still serializes on its provider's per-source lock; this mainly
+# overlaps ops across DIFFERENT sources and the local-cache writes.
+BULK_CONCURRENCY = 8
 MAX_BULK_LIMIT = 1000
 
 
@@ -330,6 +336,17 @@ class AggregatorService:
                 changed_item_ids=[],
                 detail=f"unknown source: {source}",
             )
+        # F11: narrow via capability protocol instead of trusting the
+        # optional method to exist. A source that lacks handle_webhook is
+        # simply not a WebhookAcceptingSource; the receiver route reports
+        # accepted=False and no runtime AttributeError surfaces.
+        if not isinstance(src, WebhookAcceptingSource):
+            return WebhookResult(
+                accepted=False,
+                triggered_sync=False,
+                changed_item_ids=[],
+                detail=f"source does not support webhooks: {source}",
+            )
         secret = await self.resolve_credential(source, "webhook_secret")
         try:
             result: WebhookResult = await src.handle_webhook(
@@ -405,7 +422,7 @@ class AggregatorService:
             logger.info("rebuilt_source", extra={"source": name})
 
     async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
-        rows = await self._cache.find_items_raw(source=source, assigned_to_me=True)
+        rows = await self._cache.find_item_rows(source=source, assigned_to_me=True)
         return [_row_to_item(r) for r in rows]
 
     async def sync_all(self) -> dict[str, SyncResult]:
@@ -571,7 +588,7 @@ class AggregatorService:
         those buckets after a webhook still counts as "still assigned" rather
         than a phantom delta.
         """
-        rows = await self._cache.find_items_raw(
+        rows = await self._cache.find_item_rows(
             source=name,
             assigned_to_me=True,
             include_archived=True,
@@ -620,7 +637,7 @@ class AggregatorService:
         self, query: ItemQuery | None = None, *, source: str | None = None
     ) -> list[Item]:
         q = query or ItemQuery()
-        rows = await self._cache.find_items_raw(
+        rows = await self._cache.find_item_rows(
             source=source,
             is_task=q.is_task,
             done=q.done,
@@ -902,20 +919,46 @@ class AggregatorService:
                 field="query",
                 reason=f"bulk operation exceeds limit ({MAX_BULK_LIMIT}); narrow your filter",
             )
+        # Bounded parallelism: remote-backed items each cost a network
+        # round-trip; running them strictly sequentially made a 500-item bulk
+        # ~500x RTT. A small semaphore keeps provider rate limits and the
+        # per-source write locks happy while collapsing wall time. Results
+        # are collected per-item and folded in match order so the skip
+        # report stays deterministic.
+        semaphore = asyncio.Semaphore(BULK_CONCURRENCY)
+
+        async def _one(item_id: ItemId) -> BaseException | None:
+            async with semaphore:
+                try:
+                    await op(item_id)
+                except ReadOnlyError as e:
+                    return e
+                except Exception as e:
+                    # Collect, don't cancel siblings mid-remote-write.
+                    return e
+                return None
+
+        # return_exceptions=True so one item's transient failure (network
+        # timeout, AdapterError, ValidationError) doesn't cancel up to
+        # BULK_CONCURRENCY-1 sibling coroutines mid-remote-write, which
+        # would leave the local cache diverged from the provider.
+        outcomes = await asyncio.gather(
+            *(_one(item.id) for item in matches), return_exceptions=True
+        )
         applied = 0
         skipped = 0
         skipped_items: list[BulkSkip] = []
-        for item in matches:
-            try:
-                await op(item.id)
-            except ReadOnlyError as e:
-                skipped += 1
-                if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
-                    skipped_items.append(
-                        BulkSkip(item_id=str(item.id), source=e.source, reason="read_only")
-                    )
+        for item, err in zip(matches, outcomes, strict=True):
+            if err is None:
+                applied += 1
                 continue
-            applied += 1
+            skipped += 1
+            if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
+                reason = "read_only" if isinstance(err, ReadOnlyError) else type(err).__name__
+                src = err.source if isinstance(err, ReadOnlyError) else item.source
+                skipped_items.append(
+                    BulkSkip(item_id=str(item.id), source=src, reason=reason)
+                )
         duration_ms = int((self._clock() - t0).total_seconds() * 1000)
         return BulkResult(
             matched=len(matches),
@@ -928,53 +971,58 @@ class AggregatorService:
     async def list_projects(
         self, *, include_archived: bool = False, source: str | None = None
     ) -> list[Project]:
-        rows = await self._cache.list_projects_raw(source=source)
+        rows = await self._cache.list_project_rows(source=source)
         projects = [_row_to_project(r) for r in rows]
         if not include_archived:
             projects = [p for p in projects if not p.archived]
         return projects
 
     async def list_tags(self) -> list[Tag]:
-        rows = await self._cache.list_tags_raw()
+        rows = await self._cache.list_tag_rows()
         return [_row_to_tag(r) for r in rows]
 
-    async def update_item(self, *args: Any, **kwargs: Any) -> Item:
-        """Edit fields on a local item.
+    async def update_item(
+        self,
+        item_id: ItemId | str,
+        *,
+        title: str | None = None,
+        body: str | None = None,
+        is_task: bool | None = None,
+    ) -> Item:
+        """Edit user-editable fields on a local item.
 
-        Accepted call shapes (for ItemService parity):
-          - update_item(item_id, title=..., body=..., is_task=...)
-          - update_item(item_id=..., title=..., body=..., is_task=...)
-          - update_item(item_id=..., **arbitrary_fields)  # internal use
+        F4 removed the ``*args, **kwargs`` signature and its dead
+        ``**arbitrary_fields`` branch (an unvalidated write path into the
+        items table with no live caller and no static coverage). The two
+        real shapes — positional or keyword ``item_id`` — both bind against
+        this signature; passing an unknown kwarg now fails at the call site
+        the way any other typed method does.
         """
-        item_id = str(args[0]) if args and "item_id" not in kwargs else str(kwargs.pop("item_id"))
-        title = kwargs.pop("title", None)
-        body = kwargs.pop("body", None)
-        is_task = kwargs.pop("is_task", None)
-
-        row = await self._cache.get_item_raw(item_id)
+        iid = str(item_id)
+        row = await self._cache.get_item_row(iid)
         if row is None:
-            raise NotFoundError(f"item not found: {item_id}")
+            raise NotFoundError(f"item not found: {iid}")
         if not is_local(str(row["source"])):
-            raise ReadOnlyError(source=str(row["source"]), item_id=item_id)
+            raise ReadOnlyError(source=str(row["source"]), item_id=iid)
 
-        # Service-shaped path: title/body/is_task validation.
-        if title is not None or body is not None or is_task is not None:
-            new_title = row["title"] if title is None else validate_title(str(title))
-            fields: dict[str, Any] = {
-                "title": new_title,
-                "updated_at": self._clock().isoformat(),
-            }
-            if body is not None:
-                fields["body"] = body
-            if is_task is not None:
-                fields["is_task"] = is_task
-        else:
-            fields = dict(kwargs)
+        fields: dict[str, Any] = {"updated_at": self._clock().isoformat()}
+        fields["title"] = row["title"] if title is None else validate_title(str(title))
+        if body is not None:
+            fields["body"] = body
+        if is_task is not None:
+            fields["is_task"] = is_task
 
         merged = {**row, **fields}
         await self._write_local_row(merged)
-        updated = await self._cache.get_item_raw(item_id)
-        assert updated is not None
+        updated = await self._cache.get_item_row(iid)
+        if updated is None:
+            # F13: post-write assert became an explicit AdapterError. The
+            # row vanished between our write and the read-back — either a
+            # concurrent DELETE or a torn cache; surface it at the origin.
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"item {iid} vanished between update and read-back",
+            )
         return _row_to_item(updated)
 
     async def _write_local_row(self, merged: dict[str, Any]) -> None:
@@ -1027,7 +1075,7 @@ class AggregatorService:
         )
 
     async def _require_item(self, item_id: str) -> dict[str, Any]:
-        row = await self._cache.get_item_raw(item_id)
+        row = await self._cache.get_item_row(item_id)
         if row is None:
             raise NotFoundError(f"item not found: {item_id}")
         return row
@@ -1069,7 +1117,7 @@ class AggregatorService:
             raise ReadOnlyError(source=source_name, item_id=str(row["id"])) from e
 
     async def _require_local_project(self, project_id: str) -> dict[str, Any]:
-        row = await self._cache.get_project_raw(project_id)
+        row = await self._cache.get_project_row(project_id)
         if row is None:
             raise NotFoundError(f"project not found: {project_id}")
         if not is_local(str(row["source"])):
@@ -1092,7 +1140,7 @@ class AggregatorService:
         body = body or ""
         effective_title = validate_title(title or first_line(body))
         if project_id is not None:
-            proj = await self._cache.get_project_raw(str(project_id))
+            proj = await self._cache.get_project_row(str(project_id))
             if proj is None:
                 raise NotFoundError(f"project not found: {project_id}")
         if snoozed_until is not None and snoozed_until <= self._clock():
@@ -1125,8 +1173,13 @@ class AggregatorService:
         )
         for tid in tag_ids:
             await self._cache.add_item_tag(item_id=str(new_id), tag_id=str(tid))
-        row = await self._cache.get_item_raw(str(new_id))
-        assert row is not None
+        row = await self._cache.get_item_row(str(new_id))
+        if row is None:
+            # F13: post-write invariant → AdapterError.
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"item {new_id} vanished immediately after create",
+            )
         item = _row_to_item(row)
         return _replace_tag_ids(item, tag_ids)
 
@@ -1152,8 +1205,14 @@ class AggregatorService:
                 await self._write_cache_row(merged)
         else:
             await self._write_cache_row(merged)
-        updated = await self._cache.get_item_raw(str(item_id))
-        assert updated is not None
+        updated = await self._cache.get_item_row(str(item_id))
+        if updated is None:
+            # F13: post-write invariant → explicit AdapterError so a torn
+            # cache surfaces at its origin with the item id.
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"item {item_id} vanished between write and read-back",
+            )
         return await self._enrich(_row_to_item(updated))
 
     async def set_body(self, item_id: ItemId, body: str) -> Item:
@@ -1177,7 +1236,7 @@ class AggregatorService:
         if not force:
             unresolved: list[ItemId] = []
             for bid in await self._cache.list_blockers(item_id=str(item_id)):
-                blocker_row = await self._cache.get_item_raw(bid)
+                blocker_row = await self._cache.get_item_row(bid)
                 if blocker_row is not None and not bool(blocker_row["done"]):
                     unresolved.append(ItemId(bid))
             if unresolved:
@@ -1218,8 +1277,14 @@ class AggregatorService:
             "updated_at": now.isoformat(),
         }
         await self._write_local_row(merged)
-        updated = await self._cache.get_item_raw(str(item_id))
-        assert updated is not None
+        updated = await self._cache.get_item_row(str(item_id))
+        if updated is None:
+            # F13: post-write invariant → explicit AdapterError so a torn
+            # cache surfaces at its origin with the item id.
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"item {item_id} vanished between write and read-back",
+            )
         return await self._enrich(_row_to_item(updated))
 
     async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
@@ -1336,8 +1401,13 @@ class AggregatorService:
                     },
                 )
                 raise
-        refreshed = await self._cache.get_item_raw(str(item_id))
-        assert refreshed is not None
+        refreshed = await self._cache.get_item_row(str(item_id))
+        if refreshed is None:
+            # F13: post-write invariant → explicit AdapterError.
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"item {item_id} vanished between remote write and read-back",
+            )
         return await self._enrich(_row_to_item(refreshed))
 
     async def remove_remote_label(self, item_id: ItemId, label: str) -> Item:
@@ -1369,8 +1439,13 @@ class AggregatorService:
                     },
                 )
                 raise
-        refreshed = await self._cache.get_item_raw(str(item_id))
-        assert refreshed is not None
+        refreshed = await self._cache.get_item_row(str(item_id))
+        if refreshed is None:
+            # F13: post-write invariant → explicit AdapterError.
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"item {item_id} vanished between remote write and read-back",
+            )
         return await self._enrich(_row_to_item(refreshed))
 
     # --- organize -------------------------------------------------------
@@ -1378,7 +1453,7 @@ class AggregatorService:
     async def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item:
         row = await self._require_local(str(item_id))
         if project_id is not None:
-            proj = await self._cache.get_project_raw(str(project_id))
+            proj = await self._cache.get_project_row(str(project_id))
             if proj is None:
                 raise NotFoundError(f"project not found: {project_id}")
         now = self._clock()
@@ -1388,8 +1463,14 @@ class AggregatorService:
             "updated_at": now.isoformat(),
         }
         await self._write_local_row(merged)
-        updated = await self._cache.get_item_raw(str(item_id))
-        assert updated is not None
+        updated = await self._cache.get_item_row(str(item_id))
+        if updated is None:
+            # F13: post-write invariant → explicit AdapterError so a torn
+            # cache surfaces at its origin with the item id.
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"item {item_id} vanished between write and read-back",
+            )
         return await self._enrich(_row_to_item(updated))
 
     async def add_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
@@ -1400,8 +1481,14 @@ class AggregatorService:
         now = self._clock()
         merged = {**row, "updated_at": now.isoformat()}
         await self._write_local_row(merged)
-        updated = await self._cache.get_item_raw(str(item_id))
-        assert updated is not None
+        updated = await self._cache.get_item_row(str(item_id))
+        if updated is None:
+            # F13: post-write invariant → explicit AdapterError so a torn
+            # cache surfaces at its origin with the item id.
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"item {item_id} vanished between write and read-back",
+            )
         return await self._enrich(_row_to_item(updated))
 
     async def remove_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
@@ -1414,17 +1501,23 @@ class AggregatorService:
         now = self._clock()
         merged = {**row, "updated_at": now.isoformat()}
         await self._write_local_row(merged)
-        updated = await self._cache.get_item_raw(str(item_id))
-        assert updated is not None
+        updated = await self._cache.get_item_row(str(item_id))
+        if updated is None:
+            # F13: post-write invariant → explicit AdapterError so a torn
+            # cache surfaces at its origin with the item id.
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"item {item_id} vanished between write and read-back",
+            )
         return await self._enrich(_row_to_item(updated))
 
     async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         # Both items must exist; either being remote is fine for reads but
         # the edge itself is recorded locally and only meaningful for local
         # items. Match ItemService: existence-check both sides.
-        if await self._cache.get_item_raw(str(blocker_id)) is None:
+        if await self._cache.get_item_row(str(blocker_id)) is None:
             raise NotFoundError(f"item not found: {blocker_id}")
-        if await self._cache.get_item_raw(str(blocked_id)) is None:
+        if await self._cache.get_item_row(str(blocked_id)) is None:
             raise NotFoundError(f"item not found: {blocked_id}")
         await self._cache.add_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
 
@@ -1447,9 +1540,9 @@ class AggregatorService:
         if from_item_id == to_item_id:
             raise ValidationError(field="to_item_id", reason="cannot link an item to itself")
         kind = _coerce_link_type(link_type)
-        if await self._cache.get_item_raw(from_item_id) is None:
+        if await self._cache.get_item_row(from_item_id) is None:
             raise NotFoundError(f"item not found: {from_item_id}")
-        if await self._cache.get_item_raw(to_item_id) is None:
+        if await self._cache.get_item_row(to_item_id) is None:
             raise NotFoundError(f"item not found: {to_item_id}")
         await self._cache.add_link(
             from_item_id=from_item_id,
@@ -1479,7 +1572,7 @@ class AggregatorService:
         incoming_rows = await self._cache.list_links_to(item_id)
         outgoing: list[dict[str, Any]] = []
         for row in outgoing_rows:
-            other = await self._cache.get_item_raw(row["to_item_id"])
+            other = await self._cache.get_item_row(row["to_item_id"])
             outgoing.append(
                 {
                     "item_id": row["to_item_id"],
@@ -1491,7 +1584,7 @@ class AggregatorService:
             )
         incoming: list[dict[str, Any]] = []
         for row in incoming_rows:
-            other = await self._cache.get_item_raw(row["from_item_id"])
+            other = await self._cache.get_item_row(row["from_item_id"])
             incoming.append(
                 {
                     "item_id": row["from_item_id"],
@@ -1509,7 +1602,7 @@ class AggregatorService:
         if not name.strip():
             raise ValidationError(field="name", reason="must not be empty")
         if parent_id is not None:
-            parent = await self._cache.get_project_raw(str(parent_id))
+            parent = await self._cache.get_project_row(str(parent_id))
             if parent is None:
                 raise NotFoundError(f"project not found: {parent_id}")
         now = self._clock()
@@ -1524,8 +1617,12 @@ class AggregatorService:
             created_at=now,
             updated_at=now,
         )
-        row = await self._cache.get_project_raw(str(pid))
-        assert row is not None
+        row = await self._cache.get_project_row(str(pid))
+        if row is None:
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"project {pid} vanished immediately after create",
+            )
         return _row_to_project(row)
 
     async def rename_project(self, project_id: ProjectId, name: str) -> Project:
@@ -1543,14 +1640,18 @@ class AggregatorService:
             created_at=_iso_to_dt(row["created_at"]),
             updated_at=now,
         )
-        updated = await self._cache.get_project_raw(str(project_id))
-        assert updated is not None
+        updated = await self._cache.get_project_row(str(project_id))
+        if updated is None:
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"project {project_id} vanished between write and read-back",
+            )
         return _row_to_project(updated)
 
     async def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
         row = await self._require_local_project(str(project_id))
         if new_parent_id is not None:
-            parent = await self._cache.get_project_raw(str(new_parent_id))
+            parent = await self._cache.get_project_row(str(new_parent_id))
             if parent is None:
                 raise NotFoundError(f"project not found: {new_parent_id}")
         now = self._clock()
@@ -1564,8 +1665,12 @@ class AggregatorService:
             created_at=_iso_to_dt(row["created_at"]),
             updated_at=now,
         )
-        updated = await self._cache.get_project_raw(str(project_id))
-        assert updated is not None
+        updated = await self._cache.get_project_row(str(project_id))
+        if updated is None:
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"project {project_id} vanished between write and read-back",
+            )
         return _row_to_project(updated)
 
     async def archive_project(self, project_id: ProjectId) -> None:
@@ -1583,7 +1688,7 @@ class AggregatorService:
         )
 
     async def get_project(self, project_id: ProjectId) -> Project:
-        row = await self._cache.get_project_raw(str(project_id))
+        row = await self._cache.get_project_row(str(project_id))
         if row is None:
             raise NotFoundError(f"project not found: {project_id}")
         return _row_to_project(row)
@@ -1591,16 +1696,16 @@ class AggregatorService:
     # --- read parity ----------------------------------------------------
 
     async def get_item(self, item_id: ItemId) -> ItemView:
-        row = await self._cache.get_item_raw(str(item_id))
+        row = await self._cache.get_item_row(str(item_id))
         if row is None:
             raise NotFoundError(f"item not found: {item_id}")
         item = _row_to_item(row)
         project_name: str | None = None
         if item.project_id is not None:
-            proj = await self._cache.get_project_raw(str(item.project_id))
+            proj = await self._cache.get_project_row(str(item.project_id))
             project_name = proj["name"] if proj else None
         tag_id_list = await self._cache.get_item_tag_ids(str(item_id))
-        all_tags = await self._cache.list_tags_raw()
+        all_tags = await self._cache.list_tag_rows()
         tags_by_id = {t["id"]: t["name"] for t in all_tags}
         tag_names = tuple(sorted(tags_by_id[tid] for tid in tag_id_list if tid in tags_by_id))
         blockers = tuple(ItemId(b) for b in await self._cache.list_blockers(item_id=str(item_id)))
@@ -1617,8 +1722,14 @@ class AggregatorService:
         )
 
     async def search(self, text: str, limit: int = 50, *, source: str | None = None) -> list[Item]:
-        rows = await self._cache.search_items_raw(text, limit=limit, source=source)
+        rows = await self._cache.search_item_rows(text, limit=limit, source=source)
         return [_row_to_item(r) for r in rows]
+
+    async def search_with_snippets(
+        self, text: str, limit: int = 50, *, source: str | None = None
+    ) -> list[SearchHit]:
+        pairs = await self._cache.search_items_with_snippets(text, limit=limit, source=source)
+        return [SearchHit(item=_row_to_item(r), snippet=snip) for r, snip in pairs]
 
     async def review(self, since: datetime) -> ReviewBuckets:
         all_items = await self.find_items(ItemQuery(limit=10_000))
@@ -1649,8 +1760,7 @@ class AggregatorService:
         # is old" chip with an active Sync Now button that has nothing to sync.
         # That reads to the user as a persistent sync failure.
         configured_remote = any(
-            s.is_remote and not isinstance(s, UnconfiguredSource)
-            for s in self._sources.values()
+            s.is_remote and not isinstance(s, UnconfiguredSource) for s in self._sources.values()
         )
         return {
             "backend": ",".join(names),
@@ -1692,7 +1802,11 @@ class AggregatorService:
         await self._cache.upsert_tag(id=str(tid), name=name)
         # The upsert may have collapsed onto an existing row with a different id.
         actual = await self._cache.get_tag_by_name(name)
-        assert actual is not None
+        if actual is None:
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"tag {name!r} not visible after upsert",
+            )
         return _row_to_tag(actual)
 
     async def _enrich(self, item: Item) -> Item:

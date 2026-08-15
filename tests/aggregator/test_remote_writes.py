@@ -139,7 +139,7 @@ async def test_mark_done_remote_routes_to_provider_then_updates_cache(
     item = await svc.mark_done("R1")  # type: ignore[arg-type]
     assert item.done is True
     assert gh.calls == [("mark_done", {"external_id": "42"})]
-    row = await cache.get_item_raw("R1")
+    row = await cache.get_item_row("R1")
     assert row is not None
     assert row["done"] == 1
     # Cache row must keep its remote provenance — not get rewritten as local.
@@ -163,7 +163,7 @@ async def test_remote_failure_does_not_update_cache(cache: UnifiedCache) -> None
     )
     with pytest.raises(AdapterError):
         await svc.mark_done("R1")  # type: ignore[arg-type]
-    row = await cache.get_item_raw("R1")
+    row = await cache.get_item_row("R1")
     assert row is not None
     assert row["done"] == 0
 
@@ -380,7 +380,7 @@ async def test_concurrent_sync_does_not_clobber_remote_write(cache: UnifiedCache
     assert item.done is True
 
     # Final cache state reflects the user's write, not the stale sync snapshot.
-    row = await cache.get_item_raw("R_RACE")
+    row = await cache.get_item_row("R_RACE")
     assert row is not None
     assert row["done"] == 1
     assert gh.calls == [("mark_done", {"external_id": "42"})]

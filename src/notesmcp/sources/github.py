@@ -125,7 +125,7 @@ class GitHubSource:
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_items_raw(source="github")
+        rows = await self._cache.find_item_rows(source="github")
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,

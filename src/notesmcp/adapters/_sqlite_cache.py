@@ -29,18 +29,56 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, TypeVar
 
 import aiosqlite
 
-from notesmcp.core.errors import AdapterError, ConflictError
+from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
+from notesmcp.core.ids import TagId
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Order, OrderBy
+
+F = TypeVar("F", bound=Callable[..., Awaitable[Any]])
+
+
+def integrity_to_conflict(method: F) -> F:
+    """Translate `sqlite3.IntegrityError` at an adapter write into `ConflictError`.
+
+    Apply to any cache method that writes rows the domain sees. The decorator
+    fails closed: an unguarded write is visible in review as a missing
+    `@integrity_to_conflict` on a method that plainly writes, rather than an
+    absent entry in a hand-maintained tuple three files away
+    (see F1 in docs/refactor-design.md).
+
+    Do NOT stack on methods that already dispatch IntegrityError into a more
+    specific subclass (e.g. `NotFoundError` on FK violation) — those keep
+    their bespoke `except sqlite3.IntegrityError` for the disambiguation.
+    """
+
+    @wraps(method)
+    async def wrapper(self: PerBackendSqliteCache, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return await method(self, *args, **kwargs)
+        except sqlite3.IntegrityError as e:
+            entity = method.__name__.removeprefix("upsert_").removeprefix("create_")
+            raise ConflictError(
+                f"{self._BACKEND} {entity} cache write failed: {e}"
+            ) from e
+
+    wrapper._integrity_wrapped = True  # type: ignore[attr-defined]
+    return wrapper  # type: ignore[return-value]
 
 
 def _wrap_integrity_to_conflict(
     method: Callable[..., Awaitable[None]], name: str
 ) -> Callable[..., Awaitable[None]]:
-    """Translate `sqlite3.IntegrityError` into `ConflictError` for an upsert method."""
+    """Legacy wrapper kept for the __init_subclass__ upsert auto-decoration path.
+
+    F1 introduces the explicit `@integrity_to_conflict` decorator as the
+    preferred mechanism. This variant stays until `_INTEGRITY_WRAPPED_UPSERTS`
+    is retired at every backend (call sites must switch to the decorator
+    first). Same behavior — differs only in signature (name is passed
+    explicitly so the tuple-driven wrapping can look up methods by string).
+    """
 
     @wraps(method)
     async def wrapper(self: PerBackendSqliteCache, row: dict[str, Any]) -> None:
@@ -74,6 +112,10 @@ class SqliteCacheBase:
         await conn.execute("PRAGMA journal_mode=WAL")
         await conn.execute("PRAGMA foreign_keys=ON")
         await conn.execute("PRAGMA synchronous=NORMAL")
+        # Writers back off up to 5 s on a locked DB instead of failing with
+        # SQLITE_BUSY immediately — the web app, background sync, and MCP
+        # callers all write to the same file concurrently.
+        await conn.execute("PRAGMA busy_timeout=5000")
         self._conn = conn
 
     async def close(self) -> None:
@@ -392,6 +434,127 @@ class PerBackendSqliteCache(SqliteCacheBase):
                 for field in self._LOCAL_ONLY_FIELDS:
                     row[field] = existing[field]
         await self.upsert_item(row)
+
+    # ------------------------------------------------------------------
+    # Prefix-only reads/writes hoisted from per-backend subclasses (F5)
+    #
+    # These bodies were previously copy-pasted across azure/github/notion/
+    # todoist/blob caches, differing only in the SQL prefix. They now live
+    # here parameterized by `_TABLE_PREFIX`. Table names never come from
+    # caller input — only from a ClassVar the subclass sets, same as
+    # `find_item_rows` above.
+    # ------------------------------------------------------------------
+
+    async def get_item_row(self, item_id: str) -> dict[str, Any] | None:
+        """Return one item row by id, including archived rows, or None."""
+        items = f"{self._TABLE_PREFIX}_items"
+        conn = self._require_conn()
+        async with conn.execute(f"SELECT * FROM {items} WHERE id = ?", (item_id,)) as cur:
+            row = await cur.fetchone()
+        return dict(row) if row else None
+
+    async def set_item_archived(self, item_id: str, archived: bool) -> None:
+        """Flip the `archived` flag on an item row. No-op if the row is absent."""
+        items = f"{self._TABLE_PREFIX}_items"
+        conn = self._require_conn()
+        await conn.execute(
+            f"UPDATE {items} SET archived = ?, updated_at = ? WHERE id = ?",
+            (1 if archived else 0, datetime.now(UTC).isoformat(), item_id),
+        )
+
+    async def get_tag_id_by_name(self, name: str) -> str | None:
+        """Return a tag id by name, or None when the tag is absent."""
+        tags = f"{self._TABLE_PREFIX}_tags"
+        conn = self._require_conn()
+        async with conn.execute(f"SELECT id FROM {tags} WHERE name = ?", (name,)) as cur:
+            row = await cur.fetchone()
+        return row[0] if row else None
+
+    async def get_tag_name(self, tag_id: str) -> str | None:
+        """Return a tag name by id, or None when the tag is absent."""
+        tags = f"{self._TABLE_PREFIX}_tags"
+        conn = self._require_conn()
+        async with conn.execute(f"SELECT name FROM {tags} WHERE id = ?", (tag_id,)) as cur:
+            row = await cur.fetchone()
+        return row[0] if row else None
+
+    async def list_tag_rows(self) -> list[dict[str, Any]]:
+        """Return every tag row ordered by name (ascending)."""
+        tags = f"{self._TABLE_PREFIX}_tags"
+        conn = self._require_conn()
+        async with conn.execute(f"SELECT * FROM {tags} ORDER BY name") as cur:
+            rows = await cur.fetchall()
+        return [dict(r) for r in rows]
+
+    async def list_project_rows(self, include_archived: bool = False) -> list[dict[str, Any]]:
+        """Return project rows ordered by lowered name. include_archived defaults off."""
+        table = self._PROJECTS_TABLE
+        if table is None:
+            return []
+        conn = self._require_conn()
+        sql = f"SELECT * FROM {table}"
+        if not include_archived:
+            sql += " WHERE archived = 0"
+        sql += " ORDER BY LOWER(name)"
+        async with conn.execute(sql) as cur:
+            rows = await cur.fetchall()
+        return [dict(r) for r in rows]
+
+    @integrity_to_conflict
+    async def set_item_tag_ids(self, item_id: str, tag_ids: set[str]) -> None:
+        """Replace the full tag set for an item in one transaction."""
+        item_tags = f"{self._TABLE_PREFIX}_item_tags"
+        conn = self._require_conn()
+        await conn.execute(f"DELETE FROM {item_tags} WHERE item_id = ?", (item_id,))
+        await conn.executemany(
+            f"INSERT INTO {item_tags}(item_id, tag_id) VALUES (?, ?)",
+            [(item_id, tid) for tid in tag_ids],
+        )
+
+    async def get_item_tag_ids(self, item_id: str) -> frozenset[str]:
+        """Return the tag-id set attached to `item_id`."""
+        item_tags = f"{self._TABLE_PREFIX}_item_tags"
+        conn = self._require_conn()
+        async with conn.execute(
+            f"SELECT tag_id FROM {item_tags} WHERE item_id = ?", (item_id,)
+        ) as cur:
+            rows = await cur.fetchall()
+        return frozenset(r[0] for r in rows)
+
+    async def get_sync_state(self, key: str) -> str | None:
+        """Read one row from the {prefix}_sync_state key/value table."""
+        table = f"{self._TABLE_PREFIX}_sync_state"
+        conn = self._require_conn()
+        async with conn.execute(f"SELECT value FROM {table} WHERE key = ?", (key,)) as cur:
+            row = await cur.fetchone()
+        return row[0] if row else None
+
+    async def set_sync_state(self, key: str, value: str) -> None:
+        """Upsert one row into the {prefix}_sync_state key/value table."""
+        table = f"{self._TABLE_PREFIX}_sync_state"
+        conn = self._require_conn()
+        await conn.execute(
+            f"INSERT INTO {table}(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+
+    async def resolve_tag_names(self, tag_ids: frozenset[TagId]) -> list[str]:
+        """Map tag ids to names in one read; raise NotFoundError on any missing id.
+
+        Batched form of the 4 copies of `_resolve_tag_names` /
+        `_resolve_label_names` that lived in the per-backend adapters (F19).
+        Preserves the frozenset-iteration-order behavior of the originals —
+        which id appears in the error message is already non-deterministic.
+        """
+        by_id = {r["id"]: r["name"] for r in await self.list_tag_rows()}
+        names: list[str] = []
+        for tid in tag_ids:
+            name = by_id.get(str(tid))
+            if name is None:
+                raise NotFoundError(f"tag {tid} not found")
+            names.append(name)
+        return names
 
     # ------------------------------------------------------------------
     # Dependency CRUD

@@ -41,7 +41,7 @@ class LocalSource:
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_items_raw(source="local")
+        rows = await self._cache.find_item_rows(source="local")
         return SourceStatus(
             name=self.name,
             last_sync_at=None,

@@ -135,7 +135,7 @@ class NotionSource:
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_items_raw(source=self.name)
+        rows = await self._cache.find_item_rows(source=self.name)
         resets_at = delta_seconds_to_wallclock(self._client.ratelimit_resets_at)
         return SourceStatus(
             name=self.name,

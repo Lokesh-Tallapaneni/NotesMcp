@@ -123,7 +123,7 @@ async def test_mark_done_remote_item_returns_updated_item() -> None:
         done=False,
     )
     server = await make_server(svc)
-    out = await mcp_call(server, "mark_done", item_id="R1")
+    out = await mcp_call(server, "complete_item", item_id="R1")
     assert out["done"] is True
     assert gh.calls == ["mark_done"]
 
@@ -145,7 +145,7 @@ async def test_set_body_on_unsupported_source_returns_read_only() -> None:
     )
     server = await make_server(svc)
     with pytest.raises(McpToolError) as ei:
-        await mcp_call(server, "mark_done", item_id="R2")
+        await mcp_call(server, "complete_item", item_id="R2")
     assert ei.value.code == "read_only"
 
 
@@ -197,7 +197,7 @@ async def test_mark_done_on_unconfigured_source_via_mcp_returns_source_not_confi
     )
     server = await make_server(svc)
     with pytest.raises(McpToolError) as ei:
-        await mcp_call(server, "mark_done", item_id="R5")
+        await mcp_call(server, "complete_item", item_id="R5")
     assert ei.value.code == "source_not_configured"
 
 

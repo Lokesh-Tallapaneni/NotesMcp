@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import Any
 
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
@@ -10,6 +11,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
+from notesmcp.core.models import ALL_SOURCE_NAMES, SourceName
 from notesmcp.core.ports import StorageAdapter
 from notesmcp.credentials.master_key import MasterKey, load_or_generate
 from notesmcp.credentials.store import CredentialStore
@@ -20,19 +22,11 @@ logger = logging.getLogger(__name__)
 # Legacy single-backend names that map to the new "local" aggregator source.
 _LEGACY_LOCAL_BACKENDS = frozenset({"sqlite", "postgres"})
 # Legacy 'blob' splits by storage_backend into a concrete blob source name.
-_BLOB_BACKEND_TO_SOURCE = {"dropbox": "dropbox", "s3": "s3", "gdrive": "gdrive"}
-# Default when neither NOTESMCP_SOURCES nor a legacy backend env is set: register
-# all sources so the dashboard shows every card. Unconfigured ones are stubs.
-_ALL_SOURCES: tuple[str, ...] = (
-    "local",
-    "github",
-    "notion",
-    "azure",
-    "todoist",
-    "dropbox",
-    "s3",
-    "gdrive",
-)
+_BLOB_BACKEND_TO_SOURCE: dict[str, str] = {
+    SourceName.DROPBOX.value: SourceName.DROPBOX.value,
+    SourceName.S3.value: SourceName.S3.value,
+    SourceName.GDRIVE.value: SourceName.GDRIVE.value,
+}
 
 
 def _rewrite_legacy_blob(name: str, settings: Settings) -> str:
@@ -71,114 +65,112 @@ def _resolve_source_names(settings: Settings) -> list[str]:
         if not backend_set:
             # Default Settings.storage_backend is "sqlite" — treat it as "no
             # explicit user choice" and register every source as a stub.
-            return list(_ALL_SOURCES)
-        return ["local"]
+            return list(ALL_SOURCE_NAMES)
+        return [SourceName.LOCAL.value]
     if backend in _BLOB_BACKEND_TO_SOURCE:
         return [_BLOB_BACKEND_TO_SOURCE[backend]]
     return [backend]
 
 
+def _require(settings: Settings, field: str, backend: str) -> Any:
+    """Return a required Settings field or raise ConfigError explaining why.
+
+    F13 replaced the ``assert settings.X is not None`` narrowing dance with
+    an explicit error that names the field and the backend, so operators see
+    ``postgres_url is required for storage_backend='postgres'`` instead of
+    ``AssertionError`` — and the check does not vanish under ``python -O``.
+    """
+    value = getattr(settings, field)
+    if value is None:
+        raise ConfigError(f"{field} is required for storage_backend={backend!r}")
+    return value
+
+
 async def build_adapter(settings: Settings) -> StorageAdapter:
-    if settings.storage_backend == "sqlite":
+    backend = settings.storage_backend
+    if backend == "sqlite":
         adapter: StorageAdapter = SQLiteAdapter(path=settings.sqlite_path)
-    elif settings.storage_backend == "postgres":
-        assert settings.postgres_url is not None  # validated by Settings
+    elif backend == "postgres":
         adapter = PostgresAdapter(
-            url=settings.postgres_url,
+            url=_require(settings, "postgres_url", backend),
             pool_min=settings.postgres_pool_min,
             pool_max=settings.postgres_pool_max,
         )
-    elif settings.storage_backend == "github":
+    elif backend == "github":
         from notesmcp.adapters.github import GitHubAdapter
 
-        assert settings.github_token is not None  # validated by Settings
-        assert settings.github_owner is not None
-        assert settings.github_repo is not None
         adapter = GitHubAdapter(
-            token=settings.github_token,
-            owner=settings.github_owner,
-            repo=settings.github_repo,
+            token=_require(settings, "github_token", backend),
+            owner=_require(settings, "github_owner", backend),
+            repo=_require(settings, "github_repo", backend),
             cache_path=settings.github_cache_path,
             request_timeout=settings.github_request_timeout,
         )
-    elif settings.storage_backend == "todoist":
+    elif backend == "todoist":
         from notesmcp.adapters.todoist import TodoistAdapter
 
-        assert settings.todoist_token is not None  # validated by Settings
         adapter = TodoistAdapter(
-            token=settings.todoist_token,
+            token=_require(settings, "todoist_token", backend),
             cache_path=settings.todoist_cache_path,
             request_timeout=settings.todoist_request_timeout,
         )
-    elif settings.storage_backend == "azure":
+    elif backend == "azure":
         from notesmcp.adapters.azure import AzureDevOpsAdapter
 
-        assert settings.azure_org is not None
-        assert settings.azure_project is not None
-        assert settings.azure_token is not None
         adapter = AzureDevOpsAdapter(
-            org=settings.azure_org,
-            project=settings.azure_project,
-            token=settings.azure_token,
+            org=_require(settings, "azure_org", backend),
+            project=_require(settings, "azure_project", backend),
+            token=_require(settings, "azure_token", backend),
             cache_path=settings.azure_cache_path,
             request_timeout=settings.azure_request_timeout,
         )
-    elif settings.storage_backend == "notion":
+    elif backend == "notion":
         from notesmcp.adapters.notion import NotionAdapter
 
-        assert settings.notion_token is not None
-        assert settings.notion_database_id is not None
         adapter = NotionAdapter(
-            token=settings.notion_token,
-            database_id=settings.notion_database_id,
+            token=_require(settings, "notion_token", backend),
+            database_id=_require(settings, "notion_database_id", backend),
             cache_path=settings.notion_cache_path,
             request_timeout=settings.notion_request_timeout,
         )
-    elif settings.storage_backend == "dropbox":
+    elif backend == "dropbox":
         from notesmcp.adapters.blob import BlobAdapter
 
-        assert settings.dropbox_token is not None
         adapter = BlobAdapter.for_store(
             "dropbox",
             cache_path=settings.blob_cache_path,
-            token=settings.dropbox_token,
+            token=_require(settings, "dropbox_token", backend),
             path=settings.dropbox_path,
             request_timeout=settings.blob_request_timeout,
         )
-    elif settings.storage_backend == "s3":
+    elif backend == "s3":
         from notesmcp.adapters.blob import BlobAdapter
 
-        assert settings.s3_bucket is not None
-        assert settings.s3_region is not None
-        assert settings.s3_access_key_id is not None
-        assert settings.s3_secret_access_key is not None
         adapter = BlobAdapter.for_store(
             "s3",
             cache_path=settings.blob_cache_path,
-            bucket=settings.s3_bucket,
+            bucket=_require(settings, "s3_bucket", backend),
             key=settings.s3_key,
-            region=settings.s3_region,
-            access_key_id=settings.s3_access_key_id,
-            secret_access_key=settings.s3_secret_access_key,
+            region=_require(settings, "s3_region", backend),
+            access_key_id=_require(settings, "s3_access_key_id", backend),
+            secret_access_key=_require(settings, "s3_secret_access_key", backend),
             request_timeout=settings.blob_request_timeout,
         )
-    elif settings.storage_backend == "gdrive":
+    elif backend == "gdrive":
         from notesmcp.adapters.blob import BlobAdapter
 
-        assert settings.gdrive_token is not None
-        assert settings.gdrive_file_id is not None
         adapter = BlobAdapter.for_store(
             "gdrive",
             cache_path=settings.blob_cache_path,
-            token=settings.gdrive_token,
-            file_id=settings.gdrive_file_id,
+            token=_require(settings, "gdrive_token", backend),
+            file_id=_require(settings, "gdrive_file_id", backend),
             request_timeout=settings.blob_request_timeout,
         )
     else:
-        raise ConfigError(f"unknown storage_backend: {settings.storage_backend!r}")
+        raise ConfigError(f"unknown storage_backend: {backend!r}")
     await adapter.open()
     await adapter.migrate()
-    logger.info("opened adapter", extra={"backend": settings.storage_backend})
+    logger.info("opened adapter", extra={"backend": backend})
     return adapter
 
 

@@ -20,6 +20,18 @@ def classify_activity(item: Item) -> tuple[ActivityKind, datetime]:
 
 
 @dataclass(frozen=True, slots=True)
+class SearchHit:
+    """A search result: the matched item plus a highlighted excerpt.
+
+    ``snippet`` uses ``[`` / ``]`` to mark matched terms; it is empty when
+    the match came from the non-FTS LIKE fallback.
+    """
+
+    item: Item
+    snippet: str
+
+
+@dataclass(frozen=True, slots=True)
 class ActivityEvent:
     kind: ActivityKind
     item_id: ItemId

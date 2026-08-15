@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.aggregator.service import AggregatorService
+from notesmcp.core.ids import as_item_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.core.services import ItemService
+from notesmcp.operations.serialization import serialize_item
 from notesmcp.registry import operation
-from notesmcp.serialization import serialize_item
 
 WriteService = AggregatorService | ItemService
 
@@ -18,7 +19,9 @@ WriteService = AggregatorService | ItemService
     description=(
         "List tags with their item counts. Returns "
         "{tags: [{name, item_count}, ...], truncated: bool} sorted by count desc. "
-        "Capped at 200 tags; truncated=true when more exist."
+        "Capped at 200 tags; truncated=true when more exist. Example: pick the "
+        "top 3 tags to feature on a dashboard → call list_tags, take the first "
+        "three entries in the response."
     ),
 )
 async def list_tags(svc: WriteService) -> dict[str, Any]:
@@ -40,6 +43,7 @@ async def list_tags(svc: WriteService) -> dict[str, Any]:
 
 @operation(
     name="add_tags",
+    expose_as_mcp_tool=False,  # folded into update_item; HTTP route retained
     description=(
         "Add tags to an item. Names are normalized to lowercase dash-case. New "
         "tags are auto-created."
@@ -51,11 +55,12 @@ async def add_tags(
     tags: list[str],
 ) -> dict[str, Any]:
     """Add tags to ``item_id``."""
-    return serialize_item(await svc.add_tags(item_id, list(tags)))  # type: ignore[arg-type]
+    return serialize_item(await svc.add_tags(as_item_id(item_id), list(tags)))
 
 
 @operation(
     name="remove_tags",
+    expose_as_mcp_tool=False,  # folded into update_item; HTTP route retained
     description="Remove tags from an item (by name).",
 )
 async def remove_tags(
@@ -64,4 +69,4 @@ async def remove_tags(
     tags: list[str],
 ) -> dict[str, Any]:
     """Remove tags from ``item_id``."""
-    return serialize_item(await svc.remove_tags(item_id, list(tags)))  # type: ignore[arg-type]
+    return serialize_item(await svc.remove_tags(as_item_id(item_id), list(tags)))

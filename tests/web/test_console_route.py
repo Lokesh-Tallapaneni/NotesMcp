@@ -39,8 +39,16 @@ def test_console_every_new_scope_returns_200() -> None:
     snoozed, stale, recent, assigned. All must render, empty or not."""
     c = _client_with_items(["alpha"])
     for scope in (
-        "today", "doing", "ready", "inbox", "open", "new",
-        "snoozed", "stale", "recent", "assigned",
+        "today",
+        "doing",
+        "ready",
+        "inbox",
+        "open",
+        "new",
+        "snoozed",
+        "stale",
+        "recent",
+        "assigned",
     ):
         r = c.get(f"/console?scope={scope}")
         assert r.status_code == 200, f"scope {scope!r} returned {r.status_code}"
@@ -150,14 +158,11 @@ def test_rank_score_prioritises_overdue_over_due_soon() -> None:
     from datetime import UTC, datetime, timedelta
 
     from notesmcp.web.app import create_app
+
     svc = asyncio.run(_build_aggregator())
     now = datetime.now(UTC)
-    overdue = asyncio.run(
-        svc.add_item(title="overdue-item", is_task=True)
-    )
-    due_soon = asyncio.run(
-        svc.add_item(title="due-soon-item", is_task=True)
-    )
+    overdue = asyncio.run(svc.add_item(title="overdue-item", is_task=True))
+    due_soon = asyncio.run(svc.add_item(title="due-soon-item", is_task=True))
     asyncio.run(svc.set_due(overdue.id, now - timedelta(days=2)))
     asyncio.run(svc.set_due(due_soon.id, now + timedelta(days=3)))
 

@@ -293,6 +293,7 @@
 </style>
 
 <form method="post" action="/settings/security">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="parchment">
     <div class="parchment-col">
       <div class="parchment-col__head">

@@ -36,6 +36,18 @@ async def _build_aggregator(*, master_key: str | None = None) -> AggregatorServi
     )
 
 
+def _attach_csrf(c: TestClient, master_key: str) -> None:
+    """Derive the cookie-bound CSRF token and set it as a default header.
+
+    Mirrors what a real browser does via the hidden form field; using the
+    header form keeps existing test POST bodies unchanged.
+    """
+    from notesmcp.security.session import COOKIE_NAME, CSRF_HEADER, csrf_token
+
+    cookie = c.cookies.get(COOKIE_NAME)
+    c._base_headers[CSRF_HEADER] = csrf_token(cookie, master_key=master_key)
+
+
 @pytest.fixture
 def client() -> TestClient:
     svc = asyncio.run(_build_aggregator())
@@ -53,6 +65,7 @@ def authed_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         follow_redirects=False,
     )
     assert r.status_code == 303, f"login fixture failed: {r.status_code} {r.text}"
+    _attach_csrf(c, _TEST_PASSPHRASE)
     yield c
 
 
@@ -68,4 +81,5 @@ def authed_client_unlocked(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
         follow_redirects=False,
     )
     assert r.status_code == 303, f"login fixture failed: {r.status_code} {r.text}"
+    _attach_csrf(c, _TEST_PASSPHRASE)
     yield c

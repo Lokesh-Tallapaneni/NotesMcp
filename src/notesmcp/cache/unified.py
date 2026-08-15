@@ -23,6 +23,22 @@ from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, LinkType, Ord
 
 logger = logging.getLogger(__name__)
 
+
+_FTS_TOKEN = re.compile(r"[^\W_]+", flags=re.UNICODE)
+
+
+def _fts_query(text: str) -> str:
+    """Build a safe FTS5 query: each user word becomes a quoted prefix term.
+
+    ``"veloce audi"`` → ``"veloce"* "audi"*`` — implicit AND, prefix match on
+    every word, and no way for user input to inject FTS syntax (quotes inside
+    a quoted token aren't possible because tokens contain no quote chars).
+    Returns "" when the text has no indexable word characters.
+    """
+    words = _FTS_TOKEN.findall(text)[:12]
+    return " ".join(f'"{w}"*' for w in words)
+
+
 _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BACKEND = "unified_cache"
 
@@ -246,7 +262,7 @@ class UnifiedCache(SqliteCacheBase):
             ),
         )
 
-    async def find_items_raw(
+    async def find_item_rows(
         self,
         *,
         source: str | None = None,
@@ -320,7 +336,7 @@ class UnifiedCache(SqliteCacheBase):
         async with conn.execute(" ".join(sql), params) as cur:
             return [dict(row) async for row in cur]
 
-    async def get_item_raw(self, id: str) -> dict[str, Any] | None:
+    async def get_item_row(self, id: str) -> dict[str, Any] | None:
         conn = self._require_conn()
         async with conn.execute("SELECT * FROM items WHERE id = ?", (id,)) as cur:
             async for row in cur:
@@ -343,13 +359,92 @@ class UnifiedCache(SqliteCacheBase):
                 return dict(row)
         return None
 
-    async def search_items_raw(
+    async def search_item_rows(
         self, text: str, *, limit: int = 50, source: str | None = None
     ) -> list[dict[str, Any]]:
-        """LIKE-based fallback search across title/body of live items."""
+        """Relevance-ranked full-text search across title/body of live items.
+
+        Primary path: FTS5 `MATCH` on the ``items_fts`` shadow table
+        (migration 0009), ordered by ``bm25()`` with titles weighted above
+        bodies. User text is sanitized into quoted phrase-per-word form so
+        FTS query syntax (`NEAR(`, unbalanced quotes, `col:` filters) is
+        treated as literal text rather than raising OperationalError.
+
+        Fallback: the pre-0009 LIKE scan — kept for text that sanitizes to
+        nothing indexable (punctuation-only queries) and as a safety net if
+        the MATCH still errors. The fallback escapes LIKE wildcards
+        (percent, underscore, backslash) so they match literally.
+        """
+        sanitized = _fts_query(text)
+        if sanitized:
+            conn = self._require_conn()
+            sql = (
+                "SELECT items.* FROM items_fts "
+                "JOIN items ON items.rowid = items_fts.rowid "
+                "WHERE items_fts MATCH ? AND items.archived = 0"
+            )
+            params: list[Any] = [sanitized]
+            if source is not None:
+                sql += " AND items.source = ?"
+                params.append(source)
+            # bm25 returns lower-is-better; weight title 5x over body.
+            sql += " ORDER BY bm25(items_fts, 5.0, 1.0) LIMIT ?"
+            params.append(limit)
+            try:
+                async with conn.execute(sql, params) as cur:
+                    return [dict(row) async for row in cur]
+            except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
+                logger.warning("fts_query_failed_falling_back", extra={"q": sanitized})
+        return await self._search_items_like(text, limit=limit, source=source)
+
+    async def search_items_with_snippets(
+        self, text: str, *, limit: int = 50, source: str | None = None
+    ) -> list[tuple[dict[str, Any], str]]:
+        """Like :meth:`search_item_rows` but also returns an FTS snippet.
+
+        Each result is ``(row, snippet)`` where snippet is a short highlighted
+        excerpt (``[`` / ``]`` mark the matched terms). Falls back to an empty
+        snippet on the LIKE path, where FTS ``snippet()`` is unavailable.
+        """
+        sanitized = _fts_query(text)
+        if sanitized:
+            conn = self._require_conn()
+            sql = (
+                "SELECT items.*, "
+                "snippet(items_fts, 1, '[', ']', ' ', 12) AS _snippet "
+                "FROM items_fts JOIN items ON items.rowid = items_fts.rowid "
+                "WHERE items_fts MATCH ? AND items.archived = 0"
+            )
+            params: list[Any] = [sanitized]
+            if source is not None:
+                sql += " AND items.source = ?"
+                params.append(source)
+            sql += " ORDER BY bm25(items_fts, 5.0, 1.0) LIMIT ?"
+            params.append(limit)
+            try:
+                async with conn.execute(sql, params) as cur:
+                    out: list[tuple[dict[str, Any], str]] = []
+                    async for row in cur:
+                        d = dict(row)
+                        snip = str(d.pop("_snippet", "") or "")
+                        out.append((d, snip))
+                    return out
+            except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
+                logger.warning("fts_snippet_query_failed", extra={"q": sanitized})
+        rows = await self._search_items_like(text, limit=limit, source=source)
+        return [(r, "") for r in rows]
+
+    async def _search_items_like(
+        self, text: str, *, limit: int, source: str | None
+    ) -> list[dict[str, Any]]:
+        """Substring fallback; wildcards in user text are escaped to literals."""
         conn = self._require_conn()
-        like = f"%{text}%"
-        sql = "SELECT * FROM items WHERE archived = 0 AND (title LIKE ? OR body LIKE ?)"
+        escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like = f"%{escaped}%"
+        sql = (
+            "SELECT * FROM items WHERE archived = 0 "
+            "AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
+        )
         params: list[Any] = [like, like]
         if source is not None:
             sql += " AND source = ?"
@@ -413,14 +508,14 @@ class UnifiedCache(SqliteCacheBase):
                 return dict(row)
         return None
 
-    async def get_project_raw(self, project_id: str) -> dict[str, Any] | None:
+    async def get_project_row(self, project_id: str) -> dict[str, Any] | None:
         conn = self._require_conn()
         async with conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)) as cur:
             async for row in cur:
                 return dict(row)
         return None
 
-    async def list_projects_raw(self, *, source: str | None = None) -> list[dict[str, Any]]:
+    async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
         conn = self._require_conn()
         sql = "SELECT * FROM projects"
         params: list[Any] = []
@@ -448,10 +543,25 @@ class UnifiedCache(SqliteCacheBase):
                 return dict(row)
         return None
 
-    async def list_tags_raw(self) -> list[dict[str, Any]]:
+    async def list_tag_rows(self) -> list[dict[str, Any]]:
         conn = self._require_conn()
         async with conn.execute("SELECT * FROM tags ORDER BY name") as cur:
             return [dict(row) async for row in cur]
+
+    async def source_map_for_ids(self, ids: list[str]) -> dict[str, str]:
+        """Return {item_id: source} for the given ids only.
+
+        Replaces the previous whole-table scan used purely to attach a source
+        label to a handful of already-loaded rows (dashboard recent-activity).
+        """
+        if not ids:
+            return {}
+        conn = self._require_conn()
+        placeholders = ",".join("?" * len(ids))
+        async with conn.execute(
+            f"SELECT id, source FROM items WHERE id IN ({placeholders})", ids
+        ) as cur:
+            return {str(r["id"]): str(r["source"]) async for r in cur}
 
     async def get_item_tag_ids(self, item_id: str) -> list[str]:
         conn = self._require_conn()

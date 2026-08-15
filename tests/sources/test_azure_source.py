@@ -73,7 +73,7 @@ async def test_azure_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     assert isinstance(result, SyncResult)
     assert result.outcome == "ok"
     assert result.items_upserted == 1
-    rows = await cache.find_items_raw(source="azure")
+    rows = await cache.find_item_rows(source="azure")
     assert len(rows) == 1
     assert rows[0]["external_id"] == "42"
     assert rows[0]["assigned_to_me"] == 1
@@ -113,7 +113,7 @@ async def test_azure_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
         )
         result = await src.sync(since=None, identity="user@example.com")
     assert result.outcome == "ok"
-    rows = await cache.find_items_raw(source="azure")
+    rows = await cache.find_item_rows(source="azure")
     assert len(rows) == 1
     assert rows[0]["assigned_to_me"] == 0
     assert rows[0]["done"] == 1
@@ -153,7 +153,7 @@ async def test_azure_sync_extracts_metadata_and_tags(cache: UnifiedCache) -> Non
             return_value=Response(200, json={"value": [work_item]})
         )
         await src.sync(since=None, identity="user@example.com")
-    rows = await cache.find_items_raw(source="azure")
+    rows = await cache.find_item_rows(source="azure")
     meta = _json.loads(str(rows[0]["raw_payload"]))
     assert meta["state"] == "Active"
     assert meta["work_item_type"] == "Bug"
@@ -171,7 +171,7 @@ async def test_azure_sync_extracts_metadata_and_tags(cache: UnifiedCache) -> Non
     # Tags from System.Tags get upserted and linked.
     item_tags = await cache.get_item_tag_ids(str(rows[0]["id"]))
     assert len(item_tags) == 3
-    all_tag_names = sorted(t["name"] for t in await cache.list_tags_raw())
+    all_tag_names = sorted(t["name"] for t in await cache.list_tag_rows())
     assert all_tag_names == ["p0", "security", "ui"]
 
 
@@ -199,5 +199,5 @@ async def test_azure_sync_skips_empty_tags(cache: UnifiedCache) -> None:
             return_value=Response(200, json={"value": [work_item]})
         )
         await src.sync(since=None, identity="user@example.com")
-    names = sorted(t["name"] for t in await cache.list_tags_raw())
+    names = sorted(t["name"] for t in await cache.list_tag_rows())
     assert names == ["valid"]

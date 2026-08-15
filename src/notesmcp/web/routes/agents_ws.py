@@ -1,6 +1,6 @@
 """WebSocket push channel for agent-to-agent messages.
 
-Companion to the REST/MCP surface in ``notesmcp.operations.agents``. A caller
+Companion to the REST/MCP surface in ``notesmcp.operations.agent_messaging``. A caller
 subscribes to ``/api/agents/ws?token=nmcp_<prefix>.<secret>`` and receives one
 JSON frame per incoming ``agent_message`` addressed to their identity:
 

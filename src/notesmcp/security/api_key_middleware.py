@@ -62,9 +62,7 @@ def _is_gated_path(path: str) -> bool:
 # `testclient` is Starlette/Veloce's in-process shim — safe to include here
 # because `request.client.host` is the socket peer, not a resolvable hostname,
 # so a real remote client cannot set it to the literal string "testclient".
-_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset(
-    {"127.0.0.1", "::1", "localhost", "testclient"}
-)
+_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 _BEARER_HEADER: Final[str] = "authorization"
 _X_API_KEY_HEADER: Final[str] = "x-notesmcp-api-key"
 _XFF_HEADER: Final[str] = "x-forwarded-for"

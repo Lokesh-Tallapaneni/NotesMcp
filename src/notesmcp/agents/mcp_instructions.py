@@ -13,6 +13,7 @@ ignore the field per the same research, so the patch is harmless there.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Final
 
 INSTRUCTIONS: Final[str] = (
@@ -43,6 +44,8 @@ INSTRUCTIONS: Final[str] = (
     "the whole session with zero polling cost."
 )
 
+logger = logging.getLogger(__name__)
+
 _PATCHED_FLAG: Final[str] = "_notesmcp_instructions_patched"
 
 
@@ -54,10 +57,30 @@ def apply() -> None:
     stdio bootstrap — the flag attribute prevents double-wrapping when
     both paths import this module.
     """
+    import veloce
     from veloce.contrib.mcp import server as _mcp_server
 
     cls = _mcp_server.MCPServer
     if getattr(cls, _PATCHED_FLAG, False):
+        return
+
+    # This patches a PRIVATE framework method, verified against the exact
+    # pinned release. Guard the assumption: on any other Veloce version,
+    # refuse to patch blind — log loudly so the operator notices the field
+    # is missing rather than debugging silent client behavior. If a future
+    # Veloce grows native `instructions` support, delete this module and
+    # pass it through the official API instead.
+    _VERIFIED_VELOCE_VERSIONS = {"0.10.0"}
+    installed = getattr(veloce, "__version__", "unknown")
+    if installed not in _VERIFIED_VELOCE_VERSIONS:
+        logger.error(
+            "mcp_instructions_patch_skipped",
+            extra={
+                "installed_veloce": installed,
+                "verified_versions": sorted(_VERIFIED_VELOCE_VERSIONS),
+                "consequence": "initialize response will not carry instructions",
+            },
+        )
         return
 
     original_initialize = cls._initialize

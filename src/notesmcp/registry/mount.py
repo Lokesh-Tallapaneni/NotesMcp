@@ -14,10 +14,12 @@ from __future__ import annotations
 import functools
 import inspect
 import logging
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 from notesmcp.core.errors import AdapterError
+from notesmcp.observability import metrics
 from notesmcp.registry import discovery
 from notesmcp.registry._state import (
     OperationEntry,
@@ -65,7 +67,29 @@ def _build_route_handler(entry: OperationEntry, service: Any) -> Callable[..., A
                     backend="multi",
                     message=f"{name} requires multi-source aggregator",
                 )
-        return await handler(svc, *args, **kwargs)
+        # Per-operation metrics + a structured completion log line. Covers
+        # both transports (HTTP route and MCP tool) since both dispatch
+        # through this wrapper. Outcome is "ok" or "error"; the exception
+        # still propagates to the shared error handlers unchanged.
+        started = time.perf_counter()
+        outcome = "ok"
+        try:
+            return await handler(svc, *args, **kwargs)
+        except Exception:
+            outcome = "error"
+            raise
+        finally:
+            duration_ms = (time.perf_counter() - started) * 1000
+            metrics.registry.inc(metrics.MCP_TOOL_CALLS, {"tool": name, "outcome": outcome})
+            metrics.registry.observe(metrics.MCP_TOOL_DURATION, duration_ms, {"tool": name})
+            logger.info(
+                "operation",
+                extra={
+                    "operation": name,
+                    "outcome": outcome,
+                    "duration_ms": int(duration_ms),
+                },
+            )
 
     wrapper.__signature__ = public_sig  # type: ignore[attr-defined]
     wrapper.__name__ = name
@@ -93,13 +117,20 @@ def mount_all(app: Veloce, service: WriteService) -> None:
     for entry in all_operations():
         route_handler = _build_route_handler(entry, service)
         if entry.expose_as_http and entry.path is not None:
-            for method in entry.methods:
+            # The MCP tool rides the FIRST method only; any further methods
+            # are plain HTTP aliases. Registering the tool per-method would
+            # collide on the tool name, and the first method (e.g. GET for
+            # reads) is the one whose semantics the tool annotations should
+            # reflect. Lets read operations declare ("GET", "POST") — GET as
+            # the canonical form, POST kept as a deprecation-window alias.
+            for i, method in enumerate(entry.methods):
+                as_tool = entry.expose_as_mcp_tool and i == 0
                 app.add_route(
                     entry.path,
                     route_handler,
                     methods=[method],
-                    expose_as_mcp_tool=entry.expose_as_mcp_tool,
-                    mcp_description=entry.description if entry.expose_as_mcp_tool else None,
+                    expose_as_mcp_tool=as_tool,
+                    mcp_description=entry.description if as_tool else None,
                 )
         elif entry.expose_as_mcp_tool:
             # MCP-only operation: register as a tool without an HTTP route.

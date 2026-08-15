@@ -402,3 +402,48 @@ async def test_drain_inbox_empty_returns_empty_list(cache: UnifiedCache) -> None
 async def test_drain_inbox_rejects_empty_prefix(cache: UnifiedCache) -> None:
     with pytest.raises(ValidationError):
         await drain_inbox(cache, prefix="")
+
+
+# --- N-002 regression: ULID monotonicity under same-millisecond bursts -----
+
+
+def test_ulid_burst_strictly_increasing() -> None:
+    """1,000 back-to-back ids must be strictly increasing (cursor safety)."""
+    from itertools import pairwise
+
+    from notesmcp.agents.ulid import new_ulid
+
+    ids = [new_ulid() for _ in range(1_000)]
+    assert all(a < b for a, b in pairwise(ids)), (
+        "same-millisecond ULIDs regressed to non-monotonic ordering"
+    )
+    assert all(len(i) == 26 for i in ids)
+
+
+async def test_burst_send_cursor_sees_every_message(cache) -> None:
+    """End-to-end cursor drain across a same-ms burst loses nothing."""
+    from notesmcp.agents import messaging
+    from notesmcp.agents.wake_registry import WakeRegistry
+
+    wake = WakeRegistry()
+    await messaging.register(cache, prefix="pa", display_name="A")
+    await messaging.register(cache, prefix="pb", display_name="B")
+    sent_ids = []
+    for i in range(50):
+        m = await messaging.send(cache, wake, from_prefix="pa", to_prefix="pb", body=f"m{i}")
+        sent_ids.append(m.id)
+    got: list[str] = []
+    cursor: str | None = None
+    while True:
+        batch = await messaging.recv(
+            cache,
+            wake,
+            recipient_prefix="pb",
+            after_message_id=cursor,
+            wait_secs=0,
+        )
+        if not batch:
+            break
+        got.extend(m.id for m in batch)
+        cursor = batch[-1].id
+    assert got == sent_ids

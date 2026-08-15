@@ -99,6 +99,14 @@ async def mcp_call(server: MCPServer, tool: str, **arguments: Any) -> Any:
     return payload
 
 
+async def list_tool_names(server: MCPServer) -> set[str]:
+    """Return the set of tool names the server advertises via tools/list."""
+    resp = await server.handle_message(
+        {"jsonrpc": "2.0", "id": 999, "method": "tools/list", "params": {}}
+    )
+    return {t["name"] for t in resp["result"]["tools"]}
+
+
 async def add_item_via_service(
     svc: AggregatorService,
     *,

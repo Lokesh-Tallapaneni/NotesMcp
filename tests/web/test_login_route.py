@@ -66,3 +66,31 @@ def test_logout_clears_cookie() -> None:
     assert r.status_code == 303
     set_cookie = r.headers.get("set-cookie") or ""
     assert COOKIE_NAME in set_cookie
+
+
+# --- N-022: exponential backoff for non-loopback login attempts ------------
+
+
+def test_login_backoff_math() -> None:
+    from notesmcp.web.routes import settings as sroutes
+
+    sroutes._LOGIN_FAILURES.clear()
+    now = 100.0
+    assert sroutes._login_retry_after("9.9.9.9", now) == 0.0
+    sroutes._login_record_failure("9.9.9.9", now)
+    assert 0 < sroutes._login_retry_after("9.9.9.9", now) <= 1.0
+    sroutes._login_record_failure("9.9.9.9", now)
+    assert sroutes._login_retry_after("9.9.9.9", now) == 2.0
+    for _ in range(10):
+        sroutes._login_record_failure("9.9.9.9", now)
+    assert sroutes._login_retry_after("9.9.9.9", now) == sroutes._LOGIN_BACKOFF_CAP_SECS
+    sroutes._login_clear("9.9.9.9")
+    assert sroutes._login_retry_after("9.9.9.9", now) == 0.0
+
+
+def test_login_loopback_never_throttled() -> None:
+    from notesmcp.web.routes import settings as sroutes
+
+    for ip in ("", "127.0.0.1", "::1", "testclient"):
+        assert sroutes._login_is_loopback(ip)
+    assert not sroutes._login_is_loopback("203.0.113.7")

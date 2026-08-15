@@ -130,7 +130,7 @@ class GitHubAdapter:
         )
         for milestone in milestones:
             row = milestone_to_cache_row(milestone)
-            existing_id = await self._cache.get_project_id_by_gh_milestone_id(
+            existing_id = await self._cache.get_project_id_by_external_id(
                 row["gh_milestone_id"]
             )
             if existing_id is not None:
@@ -157,14 +157,14 @@ class GitHubAdapter:
             if "pull_request" in issue:
                 continue
             row = issue_to_cache_row(issue)
-            existing_id = await self._cache.get_item_id_by_gh_number(row["gh_number"])
+            existing_id = await self._cache.get_item_id_by_external_id(str(row["gh_number"]))
             if existing_id is not None:
                 row["id"] = existing_id
             # Resolve milestone link to an existing project row; if the milestone
             # was not synced (race), null project_id rather than emit an orphan FK.
             if row["project_id"] is not None and issue.get("milestone"):
-                ms_id = await self._cache.get_project_id_by_gh_milestone_id(
-                    int(issue["milestone"]["number"])
+                ms_id = await self._cache.get_project_id_by_external_id(
+                    str(issue["milestone"]["number"])
                 )
                 row["project_id"] = ms_id
             await self._cache.upsert_item_preserving_local(row)
@@ -188,7 +188,7 @@ class GitHubAdapter:
         if await self._cache.get_item_row(item.id) is not None:
             raise ConflictError(f"item {item.id} already exists")
         milestone_gh_id = await self._resolve_milestone(item.project_id)
-        label_names = await self._resolve_label_names(item.tag_ids)
+        label_names = await self._cache.resolve_tag_names(item.tag_ids)
         body = item_to_issue_create_body(
             item, label_names=label_names, milestone_gh_id=milestone_gh_id
         )
@@ -235,7 +235,7 @@ class GitHubAdapter:
             raise NotFoundError(f"item {item.id} not found")
         gh_number = current["gh_number"]
         new_milestone_gh_id = await self._resolve_milestone(item.project_id)
-        label_names = await self._resolve_label_names(item.tag_ids)
+        label_names = await self._cache.resolve_tag_names(item.tag_ids)
         # Decide state field
         currently_closed = current["state"] == IssueState.CLOSED.value
         state_field: str | None = None
@@ -462,14 +462,7 @@ class GitHubAdapter:
             raise NotFoundError(f"project {project_id} not found")
         return gh_id
 
-    async def _resolve_label_names(self, tag_ids: frozenset[TagId]) -> list[str]:
-        names: list[str] = []
-        for tid in tag_ids:
-            name = await self._cache.get_tag_name(tid)
-            if name is None:
-                raise NotFoundError(f"tag {tid} not found")
-            names.append(name)
-        return names
+    # _resolve_label_names hoisted to PerBackendSqliteCache.resolve_tag_names (F19)
 
 
 __all__ = ["GitHubAdapter"]

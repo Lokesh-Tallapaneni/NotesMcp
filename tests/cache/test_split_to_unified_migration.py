@@ -176,7 +176,7 @@ async def test_migration_copies_gh_rows_into_unified_items(tmp_path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        rows = await cache.find_items_raw(source="github")
+        rows = await cache.find_item_rows(source="github")
     finally:
         await cache.close()
     assert rows == []
@@ -198,7 +198,7 @@ async def test_migration_copies_td_rows_into_unified_items(tmp_path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        rows = await cache.find_items_raw(source="todoist")
+        rows = await cache.find_item_rows(source="todoist")
     finally:
         await cache.close()
     assert {r["external_id"] for r in rows} == {"TD-001", "TD-002"}
@@ -222,7 +222,7 @@ async def test_migration_copies_az_rows_into_unified_items(tmp_path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        rows = await cache.find_items_raw(source="azure")
+        rows = await cache.find_item_rows(source="azure")
     finally:
         await cache.close()
     assert {r["external_id"] for r in rows} == {"1001", "1002"}
@@ -246,7 +246,7 @@ async def test_migration_copies_nt_rows_into_unified_items(tmp_path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        rows = await cache.find_items_raw(source="notion")
+        rows = await cache.find_item_rows(source="notion")
     finally:
         await cache.close()
     assert {r["external_id"] for r in rows} == {"NT-AAA", "NT-BBB"}
@@ -270,7 +270,7 @@ async def test_migration_copies_blob_rows_into_unified_items(tmp_path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        rows = await cache.find_items_raw(source="local")
+        rows = await cache.find_item_rows(source="local")
     finally:
         await cache.close()
     assert {r["external_id"] for r in rows} == {"bl1", "bl2"}
@@ -302,7 +302,7 @@ async def test_migration_idempotent(tmp_path) -> None:
     await cache.migrate()
     await cache.migrate()  # second run is a no-op
     try:
-        rows = await cache.find_items_raw(source="github")
+        rows = await cache.find_item_rows(source="github")
     finally:
         await cache.close()
     # 0006 deletes github rows so the next sync repopulates with composite keys.
@@ -316,7 +316,7 @@ async def test_migration_tolerates_fresh_install(tmp_path) -> None:
     await cache.open()
     await cache.migrate()
     try:
-        rows = await cache.find_items_raw(source=None)
+        rows = await cache.find_item_rows(source=None)
     finally:
         await cache.close()
     assert rows == []
@@ -341,7 +341,7 @@ async def test_migration_tolerates_unexpected_legacy_schema(tmp_path) -> None:
     await cache.open()
     await cache.migrate()  # must not raise
     try:
-        rows = await cache.find_items_raw(source="github")
+        rows = await cache.find_item_rows(source="github")
     finally:
         await cache.close()
     # No rows migrated because the schema didn't match, but the migration

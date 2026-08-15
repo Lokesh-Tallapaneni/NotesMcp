@@ -7,7 +7,6 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from notesmcp.aggregator.provider import is_local
 from notesmcp.core.errors import (
     BlockedByDependenciesError,
     ValidationError,
@@ -19,6 +18,7 @@ from notesmcp.core.models import (
     Project,
     Tag,
     first_line,
+    is_local,
     normalize_tag_name,
     validate_body,
     validate_title,
@@ -28,6 +28,7 @@ from notesmcp.core.views import (
     ActivityEvent,
     ItemView,
     ReviewBuckets,
+    SearchHit,
     TodayBuckets,
     classify_activity,
 )
@@ -59,6 +60,25 @@ class ItemService:
     ) -> None:
         self._adapter: StorageAdapter | RemoteAdapter = adapter
         self._clock = clock
+
+    @property
+    def adapter(self) -> StorageAdapter | RemoteAdapter:
+        """The bound backend adapter.
+
+        Public accessor so ``operations/`` can identify what kind of adapter
+        is behind an ItemService without reaching into the private
+        ``_adapter`` attribute (F15).
+        """
+        return self._adapter
+
+    async def close(self) -> None:
+        """Release the underlying adapter's resources.
+
+        Public counterpart to ``AggregatorService.close_adapter`` so the web
+        lifespan can shut either service down without reaching into private
+        attributes.
+        """
+        await self._adapter.close()
 
     # capture & edit ------------------------------------------------------
     async def add_item(
@@ -301,6 +321,15 @@ class ItemService:
     async def search(self, text: str, limit: int = 50, *, source: str | None = None) -> list[Item]:
         _reject_cross_source(source)
         return await self._adapter.search(text, limit=limit)
+
+    async def search_with_snippets(
+        self, text: str, limit: int = 50, *, source: str | None = None
+    ) -> list[SearchHit]:
+        _reject_cross_source(source)
+        items = await self._adapter.search(text, limit=limit)
+        # Single-backend adapters don't expose FTS snippets; return items with
+        # empty excerpts so callers get a uniform shape across service types.
+        return [SearchHit(item=i, snippet="") for i in items]
 
     async def today(self, *, source: str | None = None) -> TodayBuckets:
         _reject_cross_source(source)

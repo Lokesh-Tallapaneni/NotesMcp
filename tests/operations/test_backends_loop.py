@@ -52,7 +52,7 @@ def test_descriptions_use_per_backend_text() -> None:
         assert status_entry.description == _BACKENDS[backend].status_desc
 
 
-def test_handlers_are_async_callables_and_http_disabled() -> None:
+def test_handlers_are_async_callables_and_mcp_disabled() -> None:
     import inspect
 
     by_name = {e.name: e for e in all_operations()}
@@ -61,9 +61,12 @@ def test_handlers_are_async_callables_and_http_disabled() -> None:
             entry = by_name[op_name]
             assert callable(entry.handler), op_name
             assert inspect.iscoroutinefunction(entry.handler), op_name
-            assert entry.expose_as_http is False, op_name
-            assert entry.expose_as_mcp_tool is True, op_name
-            assert entry.path is None, op_name
+            # After the N-004 curation these are HTTP-only: the generic
+            # sync(source=...) / sources(detail="status") tools cover them on
+            # the MCP surface, so each keeps an HTTP route and is off MCP.
+            assert entry.expose_as_http is True, op_name
+            assert entry.expose_as_mcp_tool is False, op_name
+            assert entry.path is not None, op_name
 
 
 def test_closures_bind_per_backend_name_no_late_binding() -> None:

@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
-from notesmcp.adapters._sqlite_cache import PerBackendSqliteCache
+from notesmcp.adapters._sqlite_cache import PerBackendSqliteCache, integrity_to_conflict
 from notesmcp.core.errors import ConflictError, CycleError, NotFoundError
 from notesmcp.core.ids import new_tag_id
 
@@ -26,6 +26,9 @@ class _Cache(PerBackendSqliteCache):
     # items ------------------------------------------------------------------
 
     async def create_item(self, row: dict[str, Any]) -> None:
+        # Hand-written except (rather than @integrity_to_conflict) so the
+        # message keeps the item id — matches the historical error shape
+        # that callers pattern-match on.
         conn = self._require_conn()
         try:
             await conn.execute(
@@ -39,6 +42,7 @@ class _Cache(PerBackendSqliteCache):
         except sqlite3.IntegrityError as e:
             raise ConflictError(f"item {row['id']} already exists") from e
 
+    @integrity_to_conflict
     async def update_item(self, row: dict[str, Any]) -> None:
         conn = self._require_conn()
         cur = await conn.execute(
@@ -60,11 +64,7 @@ class _Cache(PerBackendSqliteCache):
         if cur.rowcount == 0:
             raise NotFoundError(f"item {item_id} not found")
 
-    async def get_item_row(self, item_id: str) -> dict[str, Any] | None:
-        conn = self._require_conn()
-        async with conn.execute("SELECT * FROM blob_items WHERE id=?", (item_id,)) as cur:
-            row = await cur.fetchone()
-        return dict(row) if row is not None else None
+    # get_item_row hoisted to PerBackendSqliteCache (F5)
 
     # projects ---------------------------------------------------------------
 
@@ -82,6 +82,7 @@ class _Cache(PerBackendSqliteCache):
                 raise NotFoundError(f"parent project {row['parent_id']} not found") from e
             raise ConflictError(f"project {row['id']} already exists") from e
 
+    @integrity_to_conflict
     async def update_project(self, row: dict[str, Any]) -> None:
         conn = self._require_conn()
         if row.get("parent_id") is not None and await self.has_project_ancestor_cycle(
@@ -105,14 +106,11 @@ class _Cache(PerBackendSqliteCache):
         if cur.rowcount == 0:
             raise NotFoundError(f"project {project_id} not found")
 
-    async def get_project_row(self, project_id: str) -> dict[str, Any] | None:
-        conn = self._require_conn()
-        async with conn.execute("SELECT * FROM blob_projects WHERE id=?", (project_id,)) as cur:
-            row = await cur.fetchone()
-        return dict(row) if row is not None else None
+    # get_project_row lives on PerBackendSqliteCache (base already had it)
 
     # tags -------------------------------------------------------------------
 
+    @integrity_to_conflict
     async def get_or_create_tag_row(self, name: str) -> dict[str, Any]:
         conn = self._require_conn()
         tag_id = new_tag_id()
@@ -126,7 +124,12 @@ class _Cache(PerBackendSqliteCache):
             return dict(row)
         async with conn.execute("SELECT * FROM blob_tags WHERE name=?", (name,)) as cur:
             row = await cur.fetchone()
-        assert row is not None
+        # The ON CONFLICT DO NOTHING above only returns None when another
+        # writer inserted the row between the two statements — the follow-up
+        # SELECT is guaranteed to find it. Convert the invariant into an
+        # explicit AdapterError instead of an assert (F13).
+        if row is None:
+            raise NotFoundError(f"tag {name!r} vanished between INSERT ON CONFLICT and SELECT")
         return dict(row)
 
     async def get_tag_row(self, tag_id: str) -> dict[str, Any] | None:
@@ -135,57 +138,8 @@ class _Cache(PerBackendSqliteCache):
             row = await cur.fetchone()
         return dict(row) if row is not None else None
 
-    # item-tag membership ----------------------------------------------------
-
-    async def set_item_tag_ids(self, item_id: str, tag_ids: set[str]) -> None:
-        conn = self._require_conn()
-        await conn.execute("DELETE FROM blob_item_tags WHERE item_id=?", (item_id,))
-        await conn.executemany(
-            "INSERT INTO blob_item_tags(item_id, tag_id) VALUES(?, ?)",
-            [(item_id, tid) for tid in tag_ids],
-        )
-
-    async def get_item_tag_ids(self, item_id: str) -> frozenset[str]:
-        conn = self._require_conn()
-        async with conn.execute(
-            "SELECT tag_id FROM blob_item_tags WHERE item_id=?", (item_id,)
-        ) as cur:
-            rows = await cur.fetchall()
-        return frozenset(r[0] for r in rows)
-
-    # filtered reads ---------------------------------------------------------
-
-    async def list_project_rows(self, include_archived: bool = False) -> list[dict[str, Any]]:
-        conn = self._require_conn()
-        sql = "SELECT * FROM blob_projects"
-        if not include_archived:
-            sql += " WHERE archived = 0"
-        sql += " ORDER BY LOWER(name)"
-        async with conn.execute(sql) as cur:
-            rows = await cur.fetchall()
-        return [dict(r) for r in rows]
-
-    async def list_tag_rows(self) -> list[dict[str, Any]]:
-        conn = self._require_conn()
-        async with conn.execute("SELECT * FROM blob_tags ORDER BY name") as cur:
-            rows = await cur.fetchall()
-        return [dict(r) for r in rows]
-
-    # sync state -------------------------------------------------------------
-
-    async def get_sync_state(self, key: str) -> str | None:
-        conn = self._require_conn()
-        async with conn.execute("SELECT value FROM blob_sync_state WHERE key = ?", (key,)) as cur:
-            row = await cur.fetchone()
-        return row[0] if row else None
-
-    async def set_sync_state(self, key: str, value: str) -> None:
-        conn = self._require_conn()
-        await conn.execute(
-            "INSERT INTO blob_sync_state(key, value) VALUES (?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (key, value),
-        )
+    # set_item_tag_ids / get_item_tag_ids / list_project_rows / list_tag_rows
+    # / get_sync_state / set_sync_state hoisted to PerBackendSqliteCache (F5).
 
     # dump / load ------------------------------------------------------------
 
@@ -219,44 +173,59 @@ class _Cache(PerBackendSqliteCache):
         return {"items": items, "projects": projects, "tags": tags, "dependencies": deps}
 
     async def load_all(self, doc: dict[str, list[dict[str, Any]]]) -> None:
-        """Wipe all tables and bulk-insert from doc. FK order matters."""
+        """Wipe all tables and bulk-insert from doc. FK order matters.
+
+        Wrapped in ``try/except sqlite3.IntegrityError`` (F1) because the
+        remote document is entirely attacker-editable — a file-backed store
+        can be modified out-of-band on Dropbox, S3 or Google Drive. Without
+        the guard, a duplicate-keyed or partially-written blob surfaces as a
+        raw sqlite3.IntegrityError past the adapter boundary, which no
+        transport error handler maps (produces an unhandled 500). Now it
+        surfaces as ConflictError with the backend name.
+        """
         conn = self._require_conn()
-        # delete in FK-safe order
-        await conn.execute("DELETE FROM blob_item_tags")
-        await conn.execute("DELETE FROM blob_dependencies")
-        await conn.execute("DELETE FROM blob_items")
-        await conn.execute("DELETE FROM blob_tags")
-        await conn.execute("DELETE FROM blob_projects")
+        try:
+            # delete in FK-safe order
+            await conn.execute("DELETE FROM blob_item_tags")
+            await conn.execute("DELETE FROM blob_dependencies")
+            await conn.execute("DELETE FROM blob_items")
+            await conn.execute("DELETE FROM blob_tags")
+            await conn.execute("DELETE FROM blob_projects")
 
-        for p in doc.get("projects", []):
-            await conn.execute(
-                "INSERT INTO blob_projects(id, name, parent_id, archived, created_at, updated_at) "
-                "VALUES (:id, :name, :parent_id, :archived, :created_at, :updated_at)",
-                p,
-            )
+            for p in doc.get("projects", []):
+                await conn.execute(
+                    "INSERT INTO blob_projects(id, name, parent_id, archived, "
+                    "created_at, updated_at) "
+                    "VALUES (:id, :name, :parent_id, :archived, :created_at, :updated_at)",
+                    p,
+                )
 
-        for t in doc.get("tags", []):
-            await conn.execute("INSERT INTO blob_tags(id, name) VALUES (:id, :name)", t)
+            for t in doc.get("tags", []):
+                await conn.execute("INSERT INTO blob_tags(id, name) VALUES (:id, :name)", t)
 
-        for item in doc.get("items", []):
-            item_row = {k: v for k, v in item.items() if k != "tag_ids"}
-            tag_ids: list[str] = item.get("tag_ids", [])
-            await conn.execute(
-                "INSERT INTO blob_items "
-                "(id, title, body, is_task, done, done_at, due_at, snoozed_until, "
-                "project_id, created_at, updated_at, archived) "
-                "VALUES (:id, :title, :body, :is_task, :done, :done_at, :due_at, "
-                ":snoozed_until, :project_id, :created_at, :updated_at, :archived)",
-                item_row,
-            )
-            await conn.executemany(
-                "INSERT INTO blob_item_tags(item_id, tag_id) VALUES (?, ?)",
-                [(item_row["id"], tid) for tid in tag_ids],
-            )
+            for item in doc.get("items", []):
+                item_row = {k: v for k, v in item.items() if k != "tag_ids"}
+                tag_ids: list[str] = item.get("tag_ids", [])
+                await conn.execute(
+                    "INSERT INTO blob_items "
+                    "(id, title, body, is_task, done, done_at, due_at, snoozed_until, "
+                    "project_id, created_at, updated_at, archived) "
+                    "VALUES (:id, :title, :body, :is_task, :done, :done_at, :due_at, "
+                    ":snoozed_until, :project_id, :created_at, :updated_at, :archived)",
+                    item_row,
+                )
+                await conn.executemany(
+                    "INSERT INTO blob_item_tags(item_id, tag_id) VALUES (?, ?)",
+                    [(item_row["id"], tid) for tid in tag_ids],
+                )
 
-        for dep in doc.get("dependencies", []):
-            await conn.execute(
-                "INSERT INTO blob_dependencies(blocker_id, blocked_id) "
-                "VALUES (:blocker_id, :blocked_id)",
-                dep,
-            )
+            for dep in doc.get("dependencies", []):
+                await conn.execute(
+                    "INSERT INTO blob_dependencies(blocker_id, blocked_id) "
+                    "VALUES (:blocker_id, :blocked_id)",
+                    dep,
+                )
+        except sqlite3.IntegrityError as e:
+            raise ConflictError(
+                f"remote document for {self._BACKEND} violates local schema constraints: {e}"
+            ) from e

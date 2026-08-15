@@ -16,7 +16,7 @@ import json
 import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
@@ -149,8 +149,10 @@ class BlobSource:
         DROPBOX_CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.adapters.blob.dropbox_store import _DropboxStore
 
-        token = creds["token"]
-        assert token is not None
+        # validate_required raised CredentialValidationError above if any
+        # required field was None — cast narrows for mypy without an assert
+        # that would vanish under `python -O` (F13).
+        token = cast(str, creds["token"])
         store = _DropboxStore(
             token=token,
             path=creds.get("path") or "/notesmcp.json",
@@ -165,11 +167,12 @@ class BlobSource:
         S3_CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.adapters.blob.s3_store import _S3Store
 
-        bucket = creds["bucket"]
-        region = creds["region"]
-        access_key_id = creds["access_key_id"]
-        secret_access_key = creds["secret_access_key"]
-        assert bucket and region and access_key_id and secret_access_key
+        # validate_required already rejected None for these — cast narrows
+        # for mypy (F13).
+        bucket = cast(str, creds["bucket"])
+        region = cast(str, creds["region"])
+        access_key_id = cast(str, creds["access_key_id"])
+        secret_access_key = cast(str, creds["secret_access_key"])
         store = _S3Store(
             bucket=bucket,
             key=creds.get("key") or "notesmcp.json",
@@ -187,9 +190,9 @@ class BlobSource:
         GDRIVE_CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
 
-        token = creds["token"]
-        file_id = creds["file_id"]
-        assert token and file_id
+        # validate_required already rejected None — cast narrows for mypy (F13).
+        token = cast(str, creds["token"])
+        file_id = cast(str, creds["file_id"])
         store = _GoogleDriveStore(
             token=token,
             file_id=file_id,
@@ -212,7 +215,7 @@ class BlobSource:
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_items_raw(source=self.name)
+        rows = await self._cache.find_item_rows(source=self.name)
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,

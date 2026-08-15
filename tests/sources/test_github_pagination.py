@@ -77,7 +77,7 @@ async def test_sync_repo_follows_link_to_second_page(cache: UnifiedCache) -> Non
         result = await src.sync(since=None, identity=None)
     assert result.outcome == "ok"
     assert result.items_upserted == 3
-    rows = await cache.find_items_raw(source="github")
+    rows = await cache.find_item_rows(source="github")
     external_ids = {r["external_id"] for r in rows}
     assert external_ids == {"owner/repo#1", "owner/repo#2", "owner/repo#3"}
 

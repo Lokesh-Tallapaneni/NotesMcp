@@ -14,6 +14,7 @@ own 0x80 version), so 0x01 cannot collide with a legacy token.
 from __future__ import annotations
 
 import base64
+from functools import lru_cache
 from typing import Final
 
 from cryptography.exceptions import InvalidSignature
@@ -30,9 +31,22 @@ _FERNET_LEGACY_PREFIX: Final[int] = 0x67
 
 
 def derive_key(master_key: str) -> bytes:
-    """PBKDF2-SHA256; returns a 44-char urlsafe-b64 Fernet key."""
+    """PBKDF2-SHA256; returns a 44-char urlsafe-b64 Fernet key.
+
+    Cached per master-key value: PBKDF2 at 480k iterations costs roughly 0.1-0.3 s
+    of CPU, and every encrypt/decrypt previously re-derived it — a hot-loop
+    tax on credential resolution (webhook secret lookups, source hot-reloads).
+    The cache holds the derived key only for keys already present in process
+    memory as plaintext, so it adds no new exposure; maxsize covers the
+    active key plus a rotation in flight.
+    """
     if not master_key:
         raise CredentialsLockedError("master_key is empty")
+    return _derive_key_cached(master_key)
+
+
+@lru_cache(maxsize=4)
+def _derive_key_cached(master_key: str) -> bytes:
     kdf = PBKDF2HMAC(
         algorithm=hashes.SHA256(),
         length=32,

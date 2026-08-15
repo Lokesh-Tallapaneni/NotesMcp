@@ -12,10 +12,11 @@ from typing import Annotated, Any
 from veloce import Body
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, ValidationError
+from notesmcp.core.ids import as_item_id
 from notesmcp.core.services import ItemService
+from notesmcp.operations.serialization import serialize_item
 from notesmcp.registry import operation
-from notesmcp.serialization import serialize_item
 
 WriteService = AggregatorService | ItemService
 
@@ -52,7 +53,7 @@ async def add_comment(
     body: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
     """Add a comment to the remote item."""
-    await _require_aggregator(svc).add_comment(item_id, body)  # type: ignore[arg-type]
+    await _require_aggregator(svc).add_comment(as_item_id(item_id), body)
     return {"ok": True}
 
 
@@ -76,7 +77,7 @@ async def set_assignee(
     assignee: Annotated[str | None, Body(embed=True)] = None,
 ) -> dict[str, Any]:
     """Set or clear the remote assignee."""
-    item = await _require_aggregator(svc).set_assignee(item_id, assignee)  # type: ignore[arg-type]
+    item = await _require_aggregator(svc).set_assignee(as_item_id(item_id), assignee)
     return serialize_item(item)
 
 
@@ -101,12 +102,13 @@ async def set_remote_status(
     status: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
     """Push a status string to the remote source."""
-    await _require_aggregator(svc).set_remote_status(item_id, status)  # type: ignore[arg-type]
+    await _require_aggregator(svc).set_remote_status(as_item_id(item_id), status)
     return {"ok": True}
 
 
 @operation(
     name="add_remote_label",
+    expose_as_mcp_tool=False,  # folded into manage_label; HTTP route retained
     description=(
         "Add a label/tag to a remote item AND mirror it as a local tag for "
         "filtering. Github = label name; todoist = label name; azure = tag "
@@ -123,12 +125,13 @@ async def add_remote_label(
     label: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
     """Add a remote label and mirror as local tag."""
-    item = await _require_aggregator(svc).add_remote_label(item_id, label)  # type: ignore[arg-type]
+    item = await _require_aggregator(svc).add_remote_label(as_item_id(item_id), label)
     return serialize_item(item)
 
 
 @operation(
     name="remove_remote_label",
+    expose_as_mcp_tool=False,  # folded into manage_label; HTTP route retained
     description=(
         "Remove a label/tag from a remote item AND drop the matching local tag. "
         "No-op if the label was not present."
@@ -143,5 +146,35 @@ async def remove_remote_label(
     label: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
     """Remove a remote label and drop the matching local tag."""
-    item = await _require_aggregator(svc).remove_remote_label(item_id, label)  # type: ignore[arg-type]
+    item = await _require_aggregator(svc).remove_remote_label(as_item_id(item_id), label)
     return serialize_item(item)
+
+
+@operation(
+    name="manage_label",
+    description=(
+        "Add or remove a remote label/tag on an item, mirrored as a local tag.\n"
+        "- action=add: attach the label (github/todoist label, azure System.Tags, "
+        "notion 'Tags' multi-select)\n"
+        "- action=remove: detach it (no-op if absent)\n"
+        "Only merges the two label operations — comments, assignee, and status "
+        "are separate tools. Example: {action: 'add', item_id: '...', label: 'bug'}."
+    ),
+    path="/api/items/{item_id}/label",
+    methods=("POST",),
+    requires_aggregator=True,
+)
+async def manage_label(
+    svc: WriteService,
+    item_id: str,
+    action: Annotated[str, Body(embed=True)],
+    label: Annotated[str, Body(embed=True)],
+) -> dict[str, Any]:
+    """Consolidated label add/remove (the two label ops stay HTTP-only)."""
+    agg = _require_aggregator(svc)
+    iid = as_item_id(item_id)
+    if action == "add":
+        return serialize_item(await agg.add_remote_label(iid, label))
+    if action == "remove":
+        return serialize_item(await agg.remove_remote_label(iid, label))
+    raise ValidationError(field="action", reason="must be one of add|remove")

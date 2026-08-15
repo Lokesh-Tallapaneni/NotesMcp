@@ -161,11 +161,11 @@ async def test_legacy_items_remain_findable_after_alignment(tmp_path: Path) -> N
     await cache.open()
     try:
         await cache.migrate()
-        rows = await cache.find_items_raw(limit=10)
+        rows = await cache.find_item_rows(limit=10)
         ids = {r["id"] for r in rows}
         assert ids == {"i1", "i2"}
         # Filtering by source='local' returns the aligned rows.
-        local_rows = await cache.find_items_raw(source="local", limit=10)
+        local_rows = await cache.find_item_rows(source="local", limit=10)
         assert {r["id"] for r in local_rows} == {"i1", "i2"}
     finally:
         await cache.close()

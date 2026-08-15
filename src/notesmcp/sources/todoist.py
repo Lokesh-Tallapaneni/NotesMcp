@@ -121,7 +121,7 @@ class TodoistSource:
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_items_raw(source=self.name)
+        rows = await self._cache.find_item_rows(source=self.name)
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
@@ -377,7 +377,7 @@ class TodoistSource:
         every non-deleted project. ``self._project_id_map`` is rebuilt fresh so
         a project deleted upstream stops resolving on the next sync.
         """
-        rows = await self._cache.list_projects_raw(source=self.name)
+        rows = await self._cache.list_project_rows(source=self.name)
         by_external = {str(r["external_id"]): str(r["id"]) for r in rows}
         fresh: dict[str, str] = {}
         for p in projects:

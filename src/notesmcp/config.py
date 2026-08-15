@@ -10,13 +10,16 @@ from platformdirs import user_data_dir
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from notesmcp.core.models import SourceName
+
 logger = logging.getLogger(__name__)
 
 # storage_backend values that map 1:1 to a source registered via
 # @source_provider(name=...). sqlite/postgres are local-storage backends with
 # no source CREDENTIAL_SCHEMA, so they are validated separately below.
+# Derived from SourceName minus LOCAL (LOCAL has no external CREDENTIAL_SCHEMA).
 _SCHEMA_DRIVEN_BACKENDS: frozenset[str] = frozenset(
-    {"github", "todoist", "azure", "notion", "dropbox", "s3", "gdrive"}
+    member.value for member in SourceName if member is not SourceName.LOCAL
 )
 
 

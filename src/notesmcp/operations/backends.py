@@ -19,10 +19,11 @@ from typing import Any
 from notesmcp.aggregator.provider import SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import AdapterError
+from notesmcp.core.models import SourceName
 from notesmcp.core.ports import SyncService
 from notesmcp.core.services import ItemService
+from notesmcp.operations.serialization import serialize_source_status
 from notesmcp.registry import operation
-from notesmcp.serialization import serialize_source_status
 
 WriteService = AggregatorService | ItemService
 
@@ -67,8 +68,8 @@ def _load_blob_adapter() -> type:
 
 
 _BACKENDS: dict[str, _BackendDescriptor] = {
-    "github": _BackendDescriptor(
-        name="github",
+    SourceName.GITHUB.value: _BackendDescriptor(
+        name=SourceName.GITHUB.value,
         adapter_loader=_load_github_adapter,
         error_msg="this tool requires storage_backend=github",
         sync_desc=(
@@ -82,8 +83,8 @@ _BACKENDS: dict[str, _BackendDescriptor] = {
             "when storage_backend=github."
         ),
     ),
-    "todoist": _BackendDescriptor(
-        name="todoist",
+    SourceName.TODOIST.value: _BackendDescriptor(
+        name=SourceName.TODOIST.value,
         adapter_loader=_load_todoist_adapter,
         error_msg="this tool requires storage_backend=todoist",
         sync_desc=(
@@ -97,8 +98,8 @@ _BACKENDS: dict[str, _BackendDescriptor] = {
             "Only valid when storage_backend=todoist."
         ),
     ),
-    "azure": _BackendDescriptor(
-        name="azure",
+    SourceName.AZURE.value: _BackendDescriptor(
+        name=SourceName.AZURE.value,
         adapter_loader=_load_azure_adapter,
         error_msg="this tool requires storage_backend=azure",
         sync_desc=(
@@ -113,8 +114,8 @@ _BACKENDS: dict[str, _BackendDescriptor] = {
             "when storage_backend=azure."
         ),
     ),
-    "notion": _BackendDescriptor(
-        name="notion",
+    SourceName.NOTION.value: _BackendDescriptor(
+        name=SourceName.NOTION.value,
         adapter_loader=_load_notion_adapter,
         error_msg="this tool requires storage_backend=notion",
         sync_desc=(
@@ -146,9 +147,13 @@ _BACKENDS: dict[str, _BackendDescriptor] = {
 
 
 def _require_adapter(svc: ItemService, name: str) -> Any:
+    """Return the ItemService's adapter if it's the kind ``name`` needs.
+
+    F15: reads via the public ``svc.adapter`` property, not ``_adapter``.
+    """
     descriptor = _BACKENDS[name]
     cls = descriptor.adapter_loader()
-    adapter = getattr(svc, "_adapter", None)
+    adapter = svc.adapter
     if not isinstance(adapter, cls):
         raise AdapterError(backend=name, message=descriptor.error_msg)
     return adapter
@@ -248,15 +253,22 @@ def _register_backend_operations() -> None:
     for name, desc in _BACKENDS.items():
         sync_handler = _make_sync_handler(name)
         status_handler = _make_status_handler(name)
+        # Per-source sync/status are HTTP-only: the MCP surface uses the
+        # generic sync(source=...) and sources(detail="status") tools instead
+        # (N-004 curation). Kept as HTTP routes so nothing is lost.
         operation(
             name=f"{name}_sync",
             description=desc.sync_desc,
-            expose_as_http=False,
+            expose_as_mcp_tool=False,
+            path=f"/api/sources/{name}/sync",
+            methods=("POST",),
         )(sync_handler)
         operation(
             name=f"{name}_sync_status",
             description=desc.status_desc,
-            expose_as_http=False,
+            expose_as_mcp_tool=False,
+            path=f"/api/sources/{name}/sync-status",
+            methods=("GET",),
         )(status_handler)
         # Module-level aliases so callers (tests, direct importers) can reach
         # the generated handlers by their conventional names.

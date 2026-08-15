@@ -111,7 +111,7 @@ async def test_bulk_snooze_until_propagates(svc) -> None:
     until = datetime.now(UTC) + timedelta(hours=6)
     await svc.bulk_snooze(query=ItemQuery(is_task=True, done=False), until=until)
 
-    row = await svc._cache.get_item_raw("L1")
+    row = await svc._cache.get_item_row("L1")
     assert row is not None
     assert row["snoozed_until"] is not None
     assert datetime.fromisoformat(str(row["snoozed_until"])) == until
@@ -134,7 +134,7 @@ async def test_bulk_archive_archives_matched_local_items(svc) -> None:
     result = await svc.bulk_archive(query=ItemQuery(is_task=True, done=False))
     assert result.applied == 2
 
-    row = await svc._cache.get_item_raw("L1")
+    row = await svc._cache.get_item_row("L1")
     assert row is not None
     assert bool(row["archived"]) is True
 

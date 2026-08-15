@@ -25,7 +25,7 @@ from veloce import (
 
 from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS, AggregatorService
 from notesmcp.core.models import ItemQuery, LinkType
-from notesmcp.serialization import serialize_source_card
+from notesmcp.operations.serialization import serialize_source_card
 from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.guards import WriteService, require_aggregator, require_source
 
@@ -136,9 +136,7 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
         return _console_redirect("today", project_id=project_id, source=source)
 
     @app.get("/tag/{name}")
-    async def _tag(
-        request: Request, name: str, source: str | None = None
-    ) -> RedirectResponse:
+    async def _tag(request: Request, name: str, source: str | None = None) -> RedirectResponse:
         return _console_redirect("today", tag=name, source=source)
 
     @app.get("/search")
@@ -169,7 +167,7 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
         view = await svc.get_item(item_id)  # type: ignore[arg-type]
         if isinstance(svc, AggregatorService):
             links = await svc.list_links(item_id)
-            raw = await svc.cache.get_item_raw(item_id)
+            raw = await svc.cache.get_item_row(item_id)
         else:
             links = {"outgoing": [], "incoming": []}
             raw = None
@@ -264,7 +262,8 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
                 ItemQuery(order_by="updated", order="desc", limit=100), source=source
             )
             return [
-                i for i in recent
+                i
+                for i in recent
                 if (i.updated_at if i.updated_at.tzinfo else i.updated_at.replace(tzinfo=UTC))
                 >= since
             ]
@@ -274,8 +273,9 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
             # by unblocked, unlike `today` it doesn't filter by due date.
             return list(
                 await svc.find_items(
-                    ItemQuery(is_task=True, done=False, order_by="updated",
-                              order="desc", limit=500),
+                    ItemQuery(
+                        is_task=True, done=False, order_by="updated", order="desc", limit=500
+                    ),
                     source=source,
                 )
             )
@@ -286,7 +286,8 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
                 ItemQuery(order_by="created", order="desc", limit=200), source=source
             )
             return [
-                i for i in fresh
+                i
+                for i in fresh
                 if (i.created_at if i.created_at.tzinfo else i.created_at.replace(tzinfo=UTC))
                 >= since
             ]
@@ -321,9 +322,7 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
             return cached[1]
 
         async def _generic(sc: str) -> list[Any]:
-            return await _console_scope_items(
-                sc, source=source, project_id=None, tag=None, q=None
-            )
+            return await _console_scope_items(sc, source=source, project_id=None, tag=None, q=None)
 
         today_task = asyncio.create_task(svc.today(source=source))
         doing_t = asyncio.create_task(_generic("doing"))
@@ -354,8 +353,7 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
             "assigned": list(await assigned_t) if assigned_t is not None else [],
         }
         result = {
-            k: {"count": len(v), "spark": _spark_bins(v, now)}
-            for k, v in per_scope_items.items()
+            k: {"count": len(v), "spark": _spark_bins(v, now)} for k, v in per_scope_items.items()
         }
         _summary_cache[source] = (mono, result)
         return result
@@ -431,7 +429,8 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
             )
             target_date = date_filter.date()
             items = [
-                it for it in candidates
+                it
+                for it in candidates
                 if it.due_at is not None
                 and (it.due_at if it.due_at.tzinfo else it.due_at.replace(tzinfo=UTC)).date()
                 == target_date
@@ -458,9 +457,7 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
         tags = await svc.list_tags()
         # Only surface configured sources — the rail should reflect what the
         # user actually connected, not the full catalogue of what could be.
-        _all_sources = (
-            await svc.list_sources() if isinstance(svc, AggregatorService) else []
-        )
+        _all_sources = await svc.list_sources() if isinstance(svc, AggregatorService) else []
         sources = [s for s in _all_sources if not s.unconfigured]
         summaries = await _console_scope_summaries(source, now)
         project_name = None
@@ -513,9 +510,7 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
             state, label = "stale", "Stale · data is old"
         else:
             state = "ok"
-            label = (
-                f"Synced {bk.last_sync_age_label} ago" if bk.last_sync_age_label else "Synced"
-            )
+            label = f"Synced {bk.last_sync_age_label} ago" if bk.last_sync_age_label else "Synced"
         return JSONResponse(
             {
                 "state": state,
@@ -669,7 +664,7 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
 
         view = await svc.get_item(item_id)  # type: ignore[arg-type]
         if isinstance(svc, AggregatorService):
-            raw = await svc.cache.get_item_raw(item_id)
+            raw = await svc.cache.get_item_row(item_id)
             links = await svc.list_links(item_id)
         else:
             raw = None
@@ -710,18 +705,19 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
 
     # Semaphore shared by every _spawn_bg call in this app. Lives on app.state
     # so tests + multiple registrations don't step on each other.
-    if not hasattr(app.state, "_bg_semaphore"):
-        app.state._bg_semaphore = asyncio.Semaphore(_BG_CONCURRENCY)
+    if not hasattr(app.state, "bg_semaphore"):
+        app.state.bg_semaphore = asyncio.Semaphore(_BG_CONCURRENCY)
 
     def _spawn_bg(coro: Any) -> None:
         async def _gated() -> None:
-            async with app.state._bg_semaphore:
+            async with app.state.bg_semaphore:
                 await coro
 
         task = asyncio.create_task(_gated())
         bg: set[asyncio.Task[Any]] = app.state.bg_tasks
         bg.add(task)
         task.add_done_callback(bg.discard)
+
         # Surface failed background work — sync-all, webhook sync, dashboard
         # kick — that would otherwise disappear silently. Cancellation on
         # shutdown is not an error path.
@@ -923,7 +919,11 @@ def _register_ui_routes(app: Veloce, svc: WriteService) -> None:
             )
         return JSONResponse({"ok": True, "detail": result["detail"]})
 
-    @app.get("/api/events")
+    # SSE stream is a single long-lived connection per subscriber; counting
+    # it against a per-minute request budget would 429 anyone the moment
+    # they refresh. Subscription cap lives in ``subscribe_events`` inside
+    # AggregatorService (MAX_SSE_SUBSCRIBERS).
+    @app.get("/api/events", exclude_middleware=["ratelimit"])
     async def _api_events(request: Request) -> Response:
         """Server-Sent Events stream for dashboard push notifications."""
         agg = require_aggregator(svc, what="events")

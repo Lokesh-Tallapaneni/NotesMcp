@@ -419,3 +419,15 @@ Pre-commit runs ruff (with `--fix`), ruff-format, mypy on `src/`, and detect-sec
 ## License
 
 Private. No license declared.
+
+
+## Deployment constraints
+
+**Run exactly one worker process.** The webhook replay cache, SSE subscriber
+registry, and agent wake registry are in-process state; multiple workers would
+silently break replay protection, dashboard push, and agent wake-ups. The
+`notesmcp-web` entrypoint pins `workers=1`; if you front it with PM2 keep
+`exec_mode: "fork"` (the default in `ecosystem.config.cjs`), not `"cluster"`.
+
+`htmx` is vendored at `src/notesmcp/web/static/htmx.min.js` (verified against
+the upstream SRI hash at vendoring time) so the dashboard works fully offline.

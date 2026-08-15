@@ -186,3 +186,96 @@ async def test_gate_disabled_env_bypasses(monkeypatch: pytest.MonkeyPatch) -> No
     gate = build_gate(_FakeStore(snap))  # type: ignore[arg-type]
     result = await gate(_GateRequest(client_host="1.2.3.4"), _identity_next)  # type: ignore[arg-type]
     assert result == "ok"
+
+
+# --- N-001 regression suite: master-key resolution + gate exemptions -------
+
+
+class _FakeApp:
+    def __init__(self, master_key: object | None) -> None:
+        class _State:
+            pass
+
+        self.state = _State()
+        if master_key is not None:
+            self.state.master_key = master_key
+
+
+class _FakeMasterKey:
+    def __init__(self, value: str) -> None:
+        self.value = value
+
+
+def _req(path: str = "/dashboard", *, app: object, cookies: dict[str, str] | None = None) -> object:
+    class _URL:
+        def __init__(self, p: str) -> None:
+            self.path = p
+
+    class _Req:
+        def __init__(self) -> None:
+            self.url = _URL(path)
+            self.app = app
+            self.cookies = cookies or {}
+            self.headers: dict[str, str] = {}
+            self.client = None
+
+    return _Req()
+
+
+def test_resolve_master_key_prefers_app_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    from notesmcp.security.middleware import resolve_master_key
+
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "env-key")
+    req = _req(app=_FakeApp(_FakeMasterKey("file-key")))
+    assert resolve_master_key(req) == "file-key"
+
+
+def test_resolve_master_key_env_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    from notesmcp.security.middleware import resolve_master_key
+
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "env-key")
+    assert resolve_master_key(_req(app=_FakeApp(None))) == "env-key"
+
+
+def test_session_check_accepts_cookie_signed_with_file_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The live-repro'd lockout: file-sourced key + gate on + valid cookie."""
+    from notesmcp.security.middleware import _check
+    from notesmcp.security.session import COOKIE_NAME, issue
+    from notesmcp.security.settings_store import AppSettings
+
+    monkeypatch.delenv("NOTESMCP_MASTER_KEY", raising=False)
+    cookie = issue(master_key="file-key")
+    req = _req(app=_FakeApp(_FakeMasterKey("file-key")), cookies={COOKIE_NAME: cookie})
+    cfg = AppSettings(require_master_key_for_dashboard=True)
+    _check(req, cfg)  # must NOT raise SessionExpired
+
+
+def test_session_check_skips_api_and_mcp_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    from notesmcp.security.middleware import _check
+    from notesmcp.security.settings_store import AppSettings
+
+    monkeypatch.delenv("NOTESMCP_MASTER_KEY", raising=False)
+    cfg = AppSettings(require_master_key_for_dashboard=True)
+    for path in ("/api/items", "/mcp", "/mcp/sub"):
+        _check(_req(path, app=_FakeApp(_FakeMasterKey("k"))), cfg)  # no raise
+
+
+async def test_gate_exempts_health_and_webhooks(monkeypatch: pytest.MonkeyPatch) -> None:
+    from notesmcp.security.settings_store import AppSettings
+
+    monkeypatch.delenv("NOTESMCP_MASTER_KEY", raising=False)
+    monkeypatch.delenv("NOTESMCP_DISABLE_GATING", raising=False)
+
+    class _Store:
+        async def snapshot(self) -> AppSettings:
+            return AppSettings(require_master_key_for_dashboard=True, allowed_ips=("10.0.0.0/8",))
+
+    async def call_next(request: object) -> str:
+        return "passed"
+
+    gate = build_gate(_Store())  # type: ignore[arg-type]
+    for path in ("/health", "/webhooks/github", "/static/app.js"):
+        req = _req(path, app=_FakeApp(None))
+        assert await gate(req, call_next) == "passed", path  # type: ignore[arg-type]

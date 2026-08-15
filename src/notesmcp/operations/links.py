@@ -86,8 +86,10 @@ async def unlink_items(
 @operation(
     name="list_links",
     description=(
-        "List all links touching this item. Returns {outgoing, incoming} where each "
-        "entry carries {item_id, link_type, created_at, item_title, item_source}."
+        "List all links touching this item. Returns {outgoing, incoming, truncated} "
+        "where each entry carries {item_id, link_type, created_at, item_title, "
+        "item_source}. Both direction lists are capped at 500 per call; "
+        "`truncated` maps direction → bool when the cap hit."
     ),
     path="/api/items/{item_id}/links",
     methods=("GET",),
@@ -95,4 +97,15 @@ async def unlink_items(
 )
 async def list_links(svc: AggregatorService, item_id: str) -> dict[str, Any]:
     """Return outgoing and incoming links touching ``item_id``."""
-    return await svc.list_links(item_id)
+    payload = await svc.list_links(item_id)
+    cap = 500
+    outgoing = payload.get("outgoing", [])
+    incoming = payload.get("incoming", [])
+    return {
+        "outgoing": outgoing[:cap],
+        "incoming": incoming[:cap],
+        "truncated": {
+            "outgoing": len(outgoing) > cap,
+            "incoming": len(incoming) > cap,
+        },
+    }

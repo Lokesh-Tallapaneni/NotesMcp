@@ -44,6 +44,7 @@
       <p class="source-panel__empty">This source has no configurable credentials. It's always available locally.</p>
     {% else %}
       <form method="post" action="/settings/{{ card.source_name }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="ledger">
           {% for row in card.fields %}
             {% include "settings/_field.html" %}

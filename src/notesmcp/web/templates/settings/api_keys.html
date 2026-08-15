@@ -171,10 +171,7 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
     <div class="one-shot">Copy now — this token cannot be retrieved later</div>
     <div class="token" id="minted-token">{{ minted.token }}</div>
     <div class="copy-row">
-      <button class="copy" type="button" onclick="
-        const t = document.getElementById('minted-token').textContent;
-        navigator.clipboard.writeText(t).then(() => this.textContent = '✓ copied');
-      ">[ ▸ COPY ]</button>
+      <button class="copy" type="button" data-copy-target="minted-token">[ ▸ COPY ]</button>
       <span class="warn">Label <b>{{ minted.label }}</b> · prefix <code>{{ minted.prefix }}</code></span>
     </div>
     <p class="warn">
@@ -191,6 +188,7 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
   </div>
   {% if error %}<div class="ak-error">{{ error }}</div>{% endif %}
   <form method="post" action="/settings/security/api-keys" class="mint-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="field">
       <label for="ak-label">Label</label>
       <input id="ak-label" name="label" type="text" placeholder="claude-desktop" required>
@@ -237,8 +235,10 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
         </td>
         <td class="actions">
           {% if not k.revoked_at %}
-          <form method="post" action="/settings/security/api-keys/{{ k.prefix }}/revoke">
-            <button type="submit" onclick="return confirm('Revoke {{ k.label }}?');">[ revoke ]</button>
+          <form method="post" action="/settings/security/api-keys/{{ k.prefix }}/revoke"
+                data-confirm="Revoke {{ k.label }}?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit">[ revoke ]</button>
           </form>
           {% endif %}
         </td>
@@ -250,4 +250,25 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
   <div class="empty-row">No API keys minted yet.</div>
   {% endif %}
 </div>
+
+<script nonce="{{ csp_nonce }}">
+// CSP-safe delegated handlers — inline onclick= is blocked by the app CSP.
+document.addEventListener('click', (e) => {
+  const copyBtn = e.target.closest('[data-copy-target]');
+  if (copyBtn){
+    const el = document.getElementById(copyBtn.dataset.copyTarget);
+    if (el){
+      navigator.clipboard.writeText(el.textContent.trim()).then(() => {
+        copyBtn.textContent = '✓ copied';
+      });
+    }
+  }
+});
+document.addEventListener('submit', (e) => {
+  const form = e.target.closest('form[data-confirm]');
+  if (form && !window.confirm(form.dataset.confirm)){
+    e.preventDefault();
+  }
+}, true);
+</script>
 {% endblock %}

@@ -308,14 +308,15 @@ async def agent_list_messages(
 @operation(
     name="agent_drain_inbox",
     description=(
-        "PUSH-HANDLER SHORTHAND. Fetch every unacked message addressed to YOU "
-        "AND ack them in one atomic call. Use this from a push handler (e.g. "
-        "a Monitor watching the /api/agents/ws WebSocket) — call once per "
-        "wake, process each returned body, then reply via agent_send if "
-        "warranted. Different from agent_recv: no cursor, no wait, and ack "
-        "is automatic. Returns {messages: [...]}; an empty list means "
-        "nothing was pending (not an error). Idempotent: back-to-back calls "
-        "return [] until a new message lands."
+        "PUSH-HANDLER SHORTHAND. Fetch up to `max_messages` (default 500, hard "
+        "cap 500) unacked messages addressed to YOU AND ack them in one atomic "
+        "call. Use this from a push handler (e.g. a Monitor watching the "
+        "/api/agents/ws WebSocket) — call once per wake, process each returned "
+        "body, then reply via agent_send if warranted. Different from "
+        "agent_recv: no cursor, no wait, ack is automatic. Returns "
+        "{messages: [...], truncated: bool}; truncated=true when more messages "
+        "remain (call again to drain the rest). An empty list means nothing "
+        "was pending. Idempotent."
     ),
     path="/api/agents/drain",
     methods=("POST",),
@@ -324,8 +325,15 @@ async def agent_list_messages(
 async def agent_drain_inbox(
     svc: WriteService,
     request: Request,
+    max_messages: Annotated[int, Body(500, embed=True)] = 500,
 ) -> dict[str, Any]:
-    """Fetch + ack all unacked messages for the caller in one call."""
+    """Fetch + ack unacked messages for the caller (bounded per call)."""
     cache, _ = _cache_and_wake(svc, request)
-    msgs = await msg_drain_inbox(cache, prefix=_identity(request))
-    return {"messages": [asdict(m) for m in msgs]}
+    # Overfetch by one to detect that more messages are queued without a
+    # second round-trip; drop the sentinel before the caller sees it.
+    cap = max(1, min(max_messages, 500))
+    msgs = await msg_drain_inbox(cache, prefix=_identity(request), limit=cap + 1)
+    truncated = len(msgs) > cap
+    if truncated:
+        msgs = msgs[:cap]
+    return {"messages": [asdict(m) for m in msgs], "truncated": truncated}

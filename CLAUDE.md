@@ -1,0 +1,179 @@
+# NotesMCP — Project Rules for Claude
+
+These rules apply to all work in this project. They override default behavior where they conflict.
+
+## Implementation Approach
+
+- Talk less and keep updates concise.
+- Think out loud when reasoning affects implementation direction, tradeoffs, or risk.
+- Before writing code, inspect the nearest similar implementation in the same component.
+- If the implementation pattern is unclear, search the codebase for the closest existing production example and follow that pattern before creating new code.
+- Use the closest existing production code as the primary template, not a made-up fresh design.
+- Prefer extending an existing module, service, hook, component, processor, or utility over creating a new parallel abstraction.
+- Do not introduce a new pattern if the surrounding code already has a clear one.
+- Match the folder and file organization already used by the local feature area.
+- Keep files near the feature they belong to; do not move code into shared folders unless it is truly reused.
+- Do not create a generic `utils` helper for one caller.
+- Extract shared code only when there is real repeated usage or a clear boundary that already exists in the codebase.
+- Prefer feature-local reuse first, then repo-level shared reuse if multiple features already depend on the same behavior.
+- Reuse existing naming, argument order, return shapes, error handling, and test style from the closest comparable implementation.
+- If an existing abstraction is close but imperfect, prefer improving it over creating a second version unless doing so would create risk for current consumers.
+- Do not duplicate business logic across layers. Keep each responsibility in its owning layer.
+- Follow the existing folder ownership of the repo:
+  - business logic stays in the business-logic layer
+  - transport and controller code stays thin
+  - UI rendering stays separate from data fetching where that pattern already exists
+- New abstractions require justification. If the same change can be made by extending an existing module clearly, do that instead.
+- If multiple local patterns exist, follow the one used nearest to the files being changed unless there is a clear reason not to.
+- If you intentionally choose a different pattern, state the reason explicitly.
+- Before implementing, verify the latest local code, contracts, docs, and nearby patterns instead of relying on memory.
+- If the work depends on current external behavior, APIs, specs, or requirements, verify the latest source of truth before implementing.
+- When planning or implementing, look for related improvements that materially help the product, workflow, business logic, or maintainability, but recommend only options that are feasible within the current architecture and scope.
+- Think twice before recommending an improvement to the user: prefer the most feasible option, not the most idealized one.
+
+## Code Style
+
+- Keep comments minimal.
+- Prefer one-line comments when a comment is needed.
+- Comments should explain intent, constraints, or why something is done, not restate obvious code behavior.
+- Do not leave task history, bug-fix history, or ticket narration in code comments unless the code depends on that context.
+- Prefer self-explanatory names over explanatory comments.
+- Follow the existing naming convention of the surrounding code before introducing a new pattern.
+- Do not rename existing symbols purely for style unless the task requires it.
+- Avoid overly short names unless they are already standard in the local context.
+- Prefer small, focused functions over large multi-purpose ones.
+- Avoid hidden side effects in utility functions.
+
+## Reliability And Testing
+
+- Do not guess the cause of a bug. Inspect the relevant code path, runtime evidence, tests, and logs before deciding what is broken.
+- When debugging, prove the suspected cause from source of truth such as logs, failing tests, traces, reproducible behavior, or the actual implementation path.
+- Fix bugs at the origin point where the incorrect behavior is introduced, not at a downstream layer that only hides the symptom.
+- Do not patch around a bug by excluding, suppressing, or bypassing the failing path unless the user explicitly wants a temporary containment workaround.
+- Prefer removing the condition that creates the bug over adding defensive coverage that lets the bug remain in the system.
+- Fail loudly on invalid input; do not silently ignore bad data unless the existing flow explicitly requires it.
+- Handle error paths deliberately; do not swallow exceptions.
+- Return consistent error shapes and messages within the same subsystem.
+- Do not add fallback behavior during a feature implementation or refactor unless the user explicitly requests compatibility fallback or the existing contract requires it.
+- Avoid compatibility layers that mask defects, split behavior paths, or make debugging harder unless they are intentionally part of the design.
+- Preserve existing auth, tenancy, permission, and workflow guarantees unless the task explicitly changes them.
+- Prefer explicit guards and validation at boundaries: API input, event payloads, scheduler jobs, and external service responses.
+- Add logs for operationally important failures, but do not log secrets or noisy duplicate details.
+- Avoid best-effort writes or partial state updates unless they are intentional and documented.
+- For retries, idempotency, and background jobs, preserve existing semantics unless the change explicitly modifies them.
+- Do not hide bugs with silent fallbacks or defensive branching unless the user explicitly asks for that behavior.
+- Add or update tests for behavior changes, not just happy paths.
+- Test the smallest meaningful unit first, then broader integration points if needed.
+- Cover edge cases, validation failures, and contract-sensitive behavior.
+- Always think through edge cases before finalizing a plan or implementation.
+- Do not remove tests to make a change pass unless the behavior is intentionally removed.
+- Keep mocks aligned with real contracts; do not over-mock away the behavior being changed.
+- When fixing a bug, prefer adding a regression test that fails before the fix.
+- Update the relevant docs for the work when commands, behavior, contracts, workflows, or ownership expectations change.
+- Do not silently hide contract problems from the backend; surface them in the correct layer.
+- Preserve accessibility attributes, keyboard behavior, and existing interaction patterns.
+
+---
+
+## Python Conventions
+
+### File And Module Layout
+
+- Use `src/<package_name>/` layout. The installable package lives under `src/`, never at the repo root.
+- Package and module names are `snake_case`, short, and singular (e.g., `core`, `adapter`, not `Cores` or `adapters_pkg`).
+- One responsibility per module. If a module grows past ~300 lines or mixes concerns, split it along the existing folder boundary, not into a new `utils` bucket.
+- Each subpackage owns an `__init__.py` that re-exports only the public surface other layers should depend on. Internal helpers stay private (underscore-prefixed) and are not re-exported.
+- Tests mirror the source tree under `tests/` (e.g., `src/notesmcp/core/services.py` ↔ `tests/core/test_services.py`).
+- File names are `snake_case.py`. Test files start with `test_`. Type-only stubs use `.pyi`.
+- Co-locate fixtures with their test area in a local `conftest.py`. Cross-cutting fixtures go in the top-level `tests/conftest.py`.
+
+### Naming
+
+- `snake_case` for functions, methods, variables, modules, packages.
+- `PascalCase` for classes, dataclasses, Protocols, Enums, exception types.
+- `SCREAMING_SNAKE_CASE` for true module-level constants only.
+- Underscore prefix (`_name`) marks module-private symbols. Two underscores only when name-mangling is actually needed (rare).
+- Function names are verbs (`create_item`, `find_by_tag`). Predicates start with `is_` / `has_` and return `bool`.
+- Avoid Hungarian prefixes and type-suffixes (`item_obj`, `tag_list`). The type system carries that information.
+
+### Typing
+
+- Type hints are required on every public function, method, and dataclass field. Inferred locals are fine.
+- Use modern built-in generics (`list[str]`, `dict[str, int]`, `X | None`) — not `typing.List`, `typing.Dict`, `Optional[X]`.
+- Use `typing.Protocol` (structural) for ports and adapter interfaces. Use ABCs only when you specifically need runtime `isinstance` checks or shared concrete behavior.
+- Run `mypy --strict` (or `pyright` in strict mode) in CI. New code must type-check clean; do not paper over with blanket `# type: ignore` — narrow the ignore to the specific error code.
+- Prefer `@dataclass(slots=True, frozen=True)` for value objects. Use `pydantic.BaseModel` only at I/O boundaries (HTTP requests, config loading, external API payloads).
+
+### OOP Usage
+
+- Default to functions and dataclasses. Reach for a class only when there is shared mutable state or a meaningful interface.
+- Composition over inheritance. Inheritance is reserved for genuine "is-a" relationships and Protocol implementations.
+- Keep classes small and single-purpose. A class with one public method should usually be a function.
+- Constructors do no I/O. Build heavy resources in classmethod factories (`@classmethod def open(cls, path) -> "Adapter"`) so tests can construct cheap instances.
+- Public methods on a service are the use-cases of that service; they take and return domain objects, not transport/DB types.
+- Dependency injection is constructor-based and explicit. No global singletons, no hidden module-level state, no service locator.
+- Do not use mutable default arguments. Default `None` and assign inside the body if needed.
+
+### Exceptions
+
+- Define a project-rooted exception hierarchy in `core/errors.py`:
+  - `NotesMCPError` (base) → `NotFoundError`, `ConflictError`, `ValidationError`, `AdapterError`, `ConfigError`.
+- Adapters translate their backend's native exceptions into one of these. The core never leaks `sqlite3.IntegrityError`, `httpx.HTTPStatusError`, etc., upward.
+- Never use bare `except:` or `except Exception:` to suppress errors silently. If you catch, you log at the appropriate level and either re-raise, translate, or document explicitly why the error is recoverable.
+- Use `raise ... from e` to preserve cause chains.
+- Validation errors at boundaries return structured info (which field, why) — they are part of the API contract, not surprises.
+- Do not use exceptions for control flow in hot paths.
+
+### Logging And Observability
+
+- Use the stdlib `logging` module via `logger = logging.getLogger(__name__)` at the top of each module. Never use `print` for runtime output (CLI user-facing output is the only exception).
+- Configure logging once, in the process entry point (`mcp_server/server.py`, `web/app.py`). Libraries (core, adapters) only emit; they do not configure handlers.
+- Log structured key/value context via `extra={...}` or a structured formatter (e.g., `structlog`). Free-text log lines are fine for humans but include identifiers (`item_id`, `project_id`, `request_id`).
+- Levels:
+  - `DEBUG` — verbose internal state, off by default.
+  - `INFO` — significant lifecycle events (server start, adapter opened, migration applied).
+  - `WARNING` — recoverable anomalies (retry, slow query, deprecated input).
+  - `ERROR` — operation failed; user/caller will see a failure.
+  - `CRITICAL` — process cannot continue.
+- Never log secrets (API tokens, connection strings, passwords, full request bodies that may contain user data). Redact at the boundary; do not rely on log filters as the only defense.
+- Every external call (HTTP, DB, MCP tool dispatch) is logged with duration and outcome at `INFO` or `DEBUG`.
+- Errors are logged with `logger.exception(...)` at the point they are first handled, not at every layer they pass through.
+- Request/operation correlation: generate a short ID at the entry point (MCP tool call, HTTP request) and propagate it through `extra={"request_id": ...}` so logs from a single operation can be stitched together.
+
+### Concurrency
+
+- Async by default in MCP server and FastAPI layers. Core services stay sync unless a real async dependency forces otherwise — don't make functions `async` just for symmetry.
+- Never call `time.sleep` in async code. Use `asyncio.sleep`.
+- For SQLite, use `aiosqlite` only if the adapter is async; otherwise run sync calls in a threadpool via `asyncio.to_thread`. Pick one pattern per adapter and stick with it.
+- No shared mutable global state. If state must be shared, it lives behind an explicit service object passed in.
+
+### Imports And Tooling
+
+- Imports ordered: stdlib, third-party, first-party, local. One import per line for `from X import a, b` is fine; avoid wildcard imports.
+- Absolute imports within the package (`from notesmcp.core import ...`), not relative imports across subpackages. Relative imports allowed only within the same subpackage.
+- Format with `ruff format`. Lint with `ruff check` (rules: `E`, `F`, `I`, `B`, `UP`, `SIM`, `RUF`).
+- Pinning: `pyproject.toml` declares ranges; the lock file (`uv.lock` or `poetry.lock`) is committed.
+- Minimum Python: 3.11+ (we use `Self`, `tomllib`, `ExceptionGroup`, modern generics).
+
+### Docstrings
+
+- Public functions, classes, and modules carry a one-line docstring. Add a longer body only when behavior, invariants, or units are non-obvious.
+- Docstring style: short summary line, blank line, optional details. No type info in docstrings — types are in the signature.
+- Do not document obvious behavior. `def get_item(item_id: ItemId) -> Item:` does not need a docstring saying "gets an item by id."
+
+### Testing
+
+- `pytest` is the test runner. Test files: `test_*.py`. Test functions: `test_*`. One behavior per test.
+- Use parametrize for input variations; do not write loops inside tests.
+- Fixtures, not setup methods. Scope fixtures as narrowly as possible (`function` default).
+- Unit tests in `tests/core/` use an in-memory fake `StorageAdapter`. Adapter tests in `tests/adapters/<name>/` exercise the real backend (real SQLite file in `tmp_path`).
+- Don't mock what you own. Mock external services at the HTTP layer (e.g., `respx`, `httpretty`), not at our own service interfaces.
+- Each bug fix gets a regression test that fails on the pre-fix code.
+- Coverage is a signal, not a target. Aim for behavior coverage; do not write tests just to lift a percentage.
+
+### Configuration And Secrets
+
+- All config flows through one `Settings` object (pydantic-settings), loaded once at startup.
+- Secrets come from environment variables or a local `.env` file (never committed). Never check secrets into git; never log them.
+- Backend selection is a single config field (`storage_backend: Literal["sqlite", "notion", ...]`); credentials for that backend are separate fields validated only when that backend is selected.
+- Fail fast at startup if required config for the selected backend is missing — do not lazy-fail on first use.

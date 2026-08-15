@@ -1,3 +1,205 @@
+// Top-nav active-state — based on actual path
+(function(){
+  var path = window.location.pathname;
+  document.querySelectorAll('#topnav a').forEach(function(a){
+    if (a.getAttribute('href') === path) a.classList.add('active');
+  });
+})();
+
+// Global sync-status pill — polls /api/backend/status every 30s so the
+// header dot always reflects reality without a page reload. Any page can
+// mint its own `<button class="sync-pill">` (the console has one in its
+// own topbar) and it'll pick up the shared state + click handler.
+(function(){
+  var pills = document.querySelectorAll('.sync-pill');
+  if (!pills.length) return;
+
+  var SHORT = { ok: 'synced', syncing: 'syncing', stale: 'stale', error: 'error', local: 'local' };
+
+  function paintAll(data){
+    if (!data) return;
+    pills.forEach(function(p){
+      p.setAttribute('data-state', data.state || 'local');
+      var lbl = p.querySelector('.lbl');
+      if (lbl) lbl.textContent = SHORT[data.state] || data.state;
+      var tip = data.label || SHORT[data.state];
+      if (data.detail && data.detail !== SHORT[data.state]) tip += ' — ' + data.detail;
+      p.setAttribute('title', tip);
+    });
+  }
+
+  async function poll(){
+    try {
+      var r = await fetch('/api/backend/status', {headers: {Accept: 'application/json'}});
+      if (!r.ok) return;
+      paintAll(await r.json());
+    } catch (e) { /* silent — offline is fine */ }
+  }
+
+  pills.forEach(function(pill){
+    pill.addEventListener('click', async function(){
+      if (pill.getAttribute('data-state') === 'local') { poll(); return; }
+      pills.forEach(function(p){
+        p.setAttribute('data-state', 'syncing');
+        var l = p.querySelector('.lbl'); if (l) l.textContent = 'syncing';
+      });
+      try {
+        await fetch('/api/dashboard/sync', {
+          method: 'POST',
+          headers: {'X-Requested-With': 'NotesMCP'},
+        });
+      }
+      catch (e) { return; }
+      setTimeout(poll, 800);
+      setTimeout(poll, 2500);
+    });
+  });
+
+  poll();
+  setInterval(poll, 30000);
+})();
+
+// ⌘K / Ctrl+K / "/" — global command palette
+// Fetches /api/cmdk?q=... and shows items + scopes + projects + tags.
+(function(){
+  var veil = document.getElementById('cmdk');
+  var input = document.getElementById('cmdk-input');
+  var list = document.getElementById('cmdk-list');
+  if (!veil || !input || !list) return;
+
+  var activeIdx = 0;
+  var results = [];
+  var seq = 0;
+
+  function open(){
+    veil.classList.add('open');
+    input.value = '';
+    activeIdx = 0;
+    render([]);
+    load('');
+    setTimeout(function(){ input.focus(); }, 0);
+  }
+  function close(){ veil.classList.remove('open'); }
+
+  function render(items){
+    results = items;
+    if (items.length === 0){
+      list.innerHTML = '<li class="cmdk-item" style="color:var(--text-2);cursor:default"><span>Type to search — projects, tags, items, scopes.</span></li>';
+      return;
+    }
+    list.innerHTML = items.map(function(it, i){
+      var cls = 'cmdk-item' + (i === activeIdx ? ' active' : '');
+      var sub = it.sub ? '<span class="cmdk-sub">' + escapeHtml(it.sub) + '</span>' : '';
+      return '<li class="' + cls + '" data-i="' + i + '"><span class="cmdk-kind">' + escapeHtml(it.kind) + '</span><span>' + escapeHtml(it.label) + '</span>' + sub + '</li>';
+    }).join('');
+    list.querySelectorAll('.cmdk-item').forEach(function(el){
+      el.addEventListener('click', function(){
+        activeIdx = parseInt(el.dataset.i, 10);
+        commit();
+      });
+      el.addEventListener('mouseenter', function(){
+        activeIdx = parseInt(el.dataset.i, 10);
+        highlight();
+      });
+    });
+  }
+  function highlight(){
+    var kids = list.querySelectorAll('.cmdk-item');
+    kids.forEach(function(k, i){ k.classList.toggle('active', i === activeIdx); });
+    var el = kids[activeIdx];
+    if (el) el.scrollIntoView({block:'nearest'});
+  }
+  function commit(){
+    var it = results[activeIdx];
+    if (!it || !it.href) return;
+    location.href = it.href;
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  async function load(q){
+    var mySeq = ++seq;
+    try {
+      var res = await fetch('/api/cmdk?q=' + encodeURIComponent(q), {headers:{'Accept':'application/json'}});
+      if (!res.ok) return;
+      var data = await res.json();
+      if (mySeq !== seq) return; // stale — a newer query fired
+      activeIdx = 0;
+      render(data.items || []);
+    } catch (e) { /* silent */ }
+  }
+
+  input.addEventListener('input', function(){ load(input.value); });
+  input.addEventListener('keydown', function(e){
+    if (e.key === 'ArrowDown'){ e.preventDefault(); if (activeIdx < results.length - 1) { activeIdx++; highlight(); } }
+    else if (e.key === 'ArrowUp'){ e.preventDefault(); if (activeIdx > 0) { activeIdx--; highlight(); } }
+    else if (e.key === 'Enter'){ e.preventDefault(); commit(); }
+    else if (e.key === 'Escape'){ e.preventDefault(); close(); }
+  });
+  veil.addEventListener('click', function(e){ if (e.target === veil) close(); });
+
+  document.addEventListener('keydown', function(e){
+    var tag = (e.target && e.target.tagName) || '';
+    var typing = tag === 'INPUT' || tag === 'TEXTAREA';
+    if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) ||
+        (e.key === '/' && !typing && !veil.classList.contains('open'))){
+      e.preventDefault();
+      if (veil.classList.contains('open')) close(); else open();
+    } else if (e.key === 'Escape' && veil.classList.contains('open')){
+      e.preventDefault(); close();
+    }
+  });
+
+  // Wire the persistent header search input into the palette so a keystroke
+  // there shows live results (no duplicate render/fetch code) — Enter still
+  // submits the form and lands on /console with the query bound as usual.
+  var header = document.querySelector('.header-search input[name="q"]');
+  if (header){
+    header.addEventListener('focus', function(){
+      if (!veil.classList.contains('open')) open();
+      // open() sets its own value=''; carry the header's current text over.
+      input.value = header.value;
+      load(header.value);
+    });
+    header.addEventListener('input', function(){
+      if (!veil.classList.contains('open')) open();
+      input.value = header.value;
+      load(header.value);
+    });
+    header.addEventListener('keydown', function(e){
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter'){
+        // Hand these off to the palette so ↓↑ navigate results and Enter
+        // commits the highlighted item instead of submitting the raw query.
+        if (veil.classList.contains('open') && results.length){
+          e.preventDefault();
+          if (e.key === 'ArrowDown' && activeIdx < results.length - 1) { activeIdx++; highlight(); }
+          else if (e.key === 'ArrowUp' && activeIdx > 0) { activeIdx--; highlight(); }
+          else if (e.key === 'Enter') { commit(); }
+        }
+      } else if (e.key === 'Escape'){
+        header.blur();
+        if (veil.classList.contains('open')) close();
+      }
+    });
+  }
+})();
+
+// Theme toggle — persists to localStorage, animates via CSS transitions
+(function(){
+  var btn = document.getElementById('theme-toggle');
+  if (!btn) return;
+  btn.addEventListener('click', function(){
+    var cur = document.documentElement.getAttribute('data-theme') || 'dark';
+    var next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('nm-theme', next); } catch(e) {}
+  });
+})();
+
 // j/k move selection, x mark done, e snooze (prompt), / focus search
 (function () {
   const itemsSelector = "ul.items li.item";

@@ -68,7 +68,7 @@ async def test_reset_reresolves_via_get_project_by_external(cache: UnifiedCache)
     second = await projects.ensure(external_id="org/repo", display_name="Repo")
     assert first == second
 
-    rows = await cache.list_projects_raw(source="src")
+    rows = await cache.list_project_rows(source="src")
     assert len(rows) == 1
     assert rows[0]["id"] == first
 
@@ -79,5 +79,5 @@ async def test_ensure_distinguishes_external_ids(cache: UnifiedCache) -> None:
     a = await projects.ensure(external_id="org/a", display_name="A")
     b = await projects.ensure(external_id="org/b", display_name="B")
     assert a != b
-    rows = {r["external_id"]: r["id"] for r in await cache.list_projects_raw(source="src")}
+    rows = {r["external_id"]: r["id"] for r in await cache.list_project_rows(source="src")}
     assert rows == {"org/a": a, "org/b": b}

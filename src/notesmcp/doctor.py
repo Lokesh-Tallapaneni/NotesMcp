@@ -7,10 +7,10 @@ import logging
 import os
 import sys
 
-from notesmcp.aggregator.provider import is_local
 from notesmcp.bootstrap import _resolve_source_names, build_adapter
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.models import is_local
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.credentials.trial import trial_health_check
 
