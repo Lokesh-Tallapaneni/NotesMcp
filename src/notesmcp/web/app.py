@@ -25,11 +25,9 @@ from veloce import (
 from veloce.middleware.security import csp_nonce as _csp_nonce
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.core.services import ItemService
 from notesmcp.credentials.master_key import MasterKey
-from notesmcp.logging_setup import configure_logging
 from notesmcp.observability import metrics
 from notesmcp.registry import mount_all
 from notesmcp.security.api_key_middleware import build_api_key_gate
@@ -368,43 +366,18 @@ def create_app(
     return app
 
 
+# The `notesmcp-web` console-script entry point moved to
+# ``notesmcp.entrypoint:main_web`` (or `notesmcp --web`) — one binary
+# dispatches to either stdio (default) or web. This module keeps
+# ``create_app`` — tests import it directly to spin up the app without
+# running uvicorn.
+#
+# ``main`` is re-exported so a stale installed console-script entry point
+# (that still points at ``notesmcp.web.app:main``) keeps working across
+# the switchover. Runs the web app just like it always did.
+
+
 def main() -> None:
-    import asyncio
-    import sys
+    from notesmcp.entrypoint import main_web
 
-    import uvicorn
-
-    # On Windows, psycopg3 async requires SelectorEventLoop. The MCP stdio
-    # server keeps the default Proactor loop (stdin handling). The web view
-    # runs in its own process and uses Selector.
-    if sys.platform == "win32":
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-
-    settings = Settings()
-    configure_logging(level=settings.log_level, fmt=settings.log_format)
-
-    async def _serve() -> None:
-        # Build adapter + service inside the running event loop so aiosqlite/psycopg
-        # connections are tied to the loop that will actually drive them. Veloce is
-        # ASGI-compatible; uvicorn drives it the same way it drives FastAPI/Starlette.
-        service, master_key = await build_service(settings)
-        if isinstance(service, AggregatorService):
-            service.start_background_sync()
-        app = create_app(service=service, settings=settings, master_key=master_key)
-        # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE
-        # subscriber registry, and agent WakeRegistry are process-local.
-        # Running multiple workers would silently break replay protection,
-        # SSE fan-out, and agent wake-ups. workers=1 is pinned here; anyone
-        # bypassing this entrypoint (uvicorn CLI, PM2 cluster mode) must
-        # keep a single process — see README "Deployment".
-        config = uvicorn.Config(
-            app,
-            host=settings.web_host,
-            port=settings.web_port,
-            log_config=None,
-            workers=1,
-        )
-        logger.info("single_process_mode", extra={"reason": "in-process state registries"})
-        await uvicorn.Server(config).serve()
-
-    asyncio.run(_serve())
+    main_web()

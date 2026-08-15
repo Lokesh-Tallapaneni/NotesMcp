@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from veloce import Veloce
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.bootstrap import build_service
-from notesmcp.config import Settings
 from notesmcp.core.services import ItemService
-from notesmcp.logging_setup import configure_logging
 from notesmcp.registry import mount_all
 from notesmcp.web.errors import register_error_handlers
 
@@ -40,26 +36,22 @@ def build_mcp_app(service: WriteService) -> Veloce:
     return app
 
 
-async def _run() -> None:
-    settings = Settings()
-    configure_logging(level=settings.log_level, fmt=settings.log_format)
-    service, _master_key = await build_service(settings)
-    if isinstance(service, AggregatorService):
-        service.start_background_sync()
-    app = build_mcp_app(service)
-    try:
-        await app.mount_mcp(transport="stdio")
-    finally:
-        if isinstance(service, AggregatorService):
-            await service.stop_background_sync()
+# The `notesmcp` console-script entry point moved to
+# ``notesmcp.entrypoint:main`` so one binary can dispatch to either the
+# stdio subprocess (default) or the web app (--web). This module keeps
+# ``build_mcp_app`` — tests import it directly to spin up the MCP app
+# without needing the full uvicorn lifecycle.
+#
+# ``main`` is re-exported so a stale installed console-script entry point
+# (that still points at ``notesmcp.mcp_server.server:main``) keeps working
+# across the switchover. Runs the stdio subprocess just like it always did.
 
 
 def main() -> None:
-    # Postgres on Windows is unsupported for the MCP stdio server: psycopg3
-    # async requires SelectorEventLoop, while Veloce's stdio reader needs
-    # ProactorEventLoop (the default on Windows). SQLite works everywhere.
-    asyncio.run(_run())
+    from notesmcp.entrypoint import main as _main
+
+    _main()
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # `python -m notesmcp.mcp_server.server` still works
     main()
