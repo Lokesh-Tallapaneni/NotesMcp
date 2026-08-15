@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notesmcp.operations.bulk import bulk_archive, bulk_snooze, bulk_tag
+from notesmcp.web.routes.bulk import bulk_archive, bulk_snooze, bulk_tag
 from tests.mcp_server._helpers import make_service
 
 pytestmark = pytest.mark.asyncio
@@ -68,7 +68,7 @@ async def test_bulk_tag_tool_signature_matches_schema() -> None:
 @pytest.mark.asyncio
 async def test_bulk_apply_dispatches_each_action() -> None:
     """The consolidated bulk_apply tool (N-004) covers archive/snooze/tag."""
-    from notesmcp.operations.bulk import bulk_apply
+    from notesmcp.web.routes.bulk import bulk_apply
 
     svc = await make_service()
     q = {"is_task": True, "done": False}
@@ -83,7 +83,7 @@ async def test_bulk_apply_dispatches_each_action() -> None:
 @pytest.mark.asyncio
 async def test_bulk_apply_validates_action_and_required_fields() -> None:
     from notesmcp.core.errors import ValidationError
-    from notesmcp.operations.bulk import bulk_apply
+    from notesmcp.web.routes.bulk import bulk_apply
 
     svc = await make_service()
     q = {"is_task": True}

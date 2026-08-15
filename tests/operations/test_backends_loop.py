@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from notesmcp.operations.backends import _BACKENDS, _dispatch_sync, _dispatch_sync_status
+from notesmcp.web.routes.backends import _BACKENDS, _dispatch_sync, _dispatch_sync_status
 from notesmcp.registry import all_operations
 from notesmcp.registry.discovery import discover_all
 
@@ -78,7 +78,7 @@ def test_closures_bind_per_backend_name_no_late_binding() -> None:
     """
     import asyncio
 
-    from notesmcp.operations import backends as backends_mod
+    from notesmcp.web.routes import backends as backends_mod
 
     by_name = {e.name: e for e in all_operations()}
     captured: list[str] = []

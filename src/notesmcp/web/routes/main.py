@@ -1,21 +1,36 @@
-"""Web route composite — one APIRouter that bundles every per-resource sub-module.
+"""Web + API + MCP composite router.
 
-The 10 dual-exposed item/link operations moved to ``notesmcp.operations.*``
-and are now wired by ``notesmcp.registry.mount_all``. This module owns the
-root redirect and the composite router; per-area handlers, helpers, and
-constants live in their sibling modules.
+One place to compose every ``APIRouter`` in the ``web/routes`` package. The
+router this module exports is what ``create_app`` mounts on the Veloce
+instance; routes tagged ``expose_as_mcp_tool=True`` become MCP tools when
+``app.mount_mcp()`` runs.
+
+Adding a new resource: create the module here, register ``router = APIRouter()``
+on it, and add one ``router.include_router(<mod>.router)`` line below.
 """
 
 from __future__ import annotations
 
 from veloce import APIRouter, RedirectResponse
 
-from notesmcp.web.routes import console as routes_console
-from notesmcp.web.routes import dashboard as routes_dashboard
-from notesmcp.web.routes import events as routes_events
-from notesmcp.web.routes import items as routes_items
-from notesmcp.web.routes import sources as routes_sources
-from notesmcp.web.routes import webhooks as routes_webhooks
+from notesmcp.web.routes import (
+    agent_messaging,
+    backends,
+    bulk,
+    console,
+    dashboard,
+    dependencies,
+    events,
+    items,
+    links,
+    projects,
+    queries,
+    remote,
+    sources,
+    state,
+    tags,
+    webhooks,
+)
 
 # Re-exports for callers (and tests) that reach for module-level state by
 # its historical location. New code should import from the owning module.
@@ -35,12 +50,27 @@ async def root() -> RedirectResponse:
     return RedirectResponse("/today", status_code=307)
 
 
-router.include_router(routes_events.router)
-router.include_router(routes_dashboard.router)
-router.include_router(routes_sources.router)
-router.include_router(routes_webhooks.router)
-router.include_router(routes_items.router)
-router.include_router(routes_console.router)
+# HTML + streaming surfaces (public-facing pages, dashboard, SSE, webhooks).
+router.include_router(events.router)
+router.include_router(dashboard.router)
+router.include_router(webhooks.router)
+router.include_router(console.router)
+
+# JSON + MCP tool surfaces (formerly ``notesmcp.operations.*``). Every route
+# here is HTTP; routes decorated ``expose_as_mcp_tool=True`` are also MCP
+# tools when the transport is mounted by the entry point.
+router.include_router(items.router)
+router.include_router(sources.router)
+router.include_router(backends.router)
+router.include_router(agent_messaging.router)
+router.include_router(bulk.router)
+router.include_router(dependencies.router)
+router.include_router(links.router)
+router.include_router(projects.router)
+router.include_router(queries.router)
+router.include_router(remote.router)
+router.include_router(state.router)
+router.include_router(tags.router)
 
 
 __all__ = [
