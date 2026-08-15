@@ -1,35 +1,17 @@
 """Public surface of the ``aggregator`` package.
 
-F23 declares what other layers may depend on. ``operations`` reads through
-``AggregatorService``; ``web`` needs the same plus ``MAX_SSE_SUBSCRIBERS``;
-transport layers work with the Protocol types (``SourceProvider`` and its
-capability subtypes) not the concrete implementations. Everything else in
-this package is internal.
+Types that live in collaborator modules (``BulkResult`` / ``BulkSkip`` in
+``bulk``, ``AgentContext`` in ``views``, ``MAX_SSE_SUBSCRIBERS`` in
+``events``) are re-exported here so external callers can keep importing
+them from ``notesmcp.aggregator`` without depending on the internal split.
 """
 
 from __future__ import annotations
 
-from notesmcp.aggregator.provider import (
-    HealthCheck,
-    HealthLight,
-    LabelableSource,
-    SourceCard,
-    SourceName,
-    SourceProvider,
-    SourceStatus,
-    SyncOutcome,
-    SyncResult,
-    WebhookAcceptingSource,
-    WebhookResult,
-    WritableSource,
-)
-from notesmcp.aggregator.service import (
-    MAX_SSE_SUBSCRIBERS,
-    AgentContext,
-    AggregatorService,
-    BulkResult,
-    BulkSkip,
-)
+from notesmcp.aggregator.bulk import BulkResult, BulkSkip
+from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator.views import AgentContext
 
 __all__ = [
     "MAX_SSE_SUBSCRIBERS",
@@ -37,16 +19,4 @@ __all__ = [
     "AggregatorService",
     "BulkResult",
     "BulkSkip",
-    "HealthCheck",
-    "HealthLight",
-    "LabelableSource",
-    "SourceCard",
-    "SourceName",
-    "SourceProvider",
-    "SourceStatus",
-    "SyncOutcome",
-    "SyncResult",
-    "WebhookAcceptingSource",
-    "WebhookResult",
-    "WritableSource",
 ]
