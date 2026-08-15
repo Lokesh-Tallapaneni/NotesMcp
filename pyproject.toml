@@ -37,12 +37,12 @@ dev = [
 ]
 
 [project.scripts]
-# Single-binary entry point that dispatches on --web. `notesmcp` alone runs
-# the stdio MCP subprocess (matches how Claude Desktop / Cursor spawn it);
-# `notesmcp --web` OR the `notesmcp-web` alias runs the full web app.
+# One binary. Modes selected by flag:
+#   notesmcp             → stdio MCP subprocess (default — what Claude
+#                          Desktop / Cursor spawn)
+#   notesmcp --web       → full web app (uvicorn + dashboard + /mcp HTTP)
+#   notesmcp --doctor    → print resolved settings + run migrations, exit
 notesmcp = "notesmcp.entrypoint:main"
-notesmcp-web = "notesmcp.entrypoint:main_web"
-notesmcp-doctor = "notesmcp.doctor:main"
 
 [build-system]
 requires = ["hatchling"]

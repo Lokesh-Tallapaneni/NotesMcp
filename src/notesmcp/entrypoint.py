@@ -1,21 +1,20 @@
-"""Single entry point for both the stdio MCP subprocess and the web app.
+"""Single console entry point — one binary, three modes selected by flag.
 
-Two console scripts declared in ``pyproject.toml`` both live here:
+The only entry declared in ``pyproject.toml`` is ``notesmcp``. Modes:
 
-    notesmcp              # stdio MCP subprocess  (default — matches how
-                          # desktop MCP clients (Claude Desktop, Cursor)
-                          # spawn a child and pipe JSON-RPC through it)
-    notesmcp --web        # same binary, full web app (uvicorn + dashboard
-                          # + /mcp HTTP endpoint + WebSocket + SSE)
-    notesmcp-web          # sugar for `notesmcp --web` (kept as a separate
-                          # console script for supervisord / systemd unit
-                          # files that don't want to argv-parse).
+    notesmcp                # stdio MCP subprocess (default — matches how
+                            # desktop MCP clients spawn a child and pipe
+                            # JSON-RPC through it)
+    notesmcp --web          # full web app (uvicorn + dashboard + /mcp HTTP
+                            # + WebSocket + SSE)
+    notesmcp --doctor       # print resolved settings + run migrations,
+                            # exit. No server.
 
-The two modes share ``build_service`` and ``mount_all`` — every operation is
-registered identically on both surfaces. The only differences are the
-transport (stdio pipe vs uvicorn HTTP), the web-only routes/middleware, and
-the asyncio event-loop policy on Windows (Proactor for stdio, Selector for
-uvicorn+psycopg3).
+All three modes share ``build_service`` and ``mount_all`` — every operation
+is registered identically on the surfaces that expose it. The differences
+between modes are only: transport (stdio pipe vs uvicorn HTTP vs none),
+the web-only routes/middleware, and the asyncio event-loop policy on
+Windows (Proactor for stdio, Selector for uvicorn+psycopg3).
 """
 
 from __future__ import annotations
@@ -37,30 +36,34 @@ logger = logging.getLogger(__name__)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Dispatch to stdio (default) or web mode based on ``--web``."""
+    """Dispatch to stdio (default), web, or doctor based on flags."""
     parser = argparse.ArgumentParser(
         prog="notesmcp",
         description=(
-            "NotesMCP — multi-source item aggregator. Default mode is the "
-            "stdio MCP subprocess (spawned by desktop MCP clients). "
-            "Pass --web to run the full web application instead."
+            "NotesMCP — multi-source item aggregator. Default is the stdio "
+            "MCP subprocess (what desktop MCP clients spawn). --web boots "
+            "the full web app; --doctor prints settings + runs migrations "
+            "and exits."
         ),
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--web",
         action="store_true",
         help="Run the full web app (uvicorn + dashboard + /mcp HTTP + WebSocket + SSE).",
     )
+    mode.add_argument(
+        "--doctor",
+        action="store_true",
+        help="Print resolved settings (redacted) + run migrations, then exit.",
+    )
     args = parser.parse_args(argv)
-    if args.web:
+    if args.doctor:
+        _run_doctor()
+    elif args.web:
         _run_web()
     else:
         _run_stdio()
-
-
-def main_web() -> None:
-    """Console-script alias — ``notesmcp-web`` always runs the web app."""
-    _run_web()
 
 
 # --- stdio mode -----------------------------------------------------------
@@ -71,8 +74,8 @@ def _run_stdio() -> None:
 
     On Windows keeps the default Proactor event loop — stdin reader needs it.
     Postgres async requires Selector, so Postgres is unsupported here on
-    Windows; use --web (which flips to Selector) if you need Postgres on
-    Windows.
+    Windows; use ``--web`` (which flips to Selector) if you need Postgres
+    on Windows.
     """
     asyncio.run(_stdio_async())
 
@@ -97,8 +100,8 @@ async def _stdio_async() -> None:
 def _run_web() -> None:
     """Start the full web application.
 
-    On Windows flips the event loop to Selector so psycopg3 async works. The
-    stdio reader is not used in this mode, so losing Proactor is fine.
+    On Windows flips the event loop to Selector so psycopg3 async works.
+    The stdio reader is not used in this mode, so losing Proactor is fine.
     """
     import uvicorn
 
@@ -136,4 +139,14 @@ def _run_web() -> None:
     asyncio.run(_serve())
 
 
-__all__ = ["main", "main_web"]
+# --- doctor mode ----------------------------------------------------------
+
+
+def _run_doctor() -> None:
+    """Print resolved settings (redacted) + run migrations, then exit."""
+    from notesmcp.doctor import run_doctor
+
+    sys.exit(asyncio.run(run_doctor()))
+
+
+__all__ = ["main"]

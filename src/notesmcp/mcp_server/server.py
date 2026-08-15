@@ -36,22 +36,6 @@ def build_mcp_app(service: WriteService) -> Veloce:
     return app
 
 
-# The `notesmcp` console-script entry point moved to
-# ``notesmcp.entrypoint:main`` so one binary can dispatch to either the
-# stdio subprocess (default) or the web app (--web). This module keeps
-# ``build_mcp_app`` — tests import it directly to spin up the MCP app
-# without needing the full uvicorn lifecycle.
-#
-# ``main`` is re-exported so a stale installed console-script entry point
-# (that still points at ``notesmcp.mcp_server.server:main``) keeps working
-# across the switchover. Runs the stdio subprocess just like it always did.
-
-
-def main() -> None:
-    from notesmcp.entrypoint import main as _main
-
-    _main()
-
-
-if __name__ == "__main__":  # `python -m notesmcp.mcp_server.server` still works
-    main()
+# Entry point lives in ``notesmcp.entrypoint:main``. This module keeps
+# ``build_mcp_app`` — tests import it to spin up the MCP app without the
+# full uvicorn lifecycle.

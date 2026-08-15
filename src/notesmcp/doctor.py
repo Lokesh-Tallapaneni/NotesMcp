@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import os
-import sys
 
 from notesmcp.bootstrap import _resolve_source_names, build_adapter
 from notesmcp.cache.unified import UnifiedCache
@@ -108,5 +106,5 @@ async def run_doctor() -> int:
     return 0
 
 
-def main() -> None:
-    sys.exit(asyncio.run(run_doctor()))
+# Entry point lives in ``notesmcp.entrypoint:main`` — invoke via
+# ``notesmcp --doctor``. ``run_doctor`` is imported by entrypoint._run_doctor.

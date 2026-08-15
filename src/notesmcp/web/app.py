@@ -366,18 +366,6 @@ def create_app(
     return app
 
 
-# The `notesmcp-web` console-script entry point moved to
-# ``notesmcp.entrypoint:main_web`` (or `notesmcp --web`) — one binary
-# dispatches to either stdio (default) or web. This module keeps
-# ``create_app`` — tests import it directly to spin up the app without
-# running uvicorn.
-#
-# ``main`` is re-exported so a stale installed console-script entry point
-# (that still points at ``notesmcp.web.app:main``) keeps working across
-# the switchover. Runs the web app just like it always did.
-
-
-def main() -> None:
-    from notesmcp.entrypoint import main_web
-
-    main_web()
+# Entry point lives in ``notesmcp.entrypoint:main``. Use ``notesmcp --web``
+# to run the web app. This module keeps ``create_app`` — tests import it
+# to spin up the app without running uvicorn.
