@@ -1,14 +1,14 @@
-"""Web route dispatcher — mounts each per-resource sub-module.
+"""Web route composite — one APIRouter that bundles every per-resource sub-module.
 
 The 10 dual-exposed item/link operations moved to ``notesmcp.operations.*``
-and are now wired by ``notesmcp.registry.mount_all``. This module owns
-only the root redirect and the sub-module fan-out; per-area handlers,
-helpers, and constants live in their sibling modules.
+and are now wired by ``notesmcp.registry.mount_all``. This module owns the
+root redirect and the composite router; per-area handlers, helpers, and
+constants live in their sibling modules.
 """
 
 from __future__ import annotations
 
-from veloce import RedirectResponse, Veloce
+from veloce import APIRouter, RedirectResponse, Veloce
 
 from notesmcp.web.routes import console as routes_console
 from notesmcp.web.routes import dashboard as routes_dashboard
@@ -27,20 +27,25 @@ from notesmcp.web.routes.webhooks import (
     WEBHOOK_MAX_BODY_BYTES,
 )
 
+router = APIRouter()
+
+
+@router.get("/")
+async def root() -> RedirectResponse:
+    return RedirectResponse("/today", status_code=307)
+
+
+router.include_router(routes_events.router)
+router.include_router(routes_dashboard.router)
+router.include_router(routes_sources.router)
+router.include_router(routes_webhooks.router)
+router.include_router(routes_items.router)
+router.include_router(routes_console.router)
+
 
 def register(app: Veloce) -> None:
-    """Mount the dashboard pages and the remaining (non-MCP) API routes on ``app``."""
-
-    @app.get("/")
-    async def _root() -> RedirectResponse:
-        return RedirectResponse("/today", status_code=307)
-
-    routes_events.register(app)
-    routes_dashboard.register(app)
-    routes_sources.register(app)
-    routes_webhooks.register(app)
-    routes_items.register(app)
-    routes_console.register(app)
+    """Back-compat entry point — ``app.include_router(router)`` is preferred."""
+    app.include_router(router)
 
 
 __all__ = [
@@ -53,4 +58,5 @@ __all__ = [
     "_sniff_image_type",
     "_spawn_bg",
     "register",
+    "router",
 ]

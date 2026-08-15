@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Final
 
-from veloce import JSONResponse, Request, Response, Veloce
+from veloce import APIRouter, JSONResponse, Request, Response
 
 from notesmcp.web.guards import WriteService, require_aggregator, require_source
 from notesmcp.web.routes.events import _spawn_bg
@@ -26,104 +26,100 @@ WEBHOOK_MAX_BODY_BYTES = 1_048_576
 _WEBHOOK_DELIVERY_SEEN: dict[str, bool] = {}
 _WEBHOOK_DELIVERY_CAP: Final[int] = 4096
 
+router = APIRouter(tags=["webhooks"])
 
-def register(app: Veloce) -> None:
-    """Mount the ``/webhooks/{source}`` receiver on ``app``."""
-    svc: WriteService = app.state.service
 
-    @app.post("/webhooks/{source}")
-    async def _webhook_receiver(request: Request, source: str) -> Response:
-        """Receive a provider webhook, verify it, schedule a sync, fan out an SSE event."""
-        # Reject oversize BEFORE any DB/config work. Reads the body once
-        # (Veloce buffers it anyway) and short-circuits if too big. Closes
-        # the "unconfigured source can still soak up MiBs of body" window
-        # and returns a stable 413 with a `limit` field the tests + clients
-        # rely on.
-        body = await request.body()
-        if len(body) > WEBHOOK_MAX_BODY_BYTES:
+@router.post("/webhooks/{source}")
+async def webhook_receiver(request: Request, source: str) -> Response:
+    """Receive a provider webhook, verify it, schedule a sync, fan out an SSE event."""
+    svc: WriteService = request.app.state.service
+    # Reject oversize BEFORE any DB/config work. Reads the body once (Veloce
+    # buffers it anyway) and short-circuits if too big. Closes the
+    # "unconfigured source can still soak up MiBs of body" window and returns
+    # a stable 413 with a `limit` field the tests + clients rely on.
+    body = await request.body()
+    if len(body) > WEBHOOK_MAX_BODY_BYTES:
+        return JSONResponse(
+            {
+                "code": "webhook_too_large",
+                "message": f"body exceeds {WEBHOOK_MAX_BODY_BYTES} bytes",
+                "limit": WEBHOOK_MAX_BODY_BYTES,
+            },
+            status_code=413,
+        )
+    agg = require_aggregator(svc, what="webhooks")
+    require_source(agg, source)
+    if not agg.is_configured(source):
+        return JSONResponse(
+            {"code": "source_unconfigured", "message": f"source {source!r} unconfigured"},
+            status_code=503,
+        )
+    # If the provider declares a webhook_secret field, require it at receive
+    # time. An unset secret would otherwise leave the endpoint unauthenticated
+    # since signature verification short-circuits.
+    provider = agg.get_source(source)
+    if provider is not None and any(
+        f.key == "webhook_secret" for f in provider.CREDENTIAL_SCHEMA.fields
+    ):
+        secret = await agg.resolve_credential(source, "webhook_secret")
+        if not secret:
             return JSONResponse(
                 {
-                    "code": "webhook_too_large",
-                    "message": f"body exceeds {WEBHOOK_MAX_BODY_BYTES} bytes",
-                    "limit": WEBHOOK_MAX_BODY_BYTES,
+                    "error": "webhook_secret_required",
+                    "hint": (
+                        f"configure NOTESMCP_{source.upper()}_WEBHOOK_SECRET to enable "
+                        "webhook signature verification"
+                    ),
                 },
-                status_code=413,
-            )
-        agg = require_aggregator(svc, what="webhooks")
-        require_source(agg, source)
-        if not agg.is_configured(source):
-            return JSONResponse(
-                {"code": "source_unconfigured", "message": f"source {source!r} unconfigured"},
                 status_code=503,
             )
-        # If the provider declares a webhook_secret field, require it at
-        # receive time. An unset secret would otherwise leave the endpoint
-        # unauthenticated since signature verification short-circuits.
-        provider = agg.get_source(source)
-        if provider is not None and any(
-            f.key == "webhook_secret" for f in provider.CREDENTIAL_SCHEMA.fields
-        ):
-            secret = await agg.resolve_credential(source, "webhook_secret")
-            if not secret:
-                return JSONResponse(
-                    {
-                        "error": "webhook_secret_required",
-                        "hint": (
-                            f"configure NOTESMCP_{source.upper()}_WEBHOOK_SECRET to enable "
-                            "webhook signature verification"
-                        ),
-                    },
-                    status_code=503,
-                )
-        headers = {k: v for k, v in request.headers.items()}
-        # Replay protection: if the provider stamps a delivery id (GitHub's
-        # X-GitHub-Delivery, Todoist's X-Todoist-Delivery-Id, etc.),
-        # de-dupe against a rolling in-memory window so a captured
-        # request cannot be re-fired to burn rate-limit or force redundant
-        # syncs. In-memory is fine for a single-process deploy; a multi-
-        # worker deploy would need a shared store.
-        delivery_id = (
-            headers.get("x-github-delivery")
-            or headers.get("x-todoist-delivery-id")
-            or headers.get("x-notion-delivery-id")
-        )
-        if delivery_id:
-            key = f"{source}:{delivery_id}"
-            if key in _WEBHOOK_DELIVERY_SEEN:
-                return JSONResponse(
-                    {"code": "webhook_replay", "message": "delivery id already seen"},
-                    status_code=200,  # ack so provider stops retrying
-                )
-            _WEBHOOK_DELIVERY_SEEN[key] = True
-            # Approximate LRU trim: at cap, drop the OLDEST half. Dict is
-            # insertion-ordered on py3.7+ so `list(...)` gives us that order
-            # cheaply. Preserves the most-recent half against replay while
-            # bounding memory.
-            if len(_WEBHOOK_DELIVERY_SEEN) > _WEBHOOK_DELIVERY_CAP:
-                to_drop = len(_WEBHOOK_DELIVERY_SEEN) - (_WEBHOOK_DELIVERY_CAP // 2)
-                for old_key in list(_WEBHOOK_DELIVERY_SEEN)[:to_drop]:
-                    _WEBHOOK_DELIVERY_SEEN.pop(old_key, None)
-        result = await agg.handle_webhook_for(source, headers=headers, body=body)
-        if not result["accepted"]:
+    headers = {k: v for k, v in request.headers.items()}
+    # Replay protection: if the provider stamps a delivery id (GitHub's
+    # X-GitHub-Delivery, Todoist's X-Todoist-Delivery-Id, etc.), de-dupe
+    # against a rolling in-memory window so a captured request cannot be
+    # re-fired to burn rate-limit or force redundant syncs.
+    delivery_id = (
+        headers.get("x-github-delivery")
+        or headers.get("x-todoist-delivery-id")
+        or headers.get("x-notion-delivery-id")
+    )
+    if delivery_id:
+        key = f"{source}:{delivery_id}"
+        if key in _WEBHOOK_DELIVERY_SEEN:
             return JSONResponse(
-                {"code": "webhook_rejected", "message": result["detail"]},
-                status_code=400,
+                {"code": "webhook_replay", "message": "delivery id already seen"},
+                status_code=200,  # ack so provider stops retrying
             )
-        if result["triggered_sync"]:
-            _spawn_bg(app, agg.sync_source(source))
-            await agg.publish_event(
-                {
-                    "type": "source_webhook",
-                    "source": source,
-                    "changed": result["changed_item_ids"],
-                }
-            )
-        return JSONResponse({"ok": True, "detail": result["detail"]})
+        _WEBHOOK_DELIVERY_SEEN[key] = True
+        # Approximate LRU trim: at cap, drop the OLDEST half. Dict is
+        # insertion-ordered on py3.7+ so `list(...)` gives us that order
+        # cheaply. Preserves the most-recent half against replay while
+        # bounding memory.
+        if len(_WEBHOOK_DELIVERY_SEEN) > _WEBHOOK_DELIVERY_CAP:
+            to_drop = len(_WEBHOOK_DELIVERY_SEEN) - (_WEBHOOK_DELIVERY_CAP // 2)
+            for old_key in list(_WEBHOOK_DELIVERY_SEEN)[:to_drop]:
+                _WEBHOOK_DELIVERY_SEEN.pop(old_key, None)
+    result = await agg.handle_webhook_for(source, headers=headers, body=body)
+    if not result["accepted"]:
+        return JSONResponse(
+            {"code": "webhook_rejected", "message": result["detail"]},
+            status_code=400,
+        )
+    if result["triggered_sync"]:
+        _spawn_bg(request.app, agg.sync_source(source))
+        await agg.publish_event(
+            {
+                "type": "source_webhook",
+                "source": source,
+                "changed": result["changed_item_ids"],
+            }
+        )
+    return JSONResponse({"ok": True, "detail": result["detail"]})
 
 
 __all__ = [
     "WEBHOOK_MAX_BODY_BYTES",
     "_WEBHOOK_DELIVERY_CAP",
     "_WEBHOOK_DELIVERY_SEEN",
-    "register",
+    "router",
 ]

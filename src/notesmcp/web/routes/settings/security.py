@@ -18,12 +18,11 @@ from typing import Any
 from urllib.parse import quote
 
 from veloce import (
-    Jinja2Templates,
+    APIRouter,
     JSONResponse,
     RedirectResponse,
     Request,
     Response,
-    Veloce,
 )
 
 from notesmcp.security.middleware import resolve_master_key
@@ -192,124 +191,142 @@ def require_master_session(
     return wrapped
 
 
-def register(app: Veloce, templates: Jinja2Templates) -> None:
-    """Mount login/logout and /settings/security routes on ``app``."""
+router = APIRouter(tags=["settings", "security"])
 
-    def _error(request: Request, msg: str, *, status_code: int = 400) -> Response:
-        return templates.TemplateResponse(
-            "settings/_error.html",
-            {"request": request, "error": msg},
-            status_code=status_code,
-        )
 
-    @app.get("/settings/login")
-    async def _login_get(request: Request) -> Any:
-        next_path = _safe_next_path(request.query_params.get("next"))
-        return templates.TemplateResponse(
-            "settings/login.html",
-            {"request": request, "next_path": next_path, "error": None},
-        )
+def settings_error(request: Request, msg: str, *, status_code: int = 400) -> Response:
+    """Render the shared settings/_error.html panel.
 
-    @app.post("/settings/login")
-    async def _login_post(request: Request) -> Any:
-        import time as _time
+    One helper for every settings sub-module — was duplicated as a closure in
+    every ``register()`` before the APIRouter split. Import as
+    ``from notesmcp.web.routes.settings.security import settings_error``.
+    """
+    resp: Response = request.app.state.templates.TemplateResponse(
+        "settings/_error.html",
+        {"request": request, "error": msg},
+        status_code=status_code,
+    )
+    return resp
 
-        form = await request.form()
-        attempted = form.get("passphrase", "")
-        next_path = _safe_next_path(form.get("next"))
-        ip = _login_client_ip(request)
-        throttled_client = not _login_is_loopback(ip)
-        if throttled_client:
-            remaining = _login_retry_after(ip, _time.monotonic())
-            if remaining > 0:
-                logger.warning("login_throttled", extra={"ip": ip, "retry_after": remaining})
-                return templates.TemplateResponse(
-                    "settings/login.html",
-                    {
-                        "request": request,
-                        "next_path": next_path,
-                        "error": "Too many attempts — try again shortly.",
-                    },
-                    status_code=429,
-                    headers={"Retry-After": str(int(remaining) + 1)},
-                )
-        mk = _current_master_key(request)
-        # Constant-time compare — even a personal deploy shouldn't leak
-        # per-character timing on the passphrase field.
-        if not mk or not hmac.compare_digest(
-            (attempted or "").encode("utf-8"),
-            (mk or "").encode("utf-8"),
-        ):
-            if throttled_client:
-                _login_record_failure(ip, _time.monotonic())
+
+# Underscore alias kept for the in-module handlers below; new callers use
+# the public `settings_error` name.
+_error = settings_error
+
+
+@router.get("/settings/login")
+async def login_get(request: Request) -> Any:
+    next_path = _safe_next_path(request.query_params.get("next"))
+    return request.app.state.templates.TemplateResponse(
+        "settings/login.html",
+        {"request": request, "next_path": next_path, "error": None},
+    )
+
+
+@router.post("/settings/login")
+async def login_post(request: Request) -> Any:
+    import time as _time
+
+    templates = request.app.state.templates
+    form = await request.form()
+    attempted = form.get("passphrase", "")
+    next_path = _safe_next_path(form.get("next"))
+    ip = _login_client_ip(request)
+    throttled_client = not _login_is_loopback(ip)
+    if throttled_client:
+        remaining = _login_retry_after(ip, _time.monotonic())
+        if remaining > 0:
+            logger.warning("login_throttled", extra={"ip": ip, "retry_after": remaining})
             return templates.TemplateResponse(
                 "settings/login.html",
-                {"request": request, "next_path": next_path, "error": "Invalid passphrase."},
-                status_code=401,
+                {
+                    "request": request,
+                    "next_path": next_path,
+                    "error": "Too many attempts — try again shortly.",
+                },
+                status_code=429,
+                headers={"Retry-After": str(int(remaining) + 1)},
             )
+    mk = _current_master_key(request)
+    # Constant-time compare — even a personal deploy shouldn't leak
+    # per-character timing on the passphrase field.
+    if not mk or not hmac.compare_digest(
+        (attempted or "").encode("utf-8"),
+        (mk or "").encode("utf-8"),
+    ):
         if throttled_client:
-            _login_clear(ip)
-        resp = RedirectResponse(url=next_path, status_code=303)
-        resp.set_cookie(
-            COOKIE_NAME,
-            issue(master_key=mk),
-            httponly=True,
-            samesite="lax",
-            secure=request.url.scheme == "https",
-            max_age=24 * 3600,
-        )
-        return resp
-
-    @app.post("/settings/logout")
-    async def _logout_post(request: Request) -> Any:
-        resp = RedirectResponse(url="/dashboard", status_code=303)
-        resp.delete_cookie(COOKIE_NAME)
-        return resp
-
-    @require_master_session
-    async def _security_get(request: Request) -> Any:
-        store = getattr(request.app.state, "app_settings_store", None)
-        if store is None:
-            return _error(request, "Access control unavailable in this configuration.")
-        cfg = await store.snapshot()
+            _login_record_failure(ip, _time.monotonic())
         return templates.TemplateResponse(
-            "settings/security.html",
-            {"request": request, "cfg": cfg},
+            "settings/login.html",
+            {"request": request, "next_path": next_path, "error": "Invalid passphrase."},
+            status_code=401,
         )
+    if throttled_client:
+        _login_clear(ip)
+    resp = RedirectResponse(url=next_path, status_code=303)
+    resp.set_cookie(
+        COOKIE_NAME,
+        issue(master_key=mk),
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https",
+        max_age=24 * 3600,
+    )
+    return resp
 
-    @require_master_session
-    async def _security_post(request: Request) -> Any:
-        from notesmcp.security.settings_store import AppSettings
 
-        store = getattr(request.app.state, "app_settings_store", None)
-        if store is None:
-            return _error(request, "Access control unavailable in this configuration.")
-        form = await request.form()
-        origins = tuple(
-            line.strip()
-            for line in (form.get("allowed_origins") or "").splitlines()
-            if line.strip()
-        )
-        ips = tuple(
-            line.strip() for line in (form.get("allowed_ips") or "").splitlines() if line.strip()
-        )
-        cfg = AppSettings(
-            allowed_origins=origins,
-            allowed_ips=ips,
-            require_master_key_for_dashboard=form.get("require_master_key_for_dashboard") == "on",
-            trust_proxy_headers=form.get("trust_proxy_headers") == "on",
-        )
-        await store.save(cfg)
-        return RedirectResponse(url="/settings/security", status_code=303)
+@router.post("/settings/logout")
+async def logout_post(request: Request) -> Any:
+    resp = RedirectResponse(url="/dashboard", status_code=303)
+    resp.delete_cookie(COOKIE_NAME)
+    return resp
 
-    app.get("/settings/security")(_security_get)
-    app.post("/settings/security")(_security_post)
+
+@router.get("/settings/security")
+@require_master_session
+async def security_get(request: Request) -> Any:
+    store = getattr(request.app.state, "app_settings_store", None)
+    if store is None:
+        return _error(request, "Access control unavailable in this configuration.")
+    cfg = await store.snapshot()
+    return request.app.state.templates.TemplateResponse(
+        "settings/security.html",
+        {"request": request, "cfg": cfg},
+    )
+
+
+@router.post("/settings/security")
+@require_master_session
+async def security_post(request: Request) -> Any:
+    from notesmcp.security.settings_store import AppSettings
+
+    store = getattr(request.app.state, "app_settings_store", None)
+    if store is None:
+        return _error(request, "Access control unavailable in this configuration.")
+    form = await request.form()
+    origins = tuple(
+        line.strip()
+        for line in (form.get("allowed_origins") or "").splitlines()
+        if line.strip()
+    )
+    ips = tuple(
+        line.strip() for line in (form.get("allowed_ips") or "").splitlines() if line.strip()
+    )
+    cfg = AppSettings(
+        allowed_origins=origins,
+        allowed_ips=ips,
+        require_master_key_for_dashboard=form.get("require_master_key_for_dashboard") == "on",
+        trust_proxy_headers=form.get("trust_proxy_headers") == "on",
+    )
+    await store.save(cfg)
+    return RedirectResponse(url="/settings/security", status_code=303)
 
 
 __all__ = [
     "_current_master_key",
     "_safe_next_path",
     "current_csrf_token",
-    "register",
     "require_master_session",
+    "router",
+    "settings_error",
 ]

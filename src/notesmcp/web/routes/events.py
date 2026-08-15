@@ -14,6 +14,7 @@ from collections.abc import Awaitable
 from typing import Any, Final
 
 from veloce import (
+    APIRouter,
     JSONResponse,
     Request,
     Response,
@@ -72,56 +73,54 @@ def _spawn_bg(app: Veloce, coro: Awaitable[Any]) -> None:
     task.add_done_callback(_log_task_exception)
 
 
-def register(app: Veloce) -> None:
-    """Mount the SSE stream and ensure the shared bg semaphore exists."""
-    svc: WriteService = app.state.service
-    if not hasattr(app.state, "bg_semaphore"):
-        app.state.bg_semaphore = asyncio.Semaphore(_BG_CONCURRENCY)
+router = APIRouter(tags=["events"])
 
-    # SSE stream is one long-lived connection per subscriber; counting it
-    # against a per-minute request budget would 429 anyone the moment they
-    # refresh. Subscription cap lives in ``subscribe_events`` inside
-    # AggregatorService (MAX_SSE_SUBSCRIBERS).
-    @app.get("/api/events", exclude_middleware=["ratelimit"])
-    async def _api_events(request: Request) -> Response:
-        """Server-Sent Events stream for dashboard push notifications."""
-        agg = require_aggregator(svc, what="events")
-        # Gate at the route boundary so an over-cap client sees a clean 503
-        # rather than a 200 followed by a broken stream. The matching check
-        # inside `subscribe_events` stays as defence-in-depth for non-HTTP
-        # subscribers (MCP tools, tests).
-        if agg.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
-            return JSONResponse(
-                {
-                    "code": "too_many_subscribers",
-                    "message": "sse subscriber cap reached",
-                    "max": MAX_SSE_SUBSCRIBERS,
-                },
-                status_code=503,
-            )
 
-        async def _stream() -> Any:
-            # `request.is_disconnected()` is dead code in this Veloce build
-            # (always returns False). Disconnect is detected by the ASGI
-            # server raising on the next yield; the `async with` cleanup then
-            # removes the subscriber.
-            async with agg.subscribe_events() as queue:
-                yield b"event: connected\ndata: {}\n\n"
-                while True:
-                    try:
-                        event = await asyncio.wait_for(queue.get(), timeout=SSE_HEARTBEAT_SECS)
-                    except TimeoutError:
-                        yield b": keepalive\n\n"
-                    else:
-                        event_type = str(event.get("type") or "message")
-                        payload = json.dumps(event)
-                        yield f"event: {event_type}\ndata: {payload}\n\n".encode()
-
-        return StreamingResponse(
-            _stream(),
-            content_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+# SSE stream is one long-lived connection per subscriber; counting it
+# against a per-minute request budget would 429 anyone the moment they
+# refresh. Subscription cap lives in ``subscribe_events`` inside
+# AggregatorService (MAX_SSE_SUBSCRIBERS).
+@router.get("/api/events", exclude_middleware=["ratelimit"])
+async def api_events(request: Request) -> Response:
+    """Server-Sent Events stream for dashboard push notifications."""
+    svc: WriteService = request.app.state.service
+    agg = require_aggregator(svc, what="events")
+    # Gate at the route boundary so an over-cap client sees a clean 503
+    # rather than a 200 followed by a broken stream. The matching check
+    # inside `subscribe_events` stays as defence-in-depth for non-HTTP
+    # subscribers (MCP tools, tests).
+    if agg.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
+        return JSONResponse(
+            {
+                "code": "too_many_subscribers",
+                "message": "sse subscriber cap reached",
+                "max": MAX_SSE_SUBSCRIBERS,
+            },
+            status_code=503,
         )
 
+    async def _stream() -> Any:
+        # `request.is_disconnected()` is dead code in this Veloce build
+        # (always returns False). Disconnect is detected by the ASGI
+        # server raising on the next yield; the `async with` cleanup then
+        # removes the subscriber.
+        async with agg.subscribe_events() as queue:
+            yield b"event: connected\ndata: {}\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=SSE_HEARTBEAT_SECS)
+                except TimeoutError:
+                    yield b": keepalive\n\n"
+                else:
+                    event_type = str(event.get("type") or "message")
+                    payload = json.dumps(event)
+                    yield f"event: {event_type}\ndata: {payload}\n\n".encode()
 
-__all__ = ["SSE_HEARTBEAT_SECS", "_BG_CONCURRENCY", "_spawn_bg", "register"]
+    return StreamingResponse(
+        _stream(),
+        content_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive"},
+    )
+
+
+__all__ = ["SSE_HEARTBEAT_SECS", "_BG_CONCURRENCY", "_spawn_bg", "router"]

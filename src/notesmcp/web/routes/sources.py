@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 
-from veloce import JSONResponse, Request, Response, Veloce
+from veloce import APIRouter, JSONResponse, Request, Response
 
 from notesmcp.operations.serialization import serialize_source_card
 from notesmcp.web.dashboard import DashboardService
@@ -39,120 +39,126 @@ def _sniff_image_type(data: bytes) -> str | None:
     return None
 
 
-def register(app: Veloce) -> None:
-    """Mount the source-management endpoints on ``app``."""
-    svc: WriteService = app.state.service
+router = APIRouter(tags=["sources"])
 
-    @app.get("/api/backend/status")
-    async def _api_backend_status() -> Response:
-        """Compact sync-status feed for the header icon on every page.
 
-        Returns:
-          state: 'ok' | 'syncing' | 'stale' | 'error' | 'local'
-          label: short human string ("Local · no sync needed", "Stale",
-                 "Check failed · KeyError", "Synced 3m ago")
-          detail: longer label for the tooltip
-        """
-        ds: DashboardService = app.state.dashboard
-        view = await ds.build_view(source_filter=None)
-        bk = view.backend
-        if bk.error_class:
-            state, label = "error", f"Check failed · {bk.error_class}"
-        elif not bk.is_remote:
-            state, label = "local", "Local · no sync needed"
-        elif bk.syncing:
-            state, label = "syncing", "Syncing"
-        elif bk.is_stale:
-            state, label = "stale", "Stale · data is old"
-        else:
-            state = "ok"
-            label = (
-                f"Synced {bk.last_sync_age_label} ago" if bk.last_sync_age_label else "Synced"
-            )
+@router.get("/api/backend/status")
+async def api_backend_status(request: Request) -> Response:
+    """Compact sync-status feed for the header icon on every page.
+
+    Returns:
+      state: 'ok' | 'syncing' | 'stale' | 'error' | 'local'
+      label: short human string ("Local · no sync needed", "Stale",
+             "Check failed · KeyError", "Synced 3m ago")
+      detail: longer label for the tooltip
+    """
+    ds: DashboardService = request.app.state.dashboard
+    view = await ds.build_view(source_filter=None)
+    bk = view.backend
+    if bk.error_class:
+        state, label = "error", f"Check failed · {bk.error_class}"
+    elif not bk.is_remote:
+        state, label = "local", "Local · no sync needed"
+    elif bk.syncing:
+        state, label = "syncing", "Syncing"
+    elif bk.is_stale:
+        state, label = "stale", "Stale · data is old"
+    else:
+        state = "ok"
+        label = (
+            f"Synced {bk.last_sync_age_label} ago" if bk.last_sync_age_label else "Synced"
+        )
+    return JSONResponse(
+        {
+            "state": state,
+            "label": label,
+            "detail": bk.identity_label or bk.backend,
+            "last_sync_age": bk.last_sync_age_label,
+        }
+    )
+
+
+@router.get("/api/sources")
+async def api_list_sources(request: Request) -> Response:
+    svc: WriteService = request.app.state.service
+    agg = require_aggregator(svc, what="sources listing")
+    cards = await agg.list_sources()
+    return JSONResponse({"sources": [serialize_source_card(c) for c in cards]})
+
+
+@router.get("/api/sources/azure/attachment/{attachment_id}")
+async def azure_attachment(request: Request, attachment_id: str) -> Response:
+    """Stream an Azure DevOps work-item attachment with the configured PAT.
+
+    Embedded ``<img>`` tags in Azure descriptions get rewritten to this path
+    at ingestion. We re-issue the request with auth so the browser can
+    render images that would otherwise 401.
+    """
+    from notesmcp.sources.azure import AzureSource
+
+    svc: WriteService = request.app.state.service
+    agg = require_aggregator(svc, what="azure attachment")
+    require_source(agg, "azure")
+    # Lightweight GUID validation — Azure attachment IDs are UUIDs.
+    if not re.fullmatch(
+        r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}",
+        attachment_id,
+    ):
         return JSONResponse(
-            {
-                "state": state,
-                "label": label,
-                "detail": bk.identity_label or bk.backend,
-                "last_sync_age": bk.last_sync_age_label,
-            }
+            {"code": "invalid_attachment_id", "message": "expected a UUID"},
+            status_code=400,
         )
-
-    @app.get("/api/sources")
-    async def _api_list_sources() -> Response:
-        agg = require_aggregator(svc, what="sources listing")
-        cards = await agg.list_sources()
-        return JSONResponse({"sources": [serialize_source_card(c) for c in cards]})
-
-    @app.get("/api/sources/azure/attachment/{attachment_id}")
-    async def _azure_attachment(request: Request, attachment_id: str) -> Response:
-        """Stream an Azure DevOps work-item attachment with the configured PAT.
-
-        Embedded ``<img>`` tags in Azure descriptions get rewritten to this
-        path at ingestion. We re-issue the request with auth so the browser
-        can render images that would otherwise 401.
-        """
-        from notesmcp.sources.azure import AzureSource
-
-        agg = require_aggregator(svc, what="azure attachment")
-        require_source(agg, "azure")
-        # Lightweight GUID validation — Azure attachment IDs are UUIDs.
-        if not re.fullmatch(
-            r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}",
-            attachment_id,
-        ):
-            return JSONResponse(
-                {"code": "invalid_attachment_id", "message": "expected a UUID"},
-                status_code=400,
-            )
-        source = agg.get_source("azure")
-        if not isinstance(source, AzureSource):
-            return JSONResponse(
-                {"code": "azure_unconfigured", "message": "azure source not configured"},
-                status_code=503,
-            )
-        try:
-            content, _content_type = await source.fetch_attachment(attachment_id)
-        except Exception:
-            logger.exception("azure_attachment_fetch_failed")
-            return JSONResponse(
-                {"code": "attachment_fetch_failed", "message": "upstream fetch failed"},
-                status_code=502,
-            )
-        # Azure returns `application/octet-stream` for most downloads, which
-        # browsers won't render in <img>. Sniff the well-known image magic
-        # bytes so embedded screenshots render inline; fall back to whatever
-        # Azure said. SVG is intentionally NOT sniffed — same-origin SVG with
-        # inline <script> is an XSS vector for any user who can write a work
-        # item description.
-        resolved_type = _sniff_image_type(content) or "application/octet-stream"
-        # Defense-in-depth headers. CSP `sandbox` neutralises any script that
-        # somehow sneaks through (e.g. an SVG that bypasses sniffing because
-        # Azure mislabeled it); X-Content-Type-Options stops the browser from
-        # re-sniffing into something more permissive. `private` cache scope
-        # because the bytes are tied to the configured PAT.
-        return Response(
-            body=content,
-            content_type=resolved_type,
-            headers={
-                "Cache-Control": "private, max-age=3600",
-                "Content-Security-Policy": "default-src 'none'; sandbox",
-                "X-Content-Type-Options": "nosniff",
-            },
+    source = agg.get_source("azure")
+    if not isinstance(source, AzureSource):
+        return JSONResponse(
+            {"code": "azure_unconfigured", "message": "azure source not configured"},
+            status_code=503,
         )
+    try:
+        content, _content_type = await source.fetch_attachment(attachment_id)
+    except Exception:
+        logger.exception("azure_attachment_fetch_failed")
+        return JSONResponse(
+            {"code": "attachment_fetch_failed", "message": "upstream fetch failed"},
+            status_code=502,
+        )
+    # Azure returns `application/octet-stream` for most downloads, which
+    # browsers won't render in <img>. Sniff the well-known image magic bytes
+    # so embedded screenshots render inline; fall back to whatever Azure
+    # said. SVG is intentionally NOT sniffed — same-origin SVG with inline
+    # <script> is an XSS vector for any user who can write a work item.
+    resolved_type = _sniff_image_type(content) or "application/octet-stream"
+    # Defense-in-depth headers. CSP `sandbox` neutralises any script that
+    # somehow sneaks through (e.g. an SVG that bypasses sniffing because
+    # Azure mislabeled it); X-Content-Type-Options stops the browser from
+    # re-sniffing into something more permissive. `private` cache scope
+    # because the bytes are tied to the configured PAT.
+    return Response(
+        body=content,
+        content_type=resolved_type,
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
-    @app.post("/api/sources/{name}/sync")
-    async def _api_sync_source(name: str) -> Response:
-        agg = require_aggregator(svc, what="source sync")
-        require_source(agg, name)
-        _spawn_bg(app, agg.sync_source(name))
-        return Response(status_code=202)
 
-    @app.post("/api/sources/sync-all")
-    async def _api_sync_all() -> Response:
-        agg = require_aggregator(svc, what="sync-all")
-        _spawn_bg(app, agg.sync_all())
-        return Response(status_code=202)
+@router.post("/api/sources/{name}/sync")
+async def api_sync_source(request: Request, name: str) -> Response:
+    svc: WriteService = request.app.state.service
+    agg = require_aggregator(svc, what="source sync")
+    require_source(agg, name)
+    _spawn_bg(request.app, agg.sync_source(name))
+    return Response(status_code=202)
 
 
-__all__ = ["_AZURE_ATTACHMENT_QS_WHITELIST", "_sniff_image_type", "register"]
+@router.post("/api/sources/sync-all")
+async def api_sync_all(request: Request) -> Response:
+    svc: WriteService = request.app.state.service
+    agg = require_aggregator(svc, what="sync-all")
+    _spawn_bg(request.app, agg.sync_all())
+    return Response(status_code=202)
+
+
+__all__ = ["_AZURE_ATTACHMENT_QS_WHITELIST", "_sniff_image_type", "router"]

@@ -349,11 +349,11 @@ def create_app(
 
     register_error_handlers(app)
     mount_all(app, service)
-    routes_main.register(app)
+    app.include_router(routes_main.router)
     # Settings routes depend on aggregator-only state (_sources, _credential_store).
     # ItemService-backed deployments don't expose them — leave /settings unmounted (404).
     if isinstance(service, AggregatorService):
-        routes_settings.register(app, app.state.templates)
+        app.include_router(routes_settings.router)
         routes_agents_ws.register(app, service)
     # Streamable-HTTP MCP transport at /mcp for remote clients (Claude Code,
     # Cursor over the network). The stdio transport keeps running in the
