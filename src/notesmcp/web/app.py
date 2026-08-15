@@ -357,12 +357,10 @@ def create_app(
     if isinstance(service, AggregatorService):
         app.include_router(routes_settings.router)
         app.include_router(routes_agents_ws.router)
-    # Streamable-HTTP MCP transport at /mcp for remote clients (Claude Code,
-    # Cursor over the network). The stdio transport keeps running in the
-    # separate notesmcp-mcp binary for local subprocess clients. The same
-    # operations registered via mount_all are now reachable both ways. The
-    # API-key gate already covers /mcp under the same posture as /api/*.
-    app.mount_mcp(transport="http", path="/mcp")
+    # NOTE: the MCP transport is NOT mounted here — the entry point picks
+    # it based on flag. ``notesmcp`` (stdio default) → mount_mcp(stdio);
+    # ``notesmcp --web`` → mount_mcp(http, path=/mcp) + uvicorn. Both call
+    # the SAME create_app; only the transport differs.
     return app
 
 

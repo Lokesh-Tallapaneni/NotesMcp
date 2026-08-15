@@ -29,7 +29,6 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.logging_setup import configure_logging
-from notesmcp.mcp_server.server import build_mcp_app
 from notesmcp.web.app import create_app
 
 logger = logging.getLogger(__name__)
@@ -83,10 +82,15 @@ def _run_stdio() -> None:
 async def _stdio_async() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
-    service, _master_key = await build_service(settings)
+    service, master_key = await build_service(settings)
     if isinstance(service, AggregatorService):
         service.start_background_sync()
-    app = build_mcp_app(service)
+    # Same create_app() the web mode uses — the ONLY difference between the
+    # two modes is the mount_mcp transport arg on the next line. HTTP
+    # middleware and web routes are registered but nothing listens on them
+    # in stdio mode (no uvicorn), so they cost only the boot-time
+    # registration.
+    app = create_app(service=service, settings=settings, master_key=master_key)
     try:
         await app.mount_mcp(transport="stdio")
     finally:
@@ -120,6 +124,9 @@ def _run_web() -> None:
         if isinstance(service, AggregatorService):
             service.start_background_sync()
         app = create_app(service=service, settings=settings, master_key=master_key)
+        # Same create_app() as stdio — only the transport differs: HTTP
+        # here (so remote MCP clients can hit /mcp over the network).
+        app.mount_mcp(transport="http", path="/mcp")
         # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE
         # subscriber registry, and agent WakeRegistry are process-local.
         # Running multiple workers would silently break replay protection,
