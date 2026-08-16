@@ -7,13 +7,10 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-import html as _html_lib
-
 from veloce import (
     CSPMiddleware,
     FixedWindow,
     GZipMiddleware,
-    HTMLResponse,
     Jinja2Templates,
     LoggingMiddleware,
     RateLimitMiddleware,
@@ -25,7 +22,6 @@ from veloce import (
     TokenBucket,
     Veloce,
 )
-from veloce.contrib.openapi import REDOC_HTML, SWAGGER_HTML
 from veloce.middleware.security import csp_nonce as _csp_nonce
 
 from notesmcp.aggregator.service import AggregatorService
@@ -137,42 +133,6 @@ _CSP_POLICY = "; ".join(
     )
 )
 
-# Docs-page CSP override — Veloce's built-in /docs and /redoc pull Swagger UI
-# and ReDoc off cdnjs and include an inline bootstrap <script> block with no
-# nonce (veloce/contrib/openapi.py:1699). The base _CSP_POLICY above would
-# block all three. `unsafe-inline` is needed for the inline SwaggerUIBundle
-# call; browsers ignore it when a nonce is also present, so we drop the
-# nonce on these paths only. Applied by `_docs_csp_override` middleware
-# (see create_app); every other page keeps the strict nonced policy.
-_DOCS_CSP_POLICY = "; ".join(
-    (
-        "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
-        "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com",
-        "img-src 'self' data: https://cdnjs.cloudflare.com",
-        "connect-src 'self'",
-        "frame-ancestors 'none'",
-        "base-uri 'self'",
-        "form-action 'self'",
-    )
-)
-
-# Path predicates for the docs CSP override — matches /docs, /docs/*,
-# /redoc, /redoc/*, and the OpenAPI JSON spec. Written as a small helper so
-# the middleware body stays a single expression and future doc URLs slot in
-# via one string constant instead of another `startswith(...)` branch.
-_DOCS_PATH_PREFIXES: tuple[str, ...] = ("/docs", "/redoc")
-_DOCS_PATH_EXACT: frozenset[str] = frozenset({"/openapi.json"})
-
-
-def _is_docs_path(path: str) -> bool:
-    return path in _DOCS_PATH_EXACT or any(
-        path == p or path.startswith(p + "/") for p in _DOCS_PATH_PREFIXES
-    )
-
-
-
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
 _STATIC_DIR = Path(__file__).parent / "static"
 
@@ -254,18 +214,7 @@ def create_app(
                 else:
                     await svc.close()
 
-    # docs_url / redoc_url set to None so Veloce does not register its own
-    # /docs and /redoc handlers. Our own routes below reuse Veloce's
-    # SWAGGER_HTML / REDOC_HTML templates but set the docs-friendly CSP
-    # header on the response — CSPMiddleware honours the pre-set header
-    # (its process_response skips when the header is already present) so
-    # only ONE CSP header ships and the loose docs policy actually wins.
-    app = Veloce(
-        title="NotesMCP",
-        lifespan=_lifespan,
-        docs_url=None,
-        redoc_url=None,
-    )
+    app = Veloce(title="NotesMCP", lifespan=_lifespan)
     # Cap request body size at the wire before dispatch — Veloce buffers the
     # whole body during dispatch, so per-handler size checks fire too late.
     # 8 MiB is generous for /api/items (screenshot data-URIs in note bodies)
@@ -406,33 +355,6 @@ def create_app(
             body=metrics.render().encode("utf-8"),
             content_type="text/plain; version=0.0.4; charset=utf-8",
         )
-
-    # /docs, /redoc — replacements for Veloce's built-in handlers (disabled
-    # via docs_url=None above). Same SWAGGER_HTML / REDOC_HTML template
-    # Veloce ships with (cdnjs assets + one inline <script>), but we set
-    # the docs-friendly CSP header directly on the response. CSPMiddleware
-    # sees the header already present and leaves it alone — one CSP header
-    # ships, and the browser actually allows the cdnjs script and the
-    # inline SwaggerUIBundle call. /openapi.json is JSON, no CSP concern,
-    # but we set the same header for consistency in case a browser opens
-    # the raw JSON in a tab that later runs script (defensive; no harm).
-    @app.get("/docs")
-    async def _swagger_ui() -> Response:
-        page = SWAGGER_HTML.format(
-            title=_html_lib.escape(app.title),
-            openapi_url="/openapi.json",
-            ui_params="",
-            init_oauth="",
-        )
-        return HTMLResponse(page, headers={"content-security-policy": _DOCS_CSP_POLICY})
-
-    @app.get("/redoc")
-    async def _redoc_ui() -> Response:
-        page = REDOC_HTML.format(
-            title=_html_lib.escape(app.title),
-            openapi_url="/openapi.json",
-        )
-        return HTMLResponse(page, headers={"content-security-policy": _DOCS_CSP_POLICY})
 
     register_error_handlers(app)
     # Every @router-registered handler in web/routes/* is mounted via the
