@@ -59,7 +59,6 @@ def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
 
 @router.get(
     "/api/today",
-    response_model=TodayResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Daily triage view. Returns four buckets: overdue, due_today, "
@@ -67,7 +66,7 @@ def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
         "at 500 rows; the per-bucket `truncated` flags say when the cap hit."
     ),
 )
-@router.post("/api/today", response_model=TodayResponse)
+@router.post("/api/today")
 async def today(request: Request) -> TodayResponse:
     """Return today's overdue / due / waking / recently-done buckets."""
     svc: WriteService = request.app.state.service
@@ -88,8 +87,8 @@ async def today(request: Request) -> TodayResponse:
 
 
 # HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
-@router.get("/api/inbox", response_model=ItemsListResponse)
-@router.post("/api/inbox", response_model=ItemsListResponse)
+@router.get("/api/inbox")
+@router.post("/api/inbox")
 async def inbox(
     request: Request,
     limit: int = DEFAULT_LIMIT,
@@ -108,7 +107,6 @@ async def inbox(
 
 @router.get(
     "/api/review",
-    response_model=ReviewResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Weekly review buckets since a date. Returns created, completed, "
@@ -116,7 +114,7 @@ async def inbox(
         "indicate when the cap hit."
     ),
 )
-@router.post("/api/review", response_model=ReviewResponse)
+@router.post("/api/review")
 async def review(request: Request, since: str) -> ReviewResponse:
     """Return the review buckets since the given timestamp."""
     svc: WriteService = request.app.state.service
@@ -138,8 +136,8 @@ async def review(request: Request, since: str) -> ReviewResponse:
 
 
 # HTTP-only.
-@router.get("/api/ready-to-work", response_model=ItemsListResponse)
-@router.post("/api/ready-to-work", response_model=ItemsListResponse)
+@router.get("/api/ready-to-work")
+@router.post("/api/ready-to-work")
 async def ready_to_work(
     request: Request,
     limit: int = DEFAULT_LIMIT,
@@ -157,8 +155,8 @@ async def ready_to_work(
 
 
 # HTTP-only.
-@router.get("/api/stale-tasks", response_model=ItemsListResponse)
-@router.post("/api/stale-tasks", response_model=ItemsListResponse)
+@router.get("/api/stale-tasks")
+@router.post("/api/stale-tasks")
 async def stale_tasks(
     request: Request,
     min_age_days: int = 14,
@@ -177,8 +175,8 @@ async def stale_tasks(
 
 
 # HTTP-only.
-@router.get("/api/recent-activity", response_model=RecentActivityResponse)
-@router.post("/api/recent-activity", response_model=RecentActivityResponse)
+@router.get("/api/recent-activity")
+@router.post("/api/recent-activity")
 async def recent_activity(
     request: Request,
     limit: int = 10,
@@ -205,7 +203,6 @@ async def recent_activity(
 
 @router.get(
     "/api/find-items",
-    response_model=ItemsListResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Filter items by project, tags, task/done flags, due window, etc. "
@@ -213,7 +210,7 @@ async def recent_activity(
         "hide archived items and snoozed items."
     ),
 )
-@router.post("/api/find-items", response_model=ItemsListResponse)
+@router.post("/api/find-items")
 async def find_items(
     request: Request,
     project_id: str | None = None,
@@ -258,7 +255,6 @@ async def find_items(
 
 @router.get(
     "/api/search",
-    response_model=SearchResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Full-text search across item title and body. Returns matching live "
@@ -266,7 +262,7 @@ async def find_items(
         "Paginated: limit/offset (defaults: 50/0); limits above 500 are clipped."
     ),
 )
-@router.post("/api/search", response_model=SearchResponse)
+@router.post("/api/search")
 async def search(
     request: Request,
     text: str,
@@ -291,7 +287,6 @@ async def search(
 
 @router.post(
     "/api/agent-context",
-    response_model=AgentContextResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "One-shot LLM briefing: overdue, due_today, assigned_to_me, inbox, stale, plus "
@@ -312,8 +307,8 @@ async def agent_context(request: Request) -> AgentContextResponse:
 
 
 # HTTP-only.
-@router.get("/api/backend-info", response_model=BackendInfoResponse)
-@router.post("/api/backend-info", response_model=BackendInfoResponse)
+@router.get("/api/backend-info")
+@router.post("/api/backend-info")
 async def backend_info(request: Request) -> BackendInfoResponse:
     """Return the active backend identity.
 

@@ -17,11 +17,11 @@ router = APIRouter(tags=["bulk"])
 
 
 # HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/api/bulk-snooze", response_model=BulkResultResponse)
+@router.post("/api/bulk-snooze")
 async def bulk_snooze(
     request: Request,
-    query: dict[str, Any],
-    until: str,
+    query: Annotated[dict[str, Any], Body(embed=True)],
+    until: Annotated[str, Body(embed=True)],
 ) -> BulkResultResponse:
     """Snooze every item matching `query` until `until`. Skips read-only items per-item."""
     svc: AggregatorService = require_aggregator(
@@ -34,10 +34,10 @@ async def bulk_snooze(
 
 
 # HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/api/bulk-archive", response_model=BulkResultResponse)
+@router.post("/api/bulk-archive")
 async def bulk_archive(
     request: Request,
-    query: dict[str, Any],
+    query: Annotated[dict[str, Any], Body(embed=True)],
 ) -> BulkResultResponse:
     """Archive every item matching `query`. Skips read-only items per-item."""
     svc: AggregatorService = require_aggregator(
@@ -49,12 +49,12 @@ async def bulk_archive(
 
 
 # HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/api/bulk-tag", response_model=BulkResultResponse)
+@router.post("/api/bulk-tag")
 async def bulk_tag(
     request: Request,
-    query: dict[str, Any],
-    add: list[str] | None = None,
-    remove: list[str] | None = None,
+    query: Annotated[dict[str, Any], Body(embed=True)],
+    add: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    remove: Annotated[list[str] | None, Body(None, embed=True)] = None,
 ) -> BulkResultResponse:
     """Add and/or remove tags on every item matching `query`. Skips read-only items per-item."""
     svc: AggregatorService = require_aggregator(
@@ -72,7 +72,6 @@ async def bulk_tag(
 
 @router.post(
     "/api/bulk-apply",
-    response_model=BulkResultResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Apply one action to every item matching a query (same fields as "
@@ -87,8 +86,8 @@ async def bulk_tag(
 )
 async def bulk_apply(
     request: Request,
-    action: str,
-    query: dict[str, Any],
+    action: Annotated[str, Body(embed=True)],
+    query: Annotated[dict[str, Any], Body(embed=True)],
     until: Annotated[str | None, Body(None, embed=True)] = None,
     add: Annotated[list[str] | None, Body(None, embed=True)] = None,
     remove: Annotated[list[str] | None, Body(None, embed=True)] = None,

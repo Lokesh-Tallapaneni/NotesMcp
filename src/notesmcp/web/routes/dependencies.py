@@ -18,11 +18,11 @@ router = APIRouter(tags=["dependencies"])
 
 
 # HTTP-only (folded into manage_dependency on the MCP surface).
-@router.post("/api/add-dependency", response_model=OkResponse)
+@router.post("/api/add-dependency")
 async def add_dependency(
     request: Request,
-    blocker_id: str,
-    blocked_id: str,
+    blocker_id: Annotated[str, Body(embed=True)],
+    blocked_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Record that ``blocker_id`` blocks ``blocked_id``."""
     svc: WriteService = request.app.state.service
@@ -31,11 +31,11 @@ async def add_dependency(
 
 
 # HTTP-only (folded into manage_dependency on the MCP surface).
-@router.post("/api/remove-dependency", response_model=OkResponse)
+@router.post("/api/remove-dependency")
 async def remove_dependency(
     request: Request,
-    blocker_id: str,
-    blocked_id: str,
+    blocker_id: Annotated[str, Body(embed=True)],
+    blocked_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Remove a previously recorded blocker→blocked edge."""
     svc: WriteService = request.app.state.service
@@ -45,7 +45,6 @@ async def remove_dependency(
 
 @router.post(
     "/api/manage-dependency",
-    response_model=OkResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Add or remove a blocker→blocked dependency edge.\n"
@@ -57,7 +56,7 @@ async def remove_dependency(
 )
 async def manage_dependency(
     request: Request,
-    action: str,
+    action: Annotated[str, Body(embed=True)],
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:

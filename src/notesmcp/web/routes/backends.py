@@ -124,7 +124,7 @@ async def _sync_status(
 # --- GitHub --------------------------------------------------------------
 
 
-@router.post("/api/sources/github/sync", response_model=BackendSyncResponse)
+@router.post("/api/sources/github/sync")
 async def github_sync(request: Request) -> BackendSyncResponse:
     from notesmcp.adapters.github import GitHubAdapter
 
@@ -145,7 +145,7 @@ async def github_sync_status(request: Request) -> SourceStatusResponse | dict[st
 # --- Todoist -------------------------------------------------------------
 
 
-@router.post("/api/sources/todoist/sync", response_model=BackendSyncResponse)
+@router.post("/api/sources/todoist/sync")
 async def todoist_sync(request: Request) -> BackendSyncResponse:
     from notesmcp.adapters.todoist import TodoistAdapter
 
@@ -172,7 +172,7 @@ async def todoist_sync_status(request: Request) -> SourceStatusResponse | dict[s
 # --- Azure DevOps --------------------------------------------------------
 
 
-@router.post("/api/sources/azure/sync", response_model=BackendSyncResponse)
+@router.post("/api/sources/azure/sync")
 async def azure_sync(request: Request) -> BackendSyncResponse:
     from notesmcp.adapters.azure import AzureDevOpsAdapter
 
@@ -199,7 +199,7 @@ async def azure_sync_status(request: Request) -> SourceStatusResponse | dict[str
 # --- Notion --------------------------------------------------------------
 
 
-@router.post("/api/sources/notion/sync", response_model=BackendSyncResponse)
+@router.post("/api/sources/notion/sync")
 async def notion_sync(request: Request) -> BackendSyncResponse:
     from notesmcp.adapters.notion import NotionAdapter
 
@@ -220,7 +220,7 @@ async def notion_sync_status(request: Request) -> SourceStatusResponse | dict[st
 # --- Blob (dropbox/s3/gdrive) --------------------------------------------
 
 
-@router.post("/api/sources/blob/sync", response_model=BackendSyncResponse)
+@router.post("/api/sources/blob/sync")
 async def blob_sync(request: Request) -> BackendSyncResponse:
     from notesmcp.adapters.blob.base import BlobAdapter
 

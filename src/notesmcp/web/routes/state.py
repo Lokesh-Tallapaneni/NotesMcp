@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from veloce import APIRouter, Request
+from typing import Annotated
+
+from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.dates import parse_when
@@ -19,11 +21,11 @@ router = APIRouter(tags=["state"])
 # Auto-derived path from the retired @operation decorator:
 #   name="set_due" → /api/set-due
 # HTTP-only (was expose_as_mcp_tool=False, folded into update_item on the MCP surface).
-@router.post("/api/set-due", response_model=ItemResponse)
+@router.post("/api/set-due")
 async def set_due(
     request: Request,
-    item_id: str,
-    due: str | None = None,
+    item_id: Annotated[str, Body(embed=True)],
+    due: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Set or clear an item's due date."""
     svc: WriteService = request.app.state.service
@@ -32,11 +34,11 @@ async def set_due(
 
 
 # HTTP-only (folded into update_item on the MCP surface).
-@router.post("/api/set-project", response_model=ItemResponse)
+@router.post("/api/set-project")
 async def set_project(
     request: Request,
-    item_id: str,
-    project_id: str | None = None,
+    item_id: Annotated[str, Body(embed=True)],
+    project_id: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Assign an item to a project, or clear the assignment."""
     svc: WriteService = request.app.state.service

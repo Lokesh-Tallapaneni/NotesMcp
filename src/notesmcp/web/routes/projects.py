@@ -20,7 +20,6 @@ router = APIRouter(tags=["projects"])
 
 @router.post(
     "/api/list-projects",
-    response_model=ProjectsListResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "List all projects. Pass include_archived=true to also list archived "
@@ -31,9 +30,9 @@ router = APIRouter(tags=["projects"])
 )
 async def list_projects(
     request: Request,
-    include_archived: bool = False,
-    limit: int = 100,
-    offset: int = 0,
+    include_archived: Annotated[bool, Body(False, embed=True)] = False,
+    limit: Annotated[int, Body(100, embed=True)] = 100,
+    offset: Annotated[int, Body(0, embed=True)] = 0,
 ) -> ProjectsListResponse:
     """List projects, optionally including archived ones."""
     svc: WriteService = request.app.state.service
@@ -47,11 +46,11 @@ async def list_projects(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/api/create-project", response_model=ProjectResponse)
+@router.post("/api/create-project")
 async def create_project(
     request: Request,
-    name: str,
-    parent_id: str | None = None,
+    name: Annotated[str, Body(embed=True)],
+    parent_id: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ProjectResponse:
     """Create a project, optionally nested under ``parent_id``."""
     svc: WriteService = request.app.state.service
@@ -59,11 +58,11 @@ async def create_project(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/api/rename-project", response_model=ProjectResponse)
+@router.post("/api/rename-project")
 async def rename_project(
     request: Request,
-    project_id: str,
-    name: str,
+    project_id: Annotated[str, Body(embed=True)],
+    name: Annotated[str, Body(embed=True)],
 ) -> ProjectResponse:
     """Rename ``project_id`` to ``name``."""
     svc: WriteService = request.app.state.service
@@ -71,11 +70,11 @@ async def rename_project(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/api/move-project", response_model=ProjectResponse)
+@router.post("/api/move-project")
 async def move_project(
     request: Request,
-    project_id: str,
-    parent_id: str | None = None,
+    project_id: Annotated[str, Body(embed=True)],
+    parent_id: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ProjectResponse:
     """Re-parent a project under ``parent_id`` (or to root if None)."""
     svc: WriteService = request.app.state.service
@@ -85,10 +84,10 @@ async def move_project(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/api/archive-project", response_model=OkResponse)
+@router.post("/api/archive-project")
 async def archive_project(
     request: Request,
-    project_id: str,
+    project_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Archive ``project_id``."""
     svc: WriteService = request.app.state.service
@@ -110,7 +109,7 @@ async def archive_project(
 )
 async def manage_project(
     request: Request,
-    action: str,
+    action: Annotated[str, Body(embed=True)],
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     name: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,

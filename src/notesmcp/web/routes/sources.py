@@ -83,7 +83,7 @@ router = APIRouter(tags=["sources"])
 # --- Browser / dashboard helpers -------------------------------------------
 
 
-@router.get("/api/backend/status", response_model=BackendStatusResponse)
+@router.get("/api/backend/status")
 async def api_backend_status(request: Request) -> BackendStatusResponse:
     """Compact sync-status feed for the header icon on every page."""
     ds: DashboardService = request.app.state.dashboard
@@ -110,7 +110,7 @@ async def api_backend_status(request: Request) -> BackendStatusResponse:
     )
 
 
-@router.get("/api/sources", response_model=SourcesListResponse)
+@router.get("/api/sources")
 async def api_list_sources(request: Request) -> SourcesListResponse:
     svc: WriteService = request.app.state.service
     agg = require_aggregator(svc, what="sources listing")
@@ -199,7 +199,7 @@ async def api_sync_all(request: Request) -> Response:
 
 
 # HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/api/list-sources", response_model=SourcesListResponse)
+@router.post("/api/list-sources")
 async def list_sources(request: Request) -> SourcesListResponse:
     """List configured sources with identity, item totals, last sync, and health."""
     svc: AggregatorService = require_aggregator(
@@ -210,8 +210,11 @@ async def list_sources(request: Request) -> SourcesListResponse:
 
 
 # HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/api/source-status", response_model=SourceStatusResponse)
-async def source_status(request: Request, name: str) -> SourceStatusResponse:
+@router.post("/api/source-status")
+async def source_status(
+    request: Request,
+    name: Annotated[str, Body(embed=True)],
+) -> SourceStatusResponse:
     """Per-source diagnostic snapshot. No API call."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="source_status"
@@ -222,8 +225,11 @@ async def source_status(request: Request, name: str) -> SourceStatusResponse:
 
 
 # HTTP-only (folded into `sync` on the MCP surface).
-@router.post("/api/sync-source", response_model=SyncResultResponse)
-async def sync_source(request: Request, name: str) -> SyncResultResponse:
+@router.post("/api/sync-source")
+async def sync_source(
+    request: Request,
+    name: Annotated[str, Body(embed=True)],
+) -> SyncResultResponse:
     """Manually trigger a sync for one source (synchronous — awaits completion)."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="sync_source"
@@ -234,7 +240,7 @@ async def sync_source(request: Request, name: str) -> SyncResultResponse:
 
 
 # HTTP-only (folded into `sync` on the MCP surface).
-@router.post("/api/sync-all", response_model=SyncResultsMapResponse)
+@router.post("/api/sync-all")
 async def sync_all(request: Request) -> SyncResultsMapResponse:
     """Fan-out sync across every configured remote source (synchronous)."""
     svc: AggregatorService = require_aggregator(
@@ -247,8 +253,11 @@ async def sync_all(request: Request) -> SyncResultsMapResponse:
 
 
 # HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/api/source-health-check", response_model=HealthCheckResponse)
-async def source_health_check(request: Request, name: str) -> HealthCheckResponse:
+@router.post("/api/source-health-check")
+async def source_health_check(
+    request: Request,
+    name: Annotated[str, Body(embed=True)],
+) -> HealthCheckResponse:
     """Force a live health check on one source."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="source_health_check"
@@ -261,12 +270,12 @@ async def source_health_check(request: Request, name: str) -> HealthCheckRespons
 
 
 # HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
-@router.post("/api/find-assigned-to-me", response_model=ItemsListResponse)
+@router.post("/api/find-assigned-to-me")
 async def find_assigned_to_me(
     request: Request,
-    source: str | None = None,
-    limit: int = 100,
-    offset: int = 0,
+    source: Annotated[str | None, Body(None, embed=True)] = None,
+    limit: Annotated[int, Body(100, embed=True)] = 100,
+    offset: Annotated[int, Body(0, embed=True)] = 0,
 ) -> ItemsListResponse:
     """Items where assigned_to_me=True (across all sources or one)."""
     svc: AggregatorService = require_aggregator(
@@ -306,8 +315,8 @@ async def find_assigned_to_me(
 )
 async def sources(
     request: Request,
-    detail: str = "summary",
-    name: str | None = None,
+    detail: Annotated[str, Body("summary", embed=True)] = "summary",
+    name: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> Any:
     """Consolidated source inspector (list/status/health stay HTTP-only)."""
     svc: AggregatorService = require_aggregator(request.app.state.service, what="sources")
@@ -329,7 +338,6 @@ async def sources(
 
 @router.post(
     "/api/sync",
-    response_model=SyncResultsMapResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Trigger a sync. Pass source='all' (default) to fan out across every "

@@ -32,7 +32,6 @@ def _parse_link_type(raw: str | None) -> LinkType:
 
 @router.post(
     "/api/links",
-    response_model=LinkOkResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Link two items together so they show up as related on each other's pages. "
@@ -69,7 +68,6 @@ async def link_items(
 
 @router.post(
     "/api/links/remove",
-    response_model=UnlinkResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Remove a previously-recorded link between two items. Returns "
@@ -97,7 +95,6 @@ async def unlink_items(
 
 @router.get(
     "/api/items/{item_id}/links",
-    response_model=LinksListResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "List all links touching this item. Returns {outgoing, incoming, truncated} "

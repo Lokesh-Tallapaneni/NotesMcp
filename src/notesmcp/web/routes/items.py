@@ -152,7 +152,6 @@ async def item_page(request: Request, item_id: str) -> Response:
 
 @router.get(
     "/api/items/{item_id}",
-    response_model=ItemDetailResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Read a single item with expanded relations: project name, tag "
@@ -176,7 +175,6 @@ async def get_item(request: Request, item_id: str) -> ItemDetailResponse:
 
 @router.post(
     "/api/items",
-    response_model=ItemResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Capture a new item (note or task). If 'title' is omitted, it is "
@@ -205,7 +203,7 @@ async def add_item(
 
 
 # HTTP-only (folded into complete_item on the MCP surface).
-@router.post("/api/items/{item_id}/done", response_model=ItemResponse)
+@router.post("/api/items/{item_id}/done")
 async def mark_done(
     request: Request,
     item_id: str,
@@ -217,7 +215,7 @@ async def mark_done(
 
 
 # HTTP-only (folded into complete_item on the MCP surface).
-@router.post("/api/items/{item_id}/undone", response_model=ItemResponse)
+@router.post("/api/items/{item_id}/undone")
 async def mark_undone(request: Request, item_id: str) -> ItemResponse:
     """Re-open a completed task."""
     svc: WriteService = request.app.state.service
@@ -226,7 +224,6 @@ async def mark_undone(request: Request, item_id: str) -> ItemResponse:
 
 @router.post(
     "/api/items/{item_id}/complete",
-    response_model=ItemResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Toggle a task's completion. Default marks it done; pass undo=true to "
@@ -251,7 +248,6 @@ async def complete_item(
 
 @router.post(
     "/api/items/{item_id}/snooze",
-    response_model=ItemResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Hide item from default reads until a future time. 'until' accepts "
@@ -271,7 +267,7 @@ async def snooze(
 
 
 # HTTP-only PATCH (folded into update_item on the MCP surface).
-@router.patch("/api/items/{item_id}/body", response_model=ItemResponse)
+@router.patch("/api/items/{item_id}/body")
 async def set_body(
     request: Request,
     item_id: str,
@@ -284,7 +280,6 @@ async def set_body(
 
 @router.post(
     "/api/items/{item_id}/archive",
-    response_model=OkResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Soft-delete (archive) an item. Hidden from default reads; visible "
@@ -303,7 +298,6 @@ async def archive_item(request: Request, item_id: str) -> OkResponse:
 # try to register the same tool name twice.
 @router.patch(
     "/api/items/{item_id}",
-    response_model=ItemResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Edit an existing item. Pass only the fields to change:\n"
@@ -315,7 +309,7 @@ async def archive_item(request: Request, item_id: str) -> OkResponse:
         "{item_id, body: '...', add_tags: ['urgent']}."
     ),
 )
-@router.post("/api/items/{item_id}", response_model=ItemResponse)
+@router.post("/api/items/{item_id}")
 async def update_item(
     request: Request,
     item_id: str,
