@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
@@ -11,6 +11,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_project
+from notesmcp.web.schemas import OkResponse, ProjectResponse, ProjectsListResponse
 
 WriteService = AggregatorService | ItemService
 
@@ -32,16 +33,16 @@ async def list_projects(
     include_archived: bool = False,
     limit: int = 100,
     offset: int = 0,
-) -> dict[str, Any]:
+) -> ProjectsListResponse:
     """List projects, optionally including archived ones."""
     svc: WriteService = request.app.state.service
     limit = max(1, min(limit, 500))
     projects = await svc.list_projects(include_archived=include_archived)
     window = projects[offset : offset + limit]
-    return {
-        "projects": [serialize_project(p) for p in window],
-        "truncated": len(projects) > offset + limit,
-    }
+    return ProjectsListResponse(
+        projects=[serialize_project(p) for p in window],
+        truncated=len(projects) > offset + limit,
+    )
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
@@ -50,7 +51,7 @@ async def create_project(
     request: Request,
     name: str,
     parent_id: str | None = None,
-) -> dict[str, Any]:
+) -> ProjectResponse:
     """Create a project, optionally nested under ``parent_id``."""
     svc: WriteService = request.app.state.service
     return serialize_project(await svc.create_project(name, as_project_id(parent_id)))
@@ -62,7 +63,7 @@ async def rename_project(
     request: Request,
     project_id: str,
     name: str,
-) -> dict[str, Any]:
+) -> ProjectResponse:
     """Rename ``project_id`` to ``name``."""
     svc: WriteService = request.app.state.service
     return serialize_project(await svc.rename_project(ProjectId(project_id), name))
@@ -74,7 +75,7 @@ async def move_project(
     request: Request,
     project_id: str,
     parent_id: str | None = None,
-) -> dict[str, Any]:
+) -> ProjectResponse:
     """Re-parent a project under ``parent_id`` (or to root if None)."""
     svc: WriteService = request.app.state.service
     return serialize_project(
@@ -87,11 +88,11 @@ async def move_project(
 async def archive_project(
     request: Request,
     project_id: str,
-) -> dict[str, Any]:
+) -> OkResponse:
     """Archive ``project_id``."""
     svc: WriteService = request.app.state.service
     await svc.archive_project(ProjectId(project_id))
-    return {"ok": True}
+    return OkResponse()
 
 
 @router.post(
@@ -113,7 +114,7 @@ async def manage_project(
     name: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     clear_parent: Annotated[bool, Body(False, embed=True)] = False,
-) -> dict[str, Any]:
+) -> ProjectResponse | OkResponse:
     """Consolidated project verb (create/rename/move/archive stay HTTP-only)."""
     svc: WriteService = request.app.state.service
     # Empty string on parent_id = root, as the tool description promises.
@@ -140,7 +141,7 @@ async def manage_project(
         return serialize_project(await svc.move_project(pid, target))
     if action == "archive":
         await svc.archive_project(pid)
-        return {"ok": True}
+        return OkResponse()
     raise ValidationError(field="action", reason="must be one of create|rename|move|archive")
 
 

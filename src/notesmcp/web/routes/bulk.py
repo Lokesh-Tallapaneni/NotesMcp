@@ -11,6 +11,7 @@ from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.operations.serialization import item_query_from_request, serialize_bulk_result
 from notesmcp.web.guards import require_aggregator
+from notesmcp.web.schemas import BulkResultResponse
 
 router = APIRouter(tags=["bulk"])
 
@@ -21,7 +22,7 @@ async def bulk_snooze(
     request: Request,
     query: dict[str, Any],
     until: str,
-) -> dict[str, Any]:
+) -> BulkResultResponse:
     """Snooze every item matching `query` until `until`. Skips read-only items per-item."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="bulk_snooze"
@@ -37,7 +38,7 @@ async def bulk_snooze(
 async def bulk_archive(
     request: Request,
     query: dict[str, Any],
-) -> dict[str, Any]:
+) -> BulkResultResponse:
     """Archive every item matching `query`. Skips read-only items per-item."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="bulk_archive"
@@ -54,7 +55,7 @@ async def bulk_tag(
     query: dict[str, Any],
     add: list[str] | None = None,
     remove: list[str] | None = None,
-) -> dict[str, Any]:
+) -> BulkResultResponse:
     """Add and/or remove tags on every item matching `query`. Skips read-only items per-item."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="bulk_tag"
@@ -90,7 +91,7 @@ async def bulk_apply(
     until: Annotated[str | None, Body(None, embed=True)] = None,
     add: Annotated[list[str] | None, Body(None, embed=True)] = None,
     remove: Annotated[list[str] | None, Body(None, embed=True)] = None,
-) -> dict[str, Any]:
+) -> BulkResultResponse:
     """Consolidated bulk action (bulk_archive/snooze/tag stay HTTP-only)."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="bulk_apply"

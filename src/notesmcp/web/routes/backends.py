@@ -26,6 +26,7 @@ from notesmcp.core.models import SourceName
 from notesmcp.core.ports import SyncService
 from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_source_status
+from notesmcp.web.schemas import BackendSyncResponse, SourceStatusResponse
 
 WriteService = AggregatorService | ItemService
 
@@ -81,20 +82,22 @@ def _as_sync_service(
     return SingleBackendSyncAdapter(svc, adapter)
 
 
-def _result_to_payload(result: SyncResult, *, include_counts: bool) -> dict[str, Any]:
+def _result_to_payload(result: SyncResult, *, include_counts: bool) -> BackendSyncResponse:
     if include_counts:
-        return {
-            "ok": result.outcome == "ok",
-            "duration_ms": result.duration_ms,
-            "items_upserted": result.items_upserted,
-            "items_deleted": result.items_deleted,
-            "outcome": result.outcome,
-            "error": result.error,
-        }
-    return {"ok": result.outcome == "ok", "duration_ms": result.duration_ms}
+        return BackendSyncResponse(
+            ok=result.outcome == "ok",
+            duration_ms=result.duration_ms,
+            items_upserted=result.items_upserted,
+            items_deleted=result.items_deleted,
+            outcome=result.outcome,
+            error=result.error,
+        )
+    return BackendSyncResponse(ok=result.outcome == "ok", duration_ms=result.duration_ms)
 
 
-async def _sync(request: Request, name: str, adapter_cls: type, error_msg: str) -> dict[str, Any]:
+async def _sync(
+    request: Request, name: str, adapter_cls: type, error_msg: str
+) -> BackendSyncResponse:
     svc: WriteService = request.app.state.service
     sync_svc = _as_sync_service(svc, name, adapter_cls, error_msg)
     if isinstance(svc, AggregatorService):
@@ -105,7 +108,11 @@ async def _sync(request: Request, name: str, adapter_cls: type, error_msg: str) 
 
 async def _sync_status(
     request: Request, name: str, adapter_cls: type, error_msg: str
-) -> dict[str, Any]:
+) -> SourceStatusResponse | dict[str, Any]:
+    """Aggregator returns the typed SourceStatusResponse; single-backend
+    adapters expose their own ``sync_status()`` shape (backend-specific
+    fields) so their dict passes through as-is.
+    """
     svc: WriteService = request.app.state.service
     if isinstance(svc, AggregatorService):
         status = await svc.require_source(name).sync_status()
@@ -118,7 +125,7 @@ async def _sync_status(
 
 
 @router.post("/api/sources/github/sync")
-async def github_sync(request: Request) -> dict[str, Any]:
+async def github_sync(request: Request) -> BackendSyncResponse:
     from notesmcp.adapters.github import GitHubAdapter
 
     return await _sync(
@@ -127,7 +134,7 @@ async def github_sync(request: Request) -> dict[str, Any]:
 
 
 @router.get("/api/sources/github/sync-status")
-async def github_sync_status(request: Request) -> dict[str, Any]:
+async def github_sync_status(request: Request) -> SourceStatusResponse | dict[str, Any]:
     from notesmcp.adapters.github import GitHubAdapter
 
     return await _sync_status(
@@ -139,7 +146,7 @@ async def github_sync_status(request: Request) -> dict[str, Any]:
 
 
 @router.post("/api/sources/todoist/sync")
-async def todoist_sync(request: Request) -> dict[str, Any]:
+async def todoist_sync(request: Request) -> BackendSyncResponse:
     from notesmcp.adapters.todoist import TodoistAdapter
 
     return await _sync(
@@ -151,7 +158,7 @@ async def todoist_sync(request: Request) -> dict[str, Any]:
 
 
 @router.get("/api/sources/todoist/sync-status")
-async def todoist_sync_status(request: Request) -> dict[str, Any]:
+async def todoist_sync_status(request: Request) -> SourceStatusResponse | dict[str, Any]:
     from notesmcp.adapters.todoist import TodoistAdapter
 
     return await _sync_status(
@@ -166,7 +173,7 @@ async def todoist_sync_status(request: Request) -> dict[str, Any]:
 
 
 @router.post("/api/sources/azure/sync")
-async def azure_sync(request: Request) -> dict[str, Any]:
+async def azure_sync(request: Request) -> BackendSyncResponse:
     from notesmcp.adapters.azure import AzureDevOpsAdapter
 
     return await _sync(
@@ -178,7 +185,7 @@ async def azure_sync(request: Request) -> dict[str, Any]:
 
 
 @router.get("/api/sources/azure/sync-status")
-async def azure_sync_status(request: Request) -> dict[str, Any]:
+async def azure_sync_status(request: Request) -> SourceStatusResponse | dict[str, Any]:
     from notesmcp.adapters.azure import AzureDevOpsAdapter
 
     return await _sync_status(
@@ -193,7 +200,7 @@ async def azure_sync_status(request: Request) -> dict[str, Any]:
 
 
 @router.post("/api/sources/notion/sync")
-async def notion_sync(request: Request) -> dict[str, Any]:
+async def notion_sync(request: Request) -> BackendSyncResponse:
     from notesmcp.adapters.notion import NotionAdapter
 
     return await _sync(
@@ -202,7 +209,7 @@ async def notion_sync(request: Request) -> dict[str, Any]:
 
 
 @router.get("/api/sources/notion/sync-status")
-async def notion_sync_status(request: Request) -> dict[str, Any]:
+async def notion_sync_status(request: Request) -> SourceStatusResponse | dict[str, Any]:
     from notesmcp.adapters.notion import NotionAdapter
 
     return await _sync_status(
@@ -214,7 +221,7 @@ async def notion_sync_status(request: Request) -> dict[str, Any]:
 
 
 @router.post("/api/sources/blob/sync")
-async def blob_sync(request: Request) -> dict[str, Any]:
+async def blob_sync(request: Request) -> BackendSyncResponse:
     from notesmcp.adapters.blob.base import BlobAdapter
 
     return await _sync(
@@ -226,7 +233,7 @@ async def blob_sync(request: Request) -> dict[str, Any]:
 
 
 @router.get("/api/sources/blob/sync-status")
-async def blob_sync_status(request: Request) -> dict[str, Any]:
+async def blob_sync_status(request: Request) -> SourceStatusResponse | dict[str, Any]:
     from notesmcp.adapters.blob.base import BlobAdapter
 
     return await _sync_status(

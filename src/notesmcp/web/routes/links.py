@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
@@ -10,6 +10,12 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
 from notesmcp.web.guards import require_aggregator
+from notesmcp.web.schemas import (
+    LinkedItemResponse,
+    LinkOkResponse,
+    LinksListResponse,
+    UnlinkResponse,
+)
 
 router = APIRouter(tags=["links"])
 
@@ -41,7 +47,7 @@ async def link_items(
     link_type: Annotated[str | None, Body(DEFAULT_LINK_TYPE.value, embed=True)] = (
         DEFAULT_LINK_TYPE.value
     ),
-) -> dict[str, Any]:
+) -> LinkOkResponse:
     """Record a typed link between two items across sources."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="link_items"
@@ -52,12 +58,12 @@ async def link_items(
         to_item_id=to_item_id,
         link_type=kind,
     )
-    return {
-        "ok": True,
-        "from_item_id": from_item_id,
-        "to_item_id": to_item_id,
-        "link_type": kind.value,
-    }
+    return LinkOkResponse(
+        ok=True,
+        from_item_id=from_item_id,
+        to_item_id=to_item_id,
+        link_type=kind.value,
+    )
 
 
 @router.post(
@@ -73,7 +79,7 @@ async def unlink_items(
     from_item_id: Annotated[str, Body(embed=True)],
     to_item_id: Annotated[str, Body(embed=True)],
     link_type: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> UnlinkResponse:
     """Remove a typed link between two items."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="unlink_items"
@@ -84,7 +90,7 @@ async def unlink_items(
         to_item_id=to_item_id,
         link_type=kind,
     )
-    return {"ok": True, "removed": removed}
+    return UnlinkResponse(ok=True, removed=removed)
 
 
 @router.get(
@@ -97,7 +103,7 @@ async def unlink_items(
         "`truncated` maps direction → bool when the cap hit."
     ),
 )
-async def list_links(request: Request, item_id: str) -> dict[str, Any]:
+async def list_links(request: Request, item_id: str) -> LinksListResponse:
     """Return outgoing and incoming links touching ``item_id``."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="list_links"
@@ -106,14 +112,14 @@ async def list_links(request: Request, item_id: str) -> dict[str, Any]:
     cap = 500
     outgoing = payload.get("outgoing", [])
     incoming = payload.get("incoming", [])
-    return {
-        "outgoing": outgoing[:cap],
-        "incoming": incoming[:cap],
-        "truncated": {
+    return LinksListResponse(
+        outgoing=[LinkedItemResponse(**row) for row in outgoing[:cap]],
+        incoming=[LinkedItemResponse(**row) for row in incoming[:cap]],
+        truncated={
             "outgoing": len(outgoing) > cap,
             "incoming": len(incoming) > cap,
         },
-    }
+    )
 
 
 __all__ = ["router"]

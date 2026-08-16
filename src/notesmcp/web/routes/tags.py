@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from veloce import APIRouter, Request
 
 from notesmcp.aggregator.service import AggregatorService
@@ -11,6 +9,7 @@ from notesmcp.core.ids import as_item_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_item
+from notesmcp.web.schemas import ItemResponse, TagCountResponse, TagsListResponse
 
 WriteService = AggregatorService | ItemService
 
@@ -28,7 +27,7 @@ router = APIRouter(tags=["tags"])
         "three entries in the response."
     ),
 )
-async def list_tags(request: Request) -> dict[str, Any]:
+async def list_tags(request: Request) -> TagsListResponse:
     """List tags with item counts, capped at 200."""
     svc: WriteService = request.app.state.service
     tags = await svc.list_tags()
@@ -41,9 +40,9 @@ async def list_tags(request: Request) -> dict[str, Any]:
         for tag_id in item.tag_ids:
             if tag_id in counts:
                 counts[tag_id] += 1
-    out: list[dict[str, Any]] = [{"name": t.name, "item_count": counts[t.id]} for t in tags[:200]]
-    out.sort(key=lambda x: x["item_count"], reverse=True)
-    return {"tags": out, "truncated": truncated}
+    out = [TagCountResponse(name=t.name, item_count=counts[t.id]) for t in tags[:200]]
+    out.sort(key=lambda x: x.item_count, reverse=True)
+    return TagsListResponse(tags=out, truncated=truncated)
 
 
 # HTTP-only (folded into update_item on the MCP surface).
@@ -52,7 +51,7 @@ async def add_tags(
     request: Request,
     item_id: str,
     tags: list[str],
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Add tags to ``item_id``."""
     svc: WriteService = request.app.state.service
     return serialize_item(await svc.add_tags(as_item_id(item_id), list(tags)))
@@ -64,7 +63,7 @@ async def remove_tags(
     request: Request,
     item_id: str,
     tags: list[str],
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Remove tags from ``item_id``."""
     svc: WriteService = request.app.state.service
     return serialize_item(await svc.remove_tags(as_item_id(item_id), list(tags)))

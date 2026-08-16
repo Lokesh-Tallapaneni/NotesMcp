@@ -25,6 +25,7 @@ from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import LinkType
 from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.guards import WriteService
+from notesmcp.web.schemas import ItemDetailResponse, ItemResponse, OkResponse
 
 logger = logging.getLogger(__name__)
 
@@ -157,19 +158,19 @@ async def item_page(request: Request, item_id: str) -> Response:
         "names, blocker IDs, and IDs of items this one blocks."
     ),
 )
-async def get_item(request: Request, item_id: str) -> dict[str, Any]:
+async def get_item(request: Request, item_id: str) -> ItemDetailResponse:
     """Return an item plus its project name, tag names, and dependency edges."""
     svc: WriteService = request.app.state.service
     view = await svc.get_item(as_item_id(item_id))
-    return {
-        "item": serialize_item(view.item),
-        "project_name": view.project_name,
-        "tag_names": list(view.tag_names),
-        "blockers": list(view.blockers),
-        "blocked_by": list(view.blocked_by),
-        "id": view.item.id,
-        "title": view.item.title,
-    }
+    return ItemDetailResponse(
+        item=serialize_item(view.item),
+        project_name=view.project_name,
+        tag_names=list(view.tag_names),
+        blockers=[str(b) for b in view.blockers],
+        blocked_by=[str(b) for b in view.blocked_by],
+        id=str(view.item.id),
+        title=view.item.title,
+    )
 
 
 @router.post(
@@ -188,7 +189,7 @@ async def add_item(
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     is_task: Annotated[bool | None, Body(False, embed=True)] = False,
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Create an item; coerce None defaults so the service sees documented defaults."""
     svc: WriteService = request.app.state.service
     item = await svc.add_item(
@@ -207,7 +208,7 @@ async def mark_done(
     request: Request,
     item_id: str,
     force: Annotated[bool | None, Body(False, embed=True)] = False,
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Complete a task; honour blockers unless ``force`` is truthy."""
     svc: WriteService = request.app.state.service
     return serialize_item(await svc.mark_done(as_item_id(item_id), force=bool(force)))
@@ -215,7 +216,7 @@ async def mark_done(
 
 # HTTP-only (folded into complete_item on the MCP surface).
 @router.post("/api/items/{item_id}/undone")
-async def mark_undone(request: Request, item_id: str) -> dict[str, Any]:
+async def mark_undone(request: Request, item_id: str) -> ItemResponse:
     """Re-open a completed task."""
     svc: WriteService = request.app.state.service
     return serialize_item(await svc.mark_undone(as_item_id(item_id)))
@@ -236,7 +237,7 @@ async def complete_item(
     item_id: str,
     undo: Annotated[bool, Body(False, embed=True)] = False,
     force: Annotated[bool, Body(False, embed=True)] = False,
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Consolidated done/undone toggle (mark_done/mark_undone stay HTTP-only)."""
     svc: WriteService = request.app.state.service
     iid = as_item_id(item_id)
@@ -258,7 +259,7 @@ async def snooze(
     request: Request,
     item_id: str,
     until: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Snooze an item until the parsed ``until`` timestamp."""
     svc: WriteService = request.app.state.service
     when = require_when("until", until)
@@ -271,7 +272,7 @@ async def set_body(
     request: Request,
     item_id: str,
     body: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Replace an item's body in one call."""
     svc: WriteService = request.app.state.service
     return serialize_item(await svc.set_body(as_item_id(item_id), body))
@@ -285,11 +286,11 @@ async def set_body(
         "with include_archived=true."
     ),
 )
-async def archive_item(request: Request, item_id: str) -> dict[str, Any]:
+async def archive_item(request: Request, item_id: str) -> OkResponse:
     """Archive an item; safe-delete that hides it from default reads."""
     svc: WriteService = request.app.state.service
     await svc.archive_item(as_item_id(item_id))
-    return {"ok": True}
+    return OkResponse()
 
 
 # update_item registers on both PATCH (canonical) and POST (deprecation alias).
@@ -321,7 +322,7 @@ async def update_item(
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     clear_due: Annotated[bool, Body(False, embed=True)] = False,
     clear_project: Annotated[bool, Body(False, embed=True)] = False,
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Edit ``item_id`` in place; only the supplied fields change.
 
     Consolidates the former set_body/set_due/set_project/add_tags/remove_tags

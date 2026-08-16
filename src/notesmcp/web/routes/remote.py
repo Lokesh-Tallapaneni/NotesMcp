@@ -7,7 +7,7 @@ aggregator's ``_remote_write`` plumbing; a local source raises ReadOnlyError.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
@@ -16,6 +16,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id
 from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.guards import require_aggregator
+from notesmcp.web.schemas import ItemResponse, OkResponse
 
 router = APIRouter(tags=["remote"])
 
@@ -33,13 +34,13 @@ async def add_comment(
     request: Request,
     item_id: str,
     body: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> OkResponse:
     """Add a comment to the remote item."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="add_comment"
     )
     await svc.add_comment(as_item_id(item_id), body)
-    return {"ok": True}
+    return OkResponse()
 
 
 @router.post(
@@ -58,7 +59,7 @@ async def set_assignee(
     request: Request,
     item_id: str,
     assignee: Annotated[str | None, Body(embed=True)] = None,
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Set or clear the remote assignee."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="set_assignee"
@@ -84,13 +85,13 @@ async def set_remote_status(
     request: Request,
     item_id: str,
     status: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> OkResponse:
     """Push a status string to the remote source."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="set_remote_status"
     )
     await svc.set_remote_status(as_item_id(item_id), status)
-    return {"ok": True}
+    return OkResponse()
 
 
 # HTTP-only (folded into manage_label on the MCP surface).
@@ -99,7 +100,7 @@ async def add_remote_label(
     request: Request,
     item_id: str,
     label: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Add a remote label and mirror as local tag."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="add_remote_label"
@@ -114,7 +115,7 @@ async def remove_remote_label(
     request: Request,
     item_id: str,
     label: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Remove a remote label and drop the matching local tag."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="remove_remote_label"
@@ -140,7 +141,7 @@ async def manage_label(
     item_id: str,
     action: Annotated[str, Body(embed=True)],
     label: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> ItemResponse:
     """Consolidated label add/remove (the two label ops stay HTTP-only)."""
     agg: AggregatorService = require_aggregator(
         request.app.state.service, what="manage_label"

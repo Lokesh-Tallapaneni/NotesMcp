@@ -9,6 +9,7 @@ from veloce import APIRouter, JSONResponse, Request, Response
 
 from notesmcp.web.guards import WriteService, require_aggregator, require_source
 from notesmcp.web.routes.events import _spawn_bg
+from notesmcp.web.schemas import OkDetailResponse
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +115,7 @@ async def webhook_receiver(request: Request, source: str) -> Response:
                 "changed": result["changed_item_ids"],
             }
         )
-    return JSONResponse({"ok": True, "detail": result["detail"]})
+    return JSONResponse(OkDetailResponse(detail=result["detail"]).model_dump())
 
 
 __all__ = [

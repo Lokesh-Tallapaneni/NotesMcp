@@ -14,7 +14,7 @@ here. Loopback callers without a key fall back to the reserved
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated
 
 from veloce import APIRouter, Body, Request
 
@@ -46,6 +46,16 @@ from notesmcp.agents.messaging import (
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import AdapterError
 from notesmcp.web.guards import require_aggregator
+from notesmcp.web.schemas import (
+    AgentDrainResponse,
+    AgentListResponse,
+    AgentMessageResponse,
+    AgentMessagesHistoryResponse,
+    AgentPeerResponse,
+    AgentRecvResponse,
+    AgentRegisterResponse,
+    AgentResponse,
+)
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
@@ -107,15 +117,15 @@ def _event_publisher(request: Request) -> EventPublisher:
 async def agent_register(
     request: Request,
     display_name: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> AgentRegisterResponse:
     """Set the caller's display name for the agent directory."""
     cache, _ = _cache_and_wake(request)
     me = await msg_register(cache, prefix=_identity(request), display_name=display_name)
     others = [a for a in await msg_list_agents(cache) if a.prefix != me.prefix]
-    return {
+    return AgentRegisterResponse(
         **asdict(me),
-        "peers": [{"prefix": a.prefix, "display_name": a.display_name} for a in others],
-        "welcome": (
+        peers=[AgentPeerResponse(prefix=a.prefix, display_name=a.display_name) for a in others],
+        welcome=(
             f"You are registered as {me.display_name!r} (prefix={me.prefix!r}). "
             f"{len(others)} other agent(s) are connected to this NotesMCP server: "
             + (", ".join(f"{a.display_name} ({a.prefix})" for a in others) or "(none yet)")
@@ -126,7 +136,7 @@ async def agent_register(
             "frees up. Use `agent_list_messages(with_prefix=...)` to recover "
             "history from past sessions."
         ),
-    }
+    )
 
 
 @router.post(
@@ -147,7 +157,7 @@ async def agent_send(
     to_prefix: Annotated[str, Body(embed=True)],
     body: Annotated[str, Body(embed=True)],
     reply_to: Annotated[str | None, Body(embed=True)] = None,
-) -> dict[str, Any]:
+) -> AgentMessageResponse:
     """Send a message to another agent."""
     cache, wake = _cache_and_wake(request)
     msg = await msg_send(
@@ -159,7 +169,7 @@ async def agent_send(
         reply_to=reply_to,
         publish_event=_event_publisher(request),
     )
-    return asdict(msg)
+    return AgentMessageResponse(**asdict(msg))
 
 
 @router.post(
@@ -181,7 +191,7 @@ async def agent_recv(
     from_prefix: Annotated[str | None, Body(embed=True)] = None,
     after_message_id: Annotated[str | None, Body(embed=True)] = None,
     wait_secs: Annotated[int, Body(embed=True)] = 0,
-) -> dict[str, Any]:
+) -> AgentRecvResponse:
     """Receive (or wait for) messages for the caller."""
     cache, wake = _cache_and_wake(request)
     msgs = await msg_recv(
@@ -192,10 +202,10 @@ async def agent_recv(
         after_message_id=after_message_id,
         wait_secs=wait_secs,
     )
-    return {
-        "messages": [asdict(m) for m in msgs],
-        "next_cursor": msgs[-1].id if msgs else after_message_id,
-    }
+    return AgentRecvResponse(
+        messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
+        next_cursor=msgs[-1].id if msgs else after_message_id,
+    )
 
 
 @router.post(
@@ -214,11 +224,11 @@ async def agent_recv(
 async def agent_ack(
     request: Request,
     message_id: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> AgentMessageResponse:
     """Mark a message as read."""
     cache, _ = _cache_and_wake(request)
     msg = await msg_ack(cache, prefix=_identity(request), message_id=message_id)
-    return asdict(msg)
+    return AgentMessageResponse(**asdict(msg))
 
 
 @router.get(
@@ -234,16 +244,16 @@ async def agent_ack(
         "own identity for self-check."
     ),
 )
-async def agent_list_agents(request: Request) -> dict[str, Any]:
+async def agent_list_agents(request: Request) -> AgentListResponse:
     """List every registered agent + your own identity for self-check."""
     cache, _ = _cache_and_wake(request)
     my_prefix = _identity(request)
     agents = await msg_list_agents(cache)
-    return {
-        "you": my_prefix,
-        "agents": [asdict(a) for a in agents],
-        "peers": [asdict(a) for a in agents if a.prefix != my_prefix],
-    }
+    return AgentListResponse(
+        you=my_prefix,
+        agents=[AgentResponse(**asdict(a)) for a in agents],
+        peers=[AgentResponse(**asdict(a)) for a in agents if a.prefix != my_prefix],
+    )
 
 
 @router.get(
@@ -263,7 +273,7 @@ async def agent_list_messages(
     with_prefix: str,
     limit: int = 50,
     before_message_id: str | None = None,
-) -> dict[str, Any]:
+) -> AgentMessagesHistoryResponse:
     """Paged history of the (you, with_prefix) thread."""
     cache, _ = _cache_and_wake(request)
     msgs = await msg_list_messages(
@@ -273,10 +283,10 @@ async def agent_list_messages(
         limit=limit,
         before_message_id=before_message_id,
     )
-    return {
-        "messages": [asdict(m) for m in msgs],
-        "next_cursor": msgs[-1].id if msgs else before_message_id,
-    }
+    return AgentMessagesHistoryResponse(
+        messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
+        next_cursor=msgs[-1].id if msgs else before_message_id,
+    )
 
 
 @router.post(
@@ -297,7 +307,7 @@ async def agent_list_messages(
 async def agent_drain_inbox(
     request: Request,
     max_messages: Annotated[int, Body(500, embed=True)] = 500,
-) -> dict[str, Any]:
+) -> AgentDrainResponse:
     """Fetch + ack unacked messages for the caller (bounded per call)."""
     cache, _ = _cache_and_wake(request)
     # Overfetch by one to detect that more messages are queued without a
@@ -307,7 +317,10 @@ async def agent_drain_inbox(
     truncated = len(msgs) > cap
     if truncated:
         msgs = msgs[:cap]
-    return {"messages": [asdict(m) for m in msgs], "truncated": truncated}
+    return AgentDrainResponse(
+        messages=[AgentMessageResponse(**asdict(m)) for m in msgs],
+        truncated=truncated,
+    )
 
 
 __all__ = ["router"]

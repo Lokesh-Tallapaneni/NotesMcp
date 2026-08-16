@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import cast
 
 from veloce import APIRouter, Request
 
@@ -14,6 +14,17 @@ from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Or
 from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_agent_context, serialize_item
 from notesmcp.web.guards import require_aggregator
+from notesmcp.web.schemas import (
+    ActivityEventResponse,
+    AgentContextResponse,
+    BackendInfoResponse,
+    ItemsListResponse,
+    ItemWithSnippetResponse,
+    RecentActivityResponse,
+    ReviewResponse,
+    SearchResponse,
+    TodayResponse,
+)
 
 WriteService = AggregatorService | ItemService
 
@@ -56,25 +67,23 @@ def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
     ),
 )
 @router.post("/api/today")
-async def today(request: Request) -> dict[str, Any]:
+async def today(request: Request) -> TodayResponse:
     """Return today's overdue / due / waking / recently-done buckets."""
     svc: WriteService = request.app.state.service
     buckets = await svc.today()
     cap = MAX_LIMIT
-    return {
-        "overdue": [serialize_item(i) for i in buckets.overdue[:cap]],
-        "due_today": [serialize_item(i) for i in buckets.due_today[:cap]],
-        "snoozed_waking_today": [
-            serialize_item(i) for i in buckets.snoozed_waking_today[:cap]
-        ],
-        "recently_done": [serialize_item(i) for i in buckets.recently_done[:cap]],
-        "truncated": {
+    return TodayResponse(
+        overdue=[serialize_item(i) for i in buckets.overdue[:cap]],
+        due_today=[serialize_item(i) for i in buckets.due_today[:cap]],
+        snoozed_waking_today=[serialize_item(i) for i in buckets.snoozed_waking_today[:cap]],
+        recently_done=[serialize_item(i) for i in buckets.recently_done[:cap]],
+        truncated={
             "overdue": len(buckets.overdue) > cap,
             "due_today": len(buckets.due_today) > cap,
             "snoozed_waking_today": len(buckets.snoozed_waking_today) > cap,
             "recently_done": len(buckets.recently_done) > cap,
         },
-    }
+    )
 
 
 # HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
@@ -84,16 +93,16 @@ async def inbox(
     request: Request,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
-) -> dict[str, Any]:
+) -> ItemsListResponse:
     """Return items with no project assignment."""
     svc: WriteService = request.app.state.service
     limit = _clip_limit(limit)
     items = await svc.inbox()
     window = items[offset : offset + limit]
-    return {
-        "items": [serialize_item(i) for i in window],
-        "truncated": len(items) > offset + limit,
-    }
+    return ItemsListResponse(
+        items=[serialize_item(i) for i in window],
+        truncated=len(items) > offset + limit,
+    )
 
 
 @router.get(
@@ -106,24 +115,24 @@ async def inbox(
     ),
 )
 @router.post("/api/review")
-async def review(request: Request, since: str) -> dict[str, Any]:
+async def review(request: Request, since: str) -> ReviewResponse:
     """Return the review buckets since the given timestamp."""
     svc: WriteService = request.app.state.service
     when = require_when("since", since)
     b = await svc.review(since=when)
     cap = MAX_LIMIT
-    return {
-        "created": [serialize_item(i) for i in b.created[:cap]],
-        "completed": [serialize_item(i) for i in b.completed[:cap]],
-        "still_open": [serialize_item(i) for i in b.still_open[:cap]],
-        "stale": [serialize_item(i) for i in b.stale[:cap]],
-        "truncated": {
+    return ReviewResponse(
+        created=[serialize_item(i) for i in b.created[:cap]],
+        completed=[serialize_item(i) for i in b.completed[:cap]],
+        still_open=[serialize_item(i) for i in b.still_open[:cap]],
+        stale=[serialize_item(i) for i in b.stale[:cap]],
+        truncated={
             "created": len(b.created) > cap,
             "completed": len(b.completed) > cap,
             "still_open": len(b.still_open) > cap,
             "stale": len(b.stale) > cap,
         },
-    }
+    )
 
 
 # HTTP-only.
@@ -133,16 +142,16 @@ async def ready_to_work(
     request: Request,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
-) -> dict[str, Any]:
+) -> ItemsListResponse:
     """Return open tasks whose blockers are all done."""
     svc: WriteService = request.app.state.service
     limit = _clip_limit(limit)
     items = await svc.ready_to_work()
     window = items[offset : offset + limit]
-    return {
-        "items": [serialize_item(i) for i in window],
-        "truncated": len(items) > offset + limit,
-    }
+    return ItemsListResponse(
+        items=[serialize_item(i) for i in window],
+        truncated=len(items) > offset + limit,
+    )
 
 
 # HTTP-only.
@@ -153,16 +162,16 @@ async def stale_tasks(
     min_age_days: int = 14,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
-) -> dict[str, Any]:
+) -> ItemsListResponse:
     """Return open tasks idle for at least ``min_age_days``."""
     svc: WriteService = request.app.state.service
     limit = _clip_limit(limit)
     items = await svc.stale_open_tasks(min_age_days=min_age_days)
     window = items[offset : offset + limit]
-    return {
-        "items": [serialize_item(i) for i in window],
-        "truncated": len(items) > offset + limit,
-    }
+    return ItemsListResponse(
+        items=[serialize_item(i) for i in window],
+        truncated=len(items) > offset + limit,
+    )
 
 
 # HTTP-only.
@@ -172,24 +181,24 @@ async def recent_activity(
     request: Request,
     limit: int = 10,
     offset: int = 0,
-) -> dict[str, Any]:
+) -> RecentActivityResponse:
     """Return the last ``limit`` item events newest-first."""
     svc: WriteService = request.app.state.service
     limit = _clip_limit(limit)
     events = await svc.recent_activity(limit=offset + limit + 1)
     window = events[offset : offset + limit]
-    return {
-        "events": [
-            {
-                "kind": e.kind,
-                "item_id": e.item_id,
-                "title": e.title,
-                "occurred_at": e.occurred_at.isoformat(),
-            }
+    return RecentActivityResponse(
+        events=[
+            ActivityEventResponse(
+                kind=e.kind,
+                item_id=str(e.item_id),
+                title=e.title,
+                occurred_at=e.occurred_at.isoformat(),
+            )
             for e in window
         ],
-        "truncated": len(events) > offset + limit,
-    }
+        truncated=len(events) > offset + limit,
+    )
 
 
 @router.get(
@@ -218,7 +227,7 @@ async def find_items(
     order_by: str = "updated",
     order: str = "desc",
     source: str | None = None,
-) -> dict[str, Any]:
+) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
     svc: WriteService = request.app.state.service
     validated_order_by, validated_order = _validate_order(order_by, order)
@@ -238,10 +247,10 @@ async def find_items(
         order=validated_order,
     )
     items = await svc.find_items(query, source=source)
-    return {
-        "items": [serialize_item(i) for i in items],
-        "truncated": len(items) >= query.limit,
-    }
+    return ItemsListResponse(
+        items=[serialize_item(i) for i in items],
+        truncated=len(items) >= query.limit,
+    )
 
 
 @router.get(
@@ -260,17 +269,20 @@ async def search(
     limit: int = 50,
     offset: int = 0,
     source: str | None = None,
-) -> dict[str, Any]:
+) -> SearchResponse:
     """Full-text search across item title and body, with highlighted snippets."""
     svc: WriteService = request.app.state.service
     limit = _clip_limit(limit)
     # Overfetch by one to detect additional pages without a count query.
     hits = await svc.search_with_snippets(text, limit=offset + limit + 1, source=source)
     window = hits[offset : offset + limit]
-    return {
-        "items": [{**serialize_item(h.item), "snippet": h.snippet} for h in window],
-        "truncated": len(hits) > offset + limit,
-    }
+    return SearchResponse(
+        items=[
+            ItemWithSnippetResponse(**serialize_item(h.item).model_dump(), snippet=h.snippet)
+            for h in window
+        ],
+        truncated=len(hits) > offset + limit,
+    )
 
 
 @router.post(
@@ -285,7 +297,7 @@ async def search(
         "buckets and mention the count of assigned_to_me items."
     ),
 )
-async def agent_context(request: Request) -> dict[str, Any]:
+async def agent_context(request: Request) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
     svc: AggregatorService = require_aggregator(
         request.app.state.service, what="agent_context"
@@ -297,10 +309,15 @@ async def agent_context(request: Request) -> dict[str, Any]:
 # HTTP-only.
 @router.get("/api/backend-info")
 @router.post("/api/backend-info")
-async def backend_info(request: Request) -> dict[str, Any]:
-    """Return the active backend identity."""
+async def backend_info(request: Request) -> BackendInfoResponse:
+    """Return the active backend identity.
+
+    Per-adapter extra fields (github: repo/owner, azure: org/project, etc.)
+    ride through via the model's ``extra="allow"`` config.
+    """
     svc: WriteService = request.app.state.service
-    return await svc.backend_info()  # type: ignore[return-value]
+    payload = await svc.backend_info()
+    return BackendInfoResponse.model_validate(payload)
 
 
 __all__ = ["router"]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
@@ -10,6 +10,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id
 from notesmcp.core.services import ItemService
+from notesmcp.web.schemas import OkResponse
 
 WriteService = AggregatorService | ItemService
 
@@ -22,11 +23,11 @@ async def add_dependency(
     request: Request,
     blocker_id: str,
     blocked_id: str,
-) -> dict[str, Any]:
+) -> OkResponse:
     """Record that ``blocker_id`` blocks ``blocked_id``."""
     svc: WriteService = request.app.state.service
     await svc.add_dependency(as_item_id(blocker_id), as_item_id(blocked_id))
-    return {"ok": True}
+    return OkResponse()
 
 
 # HTTP-only (folded into manage_dependency on the MCP surface).
@@ -35,11 +36,11 @@ async def remove_dependency(
     request: Request,
     blocker_id: str,
     blocked_id: str,
-) -> dict[str, Any]:
+) -> OkResponse:
     """Remove a previously recorded blocker→blocked edge."""
     svc: WriteService = request.app.state.service
     await svc.remove_dependency(as_item_id(blocker_id), as_item_id(blocked_id))
-    return {"ok": True}
+    return OkResponse()
 
 
 @router.post(
@@ -58,7 +59,7 @@ async def manage_dependency(
     action: str,
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
-) -> dict[str, Any]:
+) -> OkResponse:
     """Consolidated dependency edge tool (add/remove_dependency stay HTTP-only)."""
     svc: WriteService = request.app.state.service
     a, b = as_item_id(blocker_id), as_item_id(blocked_id)
@@ -68,7 +69,7 @@ async def manage_dependency(
         await svc.remove_dependency(a, b)
     else:
         raise ValidationError(field="action", reason="must be one of add|remove")
-    return {"ok": True}
+    return OkResponse()
 
 
 __all__ = ["router"]
