@@ -9,7 +9,7 @@ from veloce import APIRouter, JSONResponse, Request, Response
 
 from notesmcp.web.guards import WriteService, require_aggregator, require_source
 from notesmcp.web.routes.events import _spawn_bg
-from notesmcp.web.schemas import OkDetailResponse
+from notesmcp.web.schemas import ErrorResponse, OkDetailResponse
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +30,15 @@ _WEBHOOK_DELIVERY_CAP: Final[int] = 4096
 router = APIRouter(tags=["webhooks"])
 
 
-@router.post("/webhooks/{source}")
+@router.post(
+    "/webhooks/{source}",
+    responses={
+        200: {"model": OkDetailResponse, "description": "delivery accepted (or replay)"},
+        400: {"model": ErrorResponse, "description": "signature verification failed"},
+        413: {"model": ErrorResponse, "description": "body exceeds WEBHOOK_MAX_BODY_BYTES"},
+        503: {"model": ErrorResponse, "description": "source unconfigured or webhook secret missing"},
+    },
+)
 async def webhook_receiver(request: Request, source: str) -> Response:
     """Receive a provider webhook, verify it, schedule a sync, fan out an SSE event."""
     svc: WriteService = request.app.state.service

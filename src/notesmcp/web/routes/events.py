@@ -24,6 +24,7 @@ from veloce import (
 
 from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS
 from notesmcp.web.guards import WriteService, require_aggregator
+from notesmcp.web.schemas import ErrorResponse
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,13 @@ router = APIRouter(tags=["events"])
 # against a per-minute request budget would 429 anyone the moment they
 # refresh. Subscription cap lives in ``subscribe_events`` inside
 # AggregatorService (MAX_SSE_SUBSCRIBERS).
-@router.get("/api/events", exclude_middleware=["ratelimit"])
+@router.get(
+    "/api/events",
+    exclude_middleware=["ratelimit"],
+    responses={
+        503: {"model": ErrorResponse, "description": "SSE subscriber cap reached"},
+    },
+)
 async def api_events(request: Request) -> Response:
     """Server-Sent Events stream for dashboard push notifications."""
     svc: WriteService = request.app.state.service

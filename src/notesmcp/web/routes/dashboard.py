@@ -8,6 +8,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.guards import WriteService
 from notesmcp.web.routes.events import _spawn_bg
+from notesmcp.web.schemas import ErrorResponse
 
 router = APIRouter(tags=["dashboard"])
 
@@ -30,7 +31,12 @@ async def dashboard(request: Request, source: str | None = None) -> Response:
     return resp
 
 
-@router.post("/api/dashboard/sync")
+@router.post(
+    "/api/dashboard/sync",
+    responses={
+        400: {"model": ErrorResponse, "description": "backend is not remote"},
+    },
+)
 async def dashboard_sync(request: Request) -> Response:
     # ItemService keeps the not_remote 400 + lock semantics; AggregatorService
     # fans out via sync_all(). Wire format diverges per branch by design.

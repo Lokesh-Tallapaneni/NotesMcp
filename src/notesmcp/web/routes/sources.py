@@ -41,6 +41,7 @@ from notesmcp.web.guards import WriteService, require_aggregator, require_source
 from notesmcp.web.routes.events import _spawn_bg
 from notesmcp.web.schemas import (
     BackendStatusResponse,
+    ErrorResponse,
     HealthCheckResponse,
     ItemsListResponse,
     SourceStatusResponse,
@@ -117,7 +118,14 @@ async def api_list_sources(request: Request) -> SourcesListResponse:
     return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
 
 
-@router.get("/api/sources/azure/attachment/{attachment_id}")
+@router.get(
+    "/api/sources/azure/attachment/{attachment_id}",
+    responses={
+        400: {"model": ErrorResponse, "description": "attachment_id not a UUID"},
+        502: {"model": ErrorResponse, "description": "upstream Azure fetch failed"},
+        503: {"model": ErrorResponse, "description": "azure source not configured"},
+    },
+)
 async def azure_attachment(request: Request, attachment_id: str) -> Response:
     """Stream an Azure DevOps work-item attachment with the configured PAT.
 
