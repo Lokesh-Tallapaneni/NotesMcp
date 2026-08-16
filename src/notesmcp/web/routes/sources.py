@@ -82,7 +82,7 @@ router = APIRouter(tags=["sources"])
 # --- Browser / dashboard helpers -------------------------------------------
 
 
-@router.get("/api/backend/status")
+@router.get("/api/backend/status", response_model=BackendStatusResponse)
 async def api_backend_status(request: Request) -> BackendStatusResponse:
     """Compact sync-status feed for the header icon on every page."""
     ds: DashboardService = request.app.state.dashboard
@@ -109,7 +109,7 @@ async def api_backend_status(request: Request) -> BackendStatusResponse:
     )
 
 
-@router.get("/api/sources")
+@router.get("/api/sources", response_model=SourcesListResponse)
 async def api_list_sources(request: Request) -> SourcesListResponse:
     svc: WriteService = request.app.state.service
     agg = require_aggregator(svc, what="sources listing")
@@ -191,7 +191,7 @@ async def api_sync_all(request: Request) -> Response:
 
 
 # HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/api/list-sources")
+@router.post("/api/list-sources", response_model=SourcesListResponse)
 async def list_sources(request: Request) -> SourcesListResponse:
     """List configured sources with identity, item totals, last sync, and health."""
     svc: AggregatorService = require_aggregator(
@@ -202,7 +202,7 @@ async def list_sources(request: Request) -> SourcesListResponse:
 
 
 # HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/api/source-status")
+@router.post("/api/source-status", response_model=SourceStatusResponse)
 async def source_status(request: Request, name: str) -> SourceStatusResponse:
     """Per-source diagnostic snapshot. No API call."""
     svc: AggregatorService = require_aggregator(
@@ -214,7 +214,7 @@ async def source_status(request: Request, name: str) -> SourceStatusResponse:
 
 
 # HTTP-only (folded into `sync` on the MCP surface).
-@router.post("/api/sync-source")
+@router.post("/api/sync-source", response_model=SyncResultResponse)
 async def sync_source(request: Request, name: str) -> SyncResultResponse:
     """Manually trigger a sync for one source (synchronous — awaits completion)."""
     svc: AggregatorService = require_aggregator(
@@ -226,7 +226,7 @@ async def sync_source(request: Request, name: str) -> SyncResultResponse:
 
 
 # HTTP-only (folded into `sync` on the MCP surface).
-@router.post("/api/sync-all")
+@router.post("/api/sync-all", response_model=SyncResultsMapResponse)
 async def sync_all(request: Request) -> SyncResultsMapResponse:
     """Fan-out sync across every configured remote source (synchronous)."""
     svc: AggregatorService = require_aggregator(
@@ -239,7 +239,7 @@ async def sync_all(request: Request) -> SyncResultsMapResponse:
 
 
 # HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/api/source-health-check")
+@router.post("/api/source-health-check", response_model=HealthCheckResponse)
 async def source_health_check(request: Request, name: str) -> HealthCheckResponse:
     """Force a live health check on one source."""
     svc: AggregatorService = require_aggregator(
@@ -253,7 +253,7 @@ async def source_health_check(request: Request, name: str) -> HealthCheckRespons
 
 
 # HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
-@router.post("/api/find-assigned-to-me")
+@router.post("/api/find-assigned-to-me", response_model=ItemsListResponse)
 async def find_assigned_to_me(
     request: Request,
     source: str | None = None,
@@ -321,6 +321,7 @@ async def sources(
 
 @router.post(
     "/api/sync",
+    response_model=SyncResultsMapResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Trigger a sync. Pass source='all' (default) to fan out across every "

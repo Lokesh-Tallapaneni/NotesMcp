@@ -23,6 +23,7 @@ router = APIRouter(tags=["remote"])
 
 @router.post(
     "/api/items/{item_id}/comments",
+    response_model=OkResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Append a comment to a remote item (github / todoist / azure / notion). "
@@ -45,6 +46,7 @@ async def add_comment(
 
 @router.post(
     "/api/items/{item_id}/assignee",
+    response_model=ItemResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "REPLACE the assignee on a remote item with a single user, or clear "
@@ -70,6 +72,7 @@ async def set_assignee(
 
 @router.post(
     "/api/items/{item_id}/status",
+    response_model=OkResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Set the native status on a remote item. Accepted values per source: "
@@ -95,7 +98,7 @@ async def set_remote_status(
 
 
 # HTTP-only (folded into manage_label on the MCP surface).
-@router.post("/api/items/{item_id}/labels")
+@router.post("/api/items/{item_id}/labels", response_model=ItemResponse)
 async def add_remote_label(
     request: Request,
     item_id: str,
@@ -110,7 +113,7 @@ async def add_remote_label(
 
 
 # HTTP-only (folded into manage_label on the MCP surface).
-@router.post("/api/items/{item_id}/labels/remove")
+@router.post("/api/items/{item_id}/labels/remove", response_model=ItemResponse)
 async def remove_remote_label(
     request: Request,
     item_id: str,
@@ -126,6 +129,7 @@ async def remove_remote_label(
 
 @router.post(
     "/api/items/{item_id}/label",
+    response_model=ItemResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Add or remove a remote label/tag on an item, mirrored as a local tag.\n"

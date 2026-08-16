@@ -19,7 +19,7 @@ router = APIRouter(tags=["state"])
 # Auto-derived path from the retired @operation decorator:
 #   name="set_due" → /api/set-due
 # HTTP-only (was expose_as_mcp_tool=False, folded into update_item on the MCP surface).
-@router.post("/api/set-due")
+@router.post("/api/set-due", response_model=ItemResponse)
 async def set_due(
     request: Request,
     item_id: str,
@@ -32,7 +32,7 @@ async def set_due(
 
 
 # HTTP-only (folded into update_item on the MCP surface).
-@router.post("/api/set-project")
+@router.post("/api/set-project", response_model=ItemResponse)
 async def set_project(
     request: Request,
     item_id: str,

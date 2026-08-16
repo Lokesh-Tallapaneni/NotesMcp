@@ -18,7 +18,7 @@ router = APIRouter(tags=["dependencies"])
 
 
 # HTTP-only (folded into manage_dependency on the MCP surface).
-@router.post("/api/add-dependency")
+@router.post("/api/add-dependency", response_model=OkResponse)
 async def add_dependency(
     request: Request,
     blocker_id: str,
@@ -31,7 +31,7 @@ async def add_dependency(
 
 
 # HTTP-only (folded into manage_dependency on the MCP surface).
-@router.post("/api/remove-dependency")
+@router.post("/api/remove-dependency", response_model=OkResponse)
 async def remove_dependency(
     request: Request,
     blocker_id: str,
@@ -45,6 +45,7 @@ async def remove_dependency(
 
 @router.post(
     "/api/manage-dependency",
+    response_model=OkResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Add or remove a blocker→blocked dependency edge.\n"

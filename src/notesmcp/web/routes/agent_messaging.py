@@ -100,6 +100,7 @@ def _event_publisher(request: Request) -> EventPublisher:
 
 @router.post(
     "/api/agents/register",
+    response_model=AgentRegisterResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "AGENT MESSAGING — START HERE. You are connected to a NotesMCP server "
@@ -141,6 +142,7 @@ async def agent_register(
 
 @router.post(
     "/api/agents/send",
+    response_model=AgentMessageResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Send a message to ANOTHER AI agent connected to this NotesMCP server. "
@@ -174,6 +176,7 @@ async def agent_send(
 
 @router.post(
     "/api/agents/recv",
+    response_model=AgentRecvResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Receive messages from other agents OR BLOCK waiting for one. "
@@ -210,6 +213,7 @@ async def agent_recv(
 
 @router.post(
     "/api/agents/ack",
+    response_model=AgentMessageResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Acknowledge reading a message another agent sent you. Call this "
@@ -233,6 +237,7 @@ async def agent_ack(
 
 @router.get(
     "/api/agents/list",
+    response_model=AgentListResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "DISCOVER PEERS — list every AI agent currently registered on this "
@@ -258,6 +263,7 @@ async def agent_list_agents(request: Request) -> AgentListResponse:
 
 @router.get(
     "/api/agents/messages",
+    response_model=AgentMessagesHistoryResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Show conversation history with another agent — both directions of "
@@ -291,6 +297,7 @@ async def agent_list_messages(
 
 @router.post(
     "/api/agents/drain",
+    response_model=AgentDrainResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "PUSH-HANDLER SHORTHAND. Fetch up to `max_messages` (default 500, hard "

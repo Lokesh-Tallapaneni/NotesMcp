@@ -18,6 +18,7 @@ router = APIRouter(tags=["tags"])
 
 @router.post(
     "/api/list-tags",
+    response_model=TagsListResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "List tags with their item counts. Returns "
@@ -46,7 +47,7 @@ async def list_tags(request: Request) -> TagsListResponse:
 
 
 # HTTP-only (folded into update_item on the MCP surface).
-@router.post("/api/add-tags")
+@router.post("/api/add-tags", response_model=ItemResponse)
 async def add_tags(
     request: Request,
     item_id: str,
@@ -58,7 +59,7 @@ async def add_tags(
 
 
 # HTTP-only (folded into update_item on the MCP surface).
-@router.post("/api/remove-tags")
+@router.post("/api/remove-tags", response_model=ItemResponse)
 async def remove_tags(
     request: Request,
     item_id: str,

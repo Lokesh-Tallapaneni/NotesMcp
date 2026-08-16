@@ -17,7 +17,7 @@ router = APIRouter(tags=["bulk"])
 
 
 # HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/api/bulk-snooze")
+@router.post("/api/bulk-snooze", response_model=BulkResultResponse)
 async def bulk_snooze(
     request: Request,
     query: dict[str, Any],
@@ -34,7 +34,7 @@ async def bulk_snooze(
 
 
 # HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/api/bulk-archive")
+@router.post("/api/bulk-archive", response_model=BulkResultResponse)
 async def bulk_archive(
     request: Request,
     query: dict[str, Any],
@@ -49,7 +49,7 @@ async def bulk_archive(
 
 
 # HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/api/bulk-tag")
+@router.post("/api/bulk-tag", response_model=BulkResultResponse)
 async def bulk_tag(
     request: Request,
     query: dict[str, Any],
@@ -72,6 +72,7 @@ async def bulk_tag(
 
 @router.post(
     "/api/bulk-apply",
+    response_model=BulkResultResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "Apply one action to every item matching a query (same fields as "

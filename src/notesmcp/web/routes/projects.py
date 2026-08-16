@@ -20,6 +20,7 @@ router = APIRouter(tags=["projects"])
 
 @router.post(
     "/api/list-projects",
+    response_model=ProjectsListResponse,
     expose_as_mcp_tool=True,
     mcp_description=(
         "List all projects. Pass include_archived=true to also list archived "
@@ -46,7 +47,7 @@ async def list_projects(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/api/create-project")
+@router.post("/api/create-project", response_model=ProjectResponse)
 async def create_project(
     request: Request,
     name: str,
@@ -58,7 +59,7 @@ async def create_project(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/api/rename-project")
+@router.post("/api/rename-project", response_model=ProjectResponse)
 async def rename_project(
     request: Request,
     project_id: str,
@@ -70,7 +71,7 @@ async def rename_project(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/api/move-project")
+@router.post("/api/move-project", response_model=ProjectResponse)
 async def move_project(
     request: Request,
     project_id: str,
@@ -84,7 +85,7 @@ async def move_project(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/api/archive-project")
+@router.post("/api/archive-project", response_model=OkResponse)
 async def archive_project(
     request: Request,
     project_id: str,
