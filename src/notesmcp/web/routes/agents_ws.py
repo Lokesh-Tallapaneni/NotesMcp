@@ -1,6 +1,6 @@
 """WebSocket push channel for agent-to-agent messages.
 
-Companion to the REST/MCP surface in ``notesmcp.operations.agents``. A caller
+Companion to the REST/MCP surface in ``notesmcp.web.routes.agent_messaging``. A caller
 subscribes to ``/api/agents/ws?token=nmcp_<prefix>.<secret>`` and receives one
 JSON frame per incoming ``agent_message`` addressed to their identity:
 
@@ -26,12 +26,13 @@ from __future__ import annotations
 import logging
 from typing import Any, Final
 
-from veloce import Veloce, WebSocket, WebSocketDisconnect
+from veloce import APIRouter, WebSocket, WebSocketDisconnect
 
 from notesmcp.agents.messaging import (
     AGENT_MESSAGE_EVENT_TYPE,
     LOOPBACK_PREFIX,
 )
+from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.web.guards import WriteService, require_aggregator
 
@@ -42,6 +43,10 @@ _LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localho
 # Match the SSE / MCP error taxonomy; used in the 4001 close payload.
 _CLOSE_INVALID_TOKEN: Final[int] = 4001
 _CLOSE_NO_KEYS: Final[int] = 4003
+# RFC 6455 1013 "Try Again Later" — server temporarily overloaded. Used
+# when the aggregator's subscriber pool is full so the client backs off
+# rather than reconnect-storming.
+_CLOSE_TOO_MANY_SUBSCRIBERS: Final[int] = 1013
 
 
 def _is_loopback(ws: WebSocket) -> bool:
@@ -67,52 +72,70 @@ def _token_from_ws(ws: WebSocket) -> str | None:
     return None
 
 
-def register(app: Veloce, svc: WriteService) -> None:
-    """Mount ``/api/agents/ws`` on the Veloce app."""
+router = APIRouter(tags=["agents", "ws"])
 
-    @app.websocket("/api/agents/ws")
-    async def _agents_ws(ws: WebSocket) -> None:
-        agg = require_aggregator(svc, what="agents_ws")
-        cache = agg.cache
 
-        token = _token_from_ws(ws)
-        loopback = _is_loopback(ws)
-        prefix: str | None = None
+@router.websocket("/api/agents/ws")
+async def agents_ws(ws: WebSocket) -> None:
+    # ASGI-standard app handle — WebSocket doesn't expose `.app` directly in
+    # Veloce, so we go through scope. The scope is populated by ASGI on
+    # every ws upgrade.
+    app = ws.scope["app"] if ws.scope else None
+    if app is None:
+        await ws.close(code=1011, reason="no_asgi_scope")
+        return
+    svc: WriteService = app.state.service
+    agg = require_aggregator(svc, what="agents_ws")
+    cache = agg.cache
 
-        if token is not None:
-            key = await verify(cache, token=token)
-            if key is None:
-                await ws.close(code=_CLOSE_INVALID_TOKEN, reason="invalid_api_key")
-                return
-            prefix = key.prefix
-        elif loopback:
-            # Same trust model as the HTTP gate — loopback callers without a
-            # key fall back to the reserved identity.
-            prefix = LOOPBACK_PREFIX
+    token = _token_from_ws(ws)
+    loopback = _is_loopback(ws)
+    prefix: str | None = None
+
+    if token is not None:
+        key = await verify(cache, token=token)
+        if key is None:
+            await ws.close(code=_CLOSE_INVALID_TOKEN, reason="invalid_api_key")
+            return
+        prefix = key.prefix
+    elif loopback:
+        # Same trust model as the HTTP gate — loopback callers without a key
+        # fall back to the reserved identity.
+        prefix = LOOPBACK_PREFIX
+    else:
+        if not await has_any_active_key(cache):
+            await ws.close(code=_CLOSE_NO_KEYS, reason="no_api_keys")
         else:
-            if not await has_any_active_key(cache):
-                await ws.close(code=_CLOSE_NO_KEYS, reason="no_api_keys")
-            else:
-                await ws.close(code=_CLOSE_INVALID_TOKEN, reason="missing_api_key")
-            return
+            await ws.close(code=_CLOSE_INVALID_TOKEN, reason="missing_api_key")
+        return
 
-        await ws.accept()
-        try:
-            async with agg.subscribe_events() as queue:
-                while True:
-                    event: dict[str, Any] = await queue.get()
-                    if event.get("type") != AGENT_MESSAGE_EVENT_TYPE:
-                        continue
-                    if event.get("recipient_prefix") != prefix:
-                        continue
-                    await ws.send_json(
-                        {
-                            "id": event.get("message_id"),
-                            "from_prefix": event.get("from_prefix"),
-                        }
-                    )
-        except WebSocketDisconnect:
-            return
+    # Same subscriber cap the HTTP SSE stream enforces (/api/events). WS
+    # opens its own queue via agg.subscribe_events(), so an uncapped WS
+    # surface would let 10k connections each hold a fan-out queue that
+    # every published event pushes to. Reject at 1013 (Try Again Later)
+    # before ws.accept() so the browser sees a clean rejection instead of
+    # a hung upgrade.
+    if agg.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
+        await ws.close(code=_CLOSE_TOO_MANY_SUBSCRIBERS, reason="too_many_subscribers")
+        return
+
+    await ws.accept()
+    try:
+        async with agg.subscribe_events() as queue:
+            while True:
+                event: dict[str, Any] = await queue.get()
+                if event.get("type") != AGENT_MESSAGE_EVENT_TYPE:
+                    continue
+                if event.get("recipient_prefix") != prefix:
+                    continue
+                await ws.send_json(
+                    {
+                        "id": event.get("message_id"),
+                        "from_prefix": event.get("from_prefix"),
+                    }
+                )
+    except WebSocketDisconnect:
+        return
 
 
-__all__ = ["register"]
+__all__ = ["router"]

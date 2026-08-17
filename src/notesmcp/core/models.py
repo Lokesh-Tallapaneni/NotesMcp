@@ -20,13 +20,20 @@ MAX_BODY_LEN: Final[int] = 256 * 1024
 
 
 def validate_body(body: str | None) -> str:
-    """Coerce None → '' and enforce the MAX_BODY_LEN ceiling."""
+    """Coerce None → '' and enforce the MAX_BODY_LEN ceiling.
+
+    The ceiling is measured in UTF-8 **bytes** (matching the documented
+    256 KiB limit and what actually lands in the SQLite TEXT column), not
+    Python characters — a body of multi-byte characters previously slipped
+    up to 4x the intended size past the check.
+    """
     if body is None:
         return ""
-    if len(body) > MAX_BODY_LEN:
+    size = len(body.encode("utf-8"))
+    if size > MAX_BODY_LEN:
         raise ValidationError(
             field="body",
-            reason=f"must be <= {MAX_BODY_LEN} bytes (got {len(body)})",
+            reason=f"must be <= {MAX_BODY_LEN} bytes (got {size})",
         )
     return body
 
@@ -140,6 +147,43 @@ DEFAULT_LINK_TYPE: Final[LinkType] = LinkType.RELATED_TO
 # `link_type in LINK_TYPES` against the old frozenset. StrEnum membership
 # accepts string values, so this remains a drop-in replacement.
 LINK_TYPES: Final[frozenset[str]] = frozenset(member.value for member in LinkType)
+
+
+class SourceName(StrEnum):
+    """Canonical name for a source registered in the aggregator.
+
+    Every source (@source_provider decorated adapter) registers under one of
+    these names. `local` is the SQLite/Postgres backed aggregator adapter;
+    the rest are external providers. Values match what appears on the wire
+    (settings, API responses, MCP tool arguments), so StrEnum-vs-string
+    comparisons remain sound.
+    """
+
+    LOCAL = "local"
+    GITHUB = "github"
+    NOTION = "notion"
+    AZURE = "azure"
+    TODOIST = "todoist"
+    DROPBOX = "dropbox"
+    S3 = "s3"
+    GDRIVE = "gdrive"
+
+
+# Every registered source name in a stable, deterministic order (matches the
+# order operators see on the dashboard when no NOTESMCP_SOURCES override is
+# set). Consumers that want membership checks use `SourceName` directly.
+ALL_SOURCE_NAMES: Final[tuple[str, ...]] = tuple(member.value for member in SourceName)
+
+# Pseudo-source name for the local (SQLite/Postgres) backend. Used wherever
+# code distinguishes the local store from remote providers (read-only guards,
+# source registry). Lives in `core/` — not `aggregator/provider.py` — so
+# `core` can compare against it without importing outward (F2a).
+LOCAL_SOURCE: Final[str] = SourceName.LOCAL.value
+
+
+def is_local(name: str) -> bool:
+    """True if `name` refers to the local pseudo-source."""
+    return name == LOCAL_SOURCE
 
 
 @dataclass(slots=True, frozen=True)

@@ -11,25 +11,18 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, ClassVar, Final, Literal, Protocol, TypedDict
+from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, TypedDict, runtime_checkable
 
+from notesmcp.core.models import LOCAL_SOURCE, is_local  # re-export from new home (F2a)
 from notesmcp.credentials.schema import CredentialSchema
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
 
-SourceName = str  # narrow later if needed
+SourceName = str  # narrow later if needed; kept as a str alias here for
+# back-compat — the enum `core.models.SourceName` is the domain type.
 HealthLight = Literal["green", "amber", "red", "grey"]
 SyncOutcome = Literal["ok", "failed", "skipped_ratelimit", "skipped_auth_locked"]
-
-# Pseudo-source name for the local backend. Used wherever code distinguishes
-# the local store from remote providers (read-only guards, source registry).
-LOCAL_SOURCE: Final[SourceName] = "local"
-
-
-def is_local(name: SourceName) -> bool:
-    """True if `name` refers to the local pseudo-source."""
-    return name == LOCAL_SOURCE
 
 
 class WebhookResult(TypedDict):
@@ -83,6 +76,15 @@ class HealthCheck:
 
 
 class SourceProvider(Protocol):
+    """Every source implements this — reads, sync, health, identity.
+
+    Write and webhook support are separate capability protocols
+    (``WritableSource``, ``LabelableSource``, ``WebhookAcceptingSource``);
+    F11 split them out so the aggregator can narrow via ``isinstance``
+    instead of probing via ``getattr(source, op, None)``, and so a source
+    that only reads is not required to fake unsupported write methods.
+    """
+
     name: SourceName
     is_remote: bool
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema]
@@ -102,12 +104,22 @@ class SourceProvider(Protocol):
     async def backend_info(self) -> dict[str, object]: ...
     async def health_check(self) -> HealthCheck: ...
 
-    # Optional write-through methods — declared so static analysis sees them as
-    # part of the surface, but enforcement is at runtime via getattr() lookup
-    # so test doubles and providers that don't support a given op stay valid.
-    # Concrete providers override the operations they support; the aggregator
-    # treats absence (AttributeError) or NotImplementedError as "not supported"
-    # and surfaces ReadOnlyError.
+
+# ---------------------------------------------------------------------------
+# Capability protocols (F11)
+# ---------------------------------------------------------------------------
+#
+# The aggregator narrows via ``isinstance`` on these instead of probing by
+# string with ``getattr(source, op, None)``. A source that declares itself
+# WritableSource but misses `set_body` fails mypy at the source itself —
+# the type checker stops being told to accept a claim the runtime later
+# refutes. Absence is still surfaced by the aggregator as ReadOnlyError.
+
+
+@runtime_checkable
+class WritableSource(Protocol):
+    """A source that can push edits back to the remote system."""
+
     async def mark_done(self, *, external_id: str, external_url: str | None) -> None: ...
     async def mark_undone(self, *, external_id: str, external_url: str | None) -> None: ...
     async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None: ...
@@ -123,6 +135,12 @@ class SourceProvider(Protocol):
     async def set_remote_status(
         self, *, external_id: str, external_url: str | None, status: str
     ) -> None: ...
+
+
+@runtime_checkable
+class LabelableSource(Protocol):
+    """A source that can add or remove labels/tags on remote items."""
+
     async def add_remote_label(
         self, *, external_id: str, external_url: str | None, label: str
     ) -> None: ...
@@ -130,10 +148,15 @@ class SourceProvider(Protocol):
         self, *, external_id: str, external_url: str | None, label: str
     ) -> None: ...
 
-    # Optional push-notification surface. Providers that support webhooks
-    # override; the default returns accepted=False so the receiver route can
-    # 400 without leaking any provider-specific behavior. Sources opt in by
-    # also declaring a `webhook_secret` CredentialField for HMAC verification.
+
+@runtime_checkable
+class WebhookAcceptingSource(Protocol):
+    """A source that verifies + processes inbound webhook deliveries.
+
+    Sources opt in by declaring both this method and a ``webhook_secret``
+    CredentialField for HMAC verification.
+    """
+
     async def handle_webhook(
         self,
         *,
@@ -147,12 +170,15 @@ __all__ = [
     "LOCAL_SOURCE",
     "HealthCheck",
     "HealthLight",
+    "LabelableSource",
     "SourceCard",
     "SourceName",
     "SourceProvider",
     "SourceStatus",
     "SyncOutcome",
     "SyncResult",
+    "WebhookAcceptingSource",
     "WebhookResult",
+    "WritableSource",
     "is_local",
 ]

@@ -107,7 +107,7 @@ def item_to_issue_update_body(
     item: Item,
     *,
     label_names: list[str] | None,
-    milestone_gh_id: int | None | object,
+    milestone_gh_id: int | object | None,
     state: str | None,
 ) -> dict[str, Any]:
     """Build a PATCH /issues/{n} body.

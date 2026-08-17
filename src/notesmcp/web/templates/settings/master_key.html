@@ -130,6 +130,7 @@
 </div>
 
 <form method="post" action="/settings/security/master-key">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <div class="mk-card">
     <div class="head">
       <h2>Current state</h2>

@@ -2,21 +2,34 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import uuid
 from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from veloce import Jinja2Templates, Request, Response, Veloce
+from veloce import (
+    CSPMiddleware,
+    FixedWindow,
+    GZipMiddleware,
+    Jinja2Templates,
+    LoggingMiddleware,
+    RateLimitMiddleware,
+    Request,
+    RequestIDMiddleware,
+    Response,
+    SecurityHeadersMiddleware,
+    SlidingWindow,
+    TokenBucket,
+    Veloce,
+)
+from veloce.middleware.security import csp_nonce as _csp_nonce
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.core.services import ItemService
 from notesmcp.credentials.master_key import MasterKey
-from notesmcp.logging_setup import configure_logging
-from notesmcp.registry import mount_all
+from notesmcp.observability import metrics
+from notesmcp.observability.operation_metrics import operation_metrics_hook
 from notesmcp.security.api_key_middleware import build_api_key_gate
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
@@ -29,6 +42,98 @@ from notesmcp.web.routes import settings as routes_settings
 WriteService = ItemService | AggregatorService
 
 logger = logging.getLogger(__name__)
+
+
+def request_id(request: Request) -> str:
+    """Correlation id set by Veloce's RequestIDMiddleware; '-' before it runs.
+
+    Single helper so the ``request._state`` framework-internal access lives
+    in exactly one place. A Veloce rename of ``_state`` breaks one helper
+    instead of every call site (F15).
+    """
+    return str(request._state.get("request_id", "-"))
+
+
+# CSP policy — script-src stays strict (XSS-critical): same-origin plus a
+# per-request nonce for the inline <script> blocks that carry Jinja-
+# interpolated state (theme bootstrap, console/dashboard hydration, drawer,
+# api_keys handlers). Veloce's CSPMiddleware substitutes `{nonce}` per
+# request; templates read the nonce via csp_nonce(request) and emit
+# `<script nonce="{{ csp_nonce }}">`.
+# style-src allows inline because several partials set data-driven inline
+# styles (source-bar widths etc.); inline styles carry no code-execution
+# risk. font/style external allow-lists are Google Fonts.
+# Per-client rate-limit defaults + per-route overrides. Runs in-process on
+# the async InMemoryRateLimitBackend that ships with Veloce (single-worker
+# deployment, so state-per-worker matches state-per-cluster). Client keys
+# come from ``request.client_host``; behind a reverse proxy the middleware
+# falls back to the right-most X-Forwarded-For hop, which is the closest
+# proxy — the only trustworthy entry in the chain.
+#
+# Default budget covers routine UI + JSON traffic; overrides tighten the
+# handful of endpoints where a single client burst is actively hostile
+# (login brute-force, API-key mint spam, webhook floods, sync fan-out).
+#
+# The name="ratelimit" tag lets specific routes opt out via
+# ``exclude_middleware=["ratelimit"]`` (used for /health, /metrics, and the
+# SSE stream at /api/events — long-lived monitoring or streaming, where a
+# 429 would break the observed contract).
+_RATE_LIMIT_DEFAULT: SlidingWindow = SlidingWindow(limit=600, window=60)
+_RATE_LIMIT_OVERRIDES: dict[str, Any] = {
+    # Auth surface — brute-force protection. TokenBucket lets a legitimate
+    # user retry a mistyped password without paying the full window; the
+    # steady-state rate is what pins the ceiling.
+    "/settings/login": TokenBucket(rate=10, per=60, burst=5),
+    # Session lifecycle. Logout is one call per real user; capping it stops
+    # a hostile writer from burning through their own session cookies to
+    # invalidate other tabs.
+    "/settings/logout": FixedWindow(limit=30, window=60),
+    # API-key mint / revoke — rare, expensive operations that also touch
+    # the credential store's crypto path.
+    "/settings/security/api-keys": FixedWindow(limit=10, window=60),
+    "/settings/security/api-keys/{prefix}/revoke": FixedWindow(limit=30, window=60),
+    "/settings/security/master-key": FixedWindow(limit=10, window=60),
+    "/settings/security": FixedWindow(limit=60, window=60),
+    # Webhook receivers — replay-guarded, but a burst of HMAC-valid deliveries
+    # still costs CPU to verify. 120/min ≈ 2/s per source per client.
+    "/webhooks/{source}": SlidingWindow(limit=120, window=60),
+    # Sync fan-out — each call kicks a background task that can hit external
+    # APIs and burn rate-limit budget. 30/min per client is generous for a
+    # human clicking "sync now" and tight enough to stop a scripted loop.
+    "/api/dashboard/sync": FixedWindow(limit=30, window=60),
+    # Per-backend concrete sync routes (backends.py) — one entry per
+    # backend since the parametric /api/sources/{name}/sync route was
+    # retired in the C2 dedup.
+    "/api/sources/github/sync": FixedWindow(limit=30, window=60),
+    "/api/sources/todoist/sync": FixedWindow(limit=30, window=60),
+    "/api/sources/azure/sync": FixedWindow(limit=30, window=60),
+    "/api/sources/notion/sync": FixedWindow(limit=30, window=60),
+    "/api/sources/blob/sync": FixedWindow(limit=30, window=60),
+    "/api/sources/sync-all": FixedWindow(limit=10, window=60),
+    # Agent messaging — sender-side budget layered on top of the per-pair
+    # backpressure gate (1000 unacked in messaging.send). This caps how fast
+    # one identity can mint new messages regardless of recipient.
+    "/api/agents/send": SlidingWindow(limit=120, window=60),
+    "/api/agents/register": FixedWindow(limit=20, window=60),
+    "/api/agents/drain": SlidingWindow(limit=300, window=60),
+    "/api/agents/recv": SlidingWindow(limit=300, window=60),
+}
+
+
+_CSP_POLICY = "; ".join(
+    (
+        "default-src 'self'",
+        "script-src 'self' {nonce}",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com",
+        "img-src 'self' data:",
+        "connect-src 'self'",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+    )
+)
+
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
 _STATIC_DIR = Path(__file__).parent / "static"
 
@@ -58,6 +163,19 @@ class _AppStateTemplates(Jinja2Templates):
         mk = getattr(self._app.state, "master_key", None)
         context.setdefault("master_key_source", getattr(mk, "source", None))
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
+        # Cookie-bound CSRF token for any settings form rendered on this page.
+        request = context.get("request")
+        if request is not None and "csrf_token" not in context:
+            from notesmcp.web.routes.settings import current_csrf_token
+
+            context["csrf_token"] = current_csrf_token(request)
+        # Per-request CSP nonce for inline <script> blocks. Veloce's
+        # CSPMiddleware primes the nonce factory on request.state; the helper
+        # materializes it lazily so pages without inline scripts pay only for
+        # the store. Empty-string fallback keeps templates safe when the
+        # middleware isn't installed (mypy-strict tests without full app).
+        if request is not None and "csp_nonce" not in context:
+            context["csp_nonce"] = _csp_nonce(request) or ""
         return super().TemplateResponse(
             name,
             context,
@@ -95,7 +213,7 @@ def create_app(
                     await svc.stop_background_sync()
                     await svc.close_adapter()
                 else:
-                    await svc._adapter.close()
+                    await svc.close()
 
     app = Veloce(title="NotesMCP", lifespan=_lifespan)
     # Cap request body size at the wire before dispatch — Veloce buffers the
@@ -132,6 +250,34 @@ def create_app(
     app.state.bg_tasks = set()
     app.mount_static(prefix="/static", directory=str(_STATIC_DIR))
 
+    # Middleware stack (registration order = request order; response order
+    # is reversed). Veloce built-ins cover request-ID, structured access
+    # logs, static security headers, CSP + nonce plumbing, and gzip. The
+    # metrics + status-aware log elevation stay custom because Veloce has
+    # no metrics registry built-in and its LoggingMiddleware emits a plain
+    # text format without our `extra={request_id, status, duration_ms}`
+    # shape that JSON log consumers rely on.
+    app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
+    app.add_middleware(LoggingMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
+    app.add_middleware(CSPMiddleware, policy=_CSP_POLICY)
+    # gzip skips small payloads and text/event-stream (SSE would buffer).
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    # Per-client rate limit — see _RATE_LIMIT_DEFAULT / _RATE_LIMIT_OVERRIDES.
+    # Named so /health, /metrics, and /api/events can opt out via the route
+    # decorator's exclude_middleware kwarg. Default backend is the async
+    # InMemoryRateLimitBackend that ships with the strategy.
+    app.add_middleware(
+        RateLimitMiddleware,
+        strategy=_RATE_LIMIT_DEFAULT,
+        overrides=_RATE_LIMIT_OVERRIDES,
+        name="ratelimit",
+    )
+    # Session + CSRF gate for every /settings/* path (except /login and
+    # /logout). Replaces the per-handler @require_master_session decorator
+    # that used to sit on 9 individual handlers.
+    app.add_middleware(routes_settings.SettingsAuthMiddleware, name="settings_auth")
+
     # The gating middleware needs the aggregator's UnifiedCache as its
     # backing store. ItemService (used by direct-backend deployments and a
     # subset of tests) has no cache, so the gate is only mounted when an
@@ -147,10 +293,12 @@ def create_app(
         app.middleware("http")(build_api_key_gate(service.cache))
 
     @app.middleware("http")  # type: ignore[untyped-decorator]
-    async def _request_id(request: Request, call_next):  # type: ignore[no-untyped-def]
-        rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:8]
-        # Log AFTER the response so status + duration are captured; 4xx and
-        # 5xx get elevated levels so failures are visible in default logs.
+    async def _observability(request: Request, call_next):  # type: ignore[no-untyped-def]
+        # Duration + status-class metrics and the structured error/warn log
+        # shape we hand to JSON consumers. Runs after Veloce's RequestID +
+        # Logging middleware so `request._state["request_id"]` is populated
+        # for the extras dict; falls back to "-" when missing (e.g. an
+        # exception before RequestIDMiddleware ran).
         started = asyncio.get_event_loop().time()
         try:
             response = await call_next(request)
@@ -158,7 +306,7 @@ def create_app(
             logger.exception(
                 "http_error",
                 extra={
-                    "request_id": rid,
+                    "request_id": request_id(request),
                     "path": request.url.path,
                     "method": request.method,
                     "duration_ms": int((asyncio.get_event_loop().time() - started) * 1000),
@@ -167,72 +315,71 @@ def create_app(
             raise
         duration_ms = int((asyncio.get_event_loop().time() - started) * 1000)
         status = int(getattr(response, "status_code", 0) or 0)
-        level = logging.INFO
         if status >= 500:
             level = logging.ERROR
         elif status >= 400:
             level = logging.WARNING
-        logger.log(
-            level,
-            "http",
-            extra={
-                "request_id": rid,
-                "path": request.url.path,
-                "method": request.method,
-                "status": status,
-                "duration_ms": duration_ms,
-            },
+        else:
+            level = logging.DEBUG  # Veloce's LoggingMiddleware already logged the 2xx/3xx at INFO
+        if logger.isEnabledFor(level):
+            logger.log(
+                level,
+                "http",
+                extra={
+                    "request_id": request_id(request),
+                    "path": request.url.path,
+                    "method": request.method,
+                    "status": status,
+                    "duration_ms": duration_ms,
+                },
+            )
+        status_class = f"{status // 100}xx" if status else "0xx"
+        metrics.registry.inc(
+            metrics.HTTP_REQUESTS,
+            {"method": request.method, "status": status_class},
         )
-        response.headers["x-request-id"] = rid
+        metrics.registry.observe(
+            metrics.HTTP_DURATION, float(duration_ms), {"method": request.method}
+        )
         return response
 
-    @app.get("/health")
+    # Health + metrics opt out of the rate limiter (monitoring probes hit
+    # these constantly; a 429 here would confuse the observability layer
+    # more than it protects us).
+    @app.get("/health", exclude_middleware=["ratelimit"])
     async def _health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/metrics", exclude_middleware=["ratelimit"])
+    async def _metrics() -> Response:
+        return Response(
+            body=metrics.render().encode("utf-8"),
+            content_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
     register_error_handlers(app)
-    mount_all(app, service)
-    routes_main.register(app)
+    # Every @router-registered handler in web/routes/* is mounted via the
+    # composite in routes_main.router — HTML pages, JSON APIs, and
+    # ``expose_as_mcp_tool=True`` handlers all in one tree. MCP-tagged
+    # routes are exposed as MCP tools when app.mount_mcp() is called by
+    # the entry point.
+    app.include_router(routes_main.router)
+    # Per-operation metrics + structured log line, transport-agnostic —
+    # fires on both HTTP requests and MCP tool calls (Veloce's
+    # add_instrumentation contract).
+    app.add_instrumentation(operation_metrics_hook)
     # Settings routes depend on aggregator-only state (_sources, _credential_store).
     # ItemService-backed deployments don't expose them — leave /settings unmounted (404).
     if isinstance(service, AggregatorService):
-        routes_settings.register(app, app.state.templates)
-        routes_agents_ws.register(app, service)
-    # Streamable-HTTP MCP transport at /mcp for remote clients (Claude Code,
-    # Cursor over the network). The stdio transport keeps running in the
-    # separate notesmcp-mcp binary for local subprocess clients. The same
-    # operations registered via mount_all are now reachable both ways. The
-    # API-key gate already covers /mcp under the same posture as /api/*.
-    app.mount_mcp(transport="http", path="/mcp")
+        app.include_router(routes_settings.router)
+        app.include_router(routes_agents_ws.router)
+    # NOTE: the MCP transport is NOT mounted here — the entry point picks
+    # it based on flag. ``notesmcp`` (stdio default) → mount_mcp(stdio);
+    # ``notesmcp --web`` → mount_mcp(http, path=/mcp) + uvicorn. Both call
+    # the SAME create_app; only the transport differs.
     return app
 
 
-def main() -> None:
-    import asyncio
-    import sys
-
-    import uvicorn
-
-    # On Windows, psycopg3 async requires SelectorEventLoop. The MCP stdio
-    # server keeps the default Proactor loop (stdin handling). The web view
-    # runs in its own process and uses Selector.
-    if sys.platform == "win32":
-        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
-
-    settings = Settings()
-    configure_logging(level=settings.log_level, fmt=settings.log_format)
-
-    async def _serve() -> None:
-        # Build adapter + service inside the running event loop so aiosqlite/psycopg
-        # connections are tied to the loop that will actually drive them. Veloce is
-        # ASGI-compatible; uvicorn drives it the same way it drives FastAPI/Starlette.
-        service, master_key = await build_service(settings)
-        if isinstance(service, AggregatorService):
-            service.start_background_sync()
-        app = create_app(service=service, settings=settings, master_key=master_key)
-        config = uvicorn.Config(
-            app, host=settings.web_host, port=settings.web_port, log_config=None
-        )
-        await uvicorn.Server(config).serve()
-
-    asyncio.run(_serve())
+# Entry point lives in ``notesmcp.entrypoint:main``. Use ``notesmcp --web``
+# to run the web app. This module keeps ``create_app`` — tests import it
+# to spin up the app without running uvicorn.

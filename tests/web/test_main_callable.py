@@ -1,4 +1,4 @@
-from notesmcp.web.app import main
+from notesmcp.entrypoint import main
 
 
 def test_main_is_callable() -> None:

@@ -1,7 +1,7 @@
 """Pure agent-to-agent messaging functions.
 
 Operate on a ``UnifiedCache`` (storage) + a ``WakeRegistry`` (wake-up). No
-HTTP, no MCP, no auth — those concerns live in ``operations/agents.py`` and
+HTTP, no MCP, no auth — those concerns live in ``operations/agent_messaging.py`` and
 the API-key middleware. Identity is just a string ``prefix`` argument; the
 caller (the operation handler) maps an API-key prefix from
 ``request.state.api_key_prefix`` onto it.
@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agents.ulid import new_ulid
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
@@ -109,7 +109,10 @@ async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Ag
             (prefix,),
         ) as cur:
             row = await cur.fetchone()
-    assert row is not None
+    if row is None:
+        # F13: post-write invariant — the row we just upserted must be
+        # visible on read. Surface as AdapterError, not an assert.
+        raise AdapterError(backend="agents", message=f"agent row {prefix!r} vanished after upsert")
     return Agent(
         prefix=str(row["prefix"]),
         display_name=str(row["display_name"]),
@@ -386,8 +389,10 @@ async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
     )
 
 
-async def drain_inbox(cache: UnifiedCache, *, prefix: str) -> list[Message]:
-    """Fetch every unacked message addressed to ``prefix`` AND ack them atomically.
+async def drain_inbox(
+    cache: UnifiedCache, *, prefix: str, limit: int | None = None
+) -> list[Message]:
+    """Fetch unacked messages addressed to ``prefix`` AND ack them atomically.
 
     Purpose: one-call drain for push-notification handlers (Claude Monitor,
     Codex bridge) — avoids the drain-then-ack loop callers would otherwise
@@ -396,9 +401,15 @@ async def drain_inbox(cache: UnifiedCache, *, prefix: str) -> list[Message]:
     marks them acked as part of the same transaction so a re-drain returns
     an empty list. The ack is what frees the sender's per-pair backpressure
     budget, so push handlers should call this instead of ``recv``.
+
+    ``limit`` caps how many rows are acked+returned in one call. When set,
+    the oldest unacked messages ship first (id ASC); the remainder stay
+    unacked so a follow-up call can drain them without losing delivery.
     """
     if not prefix:
         raise ValidationError(field="prefix", reason="prefix must be non-empty")
+    if limit is not None and limit < 1:
+        raise ValidationError(field="limit", reason="limit must be >= 1")
     now = _now_iso()
     await _touch_last_seen(cache, prefix)
     # UPDATE ... RETURNING is a single statement, so the ack and the read
@@ -406,12 +417,31 @@ async def drain_inbox(cache: UnifiedCache, *, prefix: str) -> list[Message]:
     # after the WHERE match cannot slip into the RETURNING output nor be
     # silently acked without delivery. ORDER BY on the RETURNING clause
     # is not portable; sort by id in Python.
-    async with cache.connect() as conn, conn.execute(
-        "UPDATE agent_messages SET acked_at=? "
-        "WHERE to_prefix=? AND acked_at IS NULL "
-        "RETURNING id, from_prefix, to_prefix, reply_to, body, created_at, acked_at",
-        (now, prefix),
-    ) as cur:
+    # When limit is set, restrict via `id IN (SELECT ... LIMIT ?)` so the
+    # ack is scoped to exactly what gets returned — otherwise a bounded
+    # response would silently ack (and lose) messages that never shipped.
+    if limit is None:
+        stmt = (
+            "UPDATE agent_messages SET acked_at=? "
+            "WHERE to_prefix=? AND acked_at IS NULL "
+            "RETURNING id, from_prefix, to_prefix, reply_to, body, created_at, acked_at"
+        )
+        params: tuple[Any, ...] = (now, prefix)
+    else:
+        stmt = (
+            "UPDATE agent_messages SET acked_at=? "
+            "WHERE id IN ("
+            "  SELECT id FROM agent_messages "
+            "  WHERE to_prefix=? AND acked_at IS NULL "
+            "  ORDER BY id ASC LIMIT ?"
+            ") "
+            "RETURNING id, from_prefix, to_prefix, reply_to, body, created_at, acked_at"
+        )
+        params = (now, prefix, limit)
+    async with (
+        cache.connect() as conn,
+        conn.execute(stmt, params) as cur,
+    ):
         rows = [dict(row) async for row in cur]
     rows.sort(key=lambda r: r["id"])
     return [

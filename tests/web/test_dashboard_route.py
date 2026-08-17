@@ -175,3 +175,20 @@ def test_dashboard_hides_unconfigured_source_tiles() -> None:
     assert "/settings#source-github" not in body
     # But the connected local source is still visible.
     assert 'data-section="sources"' in body
+
+
+# --- N-020 regression: security headers + externalized assets --------------
+
+
+def test_dashboard_sends_security_headers(client) -> None:
+    r = client.get("/dashboard", follow_redirects=False)
+    csp = r.headers.get("content-security-policy", "")
+    assert "script-src 'self'" in csp
+    assert "'unsafe-inline'" not in csp.split("script-src")[1].split(";")[0]
+    assert r.headers.get("x-frame-options") == "DENY"
+    assert r.headers.get("x-content-type-options") == "nosniff"
+
+
+def test_static_assets_are_served(client) -> None:
+    for path in ("/static/app.css", "/static/app.js", "/static/htmx.min.js"):
+        assert client.get(path).status_code == 200, path

@@ -1,4 +1,15 @@
-"""Project-rooted exception hierarchy."""
+"""Project-rooted exception hierarchy.
+
+All domain errors subclass ``NotesMCPError`` and live in this module. The MCP
+tool handler and the web error handler both map every subclass to a stable
+``{code, message}`` shape — they cannot dispatch on backends' native
+exceptions, which is why adapters MUST translate at their own boundary.
+
+Aggregator- and credentials-layer errors previously lived in separate
+modules; F2b consolidated them here so ``core`` has no reason to import
+outward and the PEP 562 ``__getattr__`` circular-import workaround could be
+retired.
+"""
 
 from typing import Any
 
@@ -58,25 +69,92 @@ class ConfigError(NotesMCPError):
     """Required configuration is missing or invalid at startup."""
 
 
+# ---------------------------------------------------------------------------
+# Aggregator-layer errors (consolidated from aggregator/errors.py per F2b)
+# ---------------------------------------------------------------------------
+
+
+class ReadOnlyError(NotesMCPError):
+    """Raised when a write is attempted on an item that came from a remote source.
+
+    v1 is read-only on every source except ``local``. The MCP exception
+    handler maps this to ``{code: 'read_only', message: ...}`` in tool
+    responses, and the web error handler maps it to 400.
+    """
+
+    code = "read_only"
+
+    def __init__(self, *, source: str, item_id: str) -> None:
+        self.source = source
+        self.item_id = item_id
+        super().__init__(
+            f"item {item_id} belongs to source={source!r}; remote items are read-only in v1"
+        )
+
+
+class RateLimitFloorReached(NotesMCPError):
+    """A source refused a sync because its rate-limit budget is at/below the floor.
+
+    Background sync swallows this at INFO level; manual sync surfaces it so
+    the operator sees why the sync was skipped.
+    """
+
+    code = "ratelimit_floor"
+
+    def __init__(self, *, source: str, remaining: int, floor: int) -> None:
+        self.source = source
+        self.remaining = remaining
+        self.floor = floor
+        super().__init__(
+            f"source {source!r} skipped: rate-limit remaining={remaining} <= floor={floor}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Credentials-layer errors (consolidated from credentials/errors.py per F2b)
+# ---------------------------------------------------------------------------
+
+
+class CredentialsLockedError(NotesMCPError):
+    """Master key unavailable; credential store cannot be read or written."""
+
+    code = "credentials_locked"
+
+
+class CredentialValidationError(NotesMCPError):
+    """A credential failed schema validation (missing required, wrong shape)."""
+
+    code = "credential_validation"
+
+    def __init__(self, message: str, *, source: str, field: str) -> None:
+        super().__init__(message)
+        self.source = source
+        self.field = field
+
+
+class NotConfiguredError(NotesMCPError):
+    """Operation attempted on a source whose required credentials are not set."""
+
+    code = "source_not_configured"
+
+    def __init__(self, source: str) -> None:
+        super().__init__(f"source {source!r} has no credentials configured")
+        self.source = source
+
+
 __all__ = [
     "AdapterError",
     "BlockedByDependenciesError",
     "ConfigError",
     "ConflictError",
+    "CredentialValidationError",
+    "CredentialsLockedError",
     "CycleError",
+    "NotConfiguredError",
     "NotFoundError",
     "NotesMCPError",
-    "ReadOnlyError",  # noqa: F822 — exported via __getattr__ (PEP 562)
+    "RateLimitFloorReached",
+    "ReadOnlyError",
     "ToolError",
     "ValidationError",
 ]
-
-
-# Lazy re-export: aggregator.errors imports NotesMCPError from here, so a top-level
-# import would be circular. PEP 562 __getattr__ defers the import until first access.
-def __getattr__(name: str) -> object:
-    if name == "ReadOnlyError":
-        from notesmcp.aggregator.errors import ReadOnlyError
-
-        return ReadOnlyError
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

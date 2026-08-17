@@ -28,8 +28,8 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id
+from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.registry import source_provider
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
@@ -39,12 +39,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_BACKEND = "notion"
+_BACKEND = SourceName.NOTION.value
 
 
-@source_provider(name="notion", title="Notion")
 class NotionSource:
-    name = "notion"
+    name = SourceName.NOTION.value
     is_remote = True
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
@@ -135,7 +134,7 @@ class NotionSource:
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_items_raw(source=self.name)
+        rows = await self._cache.find_item_rows(source=self.name)
         resets_at = delta_seconds_to_wallclock(self._client.ratelimit_resets_at)
         return SourceStatus(
             name=self.name,

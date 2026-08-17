@@ -150,7 +150,7 @@ async def test_apply_mutation_writes_cache_after_remote_success(
         remote_kwargs={"body": "updated"},
     )
 
-    row = await cache.get_item_raw("R2")
+    row = await cache.get_item_row("R2")
     assert row is not None
     assert row["body"] == "updated"
     assert row["source"] == "github"
@@ -183,7 +183,7 @@ async def test_apply_mutation_skips_cache_write_when_remote_fails(
             remote_kwargs={"body": "ignored"},
         )
 
-    row = await cache.get_item_raw("R3")
+    row = await cache.get_item_row("R3")
     assert row is not None
     assert row["body"] == "orig"
     assert not svc._locks["github"].locked()

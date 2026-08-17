@@ -144,7 +144,7 @@ class NotionAdapter:
     async def _apply_page(self, page: dict[str, Any]) -> None:
         row = page_to_cache_row(page, title_prop=self._title_prop)
         nt_id = page["id"]
-        existing_id = await self._cache.get_item_id_by_nt_id(nt_id)
+        existing_id = await self._cache.get_item_id_by_external_id(nt_id)
         if existing_id is not None:
             row["id"] = existing_id
         # Resolve the Project select value into a cached project.
@@ -191,20 +191,13 @@ class NotionAdapter:
             raise NotFoundError(f"project {project_id} not found")
         return str(row["name"])
 
-    async def _resolve_tag_names(self, tag_ids: frozenset[TagId]) -> list[str]:
-        names: list[str] = []
-        for tid in tag_ids:
-            name = await self._cache.get_tag_name(tid)
-            if name is None:
-                raise NotFoundError(f"tag {tid} not found")
-            names.append(name)
-        return names
+    # _resolve_tag_names hoisted to PerBackendSqliteCache.resolve_tag_names (F19)
 
     async def create_item(self, item: Item) -> None:
         if await self._cache.get_item_row(item.id) is not None:
             raise ConflictError(f"item {item.id} already exists")
         project_name = await self._resolve_project_name(item.project_id)
-        tag_names = await self._resolve_tag_names(item.tag_ids)
+        tag_names = await self._cache.resolve_tag_names(item.tag_ids)
         properties = item_to_properties(
             item,
             title_prop=self._title_prop,
@@ -231,7 +224,7 @@ class NotionAdapter:
             raise NotFoundError(f"item {item.id} not found")
         nt_id = str(current["nt_id"])
         project_name = await self._resolve_project_name(item.project_id)
-        tag_names = await self._resolve_tag_names(item.tag_ids)
+        tag_names = await self._cache.resolve_tag_names(item.tag_ids)
         properties = item_to_properties(
             item,
             title_prop=self._title_prop,

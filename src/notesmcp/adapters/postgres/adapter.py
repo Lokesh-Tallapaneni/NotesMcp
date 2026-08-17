@@ -373,7 +373,15 @@ class PostgresAdapter:
             if row is None:
                 await cur.execute("SELECT id, name FROM tags WHERE name = %s", (name,))
                 row = await cur.fetchone()
-            assert row is not None
+            if row is None:
+                # The ON CONFLICT DO NOTHING branch only produces None when a
+                # concurrent writer inserted the row between statements — the
+                # follow-up SELECT is guaranteed to see it. F13 turns the
+                # invariant into an explicit AdapterError, not an assert.
+                raise AdapterError(
+                    backend="postgres",
+                    message=f"tag {name!r} vanished between INSERT ON CONFLICT and SELECT",
+                )
             return row_to_tag(row)  # type: ignore[arg-type]
 
     async def list_tags(self) -> list[Tag]:

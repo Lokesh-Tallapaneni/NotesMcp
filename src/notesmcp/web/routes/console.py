@@ -1,0 +1,304 @@
+"""Editor's console — the ranked, filterable, keyboard-driven triage view.
+
+Also mounts the right-hand inspector fragment and the command-palette feed
+that back the same page.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from veloce import APIRouter, JSONResponse, Request, Response
+
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.core.models import ItemQuery
+from notesmcp.web.guards import WriteService
+from notesmcp.web.ranking import (
+    SummaryCache,
+    _console_scope_items,
+    _console_scope_summaries,
+    _rank_score,
+)
+
+router = APIRouter(tags=["console"])
+
+
+def _get_summary_cache(request: Request) -> SummaryCache:
+    """Return the per-app summary cache, lazy-created on first console hit.
+
+    Kept on ``app.state`` so tests that spin up a fresh app get a fresh
+    cache; concurrent apps in the same process (rare, mostly tests) don't
+    share summaries.
+    """
+    cache: SummaryCache | None = getattr(request.app.state, "console_summary_cache", None)
+    if cache is None:
+        cache = {}
+        request.app.state.console_summary_cache = cache
+    return cache
+
+
+@router.get("/console")
+async def console(
+    request: Request,
+    scope: str = "today",
+    source: str | None = None,
+    project_id: str | None = None,
+    tag: str | None = None,
+    q: str | None = None,
+    sort: str = "rank",
+    date: str | None = None,
+) -> Response:
+    """Editor's console: full-bleed page with own topbar, KPI rail, ranked rows, drawer."""
+    svc: WriteService = request.app.state.service
+    now = datetime.now(UTC)
+    # Date navigator — only meaningful on the default scope. Filters items
+    # whose due_at falls on the picked calendar date (UTC-day). Selector
+    # renders a prev/today/next strip above the list.
+    date_filter: datetime | None = None
+    if scope == "today" and date:
+        try:
+            date_filter = datetime.fromisoformat(date).replace(tzinfo=UTC)
+        except ValueError:
+            date_filter = None
+
+    if date_filter is not None:
+        # Pull a wider set (any item with a due_at) and filter to this day.
+        candidates = await svc.find_items(
+            ItemQuery(is_task=True, limit=5000, include_snoozed=True),
+            source=source,
+        )
+        target_date = date_filter.date()
+        items = [
+            it
+            for it in candidates
+            if it.due_at is not None
+            and (it.due_at if it.due_at.tzinfo else it.due_at.replace(tzinfo=UTC)).date()
+            == target_date
+        ]
+    else:
+        items = await _console_scope_items(
+            svc, scope, source=source, project_id=project_id, tag=tag, q=q
+        )
+    # Attach the rank score so the template can render it without
+    # re-computing per row and so we can sort on it here.
+    projects = await svc.list_projects(source=source)
+    proj_names = {p.id: p.name for p in projects}
+    ranked = [(_rank_score(it, now), it) for it in items]
+    if sort == "rank":
+        ranked.sort(key=lambda pair: (-pair[0], pair[1].id))
+    rows = [
+        {
+            "rank": r,
+            "item": it,
+            "project_name": proj_names.get(it.project_id) if it.project_id else None,
+        }
+        for r, it in ranked
+    ]
+    tags = await svc.list_tags()
+    # Only surface configured sources — the rail should reflect what the user
+    # actually connected, not the full catalogue of what could be.
+    _all_sources = await svc.list_sources() if isinstance(svc, AggregatorService) else []
+    sources = [s for s in _all_sources if not s.unconfigured]
+    summaries = await _console_scope_summaries(svc, source, now, cache=_get_summary_cache(request))
+    project_name = None
+    if project_id:
+        for p in projects:
+            if p.id == project_id:
+                project_name = p.name
+                break
+    resp: Response = request.app.state.templates.TemplateResponse(
+        "console.html",
+        {
+            "view_title": "Console",
+            "active_scope": scope,
+            "active_source": source,
+            "active_project": project_id,
+            "active_project_name": project_name,
+            "active_tag": tag,
+            "active_date": date_filter.date().isoformat() if date_filter else None,
+            "today_iso": now.date().isoformat(),
+            "query_text": q or "",
+            "rows": rows,
+            "projects": projects,
+            "tags": tags,
+            "sources": sources,
+            "summaries": summaries,
+            "now_iso": now.isoformat(),
+        },
+    )
+    return resp
+
+
+@router.get("/api/cmdk")
+async def api_cmdk(request: Request, q: str = "") -> Response:
+    """Global command palette feed — jump-to-anywhere for the whole app.
+
+    Query prefixes:
+        #tag           → tag by name
+        project:foo    → project by name
+        source:github  → source (aggregator only)
+        scope:today    → console scope
+        (bare text)    → item titles via search()
+    Returns {items: [{kind, label, sub, href}, ...]} capped at ~30.
+    """
+    svc: WriteService = request.app.state.service
+    q = (q or "").strip()
+    items: list[dict[str, str]] = []
+
+    # Query-syntax power-ups — recognise `due:X`, `done:yes|no`, `is:doing|snoozed`,
+    # `updated:<=Nd` and offer a synthetic "run in console" entry at the top.
+    syntax_kws = ("due:", "done:", "is:", "updated:", "assigned:")
+    if any(tok in q.lower() for tok in syntax_kws):
+        # Map recognised prefixes to a console scope + free-text query.
+        scope = "today"
+        ql = q.lower()
+        if "is:doing" in ql:
+            scope = "doing"
+        elif "is:snoozed" in ql:
+            scope = "snoozed"
+        elif "is:stale" in ql:
+            scope = "stale"
+        elif "done:no" in ql or "done:false" in ql:
+            scope = "ready"
+        elif "assigned:me" in ql:
+            scope = "assigned"
+        elif "updated:" in ql:
+            scope = "recent"
+        elif "due:today" in ql or "due:overdue" in ql or "due:<0" in ql:
+            scope = "today"
+        items.append(
+            {
+                "kind": "run",
+                "label": f"Open in console: {q}",
+                "sub": f"scope={scope}",
+                "href": f"/console?scope={scope}&q={q}",
+            }
+        )
+
+    # Scope shortcuts always available first
+    scopes = [
+        ("today", "Today", "/console?scope=today"),
+        ("doing", "Doing", "/console?scope=doing"),
+        ("ready", "Ready to work", "/console?scope=ready"),
+        ("inbox", "Inbox", "/console?scope=inbox"),
+        ("snoozed", "Snoozed", "/console?scope=snoozed"),
+        ("stale", "Stale", "/console?scope=stale"),
+        ("recent", "Recent", "/console?scope=recent"),
+        ("assigned", "Assigned to me", "/console?scope=assigned"),
+        ("dashboard", "Dashboard", "/dashboard"),
+        ("search", "Search", "/search"),
+        ("settings", "Settings", "/settings"),
+    ]
+    ql = q.lower()
+    for _, label, href in scopes:
+        if not q or ql in label.lower():
+            items.append({"kind": "scope", "label": label, "sub": "", "href": href})
+
+    # Tag lookup — `#foo` or bare match
+    if q.startswith("#"):
+        frag = q[1:].lower()
+        for t in await svc.list_tags():
+            if frag in t.name.lower():
+                items.append(
+                    {"kind": "tag", "label": "#" + t.name, "sub": "", "href": f"/tag/{t.name}"}
+                )
+    # Project lookup — `project:foo` or bare match against project name
+    elif q.lower().startswith("project:"):
+        frag = q.split(":", 1)[1].strip().lower()
+        for p in await svc.list_projects():
+            if not frag or frag in p.name.lower():
+                items.append(
+                    {"kind": "project", "label": p.name, "sub": "", "href": f"/project/{p.id}"}
+                )
+    # Source lookup
+    elif q.lower().startswith("source:") and isinstance(svc, AggregatorService):
+        frag = q.split(":", 1)[1].strip().lower()
+        for s in await svc.list_sources():
+            if s.unconfigured:
+                continue
+            if not frag or frag in s.name.lower():
+                items.append(
+                    {"kind": "source", "label": s.name, "sub": "", "href": f"/source/{s.name}"}
+                )
+    else:
+        # Bare text — items by title
+        if q:
+            for it in list(await svc.search(q, limit=15))[:15]:
+                items.append(
+                    {
+                        "kind": "item",
+                        "label": it.title,
+                        "sub": it.source,
+                        "href": f"/item/{it.id}",
+                    }
+                )
+            # Also match projects/tags by substring so a bare query surfaces facets
+            for p in await svc.list_projects():
+                if ql in p.name.lower():
+                    items.append(
+                        {
+                            "kind": "project",
+                            "label": p.name,
+                            "sub": "",
+                            "href": f"/project/{p.id}",
+                        }
+                    )
+            for t in await svc.list_tags():
+                if ql in t.name.lower():
+                    items.append(
+                        {
+                            "kind": "tag",
+                            "label": "#" + t.name,
+                            "sub": "",
+                            "href": f"/tag/{t.name}",
+                        }
+                    )
+
+    # De-dupe by (kind, href), preserving order; cap
+    seen: set[tuple[str, str]] = set()
+    deduped: list[dict[str, str]] = []
+    for entry in items:
+        key = (entry["kind"], entry["href"])
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(entry)
+        if len(deduped) >= 30:
+            break
+    return JSONResponse({"items": deduped})
+
+
+@router.get("/console/inspector/{item_id}")
+async def console_inspector(request: Request, item_id: str) -> Response:
+    """HTML fragment for the right-hand drawer — fetched on row click."""
+    from notesmcp.web.markdown import render_markdown
+
+    svc: WriteService = request.app.state.service
+    view = await svc.get_item(item_id)  # type: ignore[arg-type]
+    if isinstance(svc, AggregatorService):
+        raw = await svc.cache.get_item_row(item_id)
+        links = await svc.list_links(item_id)
+    else:
+        raw = None
+        links = {"outgoing": [], "incoming": []}
+    source_name = str(raw.get("source") or "local") if raw else "local"
+    external_url = str(raw.get("external_url") or "") if raw else ""
+    resp: Response = request.app.state.templates.TemplateResponse(
+        "_console_inspector.html",
+        {
+            "item": view.item,
+            "project_name": view.project_name,
+            "tag_names": view.tag_names,
+            "blockers": view.blockers,
+            "blocked_by": view.blocked_by,
+            "rendered_body": render_markdown(view.item.body),
+            "links": links,
+            "source": source_name,
+            "external_url": external_url,
+            "now_iso": datetime.now(UTC).isoformat(),
+        },
+    )
+    return resp
+
+
+__all__ = ["router"]

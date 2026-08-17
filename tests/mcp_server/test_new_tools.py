@@ -4,6 +4,7 @@ import pytest
 
 from tests.mcp_server._helpers import (
     add_item_via_service,
+    list_tool_names,
     make_server,
     make_service,
     mcp_call,
@@ -21,14 +22,12 @@ async def test_list_tags_returns_known_tags() -> None:
 
 
 @pytest.mark.asyncio
-async def test_recent_activity_returns_event_list() -> None:
+async def test_recent_activity_demoted_from_mcp() -> None:
+    # recent_activity is HTTP-only after the N-004 curation; agents use
+    # find_items / today instead. Assert it is no longer an MCP tool.
     svc = await make_service()
     server = await make_server(svc)
-    await add_item_via_service(svc, title="alpha")
-    out = await mcp_call(server, "recent_activity", limit=5)
-    assert isinstance(out["events"], list)
-    assert out["events"][0]["title"] == "alpha"
-    assert out["events"][0]["kind"] in {"created", "completed", "archived", "edited"}
+    assert "recent_activity" not in await list_tool_names(server)
 
 
 @pytest.mark.asyncio
@@ -37,8 +36,11 @@ async def test_ready_to_work_excludes_blocked() -> None:
     server = await make_server(svc)
     a = await add_item_via_service(svc, title="A", is_task=True)
     b = await add_item_via_service(svc, title="B", is_task=True)
-    await mcp_call(server, "add_dependency", blocker_id=a["id"], blocked_id=b["id"])
-    out = await mcp_call(server, "ready_to_work")
+    await mcp_call(
+        server, "manage_dependency", action="add", blocker_id=a["id"], blocked_id=b["id"]
+    )
+    # ready_to_work is HTTP-only now; the same result comes from find_items.
+    out = await mcp_call(server, "find_items", ready_only=True)
     titles = {i["title"] for i in out["items"]}
     assert "A" in titles
     assert "B" not in titles
@@ -48,17 +50,18 @@ async def test_ready_to_work_excludes_blocked() -> None:
 async def test_stale_tasks_returns_items() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "stale_tasks", min_age_days=14)
-    assert "items" in out
-    assert isinstance(out["items"], list)
+    # stale_tasks is HTTP-only now; assert the demotion.
+    assert "stale_tasks" not in await list_tool_names(server)
 
 
 @pytest.mark.asyncio
 async def test_backend_info_for_local_source() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "backend_info")
-    assert out == {"backend": "local", "identity": {}, "is_remote": False}
+    # backend_info folded into sources(); it is no longer its own MCP tool.
+    assert "backend_info" not in await list_tool_names(server)
+    out = await mcp_call(server, "sources")
+    assert isinstance(out["sources"], list)
 
 
 @pytest.mark.asyncio
@@ -73,7 +76,7 @@ async def test_list_tags_includes_truncated_flag() -> None:
 async def test_list_sources_returns_local() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "list_sources")
+    out = await mcp_call(server, "sources")
     names = {s["name"] for s in out["sources"]}
     assert "local" in names
 
@@ -82,7 +85,7 @@ async def test_list_sources_returns_local() -> None:
 async def test_source_status_returns_status_dict() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "source_status", name="local")
+    out = await mcp_call(server, "sources", detail="status", name="local")
     assert "items_cached" in out
 
 
@@ -90,15 +93,17 @@ async def test_source_status_returns_status_dict() -> None:
 async def test_sync_source_local_returns_ok() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "sync_source", name="local")
-    assert out.get("outcome") == "ok"
+    out = await mcp_call(server, "sync", source="local")
+    # sync() now returns a uniform {results: {name -> SyncResult}} shape for
+    # both single-source and all-source calls (was a bare SyncResult).
+    assert out["results"]["local"]["outcome"] == "ok"
 
 
 @pytest.mark.asyncio
 async def test_sync_all_returns_results_dict() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "sync_all")
+    out = await mcp_call(server, "sync")
     assert "results" in out
 
 
@@ -106,7 +111,7 @@ async def test_sync_all_returns_results_dict() -> None:
 async def test_source_health_check_local_is_healthy() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "source_health_check", name="local")
+    out = await mcp_call(server, "sources", detail="health", name="local")
     assert out["healthy"] is True
 
 
@@ -114,5 +119,5 @@ async def test_source_health_check_local_is_healthy() -> None:
 async def test_find_assigned_to_me_returns_items_list() -> None:
     svc = await make_service()
     server = await make_server(svc)
-    out = await mcp_call(server, "find_assigned_to_me")
-    assert "items" in out
+    # find_assigned_to_me is HTTP-only now; assert the demotion.
+    assert "find_assigned_to_me" not in await list_tool_names(server)

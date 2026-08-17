@@ -5,7 +5,7 @@ description = "Personal task/notes MCP server with local web view"
 requires-python = ">=3.11"
 readme = "README.md"
 dependencies = [
-    "veloceframework==0.10.0",
+    "veloceframework==0.12.1",
     "uvicorn[standard]>=0.27",
     "aiosqlite>=0.20",
     "cryptography>=42.0,<46",
@@ -37,9 +37,12 @@ dev = [
 ]
 
 [project.scripts]
-notesmcp = "notesmcp.mcp_server.server:main"
-notesmcp-web = "notesmcp.web.app:main"
-notesmcp-doctor = "notesmcp.doctor:main"
+# One binary. Modes selected by flag:
+#   notesmcp             → stdio MCP subprocess (default — what Claude
+#                          Desktop / Cursor spawn)
+#   notesmcp --web       → full web app (uvicorn + dashboard + /mcp HTTP)
+#   notesmcp --doctor    → print resolved settings + run migrations, exit
+notesmcp = "notesmcp.entrypoint:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -160,7 +160,7 @@ async def test_set_assignee_records_assigned_to_me_when_match(cache: UnifiedCach
     svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
     await _seed_remote(cache)
     await svc.set_assignee("R1", "octocat")  # type: ignore[arg-type]
-    row = await cache.get_item_raw("R1")
+    row = await cache.get_item_row("R1")
     assert row is not None and row["assigned_to_me"] == 1
     assert gh.calls == [("set_assignee", {"external_id": "42", "assignee": "octocat"})]
 
@@ -173,7 +173,7 @@ async def test_set_assignee_clears_assigned_to_me_for_other_user(
     svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
     await _seed_remote(cache)
     await svc.set_assignee("R1", "alice")  # type: ignore[arg-type]
-    row = await cache.get_item_raw("R1")
+    row = await cache.get_item_row("R1")
     assert row is not None and row["assigned_to_me"] == 0
 
 
@@ -183,7 +183,7 @@ async def test_set_assignee_none_clears_assigned_to_me(cache: UnifiedCache) -> N
     svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
     await _seed_remote(cache)
     await svc.set_assignee("R1", None)  # type: ignore[arg-type]
-    row = await cache.get_item_raw("R1")
+    row = await cache.get_item_row("R1")
     assert row is not None and row["assigned_to_me"] == 0
     assert gh.calls[-1] == ("set_assignee", {"external_id": "42", "assignee": None})
 

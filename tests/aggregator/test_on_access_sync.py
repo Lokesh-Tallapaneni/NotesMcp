@@ -9,10 +9,8 @@ import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
-from notesmcp.aggregator.service import (
-    ON_ACCESS_KICK_THROTTLE_SECS,
-    AggregatorService,
-)
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator.sync import ON_ACCESS_KICK_THROTTLE_SECS
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.schema import CredentialSchema

@@ -24,8 +24,8 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
+from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.registry import source_provider
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
@@ -39,9 +39,8 @@ _BASE_URL = "https://api.github.com"
 _API_VERSION = "2022-11-28"
 
 
-@source_provider(name="github", title="GitHub")
 class GitHubSource:
-    name = "github"
+    name = SourceName.GITHUB.value
     is_remote = True
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
         source="github",
@@ -125,7 +124,7 @@ class GitHubSource:
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_items_raw(source="github")
+        rows = await self._cache.find_item_rows(source="github")
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,

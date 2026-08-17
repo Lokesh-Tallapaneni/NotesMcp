@@ -13,13 +13,12 @@ from typing import ClassVar
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.registry import source_provider
 
 
-@source_provider(name="local", title="Local")
 class LocalSource:
-    name = "local"
+    name = SourceName.LOCAL.value
     is_remote = False
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
         source="local",
@@ -41,7 +40,7 @@ class LocalSource:
         return SyncResult(items_upserted=0, items_deleted=0, duration_ms=0, outcome="ok")
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_items_raw(source="local")
+        rows = await self._cache.find_item_rows(source="local")
         return SourceStatus(
             name=self.name,
             last_sync_at=None,

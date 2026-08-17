@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import pytest
 
 from notesmcp.core.errors import ToolError
-from notesmcp.operations.state import set_due
+from notesmcp.web.routes.state import set_due
 from tests.mcp_server._helpers import (
     McpToolError,
     add_item_via_service,
@@ -25,7 +25,7 @@ async def test_mark_done() -> None:
     svc = await make_service(clock=_fixed_clock)
     server = await make_server(svc)
     task = await add_item_via_service(svc, title="t", is_task=True)
-    done = await mcp_call(server, "mark_done", item_id=task["id"])
+    done = await mcp_call(server, "complete_item", item_id=task["id"])
     assert done["done"] is True
 
 
@@ -34,7 +34,7 @@ async def test_mark_done_on_note_raises() -> None:
     server = await make_server(svc)
     note = await add_item_via_service(svc, title="note", is_task=False)
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "mark_done", item_id=note["id"])
+        await mcp_call(server, "complete_item", item_id=note["id"])
     assert ctx.value.code == "validation"
 
 
@@ -43,9 +43,11 @@ async def test_mark_done_blocked() -> None:
     server = await make_server(svc)
     a = await add_item_via_service(svc, title="a", is_task=True)
     b = await add_item_via_service(svc, title="b", is_task=True)
-    await mcp_call(server, "add_dependency", blocker_id=a["id"], blocked_id=b["id"])
+    await mcp_call(
+        server, "manage_dependency", action="add", blocker_id=a["id"], blocked_id=b["id"]
+    )
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "mark_done", item_id=b["id"])
+        await mcp_call(server, "complete_item", item_id=b["id"])
     assert ctx.value.code == "blocked_by_dependencies"
 
 

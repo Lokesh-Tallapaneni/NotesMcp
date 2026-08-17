@@ -27,6 +27,7 @@ from notesmcp.adapters.azure._row import (
 from notesmcp.adapters.azure.cache import _Cache
 from notesmcp.adapters.azure.client import _AzureClient
 from notesmcp.core.errors import (
+    AdapterError,
     ConflictError,
     CycleError,
     NotFoundError,
@@ -131,7 +132,7 @@ class AzureDevOpsAdapter:
             name = node["name"]
             az_path = f"{parent_path}\\{name}"
             cache_id = project_cache_id(az_node_id)
-            existing_id = await self._cache.get_project_id_by_az_node_id(az_node_id)
+            existing_id = await self._cache.get_project_id_by_external_id(str(az_node_id))
             row_id = existing_id if existing_id is not None else cache_id
             archived = 0
             if existing_id is not None:
@@ -170,7 +171,7 @@ class AzureDevOpsAdapter:
         for wi in work_items:
             row = workitem_to_cache_row(wi, done_states=self._done_states)
             az_id = int(wi["id"])
-            existing_id = await self._cache.get_item_id_by_az_id(az_id)
+            existing_id = await self._cache.get_item_id_by_external_id(str(az_id))
             if existing_id is not None:
                 row["id"] = existing_id
             area_path = wi.get("fields", {}).get("System.AreaPath")
@@ -198,7 +199,7 @@ class AzureDevOpsAdapter:
         if await self._cache.get_item_row(item.id) is not None:
             raise ConflictError(f"item {item.id} already exists")
         area_path = await self._resolve_area_path(item.project_id)
-        tag_names = await self._resolve_tag_names(item.tag_ids)
+        tag_names = await self._cache.resolve_tag_names(item.tag_ids)
         ops = item_to_create_patch(item, tag_names=tag_names, area_path=area_path)
         resp = await self._client.post_patch("/wit/workitems/$Task", ops=ops)
         if resp.status_code not in (200, 201):
@@ -232,7 +233,7 @@ class AzureDevOpsAdapter:
             raise NotFoundError(f"item {item.id} not found")
         az_id = int(current["az_id"])
         area_path = await self._resolve_area_path(item.project_id)
-        tag_names = await self._resolve_tag_names(item.tag_ids)
+        tag_names = await self._cache.resolve_tag_names(item.tag_ids)
         currently_done = bool(current["done"])
         state_to_set: str | None = None
         if item.done and not currently_done:
@@ -334,7 +335,12 @@ class AzureDevOpsAdapter:
         if resp.status_code not in (200, 201):
             raise translate_http_error(resp, backend=_BACKEND, what="update area node")
         az_node_id = await self._cache.get_project_az_node_id(project.id)
-        assert az_node_id is not None
+        if az_node_id is None:
+            # F13: post-write invariant → explicit AdapterError.
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"project {project.id} lost its az_node_id between update and read-back",
+            )
         parent_path = az_path.rsplit("\\", 1)[0]
         new_az_path = f"{parent_path}\\{project.name}"
         row = project_to_cache_params(project, az_node_id=az_node_id, az_path=new_az_path)
@@ -409,14 +415,7 @@ class AzureDevOpsAdapter:
             raise NotFoundError(f"project {project_id} not found")
         return path
 
-    async def _resolve_tag_names(self, tag_ids: frozenset[TagId]) -> list[str]:
-        names: list[str] = []
-        for tid in tag_ids:
-            name = await self._cache.get_tag_name(tid)
-            if name is None:
-                raise NotFoundError(f"tag {tid} not found")
-            names.append(name)
-        return names
+    # _resolve_tag_names hoisted to PerBackendSqliteCache.resolve_tag_names (F19)
 
 
 __all__ = ["AzureDevOpsAdapter"]

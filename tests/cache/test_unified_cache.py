@@ -48,7 +48,7 @@ async def test_upsert_item_with_source_and_external_id(tmp_path) -> None:
             done=False,
             assigned_to_me=True,
         )
-        rows = await cache.find_items_raw(source="github")
+        rows = await cache.find_item_rows(source="github")
     finally:
         await cache.close()
     assert len(rows) == 1
@@ -91,8 +91,8 @@ async def test_find_items_filters_by_source(tmp_path) -> None:
             done=False,
             assigned_to_me=False,
         )
-        gh = await cache.find_items_raw(source="github")
-        all_ = await cache.find_items_raw(source=None)
+        gh = await cache.find_item_rows(source="github")
+        all_ = await cache.find_item_rows(source=None)
     finally:
         await cache.close()
     assert {r["source"] for r in gh} == {"github"}
@@ -125,7 +125,7 @@ async def test_assigned_to_me_indexed_query(tmp_path) -> None:
             done=False,
             assigned_to_me=False,
         )
-        mine = await cache.find_items_raw(source=None, assigned_to_me=True)
+        mine = await cache.find_item_rows(source=None, assigned_to_me=True)
     finally:
         await cache.close()
     assert [r["title"] for r in mine] == ["mine"]
@@ -157,7 +157,7 @@ async def test_local_item_re_upsert_overwrites(tmp_path) -> None:
             done=False,
             assigned_to_me=False,
         )
-        rows = await cache.find_items_raw(source="local")
+        rows = await cache.find_item_rows(source="local")
     finally:
         await cache.close()
     assert len(rows) == 1
@@ -205,7 +205,7 @@ async def test_projects_table_with_source_column(tmp_path) -> None:
             name="Personal",
             archived=False,
         )
-        rows = await cache.list_projects_raw(source=None)
+        rows = await cache.list_project_rows(source=None)
     finally:
         await cache.close()
     assert {r["source"] for r in rows} == {"github", "local"}
@@ -220,7 +220,7 @@ async def test_tags_table_global(tmp_path) -> None:
         await cache.upsert_tag(id="01T1", name="urgent")
         # Idempotent name upsert
         await cache.upsert_tag(id="01T1", name="urgent")
-        rows = await cache.list_tags_raw()
+        rows = await cache.list_tag_rows()
     finally:
         await cache.close()
     assert len(rows) == 1
@@ -286,7 +286,7 @@ async def test_find_items_is_task_filter(tmp_path) -> None:
             done=False,
             assigned_to_me=False,
         )
-        tasks = await cache.find_items_raw(is_task=True)
+        tasks = await cache.find_item_rows(is_task=True)
     finally:
         await cache.close()
     assert {r["title"] for r in tasks} == {"task"}
@@ -318,7 +318,7 @@ async def test_find_items_done_filter(tmp_path) -> None:
             done=True,
             assigned_to_me=False,
         )
-        open_rows = await cache.find_items_raw(done=False)
+        open_rows = await cache.find_item_rows(done=False)
     finally:
         await cache.close()
     assert {r["title"] for r in open_rows} == {"open"}
@@ -353,7 +353,7 @@ async def test_find_items_due_before_filter(tmp_path) -> None:
             assigned_to_me=False,
             due_at=now + timedelta(days=1),
         )
-        rows = await cache.find_items_raw(due_before=now)
+        rows = await cache.find_item_rows(due_before=now)
     finally:
         await cache.close()
     assert {r["title"] for r in rows} == {"overdue"}
@@ -386,8 +386,8 @@ async def test_find_items_hides_archived_by_default(tmp_path) -> None:
             assigned_to_me=False,
             archived=True,
         )
-        default_rows = await cache.find_items_raw()
-        all_rows = await cache.find_items_raw(include_archived=True)
+        default_rows = await cache.find_item_rows()
+        all_rows = await cache.find_item_rows(include_archived=True)
     finally:
         await cache.close()
     assert {r["title"] for r in default_rows} == {"live"}
@@ -422,8 +422,8 @@ async def test_find_items_hides_snoozed_by_default(tmp_path) -> None:
             assigned_to_me=False,
             snoozed_until=future,
         )
-        default_rows = await cache.find_items_raw()
-        with_snoozed = await cache.find_items_raw(include_snoozed=True)
+        default_rows = await cache.find_item_rows()
+        with_snoozed = await cache.find_item_rows(include_snoozed=True)
     finally:
         await cache.close()
     assert {r["title"] for r in default_rows} == {"awake"}
@@ -450,8 +450,8 @@ async def test_find_items_limit_offset_pagination(tmp_path) -> None:
                 created_at=base + timedelta(seconds=i),
                 updated_at=base + timedelta(seconds=i),
             )
-        page1 = await cache.find_items_raw(limit=2, offset=0)
-        page2 = await cache.find_items_raw(limit=2, offset=2)
+        page1 = await cache.find_item_rows(limit=2, offset=0)
+        page2 = await cache.find_item_rows(limit=2, offset=2)
     finally:
         await cache.close()
     # default order is updated DESC: t4, t3, t2, t1, t0
@@ -488,7 +488,101 @@ async def test_find_items_order_by_due_asc(tmp_path) -> None:
             assigned_to_me=False,
             due_at=base + timedelta(days=1),
         )
-        rows = await cache.find_items_raw(order_by="due", order="asc")
+        rows = await cache.find_item_rows(order_by="due", order="asc")
     finally:
         await cache.close()
     assert [r["title"] for r in rows] == ["early", "late"]
+
+
+# --- N-003 regression: FTS5 ranked search + safe fallback ------------------
+
+
+async def _mk_item(cache, *, id_, title, body, source="local"):
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC)
+    await cache.upsert_item(
+        id=id_,
+        source=source,
+        external_id=None,
+        title=title,
+        body=body,
+        is_task=False,
+        done=False,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+async def test_search_ranks_title_match_first(tmp_path):
+    from notesmcp.cache.unified import UnifiedCache
+
+    cache = UnifiedCache(path=str(tmp_path / "fts.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        await _mk_item(cache, id_="i1", title="grocery run", body="veloce mentioned once here")
+        await _mk_item(cache, id_="i2", title="veloce framework notes", body="details")
+        rows = await cache.search_item_rows("veloce")
+        assert [r["id"] for r in rows][:2] == ["i2", "i1"], "title match must outrank body"
+    finally:
+        await cache.close()
+
+
+async def test_search_fts_syntax_is_literal_not_error(tmp_path):
+    from notesmcp.cache.unified import UnifiedCache
+
+    cache = UnifiedCache(path=str(tmp_path / "fts2.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        await _mk_item(cache, id_="i1", title="near miss", body="NEAR( the station")
+        for q in ("NEAR(", '"unbalanced', "title:near", "near AND miss"):
+            rows = await cache.search_item_rows(q)  # must not raise
+            assert isinstance(rows, list)
+        assert [r["id"] for r in await cache.search_item_rows("NEAR(")] == ["i1"]
+    finally:
+        await cache.close()
+
+
+async def test_search_update_and_archive_reflected(tmp_path):
+    from datetime import UTC, datetime
+
+    from notesmcp.cache.unified import UnifiedCache
+
+    cache = UnifiedCache(path=str(tmp_path / "fts3.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        await _mk_item(cache, id_="i1", title="alpha", body="one")
+        now = datetime.now(UTC)
+        await cache.upsert_item(
+            id="i1",
+            source="local",
+            external_id=None,
+            title="bravo",
+            body="two",
+            is_task=False,
+            done=False,
+            created_at=now,
+            updated_at=now,
+        )
+        assert await cache.search_item_rows("alpha") == []
+        assert [r["id"] for r in await cache.search_item_rows("bravo")] == ["i1"]
+    finally:
+        await cache.close()
+
+
+async def test_search_like_fallback_escapes_wildcards(tmp_path):
+    from notesmcp.cache.unified import UnifiedCache
+
+    cache = UnifiedCache(path=str(tmp_path / "fts4.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        await _mk_item(cache, id_="i1", title="pct", body="literal 100% match")
+        await _mk_item(cache, id_="i2", title="other", body="one hundred percent")
+        rows = await cache._search_items_like("100%", limit=10, source=None)
+        assert [r["id"] for r in rows] == ["i1"], "% must match literally in fallback"
+    finally:
+        await cache.close()

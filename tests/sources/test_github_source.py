@@ -49,7 +49,7 @@ async def test_github_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     assert isinstance(result, SyncResult)
     assert result.outcome == "ok"
     assert result.items_upserted == 1
-    rows = await cache.find_items_raw(source="github")
+    rows = await cache.find_item_rows(source="github")
     assert len(rows) == 1
     assert rows[0]["external_id"] == "owner/repo#42"
     assert rows[0]["assigned_to_me"] == 1
@@ -84,7 +84,7 @@ async def test_github_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
         )
         mock.get("/repos/owner/repo/issues").mock(return_value=Response(200, json=[issue]))
         await src.sync(since=None, identity="Lokesh-Tallapaneni")
-    rows = await cache.find_items_raw(source="github")
+    rows = await cache.find_item_rows(source="github")
     assert len(rows) == 1
     assert rows[0]["assigned_to_me"] == 0
 
@@ -102,11 +102,11 @@ async def test_github_sync_emits_repo_project_and_assigns_item(cache: UnifiedCac
         )
         mock.get("/repos/owner/repo/issues").mock(return_value=Response(200, json=[_ISSUE]))
         await src.sync(since=None, identity="Lokesh-Tallapaneni")
-    projects = await cache.list_projects_raw(source="github")
+    projects = await cache.list_project_rows(source="github")
     assert len(projects) == 1
     assert projects[0]["external_id"] == "owner/repo"
     assert projects[0]["name"] == "owner/repo"
-    rows = await cache.find_items_raw(source="github")
+    rows = await cache.find_item_rows(source="github")
     assert rows[0]["project_id"] == projects[0]["id"]
 
 
@@ -138,7 +138,7 @@ async def test_github_sync_extracts_metadata_and_labels(cache: UnifiedCache) -> 
         )
         mock.get("/repos/owner/repo/issues").mock(return_value=Response(200, json=[issue]))
         await src.sync(since=None, identity="Lokesh-Tallapaneni")
-    rows = await cache.find_items_raw(source="github")
+    rows = await cache.find_item_rows(source="github")
     meta = _json.loads(str(rows[0]["raw_payload"]))
     assert meta["state"] == "open"
     assert meta["reason"] == "completed"
@@ -149,7 +149,7 @@ async def test_github_sync_extracts_metadata_and_labels(cache: UnifiedCache) -> 
     assert meta["created_by"]["displayName"] == "issue-reporter"
     item_tags = await cache.get_item_tag_ids(str(rows[0]["id"]))
     assert len(item_tags) == 2  # bug + high-priority; blank and non-dict skipped
-    names = sorted(t["name"] for t in await cache.list_tags_raw())
+    names = sorted(t["name"] for t in await cache.list_tag_rows())
     assert names == ["bug", "high-priority"]
 
 
@@ -166,10 +166,10 @@ async def test_github_sync_reuses_existing_project_row(cache: UnifiedCache) -> N
         )
         mock.get("/repos/owner/repo/issues").mock(return_value=Response(200, json=[_ISSUE]))
         await src.sync(since=None, identity="Lokesh-Tallapaneni")
-        first = await cache.list_projects_raw(source="github")
+        first = await cache.list_project_rows(source="github")
         # Second sync, fresh source instance — the per-instance cache is empty
         # so this exercises the by-external_id lookup path.
         src2 = GitHubSource(cache=cache, settings=settings)
         await src2.sync(since=None, identity="Lokesh-Tallapaneni")
-    second = await cache.list_projects_raw(source="github")
+    second = await cache.list_project_rows(source="github")
     assert [p["id"] for p in first] == [p["id"] for p in second]

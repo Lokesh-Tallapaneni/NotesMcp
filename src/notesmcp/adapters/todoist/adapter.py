@@ -105,7 +105,7 @@ class TodoistAdapter:
         for api_project in api_projects:
             if api_project.get("is_deleted"):
                 td_id = api_project["id"]
-                existing_id = await self._cache.get_project_id_by_td_id(td_id)
+                existing_id = await self._cache.get_project_id_by_external_id(td_id)
                 if existing_id is not None:
                     existing_row = await self._cache.get_project_row(existing_id)
                     if existing_row is not None:
@@ -113,7 +113,7 @@ class TodoistAdapter:
                         await self._cache.upsert_project(existing_row)
                 continue
             row = project_to_cache_row(api_project)
-            existing_id = await self._cache.get_project_id_by_td_id(api_project["id"])
+            existing_id = await self._cache.get_project_id_by_external_id(api_project["id"])
             if existing_id is not None:
                 row["id"] = existing_id
                 existing_row = await self._cache.get_project_row(existing_id)
@@ -157,18 +157,18 @@ class TodoistAdapter:
         for api_item in api_items:
             td_id = api_item["id"]
             if api_item.get("is_deleted"):
-                existing_id = await self._cache.get_item_id_by_td_id(td_id)
+                existing_id = await self._cache.get_item_id_by_external_id(td_id)
                 if existing_id is not None:
                     await self._cache.delete_item(existing_id)
                 continue
             row = item_to_cache_row(api_item)
-            existing_id = await self._cache.get_item_id_by_td_id(td_id)
+            existing_id = await self._cache.get_item_id_by_external_id(td_id)
             if existing_id is not None:
                 row["id"] = existing_id
             if row["project_id"] is not None:
                 proj_td_id = api_item.get("project_id")
                 if proj_td_id:
-                    cached_pid = await self._cache.get_project_id_by_td_id(proj_td_id)
+                    cached_pid = await self._cache.get_project_id_by_external_id(proj_td_id)
                     if cached_pid is not None:
                         row["project_id"] = cached_pid
             await self._cache.upsert_item_preserving_local(row)
@@ -196,7 +196,7 @@ class TodoistAdapter:
             await self._cache.remove_subtask_dependencies(row["id"])
             parent_td_id = api_item.get("parent_id")
             if parent_td_id:
-                parent_local_id = await self._cache.get_item_id_by_td_id(parent_td_id)
+                parent_local_id = await self._cache.get_item_id_by_external_id(parent_td_id)
                 if parent_local_id is not None and not await self._cache.has_dep_cycle(
                     parent_local_id, row["id"]
                 ):
@@ -213,7 +213,7 @@ class TodoistAdapter:
         if await self._cache.get_item_row(item.id) is not None:
             raise ConflictError(f"item {item.id} already exists")
         project_td_id = await self._resolve_project_td_id(item.project_id)
-        label_names = await self._resolve_label_names(item.tag_ids)
+        label_names = await self._cache.resolve_tag_names(item.tag_ids)
         cmd_uuid = str(uuid4())
         cmd: dict[str, Any] = {
             "type": "item_add",
@@ -253,7 +253,7 @@ class TodoistAdapter:
             raise NotFoundError(f"item {item.id} not found")
         td_id: str = current["td_id"]
         project_td_id = await self._resolve_project_td_id(item.project_id)
-        label_names = await self._resolve_label_names(item.tag_ids)
+        label_names = await self._cache.resolve_tag_names(item.tag_ids)
         currently_done = current["state"] == ItemState.CLOSED
         commands: list[dict[str, Any]] = []
         cmd_uuid = str(uuid4())
@@ -470,14 +470,7 @@ class TodoistAdapter:
             raise NotFoundError(f"project {project_id} not found")
         return td_id
 
-    async def _resolve_label_names(self, tag_ids: frozenset[TagId]) -> list[str]:
-        names: list[str] = []
-        for tid in tag_ids:
-            name = await self._cache.get_tag_name(tid)
-            if name is None:
-                raise NotFoundError(f"tag {tid} not found")
-            names.append(name)
-        return names
+    # _resolve_label_names hoisted to PerBackendSqliteCache.resolve_tag_names (F19)
 
     def _sync_status_error(self, resp: dict[str, Any], cmd_uuid: str) -> None:
         """Raise for a non-ok sync_status entry; no-op if status is ok."""

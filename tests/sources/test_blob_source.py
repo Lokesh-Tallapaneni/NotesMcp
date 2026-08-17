@@ -114,7 +114,7 @@ async def test_blob_sync_upserts_items_with_assigned_to_me_zero(
     assert isinstance(result, SyncResult)
     assert result.outcome == "ok"
     assert result.items_upserted == 2
-    rows = await cache.find_items_raw(source="blob", include_archived=True)
+    rows = await cache.find_item_rows(source="blob", include_archived=True)
     assert len(rows) == 2
     assert all(r["assigned_to_me"] == 0 for r in rows)
     by_eid = {r["external_id"]: r for r in rows}
@@ -131,7 +131,7 @@ async def test_blob_sync_empty_blob_is_noop(cache: UnifiedCache) -> None:
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "ok"
     assert result.items_upserted == 0
-    rows = await cache.find_items_raw(source="blob", include_archived=True)
+    rows = await cache.find_item_rows(source="blob", include_archived=True)
     assert rows == []
 
 
@@ -202,7 +202,7 @@ async def test_blob_sync_reuses_existing_id_on_re_sync(cache: UnifiedCache) -> N
     store = _FakeBlobStore(payload)
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     await src.sync(since=None, identity=None)
-    rows1 = await cache.find_items_raw(source="blob", include_archived=True)
+    rows1 = await cache.find_item_rows(source="blob", include_archived=True)
     assert len(rows1) == 1
     first_id = rows1[0]["id"]
 
@@ -210,7 +210,7 @@ async def test_blob_sync_reuses_existing_id_on_re_sync(cache: UnifiedCache) -> N
     store2 = _FakeBlobStore(_payload([_item_row(id="01EXT0001", title="v2")]))
     src2 = BlobSource(cache=cache, settings=Settings(), store=store2)
     await src2.sync(since=None, identity=None)
-    rows2 = await cache.find_items_raw(source="blob", include_archived=True)
+    rows2 = await cache.find_item_rows(source="blob", include_archived=True)
     assert len(rows2) == 1
     assert rows2[0]["id"] == first_id
     assert rows2[0]["title"] == "v2"

@@ -13,7 +13,7 @@ from notesmcp.adapters.blob._store import _FakeBlobStore
 from notesmcp.adapters.blob.base import BlobAdapter
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
-from notesmcp.operations.backends import blob_sync, blob_sync_status
+from notesmcp.web.routes.backends import blob_sync, blob_sync_status
 from tests.core.fake_adapter import FakeAdapter
 
 pytestmark = pytest.mark.asyncio

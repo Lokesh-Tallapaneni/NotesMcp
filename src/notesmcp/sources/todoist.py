@@ -29,8 +29,8 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id, new_project_id, new_tag_id
+from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.registry import source_provider
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
 
@@ -39,15 +39,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_BACKEND = "todoist"
+_BACKEND = SourceName.TODOIST.value
 # Pull projects alongside items so the dashboard's projects panel populates and
 # each task gets a project_id matching its Todoist project.
 _RESOURCE_TYPES = ["items", "projects"]
 
 
-@source_provider(name="todoist", title="Todoist")
 class TodoistSource:
-    name = "todoist"
+    name = SourceName.TODOIST.value
     is_remote = True
 
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
@@ -121,7 +120,7 @@ class TodoistSource:
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_items_raw(source=self.name)
+        rows = await self._cache.find_item_rows(source=self.name)
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
@@ -377,7 +376,7 @@ class TodoistSource:
         every non-deleted project. ``self._project_id_map`` is rebuilt fresh so
         a project deleted upstream stops resolving on the next sync.
         """
-        rows = await self._cache.list_projects_raw(source=self.name)
+        rows = await self._cache.list_project_rows(source=self.name)
         by_external = {str(r["external_id"]): str(r["id"]) for r in rows}
         fresh: dict[str, str] = {}
         for p in projects:

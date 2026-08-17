@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notesmcp.operations.bulk import bulk_archive, bulk_snooze, bulk_tag
+from notesmcp.web.routes.bulk import bulk_archive, bulk_snooze, bulk_tag
 from tests.mcp_server._helpers import make_service
 
 pytestmark = pytest.mark.asyncio
@@ -63,3 +63,33 @@ async def test_bulk_tag_tool_signature_matches_schema() -> None:
 
     tag_row = await svc._cache.get_tag_by_name("urgent")
     assert tag_row is not None
+
+
+@pytest.mark.asyncio
+async def test_bulk_apply_dispatches_each_action() -> None:
+    """The consolidated bulk_apply tool (N-004) covers archive/snooze/tag."""
+    from notesmcp.web.routes.bulk import bulk_apply
+
+    svc = await make_service()
+    q = {"is_task": True, "done": False}
+    arch = await bulk_apply(svc, action="archive", query=q)
+    assert set(arch) >= {"matched", "applied", "skipped", "duration_ms"}
+    tagged = await bulk_apply(svc, action="tag", query=q, add=["urgent"])
+    assert "applied" in tagged
+    snoozed = await bulk_apply(svc, action="snooze", query=q, until="2099-01-01T00:00:00Z")
+    assert "applied" in snoozed
+
+
+@pytest.mark.asyncio
+async def test_bulk_apply_validates_action_and_required_fields() -> None:
+    from notesmcp.core.errors import ValidationError
+    from notesmcp.web.routes.bulk import bulk_apply
+
+    svc = await make_service()
+    q = {"is_task": True}
+    with pytest.raises(ValidationError):
+        await bulk_apply(svc, action="nonsense", query=q)
+    with pytest.raises(ValidationError):
+        await bulk_apply(svc, action="snooze", query=q)  # missing until
+    with pytest.raises(ValidationError):
+        await bulk_apply(svc, action="tag", query=q)  # missing add/remove

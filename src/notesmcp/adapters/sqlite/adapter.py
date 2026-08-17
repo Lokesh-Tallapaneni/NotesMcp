@@ -250,7 +250,13 @@ class SQLiteAdapter(SqliteCacheBase):
             return row_to_tag(row)
         async with conn.execute("SELECT * FROM tags WHERE name = ?", (name,)) as cur:
             row = await cur.fetchone()
-        assert row is not None
+        if row is None:
+            # F13: post-INSERT-DO-NOTHING SELECT must find the row (a peer
+            # inserted it concurrently). Surface any violation explicitly.
+            raise AdapterError(
+                backend="sqlite",
+                message=f"tag {name!r} vanished between INSERT ON CONFLICT and SELECT",
+            )
         return row_to_tag(row)
 
     async def list_tags(self) -> list[Tag]:

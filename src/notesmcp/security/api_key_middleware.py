@@ -62,9 +62,7 @@ def _is_gated_path(path: str) -> bool:
 # `testclient` is Starlette/Veloce's in-process shim — safe to include here
 # because `request.client.host` is the socket peer, not a resolvable hostname,
 # so a real remote client cannot set it to the literal string "testclient".
-_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset(
-    {"127.0.0.1", "::1", "localhost", "testclient"}
-)
+_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 _BEARER_HEADER: Final[str] = "authorization"
 _X_API_KEY_HEADER: Final[str] = "x-notesmcp-api-key"
 _XFF_HEADER: Final[str] = "x-forwarded-for"
@@ -124,8 +122,11 @@ def _is_loopback_client(request: Request) -> bool:
     - Behind a reverse proxy on the same box (nginx / Caddy / Traefik) the
       socket peer is always 127.0.0.1, which would falsely mark every remote
       request as loopback. Opt-in via NOTESMCP_TRUST_PROXY_HEADERS=1 so the
-      middleware honours the left-most X-Forwarded-For entry as the true
-      client IP for the loopback decision.
+      middleware honours the RIGHT-most X-Forwarded-For entry — the value our
+      immediate trusted proxy appended — as the true client IP. The left-most
+      entry is attacker-controlled (any client can send X-Forwarded-For:
+      127.0.0.1 before hitting the proxy), so trusting it would bypass the
+      whole gate.
     """
     client = request.client
     if client is None:
@@ -140,10 +141,12 @@ def _is_loopback_client(request: Request) -> bool:
     if _trust_proxy_headers():
         xff = request.headers.get(_XFF_HEADER, "")
         if xff:
-            # X-Forwarded-For: <client>, <proxy1>, <proxy2>...
-            # The left-most entry is the real client; anything after is added
-            # by intermediate proxies and cannot be trusted.
-            real = xff.split(",", 1)[0].strip()
+            # X-Forwarded-For: <client>, <proxy1>, ..., <proxyN>
+            # Every proxy in the chain APPENDS the peer it saw. The right-most
+            # entry is what our immediate proxy observed — the only value in
+            # the header we can trust. The left-most entry is whatever the
+            # original client sent, which is attacker-controlled.
+            real = xff.rsplit(",", 1)[-1].strip()
             return real in _LOOPBACK_HOSTS
     return host in _LOOPBACK_HOSTS
 

@@ -21,11 +21,13 @@ async def test_update_item() -> None:
     assert updated["title"] == "new"
 
 
-async def test_set_body() -> None:
+async def test_set_body_via_update_item() -> None:
+    # set_body is now HTTP-only; the MCP surface uses the consolidated
+    # update_item tool for field edits (N-004 curation).
     svc = await make_service()
     server = await make_server(svc)
     created = await add_item_via_service(svc, title="t")
-    updated = await mcp_call(server, "set_body", item_id=created["id"], body="new body")
+    updated = await mcp_call(server, "update_item", item_id=created["id"], body="new body")
     assert updated["body"] == "new body"
 
 

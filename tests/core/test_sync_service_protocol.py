@@ -15,7 +15,7 @@ from notesmcp.config import Settings
 from notesmcp.core.ports import SyncService
 from notesmcp.core.services import ItemService
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.operations.backends import SingleBackendSyncAdapter
+from notesmcp.web.routes.backends import SingleBackendSyncAdapter
 from tests.core.fake_adapter import FakeAdapter
 
 

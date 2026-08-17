@@ -831,7 +831,7 @@ body { background: var(--paper) !important; }
   </footer>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce }}">
 (function(){
   const $ = (s, r=document) => r.querySelector(s);
   const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));

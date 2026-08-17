@@ -69,7 +69,7 @@ async def test_todoist_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     assert isinstance(result, SyncResult)
     assert result.outcome == "ok"
     assert result.items_upserted == 1
-    rows = await cache.find_items_raw(source="todoist")
+    rows = await cache.find_item_rows(source="todoist")
     assert len(rows) == 1
     assert rows[0]["external_id"] == "task-42"
     assert rows[0]["assigned_to_me"] == 1
@@ -93,7 +93,7 @@ async def test_todoist_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([task])))
         result = await src.sync(since=None, identity="user-uuid-1")
     assert result.outcome == "ok"
-    rows = await cache.find_items_raw(source="todoist")
+    rows = await cache.find_item_rows(source="todoist")
     assert len(rows) == 1
     assert rows[0]["assigned_to_me"] == 0
 
@@ -117,11 +117,11 @@ async def test_todoist_sync_emits_projects_and_maps_task_project_id(cache: Unifi
             return_value=Response(200, json=_sync_response([task], [project]))
         )
         await src.sync(since=None, identity="user-uuid-1")
-    projects = await cache.list_projects_raw(source="todoist")
+    projects = await cache.list_project_rows(source="todoist")
     assert len(projects) == 1
     assert projects[0]["external_id"] == "proj-100"
     assert projects[0]["name"] == "Inbox"
-    rows = await cache.find_items_raw(source="todoist")
+    rows = await cache.find_item_rows(source="todoist")
     assert rows[0]["project_id"] == projects[0]["id"]
 
 
@@ -139,12 +139,12 @@ async def test_todoist_sync_extracts_priority_and_labels(cache: UnifiedCache) ->
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([task])))
         await src.sync(since=None, identity="user-uuid-1")
-    rows = await cache.find_items_raw(source="todoist")
+    rows = await cache.find_item_rows(source="todoist")
     meta = _json.loads(str(rows[0]["raw_payload"]))
     assert meta["priority"] == 1  # 4 inverted to P1
     item_tags = await cache.get_item_tag_ids(str(rows[0]["id"]))
     assert len(item_tags) == 2
-    names = sorted(t["name"] for t in await cache.list_tags_raw())
+    names = sorted(t["name"] for t in await cache.list_tag_rows())
     assert names == ["blocked", "urgent"]
 
 
@@ -160,4 +160,4 @@ async def test_todoist_sync_skips_deleted_projects(cache: UnifiedCache) -> None:
             return_value=Response(200, json=_sync_response([_TASK], [project]))
         )
         await src.sync(since=None, identity="user-uuid-1")
-    assert await cache.list_projects_raw(source="todoist") == []
+    assert await cache.list_project_rows(source="todoist") == []

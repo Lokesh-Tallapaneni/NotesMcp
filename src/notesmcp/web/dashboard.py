@@ -21,9 +21,12 @@ from notesmcp.core.models import Item, ItemQuery, Tag
 from notesmcp.core.views import ActivityKind
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.config import Settings
     from notesmcp.core.services import ItemService
+    from notesmcp.core.views import ActivityEvent
 
 logger = logging.getLogger(__name__)
 
@@ -246,7 +249,7 @@ class DashboardService:
         stale = await stale_task
         open_tasks = [i for i in all_items if i.is_task and not i.done]
 
-        source_by_id = await self._build_source_map(agg)
+        recent_source_by_id = await self._recent_source_map(agg, recent_events)
 
         kpis = KPIStrip(
             items=len(all_items),
@@ -257,12 +260,10 @@ class DashboardService:
         )
 
         backlog = BacklogFocus(
-            overdue=tuple(self._to_row(i, now, source_by_id) for i in today_buckets.overdue[:5]),
-            due_today=tuple(
-                self._to_row(i, now, source_by_id) for i in today_buckets.due_today[:5]
-            ),
-            ready_to_work=tuple(self._to_row(i, now, source_by_id) for i in ready[:5]),
-            stale=tuple(self._to_row(i, now, source_by_id) for i in stale[:5]),
+            overdue=tuple(self._to_row(i, now) for i in today_buckets.overdue[:5]),
+            due_today=tuple(self._to_row(i, now) for i in today_buckets.due_today[:5]),
+            ready_to_work=tuple(self._to_row(i, now) for i in ready[:5]),
+            stale=tuple(self._to_row(i, now) for i in stale[:5]),
         )
 
         recent = tuple(
@@ -272,7 +273,7 @@ class DashboardService:
                 title=e.title,
                 occurred_at=e.occurred_at,
                 relative_label=format_relative_time(e.occurred_at, now=now),
-                source=source_by_id.get(str(e.item_id), "local"),
+                source=recent_source_by_id.get(str(e.item_id), "local"),
             )
             for e in recent_events
         )
@@ -353,15 +354,20 @@ class DashboardService:
         backend_label = info["backend"]
         if isinstance(self._svc, AggregatorService):
             try:
-                configured = [
-                    s.name for s in await self._svc.list_sources() if not s.unconfigured
-                ]
+                configured = [s.name for s in await self._svc.list_sources() if not s.unconfigured]
                 if configured:
                     joined = " · ".join(configured)
                     identity_label = joined
                     backend_label = joined
-            except Exception:
-                pass
+            except Exception as exc:
+                # F14: a cosmetic label falling back is fine — silently
+                # swallowing the failure is not. Log at WARNING so operators
+                # see the source-listing failure without breaking the page.
+                logger.warning(
+                    "dashboard_source_labels_failed",
+                    extra={"exc_class": type(exc).__name__},
+                    exc_info=True,
+                )
 
         if not info["is_remote"]:
             return BackendCard(
@@ -482,7 +488,7 @@ class DashboardService:
                 },
             )
 
-    def _to_row(self, item: Item, now: datetime, source_by_id: dict[str, str]) -> ItemRow:
+    def _to_row(self, item: Item, now: datetime) -> ItemRow:
         due_label = None
         if item.due_at:
             due_label = format_relative_time(item.due_at, now=now)
@@ -496,17 +502,21 @@ class DashboardService:
             tag_names=(),
             due_label=due_label,
             age_label=age_label,
-            source=source_by_id.get(str(item.id), "local"),
+            source=item.source,
         )
 
-    async def _build_source_map(self, agg: AggregatorService | None) -> dict[str, str]:
-        """Map item id → source name. Empty for non-aggregator services (all 'local')."""
-        if agg is None:
+    async def _recent_source_map(
+        self, agg: AggregatorService | None, recent_events: Sequence[ActivityEvent]
+    ) -> dict[str, str]:
+        """Source name per recent-activity item id — a targeted lookup, not a scan.
+
+        Item rows carry their own ``source`` (used directly in ``_to_row``);
+        only ``ActivityEvent`` rows lack it, and there are at most a handful.
+        """
+        if agg is None or not recent_events:
             return {}
-        rows = await agg.cache.find_items_raw(
-            include_snoozed=True, include_archived=True, limit=10_000
-        )
-        return {str(r["id"]): str(r["source"]) for r in rows}
+        ids = [str(e.item_id) for e in recent_events]
+        return await agg.cache.source_map_for_ids(ids)
 
     def _project_counts(self, items: list[Item]) -> dict[ProjectId, _ProjectCount]:
         counts: dict[ProjectId, _ProjectCount] = {}

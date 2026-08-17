@@ -46,6 +46,10 @@ def _authed_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Tes
         follow_redirects=False,
     )
     assert r.status_code == 303, f"login setup failed: {r.status_code} {r.text}"
+    from notesmcp.security.session import COOKIE_NAME, CSRF_HEADER, csrf_token
+
+    cookie = client.cookies.get(COOKIE_NAME)
+    client._base_headers[CSRF_HEADER] = csrf_token(cookie, master_key=mk.value)
     return client, mk
 
 

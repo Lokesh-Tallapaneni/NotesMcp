@@ -19,8 +19,8 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.mcp_server.server import build_mcp_app
 from notesmcp.serialization import serialize_item
+from notesmcp.web.app import create_app
 
 
 async def make_service(clock: Any = None) -> AggregatorService:
@@ -40,7 +40,7 @@ async def make_service(clock: Any = None) -> AggregatorService:
 
 async def make_server(svc: AggregatorService) -> MCPServer:
     """Build an MCPServer driving the production app and complete the handshake."""
-    app = build_mcp_app(svc)
+    app = create_app(service=svc)
     server = MCPServer(app)
     await server.handle_message(
         {
@@ -97,6 +97,14 @@ async def mcp_call(server: MCPServer, tool: str, **arguments: Any) -> Any:
     if result.get("isError"):
         raise McpToolError(payload.get("code", "unknown"), payload.get("message", ""))
     return payload
+
+
+async def list_tool_names(server: MCPServer) -> set[str]:
+    """Return the set of tool names the server advertises via tools/list."""
+    resp = await server.handle_message(
+        {"jsonrpc": "2.0", "id": 999, "method": "tools/list", "params": {}}
+    )
+    return {t["name"] for t in resp["result"]["tools"]}
 
 
 async def add_item_via_service(

@@ -419,3 +419,34 @@ Pre-commit runs ruff (with `--fix`), ruff-format, mypy on `src/`, and detect-sec
 ## License
 
 Private. No license declared.
+
+
+## Deployment constraints
+
+**Run exactly one worker process.** These stores are all in-process; a second
+worker would silently see its own private copy of each and break the
+guarantees they carry:
+
+- Webhook replay cache (`_WEBHOOK_DELIVERY_SEEN`) — duplicate deliveries
+  from a retrying provider would slip through the second worker.
+- SSE subscriber registry (dashboard push, `MAX_SSE_SUBSCRIBERS` cap) —
+  events fan out only to subscribers on the same worker.
+- Agent `WakeRegistry` — `agent_recv(wait_secs>0)` on one worker misses
+  `agent_send` calls that hit another worker.
+- Rate-limit counters (`RateLimitMiddleware` in-memory backend) — a
+  600 req/min ceiling becomes N × 600 across N workers.
+- Login backoff (`_LOGIN_FAILURES`) — brute-force protection resets per
+  worker.
+- Verified-API-key cache (`_VERIFY_CACHE`) — each worker builds its own
+  cache; revoke() only clears the caller's worker.
+- Console-render summary cache (`SummaryCache`) — every worker caches
+  independently.
+
+The `notesmcp --web` entrypoint pins `workers=1`; if you front it with PM2
+keep `exec_mode: "fork"` (the default in `ecosystem.config.cjs`), not
+`"cluster"`. Scaling past one worker requires a Redis-backed
+`RateLimitBackend`, out-of-process SSE fanout, and a shared wake registry —
+none of which are implemented today.
+
+`htmx` is vendored at `src/notesmcp/web/static/htmx.min.js` (verified against
+the upstream SRI hash at vendoring time) so the dashboard works fully offline.

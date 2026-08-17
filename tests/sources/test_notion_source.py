@@ -65,7 +65,7 @@ async def test_notion_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     assert isinstance(result, SyncResult)
     assert result.outcome == "ok"
     assert result.items_upserted == 1
-    rows = await cache.find_items_raw(source="notion")
+    rows = await cache.find_item_rows(source="notion")
     assert len(rows) == 1
     assert rows[0]["external_id"] == "1a2b3c-page"
     assert rows[0]["assigned_to_me"] == 1
@@ -99,7 +99,7 @@ async def test_notion_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
         )
         result = await src.sync(since=None, identity="notion-user-uuid-1")
     assert result.outcome == "ok"
-    rows = await cache.find_items_raw(source="notion")
+    rows = await cache.find_item_rows(source="notion")
     assert len(rows) == 1
     assert rows[0]["assigned_to_me"] == 0
 
@@ -125,11 +125,11 @@ async def test_notion_sync_emits_database_project_with_title(cache: UnifiedCache
             return_value=Response(200, json={"results": [_PAGE], "has_more": False})
         )
         await src.sync(since=None, identity="notion-user-uuid-1")
-    projects = await cache.list_projects_raw(source="notion")
+    projects = await cache.list_project_rows(source="notion")
     assert len(projects) == 1
     assert projects[0]["external_id"] == "db-123"
     assert projects[0]["name"] == "Engineering Tasks"
-    rows = await cache.find_items_raw(source="notion")
+    rows = await cache.find_item_rows(source="notion")
     assert rows[0]["project_id"] == projects[0]["id"]
 
 
@@ -147,5 +147,5 @@ async def test_notion_sync_falls_back_to_db_id_when_title_missing(cache: Unified
             return_value=Response(200, json={"results": [_PAGE], "has_more": False})
         )
         await src.sync(since=None, identity="notion-user-uuid-1")
-    projects = await cache.list_projects_raw(source="notion")
+    projects = await cache.list_project_rows(source="notion")
     assert projects[0]["name"] == "db-123"

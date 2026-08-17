@@ -10,13 +10,16 @@ from platformdirs import user_data_dir
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from notesmcp.core.models import SourceName
+
 logger = logging.getLogger(__name__)
 
 # storage_backend values that map 1:1 to a source registered via
 # @source_provider(name=...). sqlite/postgres are local-storage backends with
 # no source CREDENTIAL_SCHEMA, so they are validated separately below.
+# Derived from SourceName minus LOCAL (LOCAL has no external CREDENTIAL_SCHEMA).
 _SCHEMA_DRIVEN_BACKENDS: frozenset[str] = frozenset(
-    {"github", "todoist", "azure", "notion", "dropbox", "s3", "gdrive"}
+    member.value for member in SourceName if member is not SourceName.LOCAL
 )
 
 
@@ -43,10 +46,8 @@ def _missing_env_vars_for_backend(backend: str) -> list[str]:
     Walks the source registry instead of hand-listing fields so a new required
     credential in any source schema is enforced at startup automatically.
     """
-    from notesmcp.registry import all_sources
-    from notesmcp.registry.discovery import discover_all
+    from notesmcp.sources._registry import all_sources
 
-    discover_all()
     entry = next((e for e in all_sources() if e.name == backend), None)
     if entry is None:  # pragma: no cover - guarded by storage_backend Literal
         return []

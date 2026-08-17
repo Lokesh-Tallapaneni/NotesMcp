@@ -52,7 +52,7 @@ async def test_two_repos_same_issue_number_dont_collide(cache: UnifiedCache) -> 
     issue_bar = _issue(42, "https://github.com/acme/bar/issues/42", "bar issue")
     await src._upsert_issue(issue_foo, identity=None, repo_full="acme/foo")
     await src._upsert_issue(issue_bar, identity=None, repo_full="acme/bar")
-    rows = await cache.find_items_raw(source="github")
+    rows = await cache.find_item_rows(source="github")
     external_ids = {r["external_id"] for r in rows}
     assert external_ids == {"acme/foo#42", "acme/bar#42"}
     titles_by_id = {r["external_id"]: r["title"] for r in rows}

@@ -1,0 +1,387 @@
+"""Read views over the unified cache — find_items / today / inbox / agent_context / …"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
+
+from notesmcp.aggregator._row import (
+    replace_tag_ids,
+    row_to_item,
+    row_to_project,
+    row_to_tag,
+)
+from notesmcp.aggregator.provider import SourceCard
+from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.ids import ItemId, TagId
+from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.views import (
+    ActivityEvent,
+    ItemView,
+    ReviewBuckets,
+    SearchHit,
+    TodayBuckets,
+    classify_activity,
+)
+
+if TYPE_CHECKING:
+    from notesmcp.aggregator.sync import SyncCollaborator
+    from notesmcp.cache.unified import UnifiedCache
+
+logger = logging.getLogger(__name__)
+
+Clock = Callable[[], datetime]
+
+# Caps on agent_context() bucket sizes — keeps the briefing payload bounded.
+AGENT_CONTEXT_PRIMARY_CAP = 50
+AGENT_CONTEXT_INBOX_CAP = 25
+AGENT_CONTEXT_STALE_CAP = 25
+AGENT_CONTEXT_RECENTLY_DONE_CAP = 10
+AGENT_CONTEXT_STALE_MIN_AGE_DAYS = 14
+
+
+@dataclass(frozen=True, slots=True)
+class AgentContextCounts:
+    overdue: int
+    due_today: int
+    inbox: int
+    assigned_to_me: int
+    stale: int
+    sources_healthy: int
+    sources_amber: int
+    sources_red: int
+    sources_grey: int
+
+
+@dataclass(frozen=True, slots=True)
+class AgentContext:
+    """One-shot briefing across overdue / due-today / assigned / inbox / stale + source health."""
+
+    generated_at: str
+    overdue: tuple[Item, ...]
+    due_today: tuple[Item, ...]
+    snoozed_waking_today: tuple[Item, ...]
+    recently_done: tuple[Item, ...]
+    inbox: tuple[Item, ...]
+    assigned_to_me: tuple[Item, ...]
+    stale: tuple[Item, ...]
+    sources: tuple[SourceCard, ...]
+    counts: AgentContextCounts
+    partial: bool = False
+
+
+class ViewsCollaborator:
+    """Composes the read/briefing views the routes and MCP tools consume."""
+
+    def __init__(
+        self,
+        *,
+        cache: UnifiedCache,
+        clock: Clock,
+        sync: SyncCollaborator,
+        list_sources: Callable[[], Awaitable[list[SourceCard]]],
+    ) -> None:
+        self._cache = cache
+        self._clock = clock
+        self._sync = sync
+        self._list_sources = list_sources
+
+    async def find_items(
+        self, query: ItemQuery | None = None, *, source: str | None = None
+    ) -> list[Item]:
+        q = query or ItemQuery()
+        rows = await self._cache.find_item_rows(
+            source=source,
+            is_task=q.is_task,
+            done=q.done,
+            due_before=q.due_before,
+            due_after=q.due_after,
+            include_snoozed=q.include_snoozed,
+            include_archived=q.include_archived,
+            project_id=q.project_id,
+            tag_ids=frozenset(q.tag_ids) if q.tag_ids else None,
+            ready_only=q.ready_only,
+            order_by=q.order_by,
+            order=q.order,
+            limit=q.limit,
+            offset=q.offset,
+        )
+        return [row_to_item(r) for r in rows]
+
+    async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
+        rows = await self._cache.find_item_rows(source=source, assigned_to_me=True)
+        return [row_to_item(r) for r in rows]
+
+    async def get_item(self, item_id: ItemId) -> ItemView:
+        row = await self._cache.get_item_row(str(item_id))
+        if row is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        item = row_to_item(row)
+        project_name: str | None = None
+        if item.project_id is not None:
+            proj = await self._cache.get_project_row(str(item.project_id))
+            project_name = proj["name"] if proj else None
+        tag_id_list = await self._cache.get_item_tag_ids(str(item_id))
+        all_tags = await self._cache.list_tag_rows()
+        tags_by_id = {t["id"]: t["name"] for t in all_tags}
+        tag_names = tuple(sorted(tags_by_id[tid] for tid in tag_id_list if tid in tags_by_id))
+        blockers = tuple(ItemId(b) for b in await self._cache.list_blockers(item_id=str(item_id)))
+        blocked_by = tuple(
+            ItemId(b) for b in await self._cache.list_blocked_by(item_id=str(item_id))
+        )
+        item_with_tags = replace_tag_ids(item, frozenset(TagId(t) for t in tag_id_list))
+        return ItemView(
+            item=item_with_tags,
+            project_name=project_name,
+            tag_names=tag_names,
+            blockers=blockers,
+            blocked_by=blocked_by,
+        )
+
+    async def list_projects(
+        self, *, include_archived: bool = False, source: str | None = None
+    ) -> list[Project]:
+        rows = await self._cache.list_project_rows(source=source)
+        projects = [row_to_project(r) for r in rows]
+        if not include_archived:
+            projects = [p for p in projects if not p.archived]
+        return projects
+
+    async def list_tags(self) -> list[Tag]:
+        rows = await self._cache.list_tag_rows()
+        return [row_to_tag(r) for r in rows]
+
+    async def search(self, text: str, limit: int = 50, *, source: str | None = None) -> list[Item]:
+        rows = await self._cache.search_item_rows(text, limit=limit, source=source)
+        return [row_to_item(r) for r in rows]
+
+    async def search_with_snippets(
+        self, text: str, limit: int = 50, *, source: str | None = None
+    ) -> list[SearchHit]:
+        pairs = await self._cache.search_items_with_snippets(text, limit=limit, source=source)
+        return [SearchHit(item=row_to_item(r), snippet=snip) for r, snip in pairs]
+
+    async def review(self, since: datetime) -> ReviewBuckets:
+        all_items = await self.find_items(ItemQuery(limit=10_000))
+        created = [i for i in all_items if i.created_at >= since]
+        completed = [
+            i for i in all_items if i.done and i.done_at is not None and i.done_at >= since
+        ]
+        still_open = [i for i in all_items if i.is_task and not i.done]
+        stale = [i for i in still_open if i.updated_at < since]
+        return ReviewBuckets(
+            created=tuple(created),
+            completed=tuple(completed),
+            still_open=tuple(still_open),
+            stale=tuple(stale),
+        )
+
+    async def today(self, *, source: str | None = None) -> TodayBuckets:
+        now = self._clock()
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        tomorrow = start + timedelta(days=1)
+        yesterday = start - timedelta(days=1)
+        overdue = await self.find_items(
+            ItemQuery(is_task=True, done=False, due_before=start, order_by="due", order="asc"),
+            source=source,
+        )
+        due_today = await self.find_items(
+            ItemQuery(
+                is_task=True,
+                done=False,
+                due_after=start,
+                due_before=tomorrow,
+                order_by="due",
+                order="asc",
+            ),
+            source=source,
+        )
+        snoozed_all = await self.find_items(ItemQuery(include_snoozed=True), source=source)
+        snoozed_waking_today = [
+            i
+            for i in snoozed_all
+            if i.snoozed_until is not None and start <= i.snoozed_until < tomorrow
+        ]
+        recent_done = await self.find_items(ItemQuery(is_task=True, done=True), source=source)
+        recently_done = [i for i in recent_done if i.done_at is not None and i.done_at >= yesterday]
+        return TodayBuckets(
+            overdue=tuple(overdue),
+            due_today=tuple(due_today),
+            snoozed_waking_today=tuple(snoozed_waking_today),
+            recently_done=tuple(recently_done),
+        )
+
+    async def inbox(self, *, source: str | None = None) -> list[Item]:
+        items = await self.find_items(ItemQuery(limit=10_000), source=source)
+        return [i for i in items if i.project_id is None]
+
+    async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
+        return await self.find_items(
+            ItemQuery(is_task=True, done=False, ready_only=True, limit=limit),
+            source=source,
+        )
+
+    async def stale_open_tasks(
+        self, min_age_days: int, limit: int = 50, *, source: str | None = None
+    ) -> list[Item]:
+        if min_age_days < 1:
+            raise ValidationError(field="min_age_days", reason="must be >= 1")
+        if limit < 1:
+            raise ValidationError(field="limit", reason="must be >= 1")
+        cutoff = self._clock() - timedelta(days=min_age_days)
+        rows = await self.find_items(
+            ItemQuery(
+                is_task=True,
+                done=False,
+                order_by="updated",
+                order="asc",
+                limit=limit * 5,
+            ),
+            source=source,
+        )
+        return [it for it in rows if it.updated_at < cutoff][:limit]
+
+    async def recent_activity(
+        self, limit: int = 10, *, source: str | None = None
+    ) -> list[ActivityEvent]:
+        rows = await self.find_items(
+            ItemQuery(
+                order_by="updated",
+                order="desc",
+                limit=max(limit * 3, 30),
+                include_archived=True,
+                include_snoozed=True,
+            ),
+            source=source,
+        )
+        events: list[ActivityEvent] = []
+        for it in rows:
+            kind, when = classify_activity(it)
+            events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
+        events.sort(key=lambda e: e.occurred_at, reverse=True)
+        return events[:limit]
+
+    async def agent_context(self) -> AgentContext:
+        """Compose a single LLM-friendly briefing across all sources.
+
+        Dedup priority order: overdue > due_today > assigned_to_me > inbox > stale.
+        An item that satisfies multiple buckets appears only in the highest-priority one.
+        Returns partial=True if any sub-query failed; the affected bucket is empty.
+        """
+        # On-access freshness trigger — non-blocking. The briefing reflects
+        # whatever is currently cached; freshly-scheduled syncs land on the
+        # next call. Failures here must not crash the briefing.
+        try:
+            await self._sync.kick_stale_syncs()
+        except Exception:
+            logger.warning("agent_context_kick_failed", exc_info=True)
+        sub_labels = ("today", "inbox", "assigned_to_me", "stale_open_tasks", "list_sources")
+        raw = await asyncio.gather(
+            self.today(),
+            self.inbox(),
+            self.find_assigned_to_me(source=None),
+            self.stale_open_tasks(min_age_days=AGENT_CONTEXT_STALE_MIN_AGE_DAYS),
+            self._list_sources(),
+            return_exceptions=True,
+        )
+        partial = False
+        for label, result in zip(sub_labels, raw, strict=True):
+            if isinstance(result, BaseException):
+                partial = True
+                logger.warning(
+                    "agent_context_subcall_failed",
+                    extra={"sub_call": label, "exc_class": type(result).__name__},
+                )
+
+        today_buckets = (
+            raw[0]
+            if not isinstance(raw[0], BaseException)
+            else TodayBuckets(overdue=(), due_today=(), snoozed_waking_today=(), recently_done=())
+        )
+        inbox_items: list[Item] = [] if isinstance(raw[1], BaseException) else raw[1]
+        assigned_items: list[Item] = [] if isinstance(raw[2], BaseException) else raw[2]
+        stale_items: list[Item] = [] if isinstance(raw[3], BaseException) else raw[3]
+        source_cards: list[SourceCard] = [] if isinstance(raw[4], BaseException) else raw[4]
+
+        seen: set[ItemId] = set()
+
+        def take(items: Iterable[Item], cap: int) -> tuple[Item, ...]:
+            picked: list[Item] = []
+            for it in items:
+                if it.id in seen:
+                    continue
+                seen.add(it.id)
+                picked.append(it)
+                if len(picked) >= cap:
+                    break
+            return tuple(picked)
+
+        # Cap by oldest-due-first for time-sensitive buckets so the most-overdue
+        # / earliest-due items survive cap pressure rather than being dropped.
+        far_future = datetime.max.replace(tzinfo=UTC)
+
+        def by_due_asc(items: Iterable[Item]) -> list[Item]:
+            return sorted(items, key=lambda i: i.due_at if i.due_at is not None else far_future)
+
+        def newest_first(items: Iterable[Item]) -> list[Item]:
+            return sorted(items, key=lambda i: i.updated_at, reverse=True)
+
+        overdue = take(by_due_asc(today_buckets.overdue), AGENT_CONTEXT_PRIMARY_CAP)
+        due_today = take(by_due_asc(today_buckets.due_today), AGENT_CONTEXT_PRIMARY_CAP)
+        assigned_to_me = take(newest_first(assigned_items), AGENT_CONTEXT_PRIMARY_CAP)
+        # inbox and stale: preserve the order returned by the underlying call.
+        inbox_dedup = take(inbox_items, AGENT_CONTEXT_INBOX_CAP)
+        stale = take(stale_items, AGENT_CONTEXT_STALE_CAP)
+
+        # Reference lists — overlap with the above by design.
+        recently_done = tuple(
+            newest_first(today_buckets.recently_done)[:AGENT_CONTEXT_RECENTLY_DONE_CAP]
+        )
+        snoozed_waking_today = tuple(today_buckets.snoozed_waking_today)
+
+        sources_healthy = sum(1 for c in source_cards if c.health == "green")
+        sources_amber = sum(1 for c in source_cards if c.health == "amber")
+        sources_red = sum(1 for c in source_cards if c.health == "red")
+        sources_grey = sum(1 for c in source_cards if c.health == "grey")
+
+        counts = AgentContextCounts(
+            overdue=len(overdue),
+            due_today=len(due_today),
+            inbox=len(inbox_dedup),
+            assigned_to_me=len(assigned_to_me),
+            stale=len(stale),
+            sources_healthy=sources_healthy,
+            sources_amber=sources_amber,
+            sources_red=sources_red,
+            sources_grey=sources_grey,
+        )
+
+        return AgentContext(
+            generated_at=datetime.now(UTC).isoformat(),
+            overdue=overdue,
+            due_today=due_today,
+            snoozed_waking_today=snoozed_waking_today,
+            recently_done=recently_done,
+            inbox=inbox_dedup,
+            assigned_to_me=assigned_to_me,
+            stale=stale,
+            sources=tuple(source_cards),
+            counts=counts,
+            partial=partial,
+        )
+
+
+__all__ = [
+    "AGENT_CONTEXT_INBOX_CAP",
+    "AGENT_CONTEXT_PRIMARY_CAP",
+    "AGENT_CONTEXT_RECENTLY_DONE_CAP",
+    "AGENT_CONTEXT_STALE_CAP",
+    "AGENT_CONTEXT_STALE_MIN_AGE_DAYS",
+    "AgentContext",
+    "AgentContextCounts",
+    "ViewsCollaborator",
+]

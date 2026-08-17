@@ -49,3 +49,36 @@ def test_post_blank_clears(authed_client):  # type: ignore[no-untyped-def]
     )
     r = authed_client.get("/settings/security")
     assert "10.0.0.0/8" not in r.text
+
+
+# --- N-011 regression: CSRF enforcement on settings POSTs ------------------
+
+
+def test_settings_post_without_csrf_token_is_rejected(authed_client) -> None:
+    """A valid session but no CSRF token must 403 (forged cross-site POST)."""
+    from notesmcp.security.session import CSRF_HEADER
+
+    saved = authed_client._base_headers.pop(CSRF_HEADER, None)
+    try:
+        r = authed_client.post(
+            "/settings/security",
+            data={"require_master_key_for_dashboard": "on"},
+            follow_redirects=False,
+        )
+        assert r.status_code == 403
+        assert "csrf" in r.text.lower()
+    finally:
+        if saved is not None:
+            authed_client._base_headers[CSRF_HEADER] = saved
+
+
+def test_settings_post_with_wrong_csrf_token_is_rejected(authed_client) -> None:
+    from notesmcp.security.session import CSRF_HEADER
+
+    authed_client._base_headers[CSRF_HEADER] = "forged-token"
+    r = authed_client.post(
+        "/settings/security",
+        data={"require_master_key_for_dashboard": "on"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 403

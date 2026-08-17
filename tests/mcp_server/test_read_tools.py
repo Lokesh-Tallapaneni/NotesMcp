@@ -43,7 +43,7 @@ async def test_find_items_returns_shape(server_and_service) -> None:  # type: ig
 async def test_get_item_expanded() -> None:
     svc = await make_service(clock=_fixed_clock)
     server = await make_server(svc)
-    p = await mcp_call(server, "create_project", name="Work")
+    p = await mcp_call(server, "manage_project", action="create", name="Work")
     item = await add_item_via_service(svc, title="x", project_id=p["id"], tags=["foo"])
     view = await mcp_call(server, "get_item", item_id=item["id"])
     assert view["project_name"] == "Work"
@@ -67,8 +67,9 @@ async def test_today_shape(server_and_service) -> None:  # type: ignore[no-untyp
 async def test_inbox(server_and_service) -> None:  # type: ignore[no-untyped-def]
     server, svc = server_and_service
     await add_item_via_service(svc, title="orphan")
-    out = await mcp_call(server, "inbox")
-    assert len(out["items"]) == 1
+    # inbox is HTTP-only now; find_items with no project filter is the agent path.
+    out = await mcp_call(server, "find_items")
+    assert any(i["title"] == "orphan" for i in out["items"])
 
 
 async def test_review_shape(server_and_service) -> None:  # type: ignore[no-untyped-def]

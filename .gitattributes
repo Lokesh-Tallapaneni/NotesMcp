@@ -1,0 +1,46 @@
+# Freeze line-ending behaviour so Windows / macOS / Linux checkouts
+# don't create phantom "modified" diffs. Text files use LF on disk in
+# the working tree AND in the git blob store; git no longer converts
+# on checkout regardless of core.autocrlf.
+
+* text=auto eol=lf
+
+# Explicit for the file types this project actually ships. Extends the
+# blanket rule above — kept for readability.
+*.py       text eol=lf
+*.pyi      text eol=lf
+*.html     text eol=lf
+*.css      text eol=lf
+*.js       text eol=lf
+*.json     text eol=lf
+*.toml     text eol=lf
+*.yaml     text eol=lf
+*.yml      text eol=lf
+*.md       text eol=lf
+*.sql      text eol=lf
+*.txt      text eol=lf
+*.cfg      text eol=lf
+*.ini      text eol=lf
+*.lock     text eol=lf
+*.sh       text eol=lf
+Dockerfile text eol=lf
+
+# Windows launchers stay CRLF.
+*.bat      text eol=crlf
+*.cmd      text eol=crlf
+*.ps1      text eol=crlf
+
+# Binaries — never touched.
+*.png      binary
+*.jpg      binary
+*.jpeg     binary
+*.gif      binary
+*.webp     binary
+*.ico      binary
+*.pdf      binary
+*.woff     binary
+*.woff2    binary
+*.zip      binary
+*.gz       binary
+*.tar      binary
+*.db       binary

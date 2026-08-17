@@ -28,7 +28,36 @@ if TYPE_CHECKING:
 
 _DISABLE_ENV = "NOTESMCP_DISABLE_GATING"
 
+# Paths exempt from the ENTIRE gate: /health must stay probeable by load
+# balancers, and provider webhooks authenticate via HMAC signatures (they
+# carry no cookies and arrive from provider IP ranges the operator cannot
+# reasonably allowlist). Static assets are needed to render the login page.
+_GATE_EXEMPT_PREFIXES: tuple[str, ...] = ("/webhooks/", "/static/")
+_GATE_EXEMPT_EXACT: frozenset[str] = frozenset({"/health"})
+
+# Paths exempt from the MASTER-KEY SESSION check only (IP/origin checks still
+# apply): the API and MCP surfaces authenticate via the API-key middleware,
+# not browser session cookies — gating them on a cookie would break every
+# non-browser client the moment the dashboard gate is enabled.
+_SESSION_EXEMPT_PREFIXES: tuple[str, ...] = ("/api/", "/mcp")
+
 Gate = Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]
+
+
+def resolve_master_key(request: Request) -> str:
+    """Return the active master key: ``app.state.master_key`` first, env fallback.
+
+    The key legitimately originates from three places (env var, ``master.key``
+    file, first-boot auto-generation — see ``credentials/master_key.py``).
+    ``create_app`` stores the resolved ``MasterKey`` on ``app.state``; reading
+    the env var alone would wrongly treat file/auto-sourced keys as absent.
+    """
+    state = getattr(getattr(request, "app", None), "state", None)
+    mk_obj = getattr(state, "master_key", None)
+    value = getattr(mk_obj, "value", None)
+    if value:
+        return str(value)
+    return os.environ.get("NOTESMCP_MASTER_KEY", "")
 
 
 def _is_disabled() -> bool:
@@ -36,10 +65,19 @@ def _is_disabled() -> bool:
 
 
 def _client_ip(request: Request, *, trust_proxy: bool) -> str:
+    """Return the client IP the allowlist should check.
+
+    With ``trust_proxy=True`` we consult ``X-Forwarded-For`` and take the
+    RIGHT-most entry — the value our immediate trusted proxy appended. The
+    left-most entry is attacker-controlled (a client can send
+    ``X-Forwarded-For: 10.0.0.1`` before hitting the proxy, and every proxy
+    in the chain APPENDS its observed peer), so trusting it would let any
+    remote client trivially satisfy an IP allowlist.
+    """
     if trust_proxy:
         xff: str | None = request.headers.get("x-forwarded-for")
         if xff:
-            return xff.split(",")[0].strip()
+            return xff.rsplit(",", 1)[-1].strip()
     client = getattr(request, "client", None)
     host = getattr(client, "host", None)
     return str(host) if host else ""
@@ -94,6 +132,15 @@ def session_expired_response(exc: SessionExpired) -> Response:
     )
 
 
+def _session_check_applies(path: str) -> bool:
+    """True if the master-key session check covers ``path``.
+
+    Only browser-facing dashboard pages are session-gated; API/MCP surfaces
+    carry their own API-key auth and never hold a session cookie.
+    """
+    return not any(path == p.rstrip("/") or path.startswith(p) for p in _SESSION_EXEMPT_PREFIXES)
+
+
 def _check(request: Request, cfg: AppSettings) -> None:
     """Raise Forbidden or SessionExpired if `request` fails any active check."""
     path = request.url.path
@@ -102,8 +149,8 @@ def _check(request: Request, cfg: AppSettings) -> None:
         raise Forbidden(reason="ip_not_allowed")
     if not _origin_allowed(_request_origin(request), cfg.allowed_origins):
         raise Forbidden(reason="origin_not_allowed")
-    if cfg.require_master_key_for_dashboard:
-        mk = os.environ.get("NOTESMCP_MASTER_KEY", "")
+    if cfg.require_master_key_for_dashboard and _session_check_applies(path):
+        mk = resolve_master_key(request)
         cookie = request.cookies.get(COOKIE_NAME)
         if not verify(cookie, master_key=mk):
             raise SessionExpired(next_path=path)
@@ -133,6 +180,10 @@ def build_gate(store: AppSettingsStore) -> Gate:
         # The login route is always reachable so the operator can sign in.
         if path.startswith("/settings/login"):
             return await call_next(request)
+        # Liveness, HMAC-verified webhooks, and static assets bypass the gate
+        # entirely — see _GATE_EXEMPT_* rationale above.
+        if path in _GATE_EXEMPT_EXACT or path.startswith(_GATE_EXEMPT_PREFIXES):
+            return await call_next(request)
 
         try:
             _check(request, cfg)
@@ -149,5 +200,6 @@ def build_gate(store: AppSettingsStore) -> Gate:
 __all__ = [
     "build_gate",
     "forbidden_response",
+    "resolve_master_key",
     "session_expired_response",
 ]

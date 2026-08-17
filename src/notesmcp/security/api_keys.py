@@ -32,6 +32,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
@@ -80,6 +81,39 @@ def _hash_secret(secret: str) -> bytes:
 
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
+
+
+# In-process TTL cache for verified tokens — bounds the per-request DB
+# cost of api-key auth. The 600 req/min default rate limit would otherwise
+# translate to 600 DB point-lookups per client per minute per key just
+# for auth, hammering the Postgres pool. Keyed on sha256(secret) bytes so
+# a submitted-wrong-secret request never cache-hits a different key's
+# APIKey. TTL is also the revocation window — a revoked key keeps
+# authenticating for at most _VERIFY_TTL_SECS after revocation.
+_VERIFY_TTL_SECS: Final[float] = 60.0
+_VERIFY_CACHE_MAX: Final[int] = 4096
+_VERIFY_CACHE: dict[bytes, tuple[APIKey, float]] = {}
+
+
+def _trim_verify_cache_if_full() -> None:
+    """Approximate-LRU: at cap, drop the oldest half of entries.
+
+    Same drop-oldest-half strategy as _LOGIN_FAILURES /
+    WakeRegistry._events / _WEBHOOK_DELIVERY_SEEN — dict is insertion-
+    ordered on py3.7+, so `list(...)` gives us LRU-ish order cheaply.
+    """
+    if len(_VERIFY_CACHE) < _VERIFY_CACHE_MAX:
+        return
+    to_drop = len(_VERIFY_CACHE) - (_VERIFY_CACHE_MAX // 2)
+    for old_key in list(_VERIFY_CACHE)[:to_drop]:
+        _VERIFY_CACHE.pop(old_key, None)
+
+
+def clear_verify_cache() -> None:
+    """Drop every cached verification. Called from revoke() so a freshly
+    revoked key stops authenticating immediately instead of after TTL.
+    """
+    _VERIFY_CACHE.clear()
 
 
 def parse_token(raw: str) -> tuple[str, str] | None:
@@ -133,11 +167,25 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
 
     On success the row's ``last_used_at`` is stamped. Constant-time hash
     comparison is the load-bearing security property.
+
+    Cache-hit fast path skips the DB entirely — see _VERIFY_CACHE. The
+    revoked/last_used consequences of that skip are: a revoked key keeps
+    authenticating for up to _VERIFY_TTL_SECS after revocation (mitigated
+    by clear_verify_cache() from revoke()); last_used_at only stamps on
+    cache-miss (accurate to within one TTL window, plenty for the human
+    "when was this key last used" question the UI answers).
     """
     parsed = parse_token(token)
     if parsed is None:
         return None
     prefix, secret = parsed
+    secret_hash = _hash_secret(secret)
+
+    now_mono = time.monotonic()
+    cached = _VERIFY_CACHE.get(secret_hash)
+    if cached is not None and cached[1] > now_mono:
+        return cached[0]
+
     async with cache.connect() as conn:
         async with conn.execute(
             "SELECT secret_sha256, label, created_at, last_used_at, revoked_at "
@@ -148,7 +196,7 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
         if row is None:
             return None
         stored_hash, label, created_at, _last_used_at, revoked_at = row
-        if not hmac.compare_digest(bytes(stored_hash), _hash_secret(secret)):
+        if not hmac.compare_digest(bytes(stored_hash), secret_hash):
             return None
         # Stamp last_used_at. Best-effort; a failure here shouldn't deny access.
         now = _now_iso()
@@ -161,13 +209,16 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
                 extra={"prefix": prefix},
                 exc_info=True,
             )
-        return APIKey(
+        key = APIKey(
             prefix=prefix,
             label=label,
             created_at=created_at,
             last_used_at=now,
             revoked_at=revoked_at,
         )
+        _trim_verify_cache_if_full()
+        _VERIFY_CACHE[secret_hash] = (key, now_mono + _VERIFY_TTL_SECS)
+        return key
 
 
 async def list_keys(cache: UnifiedCache) -> list[APIKey]:
@@ -203,6 +254,13 @@ async def revoke(cache: UnifiedCache, *, prefix: str) -> bool:
         )
         affected = cur.rowcount
     if affected:
+        # Clear the verify cache so the revoked key stops authenticating
+        # immediately instead of after _VERIFY_TTL_SECS. Whole-cache clear
+        # (not per-key) because the cache is keyed on secret_hash and we
+        # only have the prefix here — reverse-lookup would need a second
+        # index we don't want to maintain. Cache re-fills lazily on next
+        # verify() call per key; not a hot path.
+        clear_verify_cache()
         logger.info("api_key_revoked", extra={"prefix": prefix})
     return bool(affected)
 
@@ -220,6 +278,7 @@ async def has_any_active_key(cache: UnifiedCache) -> bool:
 __all__ = [
     "APIKey",
     "MintedKey",
+    "clear_verify_cache",
     "has_any_active_key",
     "list_keys",
     "mint",

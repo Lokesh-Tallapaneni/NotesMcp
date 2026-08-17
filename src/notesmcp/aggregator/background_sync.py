@@ -14,8 +14,8 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from notesmcp.aggregator.errors import RateLimitFloorReached
-from notesmcp.aggregator.provider import is_local
+from notesmcp.core.errors import RateLimitFloorReached
+from notesmcp.core.models import is_local
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.service import AggregatorService

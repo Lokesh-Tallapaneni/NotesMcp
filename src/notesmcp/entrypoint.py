@@ -1,0 +1,163 @@
+"""Single console entry point — one binary, three modes selected by flag.
+
+The only entry declared in ``pyproject.toml`` is ``notesmcp``. Modes:
+
+    notesmcp                # stdio MCP subprocess (default — matches how
+                            # desktop MCP clients spawn a child and pipe
+                            # JSON-RPC through it)
+    notesmcp --web          # full web app (uvicorn + dashboard + /mcp HTTP
+                            # + WebSocket + SSE)
+    notesmcp --doctor       # print resolved settings + run migrations,
+                            # exit. No server.
+
+All three modes share ``build_service`` and ``mount_all`` — every operation
+is registered identically on the surfaces that expose it. The differences
+between modes are only: transport (stdio pipe vs uvicorn HTTP vs none),
+the web-only routes/middleware, and the asyncio event-loop policy on
+Windows (Proactor for stdio, Selector for uvicorn+psycopg3).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+from collections.abc import Sequence
+
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.bootstrap import build_service
+from notesmcp.config import Settings
+from notesmcp.logging_setup import configure_logging
+from notesmcp.web.app import create_app
+
+logger = logging.getLogger(__name__)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Dispatch to stdio (default), web, or doctor based on flags."""
+    parser = argparse.ArgumentParser(
+        prog="notesmcp",
+        description=(
+            "NotesMCP — multi-source item aggregator. Default is the stdio "
+            "MCP subprocess (what desktop MCP clients spawn). --web boots "
+            "the full web app; --doctor prints settings + runs migrations "
+            "and exits."
+        ),
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--web",
+        action="store_true",
+        help="Run the full web app (uvicorn + dashboard + /mcp HTTP + WebSocket + SSE).",
+    )
+    mode.add_argument(
+        "--doctor",
+        action="store_true",
+        help="Print resolved settings (redacted) + run migrations, then exit.",
+    )
+    args = parser.parse_args(argv)
+    if args.doctor:
+        _run_doctor()
+    elif args.web:
+        _run_web()
+    else:
+        _run_stdio()
+
+
+# --- stdio mode -----------------------------------------------------------
+
+
+def _run_stdio() -> None:
+    """Start the stdio MCP subprocess.
+
+    On Windows keeps the default Proactor event loop — stdin reader needs it.
+    Postgres async requires Selector, so Postgres is unsupported here on
+    Windows; use ``--web`` (which flips to Selector) if you need Postgres
+    on Windows.
+    """
+    asyncio.run(_stdio_async())
+
+
+async def _stdio_async() -> None:
+    settings = Settings()
+    configure_logging(level=settings.log_level, fmt=settings.log_format)
+    service, master_key = await build_service(settings)
+    if isinstance(service, AggregatorService):
+        service.start_background_sync()
+    # Same create_app() the web mode uses — the ONLY difference between the
+    # two modes is the mount_mcp transport arg on the next line. HTTP
+    # middleware and web routes are registered but nothing listens on them
+    # in stdio mode (no uvicorn), so they cost only the boot-time
+    # registration.
+    app = create_app(service=service, settings=settings, master_key=master_key)
+    try:
+        await app.mount_mcp(transport="stdio")
+    finally:
+        if isinstance(service, AggregatorService):
+            await service.stop_background_sync()
+
+
+# --- web mode -------------------------------------------------------------
+
+
+def _run_web() -> None:
+    """Start the full web application.
+
+    On Windows flips the event loop to Selector so psycopg3 async works.
+    The stdio reader is not used in this mode, so losing Proactor is fine.
+    """
+    import uvicorn
+
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+    settings = Settings()
+    configure_logging(level=settings.log_level, fmt=settings.log_format)
+
+    async def _serve() -> None:
+        # Build adapter + service inside the running event loop so
+        # aiosqlite/psycopg connections are tied to the loop that will
+        # actually drive them. Veloce is ASGI-compatible; uvicorn drives it
+        # the same way it drives FastAPI/Starlette.
+        service, master_key = await build_service(settings)
+        if isinstance(service, AggregatorService):
+            service.start_background_sync()
+        app = create_app(service=service, settings=settings, master_key=master_key)
+        # Same create_app() as stdio — only the transport differs: HTTP
+        # here (so remote MCP clients can hit /mcp over the network).
+        app.mount_mcp(transport="http", path="/mcp")
+        # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE
+        # subscriber registry, and agent WakeRegistry are process-local.
+        # Running multiple workers would silently break replay protection,
+        # SSE fan-out, and agent wake-ups. workers=1 is pinned here; anyone
+        # bypassing this entrypoint (uvicorn CLI, PM2 cluster mode) must
+        # keep a single process — see README "Deployment".
+        config = uvicorn.Config(
+            app,
+            host=settings.web_host,
+            port=settings.web_port,
+            log_config=None,
+            workers=1,
+        )
+        logger.info("single_process_mode", extra={"reason": "in-process state registries"})
+        await uvicorn.Server(config).serve()
+
+    asyncio.run(_serve())
+
+
+# --- doctor mode ----------------------------------------------------------
+
+
+def _run_doctor() -> None:
+    """Print resolved settings (redacted) + run migrations, then exit."""
+    from notesmcp.doctor import run_doctor
+
+    sys.exit(asyncio.run(run_doctor()))
+
+
+__all__ = ["main"]
+
+
+if __name__ == "__main__":
+    main()
