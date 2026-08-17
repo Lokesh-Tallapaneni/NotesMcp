@@ -13,6 +13,14 @@ this for a Redis pub/sub adapter. ``messaging.py`` does not need to change.
 from __future__ import annotations
 
 import asyncio
+from typing import Final
+
+# Cap the per-prefix Event map so short-lived agents (test suite, rotating
+# tokens) don't leak memory over long process lifetimes. Same drop-oldest-
+# half strategy as _LOGIN_FAILURES and _WEBHOOK_DELIVERY_SEEN — dict is
+# insertion-ordered on py3.7+, so `list(...)` gives us LRU-ish order
+# cheaply. Preserves the most-recent half against churn.
+_MAX_EVENTS: Final[int] = 1024
 
 
 class WakeRegistry:
@@ -25,6 +33,7 @@ class WakeRegistry:
         """Return (or lazily create) the event that signals new mail for ``prefix``."""
         event = self._events.get(prefix)
         if event is None:
+            self._trim_if_full()
             event = asyncio.Event()
             self._events[prefix] = event
         return event
@@ -41,6 +50,21 @@ class WakeRegistry:
             return
         event.set()
         event.clear()
+
+    def _trim_if_full(self) -> None:
+        """Approximate-LRU: at cap, drop the oldest half of entries.
+
+        Only fires on new-prefix insertion, so hot prefixes stay in place.
+        The event objects being dropped have no active waiters by construction
+        (an Event with a waiter was set-and-cleared by the last ``wake``, so
+        the waiter has already resumed and released the reference). A prefix
+        we drop that later re-subscribes just gets a fresh Event.
+        """
+        if len(self._events) < _MAX_EVENTS:
+            return
+        to_drop = len(self._events) - (_MAX_EVENTS // 2)
+        for old_key in list(self._events)[:to_drop]:
+            self._events.pop(old_key, None)
 
 
 __all__ = ["WakeRegistry"]

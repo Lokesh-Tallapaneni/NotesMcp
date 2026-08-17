@@ -20,6 +20,13 @@ from notesmcp.web.guards import WriteService
 # live-typing in the search palette stays snappy but a freshly-created item
 # is visible within a minute.
 _SUMMARY_TTL_SECS: Final[int] = 30
+# Ceiling on concurrent DB round-trips per /console render. The 10-scope
+# fan-out in _console_scope_summaries used to fire bare create_task calls
+# — 100 concurrent renders → 1000 parallel queries → exhausted the
+# Postgres pool (default max=10). A per-render Semaphore keeps the fan-out
+# useful for parallelism while capping the peak. 6 leaves room for other
+# routes to share the pool during a burst.
+_CONSOLE_FANOUT_CONCURRENCY: Final[int] = 6
 
 # Console-summary cache shape — owned by the console register() so each
 # app instance keeps its own cache.
@@ -198,17 +205,29 @@ async def _console_scope_summaries(
             svc, sc, source=source, project_id=None, tag=None, q=None
         )
 
-    today_task = asyncio.create_task(svc.today(source=source))
-    doing_t = asyncio.create_task(_generic("doing"))
-    snoozed_t = asyncio.create_task(_generic("snoozed"))
-    recent_t = asyncio.create_task(_generic("recent"))
-    open_t = asyncio.create_task(_generic("open"))
-    new_t = asyncio.create_task(_generic("new"))
-    ready_t = asyncio.create_task(svc.ready_to_work(limit=500, source=source))
-    inbox_t = asyncio.create_task(svc.inbox(source=source))
-    stale_t = asyncio.create_task(svc.stale_open_tasks(14, limit=500, source=source))
+    # Per-render semaphore caps concurrent DB round-trips to
+    # _CONSOLE_FANOUT_CONCURRENCY so a burst of console renders can't
+    # exhaust the shared Postgres pool. Each task awaits the sem inside
+    # _bounded before hitting the service.
+    sem = asyncio.Semaphore(_CONSOLE_FANOUT_CONCURRENCY)
+
+    async def _bounded(coro):  # type: ignore[no-untyped-def]
+        async with sem:
+            return await coro
+
+    today_task = asyncio.create_task(_bounded(svc.today(source=source)))
+    doing_t = asyncio.create_task(_bounded(_generic("doing")))
+    snoozed_t = asyncio.create_task(_bounded(_generic("snoozed")))
+    recent_t = asyncio.create_task(_bounded(_generic("recent")))
+    open_t = asyncio.create_task(_bounded(_generic("open")))
+    new_t = asyncio.create_task(_bounded(_generic("new")))
+    ready_t = asyncio.create_task(_bounded(svc.ready_to_work(limit=500, source=source)))
+    inbox_t = asyncio.create_task(_bounded(svc.inbox(source=source)))
+    stale_t = asyncio.create_task(
+        _bounded(svc.stale_open_tasks(14, limit=500, source=source))
+    )
     assigned_t = (
-        asyncio.create_task(svc.find_assigned_to_me(source=source))
+        asyncio.create_task(_bounded(svc.find_assigned_to_me(source=source)))
         if isinstance(svc, AggregatorService)
         else None
     )

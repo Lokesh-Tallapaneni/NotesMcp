@@ -32,6 +32,7 @@ from notesmcp.agents.messaging import (
     AGENT_MESSAGE_EVENT_TYPE,
     LOOPBACK_PREFIX,
 )
+from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.web.guards import WriteService, require_aggregator
 
@@ -42,6 +43,10 @@ _LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localho
 # Match the SSE / MCP error taxonomy; used in the 4001 close payload.
 _CLOSE_INVALID_TOKEN: Final[int] = 4001
 _CLOSE_NO_KEYS: Final[int] = 4003
+# RFC 6455 1013 "Try Again Later" — server temporarily overloaded. Used
+# when the aggregator's subscriber pool is full so the client backs off
+# rather than reconnect-storming.
+_CLOSE_TOO_MANY_SUBSCRIBERS: Final[int] = 1013
 
 
 def _is_loopback(ws: WebSocket) -> bool:
@@ -102,6 +107,16 @@ async def agents_ws(ws: WebSocket) -> None:
             await ws.close(code=_CLOSE_NO_KEYS, reason="no_api_keys")
         else:
             await ws.close(code=_CLOSE_INVALID_TOKEN, reason="missing_api_key")
+        return
+
+    # Same subscriber cap the HTTP SSE stream enforces (/api/events). WS
+    # opens its own queue via agg.subscribe_events(), so an uncapped WS
+    # surface would let 10k connections each hold a fan-out queue that
+    # every published event pushes to. Reject at 1013 (Try Again Later)
+    # before ws.accept() so the browser sees a clean rejection instead of
+    # a hung upgrade.
+    if agg.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
+        await ws.close(code=_CLOSE_TOO_MANY_SUBSCRIBERS, reason="too_many_subscribers")
         return
 
     await ws.accept()
