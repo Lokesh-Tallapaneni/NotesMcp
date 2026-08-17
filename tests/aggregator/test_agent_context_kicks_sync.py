@@ -32,7 +32,10 @@ async def test_agent_context_kicks_stale_sources(tmp_path, monkeypatch) -> None:
             calls.append(None)
             return []
 
-        monkeypatch.setattr(svc, "kick_stale_syncs", fake_kick)
+        # agent_context() lives on the views collaborator and calls
+        # self._sync.kick_stale_syncs — patching svc.kick_stale_syncs
+        # (a thin proxy) does not intercept the internal call after F9.
+        monkeypatch.setattr(svc._sync, "kick_stale_syncs", fake_kick)
         await svc.agent_context()
         assert len(calls) == 1
     finally:

@@ -59,7 +59,9 @@ async def test_event_subscriber_count_tracks_subscribe_unsubscribe() -> None:
     assert svc.event_subscriber_count() == 0
     async with svc.subscribe_events():
         assert svc.event_subscriber_count() == 1
-        assert svc.event_subscriber_count() == len(svc._event_subscribers)
+        # Cross-check via the events collaborator's private set — same
+        # source of truth event_subscriber_count() reads.
+        assert svc.event_subscriber_count() == len(svc._events._subscribers)
     assert svc.event_subscriber_count() == 0
 
 

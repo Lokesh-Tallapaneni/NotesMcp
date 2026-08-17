@@ -111,7 +111,7 @@ async def test_apply_mutation_acquires_per_source_lock_exactly_once(
 
     lock.acquire = counting_acquire  # type: ignore[method-assign]
     try:
-        await svc._apply_mutation(
+        await svc._writes._apply_mutation(
             ItemId("R1"),
             op="set_body",
             field_updates={"body": "new", "updated_at": "2026-06-19T00:00:00+00:00"},
@@ -143,7 +143,7 @@ async def test_apply_mutation_writes_cache_after_remote_success(
         done=False,
     )
 
-    await svc._apply_mutation(
+    await svc._writes._apply_mutation(
         ItemId("R2"),
         op="set_body",
         field_updates={"body": "updated", "updated_at": "2026-06-19T00:00:00+00:00"},
@@ -176,7 +176,7 @@ async def test_apply_mutation_skips_cache_write_when_remote_fails(
     )
 
     with pytest.raises(ValidationError):
-        await svc._apply_mutation(
+        await svc._writes._apply_mutation(
             ItemId("R3"),
             op="set_body",
             field_updates={"body": "ignored", "updated_at": "2026-06-19T00:00:00+00:00"},

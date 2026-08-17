@@ -81,8 +81,8 @@ async def _make_service(
 
 
 async def _drain_tasks(svc: AggregatorService) -> None:
-    if svc._on_access_tasks:
-        await asyncio.gather(*list(svc._on_access_tasks), return_exceptions=True)
+    if svc._sync._on_access_tasks:
+        await asyncio.gather(*list(svc._sync._on_access_tasks), return_exceptions=True)
 
 
 @pytest.mark.asyncio

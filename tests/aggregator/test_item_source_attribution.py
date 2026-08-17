@@ -78,8 +78,10 @@ async def test_serialize_item_includes_source(tmp_path: Any) -> None:
             credential_store=CredentialStore(cache=cache, master_key=None),
         )
         items = await svc.find_items(ItemQuery())
+        # serialize_item now returns a pydantic BaseModel (post-refactor);
+        # was a dict before, so old test used subscript syntax.
         wire = serialize_item(items[0])
-        assert wire["source"] == "notion"
+        assert wire.source == "notion"
     finally:
         await cache.close()
 
