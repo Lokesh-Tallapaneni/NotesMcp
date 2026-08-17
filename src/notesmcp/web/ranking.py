@@ -8,13 +8,15 @@ Veloce app.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Coroutine, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final
+from typing import Any, Final, TypeVar
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.models import Item, ItemQuery
 from notesmcp.web.guards import WriteService
+
+T = TypeVar("T")
 
 # Per-source memoization TTL for the KPI-rail summaries. Bucketed by 30s so
 # live-typing in the search palette stays snappy but a freshly-created item
@@ -208,7 +210,7 @@ async def _console_scope_summaries(
     # _bounded before hitting the service.
     sem = asyncio.Semaphore(_CONSOLE_FANOUT_CONCURRENCY)
 
-    async def _bounded(coro):  # type: ignore[no-untyped-def]
+    async def _bounded(coro: Coroutine[Any, Any, T]) -> T:
         async with sem:
             return await coro
 
