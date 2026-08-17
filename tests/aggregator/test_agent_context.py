@@ -269,7 +269,10 @@ async def test_agent_context_partial_on_subcall_failure(svc, monkeypatch) -> Non
     async def boom(*, source=None):
         raise RuntimeError("torn cache")
 
-    monkeypatch.setattr(svc, "find_assigned_to_me", boom)
+    # agent_context() lives on the views collaborator and calls
+    # self.find_assigned_to_me — patching svc.find_assigned_to_me (a thin
+    # proxy) does not intercept the internal call after F9.
+    monkeypatch.setattr(svc._views, "find_assigned_to_me", boom)
     ctx = await svc.agent_context()
     assert ctx.partial is True
     assert ctx.assigned_to_me == ()

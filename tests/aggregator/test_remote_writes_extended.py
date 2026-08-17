@@ -303,9 +303,9 @@ async def test_set_remote_status_schedules_on_access_sync(cache: UnifiedCache) -
     await _seed_remote(cache)
     await svc.set_remote_status("R1", "completed")  # type: ignore[arg-type]
     # Exactly one task should be scheduled (the on-access sync).
-    assert len(svc._on_access_tasks) == 1
+    assert len(svc._sync._on_access_tasks) == 1
     # Drain to avoid leaking the task across tests.
-    pending = list(svc._on_access_tasks)
+    pending = list(svc._sync._on_access_tasks)
     await asyncio.gather(*pending, return_exceptions=True)
 
 
