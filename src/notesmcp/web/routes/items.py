@@ -67,16 +67,12 @@ async def inbox(request: Request, source: str | None = None) -> RedirectResponse
 
 
 @router.get("/project/{project_id}")
-async def project(
-    request: Request, project_id: str, source: str | None = None
-) -> RedirectResponse:
+async def project(request: Request, project_id: str, source: str | None = None) -> RedirectResponse:
     return _console_redirect("today", project_id=project_id, source=source)
 
 
 @router.get("/tag/{name}")
-async def tag(
-    request: Request, name: str, source: str | None = None
-) -> RedirectResponse:
+async def tag(request: Request, name: str, source: str | None = None) -> RedirectResponse:
     return _console_redirect("today", tag=name, source=source)
 
 

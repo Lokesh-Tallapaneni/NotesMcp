@@ -36,9 +36,7 @@ async def add_comment(
     body: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Add a comment to the remote item."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="add_comment"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="add_comment")
     await svc.add_comment(as_item_id(item_id), body)
     return OkResponse()
 
@@ -61,9 +59,7 @@ async def set_assignee(
     assignee: Annotated[str | None, Body(embed=True)] = None,
 ) -> ItemResponse:
     """Set or clear the remote assignee."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="set_assignee"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="set_assignee")
     item = await svc.set_assignee(as_item_id(item_id), assignee)
     return serialize_item(item)
 
@@ -87,9 +83,7 @@ async def set_remote_status(
     status: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Push a status string to the remote source."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="set_remote_status"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="set_remote_status")
     await svc.set_remote_status(as_item_id(item_id), status)
     return OkResponse()
 
@@ -102,9 +96,7 @@ async def add_remote_label(
     label: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Add a remote label and mirror as local tag."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="add_remote_label"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="add_remote_label")
     item = await svc.add_remote_label(as_item_id(item_id), label)
     return serialize_item(item)
 
@@ -143,9 +135,7 @@ async def manage_label(
     label: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Consolidated label add/remove (the two label ops stay HTTP-only)."""
-    agg: AggregatorService = require_aggregator(
-        request.app.state.service, what="manage_label"
-    )
+    agg: AggregatorService = require_aggregator(request.app.state.service, what="manage_label")
     iid = as_item_id(item_id)
     if action == "add":
         return serialize_item(await agg.add_remote_label(iid, label))

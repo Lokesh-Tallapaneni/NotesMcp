@@ -299,9 +299,7 @@ async def search(
 )
 async def agent_context(request: Request) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="agent_context"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="agent_context")
     ctx = await svc.agent_context()
     return serialize_agent_context(ctx)
 

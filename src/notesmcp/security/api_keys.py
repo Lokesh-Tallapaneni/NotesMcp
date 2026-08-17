@@ -92,7 +92,7 @@ def _now_iso() -> str:
 # authenticating for at most _VERIFY_TTL_SECS after revocation.
 _VERIFY_TTL_SECS: Final[float] = 60.0
 _VERIFY_CACHE_MAX: Final[int] = 4096
-_VERIFY_CACHE: dict[bytes, tuple["APIKey", float]] = {}
+_VERIFY_CACHE: dict[bytes, tuple[APIKey, float]] = {}
 
 
 def _trim_verify_cache_if_full() -> None:

@@ -37,21 +37,39 @@ from tests.web.conftest import _build_aggregator
     ],
 )
 def test_tool_descriptions_are_self_introducing(tool_name: str, must_contain: str) -> None:
-    """Every connecting client reads `tools/list`; descriptions must teach the
-    multi-agent surface so the agent doesn't need a manually-pasted primer."""
-    from notesmcp.registry import _state
+    """Every connecting client reads `tools/list`; descriptions must teach
+    the multi-agent surface so the agent doesn't need a manually-pasted
+    primer. Reads the mcp_description= kwarg directly off the handler's
+    source file — since the pre-C2 registry that used to serve this check
+    is gone, and Veloce's route-object shape doesn't expose the kwarg
+    directly, we walk the module source and look for the decorator call
+    that names ``tool_name``.
+    """
+    import ast
+    import inspect
 
-    # Re-run discovery so the operations module is fully loaded.
-    from notesmcp.registry.discovery import discover_all
+    from notesmcp.web.routes import agent_messaging
 
-    discover_all()
-    entry = _state.get_operation(tool_name)
-    assert entry is not None, f"operation {tool_name} not registered"
-    assert entry.description is not None, f"{tool_name} has no description"
-    desc = entry.description.lower()
-    assert must_contain.lower() in desc, (
+    tree = ast.parse(inspect.getsource(agent_messaging))
+    description: str | None = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == tool_name:
+            for dec in node.decorator_list:
+                if not isinstance(dec, ast.Call):
+                    continue
+                for kw in dec.keywords:
+                    if kw.arg == "mcp_description":
+                        description = ast.literal_eval(kw.value)
+                        break
+                if description is not None:
+                    break
+            break
+    assert description is not None, (
+        f"{tool_name} not found or has no mcp_description= kwarg on its decorator"
+    )
+    assert must_contain.lower() in description.lower(), (
         f"{tool_name} description missing self-introducing phrase "
-        f"{must_contain!r}: {entry.description!r}"
+        f"{must_contain!r}: {description!r}"
     )
 
 

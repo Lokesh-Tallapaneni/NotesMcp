@@ -78,9 +78,7 @@ def _identity(request: Request) -> str:
 
 
 def _cache_and_wake(request: Request) -> tuple[UnifiedCache, WakeRegistry]:
-    agg: AggregatorService = require_aggregator(
-        request.app.state.service, what="agent messaging"
-    )
+    agg: AggregatorService = require_aggregator(request.app.state.service, what="agent messaging")
     wake = getattr(request.app.state, "wake_registry", None)
     if wake is None:
         raise AdapterError(
@@ -92,9 +90,7 @@ def _cache_and_wake(request: Request) -> tuple[UnifiedCache, WakeRegistry]:
 
 def _event_publisher(request: Request) -> EventPublisher:
     """Return the aggregator's `publish_event` callable for out-of-process fanout."""
-    agg: AggregatorService = require_aggregator(
-        request.app.state.service, what="agent messaging"
-    )
+    agg: AggregatorService = require_aggregator(request.app.state.service, what="agent messaging")
     return agg.publish_event
 
 

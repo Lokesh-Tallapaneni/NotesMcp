@@ -172,12 +172,8 @@ class SettingsAuthMiddleware(Middleware):
     no session yet (login) or must always work (logout).
     """
 
-    _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset(
-        {"/settings/login", "/settings/logout"}
-    )
-    _STATE_CHANGING: ClassVar[frozenset[str]] = frozenset(
-        {"POST", "PUT", "PATCH", "DELETE"}
-    )
+    _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset({"/settings/login", "/settings/logout"})
+    _STATE_CHANGING: ClassVar[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
     async def process_request(self, request: Request) -> Response | None:
         path = request.url.path
@@ -314,9 +310,7 @@ async def security_post(request: Request) -> Any:
         return _error(request, "Access control unavailable in this configuration.")
     form = await request.form()
     origins = tuple(
-        line.strip()
-        for line in (form.get("allowed_origins") or "").splitlines()
-        if line.strip()
+        line.strip() for line in (form.get("allowed_origins") or "").splitlines() if line.strip()
     )
     ips = tuple(
         line.strip() for line in (form.get("allowed_ips") or "").splitlines() if line.strip()

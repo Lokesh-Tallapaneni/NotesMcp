@@ -130,9 +130,7 @@ class GitHubAdapter:
         )
         for milestone in milestones:
             row = milestone_to_cache_row(milestone)
-            existing_id = await self._cache.get_project_id_by_external_id(
-                row["gh_milestone_id"]
-            )
+            existing_id = await self._cache.get_project_id_by_external_id(row["gh_milestone_id"])
             if existing_id is not None:
                 row["id"] = existing_id
                 # Preserve local-only parent_id during re-sync

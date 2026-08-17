@@ -49,9 +49,7 @@ async def link_items(
     ),
 ) -> LinkOkResponse:
     """Record a typed link between two items across sources."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="link_items"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="link_items")
     kind = _parse_link_type(link_type)
     await svc.link_items(
         from_item_id=from_item_id,
@@ -81,9 +79,7 @@ async def unlink_items(
     link_type: Annotated[str, Body(embed=True)],
 ) -> UnlinkResponse:
     """Remove a typed link between two items."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="unlink_items"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="unlink_items")
     kind = _parse_link_type(link_type)
     removed = await svc.unlink_items(
         from_item_id=from_item_id,
@@ -105,9 +101,7 @@ async def unlink_items(
 )
 async def list_links(request: Request, item_id: str) -> LinksListResponse:
     """Return outgoing and incoming links touching ``item_id``."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="list_links"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="list_links")
     payload = await svc.list_links(item_id)
     cap = 500
     outgoing = payload.get("outgoing", [])

@@ -44,9 +44,7 @@ class _Cache(PerBackendSqliteCache):
     async def get_item_id_by_external_id(self, external_id: str) -> str | None:
         """Return the local item id for a Notion page id, or None. F6."""
         conn = self._require_conn()
-        async with conn.execute(
-            "SELECT id FROM nt_items WHERE nt_id = ?", (external_id,)
-        ) as cur:
+        async with conn.execute("SELECT id FROM nt_items WHERE nt_id = ?", (external_id,)) as cur:
             row = await cur.fetchone()
         return row[0] if row else None
 

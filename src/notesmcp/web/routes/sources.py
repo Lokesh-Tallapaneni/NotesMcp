@@ -44,8 +44,8 @@ from notesmcp.web.schemas import (
     ErrorResponse,
     HealthCheckResponse,
     ItemsListResponse,
-    SourceStatusResponse,
     SourcesListResponse,
+    SourceStatusResponse,
     SyncResultResponse,
     SyncResultsMapResponse,
 )
@@ -99,9 +99,7 @@ async def api_backend_status(request: Request) -> BackendStatusResponse:
         state, label = "stale", "Stale · data is old"
     else:
         state = "ok"
-        label = (
-            f"Synced {bk.last_sync_age_label} ago" if bk.last_sync_age_label else "Synced"
-        )
+        label = f"Synced {bk.last_sync_age_label} ago" if bk.last_sync_age_label else "Synced"
     return BackendStatusResponse(
         state=state,
         label=label,
@@ -202,9 +200,7 @@ async def api_sync_all(request: Request) -> Response:
 @router.post("/api/list-sources")
 async def list_sources(request: Request) -> SourcesListResponse:
     """List configured sources with identity, item totals, last sync, and health."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="list_sources"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="list_sources")
     cards = await svc.list_sources()
     return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
 
@@ -216,9 +212,7 @@ async def source_status(
     name: Annotated[str, Body(embed=True)],
 ) -> SourceStatusResponse:
     """Per-source diagnostic snapshot. No API call."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="source_status"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="source_status")
     svc.require_source(name)
     status = await svc.source_status(name)
     return serialize_source_status(status)
@@ -231,9 +225,7 @@ async def sync_source(
     name: Annotated[str, Body(embed=True)],
 ) -> SyncResultResponse:
     """Manually trigger a sync for one source (synchronous — awaits completion)."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="sync_source"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="sync_source")
     svc.require_source(name)
     result = await svc.sync_source(name)
     return serialize_sync_result(result)
@@ -243,9 +235,7 @@ async def sync_source(
 @router.post("/api/sync-all")
 async def sync_all(request: Request) -> SyncResultsMapResponse:
     """Fan-out sync across every configured remote source (synchronous)."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="sync_all"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="sync_all")
     results = await svc.sync_all()
     return SyncResultsMapResponse(
         results={n: serialize_sync_result(r) for n, r in results.items()},
@@ -264,9 +254,7 @@ async def source_health_check(
     )
     svc.require_source(name)
     hc = await svc.source_health_check(name)
-    return HealthCheckResponse(
-        healthy=hc.healthy, latency_ms=hc.latency_ms, exc_class=hc.exc_class
-    )
+    return HealthCheckResponse(healthy=hc.healthy, latency_ms=hc.latency_ms, exc_class=hc.exc_class)
 
 
 # HTTP-only (agents use find_items instead — this is a UI convenience endpoint).

@@ -36,7 +36,10 @@ router = APIRouter(tags=["webhooks"])
         200: {"model": OkDetailResponse, "description": "delivery accepted (or replay)"},
         400: {"model": ErrorResponse, "description": "signature verification failed"},
         413: {"model": ErrorResponse, "description": "body exceeds WEBHOOK_MAX_BODY_BYTES"},
-        503: {"model": ErrorResponse, "description": "source unconfigured or webhook secret missing"},
+        503: {
+            "model": ErrorResponse,
+            "description": "source unconfigured or webhook secret missing",
+        },
     },
 )
 async def webhook_receiver(request: Request, source: str) -> Response:

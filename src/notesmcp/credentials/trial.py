@@ -52,9 +52,7 @@ async def _todoist_factory(cache: UnifiedCache, creds: dict[str, str | None]) ->
 
 
 async def _dropbox_factory(cache: UnifiedCache, creds: dict[str, str | None]) -> SourceProvider:
-    return cast(
-        SourceProvider, await BlobSource.from_credentials_dropbox(cache=cache, creds=creds)
-    )
+    return cast(SourceProvider, await BlobSource.from_credentials_dropbox(cache=cache, creds=creds))
 
 
 async def _s3_factory(cache: UnifiedCache, creds: dict[str, str | None]) -> SourceProvider:

@@ -53,6 +53,7 @@ def request_id(request: Request) -> str:
     """
     return str(request._state.get("request_id", "-"))
 
+
 # CSP policy — script-src stays strict (XSS-critical): same-origin plus a
 # per-request nonce for the inline <script> blocks that carry Jinja-
 # interpolated state (theme bootstrap, console/dashboard hydration, drawer,

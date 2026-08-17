@@ -146,9 +146,9 @@ async def _console_scope_items(
             ItemQuery(order_by="updated", order="desc", limit=100), source=source
         )
         return [
-            i for i in recent
-            if (i.updated_at if i.updated_at.tzinfo else i.updated_at.replace(tzinfo=UTC))
-            >= since
+            i
+            for i in recent
+            if (i.updated_at if i.updated_at.tzinfo else i.updated_at.replace(tzinfo=UTC)) >= since
         ]
     if scope == "open":
         # Every open task, no matter how blocked or due-less. The broadest
@@ -156,8 +156,7 @@ async def _console_scope_items(
         # by unblocked, unlike `today` it doesn't filter by due date.
         return list(
             await svc.find_items(
-                ItemQuery(is_task=True, done=False, order_by="updated",
-                          order="desc", limit=500),
+                ItemQuery(is_task=True, done=False, order_by="updated", order="desc", limit=500),
                 source=source,
             )
         )
@@ -168,9 +167,9 @@ async def _console_scope_items(
             ItemQuery(order_by="created", order="desc", limit=200), source=source
         )
         return [
-            i for i in fresh
-            if (i.created_at if i.created_at.tzinfo else i.created_at.replace(tzinfo=UTC))
-            >= since
+            i
+            for i in fresh
+            if (i.created_at if i.created_at.tzinfo else i.created_at.replace(tzinfo=UTC)) >= since
         ]
     # default = today: overdue first, then due today
     buckets = await svc.today(source=source)
@@ -201,9 +200,7 @@ async def _console_scope_summaries(
         return cached[1]
 
     async def _generic(sc: str) -> list[Item]:
-        return await _console_scope_items(
-            svc, sc, source=source, project_id=None, tag=None, q=None
-        )
+        return await _console_scope_items(svc, sc, source=source, project_id=None, tag=None, q=None)
 
     # Per-render semaphore caps concurrent DB round-trips to
     # _CONSOLE_FANOUT_CONCURRENCY so a burst of console renders can't
@@ -223,9 +220,7 @@ async def _console_scope_summaries(
     new_t = asyncio.create_task(_bounded(_generic("new")))
     ready_t = asyncio.create_task(_bounded(svc.ready_to_work(limit=500, source=source)))
     inbox_t = asyncio.create_task(_bounded(svc.inbox(source=source)))
-    stale_t = asyncio.create_task(
-        _bounded(svc.stale_open_tasks(14, limit=500, source=source))
-    )
+    stale_t = asyncio.create_task(_bounded(svc.stale_open_tasks(14, limit=500, source=source)))
     assigned_t = (
         asyncio.create_task(_bounded(svc.find_assigned_to_me(source=source)))
         if isinstance(svc, AggregatorService)
@@ -246,8 +241,7 @@ async def _console_scope_summaries(
         "assigned": list(await assigned_t) if assigned_t is not None else [],
     }
     result = {
-        k: {"count": len(v), "spark": _spark_bins(v, now)}
-        for k, v in per_scope_items.items()
+        k: {"count": len(v), "spark": _spark_bins(v, now)} for k, v in per_scope_items.items()
     }
     cache[source] = (mono, result)
     return result

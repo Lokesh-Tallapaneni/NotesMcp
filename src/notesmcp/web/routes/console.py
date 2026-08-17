@@ -69,7 +69,8 @@ async def console(
         )
         target_date = date_filter.date()
         items = [
-            it for it in candidates
+            it
+            for it in candidates
             if it.due_at is not None
             and (it.due_at if it.due_at.tzinfo else it.due_at.replace(tzinfo=UTC)).date()
             == target_date
@@ -96,13 +97,9 @@ async def console(
     tags = await svc.list_tags()
     # Only surface configured sources — the rail should reflect what the user
     # actually connected, not the full catalogue of what could be.
-    _all_sources = (
-        await svc.list_sources() if isinstance(svc, AggregatorService) else []
-    )
+    _all_sources = await svc.list_sources() if isinstance(svc, AggregatorService) else []
     sources = [s for s in _all_sources if not s.unconfigured]
-    summaries = await _console_scope_summaries(
-        svc, source, now, cache=_get_summary_cache(request)
-    )
+    summaries = await _console_scope_summaries(svc, source, now, cache=_get_summary_cache(request))
     project_name = None
     if project_id:
         for p in projects:

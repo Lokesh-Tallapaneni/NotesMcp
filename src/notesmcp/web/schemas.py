@@ -35,9 +35,7 @@ def _iso_offset(dt: datetime | None) -> str | None:
 
 
 IsoDatetime = Annotated[datetime, PlainSerializer(_iso_offset, when_used="json")]
-IsoDatetimeOpt = Annotated[
-    datetime | None, PlainSerializer(_iso_offset, when_used="json")
-]
+IsoDatetimeOpt = Annotated[datetime | None, PlainSerializer(_iso_offset, when_used="json")]
 
 # ---------------------------------------------------------------------------
 # Core domain wire types

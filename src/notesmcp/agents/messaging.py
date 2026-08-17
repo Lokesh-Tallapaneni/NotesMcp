@@ -112,9 +112,7 @@ async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Ag
     if row is None:
         # F13: post-write invariant — the row we just upserted must be
         # visible on read. Surface as AdapterError, not an assert.
-        raise AdapterError(
-            backend="agents", message=f"agent row {prefix!r} vanished after upsert"
-        )
+        raise AdapterError(backend="agents", message=f"agent row {prefix!r} vanished after upsert")
     return Agent(
         prefix=str(row["prefix"]),
         display_name=str(row["display_name"]),

@@ -24,9 +24,7 @@ async def bulk_snooze(
     until: Annotated[str, Body(embed=True)],
 ) -> BulkResultResponse:
     """Snooze every item matching `query` until `until`. Skips read-only items per-item."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="bulk_snooze"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="bulk_snooze")
     when = require_when("until", until)
     q, source = item_query_from_request(query)
     result = await svc.bulk_snooze(query=q, until=when, source=source)
@@ -40,9 +38,7 @@ async def bulk_archive(
     query: Annotated[dict[str, Any], Body(embed=True)],
 ) -> BulkResultResponse:
     """Archive every item matching `query`. Skips read-only items per-item."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="bulk_archive"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="bulk_archive")
     q, source = item_query_from_request(query)
     result = await svc.bulk_archive(query=q, source=source)
     return serialize_bulk_result(result)
@@ -57,9 +53,7 @@ async def bulk_tag(
     remove: Annotated[list[str] | None, Body(None, embed=True)] = None,
 ) -> BulkResultResponse:
     """Add and/or remove tags on every item matching `query`. Skips read-only items per-item."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="bulk_tag"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="bulk_tag")
     q, source = item_query_from_request(query)
     result = await svc.bulk_tag(
         query=q,
@@ -93,9 +87,7 @@ async def bulk_apply(
     remove: Annotated[list[str] | None, Body(None, embed=True)] = None,
 ) -> BulkResultResponse:
     """Consolidated bulk action (bulk_archive/snooze/tag stay HTTP-only)."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="bulk_apply"
-    )
+    svc: AggregatorService = require_aggregator(request.app.state.service, what="bulk_apply")
     q, source = item_query_from_request(query)
     if action == "archive":
         result = await svc.bulk_archive(query=q, source=source)

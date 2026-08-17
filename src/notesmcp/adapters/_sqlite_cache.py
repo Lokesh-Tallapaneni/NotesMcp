@@ -60,9 +60,7 @@ def integrity_to_conflict(method: F) -> F:
             return await method(self, *args, **kwargs)
         except sqlite3.IntegrityError as e:
             entity = method.__name__.removeprefix("upsert_").removeprefix("create_")
-            raise ConflictError(
-                f"{self._BACKEND} {entity} cache write failed: {e}"
-            ) from e
+            raise ConflictError(f"{self._BACKEND} {entity} cache write failed: {e}") from e
 
     wrapper._integrity_wrapped = True  # type: ignore[attr-defined]
     return wrapper  # type: ignore[return-value]
