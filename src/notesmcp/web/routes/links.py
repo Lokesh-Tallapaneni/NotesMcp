@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from veloce import APIRouter, Body, Request
+from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
-from notesmcp.web.guards import require_aggregator
+from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import (
     LinkedItemResponse,
     LinkOkResponse,
@@ -41,7 +41,7 @@ def _parse_link_type(raw: str | None) -> LinkType:
     ),
 )
 async def link_items(
-    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
     from_item_id: Annotated[str, Body(embed=True)],
     to_item_id: Annotated[str, Body(embed=True)],
     link_type: Annotated[str | None, Body(DEFAULT_LINK_TYPE.value, embed=True)] = (
@@ -49,7 +49,6 @@ async def link_items(
     ),
 ) -> LinkOkResponse:
     """Record a typed link between two items across sources."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="link_items")
     kind = _parse_link_type(link_type)
     await svc.link_items(
         from_item_id=from_item_id,
@@ -73,13 +72,12 @@ async def link_items(
     ),
 )
 async def unlink_items(
-    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
     from_item_id: Annotated[str, Body(embed=True)],
     to_item_id: Annotated[str, Body(embed=True)],
     link_type: Annotated[str, Body(embed=True)],
 ) -> UnlinkResponse:
     """Remove a typed link between two items."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="unlink_items")
     kind = _parse_link_type(link_type)
     removed = await svc.unlink_items(
         from_item_id=from_item_id,
@@ -106,13 +104,12 @@ _LINKS_PAGE_SIZE = 500
     ),
 )
 async def list_links(
-    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     offset_outgoing: int = 0,
     offset_incoming: int = 0,
 ) -> LinksListResponse:
     """Return outgoing and incoming links touching ``item_id``, paginated per direction."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="list_links")
     payload = await svc.list_links(item_id)
     outgoing = payload.get("outgoing", [])
     incoming = payload.get("incoming", [])

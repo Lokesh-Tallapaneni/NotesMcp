@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Annotated, Any
 
-from veloce import APIRouter, RedirectResponse, Request
+from veloce import APIRouter, Depends, RedirectResponse, Request
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.security.session import COOKIE_NAME
+from notesmcp.web.deps import get_aggregator
 from notesmcp.web.routes.settings.security import _current_master_key, settings_error
 
 logger = logging.getLogger(__name__)
@@ -30,11 +32,12 @@ async def master_key_get(request: Request) -> Any:
 
 
 @router.post("/settings/security/master-key")
-async def master_key_post(request: Request) -> Any:
-    from notesmcp.aggregator import AggregatorService
+async def master_key_post(
+    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+) -> Any:
     from notesmcp.credentials.master_key import MasterKey, rotate_to
 
-    svc: AggregatorService = request.app.state.service
     templates = request.app.state.templates
     store = svc.credential_store
     if store.is_locked:

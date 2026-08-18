@@ -7,12 +7,13 @@ that back the same page.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Annotated
 
-from veloce import APIRouter, JSONResponse, Request, Response
+from veloce import APIRouter, Depends, JSONResponse, Request, Response
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.models import ItemQuery
-from notesmcp.web.guards import WriteService
+from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.ranking import (
     SummaryCache,
     _console_scope_items,
@@ -56,6 +57,7 @@ def _get_summary_cache(request: Request) -> SummaryCache:
 @router.get("/console")
 async def console(
     request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     scope: str = "today",
     source: str | None = None,
     project_id: str | None = None,
@@ -66,7 +68,6 @@ async def console(
     offset: int = 0,
 ) -> Response:
     """Editor's console: full-bleed page with own topbar, KPI rail, ranked rows, drawer."""
-    svc: WriteService = request.app.state.service
     now = datetime.now(UTC)
     # Date navigator — only meaningful on the default scope. Filters items
     # whose due_at falls on the picked calendar date (UTC-day). Selector
@@ -170,7 +171,10 @@ async def console(
 
 
 @router.get("/api/cmdk")
-async def api_cmdk(request: Request, q: str = "") -> Response:
+async def api_cmdk(
+    svc: Annotated[WriteService, Depends(get_service)],
+    q: str = "",
+) -> Response:
     """Global command palette feed — jump-to-anywhere for the whole app.
 
     Query prefixes:
@@ -181,7 +185,6 @@ async def api_cmdk(request: Request, q: str = "") -> Response:
         (bare text)    → item titles via search()
     Returns {items: [{kind, label, sub, href}, ...]} capped at ~30.
     """
-    svc: WriteService = request.app.state.service
     q = (q or "").strip()
     items: list[dict[str, str]] = []
 
@@ -309,11 +312,14 @@ async def api_cmdk(request: Request, q: str = "") -> Response:
 
 
 @router.get("/console/inspector/{item_id}")
-async def console_inspector(request: Request, item_id: str) -> Response:
+async def console_inspector(
+    request: Request,
+    item_id: str,
+    svc: Annotated[WriteService, Depends(get_service)],
+) -> Response:
     """HTML fragment for the right-hand drawer — fetched on row click."""
     from notesmcp.web.markdown import render_markdown
 
-    svc: WriteService = request.app.state.service
     view = await svc.get_item(item_id)  # type: ignore[arg-type]
     if isinstance(svc, AggregatorService):
         raw = await svc.cache.get_item_row(item_id)

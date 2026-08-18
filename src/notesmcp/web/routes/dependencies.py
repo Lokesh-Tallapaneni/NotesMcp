@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from veloce import APIRouter, Body, Request
+from veloce import APIRouter, Body, Depends
 
 from notesmcp.core.ids import as_item_id
-from notesmcp.web.guards import WriteService
+from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.schemas import OkResponse
 
 router = APIRouter(tags=["dependencies"])
@@ -16,12 +16,11 @@ router = APIRouter(tags=["dependencies"])
 # HTTP-only (folded into manage_dependency on the MCP surface).
 @router.post("/api/add-dependency")
 async def add_dependency(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Record that ``blocker_id`` blocks ``blocked_id``."""
-    svc: WriteService = request.app.state.service
     await svc.add_dependency(as_item_id(blocker_id), as_item_id(blocked_id))
     return OkResponse()
 
@@ -29,12 +28,11 @@ async def add_dependency(
 # HTTP-only (folded into manage_dependency on the MCP surface).
 @router.post("/api/remove-dependency")
 async def remove_dependency(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Remove a previously recorded blocker→blocked edge."""
-    svc: WriteService = request.app.state.service
     await svc.remove_dependency(as_item_id(blocker_id), as_item_id(blocked_id))
     return OkResponse()
 
@@ -51,13 +49,12 @@ async def remove_dependency(
     ),
 )
 async def manage_dependency(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     action: Annotated[Literal["add", "remove"], Body(embed=True)],
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Consolidated dependency edge tool (add/remove_dependency stay HTTP-only)."""
-    svc: WriteService = request.app.state.service
     a, b = as_item_id(blocker_id), as_item_id(blocked_id)
     if action == "add":
         await svc.add_dependency(a, b)

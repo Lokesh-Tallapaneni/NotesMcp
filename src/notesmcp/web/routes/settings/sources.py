@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any
+from typing import Annotated, Any
 
-from veloce import APIRouter, Request
+from veloce import APIRouter, Depends, Request
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.trial import trial_health_check
+from notesmcp.web.deps import get_aggregator
 from notesmcp.web.routes.settings.security import settings_error
 
 logger = logging.getLogger(__name__)
@@ -41,10 +43,10 @@ def _schema_for(name: str, src: Any) -> CredentialSchema | None:
 
 
 @router.get("/settings")
-async def settings_index(request: Request) -> Any:
-    from notesmcp.aggregator import AggregatorService
-
-    svc: AggregatorService = request.app.state.service
+async def settings_index(
+    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+) -> Any:
     sources = dict(svc.iter_sources())
     store = svc.credential_store
     locked = store.is_locked
@@ -75,11 +77,11 @@ async def settings_index(request: Request) -> Any:
 
 
 @router.post("/settings/{source}")
-async def settings_source_post(request: Request) -> Any:
-    from notesmcp.aggregator import AggregatorService
-
+async def settings_source_post(
+    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+) -> Any:
     source_name = request.path_params["source"]
-    svc: AggregatorService = request.app.state.service
     templates = request.app.state.templates
     sources = dict(svc.iter_sources())
     store = svc.credential_store

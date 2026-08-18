@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Final
+from typing import Annotated, Final
 
-from veloce import APIRouter, JSONResponse, Request, Response
+from veloce import APIRouter, Depends, JSONResponse, Request, Response
 
-from notesmcp.web.guards import WriteService, require_aggregator, require_source
+from notesmcp.aggregator import AggregatorService
+from notesmcp.web.deps import get_aggregator
+from notesmcp.web.guards import require_source
 from notesmcp.web.routes.events import _spawn_bg
 from notesmcp.web.schemas import ErrorResponse, OkDetailResponse
 
@@ -42,9 +44,12 @@ router = APIRouter(tags=["webhooks"])
         },
     },
 )
-async def webhook_receiver(request: Request, source: str) -> Response:
+async def webhook_receiver(
+    request: Request,
+    source: str,
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+) -> Response:
     """Receive a provider webhook, verify it, schedule a sync, fan out an SSE event."""
-    svc: WriteService = request.app.state.service
     # Reject oversize BEFORE any DB/config work. Reads the body once (Veloce
     # buffers it anyway) and short-circuits if too big. Closes the
     # "unconfigured source can still soak up MiBs of body" window and returns
@@ -59,7 +64,6 @@ async def webhook_receiver(request: Request, source: str) -> Response:
             },
             status_code=413,
         )
-    agg = require_aggregator(svc, what="webhooks")
     require_source(agg, source)
     if not agg.is_configured(source):
         return JSONResponse(

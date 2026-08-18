@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
-from veloce import APIRouter, RedirectResponse, Request
+from veloce import APIRouter, Depends, RedirectResponse, Request
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.web.deps import get_aggregator
 
 # Auth is enforced by SettingsAuthMiddleware (see settings/security.py) —
 # every /settings/* path except /login and /logout requires a valid session
@@ -13,11 +16,12 @@ router = APIRouter(tags=["settings", "api-keys"])
 
 
 @router.get("/settings/security/api-keys")
-async def api_keys_get(request: Request) -> Any:
-    from notesmcp.aggregator import AggregatorService
+async def api_keys_get(
+    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+) -> Any:
     from notesmcp.security import api_keys as ak
 
-    svc: AggregatorService = request.app.state.service
     keys = await ak.list_keys(svc.cache)
     return request.app.state.templates.TemplateResponse(
         "settings/api_keys.html",
@@ -26,11 +30,12 @@ async def api_keys_get(request: Request) -> Any:
 
 
 @router.post("/settings/security/api-keys")
-async def api_keys_post(request: Request) -> Any:
-    from notesmcp.aggregator import AggregatorService
+async def api_keys_post(
+    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+) -> Any:
     from notesmcp.security import api_keys as ak
 
-    svc: AggregatorService = request.app.state.service
     templates = request.app.state.templates
     form = await request.form()
     label = (form.get("label") or "").strip()
@@ -63,11 +68,12 @@ async def api_keys_post(request: Request) -> Any:
 
 
 @router.post("/settings/security/api-keys/{prefix}/revoke")
-async def api_keys_revoke_post(request: Request) -> Any:
-    from notesmcp.aggregator import AggregatorService
+async def api_keys_revoke_post(
+    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+) -> Any:
     from notesmcp.security import api_keys as ak
 
-    svc: AggregatorService = request.app.state.service
     prefix = request.path_params["prefix"]
     await ak.revoke(svc.cache, prefix=prefix)
     return RedirectResponse(url="/settings/security/api-keys", status_code=303)

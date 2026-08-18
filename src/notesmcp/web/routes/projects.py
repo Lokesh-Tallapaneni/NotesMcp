@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from veloce import APIRouter, Body, Request
+from veloce import APIRouter, Body, Depends
 
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.operations.serialization import serialize_project
-from notesmcp.web.guards import WriteService
+from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.pagination import clip_limit
 from notesmcp.web.schemas import OkResponse, ProjectResponse, ProjectsListResponse
 
@@ -29,13 +29,12 @@ router = APIRouter(tags=["projects"])
     ),
 )
 async def list_projects(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     include_archived: Annotated[bool, Body(False, embed=True)] = False,
     limit: Annotated[int, Body(100, embed=True)] = 100,
     offset: Annotated[int, Body(0, embed=True)] = 0,
 ) -> ProjectsListResponse:
     """List projects, optionally including archived ones."""
-    svc: WriteService = request.app.state.service
     limit = clip_limit(limit)
     projects = await svc.list_projects(include_archived=include_archived)
     window = projects[offset : offset + limit]
@@ -51,36 +50,33 @@ async def list_projects(
 # HTTP-only (folded into manage_project on the MCP surface).
 @router.post("/api/create-project")
 async def create_project(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     name: Annotated[str, Body(embed=True)],
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ProjectResponse:
     """Create a project, optionally nested under ``parent_id``."""
-    svc: WriteService = request.app.state.service
     return serialize_project(await svc.create_project(name, as_project_id(parent_id)))
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
 @router.post("/api/rename-project")
 async def rename_project(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     project_id: Annotated[str, Body(embed=True)],
     name: Annotated[str, Body(embed=True)],
 ) -> ProjectResponse:
     """Rename ``project_id`` to ``name``."""
-    svc: WriteService = request.app.state.service
     return serialize_project(await svc.rename_project(ProjectId(project_id), name))
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
 @router.post("/api/move-project")
 async def move_project(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     project_id: Annotated[str, Body(embed=True)],
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ProjectResponse:
     """Re-parent a project under ``parent_id`` (or to root if None)."""
-    svc: WriteService = request.app.state.service
     return serialize_project(
         await svc.move_project(ProjectId(project_id), as_project_id(parent_id))
     )
@@ -89,11 +85,10 @@ async def move_project(
 # HTTP-only (folded into manage_project on the MCP surface).
 @router.post("/api/archive-project")
 async def archive_project(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     project_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Archive ``project_id``."""
-    svc: WriteService = request.app.state.service
     await svc.archive_project(ProjectId(project_id))
     return OkResponse()
 
@@ -111,7 +106,7 @@ async def archive_project(
     ),
 )
 async def manage_project(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     action: Annotated[Literal["create", "rename", "move", "archive"], Body(embed=True)],
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     name: Annotated[str | None, Body(None, embed=True)] = None,
@@ -119,7 +114,6 @@ async def manage_project(
     clear_parent: Annotated[bool, Body(False, embed=True)] = False,
 ) -> ProjectResponse | OkResponse:
     """Consolidated project verb (create/rename/move/archive stay HTTP-only)."""
-    svc: WriteService = request.app.state.service
     # Empty string on parent_id = root, as the tool description promises.
     # Sugar for the explicit clear_parent boolean; also normalises the create
     # path so `parent_id=""` doesn't fall through to a NotFoundError on

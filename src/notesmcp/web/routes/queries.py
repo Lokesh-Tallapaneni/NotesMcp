@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Annotated, cast
 
-from veloce import APIRouter, Request
+from veloce import APIRouter, Depends
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
@@ -12,7 +12,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import TagId, as_project_id
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 from notesmcp.operations.serialization import serialize_agent_context, serialize_item
-from notesmcp.web.guards import WriteService, require_aggregator
+from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.pagination import DEFAULT_LIMIT, MAX_LIMIT, clip_limit
 from notesmcp.web.schemas import (
     ActivityEventResponse,
@@ -56,9 +56,8 @@ def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
     ),
 )
 @router.post("/api/today")
-async def today(request: Request) -> TodayResponse:
+async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResponse:
     """Return today's overdue / due / waking / recently-done buckets."""
-    svc: WriteService = request.app.state.service
     buckets = await svc.today()
     cap = MAX_LIMIT
     return TodayResponse(
@@ -85,12 +84,11 @@ async def today(request: Request) -> TodayResponse:
 @router.get("/api/inbox")
 @router.post("/api/inbox")
 async def inbox(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
 ) -> ItemsListResponse:
     """Return items with no project assignment."""
-    svc: WriteService = request.app.state.service
     limit = clip_limit(limit)
     items = await svc.inbox()
     window = items[offset : offset + limit]
@@ -115,9 +113,11 @@ async def inbox(
     ),
 )
 @router.post("/api/review")
-async def review(request: Request, since: str) -> ReviewResponse:
+async def review(
+    svc: Annotated[WriteService, Depends(get_service)],
+    since: str,
+) -> ReviewResponse:
     """Return the review buckets since the given timestamp."""
-    svc: WriteService = request.app.state.service
     when = require_when("since", since)
     b = await svc.review(since=when)
     cap = MAX_LIMIT
@@ -145,12 +145,11 @@ async def review(request: Request, since: str) -> ReviewResponse:
 @router.get("/api/ready-to-work")
 @router.post("/api/ready-to-work")
 async def ready_to_work(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
 ) -> ItemsListResponse:
     """Return open tasks whose blockers are all done."""
-    svc: WriteService = request.app.state.service
     limit = clip_limit(limit)
     items = await svc.ready_to_work()
     window = items[offset : offset + limit]
@@ -167,13 +166,12 @@ async def ready_to_work(
 @router.get("/api/stale-tasks")
 @router.post("/api/stale-tasks")
 async def stale_tasks(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     min_age_days: int = 14,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
 ) -> ItemsListResponse:
     """Return open tasks idle for at least ``min_age_days``."""
-    svc: WriteService = request.app.state.service
     limit = clip_limit(limit)
     items = await svc.stale_open_tasks(min_age_days=min_age_days)
     window = items[offset : offset + limit]
@@ -190,12 +188,11 @@ async def stale_tasks(
 @router.get("/api/recent-activity")
 @router.post("/api/recent-activity")
 async def recent_activity(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     limit: int = 10,
     offset: int = 0,
 ) -> RecentActivityResponse:
     """Return the last ``limit`` item events newest-first."""
-    svc: WriteService = request.app.state.service
     limit = clip_limit(limit)
     events = await svc.recent_activity(limit=offset + limit + 1)
     window = events[offset : offset + limit]
@@ -229,7 +226,7 @@ async def recent_activity(
 )
 @router.post("/api/find-items")
 async def find_items(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     project_id: str | None = None,
     tag_ids: list[str] | None = None,
     is_task: bool | None = None,
@@ -246,7 +243,6 @@ async def find_items(
     source: str | None = None,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
-    svc: WriteService = request.app.state.service
     validated_order_by, validated_order = _validate_order(order_by, order)
     query = ItemQuery(
         project_id=as_project_id(project_id),
@@ -286,14 +282,13 @@ async def find_items(
 )
 @router.post("/api/search")
 async def search(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     text: str,
     limit: int = 50,
     offset: int = 0,
     source: str | None = None,
 ) -> SearchResponse:
     """Full-text search across item title and body, with highlighted snippets."""
-    svc: WriteService = request.app.state.service
     limit = clip_limit(limit)
     # Overfetch by one to detect additional pages without a count query.
     hits = await svc.search_with_snippets(text, limit=offset + limit + 1, source=source)
@@ -321,9 +316,10 @@ async def search(
         "buckets and mention the count of assigned_to_me items."
     ),
 )
-async def agent_context(request: Request) -> AgentContextResponse:
+async def agent_context(
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="agent_context")
     ctx = await svc.agent_context()
     return serialize_agent_context(ctx)
 
@@ -331,13 +327,14 @@ async def agent_context(request: Request) -> AgentContextResponse:
 # HTTP-only.
 @router.get("/api/backend-info")
 @router.post("/api/backend-info")
-async def backend_info(request: Request) -> BackendInfoResponse:
+async def backend_info(
+    svc: Annotated[WriteService, Depends(get_service)],
+) -> BackendInfoResponse:
     """Return the active backend identity.
 
     Per-adapter extra fields (github: repo/owner, azure: org/project, etc.)
     ride through via the model's ``extra="allow"`` config.
     """
-    svc: WriteService = request.app.state.service
     payload = await svc.backend_info()
     return BackendInfoResponse.model_validate(payload)
 
