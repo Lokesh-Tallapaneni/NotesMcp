@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Final
 
-from veloce import APIRouter, WebSocket, WebSocketDisconnect
+from veloce import APIRouter, WebSocket, WebSocketDisconnect, current_app
 
 from notesmcp.agents.messaging import (
     AGENT_MESSAGE_EVENT_TYPE,
@@ -77,14 +77,11 @@ router = APIRouter(tags=["agents", "ws"])
 
 @router.websocket("/api/agents/ws")
 async def agents_ws(ws: WebSocket) -> None:
-    # ASGI-standard app handle — WebSocket doesn't expose `.app` directly in
-    # Veloce, so we go through scope. The scope is populated by ASGI on
-    # every ws upgrade.
-    app = ws.scope["app"] if ws.scope else None
-    if app is None:
-        await ws.close(code=1011, reason="no_asgi_scope")
-        return
-    svc: WriteService = app.state.service
+    # Veloce's WebSocket dispatch binds a context-var app handle instead of
+    # stamping ``app`` onto ws.scope. ``current_app`` is a proxy that reads
+    # that context via ``__getattr__`` — same accessor pattern HTTP handlers
+    # use, no unwrap needed.
+    svc: WriteService = current_app.state.service
     agg = require_aggregator(svc, what="agents_ws")
     cache = agg.cache
 
@@ -92,9 +89,14 @@ async def agents_ws(ws: WebSocket) -> None:
     loopback = _is_loopback(ws)
     prefix: str | None = None
 
+    # ASGI requires ws.accept() BEFORE any framed close. Sending close on a
+    # non-accepted socket lands as a generic 1011 in some framework builds,
+    # which loses the auth-specific 4001/4003 signal. Accept first, then
+    # close with the code that reflects the auth outcome.
     if token is not None:
         key = await verify(cache, token=token)
         if key is None:
+            await ws.accept()
             await ws.close(code=_CLOSE_INVALID_TOKEN, reason="invalid_api_key")
             return
         prefix = key.prefix
@@ -103,6 +105,7 @@ async def agents_ws(ws: WebSocket) -> None:
         # fall back to the reserved identity.
         prefix = LOOPBACK_PREFIX
     else:
+        await ws.accept()
         if not await has_any_active_key(cache):
             await ws.close(code=_CLOSE_NO_KEYS, reason="no_api_keys")
         else:
@@ -113,9 +116,10 @@ async def agents_ws(ws: WebSocket) -> None:
     # opens its own queue via agg.subscribe_events(), so an uncapped WS
     # surface would let 10k connections each hold a fan-out queue that
     # every published event pushes to. Reject at 1013 (Try Again Later)
-    # before ws.accept() so the browser sees a clean rejection instead of
-    # a hung upgrade.
+    # before the subscription attaches so the browser sees a clean
+    # rejection instead of a hung upgrade.
     if agg.event_subscriber_count() >= MAX_SSE_SUBSCRIBERS:
+        await ws.accept()
         await ws.close(code=_CLOSE_TOO_MANY_SUBSCRIBERS, reason="too_many_subscribers")
         return
 

@@ -10,6 +10,7 @@ from notesmcp.core.ids import as_item_id
 from notesmcp.core.models import ItemQuery
 from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.deps import WriteService, get_service
+from notesmcp.web.pagination import clip_offset
 from notesmcp.web.schemas import ItemResponse, TagCountResponse, TagsListResponse
 
 router = APIRouter(tags=["tags"])
@@ -37,7 +38,7 @@ async def list_tags(
 ) -> TagsListResponse:
     """List tags with item counts, paginated in windows of 200."""
     tags = await svc.list_tags()
-    offset = max(0, offset)
+    offset = clip_offset(offset)
     window = tags[offset : offset + _LIST_TAGS_PAGE_SIZE]
     truncated = len(tags) > offset + _LIST_TAGS_PAGE_SIZE
     all_items = await svc.find_items(

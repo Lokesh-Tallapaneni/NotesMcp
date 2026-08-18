@@ -70,7 +70,11 @@ def apply() -> None:
     # is missing rather than debugging silent client behavior. If a future
     # Veloce grows native `instructions` support, delete this module and
     # pass it through the official API instead.
-    _VERIFIED_VELOCE_VERSIONS = {"0.10.0"}
+    # Verified: `MCPServer._initialize(self, params) -> dict` signature is
+    # unchanged from 0.10.0 through 0.12.1. Add the new version tag on any
+    # Veloce bump only after confirming the private method still exists in
+    # the same shape (``inspect.signature(cls._initialize)``).
+    _VERIFIED_VELOCE_VERSIONS = {"0.10.0", "0.12.1"}
     installed = getattr(veloce, "__version__", "unknown")
     if installed not in _VERIFIED_VELOCE_VERSIONS:
         logger.error(

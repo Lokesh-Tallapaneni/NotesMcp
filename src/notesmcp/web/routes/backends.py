@@ -72,6 +72,14 @@ class SingleBackendSyncAdapter:
             error=None,
         )
 
+    async def sync_all(self) -> dict[str, SyncResult]:
+        """Single-backend fan-out: sync the one bound adapter under its name."""
+        # The name isn't known to the adapter itself (that's the aggregator's
+        # dimension), so use the class name minus the "Adapter" suffix as a
+        # display label. Consumers only care about the SyncResult value.
+        name = type(self._adapter).__name__.removesuffix("Adapter").lower()
+        return {name: await self.sync_source(name)}
+
     async def sync_status(self) -> dict[str, Any]:
         return await self._adapter.sync_status()  # type: ignore[no-any-return]
 

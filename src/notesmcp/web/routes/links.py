@@ -10,6 +10,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
 from notesmcp.web.deps import get_aggregator
+from notesmcp.web.pagination import clip_offset
 from notesmcp.web.schemas import (
     LinkedItemResponse,
     LinkOkResponse,
@@ -113,8 +114,8 @@ async def list_links(
     payload = await svc.list_links(item_id)
     outgoing = payload.get("outgoing", [])
     incoming = payload.get("incoming", [])
-    off_out = max(0, offset_outgoing)
-    off_in = max(0, offset_incoming)
+    off_out = clip_offset(offset_outgoing)
+    off_in = clip_offset(offset_incoming)
     window_out = outgoing[off_out : off_out + _LINKS_PAGE_SIZE]
     window_in = incoming[off_in : off_in + _LINKS_PAGE_SIZE]
     trunc_out = len(outgoing) > off_out + _LINKS_PAGE_SIZE

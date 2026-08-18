@@ -19,9 +19,29 @@ DEFAULT_LIMIT: Final = 100
 MAX_LIMIT: Final = 500
 
 
-def clip_limit(limit: int) -> int:
-    """Clamp an operator-supplied limit to ``[1, MAX_LIMIT]``."""
+def clip_limit(limit: int | None) -> int:
+    """Clamp an operator-supplied limit to ``[1, MAX_LIMIT]``; None → DEFAULT_LIMIT.
+
+    Veloce's MCP dispatch does not propagate ``Body(default, embed=True)``
+    into the tool schema — an MCP caller omitting ``limit`` lands here with
+    ``limit=None`` even though the signature says ``int = 100``. Treating
+    None as DEFAULT_LIMIT keeps the MCP wire tolerant without every handler
+    repeating the coercion.
+    """
+    if limit is None:
+        return DEFAULT_LIMIT
     return max(1, min(limit, MAX_LIMIT))
 
 
-__all__ = ["DEFAULT_LIMIT", "MAX_LIMIT", "clip_limit"]
+def clip_offset(offset: int | None) -> int:
+    """Clamp an operator-supplied offset to ``[0, ∞)``; None → 0.
+
+    Same MCP wire quirk as :func:`clip_limit`: an omitted ``offset`` field
+    reaches the handler as None, and downstream slicing (``items[o : o + n]``)
+    crashes with ``TypeError`` on ``o + n``. Coercing None → 0 here keeps
+    that surface tolerant.
+    """
+    return max(0, offset or 0)
+
+
+__all__ = ["DEFAULT_LIMIT", "MAX_LIMIT", "clip_limit", "clip_offset"]

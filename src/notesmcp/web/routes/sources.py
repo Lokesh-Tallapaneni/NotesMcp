@@ -38,7 +38,7 @@ from notesmcp.operations.serialization import (
 )
 from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.deps import get_aggregator
-from notesmcp.web.pagination import clip_limit
+from notesmcp.web.pagination import clip_limit, clip_offset
 from notesmcp.web.routes.events import _spawn_bg
 from notesmcp.web.schemas import (
     BackendStatusResponse,
@@ -261,6 +261,7 @@ async def find_assigned_to_me(
     if source is not None:
         agg.require_source(source)
     limit = clip_limit(limit)
+    offset = clip_offset(offset)
     items = await agg.find_assigned_to_me(source=source)
     window = items[offset : offset + limit]
     truncated = len(items) > offset + limit
@@ -295,11 +296,17 @@ async def find_assigned_to_me(
 )
 async def sources(
     agg: _Agg,
-    detail: Annotated[str, Body("summary", embed=True)] = "summary",
+    detail: Annotated[str | None, Body("summary", embed=True)] = "summary",
     name: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> Any:
-    """Consolidated source inspector (list/status/health stay HTTP-only)."""
-    if detail == "summary":
+    """Consolidated source inspector (list/status/health stay HTTP-only).
+
+    ``detail`` accepts None as "summary" — Veloce does not propagate Body
+    defaults into the MCP tool schema, so an MCP caller omitting ``detail``
+    lands with ``detail=None`` even though the Body default says
+    ``"summary"``. Same treatment as the ``sync`` handler below.
+    """
+    if not detail or detail == "summary":
         cards = await agg.list_sources()
         return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
     if not name:
