@@ -185,6 +185,170 @@ class _AppStateTemplates(Jinja2Templates):
         )
 
 
+def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
+    """Install the request-side middleware chain onto ``app``.
+
+    Registration order = request order; response order is reversed. Veloce
+    built-ins cover request-ID, static security headers, CSP + nonce
+    plumbing, and gzip. Access logging + Prometheus metrics ride on
+    ``add_instrumentation`` hooks (see ``_install_observability``), not
+    middleware.
+
+    Aggregator-mode extras (AppSettings + API-key gates) are conditional on
+    ``service`` being an AggregatorService — ItemService deployments share
+    the same trust posture as MCP stdio (process-owner trust).
+    """
+    app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
+    app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
+    app.add_middleware(CSPMiddleware, policy=_CSP_POLICY)
+    # gzip skips small payloads and text/event-stream (SSE would buffer).
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    # Per-client rate limit — see _RATE_LIMIT_DEFAULT / _RATE_LIMIT_OVERRIDES.
+    # Named so /health, /metrics, and /api/events can opt out via the route
+    # decorator's exclude_middleware kwarg. Default backend is the async
+    # InMemoryRateLimitBackend that ships with the strategy.
+    #
+    # Aggregator-only routers (/settings/*, /api/agents/*) get their overrides
+    # dropped in single-backend mode — Veloce rejects overrides pointing at
+    # unregistered routes at startup.
+    is_aggregator = isinstance(service, AggregatorService)
+    overrides = (
+        _RATE_LIMIT_OVERRIDES
+        if is_aggregator
+        else {
+            k: v
+            for k, v in _RATE_LIMIT_OVERRIDES.items()
+            if not k.startswith(("/settings/", "/api/agents/"))
+        }
+    )
+    app.add_middleware(
+        RateLimitMiddleware,
+        strategy=_RATE_LIMIT_DEFAULT,
+        overrides=overrides,
+        name="ratelimit",
+    )
+    # Session + CSRF gate for every /settings/* path (except /login and
+    # /logout). Replaces the per-handler @require_master_session decorator
+    # that used to sit on 9 individual handlers.
+    app.add_middleware(routes_settings.SettingsAuthMiddleware, name="settings_auth")
+
+    # The gating middleware needs the aggregator's UnifiedCache as its
+    # backing store. Defaults stay permissive until the operator writes
+    # settings via /settings/security.
+    if isinstance(service, AggregatorService):
+        app.state.app_settings_store = AppSettingsStore(cache=service.cache)
+        app.middleware("http")(build_gate(app.state.app_settings_store))
+        # API key gate runs after the IP/origin gate so a banned IP can't
+        # mint or test tokens even on /api/*.
+        app.middleware("http")(build_api_key_gate(service.cache))
+
+    # Exception logger — preserves the traceback and correlation id that
+    # would otherwise be lost when Veloce's default handler turns an
+    # uncaught error into a 500. instrument_access_log fires AFTER
+    # response and doesn't carry exc_info, so this stays as a separate
+    # middleware.
+    @app.middleware("http")  # type: ignore[untyped-decorator]
+    async def _log_uncaught(request: Request, call_next):  # type: ignore[no-untyped-def]
+        try:
+            return await call_next(request)
+        except Exception:
+            logger.exception(
+                "http_error",
+                extra={
+                    "request_id": request_id(request),
+                    "path": request.url.path,
+                    "method": request.method,
+                },
+            )
+            raise
+
+
+def _install_observability(app: Veloce) -> CollectorRegistry:
+    """Wire up /health, /metrics, access log, and Prometheus hooks.
+
+    Returns the per-app ``CollectorRegistry`` (also stashed on
+    ``app.state.metrics_registry``) so callers can inspect it in tests.
+
+    Three ``add_instrumentation`` hooks fire in order:
+      1) ``instrument_access_log`` emits one JSON access-log record per
+         request (or MCP tool call) on the ``veloce.access`` logger.
+      2) ``instrument_with_prometheus`` registers ``http_requests_total``
+         + ``http_request_duration_seconds`` series, labeled by method /
+         route template / status group. Route TEMPLATE is the safe
+         aggregation key — an attacker-controlled path can't explode
+         label cardinality.
+      3) ``_elevate_error_logs`` re-emits 4xx/5xx as WARNING/ERROR so JSON
+         log consumers can filter without a level->status join.
+
+    Per-app CollectorRegistry — prometheus_client's default REGISTRY is a
+    process-global singleton, so instrumenting twice (test suite spawning
+    many create_app calls; two apps in the same process) raises
+    "Duplicated timeseries". Binding to our own registry isolates the
+    app's series and lets /metrics render from that same registry.
+    """
+
+    # Health + metrics opt out of the rate limiter (monitoring probes hit
+    # these constantly; a 429 here would confuse the observability layer
+    # more than it protects us).
+    @app.get("/health", exclude_middleware=["ratelimit"])
+    async def _health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    metrics_registry = CollectorRegistry()
+    app.state.metrics_registry = metrics_registry
+
+    @app.get("/metrics", exclude_middleware=["ratelimit"])
+    async def _metrics() -> Response:
+        return Response(
+            body=generate_latest(metrics_registry),
+            content_type=CONTENT_TYPE_LATEST,
+        )
+
+    instrument_access_log(app, json=True)
+    instrument_with_prometheus(
+        app, registry=metrics_registry, exclude_routes=("/health", "/metrics")
+    )
+
+    def _elevate_error_logs(m: RequestMetrics) -> None:
+        if m.status_code < 400:
+            return
+        level = logging.ERROR if m.status_code >= 500 else logging.WARNING
+        logger.log(
+            level,
+            "http_error_response" if m.status_code >= 500 else "http_client_error",
+            extra={
+                "path": m.path,
+                "route": m.route,
+                "method": m.method,
+                "status": m.status_code,
+                "duration_ms": int(m.duration_ms),
+            },
+        )
+
+    app.add_instrumentation(_elevate_error_logs)
+    return metrics_registry
+
+
+def _mount_routers(app: Veloce, service: WriteService) -> None:
+    """Register error handlers + include the router tree.
+
+    Every ``@router`` handler in ``web/routes/*`` is mounted via the
+    composite in ``routes_main.router`` — HTML pages, JSON APIs, and
+    ``expose_as_mcp_tool=True`` handlers all in one tree. MCP-tagged
+    routes are exposed as MCP tools when ``app.mount_mcp()`` is called
+    by the entry point.
+
+    Settings + agents-ws routers depend on aggregator-only state
+    (``_sources``, ``_credential_store``). ItemService deployments leave
+    ``/settings`` and ``/api/agents/ws`` unmounted (404).
+    """
+    register_error_handlers(app)
+    app.include_router(routes_main.router)
+    if isinstance(service, AggregatorService):
+        app.include_router(routes_settings.router)
+        app.include_router(routes_agents_ws.router)
+
+
 def create_app(
     *,
     service: WriteService,
@@ -249,146 +413,9 @@ def create_app(
     app.state.bg_tasks = set()
     app.mount_static(prefix="/static", directory=str(_STATIC_DIR))
 
-    # Middleware stack (registration order = request order; response order
-    # is reversed). Veloce built-ins cover request-ID, static security
-    # headers, CSP + nonce plumbing, and gzip. Access logging + Prometheus
-    # metrics ride on `add_instrumentation` hooks instead of middleware —
-    # see the `instrument_access_log` and `instrument_with_prometheus`
-    # calls at the bottom of this factory.
-    app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
-    app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
-    app.add_middleware(CSPMiddleware, policy=_CSP_POLICY)
-    # gzip skips small payloads and text/event-stream (SSE would buffer).
-    app.add_middleware(GZipMiddleware, minimum_size=1024)
-    # Per-client rate limit — see _RATE_LIMIT_DEFAULT / _RATE_LIMIT_OVERRIDES.
-    # Named so /health, /metrics, and /api/events can opt out via the route
-    # decorator's exclude_middleware kwarg. Default backend is the async
-    # InMemoryRateLimitBackend that ships with the strategy.
-    #
-    # Aggregator-only routers (/settings/*, /api/agents/*) get their overrides
-    # dropped in single-backend mode — Veloce rejects overrides pointing at
-    # unregistered routes at startup.
-    is_aggregator = isinstance(service, AggregatorService)
-    overrides = (
-        _RATE_LIMIT_OVERRIDES
-        if is_aggregator
-        else {
-            k: v
-            for k, v in _RATE_LIMIT_OVERRIDES.items()
-            if not k.startswith(("/settings/", "/api/agents/"))
-        }
-    )
-    app.add_middleware(
-        RateLimitMiddleware,
-        strategy=_RATE_LIMIT_DEFAULT,
-        overrides=overrides,
-        name="ratelimit",
-    )
-    # Session + CSRF gate for every /settings/* path (except /login and
-    # /logout). Replaces the per-handler @require_master_session decorator
-    # that used to sit on 9 individual handlers.
-    app.add_middleware(routes_settings.SettingsAuthMiddleware, name="settings_auth")
-
-    # The gating middleware needs the aggregator's UnifiedCache as its
-    # backing store. ItemService (used by direct-backend deployments and a
-    # subset of tests) has no cache, so the gate is only mounted when an
-    # aggregator is active. Defaults stay permissive until the operator
-    # writes settings via /settings/security.
-    if isinstance(service, AggregatorService):
-        app.state.app_settings_store = AppSettingsStore(cache=service.cache)
-        app.middleware("http")(build_gate(app.state.app_settings_store))
-        # API key gate runs after the IP/origin gate so a banned IP can't
-        # mint or test tokens even on /api/*. Mounted only when an aggregator
-        # is active (ItemService deployments share the same posture as MCP
-        # stdio: process-owner trust).
-        app.middleware("http")(build_api_key_gate(service.cache))
-
-    # Exception logger — preserves the traceback and correlation id that
-    # would otherwise be lost when Veloce's default handler turns an
-    # uncaught error into a 500. instrument_access_log below fires
-    # AFTER response and doesn't carry exc_info, so this stays as a
-    # separate middleware.
-    @app.middleware("http")  # type: ignore[untyped-decorator]
-    async def _log_uncaught(request: Request, call_next):  # type: ignore[no-untyped-def]
-        try:
-            return await call_next(request)
-        except Exception:
-            logger.exception(
-                "http_error",
-                extra={
-                    "request_id": request_id(request),
-                    "path": request.url.path,
-                    "method": request.method,
-                },
-            )
-            raise
-
-    # Health + metrics opt out of the rate limiter (monitoring probes hit
-    # these constantly; a 429 here would confuse the observability layer
-    # more than it protects us).
-    @app.get("/health", exclude_middleware=["ratelimit"])
-    async def _health() -> dict[str, str]:
-        return {"status": "ok"}
-
-    # Per-app CollectorRegistry — prometheus_client's default REGISTRY is a
-    # process-global singleton, so instrumenting twice (test suite spawning
-    # many create_app calls; two apps in the same process) raises
-    # "Duplicated timeseries". Binding to our own registry isolates the
-    # app's series and lets /metrics render from that same registry.
-    metrics_registry = CollectorRegistry()
-    app.state.metrics_registry = metrics_registry
-
-    @app.get("/metrics", exclude_middleware=["ratelimit"])
-    async def _metrics() -> Response:
-        return Response(
-            body=generate_latest(metrics_registry),
-            content_type=CONTENT_TYPE_LATEST,
-        )
-
-    register_error_handlers(app)
-    # Every @router-registered handler in web/routes/* is mounted via the
-    # composite in routes_main.router — HTML pages, JSON APIs, and
-    # ``expose_as_mcp_tool=True`` handlers all in one tree. MCP-tagged
-    # routes are exposed as MCP tools when app.mount_mcp() is called by
-    # the entry point.
-    app.include_router(routes_main.router)
-    # Observability — three hooks on Veloce's `add_instrumentation`:
-    #   1) instrument_access_log emits one JSON access-log record per
-    #      request (or MCP tool call) on the `veloce.access` logger.
-    #   2) instrument_with_prometheus registers http_requests_total +
-    #      http_request_duration_seconds series, labeled by method /
-    #      route template / status group.
-    #   3) _elevate_error_logs re-emits 4xx/5xx as WARNING/ERROR so JSON
-    #      log consumers can filter without a level->status join.
-    # Route TEMPLATE is the safe aggregation key across both hooks — an
-    # attacker-controlled path can't explode label cardinality.
-    instrument_access_log(app, json=True)
-    instrument_with_prometheus(
-        app, registry=metrics_registry, exclude_routes=("/health", "/metrics")
-    )
-
-    def _elevate_error_logs(m: RequestMetrics) -> None:
-        if m.status_code < 400:
-            return
-        level = logging.ERROR if m.status_code >= 500 else logging.WARNING
-        logger.log(
-            level,
-            "http_error_response" if m.status_code >= 500 else "http_client_error",
-            extra={
-                "path": m.path,
-                "route": m.route,
-                "method": m.method,
-                "status": m.status_code,
-                "duration_ms": int(m.duration_ms),
-            },
-        )
-
-    app.add_instrumentation(_elevate_error_logs)
-    # Settings routes depend on aggregator-only state (_sources, _credential_store).
-    # ItemService-backed deployments don't expose them — leave /settings unmounted (404).
-    if is_aggregator:
-        app.include_router(routes_settings.router)
-        app.include_router(routes_agents_ws.router)
+    _build_middleware_stack(app, service)
+    _install_observability(app)
+    _mount_routers(app, service)
     # NOTE: the MCP transport is NOT mounted here — the entry point picks
     # it based on flag. ``notesmcp`` (stdio default) → mount_mcp(stdio);
     # ``notesmcp --web`` → mount_mcp(http, path=/mcp) + uvicorn. Both call
