@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from notesmcp.adapters._row_utils import parse_dt as _parse_dt
+from notesmcp.adapters.row_utils import parse_dt as _parse_dt
 from notesmcp.adapters.todoist._mapping import ItemState
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, Project, Tag

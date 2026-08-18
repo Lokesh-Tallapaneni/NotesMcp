@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from notesmcp.adapters._http_errors import translate_http_error
-from notesmcp.adapters._row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.adapters.github._constants import CloseReason, IssueState
 from notesmcp.adapters.github._mapping import (
     UNSET,
@@ -29,6 +28,7 @@ from notesmcp.adapters.github._row import (
 )
 from notesmcp.adapters.github.cache import _Cache
 from notesmcp.adapters.github.client import _GitHubClient
+from notesmcp.adapters.row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.core.errors import (
     AdapterError,
     ConflictError,
