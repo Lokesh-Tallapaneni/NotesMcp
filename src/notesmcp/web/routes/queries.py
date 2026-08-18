@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Final, cast
 
 from veloce import APIRouter, Request
 
@@ -31,8 +31,8 @@ router = APIRouter(tags=["queries"])
 # and enumeration op honours these so a hostile or accidental huge result
 # set can't grow the JSON payload past a few MB. Overrideable per-call up
 # to MAX_LIMIT; anything larger is clipped and reported via `truncated`.
-DEFAULT_LIMIT = 100
-MAX_LIMIT = 500
+DEFAULT_LIMIT: Final = 100
+MAX_LIMIT: Final = 500
 
 
 def _clip_limit(limit: int) -> int:
