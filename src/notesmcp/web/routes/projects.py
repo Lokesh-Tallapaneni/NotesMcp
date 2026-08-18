@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Request
 
@@ -114,7 +114,7 @@ async def archive_project(
 )
 async def manage_project(
     request: Request,
-    action: Annotated[str, Body(embed=True)],
+    action: Annotated[Literal["create", "rename", "move", "archive"], Body(embed=True)],
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     name: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
@@ -144,10 +144,9 @@ async def manage_project(
     if action == "move":
         target = None if clear_parent else as_project_id(parent_id)
         return serialize_project(await svc.move_project(pid, target))
-    if action == "archive":
-        await svc.archive_project(pid)
-        return OkResponse()
-    raise ValidationError(field="action", reason="must be one of create|rename|move|archive")
+    # action == "archive" — Literal narrows the exhaustive set.
+    await svc.archive_project(pid)
+    return OkResponse()
 
 
 __all__ = ["router"]

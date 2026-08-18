@@ -7,12 +7,11 @@ aggregator's ``_remote_write`` plumbing; a local source raises ReadOnlyError.
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id
 from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.guards import require_aggregator
@@ -131,7 +130,7 @@ async def remove_remote_label(
 async def manage_label(
     request: Request,
     item_id: str,
-    action: Annotated[str, Body(embed=True)],
+    action: Annotated[Literal["add", "remove"], Body(embed=True)],
     label: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Consolidated label add/remove (the two label ops stay HTTP-only)."""
@@ -139,9 +138,8 @@ async def manage_label(
     iid = as_item_id(item_id)
     if action == "add":
         return serialize_item(await agg.add_remote_label(iid, label))
-    if action == "remove":
-        return serialize_item(await agg.remove_remote_label(iid, label))
-    raise ValidationError(field="action", reason="must be one of add|remove")
+    # action == "remove" — Literal narrows the exhaustive set.
+    return serialize_item(await agg.remove_remote_label(iid, label))
 
 
 __all__ = ["router"]

@@ -1,26 +1,35 @@
-"""Pydantic response models — one per wire shape returned by an API/MCP handler.
+"""Pydantic request + response models — one per wire shape across the HTTP/MCP boundary.
 
-Every JSON handler in ``web/routes/*`` declares one of these as its return
-type. Veloce serializes ``BaseModel`` returns natively (verified: datetime →
-ISO 8601 with offset, StrEnum → value, ``None`` kept, frozenset → list).
+Response models: every JSON handler in ``web/routes/*`` declares one as its
+return type. Veloce serializes ``BaseModel`` returns natively (verified:
+datetime → ISO 8601 with offset, StrEnum → value, ``None`` kept, frozenset
+→ list).
 
-Purpose: single source of truth for the wire shape. A dropped or renamed
-field in a serializer surfaces at type-check time instead of at runtime as
-"the API is missing X". Also gives MCP tool consumers a real response schema
-instead of ``object``.
+Request models: handlers that used to accept ``dict[str, Any]`` or an
+``action: str`` dispatched via runtime if/elif migrate to a typed model
+here. Wins: Swagger shows real field names, bad ``action`` values 422 at
+validation instead of raising from a handler branch, one model parse
+instead of N ``Body(embed=True)`` fields.
 
-Naming: every model ends in ``Response`` to distinguish from domain
-dataclasses (Item / Project / SourceCard) that live in ``notesmcp.core`` and
-``notesmcp.aggregator``. Wrapper types (list-envelope, ok-shim) are here too
-so handlers never build ad-hoc dicts.
+Purpose: single source of truth for the wire shape in both directions. A
+dropped or renamed field surfaces at type-check time instead of runtime.
+
+Naming: response models end in ``Response``; request models end in
+``Request``. Wrapper types (list-envelope, ok-shim) stay here so handlers
+never build ad-hoc dicts.
 """
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, cast
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer
+
+from notesmcp.core.dates import parse_when
+from notesmcp.core.errors import ValidationError
+from notesmcp.core.ids import TagId, as_project_id
+from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 
 
 def _iso_offset(dt: datetime | None) -> str | None:
@@ -462,6 +471,99 @@ class BackendInfoResponse(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+# ---------------------------------------------------------------------------
+# Request models — one BaseModel per handler that used to accept dict[str, Any]
+# or dispatch on a string ``action`` param. Validation lives here so bad input
+# 422s at request parse time, not from a handler branch after auth + guard.
+# ---------------------------------------------------------------------------
+
+
+class ItemQueryRequest(BaseModel):
+    """Wire shape mirroring the ``ItemQuery`` domain dataclass.
+
+    ``source`` isn't an ItemQuery field — it rides here so bulk handlers can
+    pull it out separately (same shape the retired ``item_query_from_request``
+    dict parser carried). Order + order_by are validated inside ``to_domain``
+    against the domain's allowed literals so a bad value raises a
+    ``ValidationError`` with the same message the ``find_items`` GET route
+    produces.
+    """
+
+    project_id: str | None = None
+    tag_ids: list[str] = []
+    is_task: bool | None = None
+    done: bool | None = None
+    due_before: str | None = None
+    due_after: str | None = None
+    include_snoozed: bool = False
+    include_archived: bool = False
+    ready_only: bool = False
+    limit: int = 100
+    offset: int = 0
+    order_by: str = "updated"
+    order: str = "desc"
+    source: str | None = None
+
+    def to_domain(self) -> tuple[ItemQuery, str | None]:
+        """Build an ``ItemQuery`` + optional source name for aggregator calls."""
+        if self.order_by not in ORDER_BY_COLUMN:
+            raise ValidationError(
+                field="order_by",
+                reason=f"must be one of {sorted(ORDER_BY_COLUMN)}; got {self.order_by!r}",
+            )
+        if self.order not in ORDER_DIRECTION:
+            raise ValidationError(
+                field="order",
+                reason=f"must be one of {sorted(ORDER_DIRECTION)}; got {self.order!r}",
+            )
+        query = ItemQuery(
+            project_id=as_project_id(self.project_id),
+            tag_ids=frozenset(TagId(t) for t in self.tag_ids),
+            is_task=self.is_task,
+            done=self.done,
+            due_before=parse_when(self.due_before) if self.due_before else None,
+            due_after=parse_when(self.due_after) if self.due_after else None,
+            include_snoozed=self.include_snoozed,
+            include_archived=self.include_archived,
+            ready_only=self.ready_only,
+            limit=self.limit,
+            offset=self.offset,
+            order_by=cast(OrderBy, self.order_by),
+            order=cast(Order, self.order),
+        )
+        return query, self.source
+
+
+class BulkSnoozeRequest(BaseModel):
+    """POST /api/bulk-snooze."""
+
+    query: ItemQueryRequest
+    until: str
+
+
+class BulkArchiveRequest(BaseModel):
+    """POST /api/bulk-archive."""
+
+    query: ItemQueryRequest
+
+
+class BulkTagRequest(BaseModel):
+    """POST /api/bulk-tag."""
+
+    query: ItemQueryRequest
+    add: list[str] | None = None
+    remove: list[str] | None = None
+
+
+# The MCP-visible action-dispatched handlers (bulk_apply, manage_project,
+# manage_dependency, manage_label) stay on individual `Body(embed=True)`
+# params — the MCP wire format is flat top-level arguments, and a single
+# BaseModel body would force callers to nest under `body: {...}`. Their
+# `action` params are typed as ``Literal[…]`` directly on the handler
+# signature so a bad value 422s at request validation, no wire-shape
+# change needed.
+
+
 __all__ = [
     "ActivityEventResponse",
     "AgentContextCountsResponse",
@@ -478,10 +580,14 @@ __all__ = [
     "BackendStatusResponse",
     "BackendSyncResponse",
     "BucketTruncationFlags",
+    "BulkArchiveRequest",
     "BulkResultResponse",
+    "BulkSnoozeRequest",
+    "BulkTagRequest",
     "ErrorResponse",
     "HealthCheckResponse",
     "ItemDetailResponse",
+    "ItemQueryRequest",
     "ItemResponse",
     "ItemWithSnippetResponse",
     "ItemsListResponse",

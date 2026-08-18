@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Request
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id
 from notesmcp.core.services import ItemService
 from notesmcp.web.schemas import OkResponse
@@ -56,7 +55,7 @@ async def remove_dependency(
 )
 async def manage_dependency(
     request: Request,
-    action: Annotated[str, Body(embed=True)],
+    action: Annotated[Literal["add", "remove"], Body(embed=True)],
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
@@ -65,10 +64,8 @@ async def manage_dependency(
     a, b = as_item_id(blocker_id), as_item_id(blocked_id)
     if action == "add":
         await svc.add_dependency(a, b)
-    elif action == "remove":
+    else:  # action == "remove" — Literal narrows the exhaustive set.
         await svc.remove_dependency(a, b)
-    else:
-        raise ValidationError(field="action", reason="must be one of add|remove")
     return OkResponse()
 
 
