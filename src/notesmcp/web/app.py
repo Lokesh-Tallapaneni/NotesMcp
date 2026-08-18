@@ -7,29 +7,30 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from veloce import (
     CSPMiddleware,
     FixedWindow,
     GZipMiddleware,
     Jinja2Templates,
-    LoggingMiddleware,
     RateLimitMiddleware,
     Request,
     RequestIDMiddleware,
+    RequestMetrics,
     Response,
     SecurityHeadersMiddleware,
     SlidingWindow,
     TokenBucket,
     Veloce,
 )
+from veloce.metrics import instrument_with_prometheus
 from veloce.middleware.security import csp_nonce as _csp_nonce
+from veloce.observability import instrument_access_log
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.core.services import ItemService
 from notesmcp.credentials.master_key import MasterKey
-from notesmcp.observability import metrics
-from notesmcp.observability.operation_metrics import operation_metrics_hook
 from notesmcp.security.api_key_middleware import build_api_key_gate
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
@@ -251,14 +252,12 @@ def create_app(
     app.mount_static(prefix="/static", directory=str(_STATIC_DIR))
 
     # Middleware stack (registration order = request order; response order
-    # is reversed). Veloce built-ins cover request-ID, structured access
-    # logs, static security headers, CSP + nonce plumbing, and gzip. The
-    # metrics + status-aware log elevation stay custom because Veloce has
-    # no metrics registry built-in and its LoggingMiddleware emits a plain
-    # text format without our `extra={request_id, status, duration_ms}`
-    # shape that JSON log consumers rely on.
+    # is reversed). Veloce built-ins cover request-ID, static security
+    # headers, CSP + nonce plumbing, and gzip. Access logging + Prometheus
+    # metrics ride on `add_instrumentation` hooks instead of middleware —
+    # see the `instrument_access_log` and `instrument_with_prometheus`
+    # calls at the bottom of this factory.
     app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
-    app.add_middleware(LoggingMiddleware)
     app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
     app.add_middleware(CSPMiddleware, policy=_CSP_POLICY)
     # gzip skips small payloads and text/event-stream (SSE would buffer).
@@ -292,16 +291,15 @@ def create_app(
         # stdio: process-owner trust).
         app.middleware("http")(build_api_key_gate(service.cache))
 
+    # Exception logger — preserves the traceback and correlation id that
+    # would otherwise be lost when Veloce's default handler turns an
+    # uncaught error into a 500. instrument_access_log below fires
+    # AFTER response and doesn't carry exc_info, so this stays as a
+    # separate middleware.
     @app.middleware("http")  # type: ignore[untyped-decorator]
-    async def _observability(request: Request, call_next):  # type: ignore[no-untyped-def]
-        # Duration + status-class metrics and the structured error/warn log
-        # shape we hand to JSON consumers. Runs after Veloce's RequestID +
-        # Logging middleware so `request._state["request_id"]` is populated
-        # for the extras dict; falls back to "-" when missing (e.g. an
-        # exception before RequestIDMiddleware ran).
-        started = asyncio.get_event_loop().time()
+    async def _log_uncaught(request: Request, call_next):  # type: ignore[no-untyped-def]
         try:
-            response = await call_next(request)
+            return await call_next(request)
         except Exception:
             logger.exception(
                 "http_error",
@@ -309,39 +307,9 @@ def create_app(
                     "request_id": request_id(request),
                     "path": request.url.path,
                     "method": request.method,
-                    "duration_ms": int((asyncio.get_event_loop().time() - started) * 1000),
                 },
             )
             raise
-        duration_ms = int((asyncio.get_event_loop().time() - started) * 1000)
-        status = int(getattr(response, "status_code", 0) or 0)
-        if status >= 500:
-            level = logging.ERROR
-        elif status >= 400:
-            level = logging.WARNING
-        else:
-            level = logging.DEBUG  # Veloce's LoggingMiddleware already logged the 2xx/3xx at INFO
-        if logger.isEnabledFor(level):
-            logger.log(
-                level,
-                "http",
-                extra={
-                    "request_id": request_id(request),
-                    "path": request.url.path,
-                    "method": request.method,
-                    "status": status,
-                    "duration_ms": duration_ms,
-                },
-            )
-        status_class = f"{status // 100}xx" if status else "0xx"
-        metrics.registry.inc(
-            metrics.HTTP_REQUESTS,
-            {"method": request.method, "status": status_class},
-        )
-        metrics.registry.observe(
-            metrics.HTTP_DURATION, float(duration_ms), {"method": request.method}
-        )
-        return response
 
     # Health + metrics opt out of the rate limiter (monitoring probes hit
     # these constantly; a 429 here would confuse the observability layer
@@ -353,8 +321,8 @@ def create_app(
     @app.get("/metrics", exclude_middleware=["ratelimit"])
     async def _metrics() -> Response:
         return Response(
-            body=metrics.render().encode("utf-8"),
-            content_type="text/plain; version=0.0.4; charset=utf-8",
+            body=generate_latest(),
+            content_type=CONTENT_TYPE_LATEST,
         )
 
     register_error_handlers(app)
@@ -364,10 +332,36 @@ def create_app(
     # routes are exposed as MCP tools when app.mount_mcp() is called by
     # the entry point.
     app.include_router(routes_main.router)
-    # Per-operation metrics + structured log line, transport-agnostic —
-    # fires on both HTTP requests and MCP tool calls (Veloce's
-    # add_instrumentation contract).
-    app.add_instrumentation(operation_metrics_hook)
+    # Observability — three hooks on Veloce's `add_instrumentation`:
+    #   1) instrument_access_log emits one JSON access-log record per
+    #      request (or MCP tool call) on the `veloce.access` logger.
+    #   2) instrument_with_prometheus registers http_requests_total +
+    #      http_request_duration_seconds series, labeled by method /
+    #      route template / status group.
+    #   3) _elevate_error_logs re-emits 4xx/5xx as WARNING/ERROR so JSON
+    #      log consumers can filter without a level->status join.
+    # Route TEMPLATE is the safe aggregation key across both hooks — an
+    # attacker-controlled path can't explode label cardinality.
+    instrument_access_log(app, json=True)
+    instrument_with_prometheus(app, exclude_routes=("/health", "/metrics"))
+
+    def _elevate_error_logs(m: RequestMetrics) -> None:
+        if m.status_code < 400:
+            return
+        level = logging.ERROR if m.status_code >= 500 else logging.WARNING
+        logger.log(
+            level,
+            "http_error_response" if m.status_code >= 500 else "http_client_error",
+            extra={
+                "path": m.path,
+                "route": m.route,
+                "method": m.method,
+                "status": m.status_code,
+                "duration_ms": int(m.duration_ms),
+            },
+        )
+
+    app.add_instrumentation(_elevate_error_logs)
     # Settings routes depend on aggregator-only state (_sources, _credential_store).
     # ItemService-backed deployments don't expose them — leave /settings unmounted (404).
     if isinstance(service, AggregatorService):
