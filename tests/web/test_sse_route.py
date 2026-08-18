@@ -88,7 +88,7 @@ def test_sse_route_returns_503_when_subscriber_ceiling_reached() -> None:
     # Saturate the subscriber set directly — using `subscribe_events` would
     # require keeping the contexts alive for the duration of the request.
     for _ in range(MAX_SSE_SUBSCRIBERS):
-        svc._event_subscribers.add(asyncio.Queue(maxsize=1))
+        svc._events._subscribers.add(asyncio.Queue(maxsize=1))
     c = TestClient(create_app(service=svc))
     r = c.get("/api/events")
     assert r.status_code == 503

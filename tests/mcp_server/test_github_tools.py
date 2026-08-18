@@ -64,7 +64,7 @@ async def fake_svc() -> ItemService:
 
 
 async def test_github_sync_dispatches_to_adapter(gh_svc: ItemService) -> None:
-    result = await github_sync(gh_svc)
+    result = (await github_sync(gh_svc)).model_dump()
     assert result["ok"] is True
     assert "duration_ms" in result
     assert isinstance(result["duration_ms"], int)
@@ -73,7 +73,7 @@ async def test_github_sync_dispatches_to_adapter(gh_svc: ItemService) -> None:
 async def test_github_sync_status_returns_diagnostic_snapshot(
     gh_svc: ItemService,
 ) -> None:
-    status = await github_sync_status(gh_svc)
+    status = (await github_sync_status(gh_svc)).model_dump()
     assert status["backend"] == "github"
     assert status["owner"] == "o"
     assert status["repo"] == "r"

@@ -70,16 +70,21 @@ def test_ws_receives_frame_for_this_recipient_only() -> None:
 
 
 def test_ws_rejects_bad_token_with_close_4001() -> None:
-    """Invalid bearer → close code 4001, no frames delivered."""
+    """Invalid bearer → close code 4001, no frames delivered.
+
+    The handler accepts before closing (ASGI requires accept prior to any
+    framed close), so the client sees a completed handshake followed by a
+    close frame carrying the auth-specific code — not a handshake
+    rejection. Assert on the close code, not on RuntimeError raised at
+    connect time.
+    """
     svc, _claude_token, _cp, _codex_token, _xp = _mint_two_keys()
     client = TestClient(create_app(service=svc))
 
-    with (
-        pytest.raises(RuntimeError) as ei,
-        client.websocket_connect("/api/agents/ws?token=nmcp_bogus.token"),
-    ):
-        pass
-    assert "4001" in str(ei.value)
+    with client.websocket_connect("/api/agents/ws?token=nmcp_bogus.token") as ws:
+        with pytest.raises(Exception) as ei:
+            ws.receive_json()
+        assert "4001" in str(ei.value)
 
 
 def test_ws_loopback_no_token_uses_local_identity() -> None:

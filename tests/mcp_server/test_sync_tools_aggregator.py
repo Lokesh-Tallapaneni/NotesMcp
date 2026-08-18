@@ -140,7 +140,7 @@ async def test_sync_routes_through_aggregator(
     svc_all_sources: AggregatorService,
     name: str,
 ) -> None:
-    result = await _SYNC_OPS[name](svc_all_sources)
+    result = (await _SYNC_OPS[name](svc_all_sources)).model_dump()
     assert result["ok"] is True
     assert result["outcome"] == "ok"
     assert result["items_upserted"] == 3
@@ -154,7 +154,7 @@ async def test_sync_status_routes_through_aggregator(
     svc_all_sources: AggregatorService,
     name: str,
 ) -> None:
-    status = await _STATUS_OPS[name](svc_all_sources)
+    status = (await _STATUS_OPS[name](svc_all_sources)).model_dump()
     assert status["name"] == name
     assert status["items_cached"] == 7
     assert status["last_error"] is None

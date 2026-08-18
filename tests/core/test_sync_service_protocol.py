@@ -37,6 +37,7 @@ async def test_aggregator_service_satisfies_sync_service(tmp_path) -> None:  # t
 
 
 def test_single_backend_sync_adapter_satisfies_sync_service() -> None:
-    svc = ItemService(adapter=FakeAdapter())
-    adapter = SingleBackendSyncAdapter(svc)
+    fake = FakeAdapter()
+    svc = ItemService(adapter=fake)
+    adapter = SingleBackendSyncAdapter(svc, fake)
     assert isinstance(adapter, SyncService)

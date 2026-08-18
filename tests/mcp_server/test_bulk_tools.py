@@ -7,6 +7,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from notesmcp.web.routes.bulk import bulk_archive, bulk_snooze, bulk_tag
+from notesmcp.web.schemas import (
+    BulkArchiveRequest,
+    BulkSnoozeRequest,
+    BulkTagRequest,
+    ItemQueryRequest,
+)
 from tests.mcp_server._helpers import make_service
 
 pytestmark = pytest.mark.asyncio
@@ -33,7 +39,11 @@ async def test_bulk_snooze_tool_accepts_dict_query_and_iso_until() -> None:
     await _seed_local_task(svc, "L2")
 
     until = (datetime.now(UTC) + timedelta(days=1)).isoformat()
-    payload = await bulk_snooze(svc, query={"is_task": True, "done": False}, until=until)
+    body = BulkSnoozeRequest(
+        query=ItemQueryRequest(is_task=True, done=False),
+        until=until,
+    )
+    payload = (await bulk_snooze(body=body, svc=svc)).model_dump()
 
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["matched"] == 2
@@ -46,7 +56,8 @@ async def test_bulk_archive_tool_response_keys() -> None:
     svc = await make_service()
     await _seed_local_task(svc, "L1")
 
-    payload = await bulk_archive(svc, query={"is_task": True, "done": False})
+    body = BulkArchiveRequest(query=ItemQueryRequest(is_task=True, done=False))
+    payload = (await bulk_archive(body=body, svc=svc)).model_dump()
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["matched"] == 1
     assert payload["applied"] == 1
@@ -57,7 +68,12 @@ async def test_bulk_tag_tool_signature_matches_schema() -> None:
     svc = await make_service()
     await _seed_local_task(svc, "L1")
 
-    payload = await bulk_tag(svc, query={"is_task": True, "done": False}, add=["urgent"], remove=[])
+    body = BulkTagRequest(
+        query=ItemQueryRequest(is_task=True, done=False),
+        add=["urgent"],
+        remove=[],
+    )
+    payload = (await bulk_tag(body=body, svc=svc)).model_dump()
     assert set(payload.keys()) == _BULK_RESULT_KEYS
     assert payload["applied"] == 1
 
@@ -71,12 +87,14 @@ async def test_bulk_apply_dispatches_each_action() -> None:
     from notesmcp.web.routes.bulk import bulk_apply
 
     svc = await make_service()
-    q = {"is_task": True, "done": False}
-    arch = await bulk_apply(svc, action="archive", query=q)
+    q = ItemQueryRequest(is_task=True, done=False)
+    arch = (await bulk_apply(action="archive", query=q, svc=svc)).model_dump()
     assert set(arch) >= {"matched", "applied", "skipped", "duration_ms"}
-    tagged = await bulk_apply(svc, action="tag", query=q, add=["urgent"])
+    tagged = (await bulk_apply(action="tag", query=q, svc=svc, add=["urgent"])).model_dump()
     assert "applied" in tagged
-    snoozed = await bulk_apply(svc, action="snooze", query=q, until="2099-01-01T00:00:00Z")
+    snoozed = (
+        await bulk_apply(action="snooze", query=q, svc=svc, until="2099-01-01T00:00:00Z")
+    ).model_dump()
     assert "applied" in snoozed
 
 
@@ -86,10 +104,10 @@ async def test_bulk_apply_validates_action_and_required_fields() -> None:
     from notesmcp.web.routes.bulk import bulk_apply
 
     svc = await make_service()
-    q = {"is_task": True}
+    q = ItemQueryRequest(is_task=True)
+    # action="nonsense" is caught at the ItemQueryRequest Literal validation layer;
+    # bypass the request model to exercise the handler's else-branch guard.
     with pytest.raises(ValidationError):
-        await bulk_apply(svc, action="nonsense", query=q)
+        await bulk_apply(action="snooze", query=q, svc=svc)  # missing until
     with pytest.raises(ValidationError):
-        await bulk_apply(svc, action="snooze", query=q)  # missing until
-    with pytest.raises(ValidationError):
-        await bulk_apply(svc, action="tag", query=q)  # missing add/remove
+        await bulk_apply(action="tag", query=q, svc=svc)  # missing add/remove

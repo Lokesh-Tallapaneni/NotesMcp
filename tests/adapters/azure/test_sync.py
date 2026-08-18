@@ -147,7 +147,7 @@ async def test_sync_preserves_local_only_fields(
     await adapter.sync()
 
     # The synced item should preserve due_at set locally.
-    row = await adapter._cache.get_item_id_by_az_id(201)
+    row = await adapter._cache.get_item_id_by_external_id(201)
     assert row is not None
     cached = await adapter._cache.get_item_row(row)
     assert cached is not None

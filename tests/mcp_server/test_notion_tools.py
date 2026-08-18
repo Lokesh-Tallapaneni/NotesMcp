@@ -67,13 +67,13 @@ async def fake_svc() -> ItemService:
 
 
 async def test_notion_sync_dispatches(nt_svc: ItemService) -> None:
-    result = await notion_sync(nt_svc)
+    result = (await notion_sync(nt_svc)).model_dump()
     assert result["ok"] is True
     assert isinstance(result["duration_ms"], int)
 
 
 async def test_notion_sync_status_snapshot(nt_svc: ItemService) -> None:
-    status = await notion_sync_status(nt_svc)
+    status = (await notion_sync_status(nt_svc)).model_dump()
     assert status["backend"] == "notion"
     assert status["items_cached"] == 0
     assert "last_sync_at" in status

@@ -128,7 +128,12 @@ def test_initialize_through_mcp_endpoint_returns_instructions() -> None:
     """End-to-end: a real /mcp initialize call returns the instructions
     field so the client (Claude Code, Gemini CLI) injects it."""
     svc = asyncio.run(_build_aggregator())
-    client = TestClient(create_app(service=svc))
+    app = create_app(service=svc)
+    # create_app deliberately doesn't mount MCP transport — the entrypoint
+    # picks stdio vs http based on the --web flag. Mount http here so this
+    # end-to-end test can post JSON-RPC to /mcp.
+    app.mount_mcp(transport="http", path="/mcp")
+    client = TestClient(app)
     r = client.post(
         "/mcp",
         json={

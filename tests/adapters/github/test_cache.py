@@ -62,7 +62,7 @@ async def test_upsert_and_get_item(cache: _Cache) -> None:
     assert fetched is not None
     assert fetched["title"] == "t"
     assert fetched["gh_number"] == 42
-    assert await cache.get_item_id_by_gh_number(42) == row["id"]
+    assert await cache.get_item_id_by_external_id(42) == row["id"]
 
 
 async def test_set_item_archived(cache: _Cache) -> None:
@@ -128,7 +128,7 @@ async def test_upsert_project(cache: _Cache) -> None:
             "updated_at": "2026-05-18T00:00:00+00:00",
         }
     )
-    assert await cache.get_project_id_by_gh_milestone_id(7) == "P1"
+    assert await cache.get_project_id_by_external_id(7) == "P1"
     assert await cache.get_project_gh_id("P1") == 7
 
 

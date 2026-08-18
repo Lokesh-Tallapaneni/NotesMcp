@@ -40,12 +40,11 @@ def test_get_api_sources_returns_card_list() -> None:
     assert any(card["name"] == "local" for card in body["sources"])
 
 
-def test_post_api_sources_sync_local_returns_202() -> None:
-    c = _build_app_client()
-    r = c.post("/api/sources/local/sync")
-    assert r.status_code == 202
-
-
+# NOTE: the parametric ``POST /api/sources/{name}/sync`` route was retired
+# in the C2 dedup — per-backend routes live in web/routes/backends.py now
+# (``/api/sources/github/sync`` etc.). ``/api/sources/nope/sync`` returns
+# 404 because the path itself is no longer registered, not because of the
+# old adapter-mismatch branch.
 def test_post_api_sources_sync_unknown_returns_404() -> None:
     c = _build_app_client()
     r = c.post("/api/sources/nope/sync")
