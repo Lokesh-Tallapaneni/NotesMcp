@@ -23,9 +23,11 @@ router = APIRouter(tags=["projects"])
     expose_as_mcp_tool=True,
     mcp_description=(
         "List all projects. Pass include_archived=true to also list archived "
-        "projects. Paginated with limit/offset (defaults: 100/0); the response "
-        "includes a `truncated` flag so callers can loop until it flips false. "
-        "Example: {include_archived: true, limit: 50, offset: 0}."
+        "projects. Paginated with limit/offset (defaults: 100/0). Response "
+        "carries {truncated, total, next_offset}: `total` is the full project "
+        "count, `next_offset` is the offset for the next page (null when "
+        "truncated is false). Example: {include_archived: true, limit: 50, "
+        "offset: 0}."
     ),
 )
 async def list_projects(
@@ -39,9 +41,12 @@ async def list_projects(
     limit = max(1, min(limit, 500))
     projects = await svc.list_projects(include_archived=include_archived)
     window = projects[offset : offset + limit]
+    truncated = len(projects) > offset + limit
     return ProjectsListResponse(
         projects=[serialize_project(p) for p in window],
-        truncated=len(projects) > offset + limit,
+        truncated=truncated,
+        total=len(projects),
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 

@@ -64,8 +64,9 @@ def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
         "Daily triage view. Returns four buckets: overdue, due_today, "
         "snoozed_waking_today, recently_done (last 24h). Each bucket is capped "
         "at 500 rows; the per-bucket `truncated` flags say when the cap hit. "
-        "If any bucket is truncated, use find_items with the equivalent filter "
-        "and paginate via offset to see the rest."
+        "`totals` reports the pre-cap size of each bucket so the caller can "
+        "render 'showing 500 of N'. If any bucket is truncated, use find_items "
+        "with the equivalent filter and paginate via offset to see the rest."
     ),
 )
 @router.post("/api/today")
@@ -85,6 +86,12 @@ async def today(request: Request) -> TodayResponse:
             "snoozed_waking_today": len(buckets.snoozed_waking_today) > cap,
             "recently_done": len(buckets.recently_done) > cap,
         },
+        totals={
+            "overdue": len(buckets.overdue),
+            "due_today": len(buckets.due_today),
+            "snoozed_waking_today": len(buckets.snoozed_waking_today),
+            "recently_done": len(buckets.recently_done),
+        },
     )
 
 
@@ -101,9 +108,12 @@ async def inbox(
     limit = _clip_limit(limit)
     items = await svc.inbox()
     window = items[offset : offset + limit]
+    truncated = len(items) > offset + limit
     return ItemsListResponse(
         items=[serialize_item(i) for i in window],
-        truncated=len(items) > offset + limit,
+        truncated=truncated,
+        total=len(items),
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
@@ -113,8 +123,9 @@ async def inbox(
     mcp_description=(
         "Weekly review buckets since a date. Returns created, completed, "
         "still_open, stale — each capped at 500. Per-bucket `truncated` flags "
-        "indicate when the cap hit. If any bucket is truncated, use find_items "
-        "with the equivalent filter and paginate via offset to see the rest."
+        "indicate when the cap hit. `totals` reports the pre-cap size of each "
+        "bucket. If any bucket is truncated, use find_items with the equivalent "
+        "filter and paginate via offset to see the rest."
     ),
 )
 @router.post("/api/review")
@@ -135,6 +146,12 @@ async def review(request: Request, since: str) -> ReviewResponse:
             "still_open": len(b.still_open) > cap,
             "stale": len(b.stale) > cap,
         },
+        totals={
+            "created": len(b.created),
+            "completed": len(b.completed),
+            "still_open": len(b.still_open),
+            "stale": len(b.stale),
+        },
     )
 
 
@@ -151,9 +168,12 @@ async def ready_to_work(
     limit = _clip_limit(limit)
     items = await svc.ready_to_work()
     window = items[offset : offset + limit]
+    truncated = len(items) > offset + limit
     return ItemsListResponse(
         items=[serialize_item(i) for i in window],
-        truncated=len(items) > offset + limit,
+        truncated=truncated,
+        total=len(items),
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
@@ -171,9 +191,12 @@ async def stale_tasks(
     limit = _clip_limit(limit)
     items = await svc.stale_open_tasks(min_age_days=min_age_days)
     window = items[offset : offset + limit]
+    truncated = len(items) > offset + limit
     return ItemsListResponse(
         items=[serialize_item(i) for i in window],
-        truncated=len(items) > offset + limit,
+        truncated=truncated,
+        total=len(items),
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
@@ -190,6 +213,7 @@ async def recent_activity(
     limit = _clip_limit(limit)
     events = await svc.recent_activity(limit=offset + limit + 1)
     window = events[offset : offset + limit]
+    truncated = len(events) > offset + limit
     return RecentActivityResponse(
         events=[
             ActivityEventResponse(
@@ -200,7 +224,8 @@ async def recent_activity(
             )
             for e in window
         ],
-        truncated=len(events) > offset + limit,
+        truncated=truncated,
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
@@ -209,10 +234,11 @@ async def recent_activity(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Filter items by project, tags, task/done flags, due window, etc. "
-        "Returns {items, truncated}. Use this for any list-style read. Defaults "
-        "hide archived items and snoozed items. If truncated=true, more items "
-        "match the query — call again with offset=offset+limit to fetch the "
-        "next page. Loop until truncated=false."
+        "Returns {items, truncated, next_offset}. Use this for any list-style "
+        "read. Defaults hide archived items and snoozed items. If truncated=true, "
+        "more items match the query — call again with offset=next_offset to "
+        "fetch the next page. Loop until truncated=false. (No `total` here — "
+        "computing it would require a separate COUNT query.)"
     ),
 )
 @router.post("/api/find-items")
@@ -252,9 +278,11 @@ async def find_items(
         order=validated_order,
     )
     items = await svc.find_items(query, source=source)
+    truncated = len(items) >= query.limit
     return ItemsListResponse(
         items=[serialize_item(i) for i in items],
-        truncated=len(items) >= query.limit,
+        truncated=truncated,
+        next_offset=(offset + len(items)) if truncated else None,
     )
 
 
@@ -266,7 +294,8 @@ async def find_items(
         "items, each with a highlighted snippet excerpt ([term] marks matches). "
         "Paginated: limit/offset (defaults: 50/0); limits above 500 are clipped. "
         "If truncated=true, more matches exist — call again with "
-        "offset=offset+limit for the next page."
+        "offset=next_offset for the next page. (No `total` here — FTS does not "
+        "surface a match count cheaply.)"
     ),
 )
 @router.post("/api/search")
@@ -283,12 +312,14 @@ async def search(
     # Overfetch by one to detect additional pages without a count query.
     hits = await svc.search_with_snippets(text, limit=offset + limit + 1, source=source)
     window = hits[offset : offset + limit]
+    truncated = len(hits) > offset + limit
     return SearchResponse(
         items=[
             ItemWithSnippetResponse(**serialize_item(h.item).model_dump(), snippet=h.snippet)
             for h in window
         ],
-        truncated=len(hits) > offset + limit,
+        truncated=truncated,
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 

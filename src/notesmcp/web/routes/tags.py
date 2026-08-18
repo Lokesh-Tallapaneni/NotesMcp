@@ -26,12 +26,12 @@ _LIST_TAGS_PAGE_SIZE = 200
     expose_as_mcp_tool=True,
     mcp_description=(
         "List tags with their item counts. Returns "
-        "{tags: [{name, item_count}, ...], truncated: bool} sorted by count desc. "
-        "Page size 200; pass offset=200 to fetch tags 201-400, offset=400 for "
-        "401-600, etc. If truncated=true there are more tags — bump offset by "
-        "200 and call again. Example: pick the top 3 tags to feature on a "
-        "dashboard → call list_tags with default offset, take the first three "
-        "entries in the response."
+        "{tags: [{name, item_count}, ...], truncated, total, next_offset} "
+        "sorted by count desc. `total` is the pre-slice tag count; "
+        "`next_offset` is the offset to pass on the next call when truncated "
+        "(null when there are no more pages). Page size 200. Example: pick the "
+        "top 3 tags to feature on a dashboard → call list_tags with default "
+        "offset, take the first three entries in the response."
     ),
 )
 async def list_tags(
@@ -54,7 +54,12 @@ async def list_tags(
                 counts[tag_id] += 1
     out = [TagCountResponse(name=t.name, item_count=counts[t.id]) for t in window]
     out.sort(key=lambda x: x.item_count, reverse=True)
-    return TagsListResponse(tags=out, truncated=truncated)
+    return TagsListResponse(
+        tags=out,
+        truncated=truncated,
+        total=len(tags),
+        next_offset=(offset + len(window)) if truncated else None,
+    )
 
 
 # HTTP-only (folded into update_item on the MCP surface).

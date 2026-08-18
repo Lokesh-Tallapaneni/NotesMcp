@@ -96,12 +96,13 @@ _LINKS_PAGE_SIZE = 500
     "/api/items/{item_id}/links",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "List all links touching this item. Returns {outgoing, incoming, truncated} "
-        "where each entry carries {item_id, link_type, created_at, item_title, "
-        "item_source}. Both direction lists page in windows of 500 — pass "
-        "offset_outgoing / offset_incoming to fetch subsequent pages. If a "
-        "direction's `truncated` flag is true, bump its offset by 500 and "
-        "call again."
+        "List all links touching this item. Returns "
+        "{outgoing, incoming, truncated, totals, next_offsets} where each entry "
+        "carries {item_id, link_type, created_at, item_title, item_source}. Both "
+        "direction lists page in windows of 500 — pass offset_outgoing / "
+        "offset_incoming to fetch subsequent pages. `totals` is the pre-slice "
+        "size of each direction; `next_offsets` gives the offset to use on the "
+        "next call per direction (null when that direction has no more pages)."
     ),
 )
 async def list_links(
@@ -119,13 +120,19 @@ async def list_links(
     off_in = max(0, offset_incoming)
     window_out = outgoing[off_out : off_out + _LINKS_PAGE_SIZE]
     window_in = incoming[off_in : off_in + _LINKS_PAGE_SIZE]
+    trunc_out = len(outgoing) > off_out + _LINKS_PAGE_SIZE
+    trunc_in = len(incoming) > off_in + _LINKS_PAGE_SIZE
+    next_offsets: dict[str, int] = {}
+    if trunc_out:
+        next_offsets["outgoing"] = off_out + len(window_out)
+    if trunc_in:
+        next_offsets["incoming"] = off_in + len(window_in)
     return LinksListResponse(
         outgoing=[LinkedItemResponse(**row) for row in window_out],
         incoming=[LinkedItemResponse(**row) for row in window_in],
-        truncated={
-            "outgoing": len(outgoing) > off_out + _LINKS_PAGE_SIZE,
-            "incoming": len(incoming) > off_in + _LINKS_PAGE_SIZE,
-        },
+        truncated={"outgoing": trunc_out, "incoming": trunc_in},
+        totals={"outgoing": len(outgoing), "incoming": len(incoming)},
+        next_offsets=next_offsets or None,
     )
 
 

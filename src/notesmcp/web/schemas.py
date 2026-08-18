@@ -178,12 +178,21 @@ class BucketTruncationFlags(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+# Callers use `total` to render "showing 100 of 847" and `next_offset` to
+# fetch the next page without recomputing `offset + len(items)` themselves.
+# Both are optional: `None` means the handler couldn't populate it cheaply
+# (e.g. a COUNT(*) would need an extra query, or the operation is
+# consumption-based like agent_drain rather than paginated). Handlers that
+# already load the full result set to slice a window populate them for free.
+
+
 class TodayResponse(BaseModel):
     overdue: list[ItemResponse]
     due_today: list[ItemResponse]
     snoozed_waking_today: list[ItemResponse]
     recently_done: list[ItemResponse]
     truncated: dict[str, bool]
+    totals: dict[str, int] | None = None
 
 
 class ReviewResponse(BaseModel):
@@ -192,6 +201,7 @@ class ReviewResponse(BaseModel):
     still_open: list[ItemResponse]
     stale: list[ItemResponse]
     truncated: dict[str, bool]
+    totals: dict[str, int] | None = None
 
 
 class ActivityEventResponse(BaseModel):
@@ -204,6 +214,8 @@ class ActivityEventResponse(BaseModel):
 class RecentActivityResponse(BaseModel):
     events: list[ActivityEventResponse]
     truncated: bool
+    total: int | None = None
+    next_offset: int | None = None
 
 
 class ItemWithSnippetResponse(ItemResponse):
@@ -215,6 +227,8 @@ class ItemWithSnippetResponse(ItemResponse):
 class SearchResponse(BaseModel):
     items: list[ItemWithSnippetResponse]
     truncated: bool
+    total: int | None = None
+    next_offset: int | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -225,11 +239,15 @@ class SearchResponse(BaseModel):
 class ItemsListResponse(BaseModel):
     items: list[ItemResponse]
     truncated: bool
+    total: int | None = None
+    next_offset: int | None = None
 
 
 class ProjectsListResponse(BaseModel):
     projects: list[ProjectResponse]
     truncated: bool
+    total: int | None = None
+    next_offset: int | None = None
 
 
 class SourcesListResponse(BaseModel):
@@ -244,6 +262,8 @@ class TagCountResponse(BaseModel):
 class TagsListResponse(BaseModel):
     tags: list[TagCountResponse]
     truncated: bool
+    total: int | None = None
+    next_offset: int | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -279,6 +299,8 @@ class LinksListResponse(BaseModel):
     outgoing: list[LinkedItemResponse]
     incoming: list[LinkedItemResponse]
     truncated: dict[str, bool]
+    totals: dict[str, int] | None = None
+    next_offsets: dict[str, int] | None = None
 
 
 # ---------------------------------------------------------------------------

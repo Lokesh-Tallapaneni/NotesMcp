@@ -274,9 +274,12 @@ async def find_assigned_to_me(
     limit = max(1, min(limit, 500))
     items = await svc.find_assigned_to_me(source=source)
     window = items[offset : offset + limit]
+    truncated = len(items) > offset + limit
     return ItemsListResponse(
         items=[serialize_item(i) for i in window],
-        truncated=len(items) > offset + limit,
+        truncated=truncated,
+        total=len(items),
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
