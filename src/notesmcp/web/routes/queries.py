@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Final, cast
+from typing import cast
 
 from veloce import APIRouter, Request
 
@@ -13,6 +13,7 @@ from notesmcp.core.ids import TagId, as_project_id
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 from notesmcp.operations.serialization import serialize_agent_context, serialize_item
 from notesmcp.web.guards import WriteService, require_aggregator
+from notesmcp.web.pagination import DEFAULT_LIMIT, MAX_LIMIT, clip_limit
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
@@ -26,18 +27,6 @@ from notesmcp.web.schemas import (
 )
 
 router = APIRouter(tags=["queries"])
-
-# Server-side pagination caps for the list-style read ops. Every dashboard
-# and enumeration op honours these so a hostile or accidental huge result
-# set can't grow the JSON payload past a few MB. Overrideable per-call up
-# to MAX_LIMIT; anything larger is clipped and reported via `truncated`.
-DEFAULT_LIMIT: Final = 100
-MAX_LIMIT: Final = 500
-
-
-def _clip_limit(limit: int) -> int:
-    """Clamp an operator-supplied limit to [1, MAX_LIMIT]."""
-    return max(1, min(limit, MAX_LIMIT))
 
 
 def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
@@ -102,7 +91,7 @@ async def inbox(
 ) -> ItemsListResponse:
     """Return items with no project assignment."""
     svc: WriteService = request.app.state.service
-    limit = _clip_limit(limit)
+    limit = clip_limit(limit)
     items = await svc.inbox()
     window = items[offset : offset + limit]
     truncated = len(items) > offset + limit
@@ -162,7 +151,7 @@ async def ready_to_work(
 ) -> ItemsListResponse:
     """Return open tasks whose blockers are all done."""
     svc: WriteService = request.app.state.service
-    limit = _clip_limit(limit)
+    limit = clip_limit(limit)
     items = await svc.ready_to_work()
     window = items[offset : offset + limit]
     truncated = len(items) > offset + limit
@@ -185,7 +174,7 @@ async def stale_tasks(
 ) -> ItemsListResponse:
     """Return open tasks idle for at least ``min_age_days``."""
     svc: WriteService = request.app.state.service
-    limit = _clip_limit(limit)
+    limit = clip_limit(limit)
     items = await svc.stale_open_tasks(min_age_days=min_age_days)
     window = items[offset : offset + limit]
     truncated = len(items) > offset + limit
@@ -207,7 +196,7 @@ async def recent_activity(
 ) -> RecentActivityResponse:
     """Return the last ``limit`` item events newest-first."""
     svc: WriteService = request.app.state.service
-    limit = _clip_limit(limit)
+    limit = clip_limit(limit)
     events = await svc.recent_activity(limit=offset + limit + 1)
     window = events[offset : offset + limit]
     truncated = len(events) > offset + limit
@@ -305,7 +294,7 @@ async def search(
 ) -> SearchResponse:
     """Full-text search across item title and body, with highlighted snippets."""
     svc: WriteService = request.app.state.service
-    limit = _clip_limit(limit)
+    limit = clip_limit(limit)
     # Overfetch by one to detect additional pages without a count query.
     hits = await svc.search_with_snippets(text, limit=offset + limit + 1, source=source)
     window = hits[offset : offset + limit]

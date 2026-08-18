@@ -10,6 +10,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.operations.serialization import serialize_project
 from notesmcp.web.guards import WriteService
+from notesmcp.web.pagination import clip_limit
 from notesmcp.web.schemas import OkResponse, ProjectResponse, ProjectsListResponse
 
 router = APIRouter(tags=["projects"])
@@ -35,7 +36,7 @@ async def list_projects(
 ) -> ProjectsListResponse:
     """List projects, optionally including archived ones."""
     svc: WriteService = request.app.state.service
-    limit = max(1, min(limit, 500))
+    limit = clip_limit(limit)
     projects = await svc.list_projects(include_archived=include_archived)
     window = projects[offset : offset + limit]
     truncated = len(projects) > offset + limit

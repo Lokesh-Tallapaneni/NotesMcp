@@ -38,6 +38,7 @@ from notesmcp.operations.serialization import (
 )
 from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.guards import WriteService, require_aggregator, require_source
+from notesmcp.web.pagination import clip_limit
 from notesmcp.web.routes.events import _spawn_bg
 from notesmcp.web.schemas import (
     BackendStatusResponse,
@@ -272,7 +273,7 @@ async def find_assigned_to_me(
     )
     if source is not None:
         svc.require_source(source)
-    limit = max(1, min(limit, 500))
+    limit = clip_limit(limit)
     items = await svc.find_assigned_to_me(source=source)
     window = items[offset : offset + limit]
     truncated = len(items) > offset + limit
