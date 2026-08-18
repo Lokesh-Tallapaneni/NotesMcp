@@ -30,6 +30,14 @@ router = APIRouter(tags=["console"])
 # at the cap is acceptable.
 _CONSOLE_TRUNCATION_HINT = 200
 
+# Page size for the console rows. The whole scope's items are loaded (up
+# to the scope-specific ceiling in _console_scope_items) and ranked, then
+# a window is sliced. "Load more" navigates to ?offset=+PAGE, so the
+# window grows in the user's history — not a JS-append pattern. Kept in
+# line with _CONSOLE_TRUNCATION_HINT so the truncation banner and the
+# Load-more window sit at the same threshold.
+_CONSOLE_PAGE_SIZE = 200
+
 
 def _get_summary_cache(request: Request) -> SummaryCache:
     """Return the per-app summary cache, lazy-created on first console hit.
@@ -55,6 +63,7 @@ async def console(
     q: str | None = None,
     sort: str = "rank",
     date: str | None = None,
+    offset: int = 0,
 ) -> Response:
     """Editor's console: full-bleed page with own topbar, KPI rail, ranked rows, drawer."""
     svc: WriteService = request.app.state.service
@@ -94,13 +103,17 @@ async def console(
     ranked = [(_rank_score(it, now), it) for it in items]
     if sort == "rank":
         ranked.sort(key=lambda pair: (-pair[0], pair[1].id))
+    # Paginate the ranked view. Load-more navigates to ?offset=+PAGE, so
+    # the browser history carries the position; no JS append needed.
+    offset = max(0, offset)
+    ranked_window = ranked[offset : offset + _CONSOLE_PAGE_SIZE]
     rows = [
         {
             "rank": r,
             "item": it,
             "project_name": proj_names.get(it.project_id) if it.project_id else None,
         }
-        for r, it in ranked
+        for r, it in ranked_window
     ]
     tags = await svc.list_tags()
     # Only surface configured sources — the rail should reflect what the user
@@ -114,14 +127,18 @@ async def console(
             if p.id == project_id:
                 project_name = p.name
                 break
-    # Heuristic truncation signal for the banner: scope helpers cap at
-    # 100-2000 items depending on the branch (see `_console_scope_items`).
-    # `_CONSOLE_TRUNCATION_HINT` sits at the smallest scoped cap — a scope
-    # returning at least this many items MIGHT have hit its ceiling. A
-    # false positive on workspaces sitting exactly at the cap is
-    # acceptable; the alternative (today's behaviour) is silent
-    # under-visibility past the cap.
-    truncated_console = len(items) >= _CONSOLE_TRUNCATION_HINT
+    # Two truncation signals:
+    #   * has_more_in_window — offset+PAGE < len(ranked); the current
+    #     scope has items past this page, and Load-more can fetch them
+    #     without re-hitting the scope's underlying cap.
+    #   * scope_hit_ceiling — heuristic from _CONSOLE_TRUNCATION_HINT;
+    #     the scope loader itself may have clipped. Load-more still
+    #     helps here up to the loader's cap.
+    total_ranked = len(ranked)
+    has_more_in_window = offset + _CONSOLE_PAGE_SIZE < total_ranked
+    scope_hit_ceiling = total_ranked >= _CONSOLE_TRUNCATION_HINT
+    truncated_console = has_more_in_window or scope_hit_ceiling
+    next_offset = offset + _CONSOLE_PAGE_SIZE if has_more_in_window else None
     resp: Response = request.app.state.templates.TemplateResponse(
         "console.html",
         {
@@ -136,7 +153,12 @@ async def console(
             "query_text": q or "",
             "rows": rows,
             "row_count": len(rows),
+            "offset": offset,
+            "total_ranked": total_ranked,
+            "next_offset": next_offset,
+            "page_size": _CONSOLE_PAGE_SIZE,
             "truncated": truncated_console,
+            "scope_hit_ceiling": scope_hit_ceiling,
             "projects": projects,
             "tags": tags,
             "sources": sources,
