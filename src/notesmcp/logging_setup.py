@@ -1,3 +1,17 @@
+"""Root-logger + handler configuration for the process.
+
+Call ``configure_logging()`` **once, from the process entry point**
+(``notesmcp.entrypoint:main`` for the CLI, tests via a fixture). Library
+code — everything under ``notesmcp.adapters``, ``notesmcp.aggregator``,
+``notesmcp.cache``, ``notesmcp.core``, ``notesmcp.sources``,
+``notesmcp.web``, ``notesmcp.mcp_server`` — must NOT call this. Library
+modules just emit via ``logging.getLogger(__name__)`` and let whoever
+booted the process decide where records go.
+
+Re-calls are safe: the handler this module installed last is replaced;
+handlers other people added (e.g. pytest ``caplog``) survive.
+"""
+
 from __future__ import annotations
 
 import json
