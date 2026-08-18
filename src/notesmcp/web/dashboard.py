@@ -23,7 +23,7 @@ from notesmcp.core.views import ActivityKind
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.aggregator import AggregatorService
     from notesmcp.config import Settings
     from notesmcp.core.services import ItemService
     from notesmcp.core.views import ActivityEvent
@@ -204,7 +204,7 @@ class DashboardService:
         self._bg_tasks: set[asyncio.Task[None]] = set()
 
     async def build_view(self, *, source_filter: str | None = None) -> DashboardView:
-        from notesmcp.aggregator.service import AggregatorService
+        from notesmcp.aggregator import AggregatorService
 
         now = datetime.now(UTC)
 
@@ -341,7 +341,7 @@ class DashboardService:
         return view
 
     async def _build_backend_card(self, now: datetime) -> BackendCard:
-        from notesmcp.aggregator.service import AggregatorService
+        from notesmcp.aggregator import AggregatorService
 
         info = await self._svc.backend_info()
 

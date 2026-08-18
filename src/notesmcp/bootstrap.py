@@ -6,8 +6,7 @@ from typing import Any
 
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
-from notesmcp.aggregator.registry import build_sources
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService, build_sources
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError

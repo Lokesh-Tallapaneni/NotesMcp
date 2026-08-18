@@ -6,7 +6,7 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
 from notesmcp.web.guards import require_aggregator

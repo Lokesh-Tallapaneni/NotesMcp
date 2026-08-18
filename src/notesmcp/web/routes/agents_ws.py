@@ -32,7 +32,7 @@ from notesmcp.agents.messaging import (
     AGENT_MESSAGE_EVENT_TYPE,
     LOOPBACK_PREFIX,
 )
-from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS
+from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.web.guards import WriteService, require_aggregator
 

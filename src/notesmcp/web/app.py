@@ -27,7 +27,7 @@ from veloce.metrics import instrument_with_prometheus
 from veloce.middleware.security import csp_nonce as _csp_nonce
 from veloce.observability import instrument_access_log
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.api_key_middleware import build_api_key_gate

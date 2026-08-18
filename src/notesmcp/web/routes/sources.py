@@ -28,7 +28,7 @@ from typing import Annotated, Any
 
 from veloce import APIRouter, Body, JSONResponse, Request, Response
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.operations.serialization import (
     serialize_item,

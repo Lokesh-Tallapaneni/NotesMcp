@@ -8,7 +8,7 @@ codes are transport contracts, not domain failures.
 
 from __future__ import annotations
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.services import ItemService
 
 WriteService = ItemService | AggregatorService

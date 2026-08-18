@@ -42,7 +42,7 @@ def _schema_for(name: str, src: Any) -> CredentialSchema | None:
 
 @router.get("/settings")
 async def settings_index(request: Request) -> Any:
-    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.aggregator import AggregatorService
 
     svc: AggregatorService = request.app.state.service
     sources = dict(svc.iter_sources())
@@ -76,7 +76,7 @@ async def settings_index(request: Request) -> Any:
 
 @router.post("/settings/{source}")
 async def settings_source_post(request: Request) -> Any:
-    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.aggregator import AggregatorService
 
     source_name = request.path_params["source"]
     svc: AggregatorService = request.app.state.service

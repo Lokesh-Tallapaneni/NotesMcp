@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Depends
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.operations.serialization import serialize_bulk_result

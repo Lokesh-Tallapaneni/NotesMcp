@@ -43,7 +43,7 @@ from notesmcp.agents.messaging import (
 from notesmcp.agents.messaging import (
     send as msg_send,
 )
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError
 from notesmcp.web.guards import require_aggregator
 from notesmcp.web.schemas import (

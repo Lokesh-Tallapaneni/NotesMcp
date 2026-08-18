@@ -22,7 +22,7 @@ from veloce import (
     Veloce,
 )
 
-from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS
+from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
 from notesmcp.web.guards import WriteService, require_aggregator
 from notesmcp.web.schemas import ErrorResponse
 

@@ -19,8 +19,8 @@ from typing import Any
 
 from veloce import APIRouter, Request
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.provider import SyncResult
-from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.models import SourceName
 from notesmcp.core.ports import SyncService

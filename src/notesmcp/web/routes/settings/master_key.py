@@ -31,7 +31,7 @@ async def master_key_get(request: Request) -> Any:
 
 @router.post("/settings/security/master-key")
 async def master_key_post(request: Request) -> Any:
-    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.aggregator import AggregatorService
     from notesmcp.credentials.master_key import MasterKey, rotate_to
 
     svc: AggregatorService = request.app.state.service

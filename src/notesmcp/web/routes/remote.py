@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.ids import as_item_id
 from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.guards import require_aggregator

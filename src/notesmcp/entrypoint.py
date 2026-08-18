@@ -25,7 +25,7 @@ import logging
 import sys
 from collections.abc import Sequence
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.logging_setup import configure_logging

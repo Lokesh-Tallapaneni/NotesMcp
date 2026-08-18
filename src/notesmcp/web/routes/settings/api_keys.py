@@ -14,7 +14,7 @@ router = APIRouter(tags=["settings", "api-keys"])
 
 @router.get("/settings/security/api-keys")
 async def api_keys_get(request: Request) -> Any:
-    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.aggregator import AggregatorService
     from notesmcp.security import api_keys as ak
 
     svc: AggregatorService = request.app.state.service
@@ -27,7 +27,7 @@ async def api_keys_get(request: Request) -> Any:
 
 @router.post("/settings/security/api-keys")
 async def api_keys_post(request: Request) -> Any:
-    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.aggregator import AggregatorService
     from notesmcp.security import api_keys as ak
 
     svc: AggregatorService = request.app.state.service
@@ -64,7 +64,7 @@ async def api_keys_post(request: Request) -> Any:
 
 @router.post("/settings/security/api-keys/{prefix}/revoke")
 async def api_keys_revoke_post(request: Request) -> Any:
-    from notesmcp.aggregator.service import AggregatorService
+    from notesmcp.aggregator import AggregatorService
     from notesmcp.security import api_keys as ak
 
     svc: AggregatorService = request.app.state.service

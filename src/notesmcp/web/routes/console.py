@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 from veloce import APIRouter, JSONResponse, Request, Response
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.models import ItemQuery
 from notesmcp.web.guards import WriteService
 from notesmcp.web.ranking import (

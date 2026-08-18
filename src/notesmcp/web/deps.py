@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from veloce import Request
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.web.guards import NotAggregatorError, WriteService
 
 

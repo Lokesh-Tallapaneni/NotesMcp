@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from veloce import APIRouter, JSONResponse, Request, Response
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.guards import WriteService
 from notesmcp.web.routes.events import _spawn_bg

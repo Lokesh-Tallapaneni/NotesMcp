@@ -6,7 +6,7 @@ from typing import cast
 
 from veloce import APIRouter, Request
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import TagId, as_project_id
