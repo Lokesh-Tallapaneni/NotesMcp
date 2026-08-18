@@ -1,6 +1,6 @@
 import pytest
 
-from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.core.errors import CredentialValidationError
 from notesmcp.credentials.schema import (
     CredentialField,
     CredentialSchema,

@@ -22,7 +22,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-from notesmcp.credentials.errors import CredentialsLockedError
+from notesmcp.core.errors import CredentialsLockedError
 
 _SALT = b"\x6a\x9f\xd4\x12\x88\x3b\xe1\x07\xc4\x02\xae\x55\x73\x91\xdc\x18"
 _ITERATIONS = 480_000

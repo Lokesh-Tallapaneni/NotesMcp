@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.core.errors import CredentialValidationError
 from notesmcp.sources.todoist import TodoistSource
 
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from notesmcp.aggregator.errors import ReadOnlyError
+from notesmcp.core.errors import ReadOnlyError
 from notesmcp.core.errors import NotesMCPError
 
 

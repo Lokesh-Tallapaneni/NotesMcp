@@ -2,7 +2,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from notesmcp.credentials.crypto import decrypt, derive_key, encrypt
-from notesmcp.credentials.errors import CredentialsLockedError
+from notesmcp.core.errors import CredentialsLockedError
 
 
 def test_encrypt_prepends_version_byte() -> None:

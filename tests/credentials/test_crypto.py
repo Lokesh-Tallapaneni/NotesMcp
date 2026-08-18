@@ -1,7 +1,7 @@
 import pytest
 
 from notesmcp.credentials.crypto import decrypt, derive_key, encrypt
-from notesmcp.credentials.errors import CredentialsLockedError
+from notesmcp.core.errors import CredentialsLockedError
 
 
 def test_round_trip() -> None:

@@ -1,5 +1,5 @@
 from notesmcp.core.errors import NotesMCPError
-from notesmcp.credentials.errors import (
+from notesmcp.core.errors import (
     CredentialsLockedError,
     CredentialValidationError,
     NotConfiguredError,
