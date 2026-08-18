@@ -1,3 +1,24 @@
+"""Storage-adapter + aggregator wiring — shared by every entry mode.
+
+Callers: ``notesmcp.entrypoint`` (all three CLI modes), ``notesmcp.doctor``
+(config dump + migrations), and web/mcp tests that spin up an app around
+a real ``AggregatorService``. Nothing in here decides transport, argparse,
+or event-loop policy — that's ``entrypoint``'s job.
+
+Two public builders:
+
+    build_adapter(settings) → StorageAdapter
+    build_service(settings) → (AggregatorService, MasterKey)
+
+``build_adapter`` picks the right backend (sqlite / postgres) from
+config, fails fast on missing required fields. ``build_service`` layers
+on top: opens the unified cache, loads or generates the master key,
+wires the credential store, and fans out through
+``notesmcp.aggregator.build_sources`` — returning the aggregator ready
+to serve, and the master key so the entry point can install it on
+``app.state``.
+"""
+
 from __future__ import annotations
 
 import logging

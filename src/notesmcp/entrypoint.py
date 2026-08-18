@@ -15,6 +15,12 @@ is registered identically on the surfaces that expose it. The differences
 between modes are only: transport (stdio pipe vs uvicorn HTTP vs none),
 the web-only routes/middleware, and the asyncio event-loop policy on
 Windows (Proactor for stdio, Selector for uvicorn+psycopg3).
+
+**Companion**: ``notesmcp.bootstrap`` owns the storage-adapter + aggregator
+wiring (``build_adapter``, ``build_aggregator``); this file owns process-
+level concerns (event-loop policy, transport, argparse). Startup work
+splits along that seam — anything mode-agnostic goes in ``bootstrap``,
+anything mode-specific stays here.
 """
 
 from __future__ import annotations
