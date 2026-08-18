@@ -78,6 +78,7 @@ def _identity(request: Request) -> str:
 
 
 def _cache_and_wake(request: Request) -> tuple[UnifiedCache, WakeRegistry]:
+    """Pull the aggregator's cache + app-scoped WakeRegistry; raise if either is missing."""
     agg: AggregatorService = require_aggregator(request.app.state.service, what="agent messaging")
     wake = getattr(request.app.state, "wake_registry", None)
     if wake is None:

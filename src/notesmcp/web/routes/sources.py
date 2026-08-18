@@ -110,6 +110,7 @@ async def api_backend_status(request: Request) -> BackendStatusResponse:
 
 @router.get("/api/sources")
 async def api_list_sources(request: Request) -> SourcesListResponse:
+    """Return per-source dashboard cards (aggregator-only; HTTP-only)."""
     svc: WriteService = request.app.state.service
     agg = require_aggregator(svc, what="sources listing")
     cards = await agg.list_sources()

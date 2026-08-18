@@ -58,21 +58,25 @@ def _console_redirect(
 
 @router.get("/today")
 async def today(request: Request, source: str | None = None) -> RedirectResponse:
+    """Legacy /today URL — 307 to the console with scope=today."""
     return _console_redirect("today", source=source)
 
 
 @router.get("/inbox")
 async def inbox(request: Request, source: str | None = None) -> RedirectResponse:
+    """Legacy /inbox URL — 307 to the console with scope=inbox."""
     return _console_redirect("inbox", source=source)
 
 
 @router.get("/project/{project_id}")
 async def project(request: Request, project_id: str, source: str | None = None) -> RedirectResponse:
+    """Legacy /project/{id} URL — 307 to the console filtered to that project."""
     return _console_redirect("today", project_id=project_id, source=source)
 
 
 @router.get("/tag/{name}")
 async def tag(request: Request, name: str, source: str | None = None) -> RedirectResponse:
+    """Legacy /tag/{name} URL — 307 to the console filtered to that tag."""
     return _console_redirect("today", tag=name, source=source)
 
 
@@ -104,6 +108,7 @@ async def source_page(request: Request, name: str) -> RedirectResponse:
 
 @router.get("/item/{item_id}")
 async def item_page(request: Request, item_id: str) -> Response:
+    """Full-page HTML view for a single item — title, body, tags, dependency edges, links."""
     from notesmcp.web.markdown import render_markdown
 
     svc: WriteService = request.app.state.service
