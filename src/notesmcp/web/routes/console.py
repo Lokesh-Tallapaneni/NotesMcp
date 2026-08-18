@@ -22,6 +22,14 @@ from notesmcp.web.ranking import (
 
 router = APIRouter(tags=["console"])
 
+# Threshold for the console truncation banner. Ranking scope helpers cap
+# individual queries at 100-2000 items; 200 is the smallest cap for
+# scoped queries (ready/stale/doing/new), so any scope returning at
+# least this many rows might have hit its ceiling. Heuristic — the
+# banner is warn-not-fail; a false positive on workspaces sitting exactly
+# at the cap is acceptable.
+_CONSOLE_TRUNCATION_HINT = 200
+
 
 def _get_summary_cache(request: Request) -> SummaryCache:
     """Return the per-app summary cache, lazy-created on first console hit.
@@ -106,6 +114,14 @@ async def console(
             if p.id == project_id:
                 project_name = p.name
                 break
+    # Heuristic truncation signal for the banner: scope helpers cap at
+    # 100-2000 items depending on the branch (see `_console_scope_items`).
+    # `_CONSOLE_TRUNCATION_HINT` sits at the smallest scoped cap — a scope
+    # returning at least this many items MIGHT have hit its ceiling. A
+    # false positive on workspaces sitting exactly at the cap is
+    # acceptable; the alternative (today's behaviour) is silent
+    # under-visibility past the cap.
+    truncated_console = len(items) >= _CONSOLE_TRUNCATION_HINT
     resp: Response = request.app.state.templates.TemplateResponse(
         "console.html",
         {
@@ -119,6 +135,8 @@ async def console(
             "today_iso": now.date().isoformat(),
             "query_text": q or "",
             "rows": rows,
+            "row_count": len(rows),
+            "truncated": truncated_console,
             "projects": projects,
             "tags": tags,
             "sources": sources,

@@ -18,31 +18,41 @@ WriteService = AggregatorService | ItemService
 router = APIRouter(tags=["tags"])
 
 
+_LIST_TAGS_PAGE_SIZE = 200
+
+
 @router.post(
     "/api/list-tags",
     expose_as_mcp_tool=True,
     mcp_description=(
         "List tags with their item counts. Returns "
         "{tags: [{name, item_count}, ...], truncated: bool} sorted by count desc. "
-        "Capped at 200 tags; truncated=true when more exist. Example: pick the "
-        "top 3 tags to feature on a dashboard → call list_tags, take the first "
-        "three entries in the response."
+        "Page size 200; pass offset=200 to fetch tags 201-400, offset=400 for "
+        "401-600, etc. If truncated=true there are more tags — bump offset by "
+        "200 and call again. Example: pick the top 3 tags to feature on a "
+        "dashboard → call list_tags with default offset, take the first three "
+        "entries in the response."
     ),
 )
-async def list_tags(request: Request) -> TagsListResponse:
-    """List tags with item counts, capped at 200."""
+async def list_tags(
+    request: Request,
+    offset: Annotated[int, Body(0, embed=True)] = 0,
+) -> TagsListResponse:
+    """List tags with item counts, paginated in windows of 200."""
     svc: WriteService = request.app.state.service
     tags = await svc.list_tags()
-    truncated = len(tags) > 200
+    offset = max(0, offset)
+    window = tags[offset : offset + _LIST_TAGS_PAGE_SIZE]
+    truncated = len(tags) > offset + _LIST_TAGS_PAGE_SIZE
     all_items = await svc.find_items(
         ItemQuery(limit=10_000, include_archived=True, include_snoozed=True)
     )
-    counts: dict[str, int] = {t.id: 0 for t in tags[:200]}
+    counts: dict[str, int] = {t.id: 0 for t in window}
     for item in all_items:
         for tag_id in item.tag_ids:
             if tag_id in counts:
                 counts[tag_id] += 1
-    out = [TagCountResponse(name=t.name, item_count=counts[t.id]) for t in tags[:200]]
+    out = [TagCountResponse(name=t.name, item_count=counts[t.id]) for t in window]
     out.sort(key=lambda x: x.item_count, reverse=True)
     return TagsListResponse(tags=out, truncated=truncated)
 

@@ -63,7 +63,9 @@ def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
     mcp_description=(
         "Daily triage view. Returns four buckets: overdue, due_today, "
         "snoozed_waking_today, recently_done (last 24h). Each bucket is capped "
-        "at 500 rows; the per-bucket `truncated` flags say when the cap hit."
+        "at 500 rows; the per-bucket `truncated` flags say when the cap hit. "
+        "If any bucket is truncated, use find_items with the equivalent filter "
+        "and paginate via offset to see the rest."
     ),
 )
 @router.post("/api/today")
@@ -111,7 +113,8 @@ async def inbox(
     mcp_description=(
         "Weekly review buckets since a date. Returns created, completed, "
         "still_open, stale — each capped at 500. Per-bucket `truncated` flags "
-        "indicate when the cap hit."
+        "indicate when the cap hit. If any bucket is truncated, use find_items "
+        "with the equivalent filter and paginate via offset to see the rest."
     ),
 )
 @router.post("/api/review")
@@ -207,7 +210,9 @@ async def recent_activity(
     mcp_description=(
         "Filter items by project, tags, task/done flags, due window, etc. "
         "Returns {items, truncated}. Use this for any list-style read. Defaults "
-        "hide archived items and snoozed items."
+        "hide archived items and snoozed items. If truncated=true, more items "
+        "match the query — call again with offset=offset+limit to fetch the "
+        "next page. Loop until truncated=false."
     ),
 )
 @router.post("/api/find-items")
@@ -259,7 +264,9 @@ async def find_items(
     mcp_description=(
         "Full-text search across item title and body. Returns matching live "
         "items, each with a highlighted snippet excerpt ([term] marks matches). "
-        "Paginated: limit/offset (defaults: 50/0); limits above 500 are clipped."
+        "Paginated: limit/offset (defaults: 50/0); limits above 500 are clipped. "
+        "If truncated=true, more matches exist — call again with "
+        "offset=offset+limit for the next page."
     ),
 )
 @router.post("/api/search")

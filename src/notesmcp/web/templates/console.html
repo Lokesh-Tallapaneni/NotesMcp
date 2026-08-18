@@ -322,6 +322,18 @@ body { background: var(--paper) !important; }
 }
 .list-head .chip .x:hover{ color: var(--signal); }
 
+.trunc-banner{
+  margin: 8px 20px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-left: 3px solid var(--signal);
+  background: var(--surface-quiet, transparent);
+  color: var(--ink-quiet);
+  font-size: 12px;
+  line-height: 1.4;
+  border-radius: 4px;
+}
+
 .col-head{
   display: grid;
   grid-template-columns: 44px 62px minmax(0, 1fr) 140px 100px 88px;
@@ -714,6 +726,12 @@ body { background: var(--paper) !important; }
         </div>
         {% endif %}
       </div>
+
+      {% if truncated %}
+      <div class="trunc-banner" role="status">
+        Showing {{ row_count }} items — this scope hit its ceiling. Narrow with a filter, tag, or search to see the rest.
+      </div>
+      {% endif %}
 
       {% if rows %}
       <div class="col-head">

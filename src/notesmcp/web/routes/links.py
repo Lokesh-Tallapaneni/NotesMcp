@@ -89,29 +89,42 @@ async def unlink_items(
     return UnlinkResponse(ok=True, removed=removed)
 
 
+_LINKS_PAGE_SIZE = 500
+
+
 @router.get(
     "/api/items/{item_id}/links",
     expose_as_mcp_tool=True,
     mcp_description=(
         "List all links touching this item. Returns {outgoing, incoming, truncated} "
         "where each entry carries {item_id, link_type, created_at, item_title, "
-        "item_source}. Both direction lists are capped at 500 per call; "
-        "`truncated` maps direction → bool when the cap hit."
+        "item_source}. Both direction lists page in windows of 500 — pass "
+        "offset_outgoing / offset_incoming to fetch subsequent pages. If a "
+        "direction's `truncated` flag is true, bump its offset by 500 and "
+        "call again."
     ),
 )
-async def list_links(request: Request, item_id: str) -> LinksListResponse:
-    """Return outgoing and incoming links touching ``item_id``."""
+async def list_links(
+    request: Request,
+    item_id: str,
+    offset_outgoing: int = 0,
+    offset_incoming: int = 0,
+) -> LinksListResponse:
+    """Return outgoing and incoming links touching ``item_id``, paginated per direction."""
     svc: AggregatorService = require_aggregator(request.app.state.service, what="list_links")
     payload = await svc.list_links(item_id)
-    cap = 500
     outgoing = payload.get("outgoing", [])
     incoming = payload.get("incoming", [])
+    off_out = max(0, offset_outgoing)
+    off_in = max(0, offset_incoming)
+    window_out = outgoing[off_out : off_out + _LINKS_PAGE_SIZE]
+    window_in = incoming[off_in : off_in + _LINKS_PAGE_SIZE]
     return LinksListResponse(
-        outgoing=[LinkedItemResponse(**row) for row in outgoing[:cap]],
-        incoming=[LinkedItemResponse(**row) for row in incoming[:cap]],
+        outgoing=[LinkedItemResponse(**row) for row in window_out],
+        incoming=[LinkedItemResponse(**row) for row in window_in],
         truncated={
-            "outgoing": len(outgoing) > cap,
-            "incoming": len(incoming) > cap,
+            "outgoing": len(outgoing) > off_out + _LINKS_PAGE_SIZE,
+            "incoming": len(incoming) > off_in + _LINKS_PAGE_SIZE,
         },
     )
 
