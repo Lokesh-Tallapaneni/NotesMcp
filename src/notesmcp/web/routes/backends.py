@@ -26,9 +26,8 @@ from notesmcp.core.models import SourceName
 from notesmcp.core.ports import SyncService
 from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_source_status
+from notesmcp.web.guards import WriteService
 from notesmcp.web.schemas import BackendSyncResponse, SourceStatusResponse
-
-WriteService = AggregatorService | ItemService
 
 router = APIRouter(tags=["backends"])
 

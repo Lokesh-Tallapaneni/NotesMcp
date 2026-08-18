@@ -6,12 +6,9 @@ from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.ids import as_item_id
-from notesmcp.core.services import ItemService
+from notesmcp.web.guards import WriteService
 from notesmcp.web.schemas import OkResponse
-
-WriteService = AggregatorService | ItemService
 
 router = APIRouter(tags=["dependencies"])
 

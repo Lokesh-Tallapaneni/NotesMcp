@@ -29,18 +29,16 @@ from veloce.observability import instrument_access_log
 
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.config import Settings
-from notesmcp.core.services import ItemService
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.api_key_middleware import build_api_key_gate
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.errors import register_error_handlers
+from notesmcp.web.guards import WriteService
 from notesmcp.web.routes import agents_ws as routes_agents_ws
 from notesmcp.web.routes import main as routes_main
 from notesmcp.web.routes import settings as routes_settings
-
-WriteService = ItemService | AggregatorService
 
 logger = logging.getLogger(__name__)
 

@@ -6,14 +6,11 @@ from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.aggregator.service import AggregatorService
 from notesmcp.core.dates import parse_when
 from notesmcp.core.ids import as_item_id, as_project_id
-from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_item
+from notesmcp.web.guards import WriteService
 from notesmcp.web.schemas import ItemResponse
-
-WriteService = AggregatorService | ItemService
 
 router = APIRouter(tags=["state"])
 

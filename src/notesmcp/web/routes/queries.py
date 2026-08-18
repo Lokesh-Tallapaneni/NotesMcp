@@ -11,9 +11,8 @@ from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import TagId, as_project_id
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
-from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_agent_context, serialize_item
-from notesmcp.web.guards import require_aggregator
+from notesmcp.web.guards import WriteService, require_aggregator
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
@@ -25,8 +24,6 @@ from notesmcp.web.schemas import (
     SearchResponse,
     TodayResponse,
 )
-
-WriteService = AggregatorService | ItemService
 
 router = APIRouter(tags=["queries"])
 

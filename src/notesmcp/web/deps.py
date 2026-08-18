@@ -22,10 +22,7 @@ from __future__ import annotations
 from veloce import Request
 
 from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.services import ItemService
-from notesmcp.web.guards import NotAggregatorError
-
-WriteService = ItemService | AggregatorService
+from notesmcp.web.guards import NotAggregatorError, WriteService
 
 
 def get_service(request: Request) -> WriteService:
