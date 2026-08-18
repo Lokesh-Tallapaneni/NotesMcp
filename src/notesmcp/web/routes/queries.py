@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Annotated, cast
 
-from veloce import APIRouter, Request
+from veloce import APIRouter, Depends
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import TagId, as_project_id
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
-from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_agent_context, serialize_item
-from notesmcp.web.guards import require_aggregator
+from notesmcp.web.deps import WriteService, get_aggregator, get_service
+from notesmcp.web.pagination import DEFAULT_LIMIT, MAX_LIMIT, clip_limit
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
@@ -26,21 +26,7 @@ from notesmcp.web.schemas import (
     TodayResponse,
 )
 
-WriteService = AggregatorService | ItemService
-
 router = APIRouter(tags=["queries"])
-
-# Server-side pagination caps for the list-style read ops. Every dashboard
-# and enumeration op honours these so a hostile or accidental huge result
-# set can't grow the JSON payload past a few MB. Overrideable per-call up
-# to MAX_LIMIT; anything larger is clipped and reported via `truncated`.
-DEFAULT_LIMIT = 100
-MAX_LIMIT = 500
-
-
-def _clip_limit(limit: int) -> int:
-    """Clamp an operator-supplied limit to [1, MAX_LIMIT]."""
-    return max(1, min(limit, MAX_LIMIT))
 
 
 def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
@@ -63,13 +49,15 @@ def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
     mcp_description=(
         "Daily triage view. Returns four buckets: overdue, due_today, "
         "snoozed_waking_today, recently_done (last 24h). Each bucket is capped "
-        "at 500 rows; the per-bucket `truncated` flags say when the cap hit."
+        "at 500 rows; the per-bucket `truncated` flags say when the cap hit. "
+        "`totals` reports the pre-cap size of each bucket so the caller can "
+        "render 'showing 500 of N'. If any bucket is truncated, use find_items "
+        "with the equivalent filter and paginate via offset to see the rest."
     ),
 )
 @router.post("/api/today")
-async def today(request: Request) -> TodayResponse:
+async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResponse:
     """Return today's overdue / due / waking / recently-done buckets."""
-    svc: WriteService = request.app.state.service
     buckets = await svc.today()
     cap = MAX_LIMIT
     return TodayResponse(
@@ -83,6 +71,12 @@ async def today(request: Request) -> TodayResponse:
             "snoozed_waking_today": len(buckets.snoozed_waking_today) > cap,
             "recently_done": len(buckets.recently_done) > cap,
         },
+        totals={
+            "overdue": len(buckets.overdue),
+            "due_today": len(buckets.due_today),
+            "snoozed_waking_today": len(buckets.snoozed_waking_today),
+            "recently_done": len(buckets.recently_done),
+        },
     )
 
 
@@ -90,18 +84,20 @@ async def today(request: Request) -> TodayResponse:
 @router.get("/api/inbox")
 @router.post("/api/inbox")
 async def inbox(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
 ) -> ItemsListResponse:
     """Return items with no project assignment."""
-    svc: WriteService = request.app.state.service
-    limit = _clip_limit(limit)
+    limit = clip_limit(limit)
     items = await svc.inbox()
     window = items[offset : offset + limit]
+    truncated = len(items) > offset + limit
     return ItemsListResponse(
         items=[serialize_item(i) for i in window],
-        truncated=len(items) > offset + limit,
+        truncated=truncated,
+        total=len(items),
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
@@ -111,13 +107,17 @@ async def inbox(
     mcp_description=(
         "Weekly review buckets since a date. Returns created, completed, "
         "still_open, stale — each capped at 500. Per-bucket `truncated` flags "
-        "indicate when the cap hit."
+        "indicate when the cap hit. `totals` reports the pre-cap size of each "
+        "bucket. If any bucket is truncated, use find_items with the equivalent "
+        "filter and paginate via offset to see the rest."
     ),
 )
 @router.post("/api/review")
-async def review(request: Request, since: str) -> ReviewResponse:
+async def review(
+    svc: Annotated[WriteService, Depends(get_service)],
+    since: str,
+) -> ReviewResponse:
     """Return the review buckets since the given timestamp."""
-    svc: WriteService = request.app.state.service
     when = require_when("since", since)
     b = await svc.review(since=when)
     cap = MAX_LIMIT
@@ -132,6 +132,12 @@ async def review(request: Request, since: str) -> ReviewResponse:
             "still_open": len(b.still_open) > cap,
             "stale": len(b.stale) > cap,
         },
+        totals={
+            "created": len(b.created),
+            "completed": len(b.completed),
+            "still_open": len(b.still_open),
+            "stale": len(b.stale),
+        },
     )
 
 
@@ -139,18 +145,20 @@ async def review(request: Request, since: str) -> ReviewResponse:
 @router.get("/api/ready-to-work")
 @router.post("/api/ready-to-work")
 async def ready_to_work(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
 ) -> ItemsListResponse:
     """Return open tasks whose blockers are all done."""
-    svc: WriteService = request.app.state.service
-    limit = _clip_limit(limit)
+    limit = clip_limit(limit)
     items = await svc.ready_to_work()
     window = items[offset : offset + limit]
+    truncated = len(items) > offset + limit
     return ItemsListResponse(
         items=[serialize_item(i) for i in window],
-        truncated=len(items) > offset + limit,
+        truncated=truncated,
+        total=len(items),
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
@@ -158,19 +166,21 @@ async def ready_to_work(
 @router.get("/api/stale-tasks")
 @router.post("/api/stale-tasks")
 async def stale_tasks(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     min_age_days: int = 14,
     limit: int = DEFAULT_LIMIT,
     offset: int = 0,
 ) -> ItemsListResponse:
     """Return open tasks idle for at least ``min_age_days``."""
-    svc: WriteService = request.app.state.service
-    limit = _clip_limit(limit)
+    limit = clip_limit(limit)
     items = await svc.stale_open_tasks(min_age_days=min_age_days)
     window = items[offset : offset + limit]
+    truncated = len(items) > offset + limit
     return ItemsListResponse(
         items=[serialize_item(i) for i in window],
-        truncated=len(items) > offset + limit,
+        truncated=truncated,
+        total=len(items),
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
@@ -178,15 +188,15 @@ async def stale_tasks(
 @router.get("/api/recent-activity")
 @router.post("/api/recent-activity")
 async def recent_activity(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     limit: int = 10,
     offset: int = 0,
 ) -> RecentActivityResponse:
     """Return the last ``limit`` item events newest-first."""
-    svc: WriteService = request.app.state.service
-    limit = _clip_limit(limit)
+    limit = clip_limit(limit)
     events = await svc.recent_activity(limit=offset + limit + 1)
     window = events[offset : offset + limit]
+    truncated = len(events) > offset + limit
     return RecentActivityResponse(
         events=[
             ActivityEventResponse(
@@ -197,7 +207,8 @@ async def recent_activity(
             )
             for e in window
         ],
-        truncated=len(events) > offset + limit,
+        truncated=truncated,
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
@@ -206,13 +217,16 @@ async def recent_activity(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Filter items by project, tags, task/done flags, due window, etc. "
-        "Returns {items, truncated}. Use this for any list-style read. Defaults "
-        "hide archived items and snoozed items."
+        "Returns {items, truncated, next_offset}. Use this for any list-style "
+        "read. Defaults hide archived items and snoozed items. If truncated=true, "
+        "more items match the query — call again with offset=next_offset to "
+        "fetch the next page. Loop until truncated=false. (No `total` here — "
+        "computing it would require a separate COUNT query.)"
     ),
 )
 @router.post("/api/find-items")
 async def find_items(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     project_id: str | None = None,
     tag_ids: list[str] | None = None,
     is_task: bool | None = None,
@@ -229,7 +243,6 @@ async def find_items(
     source: str | None = None,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
-    svc: WriteService = request.app.state.service
     validated_order_by, validated_order = _validate_order(order_by, order)
     query = ItemQuery(
         project_id=as_project_id(project_id),
@@ -247,9 +260,11 @@ async def find_items(
         order=validated_order,
     )
     items = await svc.find_items(query, source=source)
+    truncated = len(items) >= query.limit
     return ItemsListResponse(
         items=[serialize_item(i) for i in items],
-        truncated=len(items) >= query.limit,
+        truncated=truncated,
+        next_offset=(offset + len(items)) if truncated else None,
     )
 
 
@@ -259,29 +274,33 @@ async def find_items(
     mcp_description=(
         "Full-text search across item title and body. Returns matching live "
         "items, each with a highlighted snippet excerpt ([term] marks matches). "
-        "Paginated: limit/offset (defaults: 50/0); limits above 500 are clipped."
+        "Paginated: limit/offset (defaults: 50/0); limits above 500 are clipped. "
+        "If truncated=true, more matches exist — call again with "
+        "offset=next_offset for the next page. (No `total` here — FTS does not "
+        "surface a match count cheaply.)"
     ),
 )
 @router.post("/api/search")
 async def search(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     text: str,
     limit: int = 50,
     offset: int = 0,
     source: str | None = None,
 ) -> SearchResponse:
     """Full-text search across item title and body, with highlighted snippets."""
-    svc: WriteService = request.app.state.service
-    limit = _clip_limit(limit)
+    limit = clip_limit(limit)
     # Overfetch by one to detect additional pages without a count query.
     hits = await svc.search_with_snippets(text, limit=offset + limit + 1, source=source)
     window = hits[offset : offset + limit]
+    truncated = len(hits) > offset + limit
     return SearchResponse(
         items=[
             ItemWithSnippetResponse(**serialize_item(h.item).model_dump(), snippet=h.snippet)
             for h in window
         ],
-        truncated=len(hits) > offset + limit,
+        truncated=truncated,
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
@@ -297,9 +316,10 @@ async def search(
         "buckets and mention the count of assigned_to_me items."
     ),
 )
-async def agent_context(request: Request) -> AgentContextResponse:
+async def agent_context(
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="agent_context")
     ctx = await svc.agent_context()
     return serialize_agent_context(ctx)
 
@@ -307,13 +327,14 @@ async def agent_context(request: Request) -> AgentContextResponse:
 # HTTP-only.
 @router.get("/api/backend-info")
 @router.post("/api/backend-info")
-async def backend_info(request: Request) -> BackendInfoResponse:
+async def backend_info(
+    svc: Annotated[WriteService, Depends(get_service)],
+) -> BackendInfoResponse:
     """Return the active backend identity.
 
     Per-adapter extra fields (github: repo/owner, azure: org/project, etc.)
     ride through via the model's ``extra="allow"`` config.
     """
-    svc: WriteService = request.app.state.service
     payload = await svc.backend_info()
     return BackendInfoResponse.model_validate(payload)
 

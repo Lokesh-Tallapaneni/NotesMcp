@@ -5,8 +5,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
-from notesmcp.adapters._row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.adapters._sqlite_cache import SqliteCacheBase
+from notesmcp.adapters.row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.adapters.sqlite._row import item_to_params, row_to_item, row_to_project, row_to_tag
 from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId, new_tag_id

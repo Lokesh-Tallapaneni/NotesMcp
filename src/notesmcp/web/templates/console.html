@@ -322,6 +322,25 @@ body { background: var(--paper) !important; }
 }
 .list-head .chip .x:hover{ color: var(--signal); }
 
+.trunc-banner{
+  margin: 8px 20px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--edge);
+  border-left: 3px solid var(--signal);
+  background: var(--surface-quiet, transparent);
+  color: var(--ink-quiet);
+  font-size: 12px;
+  line-height: 1.4;
+  border-radius: 4px;
+}
+.trunc-banner .load-more{
+  color: var(--signal);
+  text-decoration: underline;
+  margin: 0 4px;
+  font-weight: 500;
+}
+.trunc-banner .load-more:hover{ text-decoration: none; }
+
 .col-head{
   display: grid;
   grid-template-columns: 44px 62px minmax(0, 1fr) 140px 100px 88px;
@@ -714,6 +733,21 @@ body { background: var(--paper) !important; }
         </div>
         {% endif %}
       </div>
+
+      {% if truncated %}
+      {% set filter_qs %}{% if active_source %}&source={{ active_source }}{% endif %}{% if active_project %}&project_id={{ active_project }}{% endif %}{% if active_tag %}&tag={{ active_tag }}{% endif %}{% if query_text %}&q={{ query_text }}{% endif %}{% endset %}
+      <div class="trunc-banner" role="status">
+        Showing {{ offset + 1 }}–{{ offset + row_count }} of {{ total_ranked }}{% if scope_hit_ceiling %}+{% endif %}
+        {% if next_offset %}
+          — <a href="?scope={{ active_scope }}{{ filter_qs }}&offset={{ next_offset }}" class="load-more">Load next {{ page_size if (total_ranked - (offset + row_count)) >= page_size else (total_ranked - (offset + row_count)) }}</a>.
+        {% elif scope_hit_ceiling %}
+          — this scope hit its loader ceiling; narrow with a filter, tag, or search to see the rest.
+        {% endif %}
+        {% if offset > 0 %}
+          <a href="?scope={{ active_scope }}{{ filter_qs }}" class="load-more">↩ back to start</a>
+        {% endif %}
+      </div>
+      {% endif %}
 
       {% if rows %}
       <div class="col-head">

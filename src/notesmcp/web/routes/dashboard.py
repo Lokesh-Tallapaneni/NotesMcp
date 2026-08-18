@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from veloce import APIRouter, JSONResponse, Request, Response
+from typing import Annotated
 
-from notesmcp.aggregator.service import AggregatorService
+from veloce import APIRouter, Depends, JSONResponse, Request, Response
+
+from notesmcp.aggregator import AggregatorService
 from notesmcp.web.dashboard import DashboardService
-from notesmcp.web.guards import WriteService
+from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.routes.events import _spawn_bg
 from notesmcp.web.schemas import ErrorResponse
 
@@ -37,10 +39,12 @@ async def dashboard(request: Request, source: str | None = None) -> Response:
         400: {"model": ErrorResponse, "description": "backend is not remote"},
     },
 )
-async def dashboard_sync(request: Request) -> Response:
+async def dashboard_sync(
+    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
+) -> Response:
     # ItemService keeps the not_remote 400 + lock semantics; AggregatorService
     # fans out via sync_all(). Wire format diverges per branch by design.
-    svc: WriteService = request.app.state.service
     if isinstance(svc, AggregatorService):
         _spawn_bg(request.app, svc.sync_all())
         return Response(status_code=202)

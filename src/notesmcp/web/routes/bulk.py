@@ -2,31 +2,45 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Literal
 
-from veloce import APIRouter, Body, Request
+from veloce import APIRouter, Body, Depends
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
-from notesmcp.operations.serialization import item_query_from_request, serialize_bulk_result
-from notesmcp.web.guards import require_aggregator
-from notesmcp.web.schemas import BulkResultResponse
+from notesmcp.operations.serialization import serialize_bulk_result
+from notesmcp.web.deps import get_aggregator
+from notesmcp.web.schemas import (
+    BulkArchiveRequest,
+    BulkResultResponse,
+    BulkSnoozeRequest,
+    BulkTagRequest,
+    ItemQueryRequest,
+)
 
 router = APIRouter(tags=["bulk"])
+
+# The three /api/bulk-{snooze,archive,tag} routes are HTTP-only; switching
+# from `dict[str, Any]` to a typed BaseModel body breaks no MCP wire
+# contract because MCP tools don't hit them. bulk_apply IS MCP-exposed,
+# so it stays on individual `Body(embed=True)` params — flat JSON is what
+# MCP `tools/call` arguments look like on the wire, and a single BaseModel
+# body would force callers to nest under `body: {...}`. Same split rule
+# for the other MCP-visible consolidated verbs (manage_project /
+# manage_dependency / manage_label): action typed as Literal for the
+# 422-before-dispatch win, but arguments stay flat.
 
 
 # HTTP-only (folded into bulk_apply on the MCP surface).
 @router.post("/api/bulk-snooze")
 async def bulk_snooze(
-    request: Request,
-    query: Annotated[dict[str, Any], Body(embed=True)],
-    until: Annotated[str, Body(embed=True)],
+    body: BulkSnoozeRequest,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
 ) -> BulkResultResponse:
     """Snooze every item matching `query` until `until`. Skips read-only items per-item."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="bulk_snooze")
-    when = require_when("until", until)
-    q, source = item_query_from_request(query)
+    when = require_when("until", body.until)
+    q, source = body.query.to_domain()
     result = await svc.bulk_snooze(query=q, until=when, source=source)
     return serialize_bulk_result(result)
 
@@ -34,12 +48,11 @@ async def bulk_snooze(
 # HTTP-only (folded into bulk_apply on the MCP surface).
 @router.post("/api/bulk-archive")
 async def bulk_archive(
-    request: Request,
-    query: Annotated[dict[str, Any], Body(embed=True)],
+    body: BulkArchiveRequest,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
 ) -> BulkResultResponse:
     """Archive every item matching `query`. Skips read-only items per-item."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="bulk_archive")
-    q, source = item_query_from_request(query)
+    q, source = body.query.to_domain()
     result = await svc.bulk_archive(query=q, source=source)
     return serialize_bulk_result(result)
 
@@ -47,18 +60,15 @@ async def bulk_archive(
 # HTTP-only (folded into bulk_apply on the MCP surface).
 @router.post("/api/bulk-tag")
 async def bulk_tag(
-    request: Request,
-    query: Annotated[dict[str, Any], Body(embed=True)],
-    add: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    remove: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    body: BulkTagRequest,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
 ) -> BulkResultResponse:
     """Add and/or remove tags on every item matching `query`. Skips read-only items per-item."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="bulk_tag")
-    q, source = item_query_from_request(query)
+    q, source = body.query.to_domain()
     result = await svc.bulk_tag(
         query=q,
-        add=tuple(add or ()),
-        remove=tuple(remove or ()),
+        add=tuple(body.add or ()),
+        remove=tuple(body.remove or ()),
         source=source,
     )
     return serialize_bulk_result(result)
@@ -79,30 +89,27 @@ async def bulk_tag(
     ),
 )
 async def bulk_apply(
-    request: Request,
-    action: Annotated[str, Body(embed=True)],
-    query: Annotated[dict[str, Any], Body(embed=True)],
+    action: Annotated[Literal["archive", "snooze", "tag"], Body(embed=True)],
+    query: Annotated[ItemQueryRequest, Body(embed=True)],
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
     until: Annotated[str | None, Body(None, embed=True)] = None,
     add: Annotated[list[str] | None, Body(None, embed=True)] = None,
     remove: Annotated[list[str] | None, Body(None, embed=True)] = None,
 ) -> BulkResultResponse:
     """Consolidated bulk action (bulk_archive/snooze/tag stay HTTP-only)."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="bulk_apply")
-    q, source = item_query_from_request(query)
+    q, source = query.to_domain()
     if action == "archive":
         result = await svc.bulk_archive(query=q, source=source)
     elif action == "snooze":
         if not until:
             raise ValidationError(field="until", reason="required for action=snooze")
         result = await svc.bulk_snooze(query=q, until=require_when("until", until), source=source)
-    elif action == "tag":
+    else:  # action == "tag" — Literal narrows the exhaustive set.
         if not add and not remove:
             raise ValidationError(field="add/remove", reason="at least one required for action=tag")
         result = await svc.bulk_tag(
             query=q, add=tuple(add or ()), remove=tuple(remove or ()), source=source
         )
-    else:
-        raise ValidationError(field="action", reason="must be one of archive|snooze|tag")
     return serialize_bulk_result(result)
 
 

@@ -4,7 +4,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from notesmcp.credentials.errors import CredentialValidationError
+from notesmcp.core.errors import CredentialValidationError
 
 CredentialKind = Literal["secret", "text", "list"]
 

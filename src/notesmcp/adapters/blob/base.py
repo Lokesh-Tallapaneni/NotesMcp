@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from notesmcp.adapters._row_utils import parse_tag_csv
 from notesmcp.adapters.blob._row import (
     item_to_row,
     project_to_row,
@@ -20,6 +19,7 @@ from notesmcp.adapters.blob._row import (
 from notesmcp.adapters.blob._serde import dump_document, load_document
 from notesmcp.adapters.blob._store import _BlobStore
 from notesmcp.adapters.blob.cache import _Cache
+from notesmcp.adapters.row_utils import parse_tag_csv
 from notesmcp.core.errors import ConfigError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag

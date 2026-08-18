@@ -11,12 +11,12 @@ from __future__ import annotations
 import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.aggregator.errors import ReadOnlyError
+from notesmcp.core.errors import ReadOnlyError
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.credentials.errors import NotConfiguredError
+from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.routes.state import set_due

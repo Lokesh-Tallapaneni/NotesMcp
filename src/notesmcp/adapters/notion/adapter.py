@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from notesmcp.adapters._http_errors import translate_http_error
-from notesmcp.adapters._row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.adapters.notion._mapping import (
     item_to_properties,
     page_project_name,
@@ -26,6 +25,7 @@ from notesmcp.adapters.notion._row import (
 )
 from notesmcp.adapters.notion.cache import _Cache
 from notesmcp.adapters.notion.client import _NotionClient
+from notesmcp.adapters.row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.core.errors import (
     ConfigError,
     ConflictError,

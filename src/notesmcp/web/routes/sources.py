@@ -26,9 +26,9 @@ import logging
 import re
 from typing import Annotated, Any
 
-from veloce import APIRouter, Body, JSONResponse, Request, Response
+from veloce import APIRouter, Body, Depends, JSONResponse, Request, Response
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.operations.serialization import (
     serialize_item,
@@ -37,7 +37,8 @@ from notesmcp.operations.serialization import (
     serialize_sync_result,
 )
 from notesmcp.web.dashboard import DashboardService
-from notesmcp.web.guards import WriteService, require_aggregator, require_source
+from notesmcp.web.deps import get_aggregator
+from notesmcp.web.pagination import clip_limit
 from notesmcp.web.routes.events import _spawn_bg
 from notesmcp.web.schemas import (
     BackendStatusResponse,
@@ -80,6 +81,9 @@ def _sniff_image_type(data: bytes) -> str | None:
 router = APIRouter(tags=["sources"])
 
 
+_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
+
+
 # --- Browser / dashboard helpers -------------------------------------------
 
 
@@ -109,9 +113,8 @@ async def api_backend_status(request: Request) -> BackendStatusResponse:
 
 
 @router.get("/api/sources")
-async def api_list_sources(request: Request) -> SourcesListResponse:
-    svc: WriteService = request.app.state.service
-    agg = require_aggregator(svc, what="sources listing")
+async def api_list_sources(agg: _Agg) -> SourcesListResponse:
+    """Return per-source dashboard cards (aggregator-only; HTTP-only)."""
     cards = await agg.list_sources()
     return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
 
@@ -124,7 +127,7 @@ async def api_list_sources(request: Request) -> SourcesListResponse:
         503: {"model": ErrorResponse, "description": "azure source not configured"},
     },
 )
-async def azure_attachment(request: Request, attachment_id: str) -> Response:
+async def azure_attachment(agg: _Agg, attachment_id: str) -> Response:
     """Stream an Azure DevOps work-item attachment with the configured PAT.
 
     Embedded ``<img>`` tags in Azure descriptions get rewritten to this path
@@ -133,9 +136,7 @@ async def azure_attachment(request: Request, attachment_id: str) -> Response:
     """
     from notesmcp.sources.azure import AzureSource
 
-    svc: WriteService = request.app.state.service
-    agg = require_aggregator(svc, what="azure attachment")
-    require_source(agg, "azure")
+    agg.require_source("azure")
     # Lightweight GUID validation — Azure attachment IDs are UUIDs.
     if not re.fullmatch(
         r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}",
@@ -182,13 +183,11 @@ async def azure_attachment(request: Request, attachment_id: str) -> Response:
 
 
 @router.post("/api/sources/sync-all")
-async def api_sync_all(request: Request) -> Response:
+async def api_sync_all(request: Request, agg: _Agg) -> Response:
     """Fan-out sync across every source, fire-and-forget (returns 202).
 
     No response body → no pydantic model.
     """
-    svc: WriteService = request.app.state.service
-    agg = require_aggregator(svc, what="sync-all")
     _spawn_bg(request.app, agg.sync_all())
     return Response(status_code=202)
 
@@ -198,45 +197,41 @@ async def api_sync_all(request: Request) -> Response:
 
 # HTTP-only (folded into `sources` on the MCP surface).
 @router.post("/api/list-sources")
-async def list_sources(request: Request) -> SourcesListResponse:
+async def list_sources(agg: _Agg) -> SourcesListResponse:
     """List configured sources with identity, item totals, last sync, and health."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="list_sources")
-    cards = await svc.list_sources()
+    cards = await agg.list_sources()
     return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
 
 
 # HTTP-only (folded into `sources` on the MCP surface).
 @router.post("/api/source-status")
 async def source_status(
-    request: Request,
+    agg: _Agg,
     name: Annotated[str, Body(embed=True)],
 ) -> SourceStatusResponse:
     """Per-source diagnostic snapshot. No API call."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="source_status")
-    svc.require_source(name)
-    status = await svc.source_status(name)
+    agg.require_source(name)
+    status = await agg.source_status(name)
     return serialize_source_status(status)
 
 
 # HTTP-only (folded into `sync` on the MCP surface).
 @router.post("/api/sync-source")
 async def sync_source(
-    request: Request,
+    agg: _Agg,
     name: Annotated[str, Body(embed=True)],
 ) -> SyncResultResponse:
     """Manually trigger a sync for one source (synchronous — awaits completion)."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="sync_source")
-    svc.require_source(name)
-    result = await svc.sync_source(name)
+    agg.require_source(name)
+    result = await agg.sync_source(name)
     return serialize_sync_result(result)
 
 
 # HTTP-only (folded into `sync` on the MCP surface).
 @router.post("/api/sync-all")
-async def sync_all(request: Request) -> SyncResultsMapResponse:
+async def sync_all(agg: _Agg) -> SyncResultsMapResponse:
     """Fan-out sync across every configured remote source (synchronous)."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="sync_all")
-    results = await svc.sync_all()
+    results = await agg.sync_all()
     return SyncResultsMapResponse(
         results={n: serialize_sync_result(r) for n, r in results.items()},
     )
@@ -245,38 +240,35 @@ async def sync_all(request: Request) -> SyncResultsMapResponse:
 # HTTP-only (folded into `sources` on the MCP surface).
 @router.post("/api/source-health-check")
 async def source_health_check(
-    request: Request,
+    agg: _Agg,
     name: Annotated[str, Body(embed=True)],
 ) -> HealthCheckResponse:
     """Force a live health check on one source."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="source_health_check"
-    )
-    svc.require_source(name)
-    hc = await svc.source_health_check(name)
+    agg.require_source(name)
+    hc = await agg.source_health_check(name)
     return HealthCheckResponse(healthy=hc.healthy, latency_ms=hc.latency_ms, exc_class=hc.exc_class)
 
 
 # HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
 @router.post("/api/find-assigned-to-me")
 async def find_assigned_to_me(
-    request: Request,
+    agg: _Agg,
     source: Annotated[str | None, Body(None, embed=True)] = None,
     limit: Annotated[int, Body(100, embed=True)] = 100,
     offset: Annotated[int, Body(0, embed=True)] = 0,
 ) -> ItemsListResponse:
     """Items where assigned_to_me=True (across all sources or one)."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="find_assigned_to_me"
-    )
     if source is not None:
-        svc.require_source(source)
-    limit = max(1, min(limit, 500))
-    items = await svc.find_assigned_to_me(source=source)
+        agg.require_source(source)
+    limit = clip_limit(limit)
+    items = await agg.find_assigned_to_me(source=source)
     window = items[offset : offset + limit]
+    truncated = len(items) > offset + limit
     return ItemsListResponse(
         items=[serialize_item(i) for i in window],
-        truncated=len(items) > offset + limit,
+        truncated=truncated,
+        total=len(items),
+        next_offset=(offset + len(window)) if truncated else None,
     )
 
 
@@ -302,22 +294,21 @@ async def find_assigned_to_me(
     ),
 )
 async def sources(
-    request: Request,
+    agg: _Agg,
     detail: Annotated[str, Body("summary", embed=True)] = "summary",
     name: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> Any:
     """Consolidated source inspector (list/status/health stay HTTP-only)."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="sources")
     if detail == "summary":
-        cards = await svc.list_sources()
+        cards = await agg.list_sources()
         return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
     if not name:
         raise ValidationError(field="name", reason=f"required for detail={detail}")
-    svc.require_source(name)
+    agg.require_source(name)
     if detail == "status":
-        return serialize_source_status(await svc.source_status(name))
+        return serialize_source_status(await agg.source_status(name))
     if detail == "health":
-        hc = await svc.source_health_check(name)
+        hc = await agg.source_health_check(name)
         return HealthCheckResponse(
             healthy=hc.healthy, latency_ms=hc.latency_ms, exc_class=hc.exc_class
         )
@@ -334,7 +325,7 @@ async def sources(
     ),
 )
 async def sync(
-    request: Request,
+    agg: _Agg,
     source: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> SyncResultsMapResponse:
     """Consolidated sync (sync_all/sync_source stay HTTP-only).
@@ -343,15 +334,14 @@ async def sync(
     a name syncs just that one. (Kept None-tolerant because Veloce does not
     propagate the Body default into the MCP tool schema.)
     """
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="sync")
     if source in (None, "", "all"):
-        results = await svc.sync_all()
+        results = await agg.sync_all()
         return SyncResultsMapResponse(
             results={n: serialize_sync_result(r) for n, r in results.items()},
         )
     assert source is not None  # narrowed by the branch above
-    svc.require_source(source)
-    result = await svc.sync_source(source)
+    agg.require_source(source)
+    result = await agg.sync_source(source)
     return SyncResultsMapResponse(
         results={source: serialize_sync_result(result)},
     )

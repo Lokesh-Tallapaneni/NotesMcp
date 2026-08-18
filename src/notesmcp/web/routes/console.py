@@ -7,12 +7,13 @@ that back the same page.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Annotated
 
-from veloce import APIRouter, JSONResponse, Request, Response
+from veloce import APIRouter, Depends, JSONResponse, Request, Response
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.models import ItemQuery
-from notesmcp.web.guards import WriteService
+from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.ranking import (
     SummaryCache,
     _console_scope_items,
@@ -21,6 +22,22 @@ from notesmcp.web.ranking import (
 )
 
 router = APIRouter(tags=["console"])
+
+# Threshold for the console truncation banner. Ranking scope helpers cap
+# individual queries at 100-2000 items; 200 is the smallest cap for
+# scoped queries (ready/stale/doing/new), so any scope returning at
+# least this many rows might have hit its ceiling. Heuristic — the
+# banner is warn-not-fail; a false positive on workspaces sitting exactly
+# at the cap is acceptable.
+_CONSOLE_TRUNCATION_HINT = 200
+
+# Page size for the console rows. The whole scope's items are loaded (up
+# to the scope-specific ceiling in _console_scope_items) and ranked, then
+# a window is sliced. "Load more" navigates to ?offset=+PAGE, so the
+# window grows in the user's history — not a JS-append pattern. Kept in
+# line with _CONSOLE_TRUNCATION_HINT so the truncation banner and the
+# Load-more window sit at the same threshold.
+_CONSOLE_PAGE_SIZE = 200
 
 
 def _get_summary_cache(request: Request) -> SummaryCache:
@@ -40,6 +57,7 @@ def _get_summary_cache(request: Request) -> SummaryCache:
 @router.get("/console")
 async def console(
     request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     scope: str = "today",
     source: str | None = None,
     project_id: str | None = None,
@@ -47,9 +65,9 @@ async def console(
     q: str | None = None,
     sort: str = "rank",
     date: str | None = None,
+    offset: int = 0,
 ) -> Response:
     """Editor's console: full-bleed page with own topbar, KPI rail, ranked rows, drawer."""
-    svc: WriteService = request.app.state.service
     now = datetime.now(UTC)
     # Date navigator — only meaningful on the default scope. Filters items
     # whose due_at falls on the picked calendar date (UTC-day). Selector
@@ -86,13 +104,17 @@ async def console(
     ranked = [(_rank_score(it, now), it) for it in items]
     if sort == "rank":
         ranked.sort(key=lambda pair: (-pair[0], pair[1].id))
+    # Paginate the ranked view. Load-more navigates to ?offset=+PAGE, so
+    # the browser history carries the position; no JS append needed.
+    offset = max(0, offset)
+    ranked_window = ranked[offset : offset + _CONSOLE_PAGE_SIZE]
     rows = [
         {
             "rank": r,
             "item": it,
             "project_name": proj_names.get(it.project_id) if it.project_id else None,
         }
-        for r, it in ranked
+        for r, it in ranked_window
     ]
     tags = await svc.list_tags()
     # Only surface configured sources — the rail should reflect what the user
@@ -106,6 +128,18 @@ async def console(
             if p.id == project_id:
                 project_name = p.name
                 break
+    # Two truncation signals:
+    #   * has_more_in_window — offset+PAGE < len(ranked); the current
+    #     scope has items past this page, and Load-more can fetch them
+    #     without re-hitting the scope's underlying cap.
+    #   * scope_hit_ceiling — heuristic from _CONSOLE_TRUNCATION_HINT;
+    #     the scope loader itself may have clipped. Load-more still
+    #     helps here up to the loader's cap.
+    total_ranked = len(ranked)
+    has_more_in_window = offset + _CONSOLE_PAGE_SIZE < total_ranked
+    scope_hit_ceiling = total_ranked >= _CONSOLE_TRUNCATION_HINT
+    truncated_console = has_more_in_window or scope_hit_ceiling
+    next_offset = offset + _CONSOLE_PAGE_SIZE if has_more_in_window else None
     resp: Response = request.app.state.templates.TemplateResponse(
         "console.html",
         {
@@ -119,6 +153,13 @@ async def console(
             "today_iso": now.date().isoformat(),
             "query_text": q or "",
             "rows": rows,
+            "row_count": len(rows),
+            "offset": offset,
+            "total_ranked": total_ranked,
+            "next_offset": next_offset,
+            "page_size": _CONSOLE_PAGE_SIZE,
+            "truncated": truncated_console,
+            "scope_hit_ceiling": scope_hit_ceiling,
             "projects": projects,
             "tags": tags,
             "sources": sources,
@@ -130,7 +171,10 @@ async def console(
 
 
 @router.get("/api/cmdk")
-async def api_cmdk(request: Request, q: str = "") -> Response:
+async def api_cmdk(
+    svc: Annotated[WriteService, Depends(get_service)],
+    q: str = "",
+) -> Response:
     """Global command palette feed — jump-to-anywhere for the whole app.
 
     Query prefixes:
@@ -141,7 +185,6 @@ async def api_cmdk(request: Request, q: str = "") -> Response:
         (bare text)    → item titles via search()
     Returns {items: [{kind, label, sub, href}, ...]} capped at ~30.
     """
-    svc: WriteService = request.app.state.service
     q = (q or "").strip()
     items: list[dict[str, str]] = []
 
@@ -269,11 +312,14 @@ async def api_cmdk(request: Request, q: str = "") -> Response:
 
 
 @router.get("/console/inspector/{item_id}")
-async def console_inspector(request: Request, item_id: str) -> Response:
+async def console_inspector(
+    request: Request,
+    item_id: str,
+    svc: Annotated[WriteService, Depends(get_service)],
+) -> Response:
     """HTML fragment for the right-hand drawer — fetched on row click."""
     from notesmcp.web.markdown import render_markdown
 
-    svc: WriteService = request.app.state.service
     view = await svc.get_item(item_id)  # type: ignore[arg-type]
     if isinstance(svc, AggregatorService):
         raw = await svc.cache.get_item_row(item_id)

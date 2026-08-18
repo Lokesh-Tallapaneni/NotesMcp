@@ -14,14 +14,10 @@ here. Loopback callers without a key fall back to the reserved
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Annotated
+from typing import Annotated
 
 from veloce import APIRouter, Body, Request
 
-from notesmcp.agents.messaging import (
-    LOOPBACK_PREFIX,
-    EventPublisher,
-)
 from notesmcp.agents.messaging import (
     ack as msg_ack,
 )
@@ -43,9 +39,7 @@ from notesmcp.agents.messaging import (
 from notesmcp.agents.messaging import (
     send as msg_send,
 )
-from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import AdapterError
-from notesmcp.web.guards import require_aggregator
+from notesmcp.web.deps import get_cache_and_wake, get_event_publisher, get_identity
 from notesmcp.web.schemas import (
     AgentDrainResponse,
     AgentListResponse,
@@ -57,41 +51,7 @@ from notesmcp.web.schemas import (
     AgentResponse,
 )
 
-if TYPE_CHECKING:
-    from notesmcp.agents.wake_registry import WakeRegistry
-    from notesmcp.cache.unified import UnifiedCache
-
 router = APIRouter(tags=["agents"])
-
-
-def _identity(request: Request) -> str:
-    """Resolve the caller's agent identity.
-
-    Bound to the API-key prefix set by ``build_api_key_gate``. Loopback
-    callers without a key fall back to ``__local__`` so local dev / curl
-    against ``127.0.0.1`` works without minting a token.
-    """
-    prefix: str | None = getattr(request.state, "api_key_prefix", None)
-    if prefix:
-        return str(prefix)
-    return LOOPBACK_PREFIX
-
-
-def _cache_and_wake(request: Request) -> tuple[UnifiedCache, WakeRegistry]:
-    agg: AggregatorService = require_aggregator(request.app.state.service, what="agent messaging")
-    wake = getattr(request.app.state, "wake_registry", None)
-    if wake is None:
-        raise AdapterError(
-            backend="agents",
-            message="WakeRegistry not initialised on app.state",
-        )
-    return agg.cache, wake
-
-
-def _event_publisher(request: Request) -> EventPublisher:
-    """Return the aggregator's `publish_event` callable for out-of-process fanout."""
-    agg: AggregatorService = require_aggregator(request.app.state.service, what="agent messaging")
-    return agg.publish_event
 
 
 @router.post(
@@ -115,8 +75,8 @@ async def agent_register(
     display_name: Annotated[str, Body(embed=True)],
 ) -> AgentRegisterResponse:
     """Set the caller's display name for the agent directory."""
-    cache, _ = _cache_and_wake(request)
-    me = await msg_register(cache, prefix=_identity(request), display_name=display_name)
+    cache, _ = get_cache_and_wake(request)
+    me = await msg_register(cache, prefix=get_identity(request), display_name=display_name)
     others = [a for a in await msg_list_agents(cache) if a.prefix != me.prefix]
     return AgentRegisterResponse(
         **asdict(me),
@@ -155,15 +115,15 @@ async def agent_send(
     reply_to: Annotated[str | None, Body(embed=True)] = None,
 ) -> AgentMessageResponse:
     """Send a message to another agent."""
-    cache, wake = _cache_and_wake(request)
+    cache, wake = get_cache_and_wake(request)
     msg = await msg_send(
         cache,
         wake,
-        from_prefix=_identity(request),
+        from_prefix=get_identity(request),
         to_prefix=to_prefix,
         body=body,
         reply_to=reply_to,
-        publish_event=_event_publisher(request),
+        publish_event=get_event_publisher(request),
     )
     return AgentMessageResponse(**asdict(msg))
 
@@ -189,11 +149,11 @@ async def agent_recv(
     wait_secs: Annotated[int, Body(embed=True)] = 0,
 ) -> AgentRecvResponse:
     """Receive (or wait for) messages for the caller."""
-    cache, wake = _cache_and_wake(request)
+    cache, wake = get_cache_and_wake(request)
     msgs = await msg_recv(
         cache,
         wake,
-        recipient_prefix=_identity(request),
+        recipient_prefix=get_identity(request),
         from_prefix=from_prefix,
         after_message_id=after_message_id,
         wait_secs=wait_secs,
@@ -222,8 +182,8 @@ async def agent_ack(
     message_id: Annotated[str, Body(embed=True)],
 ) -> AgentMessageResponse:
     """Mark a message as read."""
-    cache, _ = _cache_and_wake(request)
-    msg = await msg_ack(cache, prefix=_identity(request), message_id=message_id)
+    cache, _ = get_cache_and_wake(request)
+    msg = await msg_ack(cache, prefix=get_identity(request), message_id=message_id)
     return AgentMessageResponse(**asdict(msg))
 
 
@@ -242,8 +202,8 @@ async def agent_ack(
 )
 async def agent_list_agents(request: Request) -> AgentListResponse:
     """List every registered agent + your own identity for self-check."""
-    cache, _ = _cache_and_wake(request)
-    my_prefix = _identity(request)
+    cache, _ = get_cache_and_wake(request)
+    my_prefix = get_identity(request)
     agents = await msg_list_agents(cache)
     return AgentListResponse(
         you=my_prefix,
@@ -271,10 +231,10 @@ async def agent_list_messages(
     before_message_id: str | None = None,
 ) -> AgentMessagesHistoryResponse:
     """Paged history of the (you, with_prefix) thread."""
-    cache, _ = _cache_and_wake(request)
+    cache, _ = get_cache_and_wake(request)
     msgs = await msg_list_messages(
         cache,
-        prefix=_identity(request),
+        prefix=get_identity(request),
         with_prefix=with_prefix,
         limit=limit,
         before_message_id=before_message_id,
@@ -305,11 +265,11 @@ async def agent_drain_inbox(
     max_messages: Annotated[int, Body(500, embed=True)] = 500,
 ) -> AgentDrainResponse:
     """Fetch + ack unacked messages for the caller (bounded per call)."""
-    cache, _ = _cache_and_wake(request)
+    cache, _ = get_cache_and_wake(request)
     # Overfetch by one to detect that more messages are queued without a
     # second round-trip; drop the sentinel before the caller sees it.
     cap = max(1, min(max_messages, 500))
-    msgs = await msg_drain_inbox(cache, prefix=_identity(request), limit=cap + 1)
+    msgs = await msg_drain_inbox(cache, prefix=get_identity(request), limit=cap + 1)
     truncated = len(msgs) > cap
     if truncated:
         msgs = msgs[:cap]

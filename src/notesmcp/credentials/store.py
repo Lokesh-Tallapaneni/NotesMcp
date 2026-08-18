@@ -4,8 +4,8 @@ import asyncio
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from notesmcp.core.errors import CredentialsLockedError
 from notesmcp.credentials.crypto import decrypt, encrypt
-from notesmcp.credentials.errors import CredentialsLockedError
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache

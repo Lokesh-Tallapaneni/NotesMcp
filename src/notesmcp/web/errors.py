@@ -5,16 +5,16 @@ from typing import Any
 
 from veloce import JSONResponse, Request, Response, Veloce
 
-from notesmcp.aggregator.errors import ReadOnlyError
 from notesmcp.core.errors import (
     AdapterError,
     BlockedByDependenciesError,
     ConflictError,
     CycleError,
+    NotConfiguredError,
     NotFoundError,
+    ReadOnlyError,
     ValidationError,
 )
-from notesmcp.credentials.errors import NotConfiguredError
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
 from notesmcp.web.guards import NotAggregatorError, UnknownSourceError

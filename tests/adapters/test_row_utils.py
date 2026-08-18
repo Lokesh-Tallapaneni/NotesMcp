@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from notesmcp.adapters._row_utils import parse_dt, parse_tag_csv
+from notesmcp.adapters.row_utils import parse_dt, parse_tag_csv
 from notesmcp.core.ids import TagId
 
 

@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from veloce import APIRouter, Body, Request
+from veloce import APIRouter, Body, Depends
 
-from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id
-from notesmcp.core.services import ItemService
+from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.schemas import OkResponse
-
-WriteService = AggregatorService | ItemService
 
 router = APIRouter(tags=["dependencies"])
 
@@ -20,12 +16,11 @@ router = APIRouter(tags=["dependencies"])
 # HTTP-only (folded into manage_dependency on the MCP surface).
 @router.post("/api/add-dependency")
 async def add_dependency(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Record that ``blocker_id`` blocks ``blocked_id``."""
-    svc: WriteService = request.app.state.service
     await svc.add_dependency(as_item_id(blocker_id), as_item_id(blocked_id))
     return OkResponse()
 
@@ -33,12 +28,11 @@ async def add_dependency(
 # HTTP-only (folded into manage_dependency on the MCP surface).
 @router.post("/api/remove-dependency")
 async def remove_dependency(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Remove a previously recorded blocker→blocked edge."""
-    svc: WriteService = request.app.state.service
     await svc.remove_dependency(as_item_id(blocker_id), as_item_id(blocked_id))
     return OkResponse()
 
@@ -55,20 +49,17 @@ async def remove_dependency(
     ),
 )
 async def manage_dependency(
-    request: Request,
-    action: Annotated[str, Body(embed=True)],
+    svc: Annotated[WriteService, Depends(get_service)],
+    action: Annotated[Literal["add", "remove"], Body(embed=True)],
     blocker_id: Annotated[str, Body(embed=True)],
     blocked_id: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Consolidated dependency edge tool (add/remove_dependency stay HTTP-only)."""
-    svc: WriteService = request.app.state.service
     a, b = as_item_id(blocker_id), as_item_id(blocked_id)
     if action == "add":
         await svc.add_dependency(a, b)
-    elif action == "remove":
+    else:  # action == "remove" — Literal narrows the exhaustive set.
         await svc.remove_dependency(a, b)
-    else:
-        raise ValidationError(field="action", reason="must be one of add|remove")
     return OkResponse()
 
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from notesmcp.adapters._row_utils import parse_tag_csv as _parse_tag_csv
+from notesmcp.adapters.row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.adapters.todoist._mapping import (
     SECTION_TAG_PREFIX,
     SYNTHETIC_PRIORITY_TAG_NAMES,

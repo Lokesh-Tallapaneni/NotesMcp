@@ -7,15 +7,14 @@ aggregator's ``_remote_write`` plumbing; a local source raises ReadOnlyError.
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from veloce import APIRouter, Body, Request
+from veloce import APIRouter, Body, Depends
 
-from notesmcp.aggregator.service import AggregatorService
-from notesmcp.core.errors import ValidationError
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.ids import as_item_id
 from notesmcp.operations.serialization import serialize_item
-from notesmcp.web.guards import require_aggregator
+from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import ItemResponse, OkResponse
 
 router = APIRouter(tags=["remote"])
@@ -31,12 +30,11 @@ router = APIRouter(tags=["remote"])
     ),
 )
 async def add_comment(
-    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     body: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Add a comment to the remote item."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="add_comment")
     await svc.add_comment(as_item_id(item_id), body)
     return OkResponse()
 
@@ -54,12 +52,11 @@ async def add_comment(
     ),
 )
 async def set_assignee(
-    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     assignee: Annotated[str | None, Body(embed=True)] = None,
 ) -> ItemResponse:
     """Set or clear the remote assignee."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="set_assignee")
     item = await svc.set_assignee(as_item_id(item_id), assignee)
     return serialize_item(item)
 
@@ -78,12 +75,11 @@ async def set_assignee(
     ),
 )
 async def set_remote_status(
-    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     status: Annotated[str, Body(embed=True)],
 ) -> OkResponse:
     """Push a status string to the remote source."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="set_remote_status")
     await svc.set_remote_status(as_item_id(item_id), status)
     return OkResponse()
 
@@ -91,12 +87,11 @@ async def set_remote_status(
 # HTTP-only (folded into manage_label on the MCP surface).
 @router.post("/api/items/{item_id}/labels")
 async def add_remote_label(
-    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     label: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Add a remote label and mirror as local tag."""
-    svc: AggregatorService = require_aggregator(request.app.state.service, what="add_remote_label")
     item = await svc.add_remote_label(as_item_id(item_id), label)
     return serialize_item(item)
 
@@ -104,14 +99,11 @@ async def add_remote_label(
 # HTTP-only (folded into manage_label on the MCP surface).
 @router.post("/api/items/{item_id}/labels/remove")
 async def remove_remote_label(
-    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     label: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Remove a remote label and drop the matching local tag."""
-    svc: AggregatorService = require_aggregator(
-        request.app.state.service, what="remove_remote_label"
-    )
     item = await svc.remove_remote_label(as_item_id(item_id), label)
     return serialize_item(item)
 
@@ -129,19 +121,17 @@ async def remove_remote_label(
     ),
 )
 async def manage_label(
-    request: Request,
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
-    action: Annotated[str, Body(embed=True)],
+    action: Annotated[Literal["add", "remove"], Body(embed=True)],
     label: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Consolidated label add/remove (the two label ops stay HTTP-only)."""
-    agg: AggregatorService = require_aggregator(request.app.state.service, what="manage_label")
     iid = as_item_id(item_id)
     if action == "add":
-        return serialize_item(await agg.add_remote_label(iid, label))
-    if action == "remove":
-        return serialize_item(await agg.remove_remote_label(iid, label))
-    raise ValidationError(field="action", reason="must be one of add|remove")
+        return serialize_item(await svc.add_remote_label(iid, label))
+    # action == "remove" — Literal narrows the exhaustive set.
+    return serialize_item(await svc.remove_remote_label(iid, label))
 
 
 __all__ = ["router"]

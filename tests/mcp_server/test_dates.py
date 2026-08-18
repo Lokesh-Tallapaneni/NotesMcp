@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from notesmcp.mcp_server.dates import parse_when
+from notesmcp.core.dates import parse_when
 
 
 def test_none_returns_none() -> None:

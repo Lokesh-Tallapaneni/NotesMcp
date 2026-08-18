@@ -16,15 +16,15 @@ import json
 import logging
 from typing import Annotated, Any
 
-from veloce import APIRouter, Body, RedirectResponse, Request, Response
+from veloce import APIRouter, Body, Depends, RedirectResponse, Request, Response
 
-from notesmcp.aggregator.service import AggregatorService
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import LinkType
 from notesmcp.operations.serialization import serialize_item
-from notesmcp.web.guards import WriteService
+from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.schemas import ItemDetailResponse, ItemResponse, OkResponse
 
 logger = logging.getLogger(__name__)
@@ -58,21 +58,25 @@ def _console_redirect(
 
 @router.get("/today")
 async def today(request: Request, source: str | None = None) -> RedirectResponse:
+    """Legacy /today URL — 307 to the console with scope=today."""
     return _console_redirect("today", source=source)
 
 
 @router.get("/inbox")
 async def inbox(request: Request, source: str | None = None) -> RedirectResponse:
+    """Legacy /inbox URL — 307 to the console with scope=inbox."""
     return _console_redirect("inbox", source=source)
 
 
 @router.get("/project/{project_id}")
 async def project(request: Request, project_id: str, source: str | None = None) -> RedirectResponse:
+    """Legacy /project/{id} URL — 307 to the console filtered to that project."""
     return _console_redirect("today", project_id=project_id, source=source)
 
 
 @router.get("/tag/{name}")
 async def tag(request: Request, name: str, source: str | None = None) -> RedirectResponse:
+    """Legacy /tag/{name} URL — 307 to the console filtered to that tag."""
     return _console_redirect("today", tag=name, source=source)
 
 
@@ -103,10 +107,14 @@ async def source_page(request: Request, name: str) -> RedirectResponse:
 
 
 @router.get("/item/{item_id}")
-async def item_page(request: Request, item_id: str) -> Response:
+async def item_page(
+    request: Request,
+    item_id: str,
+    svc: Annotated[WriteService, Depends(get_service)],
+) -> Response:
+    """Full-page HTML view for a single item — title, body, tags, dependency edges, links."""
     from notesmcp.web.markdown import render_markdown
 
-    svc: WriteService = request.app.state.service
     view = await svc.get_item(item_id)  # type: ignore[arg-type]
     if isinstance(svc, AggregatorService):
         links = await svc.list_links(item_id)
@@ -154,9 +162,11 @@ async def item_page(request: Request, item_id: str) -> Response:
         "names, blocker IDs, and IDs of items this one blocks."
     ),
 )
-async def get_item(request: Request, item_id: str) -> ItemDetailResponse:
+async def get_item(
+    svc: Annotated[WriteService, Depends(get_service)],
+    item_id: str,
+) -> ItemDetailResponse:
     """Return an item plus its project name, tag names, and dependency edges."""
-    svc: WriteService = request.app.state.service
     view = await svc.get_item(as_item_id(item_id))
     return ItemDetailResponse(
         item=serialize_item(view.item),
@@ -179,7 +189,7 @@ async def get_item(request: Request, item_id: str) -> ItemDetailResponse:
     ),
 )
 async def add_item(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
@@ -187,7 +197,6 @@ async def add_item(
     is_task: Annotated[bool | None, Body(False, embed=True)] = False,
 ) -> ItemResponse:
     """Create an item; coerce None defaults so the service sees documented defaults."""
-    svc: WriteService = request.app.state.service
     item = await svc.add_item(
         title=title,
         body=body,
@@ -201,20 +210,21 @@ async def add_item(
 # HTTP-only (folded into complete_item on the MCP surface).
 @router.post("/api/items/{item_id}/done")
 async def mark_done(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
     force: Annotated[bool | None, Body(False, embed=True)] = False,
 ) -> ItemResponse:
     """Complete a task; honour blockers unless ``force`` is truthy."""
-    svc: WriteService = request.app.state.service
     return serialize_item(await svc.mark_done(as_item_id(item_id), force=bool(force)))
 
 
 # HTTP-only (folded into complete_item on the MCP surface).
 @router.post("/api/items/{item_id}/undone")
-async def mark_undone(request: Request, item_id: str) -> ItemResponse:
+async def mark_undone(
+    svc: Annotated[WriteService, Depends(get_service)],
+    item_id: str,
+) -> ItemResponse:
     """Re-open a completed task."""
-    svc: WriteService = request.app.state.service
     return serialize_item(await svc.mark_undone(as_item_id(item_id)))
 
 
@@ -229,13 +239,12 @@ async def mark_undone(request: Request, item_id: str) -> ItemResponse:
     ),
 )
 async def complete_item(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
     undo: Annotated[bool, Body(False, embed=True)] = False,
     force: Annotated[bool, Body(False, embed=True)] = False,
 ) -> ItemResponse:
     """Consolidated done/undone toggle (mark_done/mark_undone stay HTTP-only)."""
-    svc: WriteService = request.app.state.service
     iid = as_item_id(item_id)
     if undo:
         return serialize_item(await svc.mark_undone(iid))
@@ -252,12 +261,11 @@ async def complete_item(
     ),
 )
 async def snooze(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
     until: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Snooze an item until the parsed ``until`` timestamp."""
-    svc: WriteService = request.app.state.service
     when = require_when("until", until)
     return serialize_item(await svc.snooze(as_item_id(item_id), when))
 
@@ -265,12 +273,11 @@ async def snooze(
 # HTTP-only PATCH (folded into update_item on the MCP surface).
 @router.patch("/api/items/{item_id}/body")
 async def set_body(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
     body: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Replace an item's body in one call."""
-    svc: WriteService = request.app.state.service
     return serialize_item(await svc.set_body(as_item_id(item_id), body))
 
 
@@ -282,9 +289,11 @@ async def set_body(
         "with include_archived=true."
     ),
 )
-async def archive_item(request: Request, item_id: str) -> OkResponse:
+async def archive_item(
+    svc: Annotated[WriteService, Depends(get_service)],
+    item_id: str,
+) -> OkResponse:
     """Archive an item; safe-delete that hides it from default reads."""
-    svc: WriteService = request.app.state.service
     await svc.archive_item(as_item_id(item_id))
     return OkResponse()
 
@@ -307,7 +316,7 @@ async def archive_item(request: Request, item_id: str) -> OkResponse:
 )
 @router.post("/api/items/{item_id}")
 async def update_item(
-    request: Request,
+    svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
     title: Annotated[str | None, Body(None, embed=True)] = None,
     body: Annotated[str | None, Body(None, embed=True)] = None,
@@ -326,7 +335,6 @@ async def update_item(
     order so the returned item reflects every mutation; each delegates to the
     existing service method, so there is no duplicated business logic.
     """
-    svc: WriteService = request.app.state.service
     iid = as_item_id(item_id)
     # Empty string on due / project_id = "clear this field", per the tool
     # description. Sugar for the explicit clear_due / clear_project booleans.

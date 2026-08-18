@@ -15,7 +15,7 @@ from typing import ClassVar
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.credentials.errors import NotConfiguredError
+from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.schema import CredentialSchema
 
 # Class-level placeholder so the Protocol's CREDENTIAL_SCHEMA: ClassVar slot is

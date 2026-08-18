@@ -14,8 +14,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from notesmcp.aggregator import AgentContext, BulkResult
 from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
-from notesmcp.aggregator.service import AgentContext, BulkResult
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Project

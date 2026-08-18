@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from notesmcp.adapters._http_errors import translate_http_error
-from notesmcp.adapters._row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.adapters.azure._mapping import (
     item_to_create_patch,
     item_to_update_patch,
@@ -26,6 +25,7 @@ from notesmcp.adapters.azure._row import (
 )
 from notesmcp.adapters.azure.cache import _Cache
 from notesmcp.adapters.azure.client import _AzureClient
+from notesmcp.adapters.row_utils import parse_tag_csv as _parse_tag_csv
 from notesmcp.core.errors import (
     AdapterError,
     ConflictError,

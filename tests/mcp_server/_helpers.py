@@ -19,7 +19,7 @@ from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.serialization import serialize_item
+from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.app import create_app
 
 

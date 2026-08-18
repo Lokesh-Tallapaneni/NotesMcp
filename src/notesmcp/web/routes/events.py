@@ -11,19 +11,19 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable
-from typing import Any, Final
+from typing import Annotated, Any, Final
 
 from veloce import (
     APIRouter,
+    Depends,
     JSONResponse,
-    Request,
     Response,
     StreamingResponse,
     Veloce,
 )
 
-from notesmcp.aggregator.service import MAX_SSE_SUBSCRIBERS
-from notesmcp.web.guards import WriteService, require_aggregator
+from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS, AggregatorService
+from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import ErrorResponse
 
 logger = logging.getLogger(__name__)
@@ -88,10 +88,8 @@ router = APIRouter(tags=["events"])
         503: {"model": ErrorResponse, "description": "SSE subscriber cap reached"},
     },
 )
-async def api_events(request: Request) -> Response:
+async def api_events(agg: Annotated[AggregatorService, Depends(get_aggregator)]) -> Response:
     """Server-Sent Events stream for dashboard push notifications."""
-    svc: WriteService = request.app.state.service
-    agg = require_aggregator(svc, what="events")
     # Gate at the route boundary so an over-cap client sees a clean 503
     # rather than a 200 followed by a broken stream. The matching check
     # inside `subscribe_events` stays as defence-in-depth for non-HTTP

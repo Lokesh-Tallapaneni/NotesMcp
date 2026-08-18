@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from notesmcp.aggregator._stub import UnconfiguredSource
-from notesmcp.credentials.errors import NotConfiguredError
+from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 
 SCHEMA = CredentialSchema(

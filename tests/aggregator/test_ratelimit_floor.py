@@ -6,7 +6,7 @@ import httpx
 import pytest
 import respx
 
-from notesmcp.aggregator.errors import RateLimitFloorReached
+from notesmcp.core.errors import RateLimitFloorReached
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache

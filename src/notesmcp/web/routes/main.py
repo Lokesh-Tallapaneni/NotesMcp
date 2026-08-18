@@ -47,6 +47,7 @@ router = APIRouter()
 
 @router.get("/")
 async def root() -> RedirectResponse:
+    """Landing page — 307 to /today (the daily-triage console)."""
     return RedirectResponse("/today", status_code=307)
 
 
