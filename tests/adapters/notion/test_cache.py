@@ -87,12 +87,12 @@ async def test_upsert_and_get_item(tmp_path: Path) -> None:
         await cache.close()
 
 
-async def test_get_item_id_by_nt_id(tmp_path: Path) -> None:
+async def test_get_item_id_by_external_id(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     try:
         await cache.upsert_item(_item_row(id="i2", nt_id="nt-99"))
-        assert await cache.get_item_id_by_nt_id("nt-99") == "i2"
-        assert await cache.get_item_id_by_nt_id("nt-missing") is None
+        assert await cache.get_item_id_by_external_id("nt-99") == "i2"
+        assert await cache.get_item_id_by_external_id("nt-missing") is None
     finally:
         await cache.close()
 

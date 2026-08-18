@@ -64,7 +64,7 @@ async def fake_svc() -> ItemService:
 
 
 async def test_todoist_sync_dispatches_to_adapter(td_svc: ItemService) -> None:
-    result = await todoist_sync(td_svc)
+    result = (await todoist_sync(td_svc)).model_dump()
     assert result["ok"] is True
     assert "duration_ms" in result
     assert isinstance(result["duration_ms"], int)
@@ -73,7 +73,7 @@ async def test_todoist_sync_dispatches_to_adapter(td_svc: ItemService) -> None:
 async def test_todoist_sync_status_returns_diagnostic_snapshot(
     td_svc: ItemService,
 ) -> None:
-    status = await todoist_sync_status(td_svc)
+    status = (await todoist_sync_status(td_svc)).model_dump()
     assert status["backend"] == "todoist"
     assert status["items_cached"] == 0
     assert status["projects_cached"] == 0

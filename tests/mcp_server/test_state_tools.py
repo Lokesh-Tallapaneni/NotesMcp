@@ -63,7 +63,7 @@ async def test_set_due_clear() -> None:
     svc = await make_service(clock=_fixed_clock)
     task = await add_item_via_service(svc, title="t", is_task=True)
     await set_due(svc, item_id=task["id"], due="2026-05-20T09:00:00+00:00")
-    cleared = await set_due(svc, item_id=task["id"], due=None)
+    cleared = (await set_due(svc, item_id=task["id"], due=None)).model_dump()
     assert cleared["due_at"] is None
 
 

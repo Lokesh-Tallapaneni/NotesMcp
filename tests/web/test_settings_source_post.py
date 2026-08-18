@@ -20,8 +20,12 @@ def patch_trial(
         async def fake(name: str, creds: dict[str, str | None], *, cache: object) -> HealthCheck:
             return HealthCheck(healthy=healthy, latency_ms=12, exc_class=exc_class)
 
+        # Patch at the exact module where the handler bound the name — the
+        # ``sources`` submodule imported it from ``notesmcp.credentials.trial``,
+        # so replacing it on the package facade would not affect the bound
+        # reference inside the handler.
         monkeypatch.setattr(
-            "notesmcp.web.routes.settings.trial_health_check",
+            "notesmcp.web.routes.settings.sources.trial_health_check",
             fake,
             raising=True,
         )
@@ -65,7 +69,9 @@ def test_post_trial_raises_returns_error(
     async def boom(name: str, creds: dict[str, str | None], *, cache: object) -> HealthCheck:
         raise RuntimeError("network down")
 
-    monkeypatch.setattr("notesmcp.web.routes.settings.trial_health_check", boom, raising=True)
+    monkeypatch.setattr(
+        "notesmcp.web.routes.settings.sources.trial_health_check", boom, raising=True
+    )
     r = authed_client_unlocked.post("/settings/local", data={}, follow_redirects=False)
     assert r.status_code == 400
     assert "Test failed" in r.text

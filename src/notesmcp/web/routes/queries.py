@@ -13,7 +13,7 @@ from notesmcp.core.ids import TagId, as_project_id
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 from notesmcp.operations.serialization import serialize_agent_context, serialize_item
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
-from notesmcp.web.pagination import DEFAULT_LIMIT, MAX_LIMIT, clip_limit
+from notesmcp.web.pagination import DEFAULT_LIMIT, MAX_LIMIT, clip_limit, clip_offset
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
@@ -90,6 +90,7 @@ async def inbox(
 ) -> ItemsListResponse:
     """Return items with no project assignment."""
     limit = clip_limit(limit)
+    offset = clip_offset(offset)
     items = await svc.inbox()
     window = items[offset : offset + limit]
     truncated = len(items) > offset + limit
@@ -151,6 +152,7 @@ async def ready_to_work(
 ) -> ItemsListResponse:
     """Return open tasks whose blockers are all done."""
     limit = clip_limit(limit)
+    offset = clip_offset(offset)
     items = await svc.ready_to_work()
     window = items[offset : offset + limit]
     truncated = len(items) > offset + limit
@@ -173,6 +175,7 @@ async def stale_tasks(
 ) -> ItemsListResponse:
     """Return open tasks idle for at least ``min_age_days``."""
     limit = clip_limit(limit)
+    offset = clip_offset(offset)
     items = await svc.stale_open_tasks(min_age_days=min_age_days)
     window = items[offset : offset + limit]
     truncated = len(items) > offset + limit
@@ -194,6 +197,7 @@ async def recent_activity(
 ) -> RecentActivityResponse:
     """Return the last ``limit`` item events newest-first."""
     limit = clip_limit(limit)
+    offset = clip_offset(offset)
     events = await svc.recent_activity(limit=offset + limit + 1)
     window = events[offset : offset + limit]
     truncated = len(events) > offset + limit
@@ -243,6 +247,7 @@ async def find_items(
     source: str | None = None,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
+    offset = clip_offset(offset)
     validated_order_by, validated_order = _validate_order(order_by, order)
     query = ItemQuery(
         project_id=as_project_id(project_id),
@@ -290,6 +295,7 @@ async def search(
 ) -> SearchResponse:
     """Full-text search across item title and body, with highlighted snippets."""
     limit = clip_limit(limit)
+    offset = clip_offset(offset)
     # Overfetch by one to detect additional pages without a count query.
     hits = await svc.search_with_snippets(text, limit=offset + limit + 1, source=source)
     window = hits[offset : offset + limit]

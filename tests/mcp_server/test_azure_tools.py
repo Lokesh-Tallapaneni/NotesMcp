@@ -75,13 +75,13 @@ async def fake_svc() -> ItemService:
 
 
 async def test_azure_sync_dispatches(az_svc: ItemService) -> None:
-    result = await azure_sync(az_svc)
+    result = (await azure_sync(az_svc)).model_dump()
     assert result["ok"] is True
     assert isinstance(result["duration_ms"], int)
 
 
 async def test_azure_sync_status_snapshot(az_svc: ItemService) -> None:
-    status = await azure_sync_status(az_svc)
+    status = (await azure_sync_status(az_svc)).model_dump()
     assert status["backend"] == "azure"
     assert status["items_cached"] == 0
     assert "last_sync_at" in status

@@ -124,7 +124,11 @@ async def add_item_via_service(
         tags=list(tags or ()),
         is_task=is_task,
     )
-    return serialize_item(item)
+    # serialize_item returns an ItemResponse pydantic model — dump to a plain
+    # dict so tests can index with `payload["id"]` per the ``-> dict[str, Any]``
+    # annotation above. The response-model migration made serialize_item
+    # return a BaseModel; this shim keeps the helper's contract honest.
+    return serialize_item(item).model_dump()
 
 
 __all__ = [

@@ -56,7 +56,7 @@ def test_serialize_source_card_with_last_sync_at() -> None:
         health="green",
         error=None,
     )
-    out = serialize_source_card(card)
+    out = serialize_source_card(card).model_dump(mode="json")
     assert out == {
         "name": "github",
         "identity": "octocat",
@@ -82,7 +82,7 @@ def test_serialize_source_card_none_last_sync_at_emits_null() -> None:
         health="grey",
         error="not_configured",
     )
-    out = serialize_source_card(card)
+    out = serialize_source_card(card).model_dump(mode="json")
     assert out["last_sync_at"] is None
     assert out["last_sync_age_secs"] is None
     assert out["error"] == "not_configured"
@@ -96,7 +96,7 @@ def test_serialize_sync_result_passthrough() -> None:
         outcome="ok",
         error=None,
     )
-    assert serialize_sync_result(result) == {
+    assert serialize_sync_result(result).model_dump() == {
         "items_upserted": 3,
         "items_deleted": 1,
         "duration_ms": 42,
@@ -113,7 +113,7 @@ def test_serialize_bulk_result_skipped_items_shape() -> None:
         skipped_items=(BulkSkip(item_id="42", source="github", reason="read_only"),),
         duration_ms=7,
     )
-    out = serialize_bulk_result(result)
+    out = serialize_bulk_result(result).model_dump()
     assert out["matched"] == 2
     assert out["applied"] == 1
     assert out["skipped"] == 1
@@ -134,7 +134,7 @@ def test_serialize_agent_context_empty() -> None:
         sources=(),
         counts=_empty_counts(),
     )
-    out = serialize_agent_context(ctx)
+    out = serialize_agent_context(ctx).model_dump()
     assert out["generated_at"] == "2026-06-19T00:00:00+00:00"
     assert out["sources"] == []
     assert out["overdue"] == []

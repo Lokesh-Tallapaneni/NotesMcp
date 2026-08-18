@@ -89,12 +89,12 @@ async def test_upsert_and_get_item(tmp_path: Path) -> None:
         await cache.close()
 
 
-async def test_get_item_id_by_az_id(tmp_path: Path) -> None:
+async def test_get_item_id_by_external_id(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     try:
         await cache.upsert_item(_item_row(id="i2", az_id=99))
-        assert await cache.get_item_id_by_az_id(99) == "i2"
-        assert await cache.get_item_id_by_az_id(0) is None
+        assert await cache.get_item_id_by_external_id(99) == "i2"
+        assert await cache.get_item_id_by_external_id(0) is None
     finally:
         await cache.close()
 
@@ -148,10 +148,10 @@ async def test_upsert_project_with_parent_and_lookups(tmp_path: Path) -> None:
         await cache.upsert_project(parent)
         await cache.upsert_project(child)
 
-        assert await cache.get_project_id_by_az_node_id(2) == "p1"
+        assert await cache.get_project_id_by_external_id(2) == "p1"
         assert await cache.get_project_az_path("p1") == "\\Root\\Sub"
         assert await cache.get_project_az_node_id("p1") == 2
-        assert await cache.get_project_id_by_az_node_id(999) is None
+        assert await cache.get_project_id_by_external_id(999) is None
     finally:
         await cache.close()
 

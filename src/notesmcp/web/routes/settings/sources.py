@@ -137,4 +137,4 @@ async def settings_source_post(
     )
 
 
-__all__ = ["router"]
+__all__ = ["router", "trial_health_check"]

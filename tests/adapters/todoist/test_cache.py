@@ -60,7 +60,7 @@ async def test_upsert_get_item(tmp_path: Path) -> None:
         row = await c.get_item_row("i1")
         assert row is not None
         assert row["title"] == "t"
-        assert await c.get_item_id_by_td_id("td-1") == "i1"
+        assert await c.get_item_id_by_external_id("td-1") == "i1"
     finally:
         await c.close()
 
@@ -118,7 +118,7 @@ async def test_upsert_project_with_parent(tmp_path: Path) -> None:
             }
         )
         assert await c.get_project_td_id("p2") == "tp-2"
-        assert await c.get_project_id_by_td_id("tp-1") == "p1"
+        assert await c.get_project_id_by_external_id("tp-1") == "p1"
     finally:
         await c.close()
 
