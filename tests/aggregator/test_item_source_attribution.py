@@ -21,7 +21,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.models import Item, ItemQuery
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.serialization import serialize_item
+from notesmcp.operations.serialization import serialize_item
 
 
 @pytest.mark.asyncio

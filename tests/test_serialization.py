@@ -20,7 +20,7 @@ from notesmcp.aggregator.service import (
     BulkSkip,
 )
 from notesmcp.core.errors import ValidationError
-from notesmcp.serialization import (
+from notesmcp.operations.serialization import (
     item_query_from_request,
     serialize_agent_context,
     serialize_bulk_result,

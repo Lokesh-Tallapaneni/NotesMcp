@@ -1,11 +1,10 @@
-"""Serialization helpers shared by JSON/MCP routes and the compat shim.
+"""Serialization helpers shared by JSON/MCP routes.
 
 The router modules that used to live here (agent_messaging, backends,
 bulk, dependencies, items, links, projects, queries, remote, sources,
 state, tags) moved to ``notesmcp.web.routes.*`` — one place for every
 HTTP + MCP handler. What stays is ``serialization.py``: item / project /
-source / bulk / sync payload shapers imported by the moved routes and
-by ``notesmcp/serialization.py``.
+source / bulk / sync payload shapers imported by the moved routes.
 """
 
 from __future__ import annotations
