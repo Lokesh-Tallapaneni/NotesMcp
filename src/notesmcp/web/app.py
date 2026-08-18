@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_latest
 from veloce import (
     CSPMiddleware,
     FixedWindow,
@@ -266,10 +266,24 @@ def create_app(
     # Named so /health, /metrics, and /api/events can opt out via the route
     # decorator's exclude_middleware kwarg. Default backend is the async
     # InMemoryRateLimitBackend that ships with the strategy.
+    #
+    # Aggregator-only routers (/settings/*, /api/agents/*) get their overrides
+    # dropped in single-backend mode — Veloce rejects overrides pointing at
+    # unregistered routes at startup.
+    is_aggregator = isinstance(service, AggregatorService)
+    overrides = (
+        _RATE_LIMIT_OVERRIDES
+        if is_aggregator
+        else {
+            k: v
+            for k, v in _RATE_LIMIT_OVERRIDES.items()
+            if not k.startswith(("/settings/", "/api/agents/"))
+        }
+    )
     app.add_middleware(
         RateLimitMiddleware,
         strategy=_RATE_LIMIT_DEFAULT,
-        overrides=_RATE_LIMIT_OVERRIDES,
+        overrides=overrides,
         name="ratelimit",
     )
     # Session + CSRF gate for every /settings/* path (except /login and
@@ -318,10 +332,18 @@ def create_app(
     async def _health() -> dict[str, str]:
         return {"status": "ok"}
 
+    # Per-app CollectorRegistry — prometheus_client's default REGISTRY is a
+    # process-global singleton, so instrumenting twice (test suite spawning
+    # many create_app calls; two apps in the same process) raises
+    # "Duplicated timeseries". Binding to our own registry isolates the
+    # app's series and lets /metrics render from that same registry.
+    metrics_registry = CollectorRegistry()
+    app.state.metrics_registry = metrics_registry
+
     @app.get("/metrics", exclude_middleware=["ratelimit"])
     async def _metrics() -> Response:
         return Response(
-            body=generate_latest(),
+            body=generate_latest(metrics_registry),
             content_type=CONTENT_TYPE_LATEST,
         )
 
@@ -343,7 +365,9 @@ def create_app(
     # Route TEMPLATE is the safe aggregation key across both hooks — an
     # attacker-controlled path can't explode label cardinality.
     instrument_access_log(app, json=True)
-    instrument_with_prometheus(app, exclude_routes=("/health", "/metrics"))
+    instrument_with_prometheus(
+        app, registry=metrics_registry, exclude_routes=("/health", "/metrics")
+    )
 
     def _elevate_error_logs(m: RequestMetrics) -> None:
         if m.status_code < 400:
@@ -364,7 +388,7 @@ def create_app(
     app.add_instrumentation(_elevate_error_logs)
     # Settings routes depend on aggregator-only state (_sources, _credential_store).
     # ItemService-backed deployments don't expose them — leave /settings unmounted (404).
-    if isinstance(service, AggregatorService):
+    if is_aggregator:
         app.include_router(routes_settings.router)
         app.include_router(routes_agents_ws.router)
     # NOTE: the MCP transport is NOT mounted here — the entry point picks
