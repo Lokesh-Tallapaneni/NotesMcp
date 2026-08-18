@@ -111,6 +111,24 @@ class SourceStatusResponse(BaseModel):
     next_retry_after: IsoDatetimeOpt
 
 
+class AdapterSyncStatusResponse(BaseModel):
+    """Single-backend (non-aggregator) sync-status shape.
+
+    Every adapter's ``sync_status()`` returns at minimum a ``backend`` tag
+    and a base skeleton (``last_sync_at`` + a small count of cached rows).
+    Adapter-specific identity and rate-limit fields (github ``owner``/
+    ``repo``/``ratelimit_remaining``, azure ``org``/``project``, notion
+    ``database_id``, etc.) ride through via ``extra="allow"`` so per-
+    backend detail reaches the caller without an adapter-specific
+    response model on every route.
+    """
+
+    backend: str
+    last_sync_at: str | None = None
+
+    model_config = ConfigDict(extra="allow")
+
+
 class SourceCardResponse(BaseModel):
     """One row of the sources dashboard (list_sources / sources tool)."""
 
@@ -566,6 +584,7 @@ class BulkTagRequest(BaseModel):
 
 __all__ = [
     "ActivityEventResponse",
+    "AdapterSyncStatusResponse",
     "AgentContextCountsResponse",
     "AgentContextResponse",
     "AgentDrainResponse",

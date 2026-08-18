@@ -27,7 +27,11 @@ from notesmcp.core.ports import SyncService
 from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_source_status
 from notesmcp.web.guards import WriteService
-from notesmcp.web.schemas import BackendSyncResponse, SourceStatusResponse
+from notesmcp.web.schemas import (
+    AdapterSyncStatusResponse,
+    BackendSyncResponse,
+    SourceStatusResponse,
+)
 
 router = APIRouter(tags=["backends"])
 
@@ -107,17 +111,22 @@ async def _sync(
 
 async def _sync_status(
     request: Request, name: str, adapter_cls: type, error_msg: str
-) -> SourceStatusResponse | dict[str, Any]:
+) -> SourceStatusResponse | AdapterSyncStatusResponse:
     """Aggregator returns the typed SourceStatusResponse; single-backend
     adapters expose their own ``sync_status()`` shape (backend-specific
-    fields) so their dict passes through as-is.
+    fields) wrapped in AdapterSyncStatusResponse — the ``extra="allow"``
+    config on that model lets per-backend identity + rate-limit fields
+    (github owner/repo/ratelimit_*, azure org/project, notion database_id,
+    etc.) ride through without an adapter-specific response model on every
+    route.
     """
     svc: WriteService = request.app.state.service
     if isinstance(svc, AggregatorService):
         status = await svc.require_source(name).sync_status()
         return serialize_source_status(status)
     adapter = _require_adapter(svc, name, adapter_cls, error_msg)
-    return await adapter.sync_status()  # type: ignore[no-any-return]
+    adapter_payload = await adapter.sync_status()
+    return AdapterSyncStatusResponse.model_validate(adapter_payload)
 
 
 # --- GitHub --------------------------------------------------------------
@@ -133,7 +142,7 @@ async def github_sync(request: Request) -> BackendSyncResponse:
 
 
 @router.get("/api/sources/github/sync-status")
-async def github_sync_status(request: Request) -> SourceStatusResponse | dict[str, Any]:
+async def github_sync_status(request: Request) -> SourceStatusResponse | AdapterSyncStatusResponse:
     from notesmcp.adapters.github import GitHubAdapter
 
     return await _sync_status(
@@ -157,7 +166,7 @@ async def todoist_sync(request: Request) -> BackendSyncResponse:
 
 
 @router.get("/api/sources/todoist/sync-status")
-async def todoist_sync_status(request: Request) -> SourceStatusResponse | dict[str, Any]:
+async def todoist_sync_status(request: Request) -> SourceStatusResponse | AdapterSyncStatusResponse:
     from notesmcp.adapters.todoist import TodoistAdapter
 
     return await _sync_status(
@@ -184,7 +193,7 @@ async def azure_sync(request: Request) -> BackendSyncResponse:
 
 
 @router.get("/api/sources/azure/sync-status")
-async def azure_sync_status(request: Request) -> SourceStatusResponse | dict[str, Any]:
+async def azure_sync_status(request: Request) -> SourceStatusResponse | AdapterSyncStatusResponse:
     from notesmcp.adapters.azure import AzureDevOpsAdapter
 
     return await _sync_status(
@@ -208,7 +217,7 @@ async def notion_sync(request: Request) -> BackendSyncResponse:
 
 
 @router.get("/api/sources/notion/sync-status")
-async def notion_sync_status(request: Request) -> SourceStatusResponse | dict[str, Any]:
+async def notion_sync_status(request: Request) -> SourceStatusResponse | AdapterSyncStatusResponse:
     from notesmcp.adapters.notion import NotionAdapter
 
     return await _sync_status(
@@ -232,7 +241,7 @@ async def blob_sync(request: Request) -> BackendSyncResponse:
 
 
 @router.get("/api/sources/blob/sync-status")
-async def blob_sync_status(request: Request) -> SourceStatusResponse | dict[str, Any]:
+async def blob_sync_status(request: Request) -> SourceStatusResponse | AdapterSyncStatusResponse:
     from notesmcp.adapters.blob.base import BlobAdapter
 
     return await _sync_status(
