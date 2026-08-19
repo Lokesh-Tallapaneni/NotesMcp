@@ -115,6 +115,39 @@
   border: 1px solid var(--rule-lo, #dfdbcf);
 }
 .insp .actions a:hover{ color: var(--signal, #a52a20); border-color: var(--signal, #a52a20); }
+.insp .insp-actions-top{
+  display: flex; gap: 6px; flex-wrap: wrap;
+  padding: 10px 0 4px;
+  border-bottom: 1px solid var(--rule-lo, #dfdbcf);
+  margin-bottom: 4px;
+}
+.insp .insp-actions-top .btn{
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11px;
+  padding: 4px 10px;
+  border: 1px solid var(--rule-lo, #dfdbcf);
+  background: transparent;
+  color: var(--ink, #12100e);
+  cursor: pointer;
+  letter-spacing: .02em;
+}
+.insp .insp-actions-top .btn:hover{ border-color: var(--signal, #a52a20); color: var(--signal, #a52a20); }
+.insp .insp-actions-top .btn.primary{
+  color: var(--positive, #4a5d3a); border-color: var(--positive, #4a5d3a);
+}
+.insp .insp-actions-top .btn.primary:hover{ background: color-mix(in srgb, var(--positive, #4a5d3a) 10%, transparent); }
+.insp .insp-actions-top .btn.danger:hover{
+  color: var(--signal, #a52a20); border-color: var(--signal, #a52a20);
+  background: color-mix(in srgb, var(--signal, #a52a20) 10%, transparent);
+}
+.insp .insp-actions-top .btn[disabled]{ opacity: .5; cursor: not-allowed; }
+.insp .insp-actions-top .kbd{
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 9.5px;
+  color: var(--ink-quiet, #8f8b81);
+  margin-left: 4px;
+  vertical-align: 1px;
+}
 </style>
 
 <div class="insp">
@@ -124,6 +157,22 @@
   </div>
 
   <h2>{{ item.title }}</h2>
+
+  {% if item.is_task %}
+  <div class="insp-actions-top" data-item-id="{{ item.id }}">
+    {% if item.done %}
+    <button type="button" class="btn" data-drawer-action="undo">↺ undo<span class="kbd">x</span></button>
+    {% else %}
+    <button type="button" class="btn primary" data-drawer-action="complete">✓ complete<span class="kbd">x</span></button>
+    {% endif %}
+    <button type="button" class="btn" data-drawer-action="snooze">⏰ snooze…<span class="kbd">e</span></button>
+    {% if item.archived %}
+    <span class="btn" style="opacity:.6;cursor:default;">▲ archived</span>
+    {% else %}
+    <button type="button" class="btn danger" data-drawer-action="archive">▢ archive<span class="kbd">⇧E</span></button>
+    {% endif %}
+  </div>
+  {% endif %}
 
   <div class="meta">
     <div class="k">Project</div>

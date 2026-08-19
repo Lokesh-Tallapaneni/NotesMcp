@@ -2,21 +2,34 @@
 
 {% block title %}Console — NotesMCP{% endblock %}
 
-{% block content %}
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;1,9..144,400&family=Inter+Tight:wght@400;500;600;700&display=swap">
+{% block topbar_middle %}
+<nav class="ed-tabs" id="ed-tabs">
+  {% for s in [('doing','Doing'),('ready','Ready'),('inbox','Inbox'),('open','Open'),('new','New'),('recent','Recent'),('stale','Stale')] %}
+  <a href="/console?scope={{ s[0] }}{% if active_source %}&source={{ active_source }}{% endif %}"
+     class="tab {% if active_scope == s[0] and not active_project and not active_tag and not query_text %}active{% endif %}">
+    {{ s[1] }} <span class="n">{{ summaries[s[0]].count }}</span>
+  </a>
+  {% endfor %}
+</nav>
+{% endblock %}
 
+{% block topbar_right %}
+<button class="btn-new" type="button" id="btn-new" title="New item (n)">+ new</button>
+<button class="sync-pill" type="button" data-state="local" title="Sync status">
+  <span class="dot" aria-hidden="true"></span>
+  <span class="lbl">local</span>
+</button>
+<button class="icon-btn" id="btn-density" title="Toggle density (d)">density</button>
+{% endblock %}
+
+{% block content %}
 <style>
 /* ─────────────────────────────────────────────────────────────────────────
    /console — "Editor's console" (paper-first, one signal color)
-   Follows data-ops-ui-design Recipe A. Self-contained overrides so nothing
-   else in the app has to change. Full-bleed: hides site chrome for this
-   page only, on purpose (this tool owns its whole viewport).
+   Consumes the unified base topbar; the editor's own body sits under it
+   in a viewport-height flex column. No page-scoped chrome overrides.
    ───────────────────────────────────────────────────────────────────────── */
 
-/* --- 1. Full-bleed: hide inherited site chrome on this page ---------- */
-:root .topbar, :root .footer { display: none !important; }
 main.shell { padding: 0 !important; max-width: none !important; }
 .frame { max-width: none !important; }
 body { background: var(--paper) !important; }
@@ -50,85 +63,56 @@ body { background: var(--paper) !important; }
   --positive:   #87a96b;
 }
 
-/* --- 3. Shell layout: viewport-height flex column -------------------- */
+/* --- 3. Shell layout: viewport-minus-topbar flex column -------------- */
 .editor{
   color: var(--ink);
   background: var(--paper);
   font-family: var(--font-ui);
   font-feature-settings: "ss01","cv11";
   display: flex; flex-direction: column;
-  height: 100vh; overflow: hidden;
-  /* On mobile lift the height cap so scrolling behaves natively */
+  height: calc(100vh - 40px); overflow: hidden;
 }
-@media (max-width: 900px){ .editor{ height: auto; min-height: 100vh; overflow: visible; } }
+@media (max-width: 900px){ .editor{ height: auto; min-height: calc(100vh - 40px); overflow: visible; } }
 
 .editor a{ color: inherit; text-decoration: none; }
 .editor button{ font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
 
-/* --- 4. TOP BAR (40px): brand + scope tabs + right cluster ----------- */
-.ed-top{
-  height: 40px; flex: 0 0 40px;
-  border-bottom: 1px solid var(--rule);
-  display: grid; grid-template-columns: 220px 1fr auto;
-  align-items: stretch;
-}
-.ed-brand{
-  display: flex; align-items: baseline; gap: 6px;
-  padding: 0 20px;
-  border-right: 1px solid var(--rule);
-}
-.ed-brand .mark{
-  font-family: var(--font-serif);
-  font-style: italic; font-weight: 400;
-  font-size: 22px; letter-spacing: -.01em;
-  color: var(--ink);
-  line-height: 40px;
-}
-.ed-brand .sub{
-  font-family: var(--font-num);
-  font-size: 10px; letter-spacing: .22em; text-transform: uppercase;
-  color: var(--ink-quiet);
-  padding-bottom: 2px;
-}
+/* --- 4. TOP BAR CONTENTS (rendered into base topbar blocks) ---------- */
 .ed-tabs{
   display: flex; align-items: stretch;
-  padding: 0 14px;
   gap: 2px;
   overflow-x: auto;
 }
 .ed-tabs .tab{
   display: inline-flex; align-items: center;
-  padding: 0 14px;
-  font-size: 13px; font-weight: 500;
-  color: var(--ink-mute);
+  padding: 0 12px;
+  font-family: var(--font-ui);
+  font-size: 12.5px; font-weight: 500;
+  color: var(--text-1);
   border-bottom: 2px solid transparent;
   transition: color 80ms ease, border-color 80ms ease;
   white-space: nowrap;
 }
-.ed-tabs .tab:hover{ color: var(--ink); }
+.ed-tabs .tab:hover{ color: var(--ink); border-bottom-color: transparent; }
 .ed-tabs .tab.active{
   color: var(--ink);
-  border-bottom-color: var(--signal);   /* the ONE color, ONE meaning: your position */
+  border-bottom-color: var(--signal);
 }
 .ed-tabs .tab .n{
   font-family: var(--font-num);
-  font-size: 11px; color: var(--ink-quiet); margin-left: 6px;
+  font-size: 11px; color: var(--text-2); margin-left: 6px;
 }
-.ed-tabs .tab.active .n{
-  color: var(--signal);
-  font-weight: 600;
-}
-.ed-right{
-  display: flex; align-items: center; gap: 4px;
-  padding: 0 14px; border-left: 1px solid var(--rule);
-}
-.ed-right .icon-btn{
+.ed-tabs .tab.active .n{ color: var(--signal); font-weight: 600; }
+
+.icon-btn{
   height: 28px; padding: 0 10px;
   font-family: var(--font-num); font-size: 11px;
-  color: var(--ink-mute);
+  color: var(--text-1);
   border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
 }
-.ed-right .icon-btn:hover{ border-color: var(--rule); color: var(--ink); }
+.icon-btn:hover{ border-color: var(--rule); color: var(--ink); }
 
 /* --- 5. MAIN GRID: rail | list | drawer ------------------------------ */
 .ed-main{
@@ -563,7 +547,7 @@ body { background: var(--paper) !important; }
 }
 
 /* Primary "+ new" button in the topbar right cluster */
-.ed-right .btn-new{
+.btn-new{
   font-family: var(--font-num); font-size: 11px;
   color: var(--signal);
   border: 1px solid var(--signal);
@@ -573,7 +557,7 @@ body { background: var(--paper) !important; }
   background: transparent;
   letter-spacing: .04em; text-transform: uppercase;
 }
-.ed-right .btn-new:hover{ background: color-mix(in srgb, var(--signal) 12%, transparent); }
+.btn-new:hover{ background: color-mix(in srgb, var(--signal) 12%, transparent); }
 
 /* --- 10. Focus states + reduced motion ------------------------------- */
 /* Row focus uses an INSET left indicator, not an outline — outlines paint
@@ -593,33 +577,7 @@ body { background: var(--paper) !important; }
 
 <div class="editor" id="editor">
 
-  <!-- 1 · TOP BAR -->
-  <header class="ed-top">
-    <div class="ed-brand">
-      <span class="mark">Console</span>
-      <span class="sub">notesmcp</span>
-    </div>
-    <nav class="ed-tabs" id="ed-tabs">
-      {% for s in [('doing','Doing'),('ready','Ready'),('inbox','Inbox'),('open','Open'),('new','New'),('recent','Recent'),('stale','Stale')] %}
-      <a href="/console?scope={{ s[0] }}{% if active_source %}&source={{ active_source }}{% endif %}"
-         class="tab {% if active_scope == s[0] and not active_project and not active_tag and not query_text %}active{% endif %}">
-        {{ s[1] }} <span class="n">{{ summaries[s[0]].count }}</span>
-      </a>
-      {% endfor %}
-    </nav>
-    <div class="ed-right">
-      <button class="btn-new" type="button" id="btn-new" title="New item (n)">+ new</button>
-      <button class="sync-pill" type="button" data-state="local" title="Sync status">
-        <span class="dot" aria-hidden="true"></span>
-        <span class="lbl">local</span>
-      </button>
-      <button class="icon-btn" id="btn-density" title="Toggle density (d)">density</button>
-      <a class="icon-btn" href="/dashboard" title="Legacy dashboard">dashboard</a>
-      <a class="icon-btn" href="/settings" title="Settings">settings</a>
-    </div>
-  </header>
-
-  <!-- 2 · MAIN GRID -->
+  <!-- MAIN GRID (base topbar owns scope tabs + action cluster; see blocks above) -->
   <div class="ed-main" id="ed-main">
 
     <!-- 2a · LEFT RAIL: KPIs then facets -->
@@ -856,6 +814,11 @@ body { background: var(--paper) !important; }
       <span><kbd>Esc</kbd> close</span>
       <span><kbd>d</kbd> density</span>
       <span><kbd>n</kbd> new</span>
+      <span><kbd>x</kbd> complete</span>
+      <span><kbd>e</kbd> snooze</span>
+      <span><kbd>⇧E</kbd> archive</span>
+      <span><kbd>1</kbd>–<kbd>7</kbd> scope</span>
+      <span><kbd>s</kbd><kbd>p</kbd><kbd>t</kbd> facet</span>
     </div>
     <div class="hints-right ratio">
       <span>content <span class="num" id="ratio-content">100%</span></span>
@@ -935,7 +898,7 @@ body { background: var(--paper) !important; }
     if (e.key === '/' || (e.key === 'k' && (e.metaKey || e.ctrlKey))){
       // Delegate to the header search input (opens the cmdk palette).
       e.preventDefault();
-      const hdr = document.querySelector('.header-search input');
+      const hdr = document.querySelector('.tb-search input');
       if (hdr) { hdr.focus(); hdr.select(); }
     } else if (e.key === 'j'){
       e.preventDefault(); select(selected + 1);
@@ -951,6 +914,29 @@ body { background: var(--paper) !important; }
       e.preventDefault(); toggleDensity();
     } else if (e.key === 'n' && !e.metaKey && !e.ctrlKey){
       e.preventDefault(); openNewItem();
+    } else if (/^[1-7]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey){
+      const tabs = $$('#ed-tabs .tab');
+      const idx = parseInt(e.key, 10) - 1;
+      if (tabs[idx]){ e.preventDefault(); location.href = tabs[idx].getAttribute('href'); }
+    } else if ((e.key === 's' || e.key === 'p' || e.key === 't') && !e.metaKey && !e.ctrlKey && !e.altKey){
+      const wantLabel = {s: 'Source', p: 'Project', t: 'Tag'}[e.key];
+      const heading = $$('.rail-facets .rail-heading').find(h => h.textContent.trim() === wantLabel);
+      const first = heading && heading.parentElement.querySelector('.rail-item');
+      if (first){ e.preventDefault(); first.focus(); }
+    } else if (selected >= 0 && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'x' || e.key === 'e' || e.key === 'E')){
+      // Row-level mutations on the currently-selected row. `done` flips
+      // complete/undo based on current row state (present via .row.done).
+      const row = rows[selected];
+      const id = row && row.dataset.itemId;
+      if (!id) return;
+      if (e.key === 'x'){
+        e.preventDefault();
+        applyItemAction(id, row.classList.contains('done') ? 'undo' : 'complete');
+      } else if (e.key === 'e'){
+        e.preventDefault(); applyItemAction(id, 'snooze');
+      } else if (e.key === 'E'){
+        e.preventDefault(); applyItemAction(id, 'archive');
+      }
     }
   });
 
@@ -1058,15 +1044,55 @@ body { background: var(--paper) !important; }
   window.addEventListener('resize', updateRatio);
   updateRatio();
 
+  /* --- Item mutations (drawer buttons + row-level keyboard) --------- */
+  async function applyItemAction(itemId, action){
+    if (!itemId) return;
+    let url = null, body = null;
+    if (action === 'complete')  url = `/api/items/${encodeURIComponent(itemId)}/done`;
+    else if (action === 'undo') url = `/api/items/${encodeURIComponent(itemId)}/undone`;
+    else if (action === 'archive')   url = `/api/items/${encodeURIComponent(itemId)}/archive`;
+    else if (action === 'snooze'){
+      const until = window.prompt('Snooze until (e.g. "tomorrow 9am", "next friday", or ISO date):', 'tomorrow 9am');
+      if (!until) return;
+      url = `/api/items/${encodeURIComponent(itemId)}/snooze`;
+      body = JSON.stringify({until});
+    }
+    else return;
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'NotesMCP'},
+        body: body,
+      });
+      if (!res.ok){
+        const t = await res.text();
+        alert(`${action} failed · ${res.status}\n${t.slice(0, 220)}`);
+        return;
+      }
+      location.reload();
+    } catch (err){
+      alert(`${action} network error · ${err.message}`);
+    }
+  }
+
   /* --- Delegated handlers for drawer contents (the inspector fragment
-     ships with data-drawer-close + data-drawer-hop attributes; JS lives
-     here so no HTML-string script injection lives in the fragment). --- */
+     ships with data-drawer-close + data-drawer-hop + data-drawer-action
+     attributes; JS lives here so no HTML-string script injection lives
+     in the fragment). --- */
   drawer.addEventListener('click', (e) => {
     const closeBtn = e.target.closest('[data-drawer-close]');
     if (closeBtn){
       e.preventDefault();
       closeInspector();
       drawerInner.innerHTML = '<div class="drawer-empty">select a row — esc to close</div>';
+      return;
+    }
+    const actionBtn = e.target.closest('[data-drawer-action]');
+    if (actionBtn){
+      e.preventDefault();
+      const wrap = actionBtn.closest('[data-item-id]');
+      const id = wrap && wrap.dataset.itemId;
+      applyItemAction(id, actionBtn.dataset.drawerAction);
       return;
     }
     const hop = e.target.closest('[data-drawer-hop]');
