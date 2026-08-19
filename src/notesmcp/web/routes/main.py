@@ -15,6 +15,7 @@ from veloce import APIRouter, RedirectResponse
 
 from notesmcp.web.routes import (
     agent_messaging,
+    agents,
     backends,
     bulk,
     console,
@@ -56,6 +57,7 @@ router.include_router(events.router)
 router.include_router(dashboard.router)
 router.include_router(webhooks.router)
 router.include_router(console.router)
+router.include_router(agents.router)
 
 # JSON + MCP tool surfaces (formerly ``notesmcp.operations.*``). Every route
 # here is HTTP; routes decorated ``expose_as_mcp_tool=True`` are also MCP
