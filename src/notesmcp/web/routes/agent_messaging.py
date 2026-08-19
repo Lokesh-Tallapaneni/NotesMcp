@@ -262,16 +262,10 @@ async def agent_list_messages(
 )
 async def agent_drain_inbox(
     request: Request,
-    max_messages: Annotated[int | None, Body(500, embed=True)] = None,
+    max_messages: Annotated[int, Body(500, embed=True)] = 500,
 ) -> AgentDrainResponse:
     """Fetch + ack unacked messages for the caller (bounded per call)."""
     cache, _ = get_cache_and_wake(request)
-    # Veloce's MCP transport does not propagate ``Body(500, embed=True)`` into
-    # the tool schema — an MCP caller omitting ``max_messages`` lands here
-    # with ``max_messages=None`` even though the signature says ``int = 500``.
-    # Coerce to the intended default (matches the pagination.clip_limit fix).
-    if max_messages is None:
-        max_messages = 500
     # Overfetch by one to detect that more messages are queued without a
     # second round-trip; drop the sentinel before the caller sees it.
     cap = max(1, min(max_messages, 500))

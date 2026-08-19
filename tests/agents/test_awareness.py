@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 from veloce import TestClient
 
-from notesmcp.agents.mcp_instructions import INSTRUCTIONS, apply
+from notesmcp.agents.mcp_instructions import INSTRUCTIONS
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
@@ -107,21 +107,18 @@ def test_list_agents_response_includes_you_field() -> None:
 # Pattern 2 — instructions injection ------------------------------------------
 
 
-def test_apply_patches_initialize_once() -> None:
-    """Calling `apply()` twice must not double-wrap. The instructions field
-    should appear on the initialize response either way."""
+def test_veloce_description_flows_into_initialize_result() -> None:
+    """Veloce reads `app.description` at MCPServer construction and emits it
+    as `serverInfo.instructions` on initialize. Verifies the wiring end-to-end
+    at the unit boundary so a Veloce upgrade that breaks it fails loudly here.
+    """
+    from veloce import Veloce
     from veloce.contrib.mcp.server import MCPServer
 
-    apply()
-    apply()  # second call must not double-wrap
-    # Build a throwaway server and call _initialize directly.
-    from veloce import Veloce
-
-    app = Veloce(title="probe")
+    app = Veloce(title="probe", description=INSTRUCTIONS)
     server = MCPServer(app)
     result = server._initialize({"protocolVersion": "2025-06-18"})
-    assert "instructions" in result
-    assert result["instructions"] == INSTRUCTIONS
+    assert result.get("instructions") == INSTRUCTIONS
 
 
 def test_initialize_through_mcp_endpoint_returns_instructions() -> None:

@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Final
 
-from veloce import APIRouter, WebSocket, WebSocketDisconnect, current_app
+from veloce import APIRouter, WebSocket, WebSocketDisconnect
 
 from notesmcp.agents.messaging import (
     AGENT_MESSAGE_EVENT_TYPE,
@@ -77,11 +77,8 @@ router = APIRouter(tags=["agents", "ws"])
 
 @router.websocket("/api/agents/ws")
 async def agents_ws(ws: WebSocket) -> None:
-    # Veloce's WebSocket dispatch binds a context-var app handle instead of
-    # stamping ``app`` onto ws.scope. ``current_app`` is a proxy that reads
-    # that context via ``__getattr__`` — same accessor pattern HTTP handlers
-    # use, no unwrap needed.
-    svc: WriteService = current_app.state.service
+    # Veloce 0.13+ stamps ``ws.app`` on connection, mirroring ``request.app``.
+    svc: WriteService = ws.app.state.service
     agg = require_aggregator(svc, what="agents_ws")
     cache = agg.cache
 
@@ -89,10 +86,13 @@ async def agents_ws(ws: WebSocket) -> None:
     loopback = _is_loopback(ws)
     prefix: str | None = None
 
-    # ASGI requires ws.accept() BEFORE any framed close. Sending close on a
-    # non-accepted socket lands as a generic 1011 in some framework builds,
-    # which loses the auth-specific 4001/4003 signal. Accept first, then
-    # close with the code that reflects the auth outcome.
+    # Accept before close so the framed 4001 / 4003 reaches the browser.
+    # ASGI-conformant behavior for close-before-accept is HTTP 403 with no
+    # differentiating info (the frame channel does not exist until the 101
+    # upgrade completes), and browser JS `new WebSocket(...)` cannot tell
+    # the 4001 (invalid_key) vs 4003 (no_keys) case apart from a bare 403.
+    # Costs one extra ASGI message but preserves the reconnect-steering
+    # signal the client needs.
     if token is not None:
         key = await verify(cache, token=token)
         if key is None:
