@@ -1,9 +1,17 @@
-// Top-nav active-state — based on actual path
+// Top-nav active-state — mark the current app chip.
+// Match is prefix-based so /console?scope=inbox → 'console' chip stays active,
+// /settings/security → 'settings' chip stays active, etc.
 (function(){
-  var path = window.location.pathname;
-  document.querySelectorAll('#topnav a').forEach(function(a){
-    if (a.getAttribute('href') === path) a.classList.add('active');
+  var path = window.location.pathname || '/';
+  var best = null; var bestLen = -1;
+  document.querySelectorAll('.tb-apps a[data-app]').forEach(function(a){
+    var href = a.getAttribute('href') || '';
+    var base = href.split('?')[0].split('#')[0];
+    if (path === base || path.indexOf(base + '/') === 0 || (base !== '/' && path.indexOf(base) === 0)){
+      if (base.length > bestLen){ best = a; bestLen = base.length; }
+    }
   });
+  if (best) best.classList.add('active');
 })();
 
 // Global sync-status pill — polls /api/backend/status every 30s so the
@@ -157,7 +165,7 @@
   // Wire the persistent header search input into the palette so a keystroke
   // there shows live results (no duplicate render/fetch code) — Enter still
   // submits the form and lands on /console with the query bound as usual.
-  var header = document.querySelector('.header-search input[name="q"]');
+  var header = document.querySelector('.tb-search input[name="q"]');
   if (header){
     header.addEventListener('focus', function(){
       if (!veil.classList.contains('open')) open();

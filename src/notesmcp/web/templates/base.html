@@ -26,39 +26,37 @@
 <body>
 <div class="frame">
 
-<header class="topbar">
-  <div class="brand">
-    <span class="brand-mark" aria-hidden="true"></span>
-    <span class="brand-name">NotesMCP <small>v1</small></span>
+{# Single unified 40px topbar for every page.
+   Left cell is identical everywhere (brand + app-chip nav for the four
+   real page groups). Middle + right are per-page blocks so an ops page
+   (console/agents) fills them with its own contextual controls without
+   introducing a second row of chrome. #}
+<header class="topbar" role="banner">
+  <div class="topbar-left">
+    <a href="/dashboard" class="tb-brand" title="NotesMCP dashboard">
+      <span class="tb-brand-mark" aria-hidden="true"></span>
+      <span class="tb-brand-word">notesmcp</span>
+    </a>
+    <nav class="tb-apps" aria-label="Apps">
+      <a href="/dashboard" data-app="dashboard">dashboard</a>
+      <a href="/console"   data-app="console">console</a>
+      <a href="/agents"    data-app="agents">agents</a>
+      <a href="/settings"  data-app="settings">settings</a>
+    </nav>
   </div>
-  <nav class="topnav" id="topnav">
-    <a href="/dashboard">Dashboard</a>
-    <a href="/console">Console</a>
-    <a href="/today">Today</a>
-    <a href="/inbox">Inbox</a>
-    <a href="/search">Search</a>
-    <a href="/settings">Settings</a>
-  </nav>
-  <div class="topbar-meta">
-    <form class="header-search" action="/console" method="get" role="search">
-      <input type="text" name="q" placeholder="search or filter · try #tag, project:X, is:doing, due:today"
-             autocomplete="off" aria-label="Search items and filters">
-      <input type="hidden" name="scope" value="today">
-      <span class="header-search-kbd" aria-hidden="true">⌘K</span>
+  <div class="topbar-middle">
+    {% block topbar_middle %}{% endblock %}
+  </div>
+  <div class="topbar-right">
+    {% block topbar_right %}{% endblock %}
+    <form class="tb-search" action="/console" method="get" role="search" onsubmit="return true">
+      <input type="text" name="q" placeholder="search · ⌘K"
+             autocomplete="off" aria-label="Search">
     </form>
-    <button class="sync-pill" type="button"
-            title="Sync status" data-state="local"
-            aria-label="Sync status — click to sync">
-      <span class="dot" aria-hidden="true"></span>
-      <span class="lbl">local</span>
+    <button class="tb-theme" id="theme-toggle" type="button" aria-label="Toggle theme">
+      <span class="glyph glyph-dark" aria-hidden="true">☾</span>
+      <span class="glyph glyph-light" aria-hidden="true">☀</span>
     </button>
-    <div class="group">
-      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle theme">
-        <span class="glyph glyph-dark" aria-hidden="true">☾</span>
-        <span class="glyph glyph-light" aria-hidden="true">☀</span>
-        <span class="label" aria-hidden="true"></span>
-      </button>
-    </div>
   </div>
 </header>
 
@@ -67,12 +65,7 @@
   {% block content %}{% endblock %}
 </main>
 
-<footer class="footer">
-  <span class="seq">NotesMCP · MCP // Veloce</span>
-  <span class="ascii">// no telemetry · local-first · keyboard-driven</span>
-</footer>
-
-<!-- Global ⌘K command palette (available on every page) -->
+{# Global ⌘K command palette (available on every page) #}
 <div class="cmdk-veil" id="cmdk">
   <div class="cmdk-panel" role="dialog" aria-modal="true" aria-label="Command palette">
     <input class="cmdk-input" id="cmdk-input" type="text" autocomplete="off"
@@ -80,7 +73,7 @@
     <ul class="cmdk-list" id="cmdk-list"></ul>
     <div class="cmdk-hint">
       <span><kbd>↑</kbd><kbd>↓</kbd> navigate · <kbd>Enter</kbd> open · <kbd>Esc</kbd> close</span>
-      <span>NotesMCP command palette</span>
+      <span>NotesMCP</span>
     </div>
   </div>
 </div>
