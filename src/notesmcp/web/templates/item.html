@@ -45,6 +45,36 @@
   color:var(--text-0);
   margin-bottom:12px;
   line-height:1.15;
+  outline:none;
+  padding:2px 4px;
+  margin-left:-4px;
+  border:1px solid transparent;
+  border-radius:2px;
+  transition:border-color .12s ease;
+}
+.item-head h1[contenteditable="true"]:hover{ border-color:var(--rule); }
+.item-head h1[contenteditable="true"]:focus{ border-color:var(--red); }
+
+.item-head .item-actions{
+  display:flex; gap:6px; flex-wrap:wrap;
+  margin:0 0 14px;
+}
+.item-head .item-actions .btn{
+  font-family:var(--font-body); font-size:11px;
+  padding:4px 10px;
+  border:1px solid var(--rule);
+  background:transparent;
+  color:var(--text-0);
+  cursor:pointer;
+  letter-spacing:.02em;
+}
+.item-head .item-actions .btn:hover{ border-color:var(--red); color:var(--red); }
+.item-head .item-actions .btn.primary{ color:var(--green); border-color:var(--green); }
+.item-head .item-actions .btn.primary:hover{
+  background:color-mix(in srgb, var(--green) 10%, transparent);
+}
+.item-head .item-actions .btn.danger:hover{
+  background:color-mix(in srgb, var(--red) 10%, transparent);
 }
 .item-head .meta{
   display:flex;gap:20px;flex-wrap:wrap;
@@ -298,15 +328,37 @@
 </style>
 
 <div class="crumbs">
-  <a href="/today">Today</a>
+  <a href="/console">Console</a>
   <span class="sep">/</span>
   <span>Item</span>
   <span class="sep">/</span>
   <span class="hl-amber">{{ item.id[:8] }}…</span>
 </div>
 
-<header class="item-head">
-  <h1>{{ item.title }}</h1>
+<header class="item-head" data-item-id="{{ item.id }}" data-is-task="{{ 'yes' if item.is_task else 'no' }}"
+        data-is-done="{{ 'yes' if item.done else 'no' }}"
+        data-is-archived="{{ 'yes' if item.archived else 'no' }}">
+  <h1 id="item-title" contenteditable="true" spellcheck="false"
+      title="click to edit · Enter to save"
+      hx-patch="/api/items/{{ item.id }}"
+      hx-trigger="blur, keydown[key=='Enter']"
+      hx-vals='js:{"title": document.getElementById("item-title").innerText.trim()}'
+      hx-swap="none">{{ item.title }}</h1>
+  {% if item.is_task %}
+  <div class="item-actions">
+    {% if item.done %}
+    <button type="button" class="btn" data-item-action="undo">↺ undo</button>
+    {% else %}
+    <button type="button" class="btn primary" data-item-action="complete">✓ complete</button>
+    {% endif %}
+    <button type="button" class="btn" data-item-action="snooze">⏰ snooze…</button>
+    {% if item.archived %}
+    <span class="btn" style="opacity:.6;cursor:default;">▲ archived</span>
+    {% else %}
+    <button type="button" class="btn danger" data-item-action="archive">▢ archive</button>
+    {% endif %}
+  </div>
+  {% endif %}
   <div class="meta">
     <span>Source <b>{{ source|upper }}</b></span>
     <span>Project <b>{{ project_name or "—" }}</b></span>
@@ -459,6 +511,52 @@
       if (r.ok) location.reload();
     });
   });
+
+  // Item-level mutations (complete/undo/snooze/archive) from the action bar
+  // in the item header. Same endpoints Console's drawer uses.
+  const itemHead = document.querySelector('.item-head[data-item-id]');
+  if (itemHead){
+    const itemId = itemHead.dataset.itemId;
+    itemHead.querySelectorAll('[data-item-action]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const action = btn.dataset.itemAction;
+        let url = null, body = null;
+        if (action === 'complete')  url = `/api/items/${encodeURIComponent(itemId)}/done`;
+        else if (action === 'undo') url = `/api/items/${encodeURIComponent(itemId)}/undone`;
+        else if (action === 'archive') url = `/api/items/${encodeURIComponent(itemId)}/archive`;
+        else if (action === 'snooze'){
+          const until = window.prompt('Snooze until (e.g. "tomorrow 9am", "next friday"):', 'tomorrow 9am');
+          if (!until) return;
+          url = `/api/items/${encodeURIComponent(itemId)}/snooze`;
+          body = JSON.stringify({until});
+        } else return;
+        try {
+          const r = await fetch(url, {method:'POST', headers: XRW, body});
+          if (!r.ok){
+            const t = await r.text();
+            alert(`${action} failed · ${r.status}\n${t.slice(0,220)}`);
+            return;
+          }
+          location.reload();
+        } catch (err){ alert(`${action} network error · ${err.message}`); }
+      });
+    });
+  }
+
+  // Editable title — swallow Enter (would insert a newline), reset scroll on save.
+  const titleEl = document.getElementById('item-title');
+  if (titleEl){
+    titleEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter'){ e.preventDefault(); titleEl.blur(); }
+    });
+    titleEl.addEventListener('blur', () => {
+      // Collapse whitespace + fold any accidental line breaks the browser
+      // may have inserted from a paste. The hx-vals JS runs BEFORE blur
+      // triggers the PATCH, so normalize the DOM here first.
+      const clean = (titleEl.innerText || '').replace(/\s+/g,' ').trim();
+      if (clean && clean !== titleEl.innerText) titleEl.innerText = clean;
+    });
+  }
 })();
 </script>
 {% endblock %}

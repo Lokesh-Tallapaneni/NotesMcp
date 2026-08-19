@@ -1,6 +1,8 @@
 // Top-nav active-state — mark the current app chip.
 // Match is prefix-based so /console?scope=inbox → 'console' chip stays active,
 // /settings/security → 'settings' chip stays active, etc.
+// Item / tag / project deep-links fall back to the 'console' chip since they
+// are workspace objects reached from the console.
 (function(){
   var path = window.location.pathname || '/';
   var best = null; var bestLen = -1;
@@ -11,6 +13,9 @@
       if (base.length > bestLen){ best = a; bestLen = base.length; }
     }
   });
+  if (!best && (path.indexOf('/item/') === 0 || path.indexOf('/tag/') === 0 || path.indexOf('/project/') === 0)){
+    best = document.querySelector('.tb-apps a[data-app="console"]');
+  }
   if (best) best.classList.add('active');
 })();
 
