@@ -27,7 +27,8 @@ def test_console_default_renders_today_scope() -> None:
     r = c.get("/console")
     assert r.status_code == 200
     body = r.text
-    assert 'class="ed-top"' in body
+    # Console's scope-tab strip is rendered into the unified base topbar.
+    assert 'id="ed-tabs"' in body
     assert 'class="rail-kpi' in body
     # Today is the active landing scope even though its tab was removed
     # (the page title is what tells the user where they are).
