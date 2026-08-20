@@ -1,10 +1,8 @@
 """MCP wire-level tests for the agent_drain_inbox tool.
 
-Regression tests the case where an MCP caller omits ``max_messages`` and the
-handler receives ``None`` (Veloce does not propagate ``Body(500, embed=True)``
-into the tool schema). Pre-fix: the handler crashed at
-``min(max_messages, 500)`` and the tool returned 500. Post-fix: the None is
-coerced to the intended default (500).
+An MCP caller omitting ``max_messages`` must land in the handler with the
+declared default (500), not ``None``. Veloce 0.13+ resolves the marker's
+default server-side; this test keeps that contract honest at the wire.
 """
 
 from __future__ import annotations
@@ -17,7 +15,7 @@ pytestmark = pytest.mark.asyncio
 
 
 async def test_drain_inbox_no_args_returns_empty() -> None:
-    """Regression: ``agent_drain_inbox()`` (no max_messages) must not 500."""
+    """``agent_drain_inbox()`` with no arguments must not 500."""
     svc = await make_service()
     server = await make_server(svc)
     payload = await mcp_call(server, "agent_drain_inbox")

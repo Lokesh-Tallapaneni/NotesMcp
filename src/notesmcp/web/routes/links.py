@@ -45,9 +45,7 @@ async def link_items(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
     from_item_id: Annotated[str, Body(embed=True)],
     to_item_id: Annotated[str, Body(embed=True)],
-    link_type: Annotated[str | None, Body(DEFAULT_LINK_TYPE.value, embed=True)] = (
-        DEFAULT_LINK_TYPE.value
-    ),
+    link_type: Annotated[str, Body(DEFAULT_LINK_TYPE.value, embed=True)] = DEFAULT_LINK_TYPE.value,
 ) -> LinkOkResponse:
     """Record a typed link between two items across sources."""
     kind = _parse_link_type(link_type)

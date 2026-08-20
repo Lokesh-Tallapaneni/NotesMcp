@@ -23,8 +23,8 @@ from veloce import (
     TokenBucket,
     Veloce,
 )
+from veloce.helpers import _current_request_var
 from veloce.metrics import instrument_with_prometheus
-from veloce.middleware.security import csp_nonce as _csp_nonce
 from veloce.observability import instrument_access_log
 
 from notesmcp.aggregator import AggregatorService
@@ -162,19 +162,15 @@ class _AppStateTemplates(Jinja2Templates):
         mk = getattr(self._app.state, "master_key", None)
         context.setdefault("master_key_source", getattr(mk, "source", None))
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
-        # Cookie-bound CSRF token for any settings form rendered on this page.
-        request = context.get("request")
+        # Veloce 0.14+ resolves ``request`` and ``csp_nonce`` in templates
+        # directly; the CSRF path still needs the current request explicitly.
+        # Fall back to ``_current_request_var`` so handlers do not have to
+        # thread ``request`` through the template context.
+        request = context.get("request") or _current_request_var.get()
         if request is not None and "csrf_token" not in context:
             from notesmcp.web.routes.settings import current_csrf_token
 
             context["csrf_token"] = current_csrf_token(request)
-        # Per-request CSP nonce for inline <script> blocks. Veloce's
-        # CSPMiddleware primes the nonce factory on request.state; the helper
-        # materializes it lazily so pages without inline scripts pay only for
-        # the store. Empty-string fallback keeps templates safe when the
-        # middleware isn't installed (mypy-strict tests without full app).
-        if request is not None and "csp_nonce" not in context:
-            context["csp_nonce"] = _csp_nonce(request) or ""
         return super().TemplateResponse(
             name,
             context,
@@ -208,23 +204,15 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     # decorator's exclude_middleware kwarg. Default backend is the async
     # InMemoryRateLimitBackend that ships with the strategy.
     #
-    # Aggregator-only routers (/settings/*, /api/agents/*) get their overrides
-    # dropped in single-backend mode — Veloce rejects overrides pointing at
-    # unregistered routes at startup.
-    is_aggregator = isinstance(service, AggregatorService)
-    overrides = (
-        _RATE_LIMIT_OVERRIDES
-        if is_aggregator
-        else {
-            k: v
-            for k, v in _RATE_LIMIT_OVERRIDES.items()
-            if not k.startswith(("/settings/", "/api/agents/"))
-        }
-    )
+    # Aggregator-only routers (/settings/*, /api/agents/*) are mounted only in
+    # AggregatorService deployments; strict_overrides=False downgrades the
+    # matching overrides to a warning in single-backend mode instead of
+    # failing startup, so both deployments share one static override map.
     app.add_middleware(
         RateLimitMiddleware,
         strategy=_RATE_LIMIT_DEFAULT,
-        overrides=overrides,
+        overrides=_RATE_LIMIT_OVERRIDES,
+        strict_overrides=False,
         name="ratelimit",
     )
     # Session + CSRF gate for every /settings/* path (except /login and
@@ -378,7 +366,12 @@ def create_app(
                 else:
                     await svc.close()
 
-    app = Veloce(title="NotesMCP", lifespan=_lifespan)
+    # `description` flows into `MCPServer.server_instructions` and out as
+    # `serverInfo.instructions` on MCP initialize — clients like Claude Code
+    # and Gemini CLI auto-inject that text into the model's system prompt.
+    from notesmcp.agents.mcp_instructions import INSTRUCTIONS as _MCP_INSTRUCTIONS
+
+    app = Veloce(title="NotesMCP", description=_MCP_INSTRUCTIONS, lifespan=_lifespan)
     # Cap request body size at the wire before dispatch — Veloce buffers the
     # whole body during dispatch, so per-handler size checks fire too late.
     # 8 MiB is generous for /api/items (screenshot data-URIs in note bodies)
@@ -401,14 +394,9 @@ def create_app(
     app.state.dashboard = DashboardService(service=service, settings=app.state.settings)
     # In-process wake registry for agent_recv waiters. Single instance shared
     # across requests so a writer's wake() reaches every concurrent waiter.
-    from notesmcp.agents.mcp_instructions import apply as _apply_mcp_instructions
     from notesmcp.agents.wake_registry import WakeRegistry as _WakeRegistry
 
     app.state.wake_registry = _WakeRegistry()
-    # Inject `instructions` into the MCP initialize response so clients that
-    # honour it (Claude Code, Gemini CLI) auto-load the agent-messaging
-    # protocol primer into the model's system prompt every turn.
-    _apply_mcp_instructions()
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()
     app.mount_static(prefix="/static", directory=str(_STATIC_DIR))

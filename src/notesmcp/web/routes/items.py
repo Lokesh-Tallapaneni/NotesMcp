@@ -194,15 +194,15 @@ async def add_item(
     body: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
-    is_task: Annotated[bool | None, Body(False, embed=True)] = False,
+    is_task: Annotated[bool, Body(False, embed=True)] = False,
 ) -> ItemResponse:
-    """Create an item; coerce None defaults so the service sees documented defaults."""
+    """Create an item."""
     item = await svc.add_item(
         title=title,
         body=body,
         project_id=as_project_id(project_id),
         tags=list(tags or ()),
-        is_task=bool(is_task),
+        is_task=is_task,
     )
     return serialize_item(item)
 
@@ -212,10 +212,10 @@ async def add_item(
 async def mark_done(
     svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
-    force: Annotated[bool | None, Body(False, embed=True)] = False,
+    force: Annotated[bool, Body(False, embed=True)] = False,
 ) -> ItemResponse:
     """Complete a task; honour blockers unless ``force`` is truthy."""
-    return serialize_item(await svc.mark_done(as_item_id(item_id), force=bool(force)))
+    return serialize_item(await svc.mark_done(as_item_id(item_id), force=force))
 
 
 # HTTP-only (folded into complete_item on the MCP surface).

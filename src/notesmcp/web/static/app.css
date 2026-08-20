@@ -111,7 +111,7 @@ body{
 .frame, .topbar, .section, .backend-card, .kpi-strip,
 .btn, .chip, .item, .item-head, .body-card,
 .side, .main, .main-head, .kbd-hint,
-.bucket, .recent-row, .proj-row, .tag-chip, .footer{
+.bucket, .recent-row, .proj-row, .tag-chip{
   transition: background-color .28s var(--reveal),
               color .28s var(--reveal),
               border-color .28s var(--reveal),
@@ -152,222 +152,167 @@ a:hover{color:var(--signal);border-bottom-color:var(--signal)}
   grid-template-rows:auto 1fr auto;
 }
 
-/* ---------- TOP BAR ---------- */
+/* ---------- UNIFIED TOP BAR (40px, sticky, single row) ----------
+   One shape shared by every page. Left cell = brand + app-chip nav for
+   the 4 real page groups. Middle + right are Jinja blocks so an ops
+   surface (console/agents) drops its scope tabs and action cluster
+   into the SAME row rather than painting a second one. */
 .topbar{
-  display:flex;
+  height:40px;
+  display:grid;
+  grid-template-columns:auto 1fr auto;
   align-items:stretch;
   border-bottom:1px solid var(--rule);
-  background: var(--panel-grad);
-  backdrop-filter: blur(8px);
+  background:var(--ink-1);
   position:sticky;
   top:0;
   z-index:10;
 }
-.brand{
-  padding:18px 24px;
-  border-right:1px solid var(--rule);
-  display:flex;
-  align-items:center;
-  gap:12px;
-}
-.brand-mark{
-  width:14px;height:14px;
-  background:var(--amber);
-  display:inline-block;
-  position:relative;
-  box-shadow: var(--brand-shadow);
-}
-.brand-mark::after{
-  content:"";
-  position:absolute;
-  inset:0;
-  background:var(--amber);
-  animation:brandPulse 2.4s var(--reveal) infinite;
-}
-@keyframes brandPulse{
-  0%,100%{opacity:1;transform:scale(1)}
-  50%{opacity:.5;transform:scale(1.15)}
-}
-.brand-name{
-  font-family:var(--font-display);
-  font-weight:800;
-  font-size:13px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
-  color:var(--text-0);
-}
-.brand-name small{
-  color:var(--text-2);
-  font-weight:400;
-  letter-spacing:.05em;
-  text-transform:none;
-  margin-left:8px;
-}
-
-.topnav{
-  display:flex;
-  flex:1;
-}
-.topnav a{
-  padding:18px 22px;
-  font-family:var(--font-display);
-  font-weight:500;
-  font-size:11px;
-  letter-spacing:.22em;
-  text-transform:uppercase;
-  color:var(--text-1);
-  border:none;
-  border-right:1px solid var(--rule);
-  position:relative;
-  transition:background .15s ease,color .15s ease;
-}
-.topnav a:hover{
-  color:var(--text-0);
-  background:var(--ink-2);
-  border-bottom-color:transparent;
-}
-.topnav a.active{
-  color:var(--amber);
-  background:var(--ink-2);
-}
-.topnav a.active::after{
-  content:"";
-  position:absolute;
-  left:0;right:0;bottom:-1px;
-  height:2px;
-  background:var(--amber);
-}
-
-.topbar-meta{
+.topbar-left, .topbar-middle, .topbar-right{
   display:flex;
   align-items:stretch;
-  border-left:1px solid var(--rule);
-  font-family:var(--font-display);
-  font-size:10px;
+  min-width:0;
+}
+.topbar-left{
+  border-right:1px solid var(--rule);
+  padding:0 4px 0 16px;
+  gap:14px;
+}
+.tb-brand{
+  display:inline-flex; align-items:center; gap:8px;
+  padding:0 10px 0 0;
+  color:var(--ink);
+  border-right:1px solid var(--rule);
+  border-bottom:none;
+}
+.tb-brand:hover{ color:var(--signal); border-bottom:none; }
+.tb-brand-mark{
+  width:8px; height:8px;
+  background:var(--signal);
+  display:inline-block;
+  flex:0 0 auto;
+}
+.tb-brand-word{
+  font-family:var(--font-num);
+  font-size:11px;
   letter-spacing:.18em;
   text-transform:uppercase;
-  color:var(--text-2);
+  color:var(--text-1);
 }
-
-/* Compact sync-status pill in the topbar — one place on every page.
-   State drives the dot color and the tooltip text; the button POSTs
-   /api/dashboard/sync on click and shows "SYNCING" until the poll
-   next reports a fresh state. Replaces the full backend-card banner. */
-.sync-pill{
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 6px 10px;
-  font-family: var(--font-num); font-size: 10.5px;
-  color: var(--text-2);
-  letter-spacing: .04em; text-transform: uppercase;
-  border-left: 1px solid var(--rule);
-  cursor: pointer;
-  height: 100%;
-  background: transparent;
-  border-top: 0; border-right: 0; border-bottom: 0;
+.tb-apps{
+  display:inline-flex; align-items:stretch;
+  gap:0;
+  overflow-x:auto;
 }
-.sync-pill:hover{ color: var(--text-0); background: var(--ink-2); }
-.sync-pill .dot{
-  width: 7px; height: 7px; display: inline-block; border-radius: 50%;
-  background: var(--text-2);
-  flex: 0 0 auto;
-}
-.sync-pill[data-state="ok"] .dot,
-.sync-pill[data-state="local"] .dot{ background: var(--green); }
-.sync-pill[data-state="syncing"] .dot{ background: var(--signal); animation: sync-pulse 1.2s ease-in-out infinite; }
-.sync-pill[data-state="stale"] .dot{ background: var(--amber); }
-.sync-pill[data-state="error"] .dot{ background: var(--signal); }
-.sync-pill[data-state="error"]{ color: var(--signal); }
-@keyframes sync-pulse{
-  0%,100%{ opacity: 1 }
-  50%{ opacity: .35 }
-}
-
-/* Persistent header search — visible on every page, submits to /console.
-   The `⌘K` chip on the right hints at the palette power-mode. */
-.header-search{
-  display:flex; align-items:center; gap:8px;
+.tb-apps a{
+  display:inline-flex; align-items:center;
   padding:0 14px;
-  min-width: 260px; max-width: 380px;
-  border-right:1px solid var(--rule);
+  font-family:var(--font-ui);
+  font-size:12.5px;
+  color:var(--text-1);
+  border:none;
+  border-bottom:2px solid transparent;
+  transition:color .12s ease, border-color .12s ease;
+  white-space:nowrap;
 }
-.header-search input{
+.tb-apps a:hover{ color:var(--text-0); border-bottom-color:transparent; }
+.tb-apps a.active{
+  color:var(--ink);
+  font-family:var(--font-serif);
+  font-style:italic;
+  font-weight:400;
+  font-size:17px;
+  letter-spacing:-.005em;
+  border-bottom-color:var(--signal);
+}
+
+.topbar-middle{
+  padding:0 12px;
+  overflow-x:auto;
+}
+.topbar-middle:empty{ padding:0; }
+
+.topbar-right{
+  border-left:1px solid var(--rule);
+  padding:0 8px;
+  gap:4px;
+}
+.tb-search{
+  display:flex; align-items:center;
+  min-width:180px; max-width:240px;
+  padding:0 8px;
+}
+.tb-search input{
   flex:1; min-width:0;
   background:transparent;
   border:0; outline:0;
-  color: var(--text-0);
-  font-family: var(--font-num);
-  font-size: 12.5px;
-  text-transform: none;
-  letter-spacing: 0;
-  padding: 6px 0;
+  color:var(--ink);
+  font-family:var(--font-num);
+  font-size:12px;
+  padding:6px 0;
 }
-.header-search input::placeholder{
-  color: var(--text-2);
-  font-family: var(--font-num);
-  font-size: 11.5px;
-  text-transform: none;
-  letter-spacing: 0;
+.tb-search input::placeholder{
+  color:var(--text-2);
+  font-family:var(--font-num);
+  font-size:11px;
 }
-.header-search:focus-within{ background: var(--ink-2); }
-.header-search-kbd{
-  font-family: var(--font-num); font-size: 10px;
-  color: var(--text-2);
-  padding: 1px 6px;
-  border: 1px solid var(--rule);
-  letter-spacing: 0;
-  text-transform: none;
-}
-@media (max-width: 880px){
-  .header-search{ min-width: 0; max-width: none; width: 100%; border-right: none; border-top: 1px solid var(--rule); }
-}
-.topbar-meta .group{
-  display:flex;
-  align-items:center;
-  gap:10px;
-  padding:0 18px;
-}
-.topbar-meta .group + .group{border-left:1px solid var(--rule)}
-
-.theme-toggle{
+.tb-search:focus-within{ background:var(--ink-2); }
+.tb-theme{
   background:transparent;
   border:none;
   cursor:pointer;
-  display:inline-flex;
-  align-items:center;
-  gap:8px;
-  padding:8px 10px;
-  font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  padding:0 10px;
   color:var(--text-2);
-  border:1px solid transparent;
-  transition: color .15s ease, border-color .15s ease, background .15s ease;
-}
-.theme-toggle:hover{color:var(--amber); border-color:var(--rule-bright); background:var(--ink-2)}
-.theme-toggle .glyph{
-  width:14px;height:14px;
-  display:inline-flex;
-  align-items:center;justify-content:center;
-  font-family:var(--font-display);
   font-size:13px;
-  line-height:1;
-  color:var(--amber);
+  transition:color .12s ease;
 }
-:root[data-theme="dark"] .theme-toggle .glyph-light{display:none}
-:root[data-theme="light"] .theme-toggle .glyph-dark{display:none}
-:root[data-theme="dark"] .theme-toggle .label::after{content:"DARK"}
-:root[data-theme="light"] .theme-toggle .label::after{content:"LIGHT"}
+.tb-theme:hover{ color:var(--signal); }
+.tb-theme .glyph{
+  display:inline-flex; align-items:center; justify-content:center;
+  width:16px; height:16px;
+}
+:root[data-theme="dark"] .tb-theme .glyph-light{display:none}
+:root[data-theme="light"] .tb-theme .glyph-dark{display:none}
+
+/* Compact sync-status pill (used by pages that opt into it via topbar_right).
+   State drives the dot color; click POSTs /api/dashboard/sync. */
+.sync-pill{
+  display:inline-flex; align-items:center; gap:6px;
+  padding:0 10px;
+  font-family:var(--font-num); font-size:10.5px;
+  color:var(--text-2);
+  letter-spacing:.04em; text-transform:uppercase;
+  cursor:pointer;
+  background:transparent;
+  border:none;
+}
+.sync-pill:hover{ color:var(--ink); background:var(--ink-2); }
+.sync-pill .dot{
+  width:7px; height:7px; display:inline-block; border-radius:50%;
+  background:var(--text-2);
+  flex:0 0 auto;
+}
+.sync-pill[data-state="ok"] .dot,
+.sync-pill[data-state="local"] .dot{ background:var(--green); }
+.sync-pill[data-state="syncing"] .dot{ background:var(--signal); animation:sync-pulse 1.2s ease-in-out infinite; }
+.sync-pill[data-state="stale"] .dot{ background:var(--amber); }
+.sync-pill[data-state="error"] .dot{ background:var(--signal); }
+.sync-pill[data-state="error"]{ color:var(--signal); }
+@keyframes sync-pulse{
+  0%,100%{ opacity:1 }
+  50%{ opacity:.35 }
+}
+
 .live-dot{
-  width:6px;height:6px;border-radius:50%;
+  width:6px; height:6px; border-radius:50%;
   background:var(--green);
   display:inline-block;
-  box-shadow:0 0 6px var(--green);
-  animation:liveDot 1.6s ease-in-out infinite;
 }
-@keyframes liveDot{
-  0%,100%{opacity:1;transform:scale(1)}
-  50%{opacity:.4;transform:scale(.85)}
+
+@media (max-width:900px){
+  .tb-search{ display:none; }
+  .tb-apps a{ padding:0 10px; font-size:12px; }
+  .tb-apps a.active{ font-size:14px; }
 }
 
 /* ---------- CONTENT ---------- */
@@ -541,23 +486,6 @@ ul.bare{list-style:none}
 .item-row .aside.due-overdue{color:var(--red)}
 .item-row .aside.due-soon{color:var(--amber)}
 
-/* ---------- FOOTER ---------- */
-.footer{
-  border-top:1px solid var(--rule);
-  padding:16px 32px;
-  font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.2em;
-  text-transform:uppercase;
-  color:var(--text-3);
-  display:flex;
-  justify-content:space-between;
-  gap:16px;
-  background:var(--ink-1);
-}
-.footer .seq{color:var(--text-2)}
-.footer .ascii{color:var(--text-3);opacity:.6}
-
 /* ---------- UTIL ---------- */
 .muted{color:var(--text-2)}
 .dim{color:var(--text-3)}
@@ -581,10 +509,6 @@ ul.bare{list-style:none}
 :root[data-theme="light"] .chip-dot{box-shadow:0 0 0 1px currentColor}
 :root[data-theme="light"] .btn:hover{box-shadow:none}
 :root[data-theme="light"] .kpi-strip{background:var(--ink-1)}
-:root[data-theme="light"] .topnav a.active{
-  background:var(--ink-1);
-  color:var(--amber);
-}
 
 /* Recent-activity kind chips — re-tune for ink-on-paper */
 :root[data-theme="light"] .kind.kind-created{background:var(--chip-sync-bg);  border-color:var(--cyan); color:var(--cyan)}
@@ -606,45 +530,13 @@ ul.bare{list-style:none}
 /* Kill every page-load reveal animation. Data appears immediately. */
 .section, .item-head, .body-card, .backend-card, .kpi-strip,
 .section-body, .crumbs, .page-title, .empty-state,
-.side, .main, .main-head, .footer, .item{
+.side, .main, .main-head, .item{
   animation: none !important;
   opacity: 1 !important;
   transform: none !important;
 }
 /* Kill infinite pulses — chrome that never rests is chrome that always distracts. */
-.brand-mark::after, .live-dot{ animation: none !important; }
-.brand-mark{ box-shadow: none !important; background: var(--signal) !important; }
-
-/* Active nav uses the ONE signal color across themes */
-.topnav a.active,
-:root[data-theme="light"] .topnav a.active{
-  color: var(--signal);
-  background: var(--ink-2);
-}
-.topnav a.active::after{ background: var(--signal); }
-
-/* Hover state uses signal too */
-.theme-toggle:hover{ color: var(--signal); border-color: var(--rule-bright); }
-
-/* Brand mark: colored square becomes muted; brand-name serif for personality */
-.brand-name{
-  font-family: var(--font-serif) !important;
-  font-weight: 400 !important;
-  font-style: italic !important;
-  font-size: 20px !important;
-  letter-spacing: -.01em !important;
-  text-transform: none !important;
-}
-.brand-name small{
-  font-family: var(--font-num);
-  font-size: 10px;
-  letter-spacing: .18em;
-  text-transform: uppercase;
-  color: var(--text-2);
-}
-
-/* Kill backdrop-filter (blurs behind content, expensive + optional) */
-.topbar{ backdrop-filter: none; background: var(--ink-1); }
+.live-dot{ animation: none !important; box-shadow: none !important; }
 
 /* ---------- COMMAND PALETTE — mounted globally ---------- */
 .cmdk-veil{
@@ -717,9 +609,6 @@ ul.bare{list-style:none}
 
 /* ---------- RESPONSIVE ---------- */
 @media (max-width: 880px){
-  .topbar{flex-wrap:wrap}
-  .brand{width:100%}
-  .topnav{overflow-x:auto}
   .shell{padding:18px}
 }
 @media (prefers-reduced-motion: reduce){

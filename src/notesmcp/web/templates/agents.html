@@ -1,0 +1,979 @@
+{% extends "base.html" %}
+
+{% block title %}Agents — NotesMCP{% endblock %}
+
+{% block topbar_middle %}
+<div class="ag-crumbs">
+  <span class="me">you</span>
+  <span class="prefix">{{ (me and me.display_name) or '(unregistered)' }}</span>
+  <span>·</span>
+  <span class="prefix" style="font-family: var(--font-num);">{{ my_prefix }}</span>
+</div>
+{% endblock %}
+
+{% block topbar_right %}
+<span class="ws" id="ws" data-state="connecting" title="WebSocket state">
+  <span class="dot" aria-hidden="true"></span>
+  <span class="lbl">connecting…</span>
+</span>
+{% endblock %}
+
+{% block content %}
+<style>
+/* ─────────────────────────────────────────────────────────────────────────
+   /agents — Recipe A "Editor's console", agent-messaging surface.
+   Consumes the unified base topbar; two-column body (peers | thread)
+   sits under it in a viewport-height flex column.
+   ───────────────────────────────────────────────────────────────────────── */
+
+main.shell { padding: 0 !important; max-width: none !important; }
+.frame { max-width: none !important; }
+body { background: var(--paper) !important; }
+
+/* 2 · Recipe A palette, scoped */
+.agents{
+  --paper:      #f6f3ec;
+  --paper-hi:   #fbf9f2;
+  --rule:       #c8c3b6;
+  --rule-lo:    #dfdbcf;
+  --ink:        #12100e;
+  --ink-mute:   #5c584f;
+  --ink-quiet:  #8f8b81;
+  --signal:     #a52a20;
+  --positive:   #4a5d3a;
+
+  --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-ui:    'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-num:   'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+:root[data-theme="dark"] .agents{
+  --paper:      #12100e;
+  --paper-hi:   #1a1814;
+  --rule:       #2a2620;
+  --rule-lo:    #221f1a;
+  --ink:        #e5e0d4;
+  --ink-mute:   #8f8b81;
+  --ink-quiet:  #5c584f;
+  --signal:     #e04e40;
+  --positive:   #87a96b;
+}
+
+/* 3 · Shell — viewport-minus-topbar flex column */
+.agents{
+  color: var(--ink);
+  background: var(--paper);
+  font-family: var(--font-ui);
+  font-feature-settings: "ss01","cv11";
+  display: flex; flex-direction: column;
+  height: calc(100vh - 40px); overflow: hidden;
+}
+@media (max-width: 900px){ .agents{ height: auto; min-height: calc(100vh - 40px); overflow: visible; } }
+.agents a{ color: inherit; text-decoration: none; }
+.agents button{ font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+
+/* 4 · TOP BAR CONTENTS (rendered into base topbar blocks) */
+.ag-crumbs{
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--font-num);
+  font-size: 11px; color: var(--text-2);
+  letter-spacing: .04em;
+}
+.ag-crumbs .me{ color: var(--text-1); }
+.ag-crumbs .prefix{ color: var(--ink); }
+.ws{
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 0 10px;
+  font-family: var(--font-num); font-size: 11px;
+  color: var(--text-2);
+}
+.ws .dot{
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--text-2);
+  flex: 0 0 auto;
+}
+.ws[data-state="connected"] .dot{ background: var(--green); }
+.ws[data-state="connecting"] .dot{ background: var(--text-2); }
+.ws[data-state="disconnected"] .dot{ background: var(--signal); }
+
+/* 5 · MAIN GRID — rail | thread */
+.ag-main{
+  flex: 1 1 auto; min-height: 0;
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  overflow: hidden;
+}
+@media (max-width: 900px){
+  .ag-main{ grid-template-columns: 1fr; }
+  .ag-rail{ display: none; }
+}
+
+/* 6 · LEFT RAIL — KPIs + filter + peer list */
+.ag-rail{
+  border-right: 1px solid var(--rule);
+  overflow-y: auto;
+  padding: 4px 0 24px;
+  display: flex; flex-direction: column;
+}
+.rail-kpis{
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule-lo);
+}
+.rail-kpi{
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  padding: 8px 20px 6px;
+  gap: 8px;
+  border-left: 2px solid transparent;
+}
+.rail-kpi .k{
+  font-family: var(--font-ui);
+  font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+  color: var(--ink-quiet);
+  line-height: 1; margin-bottom: 6px;
+}
+.rail-kpi .n{
+  font-family: var(--font-num);
+  font-size: 22px; font-weight: 500;
+  color: var(--ink);
+  line-height: 1; letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+}
+.rail-kpi.unacked .n{ color: var(--signal); }
+.rail-kpi .sub{
+  font-family: var(--font-num); font-size: 10.5px;
+  color: var(--ink-quiet);
+}
+
+.rail-filter{
+  padding: 12px 16px 8px;
+  border-bottom: 1px solid var(--rule-lo);
+}
+.rail-filter input{
+  width: 100%;
+  padding: 6px 8px;
+  background: var(--paper-hi);
+  border: 1px solid var(--rule-lo);
+  color: var(--ink);
+  font-family: var(--font-num); font-size: 12px;
+  outline: none;
+}
+.rail-filter input:focus{ border-color: var(--signal); }
+.rail-filter input::placeholder{ color: var(--ink-quiet); }
+
+.rail-heading{
+  padding: 10px 20px 6px;
+  font-family: var(--font-ui);
+  font-size: 10px; letter-spacing: .24em; text-transform: uppercase;
+  color: var(--ink-quiet);
+  display: flex; align-items: center;
+}
+.rail-heading::before{
+  content: ""; display: inline-block;
+  width: 6px; height: 6px; margin-right: 8px;
+  background: var(--signal); flex: 0 0 auto;
+}
+
+ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
+.peer{
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 20px;
+  cursor: pointer;
+  border-left: 2px solid transparent;
+  transition: background 80ms ease;
+  outline: none;
+}
+.peer:hover{ background: var(--paper-hi); }
+.peer:focus-visible{
+  outline: none;
+  box-shadow: inset 2px 0 0 var(--signal);
+  background: var(--paper-hi);
+}
+.peer.active{
+  background: var(--paper-hi);
+  border-left-color: var(--signal);
+}
+.peer .dot{
+  width: 6px; height: 6px; border-radius: 50%;
+  background: transparent;
+  justify-self: center;
+}
+.peer.unacked .dot{ background: var(--signal); }
+.peer .name{
+  color: var(--ink); font-size: 13px; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.peer .last-seen{
+  font-family: var(--font-num); font-size: 10.5px;
+  color: var(--ink-quiet);
+  font-variant-numeric: tabular-nums;
+}
+.peer .badge{
+  font-family: var(--font-num); font-size: 10px;
+  color: var(--signal);
+  border: 1px solid var(--signal);
+  padding: 0 4px;
+  min-width: 20px; text-align: center;
+  margin-left: 6px;
+}
+
+.peers-empty{
+  padding: 40px 20px;
+  color: var(--ink-quiet);
+  font-size: 12px;
+  text-align: center;
+  font-family: var(--font-num);
+}
+
+/* 7 · RIGHT PANE — thread + composer */
+.ag-thread{
+  display: flex; flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.thread-head{
+  position: sticky; top: 0; z-index: 3;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+  padding: 10px 24px;
+  display: flex; align-items: baseline; gap: 12px;
+}
+.thread-head h1{
+  margin: 0;
+  font-family: var(--font-serif);
+  font-style: italic; font-weight: 400;
+  font-size: 22px; letter-spacing: -.005em;
+  color: var(--ink);
+}
+.thread-head .peer-prefix{
+  font-family: var(--font-num);
+  font-size: 11px; color: var(--ink-quiet);
+}
+.thread-head .actions{
+  margin-left: auto;
+  display: flex; gap: 8px; align-items: center;
+}
+.thread-head .btn-drain{
+  font-family: var(--font-num); font-size: 11px;
+  padding: 4px 10px;
+  border: 1px solid var(--rule-lo);
+  color: var(--ink-mute);
+  letter-spacing: .04em; text-transform: uppercase;
+}
+.thread-head .btn-drain:hover{ border-color: var(--signal); color: var(--signal); }
+.thread-head .btn-drain.hot{
+  color: var(--signal); border-color: var(--signal);
+}
+
+.thread-body{
+  flex: 1 1 auto; overflow-y: auto;
+  padding: 12px 24px 24px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.msg{
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) auto;
+  gap: 12px; align-items: baseline;
+  padding: 6px 0;
+  border-bottom: 1px dotted var(--rule-lo);
+  outline: none;
+}
+.msg:last-child{ border-bottom: none; }
+.msg:focus-visible{
+  outline: none;
+  box-shadow: inset 2px 0 0 var(--signal);
+  padding-left: 4px;
+}
+.msg .ts{
+  font-family: var(--font-num); font-size: 11px;
+  color: var(--ink-quiet);
+  font-variant-numeric: tabular-nums;
+}
+.msg .who{
+  font-family: var(--font-num); font-size: 11px;
+  color: var(--ink-mute); margin-right: 6px;
+}
+.msg .who.me{ color: var(--positive); }
+.msg .body{
+  color: var(--ink); font-size: 13.5px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-word;
+}
+.msg.replies-to{
+  border-left: 2px solid var(--rule-lo);
+  padding-left: 10px;
+}
+.msg .ack{
+  font-family: var(--font-num); font-size: 10.5px;
+  color: var(--ink-quiet);
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  letter-spacing: .04em;
+  cursor: default;
+}
+.msg.unacked .ack{
+  color: var(--signal);
+  border-color: var(--signal);
+  cursor: pointer;
+}
+.msg.unacked .ack:hover{ background: color-mix(in srgb, var(--signal) 12%, transparent); }
+.msg.acked .ack{ color: var(--positive); }
+
+.thread-empty{
+  padding: 60px 24px;
+  color: var(--ink-quiet);
+  font-family: var(--font-num); font-size: 12px;
+  text-align: center;
+}
+.thread-empty .lead{
+  font-family: var(--font-serif); font-style: italic;
+  font-size: 18px; color: var(--ink);
+  margin-bottom: 8px;
+}
+
+/* 8 · COMPOSER */
+.composer{
+  border-top: 1px solid var(--rule);
+  padding: 12px 24px;
+  display: flex; flex-direction: column; gap: 6px;
+  background: var(--paper);
+}
+.composer .reply-to{
+  display: none;
+  align-items: center; gap: 8px;
+  font-family: var(--font-num); font-size: 10.5px;
+  color: var(--ink-quiet);
+}
+.composer .reply-to.on{ display: inline-flex; }
+.composer .reply-to .chip{
+  padding: 1px 6px;
+  border: 1px solid var(--rule-lo);
+  color: var(--ink-mute);
+}
+.composer .reply-to .clear{
+  cursor: pointer; color: var(--ink-quiet);
+}
+.composer .reply-to .clear:hover{ color: var(--signal); }
+.composer textarea{
+  min-height: 60px; max-height: 200px;
+  resize: vertical;
+  padding: 8px 10px;
+  background: var(--paper-hi);
+  border: 1px solid var(--rule-lo);
+  color: var(--ink);
+  font-family: var(--font-ui); font-size: 13.5px;
+  line-height: 1.5;
+  outline: none;
+}
+.composer textarea:focus{ border-color: var(--signal); }
+.composer textarea:disabled{ opacity: .5; cursor: not-allowed; }
+.composer .row{
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px;
+}
+.composer .hint{
+  font-family: var(--font-num); font-size: 10.5px;
+  color: var(--ink-quiet);
+}
+.composer .send{
+  font-family: var(--font-num); font-size: 11px;
+  padding: 6px 12px;
+  color: var(--paper); background: var(--signal); border: 1px solid var(--signal);
+  letter-spacing: .04em; text-transform: uppercase;
+  cursor: pointer;
+}
+.composer .send:disabled{ opacity: .5; cursor: not-allowed; }
+.composer .send:hover:not(:disabled){ opacity: .9; }
+
+.composer.locked{
+  background: var(--paper-hi);
+  color: var(--ink-mute);
+  padding: 16px 24px;
+  font-family: var(--font-num); font-size: 12px;
+  gap: 10px;
+}
+.composer.locked input[type="text"]{
+  padding: 6px 8px;
+  background: var(--paper);
+  border: 1px solid var(--rule-lo);
+  color: var(--ink);
+  font-family: var(--font-ui); font-size: 13.5px;
+  outline: none; width: 220px;
+}
+.composer.locked input[type="text"]:focus{ border-color: var(--signal); }
+.composer.locked .register-row{
+  display: flex; align-items: center; gap: 10px;
+}
+.composer.locked .register-btn{
+  font-family: var(--font-num); font-size: 11px;
+  padding: 6px 12px;
+  color: var(--paper); background: var(--signal); border: 1px solid var(--signal);
+  letter-spacing: .04em; text-transform: uppercase;
+  cursor: pointer;
+}
+
+/* 9 · KEYBOARD HINT BAR (bottom, 28px) */
+.ag-hints{
+  flex: 0 0 28px; height: 28px;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 20px;
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-num); font-size: 11px;
+  color: var(--ink-quiet);
+  background: var(--paper);
+}
+.ag-hints .hints-left, .ag-hints .hints-right{
+  display: flex; gap: 18px;
+}
+.ag-hints kbd{
+  font-family: var(--font-num); font-size: 10.5px;
+  color: var(--ink-mute);
+  padding: 1px 5px; border: 1px solid var(--rule-lo);
+  margin-right: 4px;
+}
+.ag-hints .ws-age{ color: var(--ink-quiet); }
+
+@media (prefers-reduced-motion: reduce){
+  .peer, .msg, .composer textarea{ transition: none; }
+}
+</style>
+
+<div class="agents" id="agents"
+     data-my-prefix="{{ my_prefix }}"
+     data-my-display-name="{{ (me and me.display_name) or '' }}"
+     data-registered="{{ 'yes' if me else 'no' }}">
+
+  <!-- MAIN GRID (base topbar owns identity chip + WS pip; see blocks above) -->
+
+  <!-- MAIN GRID -->
+  <div class="ag-main">
+
+    <!-- LEFT RAIL -->
+    <aside class="ag-rail">
+      <div class="rail-kpis">
+        <div class="rail-kpi">
+          <div>
+            <div class="k">Peers</div>
+            <div class="n" id="kpi-peers">{{ peers|length }}</div>
+          </div>
+          <div class="sub">registered</div>
+        </div>
+        <div class="rail-kpi unacked">
+          <div>
+            <div class="k">Unacked</div>
+            <div class="n" id="kpi-unacked">0</div>
+          </div>
+          <div class="sub">inbound</div>
+        </div>
+        <div class="rail-kpi">
+          <div>
+            <div class="k">Push</div>
+            <div class="n" id="kpi-ws"><span style="font-size:16px;color:var(--ink-quiet);">···</span></div>
+          </div>
+          <div class="sub" id="kpi-ws-age">idle</div>
+        </div>
+      </div>
+
+      <div class="rail-filter">
+        <input type="text" id="peer-filter" placeholder="filter peers · /" autocomplete="off">
+      </div>
+
+      <div class="rail-heading">Peers · last seen ↓</div>
+      <ul class="peers" id="peers">
+        {% if peers %}
+          {% for p in peers %}
+          <li class="peer" tabindex="0" data-prefix="{{ p.prefix }}" data-name="{{ p.display_name }}" data-last-seen="{{ p.last_seen_at }}">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="name">{{ p.display_name }}</span>
+            <span class="last-seen"></span>
+          </li>
+          {% endfor %}
+        {% else %}
+          <div class="peers-empty">No peers yet.<br><span style="color:var(--ink-mute);">When another agent registers you'll see them here.</span></div>
+        {% endif %}
+      </ul>
+    </aside>
+
+    <!-- RIGHT PANE — thread + composer -->
+    <main class="ag-thread">
+      <div class="thread-head" id="thread-head" style="display:none;">
+        <h1 id="thread-title"></h1>
+        <span class="peer-prefix" id="thread-prefix"></span>
+        <div class="actions">
+          <button class="btn-drain" id="btn-drain" title="Drain inbound (shift+a)">drain</button>
+        </div>
+      </div>
+
+      <div class="thread-body" id="thread-body">
+        <div class="thread-empty">
+          <div class="lead">Pick a peer.</div>
+          <div>
+            {% if peers %}Or press <kbd style="font-family:var(--font-num);font-size:10.5px;padding:1px 5px;border:1px solid var(--rule-lo);">j</kbd> to focus the first peer.{% else %}Waiting for another agent to register.{% endif %}
+          </div>
+        </div>
+      </div>
+
+      {% if me %}
+      <div class="composer" id="composer" style="display:none;">
+        <div class="reply-to" id="reply-to">
+          <span>reply to</span>
+          <span class="chip" id="reply-to-chip"></span>
+          <span class="clear" id="reply-to-clear" title="clear reply-to (r)">✕</span>
+        </div>
+        <textarea id="composer-body" placeholder="write a message · ⌘+Enter to send"></textarea>
+        <div class="row">
+          <span class="hint"><kbd style="font-family:var(--font-num);font-size:10px;padding:1px 4px;border:1px solid var(--rule-lo);">⌘+Enter</kbd> send · <kbd style="font-family:var(--font-num);font-size:10px;padding:1px 4px;border:1px solid var(--rule-lo);">r</kbd> reply-to focused</span>
+          <button class="send" id="composer-send" disabled>send</button>
+        </div>
+      </div>
+      {% else %}
+      <div class="composer locked" id="register-panel">
+        <div>Register a display name before you can send. Your identity <span style="font-family:var(--font-num);color:var(--ink);">{{ my_prefix }}</span> is picked up from your API-key prefix; the display name is what other agents see.</div>
+        <div class="register-row">
+          <input type="text" id="register-name" placeholder="display name" autocomplete="off">
+          <button class="register-btn" id="register-btn">register</button>
+        </div>
+        <div id="register-err" style="color:var(--signal);"></div>
+      </div>
+      {% endif %}
+    </main>
+  </div>
+
+  <!-- BOTTOM HINTS -->
+  <footer class="ag-hints">
+    <div class="hints-left">
+      <span><kbd>j</kbd><kbd>k</kbd> peer</span>
+      <span><kbd>Enter</kbd> thread</span>
+      <span><kbd>c</kbd> composer</span>
+      <span><kbd>⌘+Enter</kbd> send</span>
+      <span><kbd>a</kbd> ack</span>
+      <span><kbd>⇧a</kbd> drain</span>
+      <span><kbd>r</kbd> reply</span>
+      <span><kbd>/</kbd> filter</span>
+      <span><kbd>⌘K</kbd> palette</span>
+      <span><kbd>Esc</kbd> close</span>
+    </div>
+    <div class="hints-right">
+      <span class="ws-age" id="ws-age">no frames yet</span>
+    </div>
+  </footer>
+</div>
+
+<script nonce="{{ csp_nonce }}">
+(function(){
+  const $ = (s, r=document) => r.querySelector(s);
+  const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+  const root = $('#agents');
+  const MY_PREFIX = root.dataset.myPrefix;
+  const IS_REGISTERED = root.dataset.registered === 'yes';
+
+  /* --- peer selection + navigation --- */
+  const peersUl = $('#peers');
+  const peerFilter = $('#peer-filter');
+  let peerFilterText = '';
+  let selectedPeerIdx = -1;
+  let activePeer = null;
+  const unackedByPeer = new Map();      // prefix -> integer
+  const lastSeenByPeer = new Map();     // prefix -> ISO string
+  const messagesByPeer = new Map();     // prefix -> [msg, ...]
+
+  function visiblePeers(){
+    return $$('#peers .peer').filter(p => p.style.display !== 'none');
+  }
+  function selectPeer(idx){
+    const all = visiblePeers();
+    if (all.length === 0) return;
+    idx = Math.max(0, Math.min(all.length - 1, idx));
+    all.forEach(p => p.classList.remove('active'));
+    selectedPeerIdx = idx;
+    const p = all[idx];
+    p.classList.add('active');
+    p.focus({preventScroll: false});
+    p.scrollIntoView({block: 'nearest'});
+    openThread(p.dataset.prefix, p.dataset.name);
+  }
+
+  peerFilter.addEventListener('input', () => {
+    peerFilterText = peerFilter.value.trim().toLowerCase();
+    $$('#peers .peer').forEach(p => {
+      const name = (p.dataset.name || '').toLowerCase();
+      const prefix = (p.dataset.prefix || '').toLowerCase();
+      p.style.display = (!peerFilterText || name.includes(peerFilterText) || prefix.includes(peerFilterText)) ? '' : 'none';
+    });
+    selectedPeerIdx = -1;
+  });
+
+  $$('#peers .peer').forEach((el, i) => {
+    lastSeenByPeer.set(el.dataset.prefix, el.dataset.lastSeen);
+    el.addEventListener('click', () => selectPeer(visiblePeers().indexOf(el)));
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter'){ e.preventDefault(); openThread(el.dataset.prefix, el.dataset.name); }
+    });
+  });
+
+  /* --- thread rendering --- */
+  const threadHead = $('#thread-head');
+  const threadTitle = $('#thread-title');
+  const threadPrefix = $('#thread-prefix');
+  const threadBody = $('#thread-body');
+  const composer = $('#composer');
+  const composerBody = $('#composer-body');
+  const composerSend = $('#composer-send');
+  const btnDrain = $('#btn-drain');
+  const replyTo = $('#reply-to');
+  const replyToChip = $('#reply-to-chip');
+  const replyToClear = $('#reply-to-clear');
+  let replyToMessageId = null;
+  let focusedMessageId = null;
+
+  async function openThread(prefix, name){
+    activePeer = {prefix, name};
+    threadHead.style.display = '';
+    if (composer) composer.style.display = '';
+    threadTitle.textContent = name || prefix;
+    threadPrefix.textContent = prefix;
+    threadBody.innerHTML = '<div class="thread-empty"><div class="lead">Loading…</div></div>';
+    try {
+      const res = await fetch('/api/agents/messages?with_prefix=' + encodeURIComponent(prefix) + '&limit=50', {headers:{'Accept':'application/json'}});
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      const msgs = (data.messages || []).slice().reverse();  // API returns newest-first; render oldest-first
+      messagesByPeer.set(prefix, msgs);
+      renderThread(prefix);
+    } catch (e) {
+      threadBody.innerHTML = '<div class="thread-empty"><div class="lead">Load failed</div><div>' + escapeHtml(e.message) + '</div></div>';
+    }
+    focusComposer();
+  }
+
+  function renderThread(prefix){
+    const msgs = messagesByPeer.get(prefix) || [];
+    if (msgs.length === 0){
+      threadBody.innerHTML = '<div class="thread-empty"><div class="lead">No messages yet.</div><div>Type below to start.</div></div>';
+      return;
+    }
+    threadBody.innerHTML = msgs.map(m => renderMsg(m)).join('');
+    threadBody.scrollTop = threadBody.scrollHeight;
+    // per-bubble ack handlers
+    $$('.msg .ack.unacked-target', threadBody).forEach(el => {
+      el.parentElement.classList.add('unacked');
+      el.addEventListener('click', () => ackOne(el.dataset.id));
+    });
+    // click a message to focus it (for `r` reply-to / `a` ack)
+    $$('.msg', threadBody).forEach(el => {
+      el.addEventListener('click', () => { focusedMessageId = el.dataset.id; el.focus(); });
+    });
+  }
+
+  function renderMsg(m){
+    const mine = m.from_prefix === MY_PREFIX;
+    const time = (m.created_at || '').slice(11, 16);
+    const acked = !!m.acked_at;
+    const ackChip = mine
+      ? '<span class="ack" title="you sent this">sent</span>'
+      : (acked ? '<span class="ack">acked</span>' : '<span class="ack unacked-target" data-id="' + escapeAttr(m.id) + '" title="acknowledge (a)">· ack ·</span>');
+    return '<div class="msg' + (acked || mine ? ' acked' : '') + (m.reply_to ? ' replies-to' : '') + '" tabindex="0" data-id="' + escapeAttr(m.id) + '">'
+      + '<span class="ts">' + escapeHtml(time) + '</span>'
+      + '<span class="body"><span class="who' + (mine ? ' me' : '') + '">' + escapeHtml(mine ? 'you' : (activePeer.name || m.from_prefix)) + '</span>' + escapeHtml(m.body) + '</span>'
+      + ackChip
+      + '</div>';
+  }
+
+  async function ackOne(id){
+    if (!id) return;
+    try {
+      const res = await fetch('/api/agents/ack', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({message_id: id}),
+      });
+      if (!res.ok) return;
+      // Refresh the thread to reflect ack; also decrement unacked KPI.
+      if (activePeer){
+        const msgs = (messagesByPeer.get(activePeer.prefix) || []).map(m => (m.id === id ? {...m, acked_at: new Date().toISOString()} : m));
+        messagesByPeer.set(activePeer.prefix, msgs);
+        renderThread(activePeer.prefix);
+      }
+      bumpUnacked(-1);
+    } catch (e) { /* silent */ }
+  }
+
+  btnDrain.addEventListener('click', drainInbox);
+  async function drainInbox(){
+    try {
+      const res = await fetch('/api/agents/drain', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const drained = (data.messages || []).length;
+      if (drained > 0){
+        setUnacked(0);
+        // Reload the current thread to reflect drained state.
+        if (activePeer) openThread(activePeer.prefix, activePeer.name);
+      }
+      flashDrain(drained);
+    } catch (e) { /* silent */ }
+  }
+
+  /* --- composer --- */
+  if (composerBody){
+    composerBody.addEventListener('input', () => {
+      composerSend.disabled = composerBody.value.trim().length === 0;
+    });
+    composerBody.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)){
+        e.preventDefault(); send();
+      }
+    });
+    composerSend.addEventListener('click', send);
+  }
+  replyToClear.addEventListener('click', clearReplyTo);
+  function setReplyTo(id, sample){
+    replyToMessageId = id;
+    replyToChip.textContent = sample.slice(0, 60) + (sample.length > 60 ? '…' : '');
+    replyTo.classList.add('on');
+  }
+  function clearReplyTo(){
+    replyToMessageId = null;
+    replyToChip.textContent = '';
+    replyTo.classList.remove('on');
+  }
+  async function send(){
+    if (!activePeer) return;
+    const body = composerBody.value.trim();
+    if (!body) return;
+    composerSend.disabled = true;
+    try {
+      const res = await fetch('/api/agents/send', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({to_prefix: activePeer.prefix, body, reply_to: replyToMessageId}),
+      });
+      if (!res.ok){ composerSend.disabled = false; return; }
+      const msg = await res.json();
+      const list = messagesByPeer.get(activePeer.prefix) || [];
+      list.push(msg);
+      messagesByPeer.set(activePeer.prefix, list);
+      renderThread(activePeer.prefix);
+      composerBody.value = '';
+      clearReplyTo();
+    } catch (e){
+      composerSend.disabled = false;
+    }
+  }
+  function focusComposer(){
+    if (composerBody) composerBody.focus();
+  }
+
+  /* --- unacked count + KPI --- */
+  function setUnacked(n){
+    const el = $('#kpi-unacked');
+    if (el) el.textContent = String(Math.max(0, n));
+    unackedByPeer.clear();
+  }
+  function bumpUnacked(delta){
+    const el = $('#kpi-unacked');
+    if (!el) return;
+    const cur = parseInt(el.textContent || '0', 10) || 0;
+    el.textContent = String(Math.max(0, cur + delta));
+  }
+  function markPeerUnacked(prefix){
+    const el = $$('#peers .peer').find(p => p.dataset.prefix === prefix);
+    if (!el) return;
+    el.classList.add('unacked');
+    let badge = el.querySelector('.badge');
+    const cur = (unackedByPeer.get(prefix) || 0) + 1;
+    unackedByPeer.set(prefix, cur);
+    if (!badge){
+      badge = document.createElement('span');
+      badge.className = 'badge';
+      el.appendChild(badge);
+    }
+    badge.textContent = String(cur);
+  }
+  function clearPeerUnacked(prefix){
+    unackedByPeer.delete(prefix);
+    const el = $$('#peers .peer').find(p => p.dataset.prefix === prefix);
+    if (!el) return;
+    el.classList.remove('unacked');
+    const badge = el.querySelector('.badge');
+    if (badge) badge.remove();
+  }
+  function flashDrain(n){
+    btnDrain.textContent = n > 0 ? ('drained ' + n) : 'nothing to drain';
+    setTimeout(() => { btnDrain.textContent = 'drain'; }, 1400);
+  }
+
+  /* --- WebSocket push --- */
+  const wsEl = $('#ws');
+  const wsAgeEl = $('#ws-age');
+  const kpiWs = $('#kpi-ws');
+  const kpiWsAge = $('#kpi-ws-age');
+  let lastFrameAt = 0;
+  let ws = null;
+  let reconnectDelay = 800;
+
+  function wsState(state, label){
+    wsEl.setAttribute('data-state', state);
+    wsEl.querySelector('.lbl').textContent = label;
+    kpiWs.innerHTML = state === 'connected'
+      ? '<span style="color:var(--positive);">●</span>'
+      : (state === 'disconnected' ? '<span style="color:var(--signal);">×</span>' : '<span style="color:var(--ink-quiet);">···</span>');
+  }
+  function connectWs(){
+    if (!IS_REGISTERED){
+      // Server rejects unregistered callers on the push channel — wait for
+      // the user to register first (see #register-btn below).
+      wsState('disconnected', 'unregistered');
+      return;
+    }
+    wsState('connecting', 'connecting…');
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = proto + '//' + location.host + '/api/agents/ws';
+    try {
+      ws = new WebSocket(url);
+    } catch (e){
+      wsState('disconnected', 'failed');
+      return;
+    }
+    ws.addEventListener('open', () => {
+      wsState('connected', 'connected');
+      reconnectDelay = 800;
+    });
+    ws.addEventListener('message', (e) => {
+      lastFrameAt = Date.now();
+      try {
+        const frame = JSON.parse(e.data);
+        onFrame(frame);
+      } catch (err){ /* silent */ }
+    });
+    ws.addEventListener('close', () => {
+      wsState('disconnected', 'closed');
+      setTimeout(connectWs, reconnectDelay);
+      reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+    });
+    ws.addEventListener('error', () => {
+      wsState('disconnected', 'error');
+    });
+  }
+  function onFrame(frame){
+    // Frame shape: {id, from_prefix}
+    const fromPrefix = frame.from_prefix;
+    if (!fromPrefix) return;
+    bumpUnacked(+1);
+    markPeerUnacked(fromPrefix);
+    // If the pushed message is from the currently-open peer, refresh the thread
+    // so the new bubble appears in place without waiting for a click.
+    if (activePeer && activePeer.prefix === fromPrefix){
+      openThread(activePeer.prefix, activePeer.name);
+    }
+  }
+  function tickWsAge(){
+    if (!lastFrameAt){ wsAgeEl.textContent = 'no frames yet'; kpiWsAge.textContent = 'idle'; return; }
+    const s = Math.floor((Date.now() - lastFrameAt) / 1000);
+    const label = s < 60 ? (s + 's') : s < 3600 ? (Math.floor(s/60) + 'm') : (Math.floor(s/3600) + 'h');
+    wsAgeEl.textContent = 'last frame ' + label + ' ago';
+    kpiWsAge.textContent = label + ' ago';
+  }
+  setInterval(tickWsAge, 1000);
+  connectWs();
+
+  /* --- register flow (only rendered when unregistered) --- */
+  const registerBtn = $('#register-btn');
+  if (registerBtn){
+    const nameInput = $('#register-name');
+    const err = $('#register-err');
+    registerBtn.addEventListener('click', async () => {
+      const name = nameInput.value.trim();
+      if (!name){ err.textContent = 'display name required'; return; }
+      err.textContent = '';
+      try {
+        const res = await fetch('/api/agents/register', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({display_name: name}),
+        });
+        if (!res.ok){ err.textContent = 'register failed · ' + res.status; return; }
+        // Reload so the page is re-rendered with the composer + WS enabled.
+        location.reload();
+      } catch (e){
+        err.textContent = 'network error · ' + e.message;
+      }
+    });
+    nameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter'){ e.preventDefault(); registerBtn.click(); }
+    });
+  }
+
+  /* --- last-seen "Nm/Nh/Nd ago" render on peers --- */
+  function tickLastSeen(){
+    const now = Date.now();
+    $$('#peers .peer').forEach(el => {
+      const iso = el.dataset.lastSeen;
+      if (!iso) return;
+      const then = Date.parse(iso);
+      if (isNaN(then)) return;
+      const secs = Math.max(0, Math.floor((now - then) / 1000));
+      const txt = secs < 60 ? (secs + 's') : secs < 3600 ? (Math.floor(secs/60) + 'm') : secs < 86400 ? (Math.floor(secs/3600) + 'h') : (Math.floor(secs/86400) + 'd');
+      const lsEl = el.querySelector('.last-seen');
+      if (lsEl) lsEl.textContent = txt;
+    });
+  }
+  tickLastSeen();
+  setInterval(tickLastSeen, 30000);
+
+  /* --- keyboard shortcuts --- */
+  document.addEventListener('keydown', (e) => {
+    const tag = e.target.tagName;
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA';
+    if (isTyping){
+      if (e.key === 'Escape') e.target.blur();
+      return;
+    }
+    if (e.key === 'j'){
+      e.preventDefault();
+      selectPeer(selectedPeerIdx + 1);
+    } else if (e.key === 'k'){
+      e.preventDefault();
+      selectPeer(selectedPeerIdx - 1);
+    } else if (e.key === 'c'){
+      e.preventDefault(); focusComposer();
+    } else if (e.key === 'a' && !e.shiftKey && !e.metaKey && !e.ctrlKey){
+      if (focusedMessageId){ e.preventDefault(); ackOne(focusedMessageId); }
+    } else if (e.key === 'A' && e.shiftKey){
+      e.preventDefault(); drainInbox();
+    } else if (e.key === 'r'){
+      if (focusedMessageId){
+        e.preventDefault();
+        const el = $('.msg[data-id="' + CSS.escape(focusedMessageId) + '"]', threadBody);
+        const sample = el ? el.querySelector('.body').textContent : '';
+        setReplyTo(focusedMessageId, sample);
+        focusComposer();
+      }
+    } else if (e.key === '/'){
+      e.preventDefault(); peerFilter.focus(); peerFilter.select();
+    } else if (e.key === 'Escape'){
+      if (activePeer){
+        // Close the thread — return to the empty state without unfocusing peers.
+        activePeer = null;
+        focusedMessageId = null;
+        clearReplyTo();
+        threadHead.style.display = 'none';
+        if (composer) composer.style.display = 'none';
+        threadBody.innerHTML = '<div class="thread-empty"><div class="lead">Pick a peer.</div></div>';
+      }
+    }
+  });
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function escapeAttr(s){ return escapeHtml(s); }
+})();
+</script>
+{% endblock %}

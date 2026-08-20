@@ -1,0 +1,568 @@
+{% extends "base.html" %}
+
+{% block title %}Activity — NotesMCP{% endblock %}
+
+{% block topbar_middle %}
+<div class="act-crumbs">
+  <span class="me">stream</span>
+  <span class="cur" id="act-tail-label">live · connecting…</span>
+</div>
+{% endblock %}
+
+{% block topbar_right %}
+<button class="icon-btn" id="btn-pause" type="button" title="Pause / resume live tail (space)">⏸ pause</button>
+{% endblock %}
+
+{% block content %}
+<style>
+main.shell { padding: 0 !important; max-width: none !important; }
+.frame { max-width: none !important; }
+body { background: var(--paper) !important; }
+
+.activity{
+  --paper:      #f6f3ec;
+  --paper-hi:   #fbf9f2;
+  --rule:       #c8c3b6;
+  --rule-lo:    #dfdbcf;
+  --ink:        #12100e;
+  --ink-mute:   #5c584f;
+  --ink-quiet:  #8f8b81;
+  --signal:     #a52a20;
+  --positive:   #4a5d3a;
+
+  --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-ui:    'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-num:   'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+:root[data-theme="dark"] .activity{
+  --paper:      #12100e;
+  --paper-hi:   #1a1814;
+  --rule:       #2a2620;
+  --rule-lo:    #221f1a;
+  --ink:        #e5e0d4;
+  --ink-mute:   #8f8b81;
+  --ink-quiet:  #5c584f;
+  --signal:     #e04e40;
+  --positive:   #87a96b;
+}
+
+.activity{
+  color: var(--ink);
+  background: var(--paper);
+  font-family: var(--font-ui);
+  font-feature-settings: "ss01","cv11";
+  display: flex; flex-direction: column;
+  height: calc(100vh - 40px); overflow: hidden;
+}
+.activity a{ color: inherit; text-decoration: none; }
+.activity button{ font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+
+/* Topbar-slotted controls */
+.act-crumbs{
+  display: flex; align-items: center; gap: 10px;
+  font-family: var(--font-num);
+  font-size: 11px; color: var(--ink-quiet);
+  letter-spacing: .04em;
+}
+.act-crumbs .me{ color: var(--ink-mute); }
+.act-crumbs .cur{ color: var(--ink); }
+.act-crumbs .cur.paused{ color: var(--signal); }
+
+/* Main layout — one wide column, sticky head, chip strip */
+.act-main{
+  flex: 1 1 auto; min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 0;
+  overflow: hidden;
+}
+.act-main.drawer-open{
+  grid-template-columns: 1fr var(--drawer-w, 420px);
+}
+
+.act-list{
+  overflow-y: auto;
+  display: flex; flex-direction: column;
+  min-width: 0;
+}
+.list-head{
+  position: sticky; top: 0; z-index: 3;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+  padding: 10px 20px 8px;
+}
+.list-head .row1{
+  display: flex; align-items: baseline; gap: 12px;
+}
+.list-head h1{
+  margin: 0;
+  font-family: var(--font-serif);
+  font-style: italic; font-weight: 400;
+  font-size: 24px; letter-spacing: -.005em;
+  color: var(--ink);
+  line-height: 1.1;
+}
+.list-head .count{
+  font-family: var(--font-num);
+  font-size: 12px; color: var(--ink-quiet);
+}
+.list-head .chips{
+  display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;
+}
+.list-head .chip{
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 8px;
+  font-family: var(--font-num); font-size: 11px;
+  color: var(--ink-mute);
+  border: 1px solid var(--rule-lo); background: var(--paper-hi);
+  cursor: pointer;
+}
+.list-head .chip:hover{ border-color: var(--signal); color: var(--signal); }
+.list-head .chip.active{ color: var(--signal); border-color: var(--signal); }
+.list-head .chip .x{
+  color: var(--ink-quiet); font-size: 12px; line-height: 1;
+}
+
+/* Chronological table */
+.col-head{
+  display: grid;
+  grid-template-columns: 84px 24px minmax(0, 1fr) 200px;
+  gap: 14px;
+  padding: 6px 20px;
+  font-family: var(--font-num);
+  font-size: 10px; letter-spacing: .16em; text-transform: uppercase;
+  color: var(--ink-quiet);
+  border-bottom: 1px solid var(--rule-lo);
+  background: var(--paper);
+  position: sticky; top: 82px; z-index: 2;
+  pointer-events: none;
+}
+
+.rows{ list-style: none; margin: 0; padding: 0; }
+.event{
+  display: grid;
+  grid-template-columns: 84px 24px minmax(0, 1fr) 200px;
+  gap: 14px;
+  align-items: center;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--rule-lo);
+  cursor: pointer;
+  transition: background 80ms ease;
+  outline: none;
+}
+.event:hover{
+  background: var(--paper-hi);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--signal) 40%, transparent);
+}
+.event.selected{
+  background: var(--paper-hi);
+  box-shadow: inset 2px 0 0 var(--signal);
+}
+.event.fresh{
+  animation: freshFlash 1.6s ease-out;
+}
+@keyframes freshFlash{
+  0%{ background: color-mix(in srgb, var(--signal) 22%, transparent); }
+  100%{ background: transparent; }
+}
+.event .when{
+  font-family: var(--font-num);
+  font-size: 12px; color: var(--ink-quiet);
+  font-variant-numeric: tabular-nums;
+}
+.event .kind{
+  font-family: var(--font-num);
+  font-size: 15px;
+  text-align: center;
+}
+.event.kind-created .kind{ color: var(--ink-mute); }
+.event.kind-edited  .kind{ color: var(--ink-mute); }
+.event.kind-completed .kind{ color: var(--positive); }
+.event.kind-archived .kind{ color: var(--ink-quiet); }
+.event .title{
+  color: var(--ink);
+  font-size: 13.5px; font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.event .id{
+  font-family: var(--font-num);
+  font-size: 10.5px; color: var(--ink-quiet);
+  text-align: right;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.list-empty{
+  padding: 60px 24px;
+  color: var(--ink-mute);
+  text-align: center;
+}
+.list-empty .lead{
+  font-family: var(--font-serif); font-style: italic;
+  font-size: 18px; color: var(--ink); margin-bottom: 12px;
+}
+
+/* Right drawer — reuses the console inspector fragment */
+.act-drawer{
+  display: none;
+  flex-direction: column;
+  border-left: 1px solid var(--rule);
+  background: var(--paper-hi);
+  position: relative;
+  min-width: 0;
+}
+.act-main.drawer-open .act-drawer{ display: flex; }
+.drawer-grip{
+  position: absolute; left: -3px; top: 0; bottom: 0; width: 6px;
+  cursor: col-resize; z-index: 5;
+}
+.drawer-grip:hover, .drawer-grip.dragging{ background: var(--signal); opacity: .35; }
+.drawer-body{ overflow-y: auto; flex: 1; padding: 16px 22px 40px; }
+.drawer-empty{
+  padding: 60px 20px; color: var(--ink-quiet);
+  font-family: var(--font-num); font-size: 12px; text-align: center;
+}
+
+/* Bottom keyboard hint bar */
+.act-hints{
+  flex: 0 0 28px; height: 28px;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 20px;
+  border-top: 1px solid var(--rule);
+  font-family: var(--font-num); font-size: 11px;
+  color: var(--ink-quiet);
+  background: var(--paper);
+}
+.act-hints .hints-left, .act-hints .hints-right{ display: flex; gap: 18px; }
+.act-hints kbd{
+  font-family: var(--font-num); font-size: 10.5px;
+  color: var(--ink-mute);
+  padding: 1px 5px; border: 1px solid var(--rule-lo);
+  margin-right: 4px;
+}
+.act-hints .ratio .num{ color: var(--ink-mute); }
+</style>
+
+<div class="activity" id="activity" data-kind-filter="{{ kind_filter }}">
+
+  <div class="act-main" id="act-main">
+
+    <main class="act-list">
+      <div class="list-head">
+        <div class="row1">
+          <h1>{% if kind_filter %}{{ kind_filter|capitalize }}{% else %}Activity{% endif %}</h1>
+          <span class="count" id="act-count">{{ row_count }} event{{ '' if row_count == 1 else 's' }}</span>
+        </div>
+        <div class="chips" id="chips">
+          <a class="chip {% if not kind_filter %}active{% endif %}" href="/activity">any</a>
+          <a class="chip {% if kind_filter == 'created' %}active{% endif %}" href="/activity?kind=created">● created</a>
+          <a class="chip {% if kind_filter == 'edited' %}active{% endif %}" href="/activity?kind=edited">◐ edited</a>
+          <a class="chip {% if kind_filter == 'completed' %}active{% endif %}" href="/activity?kind=completed">✓ completed</a>
+          <a class="chip {% if kind_filter == 'archived' %}active{% endif %}" href="/activity?kind=archived">▢ archived</a>
+        </div>
+      </div>
+
+      {% if rows %}
+      <div class="col-head">
+        <span>time</span>
+        <span>k</span>
+        <span>title</span>
+        <span style="text-align:right">item</span>
+      </div>
+      <ul class="rows" id="rows">
+        {% for r in rows %}
+        <li class="event kind-{{ r.kind }}"
+            tabindex="0"
+            data-item-id="{{ r.item_id }}"
+            data-kind="{{ r.kind }}"
+            title="{{ r.occurred_at }}">
+          <span class="when">{{ r.occurred_short }}</span>
+          <span class="kind">{% if r.kind == 'created' %}●{% elif r.kind == 'edited' %}◐{% elif r.kind == 'completed' %}✓{% elif r.kind == 'archived' %}▢{% else %}·{% endif %}</span>
+          <span class="title">{{ r.title }}</span>
+          <span class="id">{{ r.item_id[:12] }}…</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="list-empty">
+        <div class="lead">Nothing here yet.</div>
+        <div>Waiting on the first event from any source.</div>
+      </div>
+      {% endif %}
+    </main>
+
+    <aside class="act-drawer" id="drawer">
+      <div class="drawer-grip" id="drawer-grip" title="drag to resize"></div>
+      <div class="drawer-body" id="drawer-inner">
+        <div class="drawer-empty">select an event — esc to close</div>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="act-hints">
+    <div class="hints-left">
+      <span><kbd>j</kbd><kbd>k</kbd> navigate</span>
+      <span><kbd>Enter</kbd> open</span>
+      <span><kbd>o</kbd> full page</span>
+      <span><kbd>Space</kbd> pause tail</span>
+      <span><kbd>Esc</kbd> close</span>
+    </div>
+    <div class="hints-right ratio">
+      <span>content <span class="num" id="ratio-content">100%</span></span>
+      <span>·</span>
+      <span>inspector <span class="num" id="ratio-drawer">0%</span></span>
+    </div>
+  </footer>
+</div>
+
+<script nonce="{{ csp_nonce }}">
+(function(){
+  const $ = (s, r=document) => r.querySelector(s);
+  const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+  const activity = $('#activity');
+  const main = $('#act-main');
+  const drawer = $('#drawer');
+  const drawerInner = $('#drawer-inner');
+  const rowsEl = $('#rows');
+  const kindFilter = activity.dataset.kindFilter || '';
+  let rows = $$('#rows .event');
+  let selected = -1;
+  let currentId = null;
+  let paused = false;
+
+  /* --- row selection + drawer open --- */
+  function refreshRows(){ rows = $$('#rows .event'); }
+  function select(idx){
+    if (rows.length === 0) return;
+    idx = Math.max(0, Math.min(rows.length - 1, idx));
+    if (selected >= 0 && rows[selected]) rows[selected].classList.remove('selected');
+    selected = idx;
+    const r = rows[selected];
+    r.classList.add('selected');
+    r.focus({preventScroll: false});
+    r.scrollIntoView({block: 'nearest'});
+  }
+  async function openInspector(id){
+    if (!id) return;
+    if (currentId === id && main.classList.contains('drawer-open')) return;
+    currentId = id;
+    main.classList.add('drawer-open');
+    updateRatio();
+    try {
+      const res = await fetch(`/console/inspector/${encodeURIComponent(id)}`, {headers:{'Accept':'text/html'}});
+      if (!res.ok) throw new Error(String(res.status));
+      drawerInner.innerHTML = await res.text();
+    } catch (e){
+      drawerInner.innerHTML = `<div class="drawer-empty">Failed to load · ${e.message}</div>`;
+    }
+  }
+  function closeInspector(){
+    main.classList.remove('drawer-open');
+    currentId = null;
+    updateRatio();
+  }
+
+  rowsEl && rowsEl.addEventListener('click', (e) => {
+    const el = e.target.closest('.event');
+    if (!el) return;
+    const idx = rows.indexOf(el);
+    if (idx >= 0) { select(idx); openInspector(el.dataset.itemId); }
+  });
+
+  /* --- keyboard --- */
+  document.addEventListener('keydown', (e) => {
+    const tag = e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (e.key === 'j'){
+      e.preventDefault(); select(selected + 1);
+      if (main.classList.contains('drawer-open')) openInspector(rows[selected].dataset.itemId);
+    } else if (e.key === 'k'){
+      e.preventDefault(); select(selected - 1);
+      if (main.classList.contains('drawer-open')) openInspector(rows[selected].dataset.itemId);
+    } else if (e.key === 'Enter' && selected >= 0){
+      e.preventDefault(); openInspector(rows[selected].dataset.itemId);
+    } else if (e.key === 'o' && selected >= 0){
+      e.preventDefault(); location.href = '/item/' + encodeURIComponent(rows[selected].dataset.itemId);
+    } else if (e.key === ' '){
+      e.preventDefault(); togglePause();
+    } else if (e.key === 'Escape'){
+      if (main.classList.contains('drawer-open')) closeInspector();
+    }
+  });
+
+  /* --- drawer resize + ratio --- */
+  const grip = $('#drawer-grip');
+  const KEY_W = 'nm-console-drawer-w';
+  const savedW = parseInt(localStorage.getItem(KEY_W) || '0', 10);
+  if (savedW >= 280 && savedW <= 760) main.style.setProperty('--drawer-w', savedW + 'px');
+  let dragging = false;
+  grip.addEventListener('mousedown', (e) => {
+    dragging = true; grip.classList.add('dragging');
+    document.body.style.userSelect = 'none'; document.body.style.cursor = 'col-resize';
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const rect = main.getBoundingClientRect();
+    const w = Math.max(280, Math.min(760, rect.right - e.clientX));
+    main.style.setProperty('--drawer-w', w + 'px');
+    updateRatio();
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false; grip.classList.remove('dragging');
+    document.body.style.userSelect = ''; document.body.style.cursor = '';
+    const cur = getComputedStyle(main).getPropertyValue('--drawer-w').trim();
+    const px = parseInt(cur, 10);
+    if (!isNaN(px)) localStorage.setItem(KEY_W, String(px));
+  });
+  function updateRatio(){
+    const rect = main.getBoundingClientRect();
+    const usable = Math.max(1, rect.width);
+    let drawerW = 0;
+    if (main.classList.contains('drawer-open')){
+      drawerW = parseInt(getComputedStyle(main).getPropertyValue('--drawer-w'), 10) || 420;
+    }
+    const contentW = Math.max(0, usable - drawerW);
+    const c = Math.round(100 * contentW / usable);
+    const ce = $('#ratio-content'), de = $('#ratio-drawer');
+    if (ce) ce.textContent = c + '%';
+    if (de) de.textContent = (100 - c) + '%';
+  }
+  window.addEventListener('resize', updateRatio);
+  updateRatio();
+
+  /* --- Delegated drawer handlers (close / hop / mutate) --- */
+  drawer.addEventListener('click', (e) => {
+    const closeBtn = e.target.closest('[data-drawer-close]');
+    if (closeBtn){
+      e.preventDefault(); closeInspector();
+      drawerInner.innerHTML = '<div class="drawer-empty">select an event — esc to close</div>';
+      return;
+    }
+    const actionBtn = e.target.closest('[data-drawer-action]');
+    if (actionBtn){
+      e.preventDefault();
+      const wrap = actionBtn.closest('[data-item-id]');
+      const id = wrap && wrap.dataset.itemId;
+      applyItemAction(id, actionBtn.dataset.drawerAction);
+      return;
+    }
+    const hop = e.target.closest('[data-drawer-hop]');
+    if (hop){ e.preventDefault(); openInspector(hop.dataset.drawerHop); }
+  });
+
+  async function applyItemAction(itemId, action){
+    if (!itemId) return;
+    let url = null, body = null;
+    if (action === 'complete')  url = `/api/items/${encodeURIComponent(itemId)}/done`;
+    else if (action === 'undo') url = `/api/items/${encodeURIComponent(itemId)}/undone`;
+    else if (action === 'archive')   url = `/api/items/${encodeURIComponent(itemId)}/archive`;
+    else if (action === 'snooze'){
+      const until = window.prompt('Snooze until (e.g. "tomorrow 9am"):', 'tomorrow 9am');
+      if (!until) return;
+      url = `/api/items/${encodeURIComponent(itemId)}/snooze`;
+      body = JSON.stringify({until});
+    } else return;
+    try {
+      const r = await fetch(url, {method:'POST', headers: {'Content-Type':'application/json'}, body});
+      if (!r.ok){ alert(`${action} failed · ${r.status}`); return; }
+      location.reload();
+    } catch (err){ alert(`${action} network error · ${err.message}`); }
+  }
+
+  /* --- Live tail via SSE --- */
+  const label = $('#act-tail-label');
+  const btnPause = $('#btn-pause');
+  const CAP_ROWS = 500;  // ring cap so infinite tail doesn't grow the DOM
+
+  function setLabel(text, css){ label.textContent = text; label.className = 'cur' + (css ? ' ' + css : ''); }
+  function togglePause(){
+    paused = !paused;
+    if (paused){ setLabel('paused', 'paused'); btnPause.textContent = '▶ resume'; }
+    else { setLabel('live · connected'); btnPause.textContent = '⏸ pause'; }
+  }
+  btnPause.addEventListener('click', togglePause);
+
+  const es = new EventSource('/api/events');
+  es.addEventListener('open', () => setLabel('live · connected'));
+  es.addEventListener('error', () => setLabel('live · reconnecting', 'paused'));
+  es.addEventListener('connected', () => setLabel('live · connected'));
+
+  function prepend(row){
+    if (paused) return;
+    if (kindFilter && row.dataset.kind !== kindFilter) return;
+    if (!rowsEl){
+      // Empty state was shown at load — replace it.
+      const list = document.querySelector('.list-empty');
+      if (list){
+        list.remove();
+        const ul = document.createElement('ul');
+        ul.id = 'rows';
+        ul.className = 'rows';
+        document.querySelector('.act-list').appendChild(ul);
+      }
+    }
+    const ul = document.getElementById('rows');
+    ul.insertBefore(row, ul.firstChild);
+    row.classList.add('fresh');
+    // Ring cap: drop the oldest row when we exceed CAP_ROWS.
+    while (ul.children.length > CAP_ROWS){ ul.removeChild(ul.lastChild); }
+    refreshRows();
+    // Bump the header count
+    const countEl = $('#act-count');
+    if (countEl) countEl.textContent = ul.children.length + ' event' + (ul.children.length === 1 ? '' : 's');
+  }
+
+  function eventFromPayload(payload){
+    // The SSE stream carries broader events than /api/recent-activity —
+    // sync_complete, assigned_delta, agent_message, item_updated, etc.
+    // Map to the item-scope kinds we render, or ignore.
+    let kind, itemId, title, glyph;
+    if (payload.type === 'item_created' || payload.type === 'item_updated' || payload.type === 'item_completed' || payload.type === 'item_archived'){
+      itemId = payload.item_id || payload.id;
+      title = payload.title || itemId;
+      kind = payload.type.replace(/^item_/, '');
+      glyph = {created:'●', updated:'◐', completed:'✓', archived:'▢'}[kind.replace('updated','edited')] || '·';
+      if (kind === 'updated') kind = 'edited';
+    } else if (payload.type === 'assigned_delta'){
+      itemId = (payload.added && payload.added[0]) || '';
+      title = `${payload.source || 'source'} assigned Δ (+${(payload.added||[]).length} -${(payload.removed||[]).length})`;
+      kind = 'edited';
+      glyph = '◐';
+    } else {
+      // Unrecognized event type — skip for now
+      return null;
+    }
+    const now = new Date();
+    const when = now.toTimeString().slice(0, 8);
+    const li = document.createElement('li');
+    li.className = 'event kind-' + kind;
+    li.tabIndex = 0;
+    li.dataset.itemId = itemId;
+    li.dataset.kind = kind;
+    li.title = now.toISOString();
+    li.innerHTML = `<span class="when">${escapeHtml(when)}</span>`
+      + `<span class="kind">${escapeHtml(glyph)}</span>`
+      + `<span class="title">${escapeHtml(title)}</span>`
+      + `<span class="id">${escapeHtml((itemId || '').slice(0,12))}…</span>`;
+    return li;
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  // Listen for both explicit event types AND the generic 'message'.
+  const passThrough = (e) => {
+    try {
+      const payload = JSON.parse(e.data);
+      const row = eventFromPayload(payload);
+      if (row) prepend(row);
+    } catch (_) { /* silent */ }
+  };
+  es.addEventListener('message', passThrough);
+  ['assigned_delta','sync_complete','item_created','item_updated','item_completed','item_archived','agent_message'].forEach(t => {
+    es.addEventListener(t, passThrough);
+  });
+})();
+</script>
+{% endblock %}

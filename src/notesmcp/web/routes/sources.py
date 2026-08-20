@@ -296,17 +296,11 @@ async def find_assigned_to_me(
 )
 async def sources(
     agg: _Agg,
-    detail: Annotated[str | None, Body("summary", embed=True)] = "summary",
+    detail: Annotated[str, Body("summary", embed=True)] = "summary",
     name: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> Any:
-    """Consolidated source inspector (list/status/health stay HTTP-only).
-
-    ``detail`` accepts None as "summary" — Veloce does not propagate Body
-    defaults into the MCP tool schema, so an MCP caller omitting ``detail``
-    lands with ``detail=None`` even though the Body default says
-    ``"summary"``. Same treatment as the ``sync`` handler below.
-    """
-    if not detail or detail == "summary":
+    """Consolidated source inspector (list/status/health stay HTTP-only)."""
+    if detail == "summary":
         cards = await agg.list_sources()
         return SourcesListResponse(sources=[serialize_source_card(c) for c in cards])
     if not name:
