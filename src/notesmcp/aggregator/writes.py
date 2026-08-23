@@ -382,6 +382,33 @@ class WritesCollaborator:
         item = row_to_item(row)
         return replace_tag_ids(item, tag_ids)
 
+    async def duplicate_item(
+        self, item_id: ItemId | str, *, title_suffix: str = " (copy)"
+    ) -> Item:
+        """Clone an item's editable fields into a fresh LOCAL item.
+
+        Cross-source items are copied to local (the source stays untouched);
+        the caller gets a workspace they own outright. Not copied: done state,
+        due_at, snoozed_until, dependencies, links.
+        """
+        source_row = await self._cache.get_item_row(str(item_id))
+        if source_row is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        source_tag_ids = set(await self._cache.get_item_tag_ids(str(item_id)))
+        tag_names = [
+            str(row["name"])
+            for row in await self._cache.list_tag_rows()
+            if str(row["id"]) in source_tag_ids
+        ]
+        pid = source_row.get("project_id")
+        return await self.add_item(
+            title=(str(source_row.get("title") or "")) + title_suffix,
+            body=str(source_row.get("body") or ""),
+            project_id=ProjectId(str(pid)) if pid else None,
+            tags=tag_names,
+            is_task=bool(source_row.get("is_task")),
+        )
+
     async def update_item(
         self,
         item_id: ItemId | str,
@@ -536,6 +563,22 @@ class WritesCollaborator:
         updated = await self._cache.get_item_row(str(item_id))
         if updated is None:
             # F13: post-write invariant → explicit AdapterError.
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"item {item_id} vanished between write and read-back",
+            )
+        return await self._enrich(row_to_item(updated))
+
+    async def unsnooze(self, item_id: ItemId | str) -> Item:
+        """Clear an item's snooze so default reads surface it again."""
+        row = await self._require_local(str(item_id))
+        if row.get("snoozed_until") is None:
+            return await self._enrich(row_to_item(row))
+        now = self._clock()
+        merged = {**row, "snoozed_until": None, "updated_at": now.isoformat()}
+        await self._write_local_row(merged)
+        updated = await self._cache.get_item_row(str(item_id))
+        if updated is None:
             raise AdapterError(
                 backend=LOCAL_SOURCE,
                 message=f"item {item_id} vanished between write and read-back",

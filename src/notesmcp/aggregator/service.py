@@ -405,6 +405,9 @@ class AggregatorService:
     async def update_item(self, *args: Any, **kwargs: Any) -> Item:
         return await self._writes.update_item(*args, **kwargs)
 
+    async def duplicate_item(self, item_id: ItemId, *, title_suffix: str = " (copy)") -> Item:
+        return await self._writes.duplicate_item(item_id, title_suffix=title_suffix)
+
     async def set_body(
         self, item_id: ItemId, body: str, *, expected_updated_at: datetime | None = None
     ) -> Item:
@@ -421,6 +424,9 @@ class AggregatorService:
 
     async def snooze(self, item_id: ItemId, until: datetime) -> Item:
         return await self._writes.snooze(item_id, until)
+
+    async def unsnooze(self, item_id: ItemId) -> Item:
+        return await self._writes.unsnooze(item_id)
 
     async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
         return await self._writes.set_due(item_id, due)

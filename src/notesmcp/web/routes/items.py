@@ -351,6 +351,44 @@ async def snooze(
     return serialize_item(await svc.snooze(as_item_id(item_id), when))
 
 
+@router.post(
+    "/api/items/{item_id}/unsnooze",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Clear an item's snooze so it surfaces in default reads again. "
+        "No-op when the item wasn't snoozed. Example: {item_id}."
+    ),
+)
+async def unsnooze(
+    svc: Annotated[WriteService, Depends(get_service)],
+    item_id: str,
+) -> ItemResponse:
+    """Wake a snoozed item immediately."""
+    return serialize_item(await svc.unsnooze(as_item_id(item_id)))
+
+
+@router.post(
+    "/api/items/{item_id}/duplicate",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Clone an item into a fresh copy. Copies title (with a ' (copy)' "
+        "suffix), body, tags, project, and task/note flag. Skips done state, "
+        "due_at, snoozed_until, dependencies, and links. Cross-source items "
+        "clone to a local copy; the original stays untouched. Returns the "
+        "new item. Example: {item_id}."
+    ),
+)
+async def duplicate(
+    svc: Annotated[WriteService, Depends(get_service)],
+    item_id: str,
+    title_suffix: Annotated[str, Body(" (copy)", embed=True)] = " (copy)",
+) -> ItemResponse:
+    """Clone the given item's editable fields into a new local item."""
+    return serialize_item(
+        await svc.duplicate_item(as_item_id(item_id), title_suffix=title_suffix)
+    )
+
+
 # HTTP-only PATCH (folded into update_item on the MCP surface).
 @router.patch("/api/items/{item_id}/body")
 async def set_body(
