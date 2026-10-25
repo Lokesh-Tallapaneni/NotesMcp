@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
 from veloce import JSONResponse, Request, Response
@@ -112,7 +112,12 @@ def _trust_proxy_headers() -> bool:
 
 
 def _is_loopback_client(request: Request) -> bool:
-    """Detect requests from the same host as the server.
+    """Detect requests from the same host as the server."""
+    return is_loopback_peer(request.client, request.headers)
+
+
+def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
+    """Shared loopback decision for HTTP requests and WebSocket upgrades.
 
     Trust decisions:
     - ``client is None`` is trusted ONLY when the ASGI scope type suggests
@@ -128,18 +133,17 @@ def _is_loopback_client(request: Request) -> bool:
       127.0.0.1 before hitting the proxy), so trusting it would bypass the
       whole gate.
     """
-    client = request.client
     if client is None:
         # No socket peer info at all — most commonly a Starlette/Veloce
         # TestClient (in-process shim, Host header set to "testclient") but
         # potentially a misconfigured custom ASGI transport. Trust ONLY the
         # in-process test shim; anything else is treated as remote so the
         # API-key gate still fires — never blank-check a None-client caller.
-        host_hdr = (request.headers.get("host") or "").split(":")[0].lower()
+        host_hdr = (headers.get("host") or "").split(":")[0].lower()
         return host_hdr == "testclient"
     host = getattr(client, "host", "") or ""
     if _trust_proxy_headers():
-        xff = request.headers.get(_XFF_HEADER, "")
+        xff = headers.get(_XFF_HEADER, "")
         if xff:
             # X-Forwarded-For: <client>, <proxy1>, ..., <proxyN>
             # Every proxy in the chain APPENDS the peer it saw. The right-most
@@ -266,4 +270,4 @@ def rate_limit_key(request: Request) -> str | None:
     return str(prefix) if prefix else None
 
 
-__all__ = ["build_api_key_gate", "rate_limit_key"]
+__all__ = ["build_api_key_gate", "is_loopback_peer", "rate_limit_key"]

@@ -10,7 +10,8 @@ Bodies are intentionally omitted — subscribers fetch them via
 ``agent_drain_inbox`` so this channel stays lightweight and single-purpose.
 
 Auth model matches ``build_api_key_gate`` (the HTTP middleware does not run
-on WebSocket upgrades, so this handler duplicates the trust decisions):
+on WebSocket upgrades, so this handler repeats the trust decisions and shares
+its loopback check, including the ``NOTESMCP_TRUST_PROXY_HEADERS`` XFF rule):
 
 - loopback caller without a token → identity ``__local__``
 - loopback caller with a token → verified identity (real prefix)
@@ -33,12 +34,11 @@ from notesmcp.agents.messaging import (
     LOOPBACK_PREFIX,
 )
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
+from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.web.guards import WriteService, require_aggregator
 
 logger = logging.getLogger(__name__)
-
-_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 
 # Match the SSE / MCP error taxonomy; used in the 4001 close payload.
 _CLOSE_INVALID_TOKEN: Final[int] = 4001
@@ -47,14 +47,6 @@ _CLOSE_NO_KEYS: Final[int] = 4003
 # when the aggregator's subscriber pool is full so the client backs off
 # rather than reconnect-storming.
 _CLOSE_TOO_MANY_SUBSCRIBERS: Final[int] = 1013
-
-
-def _is_loopback(ws: WebSocket) -> bool:
-    client = ws.client
-    if client is None:
-        return True
-    host = getattr(client, "host", "") or ""
-    return host in _LOOPBACK_HOSTS
 
 
 def _token_from_ws(ws: WebSocket) -> str | None:
@@ -83,7 +75,7 @@ async def agents_ws(ws: WebSocket) -> None:
     cache = agg.cache
 
     token = _token_from_ws(ws)
-    loopback = _is_loopback(ws)
+    loopback = is_loopback_peer(ws.client, ws.headers)
     prefix: str | None = None
 
     # Accept before close so the framed 4001 / 4003 reaches the browser.
