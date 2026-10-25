@@ -30,7 +30,7 @@ from veloce.observability import instrument_access_log
 from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.credentials.master_key import MasterKey
-from notesmcp.security.api_key_middleware import build_api_key_gate
+from notesmcp.security.api_key_middleware import build_api_key_gate, rate_limit_key
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.web.dashboard import DashboardService
@@ -64,10 +64,12 @@ def request_id(request: Request) -> str:
 # risk. font/style external allow-lists are Google Fonts.
 # Per-client rate-limit defaults + per-route overrides. Runs in-process on
 # the async InMemoryRateLimitBackend that ships with Veloce (single-worker
-# deployment, so state-per-worker matches state-per-cluster). Client keys
-# come from ``request.client_host``; behind a reverse proxy the middleware
-# falls back to the right-most X-Forwarded-For hop, which is the closest
-# proxy — the only trustworthy entry in the chain.
+# deployment, so state-per-worker matches state-per-cluster). A request the
+# API-key gate verified is keyed by its key prefix (``rate_limit_key``), so
+# agents sharing loopback or a reverse proxy get separate budgets. Anything
+# else is keyed by ``request.client_host``; behind a reverse proxy the
+# middleware falls back to the right-most X-Forwarded-For hop, which is the
+# closest proxy — the only trustworthy entry in the chain.
 #
 # Default budget covers routine UI + JSON traffic; overrides tighten the
 # handful of endpoints where a single client burst is actively hostile
@@ -214,6 +216,7 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
         strategy=_RATE_LIMIT_DEFAULT,
         overrides=_RATE_LIMIT_OVERRIDES,
         strict_overrides=False,
+        key_func=rate_limit_key,
         name="ratelimit",
     )
     # Session + CSRF gate for every /settings/* path (except /login and
