@@ -2,7 +2,7 @@
 .proj-list{padding:0}
 .proj-row{
   display:grid;
-  grid-template-columns:1fr auto auto;
+  grid-template-columns:1fr 80px auto auto;
   align-items:baseline;
   gap:14px;
   padding:11px 18px;
@@ -72,7 +72,8 @@
         <div class="proj-row">
           <a class="name" href="/project/{{ p.id }}">{{ p.name }}</a>
           <span class="total tnum">{{ p.item_count }}</span>
-          <span class="open {% if p.open_count == 0 %}zero{% endif %}">{{ p.open_count }} OPEN</span>
+          <progress class="rollup" max="{{ p.item_count or 1 }}" value="{{ p.item_count - p.open_count }}" aria-label="{{ p.item_count - p.open_count }} of {{ p.item_count }} done"></progress>
+          <span class="open {% if p.open_count == 0 %}zero{% endif %}">{{ p.open_count }} open</span>
         </div>
       {% endfor %}
     </div>

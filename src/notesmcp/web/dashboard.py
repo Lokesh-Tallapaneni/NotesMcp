@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from notesmcp.aggregator.provider import SourceCard
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import Item, ItemQuery, Tag
+from notesmcp.core.relationships import longest_waiting_chain, open_blockers
 from notesmcp.core.views import ActivityKind
 
 if TYPE_CHECKING:
@@ -94,6 +95,15 @@ class BacklogFocus:
     due_today: tuple[ItemRow, ...]
     ready_to_work: tuple[ItemRow, ...]
     stale: tuple[ItemRow, ...]
+    blocked: tuple[ItemRow, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class WaitingChains:
+    """The longest run of open items each waiting on the previous one, plus how many are blocked."""
+
+    chain: tuple[tuple[str, str], ...]
+    blocked_total: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,6 +197,7 @@ class DashboardView:
     source_load: SourceLoad | None = None
     sources: tuple[SourceCard, ...] = ()
     active_source: str | None = None
+    waiting: WaitingChains | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,9 +288,24 @@ class DashboardService:
                 rows.append(self._to_row(item, now))
             return tuple(rows[:5])
 
+        blocked_items: list[Item] = []
+        waiting: WaitingChains | None = None
+        if agg is not None:
+            graph = await agg.relationship_graph()
+            blocked_ids = {
+                n.id for n in graph.nodes.values() if not n.done and open_blockers(graph, n.id)
+            }
+            by_id = {str(i.id): i for i in all_items}
+            blocked_items = [by_id[i] for i in sorted(blocked_ids) if i in by_id]
+            chain = longest_waiting_chain(graph)
+            waiting = WaitingChains(
+                chain=tuple((n.id, n.title) for n in chain), blocked_total=len(blocked_ids)
+            )
+
         backlog = BacklogFocus(
             overdue=take(today_buckets.overdue),
             due_today=take(today_buckets.due_today),
+            blocked=take(blocked_items),
             ready_to_work=take(ready),
             stale=take(stale),
         )
@@ -337,6 +363,7 @@ class DashboardService:
             source_load=source_load,
             sources=sources,
             active_source=source_filter,
+            waiting=waiting,
         )
 
         logger.info(

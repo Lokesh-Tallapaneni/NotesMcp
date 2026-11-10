@@ -432,6 +432,9 @@ class AggregatorService:
     async def relationship_graph(self) -> Graph:
         return await self._views.relationship_graph()
 
+    async def link_pairs(self) -> list[tuple[str, str]]:
+        return await self._views.link_pairs()
+
     async def item_relationships(self, item_id: ItemId) -> ItemRelationships:
         return await self._views.item_relationships(item_id)
 

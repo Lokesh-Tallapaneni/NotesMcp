@@ -832,6 +832,12 @@ class UnifiedCache(SqliteCacheBase):
                     origin=origin,
                 )
 
+    async def load_link_pairs(self) -> list[tuple[str, str]]:
+        """Every ``(from_item_id, to_item_id)`` cross-link, any type."""
+        conn = self._require_conn()
+        async with conn.execute("SELECT from_item_id, to_item_id FROM item_links") as cur:
+            return [(str(r["from_item_id"]), str(r["to_item_id"])) async for r in cur]
+
     async def load_relationship_rows(
         self,
     ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:

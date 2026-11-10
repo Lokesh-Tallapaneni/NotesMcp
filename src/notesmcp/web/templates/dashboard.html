@@ -100,14 +100,6 @@
 
 <div class="dashboard">
 
-  {# Backend banner retired — sync status lives in the header pill on every page. #}
-  {% include "_source_strip.html" %}
-  {% include "_dashboard_kpis.html" %}
-  {% if view.velocity %}{% include "_dashboard_velocity.html" %}{% endif %}
-  {% if view.source_load and view.source_load.rows %}
-    {% include "_dashboard_source_load.html" %}
-  {% endif %}
-
   {% if view.is_empty %}
     <section class="empty-state" data-section="empty">
       <div class="glyph">[ &diams; ]</div>
@@ -117,15 +109,24 @@
     </section>
   {% else %}
     {% include "_dashboard_backlog.html" %}
+    {% include "_dashboard_waiting.html" %}
     <div class="split">
       <div>
+        {% include "_dashboard_projects.html" %}
         {% include "_dashboard_recent.html" %}
       </div>
       <div>
-        {% include "_dashboard_projects.html" %}
         {% include "_dashboard_tags.html" %}
       </div>
     </div>
+  {% endif %}
+
+  {# Health and throughput sit below the work. #}
+  {% include "_dashboard_kpis.html" %}
+  {% include "_source_strip.html" %}
+  {% if view.velocity %}{% include "_dashboard_velocity.html" %}{% endif %}
+  {% if view.source_load and view.source_load.rows %}
+    {% include "_dashboard_source_load.html" %}
   {% endif %}
 
 </div>

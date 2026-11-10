@@ -28,6 +28,7 @@ from notesmcp.web.routes import (
     projects,
     projects_page,
     queries,
+    relationship_pages,
     remote,
     sources,
     sources_page,
@@ -65,6 +66,7 @@ router.include_router(agents.router)
 router.include_router(activity.router)
 router.include_router(projects_page.router)
 router.include_router(tags_page.router)
+router.include_router(relationship_pages.router)
 router.include_router(sources_page.router)
 
 # JSON + MCP tool surfaces (formerly ``notesmcp.operations.*``). Every route

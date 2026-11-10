@@ -148,6 +148,9 @@ class ViewsCollaborator:
         ]
         return Graph.build(nodes, edges)
 
+    async def link_pairs(self) -> list[tuple[str, str]]:
+        return await self._cache.load_link_pairs()
+
     async def item_relationships(self, item_id: ItemId) -> ItemRelationships:
         graph = await self.relationship_graph()
         if str(item_id) not in graph.nodes:

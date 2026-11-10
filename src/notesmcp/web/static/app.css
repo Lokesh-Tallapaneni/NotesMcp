@@ -678,3 +678,43 @@ progress.rollup{ width:100%; height:6px; margin:4px 0 8px; accent-color:var(--gr
 .wikilink.ambiguous{ text-decoration-style:wavy; }
 .wikilink.unresolved{ color:var(--text-2); text-decoration:underline dashed; cursor:pointer; }
 @media (max-width:980px){ .note-layout{ grid-template-columns:minmax(0,1fr); } }
+
+/* Tree and Map pages */
+.tree-filters{ display:flex; gap:12px; align-items:center; flex-wrap:wrap; font-size:var(--fs-small); }
+.tree-filters a[aria-current="true"]{ font-weight:600; color:var(--text-0); border-bottom:2px solid var(--red); }
+.tree{ list-style:none; padding:0; }
+.tree-children{ list-style:none; padding-left:22px; border-left:1px solid var(--rule); margin-left:7px; }
+.tree-row{ display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; padding:6px 8px; font-size:var(--fs-body); border-bottom:1px solid var(--rule); cursor:default; }
+.tree-row:focus-visible{ background:var(--ink-2); }
+summary.tree-row{ cursor:pointer; }
+.tree-title{ font-weight:500; color:var(--text-0); }
+.tree-progress progress{ width:72px; height:6px; vertical-align:middle; accent-color:var(--green); }
+.tree-progress, .tree-due, .tree-deps, .tree-source{ font-size:var(--fs-caption); color:var(--text-1); }
+.tree-due.overdue{ color:var(--red); }
+.tree-standalone{ margin-top:24px; }
+.tree-standalone summary{ cursor:pointer; color:var(--text-1); font-size:var(--fs-small); padding:6px 0; }
+
+.map-banner{ border:1px solid var(--rule); background:var(--ink-1); padding:8px 12px; margin:12px 0; font-size:var(--fs-small); }
+.map-canvas{ position:relative; overflow:auto; border:1px solid var(--rule); background:var(--ink-1); padding:16px; min-height:320px; margin-top:12px; }
+.map-edges{ position:absolute; left:0; top:0; pointer-events:none; overflow:visible; }
+.map-root, .map-children{ display:flex; flex-wrap:wrap; gap:14px; align-items:flex-start; position:relative; }
+.map-node{ background:var(--ink-0); border:1px solid var(--rule-bright); padding:8px 10px; min-width:120px; max-width:260px; font-size:var(--fs-small); cursor:pointer; }
+.map-parent{ max-width:none; padding:8px 12px 12px; background:var(--ink-2); }
+.map-head{ display:flex; gap:8px; align-items:baseline; }
+.map-title{ font-weight:500; color:var(--text-0); }
+.map-progress{ font-size:var(--fs-caption); color:var(--text-1); }
+.map-toggle{ margin-left:auto; min-height:24px; background:none; border:1px solid var(--rule-bright); color:var(--text-1); cursor:pointer; }
+.map-children{ margin-top:8px; }
+.map-node.is-done{ opacity:.6; }
+.map-node.is-overdue{ border-color:var(--red); }
+.map-node.is-blocked{ border-left:4px solid var(--red); }
+.map-node.is-placeholder{ border-style:dashed; opacity:.65; }
+.map-node.trace-self{ outline:2px solid var(--link); }
+.map-node.trace-up{ outline:2px solid var(--red); }
+.map-node.trace-down{ outline:2px solid var(--green); }
+.map-node.trace-dim{ opacity:.25; }
+.map-edge{ fill:none; stroke:var(--text-1); stroke-width:1.5; }
+.map-edge.late{ stroke:var(--red); }
+.map-edge.dim{ opacity:.15; }
+.map-edge.related{ stroke-dasharray:5 4; stroke:var(--text-2); }
+.map-arrowhead{ fill:var(--text-1); }

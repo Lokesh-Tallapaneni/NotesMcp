@@ -346,6 +346,14 @@ Opens at http://127.0.0.1:8765. **Loopback only** — never reverse-proxy this w
 
 Pages: `/today`, `/inbox`, `/project/{id}`, `/tag/{name}`, `/search?q=...`, `/item/{id}`. Keyboard shortcuts: `j`/`k` move selection, `x` mark done, `e` snooze, `/` focus search.
 
+### Hierarchy, dependencies and relationship pages
+
+- **Parent / child.** Every item has at most one parent (`parent_id` on `update_item`, or the item page). Sources sync their own hierarchy: Azure DevOps (`Hierarchy-Reverse`), GitHub sub-issues, Todoist `parent_id`, and Notion relation properties. Notion uses the properties named `Parent item`, `Blocked by` and `Blocking` when the database has them; set `NOTESMCP_NOTION_PARENT_PROPERTY`, `NOTESMCP_NOTION_BLOCKED_BY_PROPERTY` and `NOTESMCP_NOTION_BLOCKING_PROPERTY` to use other relation properties (a name that is not a relation fails at startup).
+- **Dependencies.** Azure predecessor/successor links, GitHub issue dependencies and Notion relations become "blocks" edges; Azure and GitHub related/duplicate links and GitHub "closes #N" become cross-links. Edges a source creates are replaced on every sync; edges you add by hand are never removed.
+- **Unsynced references.** A parent or blocker that is outside what you sync (for example another team's epic) is stored as a faded placeholder with a link upstream, and becomes a normal item when it syncs.
+- **Wikilinks.** `[[Note title]]` in a body links to the note with that title (case-insensitive); an unknown title offers to create the note, and a title shared by several notes links to a search. Mentions are recorded as `references` links and shown as "Mentioned in" on the target.
+- **Pages.** `/tree` (collapsible outline with roll-up progress; keyboard arrows), `/map` (parents as boxes, arrows from blocker to blocked, click to trace, optional related links) and the item side panel. The MCP tool `item_relationships` answers "why is this blocked?".
+
 ## Working with item IDs
 
 In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response includes the ID — copy it back into subsequent calls. Short-ID prefix resolution is deferred to a v2 spec when a non-Claude UI needs to accept short prefixes.

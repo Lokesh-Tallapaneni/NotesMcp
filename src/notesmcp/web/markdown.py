@@ -117,7 +117,8 @@ def _wikilink_html(title: str, ids: Sequence[str]) -> str:
         )
     return (
         f'<span class="wikilink unresolved" role="button" tabindex="0" '
-        f'data-create-title="{escape(title)}" title="No note with this title yet - click to create">'
+        f'data-create-title="{escape(title)}" '
+        f'title="No note with this title yet - click to create">'
         f"{label}</span>"
     )
 

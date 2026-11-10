@@ -4,6 +4,16 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- **Hierarchy and relationship model.** Migration `0010` adds `items.parent_item_id`, `items.is_placeholder` and an `origin` on dependency and link edges. New pure `core/relationships.py` (tree, roll-up progress, upstream/downstream, longest waiting chain, cycle detection); `set_parent` rejects self-parenting and cycles; `update_item` accepts `parent_id`; `get_item` returns `relationships`; new MCP tool `item_relationships` ("why is this blocked?").
+- **Provider relationship sync.** Azure DevOps relations, GitHub sub-issues / issue dependencies / "closes #N" (endpoints checked against the current REST docs; dependency lists are only fetched when the issue reports a non-zero count), Todoist `parent_id`, and Notion relation properties (names configurable). A sync replaces only the edges its source owns; unsynced upstream items become placeholders.
+- **Note page** reads like a document: breadcrumb with ancestors, 68ch body, connections side panel (parent, children with progress, waits on, holds up, why it is waiting, mentioned in). `[[Wikilinks]]` resolve to notes and are recorded as backlinks.
+- **`/tree` and `/map` pages**, linked from the topbar and the command palette. The dashboard now leads with Focus (overdue, due today, blocked, ready, stale), then what is stuck, project progress and recent activity.
+- **Browser smoke tests** (`tests/e2e`, Playwright): every page in both themes at 1280px and 390px, no console or CSP errors, no horizontal scroll; CI installs Chromium.
+
+### Changed
+- **Typography system.** Inter + JetBrains Mono, a type-scale and contrast-checked ink tokens in `app.css` (spec in `claudedocs/typography.md`); sentence-case 12px labels, no `//` prefixes, no ASCII sign-in art, visible focus outlines and 32px/44px touch targets.
+
 ### Fixed
 - **Item page edits now save.** Title and body edits relied on `hx-vals='js:…'`, which the CSP blocks, so no request was sent. Saving moved into `static/app.js`; the body is edited as raw Markdown in a textarea (rendered on save) and a saved / saving / failed indicator shows the outcome.
 - **`find_items`, `find_assigned_to_me` and `search` return `tag_ids`.** List reads previously returned empty tag sets, so tag counts and tag-based lists were wrong.

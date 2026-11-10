@@ -23,6 +23,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy
+      - name: Install Chromium for the UI smoke tests
+        run: uv run playwright install ${{ matrix.os == 'ubuntu-latest' && '--with-deps ' || '' }}chromium
       - name: Run pytest
         env:
           NOTESMCP_SKIP_POSTGRES: ${{ matrix.os == 'windows-latest' && '1' || '' }}

@@ -731,8 +731,8 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
       }
     });
     composerSend.addEventListener('click', send);
+    replyToClear.addEventListener('click', clearReplyTo);
   }
-  replyToClear.addEventListener('click', clearReplyTo);
   function setReplyTo(id, sample){
     replyToMessageId = id;
     replyToChip.textContent = sample.slice(0, 60) + (sample.length > 60 ? '…' : '');
