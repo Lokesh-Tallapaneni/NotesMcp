@@ -31,6 +31,7 @@ from notesmcp.core.ids import new_item_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._project_cache import _ProjectIdCache
+from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
 
@@ -98,6 +99,10 @@ class NotionSource:
         self._assignee_prop: str = "Assignee"
         self._status_prop: str = "Status"
         self._tags_prop: str = "Tags"
+        # Relation properties for hierarchy / dependencies; None = not in this database.
+        self._parent_prop: str | None = None
+        self._blocked_by_prop: str | None = None
+        self._blocking_prop: str | None = None
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
         self._projects = _ProjectIdCache(cache=cache, source=self.name)
@@ -428,6 +433,15 @@ class NotionSource:
                 status_match = _discover_prop(props, "select", self._status_prop)
             self._status_prop = status_match
             self._tags_prop = _discover_prop(props, "multi_select", self._tags_prop)
+            self._parent_prop = _relation_prop(
+                props, self._settings.notion_parent_property, "Parent item"
+            )
+            self._blocked_by_prop = _relation_prop(
+                props, self._settings.notion_blocked_by_property, "Blocked by"
+            )
+            self._blocking_prop = _relation_prop(
+                props, self._settings.notion_blocking_property, "Blocking"
+            )
             # Database title is an array of rich_text fragments; the first
             # `plain_text` is the human label. Fall back to the database id.
             title_frags = payload.get("title") or []
@@ -470,6 +484,17 @@ class NotionSource:
             created_at=parse_iso(page.get("created_time")),
             updated_at=parse_iso(page.get("last_edited_time")),
         )
+        await apply_relations(
+            self._cache,
+            source=self.name,
+            item_id=item_id,
+            refs=RelationRefs(
+                parent=next(iter(_relation_refs(props, self._parent_prop) or ()), None),
+                parent_known=self._parent_prop is not None,
+                blocked_by=_relation_refs(props, self._blocked_by_prop),
+                blocks=_relation_refs(props, self._blocking_prop),
+            ),
+        )
 
     async def _project_row_id(self) -> str | None:
         """Resolve the internal id of the database-as-project row.
@@ -495,6 +520,41 @@ def _discover_prop(props: dict[str, Any], prop_type: str, preferred_name: str) -
         if isinstance(spec, dict) and spec.get("type") == prop_type:
             return name
     return preferred_name
+
+
+def _relation_prop(props: dict[str, Any], configured: str | None, conventional: str) -> str | None:
+    """Name of a relation property, or None when the database has none.
+
+    A name set in settings must exist and be a relation (misconfiguration fails loudly); the
+    conventional name is used only if the database actually has it.
+    """
+    name = configured or conventional
+    spec = props.get(name)
+    if isinstance(spec, dict) and spec.get("type") == "relation":
+        return name
+    if configured:
+        raise ConfigError(f"notion property {configured!r} is not a relation in this database")
+    return None
+
+
+def _relation_refs(props: dict[str, Any], prop_name: str | None) -> frozenset[ItemRef] | None:
+    """Pages referenced by a relation property; None when the property is not in the schema."""
+    if prop_name is None:
+        return None
+    prop = props.get(prop_name) or {}
+    refs: set[ItemRef] = set()
+    for rel in prop.get("relation") or []:
+        page_id = rel.get("id") if isinstance(rel, dict) else None
+        if not page_id:
+            continue
+        refs.add(
+            ItemRef(
+                external_id=str(page_id),
+                title=f"Notion page {str(page_id)[:8]}",
+                url=f"https://www.notion.so/{str(page_id).replace('-', '')}",
+            )
+        )
+    return frozenset(refs)
 
 
 def _plain_title(prop: dict[str, Any]) -> str:

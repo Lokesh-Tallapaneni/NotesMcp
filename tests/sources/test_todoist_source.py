@@ -161,3 +161,43 @@ async def test_todoist_sync_skips_deleted_projects(cache: UnifiedCache) -> None:
         )
         await src.sync(since=None, identity="user-uuid-1")
     assert await cache.list_project_rows(source="todoist") == []
+
+
+async def _sync_items(cache: UnifiedCache, items: list[dict[str, object]]) -> None:
+    settings = Settings()
+    settings.todoist_token = "secret_test"
+    src = TodoistSource(cache=cache, settings=settings)
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response(items)))
+        result = await src.sync(since=None, identity=None)
+    assert result.outcome == "ok"
+
+
+async def test_todoist_subtask_nests_under_parent(cache: UnifiedCache) -> None:
+    parent = {**_TASK, "id": "task-1", "content": "Parent"}
+    sub = {**_TASK, "id": "task-2", "content": "Sub", "parent_id": "task-1"}
+    await _sync_items(cache, [sub, parent])
+    parent_row = await cache.get_item_by_external(source="todoist", external_id="task-1")
+    sub_row = await cache.get_item_by_external(source="todoist", external_id="task-2")
+    assert parent_row is not None and sub_row is not None
+    assert sub_row["parent_item_id"] == parent_row["id"]
+    assert parent_row["is_placeholder"] == 0
+    assert parent_row["parent_item_id"] is None
+
+
+async def test_todoist_subtask_with_unsynced_parent_gets_placeholder(cache: UnifiedCache) -> None:
+    sub = {**_TASK, "id": "task-2", "content": "Sub", "parent_id": "task-missing"}
+    await _sync_items(cache, [sub])
+    ghost = await cache.get_item_by_external(source="todoist", external_id="task-missing")
+    assert ghost is not None and ghost["is_placeholder"] == 1
+    sub_row = await cache.get_item_by_external(source="todoist", external_id="task-2")
+    assert sub_row is not None and sub_row["parent_item_id"] == ghost["id"]
+
+
+async def test_todoist_resync_clears_parent_when_task_is_promoted(cache: UnifiedCache) -> None:
+    parent = {**_TASK, "id": "task-1", "content": "Parent"}
+    sub = {**_TASK, "id": "task-2", "content": "Sub", "parent_id": "task-1"}
+    await _sync_items(cache, [parent, sub])
+    await _sync_items(cache, [parent, {**sub, "parent_id": None}])
+    sub_row = await cache.get_item_by_external(source="todoist", external_id="task-2")
+    assert sub_row is not None and sub_row["parent_item_id"] is None

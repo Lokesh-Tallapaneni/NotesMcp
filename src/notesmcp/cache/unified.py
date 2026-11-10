@@ -755,21 +755,28 @@ class UnifiedCache(SqliteCacheBase):
         self,
         *,
         item_id: str,
-        blocker_ids: frozenset[str],
-        blocked_ids: frozenset[str],
+        blocker_ids: frozenset[str] | None,
+        blocked_ids: frozenset[str] | None,
         origin: str,
     ) -> None:
         """Replace the dependency edges around ``item_id`` that ``origin`` owns.
 
-        Edges with a different origin (notably ``user``) are untouched. An edge that would
+        ``None`` for a side means the payload did not say, so that side is left untouched.
+        Edges with a different origin (notably ``user``) are never touched. An edge that would
         close a cycle is skipped and logged rather than failing the sync.
         """
         conn = self._require_conn()
-        await conn.execute(
-            "DELETE FROM dependencies WHERE origin = ? AND (blocked_id = ? OR blocker_id = ?)",
-            (origin, item_id, item_id),
-        )
-        edges = [(b, item_id) for b in blocker_ids] + [(item_id, b) for b in blocked_ids]
+        if blocker_ids is not None:
+            await conn.execute(
+                "DELETE FROM dependencies WHERE origin = ? AND blocked_id = ?", (origin, item_id)
+            )
+        if blocked_ids is not None:
+            await conn.execute(
+                "DELETE FROM dependencies WHERE origin = ? AND blocker_id = ?", (origin, item_id)
+            )
+        edges = [(b, item_id) for b in blocker_ids or ()] + [
+            (item_id, b) for b in blocked_ids or ()
+        ]
         for blocker_id, blocked_id in edges:
             try:
                 await self.add_dependency(

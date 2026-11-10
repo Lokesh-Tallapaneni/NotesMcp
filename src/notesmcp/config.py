@@ -138,6 +138,12 @@ class Settings(BaseSettings):
     # sources includes 'github' via the multi-source aggregator.
     github_owners: str | None = None
     notion_user_id: str | None = None
+    # Relation properties that carry hierarchy and dependencies. When unset the
+    # conventional Notion names ("Parent item", "Blocked by", "Blocking") are used
+    # if the database has them; when set the property must exist.
+    notion_parent_property: str | None = None
+    notion_blocked_by_property: str | None = None
+    notion_blocking_property: str | None = None
     azure_upn: str | None = None
     todoist_user_id: str | None = None
 

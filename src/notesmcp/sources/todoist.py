@@ -31,6 +31,7 @@ from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id, new_project_id, new_tag_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
 
@@ -355,6 +356,9 @@ class TodoistSource:
             raw_payload=json.dumps(meta) if meta else None,
         )
         await self._sync_task_labels(item_id, task.get("labels") or [])
+        await apply_relations(
+            self._cache, source=self.name, item_id=item_id, refs=_extract_relations(task)
+        )
 
     async def _sync_task_labels(self, item_id: str, labels: list[Any]) -> None:
         """Upsert each Todoist label as a tag and link it to the item."""
@@ -419,6 +423,20 @@ def _extract_task_metadata(task: dict[str, Any]) -> dict[str, Any]:
     if isinstance(due, dict) and due.get("string"):
         meta["due_string"] = due["string"]
     return meta
+
+
+def _extract_relations(task: dict[str, Any]) -> RelationRefs:
+    """Todoist only models hierarchy: ``parent_id`` points at the parent task."""
+    parent_id = task.get("parent_id")
+    if not isinstance(parent_id, str) or not parent_id:
+        return RelationRefs()
+    return RelationRefs(
+        parent=ItemRef(
+            external_id=parent_id,
+            title=f"Todoist task {parent_id}",
+            url=f"https://todoist.com/showTask?id={parent_id}",
+        )
+    )
 
 
 def _assigned_to_identity(task: dict[str, Any], identity: str | None) -> bool:
