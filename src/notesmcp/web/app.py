@@ -23,7 +23,7 @@ from veloce import (
     TokenBucket,
     Veloce,
 )
-from veloce.helpers import _current_request_var
+from veloce import has_request_context, request as current_request
 from veloce.metrics import instrument_with_prometheus
 from veloce.observability import instrument_access_log
 
@@ -162,11 +162,12 @@ class _AppStateTemplates(Jinja2Templates):
         mk = getattr(self._app.state, "master_key", None)
         context.setdefault("master_key_source", getattr(mk, "source", None))
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
-        # Veloce 0.14+ resolves ``request`` and ``csp_nonce`` in templates
-        # directly; the CSRF path still needs the current request explicitly.
-        # Fall back to ``_current_request_var`` so handlers do not have to
-        # thread ``request`` through the template context.
-        request = context.get("request") or _current_request_var.get()
+        # Templates get ``request``/``csp_nonce`` from Veloce 0.14+; the CSRF
+        # path still needs the current request. Fall back to the ``request``
+        # proxy so handlers do not have to thread it through explicitly.
+        request = context.get("request")
+        if request is None and has_request_context():
+            request = current_request
         if request is not None and "csrf_token" not in context:
             from notesmcp.web.routes.settings import current_csrf_token
 
