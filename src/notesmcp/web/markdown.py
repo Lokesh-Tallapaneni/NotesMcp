@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from html import escape
+from urllib.parse import quote
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
@@ -14,6 +16,7 @@ from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.wikilinks import WIKILINK, normalize_title
 
 _INTERNAL = re.compile(r"\[\[(item|project):([0-9A-Z]{26})\]\]")
 _FORMATTER = HtmlFormatter()
@@ -83,6 +86,7 @@ def _rewrite_internal(text: str) -> str:
     return _INTERNAL.sub(sub, text)
 
 
+_INTERNAL_REF = re.compile(r"^(?:item|project):[0-9A-Z]{26}$")
 _TASK_LINE = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])")
 
 
@@ -102,11 +106,63 @@ def _enable_task_checkboxes(tokens: list[Token]) -> None:
                 break
 
 
-def render_markdown(text: str) -> str:
-    """Render markdown text to safe HTML with internal-link rewriting."""
+def _wikilink_html(title: str, ids: Sequence[str]) -> str:
+    label = escape(title)
+    if len(ids) == 1:
+        return f'<a class="wikilink" href="/item/{escape(ids[0])}">{label}</a>'
+    if ids:
+        return (
+            f'<a class="wikilink ambiguous" href="/console?q={quote(title)}" '
+            f'title="{len(ids)} items share this title">{label}</a>'
+        )
+    return (
+        f'<span class="wikilink unresolved" role="button" tabindex="0" '
+        f'data-create-title="{escape(title)}" title="No note with this title yet - click to create">'
+        f"{label}</span>"
+    )
+
+
+def _expand_wikilinks(tokens: list[Token], resolved: Mapping[str, Sequence[str]]) -> None:
+    """Turn ``[[Title]]`` in text nodes into links; code spans and blocks are left alone."""
+    for block in tokens:
+        if not block.children:
+            continue
+        rebuilt: list[Token] = []
+        for child in block.children:
+            if child.type != "text" or "[[" not in child.content:
+                rebuilt.append(child)
+                continue
+            pos = 0
+            for match in WIKILINK.finditer(child.content):
+                title = " ".join(match.group(1).split())
+                if _INTERNAL_REF.match(title):
+                    continue
+                if match.start() > pos:
+                    plain = Token("text", "", 0)
+                    plain.content = child.content[pos : match.start()]
+                    rebuilt.append(plain)
+                link = Token("html_inline", "", 0)
+                link.content = _wikilink_html(title, resolved.get(normalize_title(title), ()))
+                rebuilt.append(link)
+                pos = match.end()
+            if pos < len(child.content):
+                tail = Token("text", "", 0)
+                tail.content = child.content[pos:]
+                rebuilt.append(tail)
+        block.children = rebuilt
+
+
+def render_markdown(text: str, wikilinks: Mapping[str, Sequence[str]] | None = None) -> str:
+    """Render markdown text to safe HTML with internal-link rewriting.
+
+    ``wikilinks`` maps ``normalize_title(title)`` to matching item ids; when given, ``[[Title]]``
+    becomes a link (one match), a disambiguation link (several) or a "create" affordance (none).
+    """
     source = _rewrite_internal(text)
     tokens = _MD.parse(source)
     _enable_task_checkboxes(tokens)
+    if wikilinks is not None:
+        _expand_wikilinks(tokens, wikilinks)
     return str(_MD.renderer.render(tokens, _MD.options, {}))
 
 

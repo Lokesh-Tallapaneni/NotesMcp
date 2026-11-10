@@ -315,8 +315,8 @@
         else ta.focus();
       });
     };
-    bodyEl.addEventListener('click', function(e){ if (!e.target.closest('a, input')) startEdit(); });
-    bodyEl.addEventListener('keydown', function(e){ if (e.key === 'Enter') startEdit(); });
+    bodyEl.addEventListener('click', function(e){ if (!e.target.closest('a, input, .wikilink')) startEdit(); });
+    bodyEl.addEventListener('keydown', function(e){ if (e.key === 'Enter' && !e.target.closest('.wikilink')) startEdit(); });
   }
 })();
 
@@ -405,5 +405,30 @@
   btn.addEventListener('click', function(){
     var open = nav.toggleAttribute('data-open');
     btn.setAttribute('aria-expanded', String(open));
+  });
+})();
+
+// Unresolved [[wikilink]] -> create the note, then open it.
+(function(){
+  var body = document.getElementById('body');
+  if (!body) return;
+  async function create(el){
+    var title = el.dataset.createTitle;
+    var r = await fetch('/api/items', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Requested-With': 'NotesMCP'},
+      body: JSON.stringify({title: title}),
+    });
+    if (!r.ok) return;
+    var item = await r.json();
+    location.href = '/item/' + encodeURIComponent(item.id);
+  }
+  body.addEventListener('click', function(e){
+    var el = e.target.closest('.wikilink.unresolved');
+    if (el){ e.stopPropagation(); create(el); }
+  });
+  body.addEventListener('keydown', function(e){
+    var el = e.target.closest('.wikilink.unresolved');
+    if (el && e.key === 'Enter'){ e.stopPropagation(); create(el); }
   });
 })();

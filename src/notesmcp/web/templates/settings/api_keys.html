@@ -251,7 +251,8 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
   {% endif %}
 </div>
 
-<script nonce="{{ csp_nonce }}">CSP-safe delegated handlers — inline onclick= is blocked by the app CSP.
+<script nonce="{{ csp_nonce }}">
+// CSP-safe delegated handlers — inline onclick= is blocked by the app CSP.
 document.addEventListener('click', (e) => {
   const copyBtn = e.target.closest('[data-copy-target]');
   if (copyBtn){

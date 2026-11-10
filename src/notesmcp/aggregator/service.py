@@ -423,6 +423,9 @@ class AggregatorService:
     async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._writes.add_dependency(blocker_id, blocked_id)
 
+    async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
+        return await self._views.resolve_titles(titles)
+
     async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
         await self._writes.set_parent(item_id, parent_id)
 

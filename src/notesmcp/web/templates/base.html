@@ -9,7 +9,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 
-<script nonce="{{ csp_nonce }}">Theme bootstrap (runs BEFORE paint to avoid flash-of-wrong-theme)
+<script nonce="{{ csp_nonce }}">
+// Theme bootstrap (runs BEFORE paint to avoid flash-of-wrong-theme)
 (function(){
   var saved = null;
   try { saved = localStorage.getItem('nm-theme'); } catch(e) {}

@@ -332,13 +332,18 @@
 .links-block .empty-line{color:var(--text-3);font-size: var(--fs-caption);padding:6px 0}
 </style>
 
-<div class="crumbs">
+<nav class="crumbs" aria-label="Breadcrumb">
   <a href="/console">Console</a>
+  {% if rels %}{% for a in rels.ancestors %}
   <span class="sep">/</span>
-  <span>Item</span>
+  <a href="/item/{{ a.id }}">{{ a.title }}</a>
+  {% endfor %}{% endif %}
   <span class="sep">/</span>
-  <span class="hl-amber">{{ item.id[:8] }}…</span>
-</div>
+  <span aria-current="page">{{ item.title }}</span>
+</nav>
+
+<div class="note-layout">
+<div class="note-main">
 
 <header class="item-head" data-item-id="{{ item.id }}" data-is-task="{{ 'yes' if item.is_task else 'no' }}"
         data-is-done="{{ 'yes' if item.done else 'no' }}"
@@ -409,6 +414,49 @@
   <textarea id="body-raw" hidden spellcheck="false">{{ item.body }}</textarea>
 </article>
 
+</div>
+<aside class="note-side" aria-label="Connections">
+{% if rels %}
+{% set unfinished = rels.progress.total - rels.progress.done %}
+<section class="side-card">
+  <h2>Hierarchy</h2>
+  {% if rels.ancestors %}
+  <p class="side-row"><span class="side-k">Parent</span>
+    <a href="/item/{{ rels.ancestors[-1].id }}">{{ rels.ancestors[-1].title }}</a>
+    {% if rels.ancestors[-1].is_placeholder %}<span class="muted">not synced{% if rels.ancestors[-1].external_url %} &middot; <a href="{{ rels.ancestors[-1].external_url|safe_url }}" target="_blank" rel="noopener">open upstream</a>{% endif %}</span>{% endif %}
+  </p>
+  {% else %}<p class="side-row muted">No parent.</p>{% endif %}
+  {% if rels.children %}
+  <p class="side-row"><span class="side-k">Children</span>
+    {{ rels.progress.done }} of {{ rels.progress.total }} done{% if rels.progress.overdue %} &middot; <span class="overdue">{{ rels.progress.overdue }} overdue</span>{% endif %}</p>
+  <progress class="rollup" max="{{ rels.progress.total or 1 }}" value="{{ rels.progress.done }}" aria-label="Child progress"></progress>
+  <ul class="bare">
+    {% for child, prog in rels.children %}
+    <li class="{{ 'faded' if child.is_placeholder else '' }}"><span class="status-dot {{ 'done' if child.done else 'open' }}"></span><a href="/item/{{ child.id }}" title="{{ child.id }}">{{ child.title }}</a>{% if prog.total %} <span class="muted">{{ prog.done }}/{{ prog.total }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+<section class="side-card">
+  <h2>Dependencies</h2>
+  <p class="side-k">Waits on</p>
+  {% if rels.waits_on %}
+  <ul class="bare">{% for n in rels.waits_on %}<li class="{{ 'faded' if n.is_placeholder else '' }}"><span class="status-dot open"></span><a href="/item/{{ n.id }}" title="{{ n.id }}">{{ n.title }}</a>{% if n.is_placeholder and n.external_url %} <a class="muted" href="{{ n.external_url|safe_url }}" target="_blank" rel="noopener">upstream</a>{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p class="muted">Nothing.</p>{% endif %}
+  <p class="side-k">Holds up</p>
+  {% if rels.holds_up %}
+  <ul class="bare">{% for n in rels.holds_up %}<li><span class="status-dot open"></span><a href="/item/{{ n.id }}" title="{{ n.id }}">{{ n.title }}</a></li>{% endfor %}</ul>
+  {% else %}<p class="muted">Nothing.</p>{% endif %}
+  {% if rels.is_blocked %}
+  <div class="why-waiting">
+    <p class="side-k">Why this is waiting</p>
+    <ul class="bare">
+      {% for n in rels.root_blockers %}<li><span class="status-dot open"></span><a href="/item/{{ n.id }}">{{ n.title }}</a> <span class="muted">is the open item at the root</span></li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</section>
+{% else %}
 <div class="rels">
   <section class="section">
     <div class="section-head">
@@ -435,6 +483,15 @@
     {% endif %}
   </section>
 </div>
+{% endif %}
+
+{% set mentions = links.incoming|selectattr("link_type", "equalto", "references")|list %}
+{% if mentions %}
+<section class="side-card">
+  <h2>Mentioned in</h2>
+  <ul class="bare">{% for m in mentions %}<li><a href="/item/{{ m.item_id }}">{{ m.item_title or m.item_id }}</a></li>{% endfor %}</ul>
+</section>
+{% endif %}
 
 <section class="links-block">
   <div class="head">related items &middot; cross-source links</div>
@@ -486,8 +543,11 @@
     </form>
   </div>
 </section>
+</aside>
+</div>
 
-<script nonce="{{ csp_nonce }}">Link add / remove — talks to the canonical /api/links (JSON) operation
+<script nonce="{{ csp_nonce }}">
+// Link add / remove — talks to the canonical /api/links (JSON) operation
 // instead of the retired /api/items/{id}/links form shims. Reload on 200
 // so the outgoing/incoming lists refresh.
 (function(){

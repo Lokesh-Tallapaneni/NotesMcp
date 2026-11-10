@@ -29,6 +29,7 @@ from notesmcp.core.views import (
     TodayBuckets,
     classify_activity,
 )
+from notesmcp.core.wikilinks import normalize_title
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
@@ -123,6 +124,12 @@ class ViewsCollaborator:
             )
             for r in rows
         ]
+
+    async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
+        """Wikilink resolution: ``normalize_title(title)`` -> matching item ids."""
+        wanted = list(titles)
+        by_stored = await self._cache.find_item_ids_by_title(wanted)
+        return {normalize_title(t): by_stored.get(t.casefold(), []) for t in wanted}
 
     async def relationship_graph(self) -> Graph:
         rows, edges = await self._cache.load_relationship_rows()

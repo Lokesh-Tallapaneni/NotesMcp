@@ -588,6 +588,27 @@ class UnifiedCache(SqliteCacheBase):
                     grouped.setdefault(str(row["item_id"]), set()).add(str(row["tag_id"]))
         return {k: frozenset(v) for k, v in grouped.items()}
 
+    async def find_item_ids_by_title(self, titles: list[str]) -> dict[str, list[str]]:
+        """Map each title to the ids of live (non-archived, non-placeholder) items titled so.
+
+        Matching is case-insensitive; keys are the lower-cased stored titles.
+        """
+        if not titles:
+            return {}
+        conn = self._require_conn()
+        found: dict[str, list[str]] = {}
+        for start in range(0, len(titles), 500):
+            chunk = titles[start : start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            async with conn.execute(
+                "SELECT id, title FROM items WHERE archived = 0 AND is_placeholder = 0 "
+                f"AND title COLLATE NOCASE IN ({placeholders}) ORDER BY created_at",
+                chunk,
+            ) as cur:
+                async for row in cur:
+                    found.setdefault(str(row["title"]).casefold(), []).append(str(row["id"]))
+        return found
+
     async def add_item_tag(self, *, item_id: str, tag_id: str) -> None:
         conn = self._require_conn()
         await conn.execute(

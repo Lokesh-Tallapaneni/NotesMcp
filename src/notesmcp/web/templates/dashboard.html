@@ -132,7 +132,8 @@
 {% endblock %}
 
 {% block scripts %}
-<script nonce="{{ csp_nonce }}">KPI count-up animation — pure vanilla. Reads data-target attr, animates to it.
+<script nonce="{{ csp_nonce }}">
+// KPI count-up animation — pure vanilla. Reads data-target attr, animates to it.
 (function() {
   const els = document.querySelectorAll('.kpi-num[data-target]');
   els.forEach((el, i) => {
