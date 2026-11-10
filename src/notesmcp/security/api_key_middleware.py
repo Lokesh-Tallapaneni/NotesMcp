@@ -253,4 +253,17 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
     return gate
 
 
-__all__ = ["build_api_key_gate"]
+def rate_limit_key(request: Request) -> str | None:
+    """Name the rate-limit bucket after the API key the gate verified.
+
+    Reads only what the gate stamped after a successful ``verify()``, so an
+    unverified token never names a bucket and no second lookup runs. ``None``
+    lets ``RateLimitMiddleware`` fall back to its client-address key. Relies on
+    Veloce running ``@app.middleware("http")`` functions (the gate) before
+    ``Middleware`` classes (the limiter).
+    """
+    prefix = getattr(request.state, "api_key_prefix", None)
+    return str(prefix) if prefix else None
+
+
+__all__ = ["build_api_key_gate", "rate_limit_key"]
