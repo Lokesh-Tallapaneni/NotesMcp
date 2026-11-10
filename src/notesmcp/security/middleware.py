@@ -33,7 +33,7 @@ _DISABLE_ENV = "NOTESMCP_DISABLE_GATING"
 # carry no cookies and arrive from provider IP ranges the operator cannot
 # reasonably allowlist). Static assets are needed to render the login page.
 _GATE_EXEMPT_PREFIXES: tuple[str, ...] = ("/webhooks/", "/static/")
-_GATE_EXEMPT_EXACT: frozenset[str] = frozenset({"/health"})
+_GATE_EXEMPT_EXACT: frozenset[str] = frozenset({"/health", "/healthz", "/readyz"})
 
 # Paths exempt from the MASTER-KEY SESSION check only (IP/origin checks still
 # apply): the API and MCP surfaces authenticate via the API-key middleware,
@@ -174,16 +174,19 @@ def build_gate(store: AppSettingsStore) -> Gate:
         if _is_disabled():
             return await call_next(request)
 
-        cfg = await store.snapshot()
         path = request.url.path
 
-        # The login route is always reachable so the operator can sign in.
-        if path.startswith("/settings/login"):
+        # Checked before the settings snapshot so probes still answer when the database is down.
+        # The login route is always reachable so the operator can sign in. Liveness, HMAC-verified
+        # webhooks, and static assets bypass the gate entirely — see _GATE_EXEMPT_* rationale.
+        if (
+            path.startswith("/settings/login")
+            or path in _GATE_EXEMPT_EXACT
+            or path.startswith(_GATE_EXEMPT_PREFIXES)
+        ):
             return await call_next(request)
-        # Liveness, HMAC-verified webhooks, and static assets bypass the gate
-        # entirely — see _GATE_EXEMPT_* rationale above.
-        if path in _GATE_EXEMPT_EXACT or path.startswith(_GATE_EXEMPT_PREFIXES):
-            return await call_next(request)
+
+        cfg = await store.snapshot()
 
         try:
             _check(request, cfg)

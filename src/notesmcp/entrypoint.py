@@ -102,12 +102,25 @@ def _run_stdio() -> None:
     asyncio.run(_stdio_async())
 
 
+def maybe_start_stdio_sync(service: Any, settings: Settings) -> None:
+    """Start the background sync loop for a stdio session unless a central server owns syncing.
+
+    Every stdio session shares one SQLite file; with several sessions (or devices pointing at a
+    central ``/mcp``) each loop would duplicate the others' provider calls.
+    """
+    if not isinstance(service, AggregatorService):
+        return
+    if settings.stdio_background_sync:
+        service.start_background_sync()
+    else:
+        logger.info("stdio_background_sync_disabled")
+
+
 async def _stdio_async() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
     service, master_key = await build_service(settings)
-    if isinstance(service, AggregatorService):
-        service.start_background_sync()
+    maybe_start_stdio_sync(service, settings)
     # Same create_app() the web mode uses — the ONLY difference between the
     # two modes is the mount_mcp transport arg on the next line. HTTP
     # middleware and web routes are registered but nothing listens on them

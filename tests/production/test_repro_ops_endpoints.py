@@ -1,0 +1,87 @@
+"""Reproductions for production-deployment-plan P8 (health/readiness/metrics) and P2 (stdio sync)."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.config import Settings
+from notesmcp.security import api_keys as ak
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NOTESMCP_REQUIRE_AUTH", raising=False)
+
+
+def test_p8_healthz_is_a_liveness_probe(client: TestClient) -> None:
+    r = client.get("/healthz")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
+
+
+def test_p8_readyz_reports_database_and_source_counts(client: TestClient) -> None:
+    r = client.get("/readyz")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "ready"
+    assert body["database"] == "ok"
+    assert set(body["sources"]) == {"ok", "stale", "failing"}
+
+
+def test_p8_readyz_is_503_when_the_database_is_unavailable(client: TestClient) -> None:
+    service = client.app.state.service
+    asyncio.run(service.cache.close())
+    r = client.get("/readyz")
+    assert r.status_code == 503
+    assert r.json()["database"] == "unavailable"
+
+
+def test_p8_metrics_expose_sync_lag_and_item_counts(client: TestClient) -> None:
+    text = client.get("/metrics").text
+    assert "notesmcp_source_items_cached" in text
+    assert "notesmcp_source_last_sync_age_seconds" in text
+    assert "notesmcp_sse_subscribers" in text
+    assert "http_request_duration_seconds" in text or "http_requests_total" in text
+
+
+def test_p8_metrics_require_a_key_in_production_mode(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label="prom")).token
+    monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
+    assert client.get("/metrics").status_code == 401
+    ok = client.get("/metrics", headers={"Authorization": f"Bearer {token}"})
+    assert ok.status_code == 200
+    # Probes stay open so load balancers and uptime monitors need no secret.
+    assert client.get("/healthz").status_code == 200
+    assert client.get("/readyz").status_code == 200
+
+
+def test_p2_stdio_background_sync_can_be_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NOTESMCP_STDIO_BACKGROUND_SYNC", raising=False)
+    assert Settings().stdio_background_sync is True
+    monkeypatch.setenv("NOTESMCP_STDIO_BACKGROUND_SYNC", "0")
+    assert Settings().stdio_background_sync is False
+
+
+async def test_p2_stdio_skips_the_sync_loop_when_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from notesmcp import entrypoint
+
+    started: list[str] = []
+
+    class _Svc(entrypoint.AggregatorService):  # type: ignore[misc]
+        def __init__(self) -> None:  # no real wiring needed
+            pass
+
+        def start_background_sync(self) -> None:
+            started.append("sync")
+
+    svc = _Svc()
+    entrypoint.maybe_start_stdio_sync(svc, Settings(stdio_background_sync=False))
+    assert started == []
+    entrypoint.maybe_start_stdio_sync(svc, Settings(stdio_background_sync=True))
+    assert started == ["sync"]

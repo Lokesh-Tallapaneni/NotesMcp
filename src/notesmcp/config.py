@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     display_timezone: str = Field(default_factory=_default_timezone)
     web_host: str = "127.0.0.1"
     web_port: int = 8765
+    # With a central server, stdio sessions should not each run their own background sync.
+    stdio_background_sync: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["text", "json"] = "text"
     github_token: str | None = None

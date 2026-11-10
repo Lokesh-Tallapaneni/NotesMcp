@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Gauge, generate_latest
 from veloce import (
     CSPMiddleware,
     FixedWindow,
     GZipMiddleware,
+    JSONResponse,
     Jinja2Templates,
     RateLimitMiddleware,
     Request,
@@ -256,6 +257,78 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
             raise
 
 
+_GAUGES_ATTR = "runtime_gauges"
+
+
+def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge]:
+    gauges: dict[str, Gauge] | None = getattr(app.state, _GAUGES_ATTR, None)
+    if gauges is None:
+        gauges = {
+            "items": Gauge(
+                "notesmcp_source_items_cached",
+                "Items cached per source",
+                ["source"],
+                registry=registry,
+            ),
+            "age": Gauge(
+                "notesmcp_source_last_sync_age_seconds",
+                "Seconds since the source last synced",
+                ["source"],
+                registry=registry,
+            ),
+            "failing": Gauge(
+                "notesmcp_source_failing",
+                "1 when the source's last sync failed",
+                ["source"],
+                registry=registry,
+            ),
+            "sse": Gauge(
+                "notesmcp_sse_subscribers", "Connected SSE subscribers", registry=registry
+            ),
+        }
+        setattr(app.state, _GAUGES_ATTR, gauges)
+    return gauges
+
+
+async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> None:
+    """Scrape-time snapshot of sync lag, cache size and SSE load (aggregator mode only)."""
+    gauges = _runtime_gauges(app, registry)
+    service = app.state.service
+    if not isinstance(service, AggregatorService):
+        return
+    gauges["sse"].set(service.event_subscriber_count())
+    for card in await service.list_sources():
+        if card.unconfigured:
+            continue
+        gauges["items"].labels(card.name).set(card.items_total)
+        if card.last_sync_age_secs is not None:
+            gauges["age"].labels(card.name).set(card.last_sync_age_secs)
+        gauges["failing"].labels(card.name).set(1 if card.health == "red" else 0)
+
+
+async def _readiness(app: Veloce) -> Response:
+    """Ready when the database answers; stale or failing sources degrade but do not fail."""
+    service = app.state.service
+    counts = {"ok": 0, "stale": 0, "failing": 0}
+    try:
+        if isinstance(service, AggregatorService):
+            async with service.cache.connect() as conn:
+                await conn.execute("SELECT 1")
+            for card in await service.list_sources():
+                if card.unconfigured or not card.is_remote:
+                    continue
+                state = {"red": "failing", "amber": "stale"}.get(card.health, "ok")
+                counts[state] += 1
+    except Exception:
+        logger.exception("readiness_check_failed")
+        return JSONResponse(
+            {"status": "unavailable", "database": "unavailable", "sources": counts},
+            status_code=503,
+        )
+    status = "ready" if not (counts["stale"] or counts["failing"]) else "degraded"
+    return JSONResponse({"status": status, "database": "ok", "sources": counts})
+
+
 def _install_observability(app: Veloce) -> CollectorRegistry:
     """Wire up /health, /metrics, access log, and Prometheus hooks.
 
@@ -287,11 +360,22 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
     async def _health() -> dict[str, str]:
         return {"status": "ok"}
 
+    # Liveness (process is up) and readiness (database reachable) probes for load balancers and
+    # uptime monitors. Neither needs a key and neither reveals item or source names.
+    @app.get("/healthz", exclude_middleware=["ratelimit"])
+    async def _healthz() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/readyz", exclude_middleware=["ratelimit"])
+    async def _readyz() -> Response:
+        return await _readiness(app)
+
     metrics_registry = CollectorRegistry()
     app.state.metrics_registry = metrics_registry
 
     @app.get("/metrics", exclude_middleware=["ratelimit"])
     async def _metrics() -> Response:
+        await _refresh_runtime_gauges(app, metrics_registry)
         return Response(
             body=generate_latest(metrics_registry),
             content_type=CONTENT_TYPE_LATEST,
@@ -299,7 +383,9 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
 
     instrument_access_log(app, json=True)
     instrument_with_prometheus(
-        app, registry=metrics_registry, exclude_routes=("/health", "/metrics")
+        app,
+        registry=metrics_registry,
+        exclude_routes=("/health", "/healthz", "/readyz", "/metrics"),
     )
 
     def _elevate_error_logs(m: RequestMetrics) -> None:

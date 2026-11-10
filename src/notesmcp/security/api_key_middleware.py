@@ -54,8 +54,16 @@ _MCP_EXACT: Final[str] = "/mcp"
 _MCP_PREFIX: Final[str] = "/mcp/"
 
 
+_METRICS_PATH: Final[str] = "/metrics"
+
+
 def _is_gated_path(path: str) -> bool:
-    return path.startswith(_API_PREFIX) or path == _MCP_EXACT or path.startswith(_MCP_PREFIX)
+    return (
+        path.startswith(_API_PREFIX)
+        or path == _MCP_EXACT
+        or path.startswith(_MCP_PREFIX)
+        or path == _METRICS_PATH
+    )
 
 
 # Hosts considered "same process / same machine" for the trust model.
