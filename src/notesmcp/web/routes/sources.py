@@ -37,6 +37,7 @@ from notesmcp.operations.serialization import (
     serialize_source_status,
     serialize_sync_result,
 )
+from notesmcp.security.scope import require_scope
 from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pagination import clip_limit, clip_offset
@@ -189,6 +190,7 @@ async def api_sync_all(request: Request, agg: _Agg) -> Response:
 
     No response body → no pydantic model.
     """
+    require_scope("admin")
     _spawn_bg(request.app, agg.sync_all())
     return Response(status_code=202)
 
@@ -239,6 +241,7 @@ async def sync_source(
     name: Annotated[str, Body(embed=True)],
 ) -> SyncResultResponse:
     """Start a sync for one source; returns its result if quick, else outcome ``running``."""
+    require_scope("admin")
     agg.require_source(name)
     task = _spawn_bg(request.app, agg.sync_source(name))
     result = await _await_briefly(task, SYNC_INLINE_WAIT_SECS)
@@ -249,6 +252,7 @@ async def sync_source(
 @router.post("/api/sync-all")
 async def sync_all(request: Request, agg: _Agg) -> SyncResultsMapResponse:
     """Fan-out sync across every configured remote source; slow syncs finish in the background."""
+    require_scope("admin")
     task = _spawn_bg(request.app, agg.sync_all())
     results = await _await_briefly(task, SYNC_INLINE_WAIT_SECS)
     if results is None:

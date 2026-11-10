@@ -30,6 +30,7 @@ import asyncio
 import logging
 import sys
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -88,9 +89,18 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="Print resolved settings (redacted) + run migrations, then exit.",
     )
+    parser.add_argument(
+        "--scope",
+        choices=("read", "write", "admin"),
+        default="write",
+        help="Scope for --mint-key (default: write).",
+    )
+    parser.add_argument(
+        "--expires-days", type=int, default=None, help="Make the --mint-key key expire."
+    )
     args = parser.parse_args(argv)
     if args.mint_key:
-        _run_mint_key(args.mint_key)
+        _run_mint_key(args.mint_key, args.scope, args.expires_days)
     elif args.backup:
         _run_with_cache(lambda cache: cache.backup_to(Path(args.backup)))
         print(f"backup written to {args.backup}")
@@ -252,7 +262,7 @@ def _run_with_cache(action: Callable[[Any], Awaitable[None]]) -> None:
 # --- key minting ------------------------------------------------------------
 
 
-def _run_mint_key(label: str) -> None:
+def _run_mint_key(label: str, scope: str = "write", expires_days: int | None = None) -> None:
     """Mint an API key before the server is reachable from other devices."""
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.security import api_keys
@@ -262,7 +272,10 @@ def _run_mint_key(label: str) -> None:
         await cache.open()
         await cache.migrate()
         try:
-            return (await api_keys.mint(cache, label=label)).token
+            expires_at = datetime.now(UTC) + timedelta(days=expires_days) if expires_days else None
+            return (
+                await api_keys.mint(cache, label=label, scope=scope, expires_at=expires_at)
+            ).token
         finally:
             await cache.close()
 

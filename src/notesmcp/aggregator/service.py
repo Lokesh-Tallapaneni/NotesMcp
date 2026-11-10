@@ -42,6 +42,7 @@ from notesmcp.core.views import (
     SearchHit,
     TodayBuckets,
 )
+from notesmcp.security.scope import require_scope
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.background_sync import BackgroundSync
@@ -272,6 +273,7 @@ class AggregatorService:
         return await self._sync.sync_all()
 
     async def rebuild_source(self, name: str) -> None:
+        require_scope("admin")
         await self._sync.rebuild_source(name)
 
     def stale_secs_for(self, name: str) -> int:

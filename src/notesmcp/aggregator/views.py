@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -392,7 +392,14 @@ class ViewsCollaborator:
             kind, when = classify_activity(it)
             events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
         events.sort(key=lambda e: e.occurred_at, reverse=True)
-        return events[:limit]
+        events = events[:limit]
+        latest = await self._cache.latest_changes([str(e.item_id) for e in events])
+        return [
+            replace(e, actor=str(latest[str(e.item_id)]["actor_label"]))
+            if str(e.item_id) in latest
+            else e
+            for e in events
+        ]
 
     async def agent_context(self) -> AgentContext:
         """Compose a single LLM-friendly briefing across all sources.

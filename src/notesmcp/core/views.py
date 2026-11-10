@@ -37,6 +37,7 @@ class ActivityEvent:
     item_id: ItemId
     title: str
     occurred_at: datetime
+    actor: str | None = None  # label of the API key (or "local") that last changed the item
 
 
 @dataclass(slots=True, frozen=True)

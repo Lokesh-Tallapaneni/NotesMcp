@@ -63,6 +63,12 @@ class APIKey:
     created_at: str
     last_used_at: str | None
     revoked_at: str | None
+    scope: str = "admin"
+    expires_at: str | None = None
+
+    @property
+    def is_expired(self) -> bool:
+        return self.expires_at is not None and self.expires_at <= _now_iso()
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,10 +148,22 @@ def parse_token(raw: str) -> tuple[str, str] | None:
     return prefix, secret
 
 
-async def mint(cache: UnifiedCache, *, label: str) -> MintedKey:
-    """Generate and persist a new key. Returns the secret exactly once."""
+async def mint(
+    cache: UnifiedCache,
+    *,
+    label: str,
+    scope: str = "write",
+    expires_at: datetime | None = None,
+) -> MintedKey:
+    """Generate and persist a new key. Returns the secret exactly once.
+
+    ``scope`` is ``read`` (queries only), ``write`` (also create/edit/message) or ``admin``
+    (also sync and source management). ``expires_at`` makes the key stop working at that time.
+    """
     if not label or not label.strip():
         raise ValueError("label must be non-empty")
+    if scope not in {"read", "write", "admin"}:
+        raise ValueError(f"scope must be read, write or admin (got {scope!r})")
     label = label.strip()
     # Prefix has its own 48-bit entropy so collisions are negligible; retry
     # at the SQL layer if one ever fires.
@@ -154,11 +172,19 @@ async def mint(cache: UnifiedCache, *, label: str) -> MintedKey:
     secret_hash = _hash_secret(secret)
     async with cache.connect() as conn:
         await conn.execute(
-            "INSERT INTO api_keys (prefix, secret_sha256, label, created_at) VALUES (?, ?, ?, ?)",
-            (prefix, secret_hash, label, _now_iso()),
+            "INSERT INTO api_keys (prefix, secret_sha256, label, created_at, scope, expires_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                prefix,
+                secret_hash,
+                label,
+                _now_iso(),
+                scope,
+                expires_at.astimezone(UTC).isoformat() if expires_at else None,
+            ),
         )
     token = f"{_TOKEN_PREFIX}{prefix}{_SEP}{secret}"
-    logger.info("api_key_minted", extra={"prefix": prefix, "label": label})
+    logger.info("api_key_minted", extra={"prefix": prefix, "label": label, "scope": scope})
     return MintedKey(prefix=prefix, secret=secret, label=label, token=token)
 
 
@@ -184,19 +210,21 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
     now_mono = time.monotonic()
     cached = _VERIFY_CACHE.get(secret_hash)
     if cached is not None and cached[1] > now_mono:
-        return cached[0]
+        return None if cached[0].is_expired else cached[0]
 
     async with cache.connect() as conn:
         async with conn.execute(
-            "SELECT secret_sha256, label, created_at, last_used_at, revoked_at "
+            "SELECT secret_sha256, label, created_at, last_used_at, revoked_at, scope, expires_at "
             "FROM api_keys WHERE prefix=? AND revoked_at IS NULL",
             (prefix,),
         ) as cur:
             row = await cur.fetchone()
         if row is None:
             return None
-        stored_hash, label, created_at, _last_used_at, revoked_at = row
+        stored_hash, label, created_at, _last_used_at, revoked_at, scope, expires_at = row
         if not hmac.compare_digest(bytes(stored_hash), secret_hash):
+            return None
+        if expires_at is not None and str(expires_at) <= _now_iso():
             return None
         # Stamp last_used_at. Best-effort; a failure here shouldn't deny access.
         now = _now_iso()
@@ -215,6 +243,8 @@ async def verify(cache: UnifiedCache, *, token: str) -> APIKey | None:
             created_at=created_at,
             last_used_at=now,
             revoked_at=revoked_at,
+            scope=str(scope),
+            expires_at=str(expires_at) if expires_at else None,
         )
         _trim_verify_cache_if_full()
         _VERIFY_CACHE[secret_hash] = (key, now_mono + _VERIFY_TTL_SECS)
@@ -226,7 +256,7 @@ async def list_keys(cache: UnifiedCache) -> list[APIKey]:
     async with (
         cache.connect() as conn,
         conn.execute(
-            "SELECT prefix, label, created_at, last_used_at, revoked_at "
+            "SELECT prefix, label, created_at, last_used_at, revoked_at, scope, expires_at "
             "FROM api_keys ORDER BY revoked_at IS NULL DESC, created_at DESC"
         ) as cur,
     ):
@@ -238,8 +268,10 @@ async def list_keys(cache: UnifiedCache) -> list[APIKey]:
             created_at=str(created_at),
             last_used_at=str(last_used_at) if last_used_at else None,
             revoked_at=str(revoked_at) if revoked_at else None,
+            scope=str(scope),
+            expires_at=str(expires_at) if expires_at else None,
         )
-        for (prefix, label, created_at, last_used_at, revoked_at) in rows
+        for (prefix, label, created_at, last_used_at, revoked_at, scope, expires_at) in rows
     ]
 
 

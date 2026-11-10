@@ -32,6 +32,7 @@ from notesmcp.web.guards import require_aggregator
 from notesmcp.web.schemas import (
     ItemDetailResponse,
     ItemResponse,
+    LastChangeResponse,
     OkResponse,
     RelationshipsResponse,
 )
@@ -137,8 +138,10 @@ async def item_page(
     source = str(raw.get("source") or "local") if raw else "local"
     multi_source = isinstance(svc, AggregatorService) and len(svc.sources) > 1
     rels = None
+    last_change: dict[str, Any] | None = None
     wikilinks: dict[str, list[str]] | None = None
     if isinstance(svc, AggregatorService):
+        last_change = (await svc.cache.latest_changes([item_id])).get(item_id)
         rels = await svc.item_relationships(view.item.id)
         wikilinks = await svc.resolve_titles(extract_wikilink_titles(view.item.body))
     external_url = str(raw.get("external_url") or "") if raw else ""
@@ -161,6 +164,7 @@ async def item_page(
             "multi_source": multi_source,
             "rendered_body": render_markdown(view.item.body, wikilinks),
             "rels": rels,
+            "last_change": last_change,
             "links": links,
             "link_types": list(LinkType),
             "source": source,
@@ -193,7 +197,15 @@ async def get_item(
         if isinstance(svc, AggregatorService)
         else None
     )
+    last_changed = None
+    if isinstance(svc, AggregatorService):
+        latest = (await svc.cache.latest_changes([str(view.item.id)])).get(str(view.item.id))
+        if latest is not None:
+            last_changed = LastChangeResponse(
+                actor=str(latest["actor_label"]), op=str(latest["op"]), at=str(latest["at"])
+            )
     return ItemDetailResponse(
+        last_changed=last_changed,
         item=serialize_item(view.item),
         project_name=view.project_name,
         tag_names=list(view.tag_names),

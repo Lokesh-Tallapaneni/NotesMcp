@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Final
 from veloce import JSONResponse, Request, Response
 
 from notesmcp.security.api_keys import has_any_active_key, verify
+from notesmcp.security.scope import Actor, acting_as
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -241,16 +242,20 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                     status_code=403,
                 )
             token = _extract_token(request)
+            actor = Actor(prefix="local", label="local", scope="admin")
             if token is not None:
                 key = await verify(cache, token=token)
                 if key is not None:
                     request.state.api_key_prefix = key.prefix
-            return await call_next(request)
+                    actor = Actor(prefix=key.prefix, label=key.label, scope=key.scope)
+            with acting_as(actor):
+                return await call_next(request)
 
         any_active = await has_any_active_key(cache)
         if not any_active:
             if _unauthenticated_allowed():
-                return await call_next(request)
+                with acting_as(Actor(prefix="anonymous", label="anonymous", scope="admin")):
+                    return await call_next(request)
             return JSONResponse(
                 {
                     "code": "no_api_keys",
@@ -286,7 +291,8 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         # Stash the verified key on request.state so downstream handlers can
         # audit which key did what without re-parsing the header.
         request.state.api_key_prefix = key.prefix
-        return await call_next(request)
+        with acting_as(Actor(prefix=key.prefix, label=key.label, scope=key.scope)):
+            return await call_next(request)
 
     return gate
 

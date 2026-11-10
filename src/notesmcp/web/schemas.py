@@ -344,6 +344,14 @@ class RelationshipsResponse(BaseModel):
     is_blocked: bool
 
 
+class LastChangeResponse(BaseModel):
+    """Who last changed an item, how, and when (from the change log)."""
+
+    actor: str
+    op: str
+    at: str
+
+
 class ItemDetailResponse(BaseModel):
     """GET /api/items/{id} — item plus project name, tag names, dependency edges."""
 
@@ -355,6 +363,7 @@ class ItemDetailResponse(BaseModel):
     id: str
     title: str
     relationships: RelationshipsResponse | None = None
+    last_changed: LastChangeResponse | None = None
 
 
 class LinkedItemResponse(BaseModel):

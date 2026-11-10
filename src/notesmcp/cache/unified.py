@@ -221,6 +221,7 @@ class UnifiedCache(SqliteCacheBase):
 
     def __init__(self, *, path: str) -> None:
         super().__init__(path=Path(path))
+        self._change_writes = 0
 
     async def migrate(self) -> None:
         await self._align_legacy_unified_columns()
@@ -678,6 +679,57 @@ class UnifiedCache(SqliteCacheBase):
         await conn.execute(
             "DELETE FROM sync_checkpoints WHERE key = ? OR key LIKE ?", (source, f"{source}:%")
         )
+
+    async def record_item_change(
+        self,
+        *,
+        item_id: str,
+        op: str,
+        actor_prefix: str,
+        actor_label: str,
+        request_id: str | None,
+    ) -> None:
+        """Append one row to the change log; rows older than 90 days are pruned now and then."""
+        conn = self._require_conn()
+        now = datetime.now(UTC)
+        await conn.execute(
+            "INSERT INTO item_changes (item_id, op, actor_prefix, actor_label, request_id, at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (item_id, op, actor_prefix, actor_label, request_id, now.isoformat()),
+        )
+        self._change_writes += 1
+        if self._change_writes % 200 == 0:
+            await conn.execute(
+                "DELETE FROM item_changes WHERE at < ?", ((now - timedelta(days=90)).isoformat(),)
+            )
+
+    async def list_item_changes(self, item_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        """Changes to one item, newest first."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT * FROM item_changes WHERE item_id = ? ORDER BY id DESC LIMIT ?",
+            (item_id, limit),
+        ) as cur:
+            return [dict(r) async for r in cur]
+
+    async def latest_changes(self, item_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """The most recent change per item, for list views that show who touched what."""
+        if not item_ids:
+            return {}
+        conn = self._require_conn()
+        out: dict[str, dict[str, Any]] = {}
+        for start in range(0, len(item_ids), 500):
+            chunk = item_ids[start : start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            async with conn.execute(
+                "SELECT c.* FROM item_changes c JOIN ("
+                f"SELECT item_id, MAX(id) AS mid FROM item_changes WHERE item_id IN ({placeholders}) "
+                "GROUP BY item_id) m ON m.mid = c.id",
+                chunk,
+            ) as cur:
+                async for row in cur:
+                    out[str(row["item_id"])] = dict(row)
+        return out
 
     async def get_idempotent_item_id(self, key: str) -> str | None:
         """Item id recorded for an idempotency key, or None."""

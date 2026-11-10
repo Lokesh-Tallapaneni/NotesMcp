@@ -44,6 +44,7 @@ from notesmcp.core.models import (
 )
 from notesmcp.core.relationships import Graph, Node, would_create_parent_cycle
 from notesmcp.core.wikilinks import extract_wikilink_titles
+from notesmcp.security.scope import current_actor, current_request_id, guard_methods
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
@@ -74,6 +75,74 @@ def validate_idempotency_key(key: str) -> str:
     return cleaned
 
 
+# Item operations whose first argument is the item id unless noted in _ITEM_ARG.
+_LOGGED_OPS = frozenset(
+    {
+        "add_item",
+        "update_item",
+        "set_body",
+        "archive_item",
+        "mark_done",
+        "mark_undone",
+        "snooze",
+        "set_due",
+        "add_comment",
+        "set_assignee",
+        "set_remote_status",
+        "add_remote_label",
+        "remove_remote_label",
+        "set_project",
+        "add_tags",
+        "remove_tags",
+        "add_dependency",
+        "remove_dependency",
+        "set_parent",
+        "link_items",
+        "unlink_items",
+    }
+)
+_ITEM_ARG = {
+    "add_dependency": ("blocked_id", 1),
+    "remove_dependency": ("blocked_id", 1),
+    "link_items": ("from_item_id", None),
+    "unlink_items": ("from_item_id", None),
+}
+
+
+async def _record_change(
+    self: WritesCollaborator, op: str, args: tuple[Any, ...], kwargs: dict[str, Any], result: Any
+) -> None:
+    """After a successful item write, log which key made it (see security.scope)."""
+    if op not in _LOGGED_OPS:
+        return
+    if op == "add_item":
+        item_id = str(getattr(result, "id", "") or "")
+    else:
+        name, position = _ITEM_ARG.get(op, ("item_id", 0))
+        raw = kwargs.get(name)
+        if raw is None and position is not None and len(args) > position:
+            raw = args[position]
+        if raw is None and args and name != "from_item_id":
+            raw = args[0]
+        item_id = str(raw or "")
+    if not item_id:
+        return
+    actor = current_actor()
+    await self._cache.record_item_change(
+        item_id=item_id,
+        op=op,
+        actor_prefix=actor.prefix if actor else "system",
+        actor_label=actor.label if actor else "system",
+        request_id=current_request_id(),
+    )
+
+
+@guard_methods(
+    needed="write",
+    read_only=frozenset({"list_links", "get_project"}),
+    skip=frozenset({"refresh_wikilinks"}),
+    after=_record_change,
+)
 class WritesCollaborator:
     """All item / project / tag / link / dependency mutations plus row writers."""
 
