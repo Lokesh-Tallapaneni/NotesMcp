@@ -671,9 +671,9 @@ class UnifiedCache(SqliteCacheBase):
         text: str,
         *,
         limit: int,
-        offset: int,
         source: str | None,
-        filters: SearchFilters | None,
+        offset: int = 0,
+        filters: SearchFilters | None = None,
     ) -> list[dict[str, Any]]:
         """Substring fallback; wildcards in user text are escaped to literals."""
         conn = self._require_conn()
