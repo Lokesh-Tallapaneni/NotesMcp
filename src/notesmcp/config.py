@@ -83,6 +83,10 @@ class Settings(BaseSettings):
     display_timezone: str = Field(default_factory=_default_timezone)
     web_host: str = "127.0.0.1"
     web_port: int = 8765
+    # Per-run bounds for provider syncs. A run that reaches either limit stops cleanly, reports
+    # "partial", and the next run resumes from its checkpoint.
+    sync_max_items_per_run: int = 5000
+    sync_deadline_secs: int = 120
     # With a central server, stdio sessions should not each run their own background sync.
     stdio_background_sync: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

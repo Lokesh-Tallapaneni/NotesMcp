@@ -30,6 +30,7 @@ from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.sources._budget import Checkpoint, SyncBudget
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -127,12 +128,30 @@ class NotionSource:
         return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
+        budget = SyncBudget.from_settings(self._settings)
+        checkpoint = Checkpoint(self._cache, self.name)
         async with track_sync(self.name, logger) as state:
             await self._ensure_open()
-            pages = await self._client.query_database(self._database_id)
-            for page in pages:
-                await self._upsert_page(page, identity)
-                state.upserted += 1
+            resume_from = since.isoformat() if since is not None else await checkpoint.get()
+            flt = (
+                {"timestamp": "last_edited_time", "last_edited_time": {"on_or_after": resume_from}}
+                if resume_from
+                else None
+            )
+            # Oldest edit first, so the checkpoint only ever moves forward over stored pages.
+            sorts = [{"timestamp": "last_edited_time", "direction": "ascending"}]
+            async for page_set in self._client.iter_database_pages(
+                self._database_id, filter=flt, sorts=sorts
+            ):
+                for page in page_set:
+                    await self._upsert_page(page, identity)
+                    state.upserted += 1
+                if page_set and since is None:
+                    await checkpoint.advance(str(page_set[-1]["last_edited_time"]))
+                budget.spend(len(page_set))
+                if budget.exhausted:
+                    state.partial = True
+                    break
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error

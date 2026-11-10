@@ -561,6 +561,31 @@ class UnifiedCache(SqliteCacheBase):
         conn = self._require_conn()
         await conn.execute("INSERT INTO items_fts(items_fts) VALUES ('optimize')")
 
+    async def get_sync_checkpoint(self, key: str) -> str | None:
+        """How far a source has ingested, or None before its first run completes a page."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT checkpoint FROM sync_checkpoints WHERE key = ?", (key,)
+        ) as cur:
+            row = await cur.fetchone()
+        return str(row["checkpoint"]) if row else None
+
+    async def set_sync_checkpoint(self, key: str, checkpoint: str) -> None:
+        conn = self._require_conn()
+        await conn.execute(
+            "INSERT INTO sync_checkpoints (key, checkpoint, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET checkpoint = excluded.checkpoint, "
+            "updated_at = excluded.updated_at",
+            (key, checkpoint, datetime.now(UTC).isoformat()),
+        )
+
+    async def clear_sync_checkpoints(self, source: str) -> None:
+        """Forget progress for ``source`` (and its per-repo keys) so the next sync is a full one."""
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM sync_checkpoints WHERE key = ? OR key LIKE ?", (source, f"{source}:%")
+        )
+
     async def get_idempotent_item_id(self, key: str) -> str | None:
         """Item id recorded for an idempotency key, or None."""
         conn = self._require_conn()

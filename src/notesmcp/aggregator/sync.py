@@ -104,6 +104,7 @@ class SyncCollaborator:
                 credential_store=self._credential_store,
             )
             old = self._sources[name]
+            await self._cache.clear_sync_checkpoints(name)
             await _safe_close(old)
             self._sources[name] = new[name]
             logger.info("rebuilt_source", extra={"source": name})

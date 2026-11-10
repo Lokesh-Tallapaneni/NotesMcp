@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import logging
+from collections.abc import AsyncIterator
 from typing import Any, ClassVar
 
 import httpx
@@ -162,9 +163,17 @@ class _AzureClient(HttpClientBase):
             content_type="application/json-patch+json",
         )
 
-    async def wiql(self, query: str) -> list[int]:
-        """Run a WIQL query, return work-item IDs."""
-        resp = await self.post_json("/wit/wiql", json={"query": query})
+    async def wiql(self, query: str, *, top: int | None = None) -> list[int]:
+        """Run a WIQL query, return work-item IDs (at most ``top`` when given).
+
+        Azure rejects queries that match more than 20,000 items, so callers bound the result with
+        ``$top`` and walk the project in ChangedDate order instead.
+        """
+        resp = await self.post_json(
+            "/wit/wiql",
+            json={"query": query},
+            **({"params": {"$top": top}} if top is not None else {}),
+        )
         if resp.status_code != 200:
             raise AdapterError(
                 backend=self._BACKEND,
@@ -174,8 +183,14 @@ class _AzureClient(HttpClientBase):
         return [int(w["id"]) for w in body.get("workItems", [])]
 
     async def get_work_items(self, ids: list[int]) -> list[dict[str, Any]]:
-        """Batch-fetch work items by id (chunks of 200, $expand=all)."""
+        """Batch-fetch work items by id (chunks of 200, $expand=all), collected into one list."""
         results: list[dict[str, Any]] = []
+        async for batch in self.iter_work_items(ids):
+            results.extend(batch)
+        return results
+
+    async def iter_work_items(self, ids: list[int]) -> AsyncIterator[list[dict[str, Any]]]:
+        """Yield work items one 200-id batch at a time so callers can store as they go."""
         for start in range(0, len(ids), 200):
             chunk = ids[start : start + 200]
             if not chunk:
@@ -192,5 +207,4 @@ class _AzureClient(HttpClientBase):
                     backend=self._BACKEND,
                     message=f"batch work-item fetch failed: {resp.status_code}",
                 )
-            results.extend(resp.json().get("value", []))
-        return results
+            yield list(resp.json().get("value", []))

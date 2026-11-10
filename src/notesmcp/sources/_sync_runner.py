@@ -53,6 +53,8 @@ class _SyncRunState:
         )
     )
     last_error: str | None = None
+    # Set by the source when it stopped at its item/time budget with work remaining.
+    partial: bool = False
 
 
 @asynccontextmanager
@@ -97,7 +99,7 @@ async def track_sync(
         items_upserted=state.upserted,
         items_deleted=state.deleted,
         duration_ms=ms_since(t0),
-        outcome="ok",
+        outcome="partial" if state.partial else "ok",
     )
 
 

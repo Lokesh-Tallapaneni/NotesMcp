@@ -15,7 +15,7 @@ import hmac
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -27,6 +27,7 @@ from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.sources._budget import Checkpoint, SyncBudget
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -115,11 +116,18 @@ class GitHubSource:
         return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
+        budget = SyncBudget.from_settings(self._settings)
         async with track_sync(self.name, logger) as state, self._http() as http:
             for owner_or_repo in self._parse_owners():
                 repos = await self._resolve_repos(http, owner_or_repo)
                 for repo_full in repos:
-                    state.upserted += await self._sync_repo(http, repo_full, identity, since)
+                    # Always finish one page of work per run, so a tiny budget still progresses.
+                    if budget.exhausted and budget.items > 0:
+                        state.partial = True  # untouched repos wait for the next run
+                        break
+                    count, more = await self._sync_repo(http, repo_full, identity, since, budget)
+                    state.upserted += count
+                    state.partial = state.partial or more
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
@@ -433,6 +441,33 @@ class GitHubSource:
         self._record_rate_limit(resp)
         return resp
 
+    async def _iter_pages(
+        self,
+        http: httpx.AsyncClient,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+    ) -> AsyncIterator[list[Any]]:
+        """Yield one page at a time, following ``Link: rel="next"`` (nothing is accumulated)."""
+        next_url: str | None = path
+        next_params: dict[str, Any] | None = params
+        while next_url is not None:
+            resp = await self._get(http, next_url, params=next_params)
+            if resp.status_code != 200:
+                raise AdapterError(
+                    backend="github",
+                    message=f"unexpected status {resp.status_code} for {next_url}",
+                )
+            body = resp.json()
+            if not isinstance(body, list):
+                raise AdapterError(
+                    backend="github",
+                    message=f"expected list response from {next_url}",
+                )
+            yield body
+            next_url = _parse_next_link(resp.headers.get("Link"))
+            next_params = None  # follow-up URL already carries query
+
     async def _get_all(
         self,
         http: httpx.AsyncClient,
@@ -476,20 +511,38 @@ class GitHubSource:
         repo_full: str,
         identity: str | None,
         since: datetime | None,
-    ) -> int:
+        budget: SyncBudget,
+    ) -> tuple[int, bool]:
+        """Stream one repo's issues oldest-change-first, checkpointing after every page.
+
+        Returns ``(items upserted, stopped early with more to fetch)``. The next run resumes from
+        the checkpoint, so nothing is re-fetched and memory holds a single page.
+        """
         owner, repo = repo_full.split("/", 1)
-        params: dict[str, Any] = {"state": "all", "per_page": 100}
-        if since is not None:
-            params["since"] = since.isoformat()
-        issues = await self._get_all(http, f"/repos/{owner}/{repo}/issues", params=params)
+        checkpoint = Checkpoint(self._cache, f"github:{repo_full}")
+        params: dict[str, Any] = {
+            "state": "all",
+            "per_page": 100,
+            "sort": "updated",
+            "direction": "asc",
+        }
+        resume_from = since.isoformat() if since is not None else await checkpoint.get()
+        if resume_from is not None:
+            params["since"] = resume_from
         count = 0
-        for issue in issues:
-            # /issues includes PRs; skip them so we don't pollute the cache.
-            if issue.get("pull_request") is not None:
-                continue
-            await self._upsert_issue(issue, identity, repo_full=repo_full, http=http)
-            count += 1
-        return count
+        async for page in self._iter_pages(http, f"/repos/{owner}/{repo}/issues", params=params):
+            for issue in page:
+                # /issues includes PRs; skip them so we don't pollute the cache.
+                if issue.get("pull_request") is not None:
+                    continue
+                await self._upsert_issue(issue, identity, repo_full=repo_full, http=http)
+                count += 1
+            if page and since is None:
+                await checkpoint.advance(str(page[-1]["updated_at"]))
+            budget.spend(len(page))
+            if budget.exhausted:
+                return count, True
+        return count, False
 
     async def _upsert_issue(
         self,
