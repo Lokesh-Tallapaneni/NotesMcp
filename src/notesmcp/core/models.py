@@ -214,6 +214,8 @@ class ItemQuery:
     ready_only: bool = False
     # Only items with no project (the inbox), filtered in SQL.
     no_project: bool = False
+    # Keyset cursor: (sort value, id) of the last row already seen, in the query ordering.
+    after: tuple[str, str] | None = None
     limit: int = 100
     offset: int = 0
     order_by: OrderBy = "updated"

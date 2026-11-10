@@ -10,10 +10,18 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import TagId, as_project_id
-from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
+from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Order, OrderBy
 from notesmcp.operations.serialization import serialize_agent_context, serialize_item
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
-from notesmcp.web.pagination import DEFAULT_LIMIT, MAX_LIMIT, clip_limit, clip_offset
+from notesmcp.web.guards import require_aggregator
+from notesmcp.web.pagination import (
+    DEFAULT_LIMIT,
+    MAX_LIMIT,
+    clip_limit,
+    clip_offset,
+    decode_cursor,
+    encode_cursor,
+)
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
@@ -222,11 +230,13 @@ async def recent_activity(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Filter items by project, tags, task/done flags, due window, etc. "
-        "Returns {items, truncated, next_offset}. Use this for any list-style "
-        "read. Defaults hide archived items and snoozed items. If truncated=true, "
-        "more items match the query — call again with offset=next_offset to "
-        "fetch the next page. Loop until truncated=false. (No `total` here — "
-        "computing it would require a separate COUNT query.)"
+        "Returns {items, has_more, next_cursor}. Use this for any list-style "
+        "read. Defaults hide archived items and snoozed items. If has_more=true, "
+        "call again with the same filters and cursor=next_cursor to get the next "
+        "page; the cursor stays correct while other sessions add or edit items "
+        "(each item is returned exactly once). Keep order_by/order identical "
+        "between calls. Loop until has_more=false. offset still works but can "
+        "skip or repeat rows when the data changes between pages."
     ),
 )
 @router.post("/api/find-items")
@@ -246,10 +256,13 @@ async def find_items(
     order_by: str = "updated",
     order: str = "desc",
     source: str | None = None,
+    cursor: str | None = None,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
     offset = clip_offset(offset)
+    limit = clip_limit(limit)
     validated_order_by, validated_order = _validate_order(order_by, order)
+    after = decode_cursor(cursor, validated_order_by, validated_order) if cursor else None
     query = ItemQuery(
         project_id=as_project_id(project_id),
         tag_ids=frozenset(TagId(t) for t in (tag_ids or ())),
@@ -260,18 +273,47 @@ async def find_items(
         include_snoozed=include_snoozed,
         include_archived=include_archived,
         ready_only=ready_only,
-        limit=limit,
-        offset=offset,
+        limit=limit + 1,  # one extra row tells us whether another page exists
+        offset=0 if after else offset,
         order_by=validated_order_by,
         order=validated_order,
+        after=after,
     )
-    items = await svc.find_items(query, source=source)
-    truncated = len(items) >= query.limit
+    if after is not None:
+        require_aggregator(svc, what="cursor paging")
+    fetched = await svc.find_items(query, source=source)
+    has_more = len(fetched) > limit
+    items = fetched[:limit]
+    next_cursor = (
+        encode_cursor(
+            validated_order_by,
+            validated_order,
+            _sort_value(items[-1], validated_order_by),
+            str(items[-1].id),
+        )
+        if has_more
+        else None
+    )
     return ItemsListResponse(
         items=[serialize_item(i) for i in items],
-        truncated=truncated,
-        next_offset=(offset + len(items)) if truncated else None,
+        truncated=has_more,
+        next_offset=(offset + len(items)) if has_more else None,
+        next_cursor=next_cursor,
+        has_more=has_more,
     )
+
+
+def _sort_value(item: Item, order_by: str) -> str:
+    """The stored sort key of ``item`` for the given ordering (empty for a missing due date)."""
+    value = {
+        "created": item.created_at,
+        "updated": item.updated_at,
+        "due": item.due_at,
+        "title": item.title,
+    }[order_by]
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else value.isoformat()
 
 
 @router.get(

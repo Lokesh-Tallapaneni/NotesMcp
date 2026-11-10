@@ -340,6 +340,7 @@ class UnifiedCache(SqliteCacheBase):
         project_id: str | None = None,
         tag_ids: frozenset[str] | None = None,
         no_project: bool = False,
+        after: tuple[str, str] | None = None,
         created_after: datetime | None = None,
         done_after: datetime | None = None,
         updated_before: datetime | None = None,
@@ -407,9 +408,17 @@ class UnifiedCache(SqliteCacheBase):
                 "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
                 "WHERE d.blocked_id = items.id AND (b.done = 0 OR b.archived = 1))"
             )
+        sort_expr = f"COALESCE({ORDER_BY_COLUMN[order_by]}, '')"
+        direction = ORDER_DIRECTION[order]
+        if after is not None:
+            # Keyset paging: continue strictly after the last row seen, in sort order.
+            comparison = ">" if order == "asc" else "<"
+            wheres.append(f"({sort_expr}, id) {comparison} (?, ?)")
+            params.extend(after)
         if wheres:
             sql.append("WHERE " + " AND ".join(wheres))
-        sql.append(f"ORDER BY {ORDER_BY_COLUMN[order_by]} {ORDER_DIRECTION[order]}")
+        # id is the tie-breaker: a stable total order, so a cursor never skips or repeats rows.
+        sql.append(f"ORDER BY {sort_expr} {direction}, id {direction}")
         sql.append("LIMIT ? OFFSET ?")
         params.extend([limit, offset])
         async with conn.execute(" ".join(sql), params) as cur:

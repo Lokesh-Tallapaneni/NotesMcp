@@ -113,6 +113,7 @@ class ViewsCollaborator:
             tag_ids=frozenset(q.tag_ids) if q.tag_ids else None,
             ready_only=q.ready_only,
             no_project=q.no_project,
+            after=q.after,
             order_by=q.order_by,
             order=q.order,
             limit=q.limit,

@@ -278,6 +278,9 @@ class ItemsListResponse(BaseModel):
     truncated: bool
     total: int | None = None
     next_offset: int | None = None
+    # Keyset paging: pass next_cursor back as `cursor`; has_more is exact (no guessing at limit).
+    next_cursor: str | None = None
+    has_more: bool = False
 
 
 class ProjectsListResponse(BaseModel):
