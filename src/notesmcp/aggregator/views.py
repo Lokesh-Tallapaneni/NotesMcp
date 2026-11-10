@@ -22,6 +22,7 @@ from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 from notesmcp.core.relationships import Graph, ItemRelationships, Node, item_relationships
+from notesmcp.core.search_query import parse_search_query
 from notesmcp.core.views import (
     ActivityEvent,
     ItemView,
@@ -79,6 +80,7 @@ class AgentContext:
 
 
 REVIEW_BUCKET_LIMIT = 1000
+_STALE_DAYS = 14
 
 
 class ViewsCollaborator:
@@ -211,6 +213,47 @@ class ViewsCollaborator:
         rows = await self._cache.list_tag_rows()
         return [row_to_tag(r) for r in rows]
 
+    def _resolve_search(
+        self, text: str, source: str | None, filters: SearchFilters | None
+    ) -> tuple[str, str | None, SearchFilters | None]:
+        """Apply the shared query syntax: ``is:open #tag project:X`` become SQL filters.
+
+        Every entry point (MCP search, console, command palette) goes through here, so the same
+        query returns the same items everywhere.
+        """
+        parsed = parse_search_query(text)
+        if not parsed.has_filters:
+            return text, source, filters
+        now = self._clock()
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        due = parsed.due
+        syntax = SearchFilters(
+            project_name=parsed.project,
+            tags=(*parsed.tags, *(("doing",) if "doing" in parsed.flags else ())),
+            done=True if "done" in parsed.flags else False if "open" in parsed.flags else None,
+            is_task=True if "task" in parsed.flags else False if "note" in parsed.flags else None,
+            blocked="blocked" in parsed.flags,
+            assigned_to_me=True if (parsed.assignee or "").lower() == "me" else None,
+            assignee=None if (parsed.assignee or "me").lower() == "me" else parsed.assignee,
+            item_type=parsed.type,
+            state=parsed.state,
+            overdue_before=now if "overdue" in parsed.flags or due == "overdue" else None,
+            due_from=day if due in {"today", "week"} else None,
+            due_until=day + timedelta(days=1 if due == "today" else 7)
+            if due in {"today", "week"}
+            else None,
+            no_due=due == "none",
+            snoozed_after=now if "snoozed" in parsed.flags else None,
+        )
+        if "stale" in parsed.flags:
+            syntax = syntax.merge(
+                SearchFilters(
+                    is_task=True, done=False, updated_before=now - timedelta(days=_STALE_DAYS)
+                )
+            )
+        merged = syntax.merge(filters) if filters is not None else syntax
+        return parsed.text, source or parsed.source, merged
+
     async def search(
         self,
         text: str,
@@ -220,6 +263,7 @@ class ViewsCollaborator:
         source: str | None = None,
         filters: SearchFilters | None = None,
     ) -> list[Item]:
+        text, source, filters = self._resolve_search(text, source, filters)
         rows = await self._cache.search_item_rows(
             text, limit=limit, offset=offset, source=source, filters=filters
         )
@@ -234,6 +278,7 @@ class ViewsCollaborator:
         source: str | None = None,
         filters: SearchFilters | None = None,
     ) -> list[SearchHit]:
+        text, source, filters = self._resolve_search(text, source, filters)
         pairs = await self._cache.search_items_with_snippets(
             text, limit=limit, offset=offset, source=source, filters=filters
         )

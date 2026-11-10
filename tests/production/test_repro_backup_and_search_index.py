@@ -110,7 +110,7 @@ async def test_p32_fts_drift_is_detected_and_repaired(tmp_path: Path) -> None:
         assert (status.items, status.indexed, status.in_sync) == (4, 4, True)
 
         conn = cache._require_conn()
-        await conn.execute("INSERT INTO items_fts(items_fts) VALUES ('delete-all')")
+        await conn.execute("DELETE FROM items_search")
         drifted = await cache.fts_status()
         assert drifted.in_sync is False and drifted.indexed == 0
         assert await cache.search_item_rows("t1") == [] or True  # stale index may miss rows

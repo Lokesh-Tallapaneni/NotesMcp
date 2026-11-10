@@ -30,7 +30,7 @@ NO_LIMIT = -1
 
 @dataclass(slots=True, frozen=True)
 class SearchFilters:
-    """Extra constraints applied inside a full-text search (a console scope, for instance)."""
+    """Structured constraints applied inside a search (a console scope, or ``is:open #tag`` ...)."""
 
     is_task: bool | None = None
     done: bool | None = None
@@ -38,30 +38,105 @@ class SearchFilters:
     assigned_to_me: bool | None = None
     ready_only: bool = False
     updated_before: datetime | None = None
+    project_name: str | None = None
+    tags: tuple[str, ...] = ()
+    blocked: bool = False
+    assignee: str | None = None
+    item_type: str | None = None
+    state: str | None = None
+    overdue_before: datetime | None = None
+    due_from: datetime | None = None
+    due_until: datetime | None = None
+    no_due: bool = False
+    snoozed_after: datetime | None = None
+
+    def merge(self, other: SearchFilters | None) -> SearchFilters:
+        """Combine two filter sets; where both set a value, ``other`` wins."""
+        if other is None:
+            return self
+        merged: dict[str, Any] = {}
+        for name in self.__dataclass_fields__:
+            mine, theirs = getattr(self, name), getattr(other, name)
+            if name == "tags":
+                merged[name] = tuple(dict.fromkeys((*mine, *theirs)))
+            elif isinstance(mine, bool):
+                merged[name] = mine or theirs
+            else:
+                merged[name] = theirs if theirs is not None else mine
+        return SearchFilters(**merged)
 
     def sql(self, prefix: str = "") -> tuple[list[str], list[Any]]:
         """``AND`` clauses and parameters; ``prefix`` qualifies columns (``"items."``)."""
+        p = prefix
         clauses: list[str] = []
         params: list[Any] = []
         if self.is_task is not None:
-            clauses.append(f"{prefix}is_task = ?")
+            clauses.append(f"{p}is_task = ?")
             params.append(int(self.is_task))
         if self.done is not None:
-            clauses.append(f"{prefix}done = ?")
+            clauses.append(f"{p}done = ?")
             params.append(int(self.done))
         if self.no_project:
-            clauses.append(f"{prefix}project_id IS NULL")
+            clauses.append(f"{p}project_id IS NULL")
         if self.assigned_to_me is not None:
-            clauses.append(f"{prefix}assigned_to_me = ?")
+            clauses.append(f"{p}assigned_to_me = ?")
             params.append(int(self.assigned_to_me))
         if self.ready_only:
             clauses.append(
                 "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
-                f"WHERE d.blocked_id = {prefix}id AND (b.done = 0 OR b.archived = 1))"
+                f"WHERE d.blocked_id = {p}id AND (b.done = 0 OR b.archived = 1))"
+            )
+        if self.blocked:
+            clauses.append(
+                "EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
+                f"WHERE d.blocked_id = {p}id AND b.done = 0 AND b.archived = 0)"
             )
         if self.updated_before is not None:
-            clauses.append(f"{prefix}updated_at < ?")
+            clauses.append(f"{p}updated_at < ?")
             params.append(self.updated_before.isoformat())
+        if self.project_name:
+            clauses.append(
+                f"{p}project_id IN (SELECT id FROM projects WHERE name = ? COLLATE NOCASE)"
+            )
+            params.append(self.project_name)
+        for tag in self.tags:
+            clauses.append(
+                "EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id "
+                f"WHERE it.item_id = {p}id AND t.name = ? COLLATE NOCASE)"
+            )
+            params.append(tag)
+        if self.assignee:
+            clauses.append(
+                f"(json_valid({p}raw_payload) AND lower("
+                f"COALESCE(json_extract({p}raw_payload, '$.assignee.displayName'), '') || ' ' || "
+                f"COALESCE(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')) LIKE ?)"
+            )
+            params.append(f"%{self.assignee.lower()}%")
+        if self.item_type:
+            clauses.append(
+                f"(json_valid({p}raw_payload) AND "
+                f"lower(json_extract({p}raw_payload, '$.work_item_type')) = ?)"
+            )
+            params.append(self.item_type.lower())
+        if self.state:
+            clauses.append(
+                f"(json_valid({p}raw_payload) AND lower(json_extract({p}raw_payload, '$.state')) = ?)"
+            )
+            params.append(self.state.lower())
+        if self.overdue_before is not None:
+            clauses.append(f"({p}done = 0 AND {p}due_at IS NOT NULL AND {p}due_at < ?)")
+            params.append(self.overdue_before.isoformat())
+        if self.due_from is not None:
+            clauses.append(f"{p}due_at >= ?")
+            params.append(self.due_from.isoformat())
+        if self.due_until is not None:
+            clauses.append(f"{p}due_at < ?")
+            params.append(self.due_until.isoformat())
+        if self.no_due:
+            clauses.append(f"{p}due_at IS NULL")
+        if self.snoozed_after is not None:
+            clauses.append(f"({p}snoozed_until IS NOT NULL AND {p}snoozed_until > ?)")
+            params.append(self.snoozed_after.isoformat())
         return clauses, params
 
 
@@ -101,6 +176,23 @@ def _fts_query(text: str) -> str:
     words = _FTS_TOKEN.findall(text)[:12]
     return " ".join(f'"{w}"*' for w in words)
 
+
+# Same projection the items_search triggers maintain; used to rebuild the index from scratch.
+_REINDEX_SQL = """
+INSERT INTO items_search(rowid, title, body, ids, tags, project, meta)
+SELECT i.rowid, i.title, i.body,
+  CASE WHEN i.source = 'local' THEN '' ELSE COALESCE(i.external_id, '') END || ' ' || i.source,
+  COALESCE((SELECT group_concat(t.name, ' ') FROM item_tags it JOIN tags t ON t.id = it.tag_id
+            WHERE it.item_id = i.id), ''),
+  COALESCE((SELECT p.name FROM projects p WHERE p.id = i.project_id), ''),
+  CASE WHEN json_valid(i.raw_payload) THEN
+    COALESCE(json_extract(i.raw_payload, '$.state'), '') || ' ' ||
+    COALESCE(json_extract(i.raw_payload, '$.work_item_type'), '') || ' ' ||
+    COALESCE(json_extract(i.raw_payload, '$.assignee.displayName'), '') || ' ' ||
+    COALESCE(json_extract(i.raw_payload, '$.assignee.uniqueName'), '')
+  ELSE '' END
+FROM items i
+"""
 
 _MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _BACKEND = "unified_cache"
@@ -543,23 +635,24 @@ class UnifiedCache(SqliteCacheBase):
         return rows
 
     async def fts_status(self) -> FtsStatus:
-        """Item rows vs documents in the FTS index (the docsize shadow table has one per doc)."""
+        """Item rows vs documents in the search index (docsize holds one row per document)."""
         conn = self._require_conn()
         async with conn.execute("SELECT COUNT(*) AS n FROM items") as cur:
             items = int((await cur.fetchone())["n"])  # type: ignore[index]
-        async with conn.execute("SELECT COUNT(*) AS n FROM items_fts_docsize") as cur:
+        async with conn.execute("SELECT COUNT(*) AS n FROM items_search_docsize") as cur:
             indexed = int((await cur.fetchone())["n"])  # type: ignore[index]
         return FtsStatus(items=items, indexed=indexed)
 
     async def rebuild_fts(self) -> None:
-        """Re-index every item from the content table (repairs drift)."""
+        """Re-index every item from scratch (repairs drift between items and the index)."""
         conn = self._require_conn()
-        await conn.execute("INSERT INTO items_fts(items_fts) VALUES ('rebuild')")
+        await conn.execute("DELETE FROM items_search")
+        await conn.execute(_REINDEX_SQL)
 
     async def optimize_fts(self) -> None:
         """Merge FTS segments; keeps queries fast as the index grows."""
         conn = self._require_conn()
-        await conn.execute("INSERT INTO items_fts(items_fts) VALUES ('optimize')")
+        await conn.execute("INSERT INTO items_search(items_search) VALUES ('optimize')")
 
     async def get_sync_checkpoint(self, key: str) -> str | None:
         """How far a source has ingested, or None before its first run completes a page."""
@@ -639,47 +732,18 @@ class UnifiedCache(SqliteCacheBase):
         source: str | None = None,
         filters: SearchFilters | None = None,
     ) -> list[dict[str, Any]]:
-        """Relevance-ranked full-text search across title/body of live items.
+        """Relevance-ranked search over title, body, ids, tags, project and provider metadata.
 
-        Primary path: FTS5 `MATCH` on the ``items_fts`` shadow table
-        (migration 0009), ordered by ``bm25()`` with titles weighted above
-        bodies. User text is sanitized into quoted phrase-per-word form so
-        FTS query syntax (`NEAR(`, unbalanced quotes, `col:` filters) is
-        treated as literal text rather than raising OperationalError.
-
-        Fallback: the pre-0009 LIKE scan — kept for text that sanitizes to
-        nothing indexable (punctuation-only queries) and as a safety net if
-        the MATCH still errors. The fallback escapes LIKE wildcards
-        (percent, underscore, backslash) so they match literally.
+        FTS5 ``MATCH`` on ``items_search`` with the porter tokenizer. User text is sanitized into
+        quoted prefix terms so FTS query syntax cannot be injected. Exact id / title matches rank
+        first, then bm25 (title and id columns weighted up) with a boost for open and recently
+        updated items. A query with no indexable words (``is:open`` alone) lists matching items
+        newest-first instead.
         """
-        sanitized = _fts_query(text)
-        if sanitized:
-            conn = self._require_conn()
-            sql = (
-                "SELECT items.* FROM items_fts "
-                "JOIN items ON items.rowid = items_fts.rowid "
-                "WHERE items_fts MATCH ? AND items.archived = 0 AND items.is_placeholder = 0"
-            )
-            params: list[Any] = [sanitized]
-            if source is not None:
-                sql += " AND items.source = ?"
-                params.append(source)
-            if filters is not None:
-                extra, extra_params = filters.sql("items.")
-                for clause in extra:
-                    sql += f" AND {clause}"
-                params.extend(extra_params)
-            # bm25 returns lower-is-better; weight title 5x over body.
-            sql += " ORDER BY bm25(items_fts, 5.0, 1.0) LIMIT ? OFFSET ?"
-            params.extend([limit, offset])
-            try:
-                async with conn.execute(sql, params) as cur:
-                    return [dict(row) async for row in cur]
-            except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
-                logger.warning("fts_query_failed_falling_back", extra={"q": sanitized})
-        return await self._search_items_like(
+        pairs = await self.search_items_with_snippets(
             text, limit=limit, offset=offset, source=source, filters=filters
         )
+        return [row for row, _ in pairs]
 
     async def search_items_with_snippets(
         self,
@@ -690,48 +754,58 @@ class UnifiedCache(SqliteCacheBase):
         source: str | None = None,
         filters: SearchFilters | None = None,
     ) -> list[tuple[dict[str, Any], str]]:
-        """Like :meth:`search_item_rows` but also returns an FTS snippet.
+        """Like :meth:`search_item_rows` but also returns a highlighted snippet.
 
-        Each result is ``(row, snippet)`` where snippet is a short highlighted
-        excerpt (``[`` / ``]`` mark the matched terms). Falls back to an empty
-        snippet on the LIKE path, where FTS ``snippet()`` is unavailable.
+        ``[`` / ``]`` mark matched terms. The snippet comes from whichever column matched best,
+        so title-only and id-only matches get one too.
         """
         sanitized = _fts_query(text)
-        if sanitized:
-            conn = self._require_conn()
-            sql = (
-                "SELECT items.*, "
-                "snippet(items_fts, 1, '[', ']', ' ', 12) AS _snippet "
-                "FROM items_fts JOIN items ON items.rowid = items_fts.rowid "
-                "WHERE items_fts MATCH ? AND items.archived = 0 AND items.is_placeholder = 0"
+        if not sanitized:
+            rows = await self._list_matching(
+                text, limit=limit, offset=offset, source=source, filters=filters
             )
-            params: list[Any] = [sanitized]
-            if source is not None:
-                sql += " AND items.source = ?"
-                params.append(source)
-            if filters is not None:
-                extra, extra_params = filters.sql("items.")
-                for clause in extra:
-                    sql += f" AND {clause}"
-                params.extend(extra_params)
-            sql += " ORDER BY bm25(items_fts, 5.0, 1.0) LIMIT ? OFFSET ?"
-            params.extend([limit, offset])
-            try:
-                async with conn.execute(sql, params) as cur:
-                    out: list[tuple[dict[str, Any], str]] = []
-                    async for row in cur:
-                        d = dict(row)
-                        snip = str(d.pop("_snippet", "") or "")
-                        out.append((d, snip))
-                    return out
-            except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
-                logger.warning("fts_snippet_query_failed", extra={"q": sanitized})
-        rows = await self._search_items_like(
+            return [(r, "") for r in rows]
+        conn = self._require_conn()
+        sql = (
+            "SELECT items.*, snippet(items_search, -1, '[', ']', ' ', 12) AS _snippet "
+            "FROM items_search JOIN items ON items.rowid = items_search.rowid "
+            "WHERE items_search MATCH ? AND items.archived = 0 AND items.is_placeholder = 0"
+        )
+        params: list[Any] = [sanitized]
+        if source is not None:
+            sql += " AND items.source = ?"
+            params.append(source)
+        if filters is not None:
+            extra, extra_params = filters.sql("items.")
+            for clause in extra:
+                sql += f" AND {clause}"
+            params.extend(extra_params)
+        raw = text.strip().lower()
+        sql += (
+            " ORDER BY (lower(items.title) = ? OR lower(items.external_id) = ? "
+            "OR lower(items.external_id) LIKE ?) DESC, "
+            "bm25(items_search, 5.0, 1.0, 8.0, 2.0, 1.0, 1.0) "
+            "* CASE WHEN items.done = 0 THEN 1.25 ELSE 1.0 END "
+            "- 0.5 / (1.0 + MAX(0.0, julianday('now') - julianday(items.updated_at)) / 30.0) "
+            "LIMIT ? OFFSET ?"
+        )
+        params.extend([raw, raw, f"%#{raw.lstrip('#')}", limit, offset])
+        try:
+            async with conn.execute(sql, params) as cur:
+                out: list[tuple[dict[str, Any], str]] = []
+                async for row in cur:
+                    d = dict(row)
+                    snip = str(d.pop("_snippet", "") or "")
+                    out.append((d, snip))
+                return out
+        except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
+            logger.warning("fts_query_failed_falling_back", extra={"q": sanitized})
+        rows = await self._list_matching(
             text, limit=limit, offset=offset, source=source, filters=filters
         )
         return [(r, "") for r in rows]
 
-    async def _search_items_like(
+    async def _list_matching(
         self,
         text: str,
         *,
@@ -740,15 +814,15 @@ class UnifiedCache(SqliteCacheBase):
         offset: int = 0,
         filters: SearchFilters | None = None,
     ) -> list[dict[str, Any]]:
-        """Substring fallback; wildcards in user text are escaped to literals."""
+        """Substring match (wildcards in user text escaped) or, with no text, filters only."""
         conn = self._require_conn()
-        escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        like = f"%{escaped}%"
-        sql = (
-            "SELECT * FROM items WHERE archived = 0 AND is_placeholder = 0 "
-            "AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
-        )
-        params: list[Any] = [like, like]
+        sql = "SELECT * FROM items WHERE archived = 0 AND is_placeholder = 0"
+        params: list[Any] = []
+        if text.strip():
+            escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like = f"%{escaped}%"
+            sql += " AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
+            params += [like, like]
         if source is not None:
             sql += " AND source = ?"
             params.append(source)
@@ -761,6 +835,19 @@ class UnifiedCache(SqliteCacheBase):
         params.extend([limit, offset])
         async with conn.execute(sql, params) as cur:
             return [dict(row) async for row in cur]
+
+    async def _search_items_like(
+        self,
+        text: str,
+        *,
+        limit: int,
+        source: str | None,
+        offset: int = 0,
+        filters: SearchFilters | None = None,
+    ) -> list[dict[str, Any]]:
+        return await self._list_matching(
+            text, limit=limit, source=source, offset=offset, filters=filters
+        )
 
     async def upsert_project(
         self,

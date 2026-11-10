@@ -1,0 +1,114 @@
+"""One search query syntax shared by the MCP tool, the console and the command palette.
+
+``login page source:github project:"Billing" #urgent is:open assignee:me type:Bug due:overdue``
+becomes free text plus structured filters. Unknown ``word:`` prefixes stay free text; recognised
+prefixes with an invalid value raise ``ValidationError`` so a typo is reported, not ignored.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from notesmcp.core.errors import ValidationError
+
+__all__ = ["ParsedQuery", "parse_search_query"]
+
+_TOKEN = re.compile(r'\w+:"[^"]*"|\w+:\S*|"[^"]*"|\S+')
+_TAG = re.compile(r"^#([\w-]+)$")
+# doing/snoozed/stale are the console scopes; done:yes|no and assigned:me are the palette's older
+# spellings of is:done|open and assignee:me.
+_FLAGS = frozenset(
+    {"open", "done", "overdue", "blocked", "task", "note", "doing", "snoozed", "stale"}
+)
+_YES = frozenset({"yes", "true", "1"})
+_NO = frozenset({"no", "false", "0"})
+_DUE = frozenset({"today", "overdue", "week", "none"})
+_KEYS = frozenset(
+    {"source", "project", "is", "assignee", "type", "state", "due", "tag", "done", "assigned"}
+)
+
+
+@dataclass(slots=True, frozen=True)
+class ParsedQuery:
+    text: str = ""
+    source: str | None = None
+    project: str | None = None
+    tags: tuple[str, ...] = ()
+    flags: frozenset[str] = field(default_factory=frozenset)
+    assignee: str | None = None
+    type: str | None = None
+    state: str | None = None
+    due: str | None = None
+
+    @property
+    def has_filters(self) -> bool:
+        return bool(
+            self.source
+            or self.project
+            or self.tags
+            or self.flags
+            or self.assignee
+            or self.type
+            or self.state
+            or self.due
+        )
+
+
+def _unquote(value: str) -> str:
+    return value[1:-1] if len(value) >= 2 and value[0] == value[-1] == '"' else value
+
+
+def parse_search_query(raw: str) -> ParsedQuery:
+    """Split ``raw`` into free text and structured filters."""
+    words: list[str] = []
+    tags: list[str] = []
+    flags: set[str] = set()
+    values: dict[str, str] = {}
+    for token in _TOKEN.findall(raw or ""):
+        key, sep, value = token.partition(":")
+        key = key.lower()
+        if sep and key in _KEYS:
+            value = _unquote(value)
+            if not value:
+                words.append(token)
+                continue
+            if key == "is":
+                if value.lower() not in _FLAGS:
+                    raise ValidationError(
+                        field="query", reason=f"is:{value} is not one of {sorted(_FLAGS)}"
+                    )
+                flags.add(value.lower())
+            elif key == "due":
+                if value.lower() not in _DUE:
+                    raise ValidationError(
+                        field="query", reason=f"due:{value} is not one of {sorted(_DUE)}"
+                    )
+                values["due"] = value.lower()
+            elif key == "tag":
+                tags.append(value.lstrip("#"))
+            elif key == "done":
+                if value.lower() not in _YES | _NO:
+                    raise ValidationError(field="query", reason=f"done:{value} must be yes or no")
+                flags.add("done" if value.lower() in _YES else "open")
+            elif key == "assigned":
+                values["assignee"] = value
+            else:
+                values[key] = value
+            continue
+        tag = _TAG.match(token)
+        if tag:
+            tags.append(tag.group(1))
+        else:
+            words.append(_unquote(token) if token.startswith('"') else token)
+    return ParsedQuery(
+        text=" ".join(words),
+        source=values.get("source"),
+        project=values.get("project"),
+        tags=tuple(tags),
+        flags=frozenset(flags),
+        assignee=values.get("assignee"),
+        type=values.get("type"),
+        state=values.get("state"),
+        due=values.get("due"),
+    )
