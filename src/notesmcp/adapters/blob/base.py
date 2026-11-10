@@ -82,7 +82,8 @@ class BlobAdapter:
                 backend=self._store.name,
                 message=(
                     f"cannot {action}: the document is {size / 1_048_576:.1f} MiB, over the "
-                    f"{MAX_BLOB_BYTES // 1_048_576} MiB limit. Blob sources hold the whole vault in "
+                    f"{MAX_BLOB_BYTES // 1_048_576} MiB limit. Blob sources hold the whole vault "
+                    "in "
                     "memory and rewrite it on every change, so they are for small-vault use only; "
                     "move larger data to GitHub, Notion, Azure DevOps or Todoist."
                 ),

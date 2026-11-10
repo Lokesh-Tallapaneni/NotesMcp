@@ -1,4 +1,4 @@
-"""Reproductions for production-deployment-plan P8 (health/readiness/metrics) and P2 (stdio sync)."""
+"""Reproductions for production-deployment-plan P8 (probes, metrics) and P2 (stdio sync)."""
 
 from __future__ import annotations
 

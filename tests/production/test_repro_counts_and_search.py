@@ -110,7 +110,8 @@ def test_p15_project_counts_are_exact_beyond_the_old_scan_cap(client: TestClient
             "VALUES ('p1', 'Big', 'local', '2026-01-01', '2026-01-01')"
         )
         await conn.executemany(
-            "INSERT INTO items (id, source, external_id, title, project_id, created_at, updated_at) "
+            "INSERT INTO items "
+            "(id, source, external_id, title, project_id, created_at, updated_at) "
             "VALUES (?, 'local', ?, 't', 'p1', '2026-01-01', '2026-01-01')",
             [(f"q{i:06d}", f"q{i:06d}") for i in range(5200)],
         )

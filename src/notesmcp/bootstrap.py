@@ -198,6 +198,15 @@ async def build_adapter(settings: Settings) -> StorageAdapter:
 
 
 async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKey]:
+    if settings.storage_backend == "postgres":
+        # The server always stores items in the SQLite unified cache; accepting this setting
+        # would silently keep the data on local disk while the operator believes it is in Postgres.
+        raise ConfigError(
+            "storage_backend=postgres is not supported by the running server: items are stored "
+            "in a local SQLite file whatever this is set to. Remove NOTESMCP_STORAGE_BACKEND / "
+            "NOTESMCP_POSTGRES_URL (see README 'Data store'). `notesmcp --doctor` still checks a "
+            "Postgres schema."
+        )
     cache = UnifiedCache(path=str(settings.sqlite_path))
     await cache.open()
     await cache.migrate()

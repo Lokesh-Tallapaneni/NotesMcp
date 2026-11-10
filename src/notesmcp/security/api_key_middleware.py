@@ -60,9 +60,8 @@ _METRICS_PATH: Final[str] = "/metrics"
 def _is_gated_path(path: str) -> bool:
     return (
         path.startswith(_API_PREFIX)
-        or path == _MCP_EXACT
+        or path in {_MCP_EXACT, _METRICS_PATH}
         or path.startswith(_MCP_PREFIX)
-        or path == _METRICS_PATH
     )
 
 

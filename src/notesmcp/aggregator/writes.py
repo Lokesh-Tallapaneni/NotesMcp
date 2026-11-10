@@ -156,7 +156,8 @@ class WritesCollaborator:
         if current != expected:
             raise ConflictError(
                 f"item {row['id']} changed since you read it "
-                f"(updated_at is {current.isoformat() if current else 'unknown'}); re-read and retry"
+                f"(updated_at is {current.isoformat() if current else 'unknown'}); "
+                "re-read and retry"
             )
 
     async def _require_item(self, item_id: str) -> dict[str, Any]:

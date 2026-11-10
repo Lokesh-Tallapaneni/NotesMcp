@@ -93,10 +93,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         _run_mint_key(args.mint_key)
     elif args.backup:
         _run_with_cache(lambda cache: cache.backup_to(Path(args.backup)))
-        print(f"backup written to {args.backup}")  # noqa: T201
+        print(f"backup written to {args.backup}")
     elif args.reindex:
         _run_with_cache(_reindex)
-        print("search index rebuilt")  # noqa: T201
+        print("search index rebuilt")
     elif args.doctor:
         _run_doctor()
     elif args.web:
@@ -266,7 +266,7 @@ def _run_mint_key(label: str) -> None:
         finally:
             await cache.close()
 
-    print(asyncio.run(_mint()))  # noqa: T201 - the one-time secret is the command's output
+    print(asyncio.run(_mint()))
 
 
 # --- doctor mode ----------------------------------------------------------

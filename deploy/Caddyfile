@@ -1,0 +1,13 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	reverse_proxy notesmcp:8765 {
+		# agent_recv can block for 60 s and /api/events is a long-lived stream: never buffer
+		# or time out below those.
+		flush_interval -1
+		transport http {
+			read_timeout 120s
+			response_header_timeout 120s
+		}
+	}
+}

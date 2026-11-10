@@ -57,9 +57,15 @@ Open dashboards subscribe to `GET /api/events` (Server-Sent Events) and pulse th
 
 The dashboard at `/dashboard` and `/source/{name}` opens an EventSource connection automatically. SSE works through Cloudflare Tunnel, ngrok, or a reverse proxy that doesn't buffer `text/event-stream` (nginx: `proxy_buffering off` for the route). Public ingress is the operator's concern; this codebase only ships the receiver and event stream.
 
-## Postgres / Supabase backend
+## Postgres / Supabase backend (not used by the server)
 
-To use Postgres instead of SQLite, set:
+> **Status:** the running server (`notesmcp`, `notesmcp --web`) stores everything in a local
+> SQLite file and **refuses to start** with `NOTESMCP_STORAGE_BACKEND=postgres`, rather than
+> quietly keeping your data on disk. Only `notesmcp --doctor` can open a Postgres schema. A
+> Postgres-backed cache is a scale-path option (see `claudedocs/scale-path-decision.md`),
+> not something to configure today. The notes below describe the legacy adapter.
+
+To use the legacy Postgres adapter (doctor only), set:
 
 ```bash
 NOTESMCP_STORAGE_BACKEND=postgres
@@ -342,7 +348,7 @@ Edit `claude_desktop_config.json`:
 notesmcp-web
 ```
 
-Opens at http://127.0.0.1:8765. **Loopback only** — never reverse-proxy this without adding authentication.
+Opens at http://127.0.0.1:8765, loopback only by default. To serve it to other devices (one central server, MCP over HTTP), follow `deploy/README.md`: API keys are required for remote callers, the server refuses a public bind with no key, and `NOTESMCP_REQUIRE_AUTH=1` / `NOTESMCP_TRUSTED_PROXIES` close the reverse-proxy gaps.
 
 Pages: `/today`, `/inbox`, `/project/{id}`, `/tag/{name}`, `/search?q=...`, `/item/{id}`. Keyboard shortcuts: `j`/`k` move selection, `x` mark done, `e` snooze, `/` focus search.
 
