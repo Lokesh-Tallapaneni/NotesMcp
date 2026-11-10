@@ -51,6 +51,12 @@ class WakeRegistry:
         event.set()
         event.clear()
 
+    def wake_all(self) -> None:
+        """Wake every waiting receiver (used on shutdown so long-polls return at once)."""
+        for event in list(self._events.values()):
+            event.set()
+            event.clear()
+
     def _trim_if_full(self) -> None:
         """Approximate-LRU: at cap, drop the oldest half of entries.
 

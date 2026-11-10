@@ -30,6 +30,9 @@ import asyncio
 import logging
 import sys
 from collections.abc import Sequence
+from typing import Any
+
+import uvicorn
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.bootstrap import build_service
@@ -39,6 +42,12 @@ from notesmcp.security.startup import check_bind_safety
 from notesmcp.web.app import create_app
 
 logger = logging.getLogger(__name__)
+
+# Hard ceiling for draining connections on SIGTERM/SIGINT. Open SSE streams and agent_recv
+# long-polls are closed by the app first; this bounds anything that still lingers.
+SHUTDOWN_TIMEOUT_SECS = 10
+_KEEP_ALIVE_SECS = 20
+_MAX_CONCURRENT_CONNECTIONS = 512
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -115,14 +124,45 @@ async def _stdio_async() -> None:
 # --- web mode -------------------------------------------------------------
 
 
+def build_server(app: Any, *, host: str, port: int, service: Any) -> uvicorn.Server:
+    """Uvicorn server with bounded shutdown so a restart never waits on a stuck connection.
+
+    On shutdown the app first ends SSE streams and wakes ``agent_recv`` waiters (those would
+    otherwise hold the connection open until the long-poll expires), then uvicorn drains for at
+    most ``SHUTDOWN_TIMEOUT_SECS``.
+    """
+    config = uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_config=None,
+        workers=1,
+        timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_SECS,
+        timeout_keep_alive=_KEEP_ALIVE_SECS,
+        limit_concurrency=_MAX_CONCURRENT_CONNECTIONS,
+    )
+
+    def close_streams() -> None:
+        if isinstance(service, AggregatorService):
+            service.close_streams()
+        registry = getattr(getattr(app, "state", None), "wake_registry", None)
+        if registry is not None:
+            registry.wake_all()
+
+    class _StreamClosingServer(uvicorn.Server):
+        async def shutdown(self, sockets: Any = None) -> None:
+            close_streams()
+            await super().shutdown(sockets)
+
+    return _StreamClosingServer(config)
+
+
 def _run_web() -> None:
     """Start the full web application.
 
     On Windows flips the event loop to Selector so psycopg3 async works.
     The stdio reader is not used in this mode, so losing Proactor is fine.
     """
-    import uvicorn
-
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
@@ -148,15 +188,9 @@ def _run_web() -> None:
         # SSE fan-out, and agent wake-ups. workers=1 is pinned here; anyone
         # bypassing this entrypoint (uvicorn CLI, PM2 cluster mode) must
         # keep a single process — see README "Deployment".
-        config = uvicorn.Config(
-            app,
-            host=settings.web_host,
-            port=settings.web_port,
-            log_config=None,
-            workers=1,
-        )
+        server = build_server(app, host=settings.web_host, port=settings.web_port, service=service)
         logger.info("single_process_mode", extra={"reason": "in-process state registries"})
-        await uvicorn.Server(config).serve()
+        await server.serve()
 
     asyncio.run(_serve())
 

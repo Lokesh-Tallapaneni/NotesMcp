@@ -22,6 +22,9 @@ SSE_QUEUE_MAXSIZE = 64
 # memory.
 MAX_SSE_SUBSCRIBERS = 200
 
+# Sentinel pushed to every subscriber on shutdown; the SSE route ends the stream when it sees it.
+SHUTDOWN_EVENT = "__shutdown__"
+
 
 class EventBus:
     """In-memory, per-process fanout to bounded per-subscriber SSE queues."""
@@ -47,6 +50,13 @@ class EventBus:
                     extra={"queue_size": q.qsize(), "dropped_event_type": event.get("type")},
                 )
 
+    def close(self) -> None:
+        """Tell every subscriber the server is shutting down so its stream can end cleanly."""
+        for q in list(self._subscribers):
+            if q.full():
+                q.get_nowait()
+            q.put_nowait({"type": SHUTDOWN_EVENT})
+
     @asynccontextmanager
     async def subscribe(self) -> AsyncIterator[asyncio.Queue[dict[str, Any]]]:
         """Yield a per-connection event queue; the queue is unregistered on exit."""
@@ -65,4 +75,4 @@ class EventBus:
             self._subscribers.discard(q)
 
 
-__all__ = ["MAX_SSE_SUBSCRIBERS", "SSE_QUEUE_MAXSIZE", "EventBus"]
+__all__ = ["MAX_SSE_SUBSCRIBERS", "SHUTDOWN_EVENT", "SSE_QUEUE_MAXSIZE", "EventBus"]

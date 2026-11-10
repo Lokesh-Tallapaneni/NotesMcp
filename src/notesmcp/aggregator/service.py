@@ -191,6 +191,10 @@ class AggregatorService:
         """Current count of connected SSE event subscribers."""
         return self._events.subscriber_count()
 
+    def close_streams(self) -> None:
+        """End every open SSE stream (called when the server begins shutting down)."""
+        self._events.close()
+
     async def publish_event(self, event: dict[str, Any]) -> None:
         await self._events.publish(event)
 

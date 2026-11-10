@@ -22,6 +22,7 @@ semaphore and there is no per-backend equivalent.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Annotated, Any
@@ -215,23 +216,43 @@ async def source_status(
     return serialize_source_status(status)
 
 
+# A sync request waits this long for the provider, then answers "running" and lets the sync
+# finish in the background; callers poll source status. Keeps requests inside client and proxy
+# timeouts however slow the provider is.
+SYNC_INLINE_WAIT_SECS = 0.9
+_RUNNING = SyncResultResponse(
+    items_upserted=0, items_deleted=0, duration_ms=0, outcome="running", error=None
+)
+
+
+async def _await_briefly(task: asyncio.Task[Any], wait_secs: float) -> Any | None:
+    """Result of ``task`` if it finishes within ``wait_secs`` (exceptions propagate), else None."""
+    done, _ = await asyncio.wait({task}, timeout=wait_secs)
+    return task.result() if done else None
+
+
 # HTTP-only (folded into `sync` on the MCP surface).
 @router.post("/api/sync-source")
 async def sync_source(
+    request: Request,
     agg: _Agg,
     name: Annotated[str, Body(embed=True)],
 ) -> SyncResultResponse:
-    """Manually trigger a sync for one source (synchronous — awaits completion)."""
+    """Start a sync for one source; returns its result if quick, else outcome ``running``."""
     agg.require_source(name)
-    result = await agg.sync_source(name)
-    return serialize_sync_result(result)
+    task = _spawn_bg(request.app, agg.sync_source(name))
+    result = await _await_briefly(task, SYNC_INLINE_WAIT_SECS)
+    return _RUNNING if result is None else serialize_sync_result(result)
 
 
 # HTTP-only (folded into `sync` on the MCP surface).
 @router.post("/api/sync-all")
-async def sync_all(agg: _Agg) -> SyncResultsMapResponse:
-    """Fan-out sync across every configured remote source (synchronous)."""
-    results = await agg.sync_all()
+async def sync_all(request: Request, agg: _Agg) -> SyncResultsMapResponse:
+    """Fan-out sync across every configured remote source; slow syncs finish in the background."""
+    task = _spawn_bg(request.app, agg.sync_all())
+    results = await _await_briefly(task, SYNC_INLINE_WAIT_SECS)
+    if results is None:
+        return SyncResultsMapResponse(results={"all": _RUNNING})
     return SyncResultsMapResponse(
         results={n: serialize_sync_result(r) for n, r in results.items()},
     )
@@ -322,10 +343,13 @@ async def sources(
     mcp_description=(
         "Trigger a sync. Pass source='all' (default) to fan out across every "
         "configured remote source, or a source name to sync just one. Returns "
-        "{results: {name -> SyncResult}}. Example: sync github → {source: 'github'}."
+        "{results: {name -> SyncResult}}. A sync that takes longer than about a second keeps "
+        "running in the background and is reported with outcome 'running'; check "
+        "sources(detail='status') for progress. Example: sync github → {source: 'github'}."
     ),
 )
 async def sync(
+    request: Request,
     agg: _Agg,
     source: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> SyncResultsMapResponse:
@@ -336,16 +360,9 @@ async def sync(
     propagate the Body default into the MCP tool schema.)
     """
     if source in (None, "", "all"):
-        results = await agg.sync_all()
-        return SyncResultsMapResponse(
-            results={n: serialize_sync_result(r) for n, r in results.items()},
-        )
+        return await sync_all(request, agg)
     assert source is not None  # narrowed by the branch above
-    agg.require_source(source)
-    result = await agg.sync_source(source)
-    return SyncResultsMapResponse(
-        results={source: serialize_sync_result(result)},
-    )
+    return SyncResultsMapResponse(results={source: await sync_source(request, agg, source)})
 
 
 __all__ = ["_AZURE_ATTACHMENT_QS_WHITELIST", "_sniff_image_type", "router"]
