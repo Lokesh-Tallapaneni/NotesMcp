@@ -26,13 +26,15 @@ plus the web UI. Single owner, not multi-tenant.
 Using nginx instead? See `nginx.conf.example`: the read timeout must exceed 60 s (agent long-polls)
 and `/api/events` must not be buffered.
 
-> **Verified by hand** (Docker 29 on Windows, `DOMAIN=localhost`): the image builds; the server refuses
+> **Checked automatically** by `deploy/smoke.sh`, which CI runs as the `docker-smoke` job (and which
+> you can run locally with `WITH_PROXY=1 deploy/smoke.sh`). Originally verified by hand (Docker 29 on
+> Windows, `DOMAIN=localhost`): the image builds; the server refuses
 > a public bind until a key exists and exits cleanly; `/healthz` and `/readyz` answer without a key
 > while `/api`, `/mcp` and `/metrics` return 401; a `write` key can create items but gets 403 on sync;
 > through Caddy a request with no key (even with a spoofed `X-Forwarded-For: 127.0.0.1`) gets 401;
 > the `core` toolset publishes 19 tools; SSE streams without buffering; stopping the container with
 > an open stream takes about 2 s. **Not verified:** real TLS issuance for a public domain, the nginx
-> example, and long-lived `agent_recv` polls through the proxy. These files are not exercised in CI.
+> example, and long-lived `agent_recv` polls through the proxy. The nginx file is not exercised by the script.
 
 ## Connecting clients
 

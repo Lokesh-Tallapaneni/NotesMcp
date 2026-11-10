@@ -30,3 +30,11 @@ jobs:
           NOTESMCP_SKIP_POSTGRES: ${{ matrix.os == 'windows-latest' && '1' || '' }}
           TESTCONTAINERS_RYUK_DISABLED: 'true'
         run: uv run pytest -v
+
+  docker-smoke:
+    # Builds the deployment image and exercises it: public-bind refusal, key scopes, probes,
+    # the core toolset, graceful stop, and the compose stack behind Caddy.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: WITH_PROXY=1 bash deploy/smoke.sh

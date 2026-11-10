@@ -281,3 +281,80 @@ def test_p31_import_route_creates_the_item() -> None:
         )
     assert r.status_code == 200, r.text
     assert json.loads(r.text)["title"] == "Crash when exporting"
+
+
+def _todoist_service() -> AggregatorService:
+    from notesmcp.sources.todoist import TodoistSource
+
+    async def build() -> AggregatorService:
+        cache = UnifiedCache(path=":memory:")
+        await cache.open()
+        await cache.migrate()
+        settings = _settings()
+        settings.todoist_token = "td-token"
+        return AggregatorService(
+            cache=cache,
+            sources={"todoist": TodoistSource(cache=cache, settings=settings)},
+            settings=settings,
+            credential_store=CredentialStore(cache=cache, master_key=None),
+        )
+
+    return asyncio.run(build())
+
+
+def test_p31_todoist_task_search_uses_the_filter_endpoint_and_imports() -> None:
+    service = _todoist_service()
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(return_value=Response(200, json={"items": []}))  # auth probe
+        route = mock.get("/api/v1/tasks/filter").mock(
+            return_value=Response(
+                200,
+                json={
+                    "results": [
+                        {"id": "task-9", "content": "Renew passport", "project_id": "p1"},
+                    ],
+                    "next_cursor": None,
+                },
+            )
+        )
+        found = asyncio.run(service.remote_search("passport", limit=5, timeout_secs=5))
+        assert dict(route.calls.last.request.url.params) == {
+            "query": "search: passport",
+            "limit": "5",
+        }
+        assert [(h.source, h.external_id, h.title) for h in found.hits] == [
+            ("todoist", "task-9", "Renew passport")
+        ]
+        assert found.hits[0].url == "https://todoist.com/showTask?id=task-9"
+
+        mock.get("/api/v1/tasks/task-9").mock(
+            return_value=Response(
+                200,
+                json={
+                    "id": "task-9",
+                    "content": "Renew passport",
+                    "description": "bring photos",
+                    "checked": False,
+                    "completed_at": None,
+                    "project_id": None,
+                    "labels": [],
+                    "priority": 1,
+                    "added_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-02T00:00:00Z",
+                    "parent_id": None,
+                },
+            )
+        )
+        item_id = asyncio.run(service.import_remote("todoist", "task-9"))
+    row = asyncio.run(service.cache.get_item_row(item_id))
+    assert row is not None and row["title"] == "Renew passport" and row["body"] == "bring photos"
+    assert row["external_id"] == "task-9" and row["done"] == 0
+
+
+def test_p31_todoist_search_failure_is_reported_not_raised() -> None:
+    service = _todoist_service()
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(return_value=Response(200, json={"items": []}))
+        mock.get("/api/v1/tasks/filter").mock(return_value=Response(400, json={}))
+        found = asyncio.run(service.remote_search("x", limit=5, timeout_secs=5))
+    assert found.hits == [] and found.sources == {"todoist": "error"}

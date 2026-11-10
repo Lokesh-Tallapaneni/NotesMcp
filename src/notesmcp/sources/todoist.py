@@ -25,9 +25,15 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import httpx
 
 from notesmcp.adapters.todoist.client import _TodoistClient
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.aggregator.provider import (
+    HealthCheck,
+    RemoteHit,
+    SourceStatus,
+    SyncResult,
+    WebhookResult,
+)
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
+from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id, new_project_id, new_tag_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
@@ -348,7 +354,7 @@ class TodoistSource:
             title=str(task.get("content") or ""),
             body=str(task.get("description") or ""),
             is_task=True,
-            done=bool(task.get("checked")),
+            done=bool(task.get("checked") or task.get("completed_at")),
             project_id=project_id,
             assigned_to_me=assigned,
             created_at=parse_iso(task.get("added_at")),
@@ -359,6 +365,42 @@ class TodoistSource:
         await apply_relations(
             self._cache, source=self.name, item_id=item_id, refs=_extract_relations(task)
         )
+
+    async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
+        """Live keyword search with the filter ``search: <words>`` (``GET /api/v1/tasks/filter``).
+
+        Verified against the official Python SDK and Todoist's filter help: ``query`` carries the
+        filter, results come back as ``{"results": [...], "next_cursor": ...}``, and completed
+        tasks and comments are not searched by filters.
+        """
+        await self._ensure_open()
+        resp = await self._client.request(
+            "GET", "/api/v1/tasks/filter", params={"query": f"search: {text}", "limit": limit}
+        )
+        if resp.status_code != 200:
+            raise AdapterError(backend=self.name, message=f"task search failed: {resp.status_code}")
+        return [
+            RemoteHit(
+                source=self.name,
+                external_id=str(task["id"]),
+                title=str(task.get("content") or ""),
+                url=f"https://todoist.com/showTask?id={task['id']}",
+            )
+            for task in resp.json().get("results", [])[:limit]
+        ]
+
+    async def import_remote(self, external_id: str) -> str:
+        """Fetch one task and store it like a synced one; returns its id."""
+        await self._ensure_open()
+        resp = await self._client.request("GET", f"/api/v1/tasks/{external_id}")
+        if resp.status_code == 404:
+            raise NotFoundError(f"todoist task not found: {external_id}")
+        if resp.status_code != 200:
+            raise AdapterError(backend=self.name, message=f"fetch failed: {resp.status_code}")
+        await self._upsert_task(resp.json(), None)
+        row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        assert row is not None
+        return str(row["id"])
 
     async def _sync_task_labels(self, item_id: str, labels: list[Any]) -> None:
         """Upsert each Todoist label as a tag and link it to the item."""

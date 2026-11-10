@@ -375,10 +375,12 @@ matches rank first, open and recently updated items are boosted, and every resul
 snippet. Results say which sources were searched and how fresh each is (`searched_sources`).
 
 When nothing local matches, search also queries the providers live (`remote=auto`; `off` and `always`
-are available): GitHub issue search, Azure DevOps WIQL `CONTAINS` on titles, and Notion page search
+are available): GitHub issue search, Azure DevOps WIQL `CONTAINS` on titles, Todoist `search:` filters, and Notion page search
 limited to your database, under a 2.5 s limit and skipping any source near its rate limit. Hits come
-back as `remote_hits` with `synced: false`; `import_remote` turns one into a normal item. Todoist is
-not searched live (its filter endpoint could not be verified from the documentation).
+back as `remote_hits` with `synced: false`; `import_remote` turns one into a normal item. Todoist
+tasks are searched with its `search:` filter (open tasks only; completed tasks and comments are not
+searchable that way). GitHub issue search allows 30 requests a minute, so repeated empty searches
+are throttled by the rate-limit floor.
 
 ## API keys, scopes and who changed what
 
