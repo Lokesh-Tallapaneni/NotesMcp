@@ -257,3 +257,65 @@
     }
   });
 })();
+
+// Item page inline editing — title (contenteditable) and body (raw Markdown
+// in a textarea). Lives here, not in hx-vals='js:…', because the CSP blocks eval.
+(function(){
+  var titleEl = document.getElementById('item-title');
+  var bodyEl = document.getElementById('body');
+  var rawEl = document.getElementById('body-raw');
+  var stateEl = document.getElementById('save-state');
+  if (!titleEl && !bodyEl) return;
+  var HEADERS = {'Content-Type': 'application/json', 'X-Requested-With': 'NotesMCP'};
+
+  function setState(text){ if (stateEl) stateEl.textContent = text; }
+
+  async function save(el, value){
+    setState('saving…');
+    try {
+      var payload = {}; payload[el.dataset.saveField] = value;
+      var r = await fetch(el.dataset.saveUrl, {method: 'PATCH', headers: HEADERS, body: JSON.stringify(payload)});
+      if (!r.ok){ setState('save failed · ' + r.status); return false; }
+      setState('saved');
+      return true;
+    } catch (err){ setState('save failed · network'); return false; }
+  }
+
+  if (titleEl){
+    var savedTitle = titleEl.innerText.trim();
+    titleEl.addEventListener('keydown', function(e){
+      if (e.key === 'Enter'){ e.preventDefault(); titleEl.blur(); }
+    });
+    titleEl.addEventListener('blur', async function(){
+      var clean = (titleEl.innerText || '').replace(/\s+/g, ' ').trim();
+      if (!clean){ titleEl.innerText = savedTitle; return; }
+      if (clean !== titleEl.innerText) titleEl.innerText = clean;
+      if (clean === savedTitle) return;
+      if (await save(titleEl, clean)) savedTitle = clean;
+    });
+  }
+
+  if (bodyEl && rawEl){
+    var startEdit = function(){
+      if (bodyEl.dataset.editing) return;
+      bodyEl.dataset.editing = '1';
+      var ta = document.createElement('textarea');
+      ta.id = 'body-editor';
+      ta.className = 'body-editor';
+      ta.spellcheck = false;
+      ta.value = rawEl.value;
+      ta.style.cssText = 'width:100%;min-height:240px;font:inherit;box-sizing:border-box;';
+      bodyEl.hidden = true;
+      bodyEl.after(ta);
+      ta.focus();
+      ta.addEventListener('blur', async function(){
+        var changed = ta.value !== rawEl.value;
+        if (!changed){ ta.remove(); bodyEl.hidden = false; delete bodyEl.dataset.editing; return; }
+        if (await save(bodyEl, ta.value)) location.reload();
+        else ta.focus();
+      });
+    };
+    bodyEl.addEventListener('click', function(e){ if (!e.target.closest('a')) startEdit(); });
+    bodyEl.addEventListener('keydown', function(e){ if (e.key === 'Enter') startEdit(); });
+  }
+})();

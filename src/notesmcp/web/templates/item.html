@@ -340,10 +340,8 @@
         data-is-archived="{{ 'yes' if item.archived else 'no' }}">
   <h1 id="item-title" contenteditable="true" spellcheck="false"
       title="click to edit · Enter to save"
-      hx-patch="/api/items/{{ item.id }}"
-      hx-trigger="blur, keydown[key=='Enter']"
-      hx-vals='js:{"title": document.getElementById("item-title").innerText.trim()}'
-      hx-swap="none">{{ item.title }}</h1>
+      data-save-url="/api/items/{{ item.id }}"
+      data-save-field="title">{{ item.title }}</h1>
   {% if item.is_task %}
   <div class="item-actions">
     {% if item.done %}
@@ -398,12 +396,12 @@
 <article class="body-card">
   <div class="head">
     <span>// body &middot; markdown</span>
-    <span class="mode">click to edit</span>
+    <span class="mode" id="save-state">click to edit</span>
   </div>
-  <div id="body" contenteditable="true"
-       hx-patch="/api/items/{{ item.id }}/body"
-       hx-trigger="blur"
-       hx-vals='js:{"body": document.getElementById("body").innerText}'>{{ rendered_body|safe }}</div>
+  <div id="body" tabindex="0" role="button" aria-label="Edit body"
+       data-save-url="/api/items/{{ item.id }}/body"
+       data-save-field="body">{{ rendered_body|safe }}</div>
+  <textarea id="body-raw" hidden spellcheck="false">{{ item.body }}</textarea>
 </article>
 
 <div class="rels">
@@ -543,20 +541,6 @@
     });
   }
 
-  // Editable title — swallow Enter (would insert a newline), reset scroll on save.
-  const titleEl = document.getElementById('item-title');
-  if (titleEl){
-    titleEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter'){ e.preventDefault(); titleEl.blur(); }
-    });
-    titleEl.addEventListener('blur', () => {
-      // Collapse whitespace + fold any accidental line breaks the browser
-      // may have inserted from a paste. The hx-vals JS runs BEFORE blur
-      // triggers the PATCH, so normalize the DOM here first.
-      const clean = (titleEl.innerText || '').replace(/\s+/g,' ').trim();
-      if (clean && clean !== titleEl.innerText) titleEl.innerText = clean;
-    });
-  }
 })();
 </script>
 {% endblock %}

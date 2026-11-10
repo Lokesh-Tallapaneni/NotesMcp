@@ -570,6 +570,23 @@ class UnifiedCache(SqliteCacheBase):
         ) as cur:
             return [row["tag_id"] async for row in cur]
 
+    async def get_tag_ids_for_items(self, item_ids: list[str]) -> dict[str, frozenset[str]]:
+        """Return ``{item_id: tag_ids}`` for the given items; items without tags are omitted."""
+        if not item_ids:
+            return {}
+        conn = self._require_conn()
+        grouped: dict[str, set[str]] = {}
+        for start in range(0, len(item_ids), 500):
+            chunk = item_ids[start : start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            async with conn.execute(
+                f"SELECT item_id, tag_id FROM item_tags WHERE item_id IN ({placeholders})",
+                chunk,
+            ) as cur:
+                async for row in cur:
+                    grouped.setdefault(str(row["item_id"]), set()).add(str(row["tag_id"]))
+        return {k: frozenset(v) for k, v in grouped.items()}
+
     async def add_item_tag(self, *, item_id: str, tag_id: str) -> None:
         conn = self._require_conn()
         await conn.execute(

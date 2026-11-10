@@ -595,3 +595,20 @@ async def test_search_unknown_source_returns_empty(svc) -> None:
     )
     hits = await svc.search("hit", source="nope")
     assert hits == []
+
+
+@pytest.mark.asyncio
+async def test_find_items_hydrates_tag_ids(svc) -> None:
+    await svc._cache.upsert_item(
+        id="01T", source="local", external_id=None, title="tagged", body="",
+        is_task=False, done=False, assigned_to_me=False,
+    )
+    await svc._cache.upsert_item(
+        id="01U", source="local", external_id=None, title="untagged", body="",
+        is_task=False, done=False, assigned_to_me=False,
+    )
+    await svc._cache.upsert_tag(id="tag1", name="alpha")
+    await svc._cache.add_item_tag(item_id="01T", tag_id="tag1")
+    by_title = {i.title: i for i in await svc.find_items()}
+    assert by_title["tagged"].tag_ids == frozenset({"tag1"})
+    assert by_title["untagged"].tag_ids == frozenset()
