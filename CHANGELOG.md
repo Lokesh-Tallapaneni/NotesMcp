@@ -5,7 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Changed
-- **Rate limits are per API key, not per client address.** `RateLimitMiddleware` now takes `key_func=rate_limit_key` (Veloce 0.21), so a request the API-key gate verified is budgeted under its key prefix — agents sharing loopback or one reverse proxy no longer exhaust each other's limits (e.g. `/api/agents/send` 120/min is now per agent). The key is read from `request.state.api_key_prefix`, which the gate stamps only after `verify()` succeeds, so no extra DB lookup runs and an unverified token cannot name a bucket. Requests with no or an invalid token keep the client-address bucket. Bumps `veloceframework` 0.18.0 → 0.21.0.
+- **Rate limits are per API key, not per client address.** `RateLimitMiddleware` now takes `key_func=rate_limit_key` (Veloce 0.21), so a request the API-key gate verified is budgeted under its key prefix — agents sharing loopback or one reverse proxy no longer exhaust each other's limits (e.g. `/api/agents/send` 120/min is now per agent) on direct REST calls to `/api/*`. MCP tool calls over `/mcp` still share the client-address bucket because Veloce runs the limiter on a fresh per-call request that does not carry the gate's state. The key is read from `request.state.api_key_prefix`, which the gate stamps only after `verify()` succeeds, so no extra DB lookup runs and an unverified token cannot name a bucket. Requests with no or an invalid token keep the client-address bucket. Bumps `veloceframework` 0.18.0 → 0.21.0.
 
 ### Added
 - **Agent push-delivery layer** — idle Claude Code / Codex CLI sessions now wake on incoming agent messages instead of having to sit in an `agent_recv(wait_secs=…)` loop. Three coordinated pieces:
