@@ -39,6 +39,7 @@ import uvicorn
 from notesmcp.aggregator import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
+from notesmcp.core.errors import ConfigError
 from notesmcp.logging_setup import configure_logging
 from notesmcp.mcp_surface import mcp_mount_options
 from notesmcp.security.startup import check_bind_safety
@@ -217,7 +218,13 @@ def _run_web() -> None:
         # the same way it drives FastAPI/Starlette.
         service, master_key = await build_service(settings)
         if isinstance(service, AggregatorService):
-            await check_bind_safety(settings.web_host, service.cache)
+            try:
+                await check_bind_safety(settings.web_host, service.cache)
+            except ConfigError as exc:
+                # Close first: the open SQLite worker thread would otherwise keep the process
+                # alive after the error and the container would hang instead of exiting.
+                await service.cache.close()
+                raise SystemExit(f"error: {exc}") from exc
             service.start_background_sync()
         app = create_app(service=service, settings=settings, master_key=master_key)
         # Same create_app() as stdio — only the transport differs: HTTP

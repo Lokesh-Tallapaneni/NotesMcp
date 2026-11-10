@@ -21,9 +21,15 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.aggregator.provider import (
+    HealthCheck,
+    RemoteHit,
+    SourceStatus,
+    SyncResult,
+    WebhookResult,
+)
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError, ValidationError
+from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
@@ -101,6 +107,7 @@ class GitHubSource:
         self._ratelimit_remaining: int | None = None
         self._ratelimit_resets_at: datetime | None = None
         self._projects = _ProjectIdCache(cache=cache, source="github")
+        self._owner_kinds: dict[str, str] = {}
 
     @classmethod
     async def from_credentials(
@@ -589,6 +596,59 @@ class GitHubSource:
             item_id=item_id,
             refs=await self._issue_relations(issue, repo_full, http),
         )
+
+    async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
+        """Live issue search (``GET /search/issues``, 30 requests/min) for the configured owners.
+
+        ``org:`` or ``user:`` qualifies a bare owner (looked up once), ``repo:`` a full name.
+        """
+        qualifiers = []
+        async with self._http() as http:
+            for owner in self._parse_owners():
+                if "/" in owner:
+                    qualifiers.append(f"repo:{owner}")
+                    continue
+                kind = self._owner_kinds.get(owner)
+                if kind is None:
+                    resp = await self._get(http, f"/users/{owner}")
+                    kind = "org" if resp.json().get("type") == "Organization" else "user"
+                    self._owner_kinds[owner] = kind
+                qualifiers.append(f"{kind}:{owner}")
+            query = f"{text} is:issue {' '.join(qualifiers)}".strip()
+            resp = await self._get(http, "/search/issues", params={"q": query, "per_page": limit})
+            if resp.status_code != 200:
+                raise AdapterError(
+                    backend="github", message=f"issue search failed: {resp.status_code}"
+                )
+            hits = []
+            for item in resp.json().get("items", []):
+                repo_full = str(item.get("repository_url", "")).split("/repos/", 1)[-1]
+                hits.append(
+                    RemoteHit(
+                        source="github",
+                        external_id=f"{repo_full}#{item['number']}",
+                        title=str(item.get("title") or ""),
+                        url=str(item["html_url"]) if item.get("html_url") else None,
+                        state=str(item["state"]) if item.get("state") else None,
+                    )
+                )
+            return hits
+
+    async def import_remote(self, external_id: str) -> str:
+        """Fetch one issue (``owner/repo#N``) and store it like a synced item; returns its id."""
+        repo_full, _, number = external_id.partition("#")
+        if "/" not in repo_full or not number.isdigit():
+            raise ValidationError(field="external_id", reason="expected owner/repo#number")
+        async with self._http() as http:
+            resp = await self._get(http, f"/repos/{repo_full}/issues/{number}")
+            if resp.status_code == 404:
+                raise NotFoundError(f"github issue not found: {external_id}")
+            if resp.status_code != 200:
+                raise AdapterError(backend="github", message=f"fetch failed: {resp.status_code}")
+            await self._upsert_issue(resp.json(), None, repo_full=repo_full, http=http)
+        row = await self._cache.get_item_by_external(source="github", external_id=external_id)
+        assert row is not None
+        return str(row["id"])
 
     async def _issue_relations(
         self, issue: dict[str, Any], repo_full: str, http: httpx.AsyncClient | None

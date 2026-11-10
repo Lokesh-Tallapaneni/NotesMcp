@@ -24,9 +24,15 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import httpx
 
 from notesmcp.adapters.notion.client import _NotionClient
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.aggregator.provider import (
+    HealthCheck,
+    RemoteHit,
+    SourceStatus,
+    SyncResult,
+    WebhookResult,
+)
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
+from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
@@ -514,6 +520,51 @@ class NotionSource:
                 blocks=_relation_refs(props, self._blocking_prop),
             ),
         )
+
+    async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
+        """Live title search (``POST /v1/search``), keeping pages of the configured database."""
+        await self._ensure_open()
+        resp = await self._client.post(
+            "/v1/search",
+            json={
+                "query": text,
+                "filter": {"property": "object", "value": "page"},
+                "page_size": min(100, max(limit * 4, 25)),  # search is workspace-wide: overfetch
+            },
+        )
+        if resp.status_code != 200:
+            raise AdapterError(backend=self.name, message=f"search failed: {resp.status_code}")
+        wanted = self._database_id.replace("-", "")
+        hits: list[RemoteHit] = []
+        for page in resp.json().get("results", []):
+            parent = page.get("parent") or {}
+            if str(parent.get("database_id") or "").replace("-", "") != wanted:
+                continue
+            props = page.get("properties") or {}
+            hits.append(
+                RemoteHit(
+                    source=self.name,
+                    external_id=str(page["id"]),
+                    title=_plain_title(props.get(self._title_prop, {})),
+                    url=str(page.get("url") or "") or None,
+                )
+            )
+            if len(hits) >= limit:
+                break
+        return hits
+
+    async def import_remote(self, external_id: str) -> str:
+        """Fetch one page and store it like a synced item; returns its id."""
+        await self._ensure_open()
+        resp = await self._client.get(f"/v1/pages/{external_id}")
+        if resp.status_code == 404:
+            raise NotFoundError(f"notion page not found: {external_id}")
+        if resp.status_code != 200:
+            raise AdapterError(backend=self.name, message=f"fetch failed: {resp.status_code}")
+        await self._upsert_page(resp.json(), None)
+        row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        assert row is not None
+        return str(row["id"])
 
     async def _project_row_id(self) -> str | None:
         """Resolve the internal id of the database-as-project row.

@@ -99,3 +99,29 @@ async def test_p1_startup_check_honours_the_documented_escape_hatch(
         await check_bind_safety("0.0.0.0", cache)
     finally:
         await cache.close()
+
+
+def test_p1_refusing_a_public_bind_exits_promptly_instead_of_hanging(tmp_path) -> None:
+    """Found by running the Docker image: the refusal raised but the process never exited."""
+    import os
+    import subprocess
+    import sys
+
+    env = {
+        **os.environ,
+        "NOTESMCP_WEB_HOST": "0.0.0.0",
+        "NOTESMCP_SQLITE_PATH": str(tmp_path / "notes.db"),
+        "NOTESMCP_MASTER_KEY": "test-key",
+        "NOTESMCP_SOURCES": "local",
+    }
+    env.pop("NOTESMCP_ALLOW_UNAUTHENTICATED_API", None)
+    done = subprocess.run(
+        [sys.executable, "-m", "notesmcp.entrypoint", "--web"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode != 0
+    assert "refusing to listen" in done.stderr and "--mint-key" in done.stderr
+    assert "Traceback" not in done.stderr

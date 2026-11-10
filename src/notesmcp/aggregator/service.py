@@ -21,17 +21,19 @@ from notesmcp.aggregator.provider import (
     LOCAL_SOURCE,
     HealthCheck,
     HealthLight,
+    RemoteSearchableSource,
     SourceCard,
     SourceProvider,
     SourceStatus,
     SyncResult,
     WebhookResult,
 )
+from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
 from notesmcp.aggregator.sync import Clock, SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.cache.unified import SearchFilters
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import DEFAULT_LINK_TYPE, Item, ItemQuery, LinkType, Project, Tag
 from notesmcp.core.relationships import Graph, ItemRelationships
@@ -42,7 +44,7 @@ from notesmcp.core.views import (
     SearchHit,
     TodayBuckets,
 )
-from notesmcp.security.scope import require_scope
+from notesmcp.security.scope import current_actor, current_request_id, require_scope
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.background_sync import BackgroundSync
@@ -452,6 +454,44 @@ class AggregatorService:
 
     async def items_by_ids(self, ids: list[str]) -> list[Item]:
         return await self._views.items_by_ids(ids)
+
+    async def remote_search(
+        self,
+        text: str,
+        *,
+        limit: int = 10,
+        timeout_secs: float = 2.5,
+        only: Iterable[str] | None = None,
+    ) -> RemoteSearchResult:
+        """Search provider APIs live for matches that were never synced (see remote_search.py)."""
+        return await remote_search(
+            self._sources,
+            self._cache,
+            self._settings,
+            text,
+            limit=limit,
+            timeout_secs=timeout_secs,
+            only=only,
+        )
+
+    async def import_remote(self, source: str, external_id: str) -> str:
+        """Store one provider item in the cache like a synced one; returns the local item id."""
+        require_scope("write")
+        provider = self._sources.get(source)
+        if not isinstance(provider, RemoteSearchableSource):
+            raise ValidationError(field="source", reason=f"{source!r} cannot import single items")
+        item_id = await provider.import_remote(external_id)
+        await self._cache.record_item_change(
+            item_id=item_id,
+            op="import_remote",
+            actor_prefix=(current_actor().prefix if current_actor() else "system"),
+            actor_label=(current_actor().label if current_actor() else "system"),
+            request_id=current_request_id(),
+        )
+        return item_id
+
+    def has_remote_search(self) -> bool:
+        return any(isinstance(s, RemoteSearchableSource) for s in self._sources.values())
 
     async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
         return await self._views.resolve_titles(titles)

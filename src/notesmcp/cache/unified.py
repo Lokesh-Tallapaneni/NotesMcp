@@ -120,7 +120,8 @@ class SearchFilters:
             params.append(self.item_type.lower())
         if self.state:
             clauses.append(
-                f"(json_valid({p}raw_payload) AND lower(json_extract({p}raw_payload, '$.state')) = ?)"
+                f"(json_valid({p}raw_payload) AND "
+                f"lower(json_extract({p}raw_payload, '$.state')) = ?)"
             )
             params.append(self.state.lower())
         if self.overdue_before is not None:
@@ -733,8 +734,8 @@ class UnifiedCache(SqliteCacheBase):
             placeholders = ",".join("?" * len(chunk))
             async with conn.execute(
                 "SELECT c.* FROM item_changes c JOIN ("
-                f"SELECT item_id, MAX(id) AS mid FROM item_changes WHERE item_id IN ({placeholders}) "
-                "GROUP BY item_id) m ON m.mid = c.id",
+                "SELECT item_id, MAX(id) AS mid FROM item_changes "
+                f"WHERE item_id IN ({placeholders}) GROUP BY item_id) m ON m.mid = c.id",
                 chunk,
             ) as cur:
                 async for row in cur:

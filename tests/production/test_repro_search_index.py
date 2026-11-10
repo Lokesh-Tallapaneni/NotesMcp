@@ -126,7 +126,8 @@ async def test_p30_open_and_recent_items_outrank_done_and_stale_ones(cache: Unif
 async def test_p30_title_only_matches_still_show_a_snippet(cache: UnifiedCache) -> None:
     await _item(cache, "a", "Quarterly roadmap", body="")
     ((row, snippet),) = await cache.search_items_with_snippets("roadmap", limit=5)
-    assert row["id"] == "a" and "[roadmap]" in snippet.lower() or "roadmap" in snippet.lower()
+    assert row["id"] == "a"
+    assert "roadmap" in snippet.lower()
 
 
 # ----------------------------------------------------------------------------- P27

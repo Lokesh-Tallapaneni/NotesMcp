@@ -262,12 +262,26 @@ class SearchedSourceResponse(BaseModel):
     last_sync_age_secs: int | None
 
 
+class RemoteHitResponse(BaseModel):
+    """A provider search result that was never synced; import it to work with it here."""
+
+    source: str
+    external_id: str
+    title: str
+    url: str | None = None
+    state: str | None = None
+    synced: bool = False
+
+
 class SearchResponse(BaseModel):
     items: list[ItemWithSnippetResponse]
     truncated: bool
     total: int | None = None
     next_offset: int | None = None
     searched_sources: list[SearchedSourceResponse] = []
+    # Live provider results when the local index had nothing (see the `remote` parameter).
+    remote_hits: list[RemoteHitResponse] = []
+    remote_status: dict[str, str] = {}
 
 
 # ---------------------------------------------------------------------------

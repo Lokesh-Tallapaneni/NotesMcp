@@ -82,7 +82,7 @@ def current_request_id() -> str | None:
         from veloce import request as current_request
 
         value = current_request.state.get("request_id")
-    except Exception:  # noqa: BLE001 - no request context (background task, tests)
+    except Exception:
         return None
     return str(value) if value else None
 

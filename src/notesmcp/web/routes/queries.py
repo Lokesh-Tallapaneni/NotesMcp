@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Annotated, cast
 
-from veloce import APIRouter, Depends
+from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.ids import TagId, as_project_id
+from notesmcp.core.ids import TagId, as_item_id, as_project_id
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Order, OrderBy
 from notesmcp.operations.serialization import serialize_agent_context, serialize_item
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
@@ -26,9 +27,11 @@ from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
     BackendInfoResponse,
+    ItemResponse,
     ItemsListResponse,
     ItemWithSnippetResponse,
     RecentActivityResponse,
+    RemoteHitResponse,
     ReviewResponse,
     SearchedSourceResponse,
     SearchResponse,
@@ -331,7 +334,9 @@ def _sort_value(item: Item, order_by: str) -> str:
         "surface a match count cheaply.) The response also lists `searched_sources`: each "
         "source covered by the index with its state (ok/stale/failing) and seconds since its last "
         "sync, so you can tell the user what the results could not include (comments, unsynced "
-        "repos, a failing sync)."
+        "repos, a failing sync). When nothing local matches, `remote_hits` lists live provider "
+        "results that were never synced (synced=false); import one with import_remote. Pass "
+        "remote=off to skip that, remote=always to also search providers when there are hits."
     ),
 )
 @router.post("/api/search")
@@ -342,6 +347,7 @@ async def search(
     offset: int = 0,
     source: str | None = None,
     compact: bool = False,
+    remote: str = "auto",
 ) -> SearchResponse:
     """Full-text search across item title and body, with highlighted snippets."""
     limit = clip_limit(limit)
@@ -350,6 +356,20 @@ async def search(
     hits = await svc.search_with_snippets(text, limit=limit + 1, offset=offset, source=source)
     window = hits[:limit]
     truncated = len(hits) > limit
+    remote_hits: list[RemoteHitResponse] = []
+    remote_status: dict[str, str] = {}
+    if (
+        isinstance(svc, AggregatorService)
+        and remote != "off"
+        and offset == 0
+        and (remote == "always" or not window)
+        and svc.has_remote_search()
+    ):
+        found = await svc.remote_search(
+            text, limit=min(limit, 10), only=[source] if source else None
+        )
+        remote_hits = [RemoteHitResponse(**asdict(h)) for h in found.hits]
+        remote_status = found.sources
     return SearchResponse(
         items=[
             ItemWithSnippetResponse(
@@ -360,7 +380,28 @@ async def search(
         truncated=truncated,
         next_offset=(offset + len(window)) if truncated else None,
         searched_sources=await _searched_sources(svc, source),
+        remote_hits=remote_hits,
+        remote_status=remote_status,
     )
+
+
+@router.post(
+    "/api/import-remote",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Import one item that search found in a provider but that was never synced (a "
+        "`remote_hits` entry from search). Pass its `source` and `external_id`; it becomes a "
+        "normal item with its own id."
+    ),
+)
+async def import_remote(
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    source: Annotated[str, Body(embed=True)],
+    external_id: Annotated[str, Body(embed=True)],
+) -> ItemResponse:
+    """Store a provider item in the cache and return it."""
+    item_id = await svc.import_remote(source, external_id)
+    return serialize_item((await svc.get_item(as_item_id(item_id))).item)
 
 
 async def _searched_sources(svc: WriteService, only: str | None) -> list[SearchedSourceResponse]:

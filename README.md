@@ -360,6 +360,45 @@ Pages: `/today`, `/inbox`, `/project/{id}`, `/tag/{name}`, `/search?q=...`, `/it
 - **Wikilinks.** `[[Note title]]` in a body links to the note with that title (case-insensitive); an unknown title offers to create the note, and a title shared by several notes links to a search. Mentions are recorded as `references` links and shown as "Mentioned in" on the target.
 - **Pages.** `/tree` (collapsible outline with roll-up progress; keyboard arrows), `/map` (parents as boxes, arrows from blocker to blocked, click to trace, optional related links) and the item side panel. The MCP tool `item_relationships` answers "why is this blocked?".
 
+## Search
+
+One query syntax everywhere (MCP `search`, the console search box and the ⌘K palette):
+`login page source:github project:"Billing" #urgent is:open assignee:me type:Bug due:overdue`.
+Filters: `source:`, `project:`, `#tag` / `tag:`, `is:open|done|overdue|blocked|task|note|doing|snoozed|stale`,
+`assignee:` (`me` or a name), `type:`, `state:`, `due:today|overdue|week|none`. A bad value for a known
+prefix is reported, not ignored; an unknown `word:` stays plain text. A query with only filters lists
+matches newest first.
+
+The index covers title, body, external ids (`1117`, `#501`, `acme/web#501`), tags, project name and
+provider metadata (state, type, assignee), with stemming ("running" finds "run"). Exact id or title
+matches rank first, open and recently updated items are boosted, and every result has a highlighted
+snippet. Results say which sources were searched and how fresh each is (`searched_sources`).
+
+When nothing local matches, search also queries the providers live (`remote=auto`; `off` and `always`
+are available): GitHub issue search, Azure DevOps WIQL `CONTAINS` on titles, and Notion page search
+limited to your database, under a 2.5 s limit and skipping any source near its rate limit. Hits come
+back as `remote_hits` with `synced: false`; `import_remote` turns one into a normal item. Todoist is
+not searched live (its filter endpoint could not be verified from the documentation).
+
+## API keys, scopes and who changed what
+
+Keys have a scope: `read` (queries only), `write` (create, edit, message) and `admin` (also sync and
+source management), and an optional expiry. Mint them in `/settings/security/api-keys` or with
+`notesmcp --mint-key LABEL --scope read --expires-days 30`. Keys that existed before scopes keep
+full (`admin`) access. A key without enough scope gets `403 insufficient_scope` over REST, MCP and
+agent messaging alike.
+
+Every item change records the key label and request id: the item page says "Edited by claude-laptop",
+the Activity page names the actor, `get_item` returns `last_changed`, and the Agents page lists the
+connected keys with their last activity.
+
+## Sync limits
+
+Provider syncs (GitHub, Notion, Azure DevOps) store each page as it arrives, oldest change first, and
+remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (default 5000) items or
+`NOTESMCP_SYNC_DEADLINE_SECS` (default 120) seconds, reports `partial`, and the next run resumes, so a
+30,000-item project fills in over a few runs in bounded memory. Rebuilding a source clears its progress.
+
 ## MCP tool sets and errors
 
 Every tool schema is loaded into each agent session (the full set is about 70 KB). Set

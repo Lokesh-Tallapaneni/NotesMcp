@@ -40,7 +40,7 @@ def test_p7_full_toolset_is_still_the_default(client: TestClient) -> None:
 def test_p7_core_toolset_is_a_small_curated_subset(client: TestClient) -> None:
     full = _list_tools(client, "full")
     names_full = {t["name"] for t in full}
-    assert CORE_TOOLS <= names_full, f"unknown core tools: {CORE_TOOLS - names_full}"
+    assert names_full >= CORE_TOOLS, f"unknown core tools: {CORE_TOOLS - names_full}"
     assert 12 <= len(CORE_TOOLS) <= 22
 
 

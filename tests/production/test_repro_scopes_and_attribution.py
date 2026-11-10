@@ -1,4 +1,4 @@
-"""Reproductions for production-deployment-plan P4 (scoped, expiring keys) and P5 (who changed it)."""
+"""Reproductions for production-deployment-plan P4 (scoped keys) and P5 (who changed it)."""
 
 from __future__ import annotations
 

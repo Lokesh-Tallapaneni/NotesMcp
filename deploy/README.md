@@ -10,13 +10,15 @@ plus the web UI. Single owner, not multi-tenant.
 | `NOTESMCP_REQUIRE_AUTH=1` | Every `/api`, `/mcp` and `/metrics` call needs an API key, loopback included. |
 | `NOTESMCP_TRUSTED_PROXIES=<ip,...>` | Forwarded headers are believed only from these proxy addresses. Without it, any request carrying `X-Forwarded-For`, `Forwarded` or `X-Real-IP` is treated as remote. |
 | `NOTESMCP_WEB_HOST=0.0.0.0` | Listen on all interfaces. The server **refuses to start** on a non-loopback address until an API key exists. |
+| `NOTESMCP_MCP_TOOLSET=core` | Publish the ~20 everyday MCP tools instead of the full catalogue (`search` publishes three discovery tools). Cuts the context each agent session spends on tool schemas. |
 | `NOTESMCP_STDIO_BACKGROUND_SYNC=0` | For stdio sessions on a machine that also uses the central server: no duplicate sync loop. |
 
 ## Steps (Docker + Caddy)
 
 1. `cp .env.example .env` and set `DOMAIN` and `NOTESMCP_MASTER_KEY`.
-2. Mint a key per device or agent (the secret is printed once):
-   `docker compose run --rm notesmcp notesmcp --mint-key claude-laptop`
+2. Mint a key per device or agent (the secret is printed once); give each the least scope it needs:
+   `docker compose run --rm notesmcp notesmcp --mint-key claude-laptop --scope write --expires-days 180`
+   (`read` for dashboards and read-only agents, `admin` only where sync or source management is needed).
 3. `docker compose up -d`. Probes: `GET /healthz` (liveness) and `GET /readyz` (database ok, source
    counts; 503 when the database is down). `GET /metrics` (Prometheus) needs a key.
 4. Keep one worker. Webhook replay protection, SSE and agent wake-ups live in the process.
@@ -24,7 +26,13 @@ plus the web UI. Single owner, not multi-tenant.
 Using nginx instead? See `nginx.conf.example`: the read timeout must exceed 60 s (agent long-polls)
 and `/api/events` must not be buffered.
 
-> The Docker and Caddy files have not been run in CI. Treat the first deploy as a dry run.
+> **Verified by hand** (Docker 29 on Windows, `DOMAIN=localhost`): the image builds; the server refuses
+> a public bind until a key exists and exits cleanly; `/healthz` and `/readyz` answer without a key
+> while `/api`, `/mcp` and `/metrics` return 401; a `write` key can create items but gets 403 on sync;
+> through Caddy a request with no key (even with a spoofed `X-Forwarded-For: 127.0.0.1`) gets 401;
+> the `core` toolset publishes 19 tools; SSE streams without buffering; stopping the container with
+> an open stream takes about 2 s. **Not verified:** real TLS issuance for a public domain, the nginx
+> example, and long-lived `agent_recv` polls through the proxy. These files are not exercised in CI.
 
 ## Connecting clients
 
