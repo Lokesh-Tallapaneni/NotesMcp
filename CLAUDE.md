@@ -1,6 +1,56 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
 # NotesMCP — Project Rules for Claude
 
 These rules apply to all work in this project. They override default behavior where they conflict.
+
+## Commands
+
+Use `uv` (lockfile committed). CI runs exactly these gates on ubuntu + windows, Python 3.11/3.12:
+
+```bash
+uv sync --extra dev
+uv run ruff check . && uv run ruff format --check .
+uv run mypy                                  # strict; configured via pyproject (packages = notesmcp)
+uv run pytest                                # asyncio_mode=auto, --strict-markers
+uv run pytest tests/core/test_services.py::test_name   # single test
+NOTESMCP_SKIP_POSTGRES=1 uv run pytest       # skip testcontainers Postgres tests (needs Docker; always set on Windows)
+```
+
+Run the app (one binary, `notesmcp`, mode chosen by flag — there are no `notesmcp-web` / `notesmcp-doctor` scripts in `pyproject.toml`, despite what README and `ecosystem.config.cjs` still say):
+
+```bash
+uv run notesmcp            # stdio MCP server (what MCP clients spawn)
+uv run notesmcp --web      # uvicorn: dashboard + REST + /mcp HTTP + SSE + WebSocket, 127.0.0.1:8765
+uv run notesmcp --doctor   # print redacted settings + run migrations, exit
+```
+
+A PostToolUse hook (`.claude/hooks/ruff-check.sh`) runs `ruff check` after Python edits and feeds failures back. `scripts/*_smoke.py` are manual live-credential checks per source, not part of pytest.
+
+## Architecture
+
+Veloce framework app (`veloceframework`, FastAPI-style: `APIRouter`, `Depends`, `Body`). Version bumps are frequent and tracked in `docs/veloce-papercuts.md` / git log. Layers, outermost first:
+
+- **Entry** — `entrypoint.py` (argparse, event-loop policy, transport) and `bootstrap.py` (`build_service` → `AggregatorService` + `MasterKey`). Both stdio and `--web` call the same `web.app.create_app()`; the only difference is `app.mount_mcp(transport="stdio" | "http")`. Windows: stdio needs Proactor loop, `--web` flips to Selector for psycopg3, so Postgres + stdio is unsupported on Windows.
+- **Handlers** — every REST route in `web/routes/**` is *also* an MCP tool (Veloce exposes routes through `mount_mcp`). There is no separate tool layer: `mcp_server/` and `operations/` are nearly empty (`operations/serialization.py` holds payload shapers). Add an operation once, as a route, and both surfaces get it. `agents/mcp_instructions.py` monkey-patches Veloce's MCP `initialize` to return `serverInfo.instructions`.
+- **Aggregator** (`aggregator/`) — `AggregatorService` fans reads/writes across enabled sources; owns per-source locks, on-access sync, bulk ops, SSE event bus, background sync. Contracts with sources live in `aggregator/provider.py` (`SourceProvider`) and `aggregator/errors.py`.
+- **Sources** (`sources/`) — one `SourceProvider` per system (local, github, notion, azure, todoist, dropbox/s3/gdrive). A new source must be added to `sources/_registry.py` and declare a `CREDENTIAL_SCHEMA`.
+- **Adapters** (`adapters/`) — storage/HTTP clients behind the sources (sqlite, postgres, github, notion, azure, todoist, blob), each with its own `migrations/*.sql`. Remote adapters keep a local SQLite cache; writes go remote-first, then cache. Local-only fields (dependencies, snooze, archived, due on some backends) live only in that cache.
+- **Core** (`core/`) — models, `StorageAdapter` port, errors, `ItemService`. Must not import from adapters / web / mcp.
+- **Unified cache** (`cache/unified.py`, migrations `0001`–`0009`) — single SQLite DB holding all sources' items plus credentials, api_keys, app_settings, agent messaging, FTS.
+- **Security** (`security/`, `credentials/`) — master key (env → `master.key` file → generated) encrypts credentials (Fernet); API-key middleware gates `/api/*` and `/mcp` (loopback bypasses); `NOTESMCP_DISABLE_GATING=1` is the lockout escape hatch.
+
+Source selection: `NOTESMCP_SOURCES` (comma list) wins; legacy `NOTESMCP_STORAGE_BACKEND` is mapped (`sqlite`/`postgres` → `local`, blob → concrete store) and setting both raises `ConfigError`. Config precedence: defaults → `config.toml` → `.env` → `NOTESMCP_*` env.
+
+Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s and `WakeRegistry`).
+
+### Tests
+
+`tests/` mirrors `src/`. New storage adapters must pass `tests/adapters/_conformance.py`. Handler tests under `tests/mcp_server/` and `tests/operations/` drive the real app via Veloce's `TestClient` (loopback, so the API-key gate is bypassed).
+
+`docs/` is gitignored (local design/review notes); `claudedocs/` is tracked.
 
 ## Implementation Approach
 
