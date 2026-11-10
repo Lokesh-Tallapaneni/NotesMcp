@@ -68,6 +68,11 @@ _X_API_KEY_HEADER: Final[str] = "x-notesmcp-api-key"
 _XFF_HEADER: Final[str] = "x-forwarded-for"
 _DISABLE_ENV: Final[str] = "NOTESMCP_ALLOW_UNAUTHENTICATED_API"
 _TRUST_PROXY_ENV: Final[str] = "NOTESMCP_TRUST_PROXY_HEADERS"
+_TRUSTED_PROXIES_ENV: Final[str] = "NOTESMCP_TRUSTED_PROXIES"
+_REQUIRE_AUTH_ENV: Final[str] = "NOTESMCP_REQUIRE_AUTH"
+# Headers a reverse proxy adds. Direct loopback callers never send them, so their presence
+# without a configured proxy means the real peer is unknown and must be treated as remote.
+_FORWARDED_HEADERS: Final[tuple[str, ...]] = ("x-forwarded-for", "forwarded", "x-real-ip")
 
 Gate = Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]
 
@@ -111,6 +116,17 @@ def _trust_proxy_headers() -> bool:
     return os.environ.get(_TRUST_PROXY_ENV, "").strip().lower() in {"1", "true", "yes"}
 
 
+def _trusted_proxy_peers() -> frozenset[str]:
+    """Peer addresses allowed to speak for a client via X-Forwarded-For (may be empty)."""
+    raw = os.environ.get(_TRUSTED_PROXIES_ENV, "")
+    return frozenset(p.strip() for p in raw.split(",") if p.strip())
+
+
+def _require_auth() -> bool:
+    """Production mode: every /api and /mcp call needs a key, loopback included."""
+    return os.environ.get(_REQUIRE_AUTH_ENV, "").strip().lower() in {"1", "true", "yes"}
+
+
 def _is_loopback_client(request: Request) -> bool:
     """Detect requests from the same host as the server."""
     return is_loopback_peer(request.client, request.headers)
@@ -142,8 +158,19 @@ def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
         host_hdr = (headers.get("host") or "").split(":")[0].lower()
         return host_hdr == "testclient"
     host = getattr(client, "host", "") or ""
-    if _trust_proxy_headers():
+    forwarded = any(headers.get(name) for name in _FORWARDED_HEADERS)
+    proxies = _trusted_proxy_peers()
+    # Trust forwarded headers only from a configured proxy peer (NOTESMCP_TRUSTED_PROXIES) or,
+    # for same-box setups, when NOTESMCP_TRUST_PROXY_HEADERS=1 and no peer list is set.
+    trusted = host in proxies if proxies else _trust_proxy_headers()
+    if forwarded and not trusted:
+        # A proxy is in front of us but was not declared: the true client is unknown, so it
+        # cannot be called local.
+        return False
+    if trusted:
         xff = headers.get(_XFF_HEADER, "")
+        if forwarded and not xff:
+            return False  # a proxy we cannot read the client address from
         if xff:
             # X-Forwarded-For: <client>, <proxy1>, ..., <proxyN>
             # Every proxy in the chain APPENDS the peer it saw. The right-most
@@ -189,7 +216,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         # But: if the caller DID supply a token, bind it so downstream
         # identity-based features (agent_send, agent_recv) see the real
         # prefix instead of falling back to __local__.
-        if _is_loopback_client(request):
+        if _is_loopback_client(request) and not _require_auth():
             # CSRF gate: state-changing routes require the same-origin marker
             # or a JSON content-type. A cross-origin page in the browser can
             # POST form-encoded bodies without preflight — this closes that

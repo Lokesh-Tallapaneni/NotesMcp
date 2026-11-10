@@ -35,6 +35,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.logging_setup import configure_logging
+from notesmcp.security.startup import check_bind_safety
 from notesmcp.web.app import create_app
 
 logger = logging.getLogger(__name__)
@@ -58,12 +59,19 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Run the full web app (uvicorn + dashboard + /mcp HTTP + WebSocket + SSE).",
     )
     mode.add_argument(
+        "--mint-key",
+        metavar="LABEL",
+        help="Mint an API key with this label, print it once, then exit (no server).",
+    )
+    mode.add_argument(
         "--doctor",
         action="store_true",
         help="Print resolved settings (redacted) + run migrations, then exit.",
     )
     args = parser.parse_args(argv)
-    if args.doctor:
+    if args.mint_key:
+        _run_mint_key(args.mint_key)
+    elif args.doctor:
         _run_doctor()
     elif args.web:
         _run_web()
@@ -128,6 +136,7 @@ def _run_web() -> None:
         # the same way it drives FastAPI/Starlette.
         service, master_key = await build_service(settings)
         if isinstance(service, AggregatorService):
+            await check_bind_safety(settings.web_host, service.cache)
             service.start_background_sync()
         app = create_app(service=service, settings=settings, master_key=master_key)
         # Same create_app() as stdio — only the transport differs: HTTP
@@ -150,6 +159,26 @@ def _run_web() -> None:
         await uvicorn.Server(config).serve()
 
     asyncio.run(_serve())
+
+
+# --- key minting ------------------------------------------------------------
+
+
+def _run_mint_key(label: str) -> None:
+    """Mint an API key before the server is reachable from other devices."""
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.security import api_keys
+
+    async def _mint() -> str:
+        cache = UnifiedCache(path=str(Settings().sqlite_path))
+        await cache.open()
+        await cache.migrate()
+        try:
+            return (await api_keys.mint(cache, label=label)).token
+        finally:
+            await cache.close()
+
+    print(asyncio.run(_mint()))  # noqa: T201 - the one-time secret is the command's output
 
 
 # --- doctor mode ----------------------------------------------------------

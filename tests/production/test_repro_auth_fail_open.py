@@ -1,0 +1,101 @@
+"""Reproductions for production-deployment-plan P1: authentication fails open behind a proxy.
+
+A same-box reverse proxy makes every remote request look like loopback. The TestClient peer is
+loopback, so adding X-Forwarded-For (what a proxy adds) models a remote caller.
+"""
+
+from __future__ import annotations
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.errors import ConfigError
+from notesmcp.security import api_keys as ak
+from notesmcp.security.startup import check_bind_safety
+
+REMOTE = {"X-Forwarded-For": "203.0.113.9"}
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "NOTESMCP_TRUST_PROXY_HEADERS",
+        "NOTESMCP_TRUSTED_PROXIES",
+        "NOTESMCP_REQUIRE_AUTH",
+        "NOTESMCP_ALLOW_UNAUTHENTICATED_API",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_p1_proxied_request_without_trust_setting_is_not_treated_as_loopback(
+    client: TestClient,
+) -> None:
+    r = client.get("/api/sources", headers=REMOTE)
+    assert r.status_code == 401, r.text
+
+
+def test_p1_direct_loopback_still_works_without_a_token(client: TestClient) -> None:
+    assert client.get("/api/sources").status_code == 200
+
+
+def test_p1_require_auth_mode_demands_a_token_even_from_loopback(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
+    r = client.get("/api/sources")
+    assert r.status_code == 401
+    assert r.json()["code"] in {"no_api_keys", "missing_api_key"}
+
+
+async def _mint(client: TestClient) -> str:
+    cache = client.app.state.service.cache
+    return (await ak.mint(cache, label="laptop")).token
+
+
+def test_p1_require_auth_mode_accepts_a_valid_token(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    token = asyncio.run(_mint(client))
+    monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
+    r = client.get("/api/sources", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200, r.text
+
+
+def test_p1_xff_is_ignored_unless_the_peer_is_a_configured_proxy(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Trust is limited to listed proxy peers: the in-process peer is not listed, so the
+    # claimed client address cannot make a request look local.
+    monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", "10.9.8.7")
+    r = client.get("/api/sources", headers={"X-Forwarded-For": "127.0.0.1"})
+    assert r.status_code == 401
+
+
+async def test_p1_startup_refuses_public_bind_without_keys() -> None:
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    await cache.migrate()
+    try:
+        with pytest.raises(ConfigError, match="API key"):
+            await check_bind_safety("0.0.0.0", cache)
+        await check_bind_safety("127.0.0.1", cache)
+        await ak.mint(cache, label="first")
+        await check_bind_safety("0.0.0.0", cache)
+    finally:
+        await cache.close()
+
+
+async def test_p1_startup_check_honours_the_documented_escape_hatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    await cache.migrate()
+    try:
+        monkeypatch.setenv("NOTESMCP_ALLOW_UNAUTHENTICATED_API", "1")
+        await check_bind_safety("0.0.0.0", cache)
+    finally:
+        await cache.close()

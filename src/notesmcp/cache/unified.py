@@ -12,7 +12,7 @@ import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -483,6 +483,27 @@ class UnifiedCache(SqliteCacheBase):
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
         return rows
+
+    async def get_idempotent_item_id(self, key: str) -> str | None:
+        """Item id recorded for an idempotency key, or None."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT item_id FROM idempotency_keys WHERE key = ?", (key,)
+        ) as cur:
+            row = await cur.fetchone()
+        return str(row["item_id"]) if row else None
+
+    async def record_idempotency_key(self, *, key: str, item_id: str, now: datetime) -> None:
+        """Remember ``key`` -> ``item_id``; keys older than a day are dropped."""
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM idempotency_keys WHERE created_at < ?",
+            ((now - timedelta(days=1)).isoformat(),),
+        )
+        await conn.execute(
+            "INSERT OR IGNORE INTO idempotency_keys (key, item_id, created_at) VALUES (?, ?, ?)",
+            (key, item_id, now.isoformat()),
+        )
 
     async def get_item_row(self, id: str) -> dict[str, Any] | None:
         conn = self._require_conn()

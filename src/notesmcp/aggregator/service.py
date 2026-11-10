@@ -364,6 +364,7 @@ class AggregatorService:
         is_task: bool = False,
         due_at: datetime | None = None,
         snoozed_until: datetime | None = None,
+        idempotency_key: str | None = None,
     ) -> Item:
         return await self._writes.add_item(
             title=title,
@@ -373,13 +374,16 @@ class AggregatorService:
             is_task=is_task,
             due_at=due_at,
             snoozed_until=snoozed_until,
+            idempotency_key=idempotency_key,
         )
 
     async def update_item(self, *args: Any, **kwargs: Any) -> Item:
         return await self._writes.update_item(*args, **kwargs)
 
-    async def set_body(self, item_id: ItemId, body: str) -> Item:
-        return await self._writes.set_body(item_id, body)
+    async def set_body(
+        self, item_id: ItemId, body: str, *, expected_updated_at: datetime | None = None
+    ) -> Item:
+        return await self._writes.set_body(item_id, body, expected_updated_at=expected_updated_at)
 
     async def archive_item(self, item_id: ItemId) -> None:
         await self._writes.archive_item(item_id)
