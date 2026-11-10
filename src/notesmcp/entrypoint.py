@@ -29,7 +29,8 @@ import argparse
 import asyncio
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 import uvicorn
@@ -73,6 +74,16 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Mint an API key with this label, print it once, then exit (no server).",
     )
     mode.add_argument(
+        "--backup",
+        metavar="DEST",
+        help="Write a consistent online copy of the database to DEST (a new file), then exit.",
+    )
+    mode.add_argument(
+        "--reindex",
+        action="store_true",
+        help="Rebuild and optimize the full-text search index, then exit.",
+    )
+    mode.add_argument(
         "--doctor",
         action="store_true",
         help="Print resolved settings (redacted) + run migrations, then exit.",
@@ -80,6 +91,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.mint_key:
         _run_mint_key(args.mint_key)
+    elif args.backup:
+        _run_with_cache(lambda cache: cache.backup_to(Path(args.backup)))
+        print(f"backup written to {args.backup}")  # noqa: T201
+    elif args.reindex:
+        _run_with_cache(_reindex)
+        print("search index rebuilt")  # noqa: T201
     elif args.doctor:
         _run_doctor()
     elif args.web:
@@ -206,6 +223,30 @@ def _run_web() -> None:
         await server.serve()
 
     asyncio.run(_serve())
+
+
+# --- maintenance commands -----------------------------------------------------
+
+
+async def _reindex(cache: Any) -> None:
+    await cache.rebuild_fts()
+    await cache.optimize_fts()
+
+
+def _run_with_cache(action: Callable[[Any], Awaitable[None]]) -> None:
+    """Open the configured database, run one maintenance action, close it."""
+    from notesmcp.cache.unified import UnifiedCache
+
+    async def _go() -> None:
+        cache = UnifiedCache(path=str(Settings().sqlite_path))
+        await cache.open()
+        try:
+            await cache.migrate()
+            await action(cache)
+        finally:
+            await cache.close()
+
+    asyncio.run(_go())
 
 
 # --- key minting ------------------------------------------------------------

@@ -24,6 +24,7 @@ overriding `_done_predicate` and `_ready_blocker_predicate`.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -36,6 +37,11 @@ import aiosqlite
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
 from notesmcp.core.ids import TagId
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Order, OrderBy
+
+logger = logging.getLogger(__name__)
+
+# Pre-migration safety copies kept next to the database; older ones are removed.
+_KEEP_PRE_MIGRATE_BACKUPS = 3
 
 F = TypeVar("F", bound=Callable[..., Awaitable[Any]])
 
@@ -129,7 +135,12 @@ class SqliteCacheBase:
         )
         async with conn.execute("SELECT version FROM _schema_version") as cur:
             applied = {row[0] async for row in cur}
-        for migration in sorted(self._MIGRATIONS_DIR.glob("*.sql")):
+        migrations = sorted(self._MIGRATIONS_DIR.glob("*.sql"))
+        pending = [int(m.stem.split("_", 1)[0]) for m in migrations]
+        pending = [v for v in pending if v not in applied]
+        if pending and applied:
+            await self._backup_before_migrate(max(pending))
+        for migration in migrations:
             version = int(migration.stem.split("_", 1)[0])
             if version in applied:
                 continue
@@ -144,6 +155,29 @@ class SqliteCacheBase:
                 raise AdapterError(
                     backend=self._BACKEND, message=f"migration {version} failed: {e}"
                 ) from e
+
+    async def backup_to(self, dest: Path) -> None:
+        """Write a consistent online copy of the database to ``dest`` (never overwrites)."""
+        if dest.exists():
+            raise FileExistsError(f"refusing to overwrite existing file: {dest}")
+        conn = self._require_conn()
+        target = sqlite3.connect(str(dest))
+        try:
+            await conn.backup(target)
+        finally:
+            target.close()
+
+    async def _backup_before_migrate(self, target_version: int) -> None:
+        """Copy an existing database aside before upgrading its schema; keep the newest few."""
+        if str(self._path) == ":memory:":
+            return
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%f")
+        dest = Path(f"{self._path}.pre-migrate-v{target_version}-{stamp}.bak")
+        await self.backup_to(dest)
+        logger.info("pre_migrate_backup", extra={"path": str(dest), "target": target_version})
+        old = sorted(self._path.parent.glob(f"{self._path.name}.pre-migrate-*.bak"))
+        for stale in old[:-_KEEP_PRE_MIGRATE_BACKUPS]:
+            stale.unlink(missing_ok=True)
 
     async def _run_migration_sql(self, version: int, sql: str) -> None:
         """Apply one migration file's SQL. Override to special-case a version."""

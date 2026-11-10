@@ -66,6 +66,18 @@ class SearchFilters:
 
 
 @dataclass(slots=True, frozen=True)
+class FtsStatus:
+    """Whether the full-text index covers every item row."""
+
+    items: int
+    indexed: int
+
+    @property
+    def in_sync(self) -> bool:
+        return self.items == self.indexed
+
+
+@dataclass(slots=True, frozen=True)
 class ItemTally:
     """Per-group item counts computed in SQL."""
 
@@ -520,6 +532,25 @@ class UnifiedCache(SqliteCacheBase):
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
         return rows
+
+    async def fts_status(self) -> FtsStatus:
+        """Item rows vs documents in the FTS index (the docsize shadow table has one per doc)."""
+        conn = self._require_conn()
+        async with conn.execute("SELECT COUNT(*) AS n FROM items") as cur:
+            items = int((await cur.fetchone())["n"])  # type: ignore[index]
+        async with conn.execute("SELECT COUNT(*) AS n FROM items_fts_docsize") as cur:
+            indexed = int((await cur.fetchone())["n"])  # type: ignore[index]
+        return FtsStatus(items=items, indexed=indexed)
+
+    async def rebuild_fts(self) -> None:
+        """Re-index every item from the content table (repairs drift)."""
+        conn = self._require_conn()
+        await conn.execute("INSERT INTO items_fts(items_fts) VALUES ('rebuild')")
+
+    async def optimize_fts(self) -> None:
+        """Merge FTS segments; keeps queries fast as the index grows."""
+        conn = self._require_conn()
+        await conn.execute("INSERT INTO items_fts(items_fts) VALUES ('optimize')")
 
     async def get_idempotent_item_id(self, key: str) -> str | None:
         """Item id recorded for an idempotency key, or None."""
