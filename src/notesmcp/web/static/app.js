@@ -315,7 +315,95 @@
         else ta.focus();
       });
     };
-    bodyEl.addEventListener('click', function(e){ if (!e.target.closest('a')) startEdit(); });
+    bodyEl.addEventListener('click', function(e){ if (!e.target.closest('a, input')) startEdit(); });
     bodyEl.addEventListener('keydown', function(e){ if (e.key === 'Enter') startEdit(); });
   }
+})();
+
+// Sticky column headers sit directly under the list header, whatever its height.
+(function(){
+  var head = document.querySelector('.list-head');
+  if (!head || !document.querySelector('.col-head')) return;
+  function sync(){
+    document.documentElement.style.setProperty('--list-head-h', head.offsetHeight + 'px');
+  }
+  sync();
+  if (window.ResizeObserver) new ResizeObserver(sync).observe(head);
+  else window.addEventListener('resize', sync);
+})();
+
+// Clickable Markdown task checkboxes in the item body.
+(function(){
+  var body = document.getElementById('body');
+  if (!body || !body.dataset.saveUrl) return;
+  body.addEventListener('click', async function(e){
+    var box = e.target.closest('input[data-task-line]');
+    if (!box) return;
+    var r = await fetch(body.dataset.saveUrl + '/task', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Requested-With': 'NotesMCP'},
+      body: JSON.stringify({line: Number(box.dataset.taskLine), checked: box.checked}),
+    });
+    if (r.ok){
+      location.reload();
+    } else {
+      box.checked = !box.checked;
+      var state = document.getElementById('save-state');
+      if (state) state.textContent = 'save failed · ' + r.status;
+    }
+  });
+})();
+
+// Item picker — choose a link target by title instead of pasting an id.
+(function(){
+  document.querySelectorAll('input[data-item-picker]').forEach(function(input){
+    var hidden = input.parentElement.querySelector('input[type="hidden"]');
+    var list = input.parentElement.querySelector('.item-picker-results');
+    var seq = 0, timer = null;
+
+    function choose(entry){
+      input.value = entry.label;
+      hidden.value = entry.id;
+      input.setCustomValidity('');
+      list.hidden = true;
+    }
+    function show(entries){
+      list.textContent = '';
+      entries.forEach(function(entry){
+        var li = document.createElement('li');
+        li.textContent = entry.label;
+        li.addEventListener('mousedown', function(e){ e.preventDefault(); choose(entry); });
+        list.appendChild(li);
+      });
+      list.hidden = entries.length === 0;
+    }
+    async function search(q){
+      var mine = ++seq;
+      var res = await fetch('/api/cmdk?q=' + encodeURIComponent(q), {headers: {'Accept': 'application/json'}});
+      if (!res.ok || mine !== seq) return;
+      var data = await res.json();
+      show((data.items || []).filter(function(it){ return it.kind === 'item' && /^\/item\//.test(it.href || ''); })
+        .map(function(it){ return {label: it.label, id: it.href.split('/').pop()}; }));
+    }
+    input.addEventListener('input', function(){
+      hidden.value = '';
+      input.setCustomValidity('');
+      clearTimeout(timer);
+      var q = input.value.trim();
+      if (!q){ list.hidden = true; return; }
+      timer = setTimeout(function(){ search(q); }, 200);
+    });
+    input.addEventListener('blur', function(){ list.hidden = true; });
+  });
+})();
+
+// Narrow-screen nav menu.
+(function(){
+  var btn = document.getElementById('nav-toggle');
+  var nav = document.getElementById('tb-apps');
+  if (!btn || !nav) return;
+  btn.addEventListener('click', function(){
+    var open = nav.toggleAttribute('data-open');
+    btn.setAttribute('aria-expanded', String(open));
+  });
 })();

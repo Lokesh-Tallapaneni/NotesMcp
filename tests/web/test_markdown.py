@@ -1,4 +1,7 @@
-from notesmcp.web.markdown import render_markdown
+import pytest
+
+from notesmcp.core.errors import ValidationError
+from notesmcp.web.markdown import render_markdown, toggle_task_line
 
 
 def test_renders_basic_markdown() -> None:
@@ -25,3 +28,32 @@ def test_rewrites_internal_project_link() -> None:
 def test_code_block_highlighted() -> None:
     out = render_markdown("```python\nprint(1)\n```")
     assert "highlight" in out  # pygments adds .highlight wrapper
+
+
+def test_task_checkboxes_are_clickable_and_carry_source_line() -> None:
+    html = render_markdown("intro\n\n- [ ] a\n- [x] b")
+    assert 'data-task-line="2"' in html
+    assert 'data-task-line="3"' in html
+    assert "disabled" not in html
+
+
+def test_code_block_task_syntax_gets_no_checkbox() -> None:
+    assert "data-task-line" not in render_markdown("```\n- [ ] code\n```")
+
+
+@pytest.mark.parametrize(
+    ("line", "checked", "expected"),
+    [
+        (2, True, "intro\n\n- [x] a\n  1. [X] b"),
+        (3, False, "intro\n\n- [ ] a\n  1. [ ] b"),
+    ],
+)
+def test_toggle_task_line_rewrites_only_that_line(line: int, checked: bool, expected: str) -> None:
+    body = "intro\n\n- [ ] a\n  1. [X] b"
+    assert toggle_task_line(body, line, checked) == expected
+
+
+@pytest.mark.parametrize("line", [0, 99])
+def test_toggle_task_line_rejects_non_task_or_out_of_range(line: int) -> None:
+    with pytest.raises(ValidationError):
+        toggle_task_line("plain\n- [ ] a", line, True)

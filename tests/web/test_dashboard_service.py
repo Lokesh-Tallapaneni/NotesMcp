@@ -228,3 +228,26 @@ async def test_build_view_with_only_archived_items_is_not_empty() -> None:
     assert view.kpis.items == 0
     assert len(view.recent) >= 1
     assert view.is_empty is False
+
+
+async def test_backlog_buckets_are_mutually_exclusive() -> None:
+    a = FakeAdapter()
+    await a.open()
+    await a.migrate()
+    svc = ItemService(adapter=a)
+    overdue = await svc.add_item(
+        title="late", is_task=True, due_at=datetime.now(UTC) - timedelta(days=2)
+    )
+    await svc.add_item(title="free", is_task=True)
+    view = await DashboardService(service=svc, settings=Settings()).build_view()
+    buckets = [
+        {r.id for r in group}
+        for group in (
+            view.backlog.overdue,
+            view.backlog.due_today,
+            view.backlog.ready_to_work,
+            view.backlog.stale,
+        )
+    ]
+    assert str(overdue.id) in buckets[0]
+    assert sum(str(overdue.id) in b for b in buckets) == 1

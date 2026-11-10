@@ -20,7 +20,7 @@ from veloce import APIRouter, Body, Depends, RedirectResponse, Request, Response
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import LinkType
 from notesmcp.operations.serialization import serialize_item
@@ -106,6 +106,19 @@ async def source_page(request: Request, name: str) -> RedirectResponse:
 # --- Single-item HTML detail page ------------------------------------------
 
 
+async def _item_refs(svc: WriteService, ids: Any) -> list[dict[str, Any]]:
+    """Resolve dependency ids to title + done so the page never shows raw ULIDs."""
+    refs: list[dict[str, Any]] = []
+    for ref_id in ids:
+        try:
+            ref = (await svc.get_item(ref_id)).item
+        except NotFoundError:
+            refs.append({"id": str(ref_id), "title": str(ref_id), "done": False})
+            continue
+        refs.append({"id": str(ref.id), "title": ref.title, "done": ref.done})
+    return refs
+
+
 @router.get("/item/{item_id}")
 async def item_page(
     request: Request,
@@ -123,6 +136,7 @@ async def item_page(
         links = {"outgoing": [], "incoming": []}
         raw = None
     source = str(raw.get("source") or "local") if raw else "local"
+    multi_source = isinstance(svc, AggregatorService) and len(svc.sources) > 1
     external_url = str(raw.get("external_url") or "") if raw else ""
     meta: dict[str, Any] = {}
     if raw and raw.get("raw_payload"):
@@ -138,8 +152,9 @@ async def item_page(
             "item": view.item,
             "project_name": view.project_name,
             "tag_names": view.tag_names,
-            "blockers": view.blockers,
-            "blocked_by": view.blocked_by,
+            "blockers": await _item_refs(svc, view.blockers),
+            "blocked_by": await _item_refs(svc, view.blocked_by),
+            "multi_source": multi_source,
             "rendered_body": render_markdown(view.item.body),
             "links": links,
             "link_types": list(LinkType),
@@ -279,6 +294,22 @@ async def set_body(
 ) -> ItemResponse:
     """Replace an item's body in one call."""
     return serialize_item(await svc.set_body(as_item_id(item_id), body))
+
+
+# HTTP-only: lets the item page flip one Markdown checkbox without resending the body.
+@router.post("/api/items/{item_id}/body/task")
+async def toggle_body_task(
+    svc: Annotated[WriteService, Depends(get_service)],
+    item_id: str,
+    line: Annotated[int, Body(embed=True)],
+    checked: Annotated[bool, Body(embed=True)],
+) -> ItemResponse:
+    """Set the Markdown task checkbox on a 0-based body line."""
+    from notesmcp.web.markdown import toggle_task_line
+
+    current = (await svc.get_item(as_item_id(item_id))).item
+    updated = toggle_task_line(current.body, line, checked)
+    return serialize_item(await svc.set_body(as_item_id(item_id), updated))
 
 
 @router.post(

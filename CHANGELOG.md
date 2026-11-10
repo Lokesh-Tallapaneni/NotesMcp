@@ -4,6 +4,18 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+- **Item page edits now save.** Title and body edits relied on `hx-vals='js:…'`, which the CSP blocks, so no request was sent. Saving moved into `static/app.js`; the body is edited as raw Markdown in a textarea (rendered on save) and a saved / saving / failed indicator shows the outcome.
+- **`find_items`, `find_assigned_to_me` and `search` return `tag_ids`.** List reads previously returned empty tag sets, so tag counts and tag-based lists were wrong.
+- Markdown task checkboxes are clickable; a toggle rewrites only the matching `- [ ]` line via the new `POST /api/items/{id}/body/task` (HTTP-only, not an MCP tool).
+- Dependency lists show item titles with a status dot instead of raw ULIDs; the Activity page no longer has an ID column (the id is in the row tooltip).
+- Dates render as "Today", "Wed 12 Nov", "2 days overdue" in the display timezone (new `human_date` template filter).
+- Empty metadata is no longer rendered ("Priority P"), and Source is hidden when only one source is configured.
+- Dashboard backlog buckets are mutually exclusive (overdue, due today, ready, stale); an item appears in the first one that matches.
+- Console column headers sit below the list header instead of covering the first row.
+- Linking items searches by title instead of requiring a raw item id.
+- Mobile: topbar nav collapses into a menu, the page grid no longer widens past the viewport, and keyboard-hint bars are hidden below 880px.
+
 ### Changed
 - **Rate limits are per API key, not per client address.** `RateLimitMiddleware` now takes `key_func=rate_limit_key` (Veloce 0.21), so a request the API-key gate verified is budgeted under its key prefix — agents sharing loopback or one reverse proxy no longer exhaust each other's limits (e.g. `/api/agents/send` 120/min is now per agent) on direct REST calls to `/api/*`. MCP tool calls over `/mcp` still share the client-address bucket because Veloce runs the limiter on a fresh per-call request that does not carry the gate's state. The key is read from `request.state.api_key_prefix`, which the gate stamps only after `verify()` succeeds, so no extra DB lookup runs and an unverified token cannot name a bucket. Requests with no or an invalid token keep the client-address bucket. Bumps `veloceframework` 0.18.0 → 0.21.0.
 

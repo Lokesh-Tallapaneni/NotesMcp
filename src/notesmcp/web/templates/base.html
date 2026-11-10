@@ -37,7 +37,8 @@
       <span class="tb-brand-mark" aria-hidden="true"></span>
       <span class="tb-brand-word">notesmcp</span>
     </a>
-    <nav class="tb-apps" aria-label="Apps">
+    <button type="button" class="tb-menu" id="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="tb-apps">&#9776;</button>
+    <nav class="tb-apps" id="tb-apps" aria-label="Apps">
       <a href="/dashboard" data-app="dashboard">dashboard</a>
       <a href="/console"   data-app="console">console</a>
       <a href="/projects"  data-app="projects">projects</a>
@@ -53,7 +54,7 @@
   </div>
   <div class="topbar-right">
     {% block topbar_right %}{% endblock %}
-    <form class="tb-search" action="/console" method="get" role="search" onsubmit="return true">
+    <form class="tb-search" action="/console" method="get" role="search">
       <input type="text" name="q" placeholder="search · ⌘K"
              autocomplete="off" aria-label="Search">
     </form>

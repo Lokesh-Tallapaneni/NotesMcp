@@ -319,6 +319,11 @@
   background:var(--ink-0);border:1px solid var(--rule);color:var(--text-0);
   padding:5px 8px;font-family:var(--font-display);font-size:11.5px;
 }
+.item-picker{position:relative;flex:1;display:inline-block}
+.item-picker input[data-item-picker]{width:100%;box-sizing:border-box}
+.item-picker-results{position:absolute;left:0;right:0;top:100%;z-index:10;margin:0;padding:0;list-style:none;background:var(--ink-1,#fff);border:1px solid var(--rule);max-height:240px;overflow:auto}
+.item-picker-results li{padding:6px 10px;cursor:pointer}
+.item-picker-results li:hover,.item-picker-results li.active{background:var(--ink-2)}
 .links-block form.add-link button{
   background:var(--amber);border:none;color:var(--ink-0);
   padding:5px 12px;font-family:var(--font-display);font-size:10.5px;
@@ -358,12 +363,12 @@
   </div>
   {% endif %}
   <div class="meta">
-    <span>Source <b>{{ source|upper }}</b></span>
+    {% if multi_source %}<span>Source <b>{{ source|upper }}</b></span>{% endif %}
     <span>Project <b>{{ project_name or "—" }}</b></span>
     <span>Tags <b>{{ tag_names|join(", ") or "—" }}</b></span>
-    <span>Due <b>{{ item.due_at or "—" }}</b></span>
+    <span>Due <b title="{{ item.due_at or '' }}">{{ item.due_at|human_date(true) }}</b></span>
     {% if meta.state %}<span>State <b>{{ meta.state }}</b></span>{% endif %}
-    {% if meta.priority is not none and meta.priority != '' %}<span>Priority <b>P{{ meta.priority }}</b></span>{% endif %}
+    {% if meta.priority is defined and meta.priority is not none and meta.priority != '' %}<span>Priority <b>P{{ meta.priority }}</b></span>{% endif %}
     {% if meta.work_item_type %}<span>Type <b>{{ meta.work_item_type }}</b></span>{% endif %}
     {% if meta.assignee and meta.assignee.displayName %}<span>Assignee <b>{{ meta.assignee.displayName }}</b></span>{% endif %}
     {% set _safe_ext = external_url|safe_url %}
@@ -387,8 +392,8 @@
     {% if meta.remaining_work %}<dt>Remaining (hrs)</dt><dd>{{ meta.remaining_work }}</dd>{% endif %}
     {% if meta.completed_work %}<dt>Completed (hrs)</dt><dd>{{ meta.completed_work }}</dd>{% endif %}
     {% if meta.reason %}<dt>Reason</dt><dd>{{ meta.reason }}</dd>{% endif %}
-    {% if meta.created_by and meta.created_by.displayName %}<dt>Created by</dt><dd>{{ meta.created_by.displayName }} &middot; {{ item.created_at }}</dd>{% endif %}
-    {% if meta.changed_by and meta.changed_by.displayName %}<dt>Last changed by</dt><dd>{{ meta.changed_by.displayName }} &middot; {{ item.updated_at }}</dd>{% endif %}
+    {% if meta.created_by and meta.created_by.displayName %}<dt>Created by</dt><dd>{{ meta.created_by.displayName }} &middot; {{ item.created_at|human_date }}</dd>{% endif %}
+    {% if meta.changed_by and meta.changed_by.displayName %}<dt>Last changed by</dt><dd>{{ meta.changed_by.displayName }} &middot; {{ item.updated_at|human_date }}</dd>{% endif %}
   </dl>
 </section>
 {% endif %}
@@ -411,7 +416,7 @@
     </div>
     {% if blockers %}
       <ul class="bare">
-        {% for b in blockers %}<li><a href="/item/{{ b }}">{{ b }}</a></li>{% endfor %}
+        {% for b in blockers %}<li><span class="status-dot {{ 'done' if b.done else 'open' }}"></span><a href="/item/{{ b.id }}" title="{{ b.id }}">{{ b.title }}</a></li>{% endfor %}
       </ul>
     {% else %}
       <div class="section-body"><p class="empty-line">No blockers.</p></div>
@@ -423,7 +428,7 @@
     </div>
     {% if blocked_by %}
       <ul class="bare">
-        {% for b in blocked_by %}<li><a href="/item/{{ b }}">{{ b }}</a></li>{% endfor %}
+        {% for b in blocked_by %}<li><span class="status-dot {{ 'done' if b.done else 'open' }}"></span><a href="/item/{{ b.id }}" title="{{ b.id }}">{{ b.title }}</a></li>{% endfor %}
       </ul>
     {% else %}
       <div class="section-body"><p class="empty-line">Not blocking anything.</p></div>
@@ -469,7 +474,11 @@
     {% endif %}
 
     <form class="add-link" id="add-link-form" data-from-id="{{ item.id }}">
-      <input type="text" name="to_item_id" placeholder="target item id" required>
+      <span class="item-picker">
+        <input type="text" data-item-picker autocomplete="off" placeholder="search items by title" aria-label="Target item" required>
+        <input type="hidden" name="to_item_id">
+        <ul class="item-picker-results" hidden></ul>
+      </span>
       <select name="link_type">
         {% for lt in link_types %}<option value="{{ lt.value }}">{{ lt.value }}</option>{% endfor %}
       </select>
@@ -490,6 +499,7 @@
       e.preventDefault();
       const from_item_id = form.dataset.fromId;
       const to_item_id = form.querySelector('input[name="to_item_id"]').value.trim();
+      if (!to_item_id){ form.querySelector('[data-item-picker]').setCustomValidity('Pick an item from the list'); form.reportValidity(); return; }
       const link_type = form.querySelector('select[name="link_type"]').value;
       if (!to_item_id) return;
       const r = await fetch('/api/links', {

@@ -335,7 +335,7 @@ body { background: var(--paper) !important; }
   color: var(--ink-quiet);
   border-bottom: 1px solid var(--rule-lo);
   background: var(--paper);
-  position: sticky; top: 82px; z-index: 2;
+  position: sticky; top: var(--list-head-h, 46px); z-index: 2;
   /* Non-interactive; do not intercept row clicks that scroll under it */
   pointer-events: none;
 }
@@ -569,6 +569,11 @@ body { background: var(--paper) !important; }
 }
 .rail-kpi:focus-visible, .rail-item:focus-visible, .ed-tabs .tab:focus-visible{
   outline: 2px solid var(--signal); outline-offset: -2px;
+}
+@media (max-width: 720px){
+  .col-head, .row{ grid-template-columns: 36px minmax(0, 1fr) 64px; gap: 10px; }
+  .col-head > :nth-child(2), .col-head > :nth-child(4), .col-head > :nth-child(5),
+  .row > .src, .row > .project, .row > .assignee{ display: none; }
 }
 @media (prefers-reduced-motion: reduce){
   .row, .rail-kpi, .rail-item, .ed-tabs .tab{ transition: none; }

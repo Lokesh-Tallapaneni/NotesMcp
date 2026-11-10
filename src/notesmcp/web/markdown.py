@@ -6,11 +6,14 @@ import re
 from html import escape
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 from mdit_py_plugins.tasklists import tasklists_plugin
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
+
+from notesmcp.core.errors import ValidationError
 
 _INTERNAL = re.compile(r"\[\[(item|project):([0-9A-Z]{26})\]\]")
 _FORMATTER = HtmlFormatter()
@@ -80,6 +83,41 @@ def _rewrite_internal(text: str) -> str:
     return _INTERNAL.sub(sub, text)
 
 
+_TASK_LINE = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])")
+
+
+def _enable_task_checkboxes(tokens: list[Token]) -> None:
+    """Make task checkboxes clickable and tag each with its 0-based source line."""
+    for index, token in enumerate(tokens):
+        if token.type != "list_item_open" or "task-list-item" not in str(token.attrGet("class")):
+            continue
+        if token.map is None:
+            continue
+        inline = next((t for t in tokens[index + 1 : index + 4] if t.type == "inline"), None)
+        for child in inline.children or [] if inline else []:
+            if child.type == "html_inline" and "task-list-item-checkbox" in child.content:
+                child.content = child.content.replace(' disabled="disabled"', "").replace(
+                    "<input ", f'<input data-task-line="{token.map[0]}" ', 1
+                )
+                break
+
+
 def render_markdown(text: str) -> str:
     """Render markdown text to safe HTML with internal-link rewriting."""
-    return str(_MD.render(_rewrite_internal(text)))
+    source = _rewrite_internal(text)
+    tokens = _MD.parse(source)
+    _enable_task_checkboxes(tokens)
+    return str(_MD.renderer.render(tokens, _MD.options, {}))
+
+
+def toggle_task_line(body: str, line: int, checked: bool) -> str:
+    """Return ``body`` with the task checkbox on 0-based source ``line`` set to ``checked``."""
+    lines = body.split("\n")
+    if not 0 <= line < len(lines):
+        raise ValidationError(field="line", reason=f"out of range: {line}")
+    match = _TASK_LINE.match(lines[line])
+    if match is None:
+        raise ValidationError(field="line", reason=f"{line} is not a task item; reload the page")
+    mark = "x" if checked else " "
+    lines[line] = f"{match.group(1)}{mark}{match.group(3)}{lines[line][match.end() :]}"
+    return "\n".join(lines)
