@@ -8,20 +8,18 @@ composer via the existing /api/bulk-tag endpoint.
 
 from __future__ import annotations
 
-from collections import Counter
 from statistics import median
 from typing import Annotated
 
 from veloce import APIRouter, Depends, Request, Response
 
-from notesmcp.core.models import ItemQuery
+from notesmcp.web.aggregates import tag_counts
 from notesmcp.web.deps import WriteService, get_service
 
 router = APIRouter(tags=["tags"])
 
 
 _LIST_CAP = 200
-_ITEM_SCAN_CAP = 5000
 
 
 @router.get("/tags")
@@ -32,16 +30,8 @@ async def tags_page(
 ) -> Response:
     """Tag catalog sorted by usage count desc."""
     tags = await svc.list_tags()
-    # One find_items scan; group tag_ids in Python to avoid a per-tag
-    # find_items call. include_archived so the tag counts reflect ALL
-    # items the tag is attached to, not just the visible-by-default set.
-    items = await svc.find_items(
-        ItemQuery(limit=_ITEM_SCAN_CAP, include_snoozed=True, include_archived=True)
-    )
-    by_tag: Counter[str] = Counter()
-    for it in items:
-        for tid in it.tag_ids or ():
-            by_tag[str(tid)] += 1
+    # include_archived so the counts reflect ALL items a tag is attached to.
+    by_tag = await tag_counts(svc, include_archived=True)
 
     q_norm = (q or "").strip().lower()
     filtered = [t for t in tags if not q_norm or q_norm in t.name.lower()]

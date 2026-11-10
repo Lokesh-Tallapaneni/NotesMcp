@@ -11,6 +11,7 @@ import re
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
@@ -22,6 +23,19 @@ from notesmcp.core.errors import CycleError
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, LinkType, Order, OrderBy
 
 logger = logging.getLogger(__name__)
+
+# SQLite treats a negative LIMIT as "no limit": for sets that must be exact (assigned-to-me).
+NO_LIMIT = -1
+
+
+@dataclass(slots=True, frozen=True)
+class ItemTally:
+    """Per-group item counts computed in SQL."""
+
+    total: int
+    open_all: int
+    open_tasks: int
+    done: int
 
 
 _FTS_TOKEN = re.compile(r"[^\W_]+", flags=re.UNICODE)
@@ -276,6 +290,10 @@ class UnifiedCache(SqliteCacheBase):
         include_archived: bool = False,
         project_id: str | None = None,
         tag_ids: frozenset[str] | None = None,
+        no_project: bool = False,
+        created_after: datetime | None = None,
+        done_after: datetime | None = None,
+        updated_before: datetime | None = None,
         ready_only: bool = False,
         order_by: OrderBy = "updated",
         order: Order = "desc",
@@ -304,6 +322,17 @@ class UnifiedCache(SqliteCacheBase):
         if project_id is not None:
             wheres.append("project_id = ?")
             params.append(project_id)
+        if no_project:
+            wheres.append("project_id IS NULL")
+        if created_after is not None:
+            wheres.append("created_at >= ?")
+            params.append(created_after.isoformat())
+        if done_after is not None:
+            wheres.append("done_at >= ?")
+            params.append(done_after.isoformat())
+        if updated_before is not None:
+            wheres.append("updated_at < ?")
+            params.append(updated_before.isoformat())
         if is_task is not None:
             wheres.append("is_task = ?")
             params.append(int(is_task))
@@ -336,6 +365,124 @@ class UnifiedCache(SqliteCacheBase):
         params.extend([limit, offset])
         async with conn.execute(" ".join(sql), params) as cur:
             return [dict(row) async for row in cur]
+
+    async def count_items(
+        self,
+        *,
+        source: str | None = None,
+        assigned_to_me: bool | None = None,
+        is_task: bool | None = None,
+        done: bool | None = None,
+        include_archived: bool = True,
+    ) -> int:
+        """Exact ``COUNT(*)`` of real (non-placeholder) items; never loads rows."""
+        conn = self._require_conn()
+        wheres = ["is_placeholder = 0"]
+        params: list[Any] = []
+        if source is not None:
+            wheres.append("source = ?")
+            params.append(source)
+        if assigned_to_me is not None:
+            wheres.append("assigned_to_me = ?")
+            params.append(int(assigned_to_me))
+        if is_task is not None:
+            wheres.append("is_task = ?")
+            params.append(int(is_task))
+        if done is not None:
+            wheres.append("done = ?")
+            params.append(int(done))
+        if not include_archived:
+            wheres.append("archived = 0")
+        async with conn.execute(
+            "SELECT COUNT(*) AS n FROM items WHERE " + " AND ".join(wheres), params
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row["n"]) if row else 0
+
+    async def tally_by(
+        self, column: str, *, source: str | None = None, include_archived: bool = False
+    ) -> dict[str, ItemTally]:
+        """Item counts grouped by ``source`` or ``project_id`` (NULL groups are omitted)."""
+        if column not in {"source", "project_id"}:
+            raise ValueError(f"cannot tally by {column!r}")
+        conn = self._require_conn()
+        wheres = ["is_placeholder = 0", f"{column} IS NOT NULL"]
+        params: list[Any] = []
+        if source is not None:
+            wheres.append("source = ?")
+            params.append(source)
+        if not include_archived:
+            wheres.append("archived = 0")
+        sql = (
+            f"SELECT {column} AS grp, COUNT(*) AS total, "
+            "SUM(CASE WHEN done = 0 THEN 1 ELSE 0 END) AS open_all, "
+            "SUM(CASE WHEN is_task = 1 AND done = 0 THEN 1 ELSE 0 END) AS open_tasks, "
+            "SUM(CASE WHEN done = 1 THEN 1 ELSE 0 END) AS done "
+            f"FROM items WHERE {' AND '.join(wheres)} GROUP BY {column}"
+        )
+        async with conn.execute(sql, params) as cur:
+            return {
+                str(r["grp"]): ItemTally(
+                    total=int(r["total"]),
+                    open_all=int(r["open_all"]),
+                    open_tasks=int(r["open_tasks"]),
+                    done=int(r["done"]),
+                )
+                async for r in cur
+            }
+
+    async def tag_counts(
+        self, *, source: str | None = None, include_archived: bool = True
+    ) -> dict[str, int]:
+        """``{tag_id: item count}`` computed with GROUP BY over ``item_tags``."""
+        conn = self._require_conn()
+        wheres = ["i.is_placeholder = 0"]
+        params: list[Any] = []
+        if source is not None:
+            wheres.append("i.source = ?")
+            params.append(source)
+        if not include_archived:
+            wheres.append("i.archived = 0")
+        sql = (
+            "SELECT it.tag_id AS tag_id, COUNT(*) AS n FROM item_tags it "
+            f"JOIN items i ON i.id = it.item_id WHERE {' AND '.join(wheres)} GROUP BY it.tag_id"
+        )
+        async with conn.execute(sql, params) as cur:
+            return {str(r["tag_id"]): int(r["n"]) async for r in cur}
+
+    async def daily_counts(
+        self, column: str, *, since: datetime, source: str | None = None
+    ) -> dict[str, int]:
+        """``{YYYY-MM-DD: count}`` of items with created_at or done_at on or after ``since``."""
+        if column not in {"created_at", "done_at"}:
+            raise ValueError(f"cannot bucket by {column!r}")
+        conn = self._require_conn()
+        wheres = ["is_placeholder = 0", "archived = 0", f"{column} >= ?"]
+        params: list[Any] = [since.isoformat()]
+        if source is not None:
+            wheres.append("source = ?")
+            params.append(source)
+        sql = (
+            f"SELECT substr({column}, 1, 10) AS day, COUNT(*) AS n FROM items "
+            f"WHERE {' AND '.join(wheres)} GROUP BY day"
+        )
+        async with conn.execute(sql, params) as cur:
+            return {str(r["day"]): int(r["n"]) async for r in cur}
+
+    async def get_item_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
+        """Item rows for ``ids`` (any order); unknown ids are skipped."""
+        if not ids:
+            return []
+        conn = self._require_conn()
+        rows: list[dict[str, Any]] = []
+        for start in range(0, len(ids), 500):
+            chunk = ids[start : start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            async with conn.execute(
+                f"SELECT * FROM items WHERE id IN ({placeholders})", chunk
+            ) as cur:
+                rows.extend([dict(r) async for r in cur])
+        return rows
 
     async def get_item_row(self, id: str) -> dict[str, Any] | None:
         conn = self._require_conn()

@@ -212,6 +212,8 @@ class ItemQuery:
     include_snoozed: bool = False
     include_archived: bool = False
     ready_only: bool = False
+    # Only items with no project (the inbox), filtered in SQL.
+    no_project: bool = False
     limit: int = 100
     offset: int = 0
     order_by: OrderBy = "updated"

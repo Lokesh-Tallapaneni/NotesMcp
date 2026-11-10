@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from veloce import APIRouter, Body, Depends, RedirectResponse, Request, Response
 
@@ -51,16 +52,11 @@ def _console_redirect(
     q: str | None = None,
 ) -> RedirectResponse:
     """All list views funnel into /console — one triage interaction model."""
-    params = [f"scope={scope}"]
-    if source:
-        params.append(f"source={source}")
-    if project_id:
-        params.append(f"project_id={project_id}")
-    if tag:
-        params.append(f"tag={tag}")
-    if q:
-        params.append(f"q={q}")
-    return RedirectResponse("/console?" + "&".join(params), status_code=307)
+    params = {"scope": scope}
+    for key, value in (("source", source), ("project_id", project_id), ("tag", tag), ("q", q)):
+        if value:
+            params[key] = value
+    return RedirectResponse("/console?" + urlencode(params), status_code=307)
 
 
 @router.get("/today")
@@ -96,12 +92,7 @@ async def search(request: Request, q: str = "", source: str | None = None) -> Re
     view rendering index.html is retired to avoid two ways to do the same
     thing.
     """
-    target = "/console?scope=today"
-    if q:
-        target += f"&q={q}"
-    if source:
-        target += f"&source={source}"
-    return RedirectResponse(target, status_code=307)
+    return _console_redirect("today", source=source, q=q)
 
 
 @router.get("/source/{name}")

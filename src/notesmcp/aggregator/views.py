@@ -17,6 +17,7 @@ from notesmcp.aggregator._row import (
     row_to_tag,
 )
 from notesmcp.aggregator.provider import SourceCard
+from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
@@ -77,6 +78,9 @@ class AgentContext:
     partial: bool = False
 
 
+REVIEW_BUCKET_LIMIT = 1000
+
+
 class ViewsCollaborator:
     """Composes the read/briefing views the routes and MCP tools consume."""
 
@@ -108,6 +112,7 @@ class ViewsCollaborator:
             project_id=q.project_id,
             tag_ids=frozenset(q.tag_ids) if q.tag_ids else None,
             ready_only=q.ready_only,
+            no_project=q.no_project,
             order_by=q.order_by,
             order=q.order,
             limit=q.limit,
@@ -124,6 +129,11 @@ class ViewsCollaborator:
             )
             for r in rows
         ]
+
+    async def items_by_ids(self, ids: list[str]) -> list[Item]:
+        """Items for ``ids`` in the order given; unknown ids are skipped."""
+        rows = {str(r["id"]): r for r in await self._cache.get_item_rows_by_ids(ids)}
+        return [row_to_item(rows[i]) for i in ids if i in rows]
 
     async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
         """Wikilink resolution: ``normalize_title(title)`` -> matching item ids."""
@@ -158,7 +168,7 @@ class ViewsCollaborator:
         return item_relationships(graph, str(item_id), now=self._clock())
 
     async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
-        rows = await self._cache.find_item_rows(source=source, assigned_to_me=True)
+        rows = await self._cache.find_item_rows(source=source, assigned_to_me=True, limit=NO_LIMIT)
         return await self._items_with_tags(rows)
 
     async def get_item(self, item_id: ItemId) -> ItemView:
@@ -211,18 +221,29 @@ class ViewsCollaborator:
         return [SearchHit(item=row_to_item(r), snippet=snip) for r, snip in pairs]
 
     async def review(self, since: datetime) -> ReviewBuckets:
-        all_items = await self.find_items(ItemQuery(limit=10_000))
-        created = [i for i in all_items if i.created_at >= since]
-        completed = [
-            i for i in all_items if i.done and i.done_at is not None and i.done_at >= since
-        ]
-        still_open = [i for i in all_items if i.is_task and not i.done]
-        stale = [i for i in still_open if i.updated_at < since]
+        # Each bucket is its own bounded SQL query instead of one 10k-row scan filtered in Python.
+        created = await self._cache.find_item_rows(
+            created_after=since, order_by="created", limit=REVIEW_BUCKET_LIMIT
+        )
+        completed = await self._cache.find_item_rows(
+            done=True, done_after=since, limit=REVIEW_BUCKET_LIMIT
+        )
+        still_open = await self._cache.find_item_rows(
+            is_task=True, done=False, limit=REVIEW_BUCKET_LIMIT
+        )
+        stale = await self._cache.find_item_rows(
+            is_task=True,
+            done=False,
+            updated_before=since,
+            order_by="updated",
+            order="asc",
+            limit=REVIEW_BUCKET_LIMIT,
+        )
         return ReviewBuckets(
-            created=tuple(created),
-            completed=tuple(completed),
-            still_open=tuple(still_open),
-            stale=tuple(stale),
+            created=tuple(row_to_item(r) for r in created),
+            completed=tuple(row_to_item(r) for r in completed),
+            still_open=tuple(row_to_item(r) for r in still_open),
+            stale=tuple(row_to_item(r) for r in stale),
         )
 
     async def today(self, *, source: str | None = None) -> TodayBuckets:
@@ -260,9 +281,8 @@ class ViewsCollaborator:
             recently_done=tuple(recently_done),
         )
 
-    async def inbox(self, *, source: str | None = None) -> list[Item]:
-        items = await self.find_items(ItemQuery(limit=10_000), source=source)
-        return [i for i in items if i.project_id is None]
+    async def inbox(self, *, limit: int = 500, source: str | None = None) -> list[Item]:
+        return await self.find_items(ItemQuery(no_project=True, limit=limit), source=source)
 
     async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
         return await self.find_items(

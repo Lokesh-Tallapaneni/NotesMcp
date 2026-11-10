@@ -169,11 +169,11 @@ class AzureSource:
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_item_rows(source=self.name)
+        items_cached = await self._cache.count_items(source=self.name)
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
-            items_cached=len(rows),
+            items_cached=items_cached,
             ratelimit_remaining=self._client.ratelimit_remaining,
             ratelimit_resets_at=delta_seconds_to_wallclock(self._client.ratelimit_resets_at),
             last_error=self._last_error,

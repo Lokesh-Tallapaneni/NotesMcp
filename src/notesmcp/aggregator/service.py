@@ -291,8 +291,8 @@ class AggregatorService:
     async def today(self, *, source: str | None = None) -> TodayBuckets:
         return await self._views.today(source=source)
 
-    async def inbox(self, *, source: str | None = None) -> list[Item]:
-        return await self._views.inbox(source=source)
+    async def inbox(self, *, limit: int = 500, source: str | None = None) -> list[Item]:
+        return await self._views.inbox(limit=limit, source=source)
 
     async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
         return await self._views.ready_to_work(limit, source=source)
@@ -422,6 +422,9 @@ class AggregatorService:
 
     async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._writes.add_dependency(blocker_id, blocked_id)
+
+    async def items_by_ids(self, ids: list[str]) -> list[Item]:
+        return await self._views.items_by_ids(ids)
 
     async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
         return await self._views.resolve_titles(titles)

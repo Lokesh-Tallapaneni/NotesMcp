@@ -18,6 +18,7 @@ from notesmcp.aggregator.provider import (
     WebhookResult,
     is_local,
 )
+from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import RateLimitFloorReached
 
 if TYPE_CHECKING:
@@ -270,7 +271,7 @@ class SyncCollaborator:
             assigned_to_me=True,
             include_archived=True,
             include_snoozed=True,
-            limit=10_000,
+            limit=NO_LIMIT,
         )
         return {str(r["external_id"]) for r in rows if r.get("external_id")}
 

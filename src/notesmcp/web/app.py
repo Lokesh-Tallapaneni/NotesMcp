@@ -22,8 +22,9 @@ from veloce import (
     SlidingWindow,
     TokenBucket,
     Veloce,
+    has_request_context,
 )
-from veloce import has_request_context, request as current_request
+from veloce import request as current_request
 from veloce.metrics import instrument_with_prometheus
 from veloce.observability import instrument_access_log
 

@@ -126,11 +126,11 @@ class GitHubSource:
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_item_rows(source="github")
+        items_cached = await self._cache.count_items(source="github")
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
-            items_cached=len(rows),
+            items_cached=items_cached,
             ratelimit_remaining=self._ratelimit_remaining,
             ratelimit_resets_at=self._ratelimit_resets_at,
             last_error=self._last_error,
