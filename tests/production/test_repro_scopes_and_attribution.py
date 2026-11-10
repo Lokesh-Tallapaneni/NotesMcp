@@ -231,3 +231,14 @@ def test_scopes_and_attribution_hold_over_mcp_http(client: TestClient) -> None:
     (item,) = asyncio.run(client.app.state.service.find_items())
     changes = asyncio.run(client.app.state.service.cache.list_item_changes(str(item.id)))
     assert changes[0]["actor_label"] == "mcp-writer"
+
+
+def test_p12_agents_page_lists_connected_keys_with_their_last_activity(client: TestClient) -> None:
+    writer = _mint(client, "claude-laptop", scope="write")
+    _mint(client, "idle-phone", scope="read")
+    client.post("/api/items", json={"title": "shared note"}, headers=_bearer(writer))
+    page = client.get("/agents").text
+    assert "Connected keys" in page
+    assert "claude-laptop" in page and "add_item" in page
+    assert "idle-phone" in page and "never used" in page
+    assert "write" in page and "read" in page

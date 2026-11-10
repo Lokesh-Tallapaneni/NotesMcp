@@ -40,6 +40,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.logging_setup import configure_logging
+from notesmcp.mcp_surface import mcp_mount_options
 from notesmcp.security.startup import check_bind_safety
 from notesmcp.web.app import create_app
 
@@ -155,7 +156,7 @@ async def _stdio_async() -> None:
     # registration.
     app = create_app(service=service, settings=settings, master_key=master_key)
     try:
-        await app.mount_mcp(transport="stdio")
+        await app.mount_mcp(transport="stdio", **mcp_mount_options(settings))
     finally:
         if isinstance(service, AggregatorService):
             await service.stop_background_sync()
@@ -221,7 +222,7 @@ def _run_web() -> None:
         app = create_app(service=service, settings=settings, master_key=master_key)
         # Same create_app() as stdio — only the transport differs: HTTP
         # here (so remote MCP clients can hit /mcp over the network).
-        app.mount_mcp(transport="http", path="/mcp")
+        app.mount_mcp(transport="http", path="/mcp", **mcp_mount_options(settings))
         # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE
         # subscriber registry, and agent WakeRegistry are process-local.
         # Running multiple workers would silently break replay protection,

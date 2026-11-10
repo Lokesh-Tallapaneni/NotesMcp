@@ -69,6 +69,8 @@ class ItemResponse(BaseModel):
     archived: bool
     source: str
     parent_id: str | None = None
+    # True when a compact listing cut the body down to a preview.
+    body_truncated: bool = False
 
 
 class ProjectResponse(BaseModel):

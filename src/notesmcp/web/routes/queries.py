@@ -234,7 +234,9 @@ async def recent_activity(
         "read. Defaults hide archived items and snoozed items. If has_more=true, "
         "call again with the same filters and cursor=next_cursor to get the next "
         "page; the cursor stays correct while other sessions add or edit items "
-        "(each item is returned exactly once). Keep order_by/order identical "
+        "(each item is returned exactly once). Pass compact=true to get a short body preview "
+        "(body_truncated=true when cut) instead of the full note text — much smaller for "
+        "long lists; fetch the full item with get_item. Keep order_by/order identical "
         "between calls. Loop until has_more=false. offset still works but can "
         "skip or repeat rows when the data changes between pages."
     ),
@@ -257,6 +259,7 @@ async def find_items(
     order: str = "desc",
     source: str | None = None,
     cursor: str | None = None,
+    compact: bool = False,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
     offset = clip_offset(offset)
@@ -295,7 +298,7 @@ async def find_items(
         else None
     )
     return ItemsListResponse(
-        items=[serialize_item(i) for i in items],
+        items=[serialize_item(i, compact=compact) for i in items],
         truncated=has_more,
         next_offset=(offset + len(items)) if has_more else None,
         next_cursor=next_cursor,
@@ -338,6 +341,7 @@ async def search(
     limit: int = 50,
     offset: int = 0,
     source: str | None = None,
+    compact: bool = False,
 ) -> SearchResponse:
     """Full-text search across item title and body, with highlighted snippets."""
     limit = clip_limit(limit)
@@ -348,7 +352,9 @@ async def search(
     truncated = len(hits) > limit
     return SearchResponse(
         items=[
-            ItemWithSnippetResponse(**serialize_item(h.item).model_dump(), snippet=h.snippet)
+            ItemWithSnippetResponse(
+                **serialize_item(h.item, compact=compact).model_dump(), snippet=h.snippet
+            )
             for h in window
         ],
         truncated=truncated,

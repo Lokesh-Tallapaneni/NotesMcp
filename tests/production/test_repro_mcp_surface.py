@@ -1,0 +1,99 @@
+"""Reproduction for production-deployment-plan P7: the MCP surface loaded into every session."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from veloce import TestClient
+
+from notesmcp.config import Settings
+from notesmcp.mcp_surface import CORE_TOOLS, ERROR_CODES, mcp_mount_options
+
+HEADERS = {"X-Requested-With": "NotesMCP", "Accept": "application/json, text/event-stream"}
+README = Path(__file__).resolve().parents[2] / "README.md"
+
+
+def _list_tools(client: TestClient, toolset: str) -> list[dict]:
+    options = mcp_mount_options(Settings(mcp_toolset=toolset))  # type: ignore[arg-type]
+    client.app.mount_mcp(transport="http", path="/mcp", **options)
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+    r = client.post("/mcp", json=body, headers=HEADERS)
+    assert r.status_code == 200, r.text
+    text = r.text
+    if "data:" in text:
+        text = [ln[5:].strip() for ln in text.splitlines() if ln.startswith("data:")][-1]
+    return json.loads(text)["result"]["tools"]
+
+
+def _size(tools: list[dict]) -> int:
+    return sum(len(json.dumps(t)) for t in tools)
+
+
+def test_p7_full_toolset_is_still_the_default(client: TestClient) -> None:
+    assert Settings().mcp_toolset == "full"
+    tools = _list_tools(client, "full")
+    assert len(tools) >= 30
+
+
+def test_p7_core_toolset_is_a_small_curated_subset(client: TestClient) -> None:
+    full = _list_tools(client, "full")
+    names_full = {t["name"] for t in full}
+    assert CORE_TOOLS <= names_full, f"unknown core tools: {CORE_TOOLS - names_full}"
+    assert 12 <= len(CORE_TOOLS) <= 22
+
+
+def test_p7_core_listing_is_much_smaller_than_full(client: TestClient) -> None:
+    import asyncio
+
+    from notesmcp.web.app import create_app
+    from tests.web.conftest import _build_aggregator
+
+    full_size = _size(_list_tools(client, "full"))
+    svc = asyncio.run(_build_aggregator())
+    core_client = TestClient(create_app(service=svc))
+    core_tools = _list_tools(core_client, "core")
+    assert {t["name"] for t in core_tools} == CORE_TOOLS
+    assert _size(core_tools) < full_size * 0.75  # measured: about two thirds of full
+
+
+def test_p7_search_toolset_publishes_only_the_discovery_tools() -> None:
+    import asyncio
+
+    from notesmcp.web.app import create_app
+    from tests.web.conftest import _build_aggregator
+
+    client = TestClient(create_app(service=asyncio.run(_build_aggregator())))
+    tools = _list_tools(client, "search")
+    assert {t["name"] for t in tools} == {"search_tools", "describe_tools", "run_tools"}
+    assert _size(tools) < 6000
+
+
+def test_p7_compact_lists_trim_bodies_and_say_so(client: TestClient) -> None:
+    long_body = "x" * 5000
+    client.post("/api/items", json={"title": "big note", "body": long_body}, headers=HEADERS)
+    full = client.post("/api/find-items", headers=HEADERS).json()["items"][0]
+    compact = client.post("/api/find-items?compact=true", headers=HEADERS).json()["items"][0]
+    assert len(full["body"]) == 5000 and full["body_truncated"] is False
+    assert len(compact["body"]) <= 300 and compact["body_truncated"] is True
+    found = client.post("/api/search?text=big&compact=true", headers=HEADERS).json()["items"][0]
+    assert found["body_truncated"] is True and "snippet" in found
+
+
+def test_p7_every_error_code_is_documented() -> None:
+    readme = README.read_text(encoding="utf-8")
+    missing = [code for code in ERROR_CODES if f"`{code}`" not in readme]
+    assert not missing, f"error codes missing from README: {missing}"
+
+
+def test_p7_error_codes_in_the_table_are_the_ones_the_server_emits(client: TestClient) -> None:
+    emitted = set()
+    emitted.add(client.get("/api/items/missing").json()["code"])
+    emitted.add(
+        client.post(
+            "/api/items", json={"title": ""}, headers={"X-Requested-With": "NotesMCP"}
+        ).json()["code"]
+    )
+    assert emitted <= set(ERROR_CODES), emitted - set(ERROR_CODES)
+    assert all(re.fullmatch(r"[a-z_]+", code) for code in emitted)

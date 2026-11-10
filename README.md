@@ -360,6 +360,34 @@ Pages: `/today`, `/inbox`, `/project/{id}`, `/tag/{name}`, `/search?q=...`, `/it
 - **Wikilinks.** `[[Note title]]` in a body links to the note with that title (case-insensitive); an unknown title offers to create the note, and a title shared by several notes links to a search. Mentions are recorded as `references` links and shown as "Mentioned in" on the target.
 - **Pages.** `/tree` (collapsible outline with roll-up progress; keyboard arrows), `/map` (parents as boxes, arrows from blocker to blocked, click to trace, optional related links) and the item side panel. The MCP tool `item_relationships` answers "why is this blocked?".
 
+## MCP tool sets and errors
+
+Every tool schema is loaded into each agent session (the full set is about 70 KB). Set
+`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (19 everyday tools, about a third
+smaller) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; a few KB).
+List tools accept `compact=true` for a short body preview, and `find_items` pages with
+`cursor=next_cursor` (each item exactly once, even while other sessions write).
+
+Every error has one shape, `{"code", "message", "details"}`:
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `not_found` | 404 | no such item, project or message |
+| `validation` | 422 | bad input; `details` names the field |
+| `conflict` | 409 | the item changed since you read it (`expected_updated_at`) or a uniqueness rule |
+| `cycle_detected` | 409 | the dependency or parent would form a loop |
+| `blocked_by_dependencies` | 409 | the task has open blockers; `details.blocker_ids` |
+| `read_only` | 400 | the item lives in a source that does not allow this write |
+| `source_not_configured` | 400 | the source has no credentials |
+| `not_aggregator` | 400 | the feature needs the multi-source server |
+| `unknown_source` | 404 | no source with that name |
+| `adapter_error` | 503 | the provider or database failed |
+| `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
+| `csrf_blocked` | 403 | a cookie-bearing browser request without `X-Requested-With: NotesMCP` or a JSON body |
+| `no_api_keys` | 401 | remote caller and no key has been minted yet |
+| `missing_api_key` | 401 | no `Authorization: Bearer nmcp_...` header |
+| `invalid_api_key` | 401 | unknown, revoked or expired key |
+
 ## Working with item IDs
 
 In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response includes the ID — copy it back into subsequent calls. Short-ID prefix resolution is deferred to a v2 spec when a non-Claude UI needs to accept short prefixes.

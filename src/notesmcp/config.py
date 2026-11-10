@@ -89,6 +89,9 @@ class Settings(BaseSettings):
     sync_deadline_secs: int = 120
     # With a central server, stdio sessions should not each run their own background sync.
     stdio_background_sync: bool = True
+    # How many MCP tools to publish: "full" (all), "core" (~20 daily-driver tools) or "search"
+    # (three discovery tools). Smaller sets cost agents far less context per session.
+    mcp_toolset: Literal["full", "core", "search"] = "full"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["text", "json"] = "text"
     github_token: str | None = None

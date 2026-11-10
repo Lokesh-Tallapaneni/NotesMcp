@@ -703,6 +703,16 @@ class UnifiedCache(SqliteCacheBase):
                 "DELETE FROM item_changes WHERE at < ?", ((now - timedelta(days=90)).isoformat(),)
             )
 
+    async def last_change_by_actor(self) -> dict[str, dict[str, Any]]:
+        """The most recent change made by each key prefix (for the "connected agents" panel)."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT c.* FROM item_changes c JOIN ("
+            "SELECT actor_prefix, MAX(id) AS mid FROM item_changes GROUP BY actor_prefix) m "
+            "ON m.mid = c.id"
+        ) as cur:
+            return {str(r["actor_prefix"]): dict(r) async for r in cur}
+
     async def list_item_changes(self, item_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
         """Changes to one item, newest first."""
         conn = self._require_conn()
