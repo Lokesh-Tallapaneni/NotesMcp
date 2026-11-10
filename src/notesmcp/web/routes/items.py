@@ -23,9 +23,15 @@ from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.core.models import LinkType
-from notesmcp.operations.serialization import serialize_item
+from notesmcp.operations.serialization import serialize_item, serialize_relationships
 from notesmcp.web.deps import WriteService, get_service
-from notesmcp.web.schemas import ItemDetailResponse, ItemResponse, OkResponse
+from notesmcp.web.guards import require_aggregator
+from notesmcp.web.schemas import (
+    ItemDetailResponse,
+    ItemResponse,
+    OkResponse,
+    RelationshipsResponse,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -183,6 +189,11 @@ async def get_item(
 ) -> ItemDetailResponse:
     """Return an item plus its project name, tag names, and dependency edges."""
     view = await svc.get_item(as_item_id(item_id))
+    relationships = (
+        serialize_relationships(await svc.item_relationships(view.item.id))
+        if isinstance(svc, AggregatorService)
+        else None
+    )
     return ItemDetailResponse(
         item=serialize_item(view.item),
         project_name=view.project_name,
@@ -191,7 +202,27 @@ async def get_item(
         blocked_by=[str(b) for b in view.blocked_by],
         id=str(view.item.id),
         title=view.item.title,
+        relationships=relationships,
     )
+
+
+@router.get(
+    "/api/items/{item_id}/relationships",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Explain where an item sits and why it may be stuck: its parent chain, children with "
+        "roll-up progress, what it waits on (open blockers), what it holds up, and the root "
+        "blockers (open upstream items that are not waiting on anything). Use it to answer "
+        "'what is holding up X?' or 'why is this blocked?'."
+    ),
+)
+async def get_item_relationships(
+    svc: Annotated[WriteService, Depends(get_service)],
+    item_id: str,
+) -> RelationshipsResponse:
+    """Hierarchy and dependency explanation for one item."""
+    agg = require_aggregator(svc, what="item relationships")
+    return serialize_relationships(await agg.item_relationships(as_item_id(item_id)))
 
 
 @router.post(
@@ -340,6 +371,7 @@ async def archive_item(
         "- title / body / is_task: core fields\n"
         "- due: ISO 8601 or natural language ('next friday'); pass \"\" to clear\n"
         '- project_id: move to a project; pass "" to clear\n'
+        '- parent_id: nest under another item (single parent); pass "" to clear\n'
         "- add_tags / remove_tags: tag names (lowercased, auto-created)\n"
         "Returns the updated item. Example: update the body and add a tag → "
         "{item_id, body: '...', add_tags: ['urgent']}."
@@ -354,6 +386,7 @@ async def update_item(
     is_task: Annotated[bool | None, Body(None, embed=True)] = None,
     due: Annotated[str | None, Body(None, embed=True)] = None,
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
+    parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     add_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     clear_due: Annotated[bool, Body(False, embed=True)] = False,
@@ -392,6 +425,11 @@ async def update_item(
         item = await svc.set_due(iid, parsed_due)
     if project_id is not None or clear_project:
         item = await svc.set_project(iid, None if clear_project else as_project_id(project_id))
+    if parent_id is not None:
+        await require_aggregator(svc, what="parent_id").set_parent(
+            iid, as_item_id(parent_id) if parent_id else None
+        )
+        item = None
     if add_tags:
         item = await svc.add_tags(iid, list(add_tags))
     if remove_tags:

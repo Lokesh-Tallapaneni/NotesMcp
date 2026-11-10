@@ -239,7 +239,8 @@ class UnifiedCache(SqliteCacheBase):
               assigned_to_me = excluded.assigned_to_me,
               archived       = excluded.archived,
               updated_at     = excluded.updated_at,
-              raw_payload    = excluded.raw_payload
+              raw_payload    = excluded.raw_payload,
+              is_placeholder = 0
             """,
             (
                 id,
@@ -284,7 +285,7 @@ class UnifiedCache(SqliteCacheBase):
         conn = self._require_conn()
         sql: list[str] = ["SELECT * FROM items"]
         params: list[Any] = []
-        wheres: list[str] = []
+        wheres: list[str] = ["is_placeholder = 0"]
         if source is not None:
             wheres.append("source = ?")
             params.append(source)
@@ -381,7 +382,7 @@ class UnifiedCache(SqliteCacheBase):
             sql = (
                 "SELECT items.* FROM items_fts "
                 "JOIN items ON items.rowid = items_fts.rowid "
-                "WHERE items_fts MATCH ? AND items.archived = 0"
+                "WHERE items_fts MATCH ? AND items.archived = 0 AND items.is_placeholder = 0"
             )
             params: list[Any] = [sanitized]
             if source is not None:
@@ -413,7 +414,7 @@ class UnifiedCache(SqliteCacheBase):
                 "SELECT items.*, "
                 "snippet(items_fts, 1, '[', ']', ' ', 12) AS _snippet "
                 "FROM items_fts JOIN items ON items.rowid = items_fts.rowid "
-                "WHERE items_fts MATCH ? AND items.archived = 0"
+                "WHERE items_fts MATCH ? AND items.archived = 0 AND items.is_placeholder = 0"
             )
             params: list[Any] = [sanitized]
             if source is not None:
@@ -442,7 +443,7 @@ class UnifiedCache(SqliteCacheBase):
         escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         like = f"%{escaped}%"
         sql = (
-            "SELECT * FROM items WHERE archived = 0 "
+            "SELECT * FROM items WHERE archived = 0 AND is_placeholder = 0 "
             "AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
         )
         params: list[Any] = [like, like]
@@ -601,15 +602,17 @@ class UnifiedCache(SqliteCacheBase):
             (item_id, tag_id),
         )
 
-    async def add_dependency(self, *, blocker_id: str, blocked_id: str) -> None:
+    async def add_dependency(
+        self, *, blocker_id: str, blocked_id: str, origin: str = "user"
+    ) -> None:
         if blocker_id == blocked_id:
             raise CycleError("item cannot block itself")
         if await self.has_dep_cycle(blocker_id=blocker_id, blocked_id=blocked_id):
             raise CycleError(f"dependency {blocker_id}->{blocked_id} would create cycle")
         conn = self._require_conn()
         await conn.execute(
-            "INSERT OR IGNORE INTO dependencies (blocker_id, blocked_id) VALUES (?, ?)",
-            (blocker_id, blocked_id),
+            "INSERT OR IGNORE INTO dependencies (blocker_id, blocked_id, origin) VALUES (?, ?, ?)",
+            (blocker_id, blocked_id, origin),
         )
 
     async def has_dep_cycle(self, *, blocker_id: str, blocked_id: str) -> bool:
@@ -658,6 +661,7 @@ class UnifiedCache(SqliteCacheBase):
         to_item_id: str,
         link_type: LinkType,
         now: datetime,
+        origin: str = "user",
     ) -> None:
         """Insert a link. Raises ValueError on self-link. Idempotent on duplicates."""
         if from_item_id == to_item_id:
@@ -665,8 +669,8 @@ class UnifiedCache(SqliteCacheBase):
         conn = self._require_conn()
         await conn.execute(
             "INSERT OR IGNORE INTO item_links "
-            "(from_item_id, to_item_id, link_type, created_at) VALUES (?, ?, ?, ?)",
-            (from_item_id, to_item_id, link_type.value, now.isoformat()),
+            "(from_item_id, to_item_id, link_type, created_at, origin) VALUES (?, ?, ?, ?, ?)",
+            (from_item_id, to_item_id, link_type.value, now.isoformat(), origin),
         )
 
     async def remove_link(
@@ -708,6 +712,111 @@ class UnifiedCache(SqliteCacheBase):
             (item_id,),
         ) as cur:
             return [dict(row) async for row in cur]
+
+    # --- hierarchy, provider-owned edges, placeholders -----------------------
+
+    async def set_item_parent(self, *, item_id: str, parent_id: str | None) -> None:
+        """Point ``item_id`` at ``parent_id`` (None clears it). Callers validate cycles."""
+        conn = self._require_conn()
+        await conn.execute("UPDATE items SET parent_item_id = ? WHERE id = ?", (parent_id, item_id))
+
+    async def list_child_rows(self, parent_id: str) -> list[dict[str, Any]]:
+        """Direct children of ``parent_id``, placeholders included."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT * FROM items WHERE parent_item_id = ? ORDER BY created_at ASC", (parent_id,)
+        ) as cur:
+            return [dict(row) async for row in cur]
+
+    async def ensure_placeholder(
+        self,
+        *,
+        id: str,
+        source: str,
+        external_id: str,
+        title: str,
+        external_url: str | None,
+    ) -> str:
+        """Return the id of ``(source, external_id)``, creating a placeholder row if unsynced."""
+        existing = await self.get_item_by_external(source=source, external_id=external_id)
+        if existing is not None:
+            return str(existing["id"])
+        conn = self._require_conn()
+        now = datetime.now(UTC).isoformat()
+        await conn.execute(
+            "INSERT INTO items (id, source, external_id, external_url, title, body, is_task, "
+            "done, assigned_to_me, archived, created_at, updated_at, is_placeholder) "
+            "VALUES (?, ?, ?, ?, ?, '', 0, 0, 0, 0, ?, ?, 1)",
+            (id, source, external_id, external_url, title, now, now),
+        )
+        return id
+
+    async def replace_origin_dependencies(
+        self,
+        *,
+        item_id: str,
+        blocker_ids: frozenset[str],
+        blocked_ids: frozenset[str],
+        origin: str,
+    ) -> None:
+        """Replace the dependency edges around ``item_id`` that ``origin`` owns.
+
+        Edges with a different origin (notably ``user``) are untouched. An edge that would
+        close a cycle is skipped and logged rather than failing the sync.
+        """
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM dependencies WHERE origin = ? AND (blocked_id = ? OR blocker_id = ?)",
+            (origin, item_id, item_id),
+        )
+        edges = [(b, item_id) for b in blocker_ids] + [(item_id, b) for b in blocked_ids]
+        for blocker_id, blocked_id in edges:
+            try:
+                await self.add_dependency(
+                    blocker_id=blocker_id, blocked_id=blocked_id, origin=origin
+                )
+            except CycleError:
+                logger.warning(
+                    "provider_dependency_skipped_cycle",
+                    extra={"blocker_id": blocker_id, "blocked_id": blocked_id, "origin": origin},
+                )
+
+    async def replace_origin_links(
+        self,
+        *,
+        from_item_id: str,
+        links: frozenset[tuple[str, LinkType]],
+        origin: str,
+        now: datetime,
+    ) -> None:
+        """Replace the outgoing links of ``from_item_id`` that ``origin`` owns."""
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM item_links WHERE origin = ? AND from_item_id = ?", (origin, from_item_id)
+        )
+        for to_id, link_type in links:
+            if to_id != from_item_id:
+                await self.add_link(
+                    from_item_id=from_item_id,
+                    to_item_id=to_id,
+                    link_type=link_type,
+                    now=now,
+                    origin=origin,
+                )
+
+    async def load_relationship_rows(
+        self,
+    ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+        """Every non-archived item row (placeholders included) and every dependency edge."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT id, source, external_id, external_url, title, done, due_at, archived, "
+            "parent_item_id, is_placeholder FROM items WHERE archived = 0"
+        ) as cur:
+            items = [dict(row) async for row in cur]
+        async with conn.execute("SELECT blocker_id, blocked_id FROM dependencies") as cur:
+            edges = [(str(row["blocker_id"]), str(row["blocked_id"])) async for row in cur]
+        return items, edges
 
     @asynccontextmanager
     async def connect(self) -> AsyncIterator[aiosqlite.Connection]:

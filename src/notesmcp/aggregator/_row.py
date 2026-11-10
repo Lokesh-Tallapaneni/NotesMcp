@@ -43,6 +43,8 @@ def row_to_item(row: dict[str, Any]) -> Item:
         updated_at=iso_to_dt(row["updated_at"]) or datetime.now(UTC),
         archived=bool(row["archived"]),
         source=str(row["source"]),
+        parent_id=ItemId(str(row["parent_item_id"])) if row.get("parent_item_id") else None,
+        is_placeholder=bool(row.get("is_placeholder", 0)),
     )
 
 

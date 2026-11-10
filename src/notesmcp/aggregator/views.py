@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._row import (
+    iso_to_dt,
     replace_tag_ids,
     row_to_item,
     row_to_project,
@@ -19,6 +20,7 @@ from notesmcp.aggregator.provider import SourceCard
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.relationships import Graph, ItemRelationships, Node, item_relationships
 from notesmcp.core.views import (
     ActivityEvent,
     ItemView,
@@ -121,6 +123,29 @@ class ViewsCollaborator:
             )
             for r in rows
         ]
+
+    async def relationship_graph(self) -> Graph:
+        rows, edges = await self._cache.load_relationship_rows()
+        nodes = [
+            Node(
+                id=str(r["id"]),
+                title=str(r["title"]),
+                done=bool(r["done"]),
+                due_at=iso_to_dt(r["due_at"]),
+                parent_id=str(r["parent_item_id"]) if r["parent_item_id"] else None,
+                source=str(r["source"]),
+                external_url=str(r["external_url"]) if r["external_url"] else None,
+                is_placeholder=bool(r["is_placeholder"]),
+            )
+            for r in rows
+        ]
+        return Graph.build(nodes, edges)
+
+    async def item_relationships(self, item_id: ItemId) -> ItemRelationships:
+        graph = await self.relationship_graph()
+        if str(item_id) not in graph.nodes:
+            raise NotFoundError(f"item not found: {item_id}")
+        return item_relationships(graph, str(item_id), now=self._clock())
 
     async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
         rows = await self._cache.find_item_rows(source=source, assigned_to_me=True)

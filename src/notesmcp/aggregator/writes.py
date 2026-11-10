@@ -41,6 +41,7 @@ from notesmcp.core.models import (
     normalize_tag_name,
     validate_title,
 )
+from notesmcp.core.relationships import Graph, Node, would_create_parent_cycle
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
@@ -611,6 +612,27 @@ class WritesCollaborator:
         if await self._cache.get_item_row(str(blocked_id)) is None:
             raise NotFoundError(f"item not found: {blocked_id}")
         await self._cache.add_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
+
+    async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
+        """Set or clear an item's parent. Rejects self-parenting and parent cycles."""
+        if await self._cache.get_item_row(str(item_id)) is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        if parent_id is not None:
+            if str(parent_id) == str(item_id):
+                raise ValidationError(field="parent_id", reason="an item cannot be its own parent")
+            if await self._cache.get_item_row(str(parent_id)) is None:
+                raise NotFoundError(f"item not found: {parent_id}")
+            rows, _ = await self._cache.load_relationship_rows()
+            graph = Graph.build(
+                (Node(id=str(r["id"]), parent_id=r["parent_item_id"]) for r in rows), []
+            )
+            if would_create_parent_cycle(graph, str(item_id), str(parent_id)):
+                raise ValidationError(
+                    field="parent_id", reason="parent would create a cycle in the hierarchy"
+                )
+        await self._cache.set_item_parent(
+            item_id=str(item_id), parent_id=str(parent_id) if parent_id else None
+        )
 
     async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._cache.remove_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
