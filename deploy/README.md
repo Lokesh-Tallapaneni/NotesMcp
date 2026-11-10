@@ -26,15 +26,14 @@ plus the web UI. Single owner, not multi-tenant.
 Using nginx instead? See `nginx.conf.example`: the read timeout must exceed 60 s (agent long-polls)
 and `/api/events` must not be buffered.
 
-> **Checked automatically** by `deploy/smoke.sh`, which CI runs as the `docker-smoke` job (and which
-> you can run locally with `WITH_PROXY=1 deploy/smoke.sh`). Originally verified by hand (Docker 29 on
-> Windows, `DOMAIN=localhost`): the image builds; the server refuses
-> a public bind until a key exists and exits cleanly; `/healthz` and `/readyz` answer without a key
-> while `/api`, `/mcp` and `/metrics` return 401; a `write` key can create items but gets 403 on sync;
-> through Caddy a request with no key (even with a spoofed `X-Forwarded-For: 127.0.0.1`) gets 401;
-> the `core` toolset publishes 19 tools; SSE streams without buffering; stopping the container with
-> an open stream takes about 2 s. **Not verified:** real TLS issuance for a public domain, the nginx
-> example, and long-lived `agent_recv` polls through the proxy. The nginx file is not exercised by the script.
+> **Checked automatically** by `deploy/smoke.sh`, which CI runs as the `docker-smoke` job (locally:
+> `WITH_PROXY=1 WITH_NGINX=1 LONG_POLL=1 deploy/smoke.sh`). It builds the image and checks: refusal of a
+> public bind until a key exists, probes open and `/api`, `/mcp`, `/metrics` closed, key scopes, the
+> 19-tool `core` set, the healthcheck, a 2 s stop with an open stream, the compose stack behind
+> **Caddy** and `nginx.conf.example` behind **nginx** (keyless and spoofed `X-Forwarded-For` requests get
+> 401, unbuffered SSE), and a full 60 s `agent_recv` long-poll through each proxy (200, no 504).
+> **Not verified:** real TLS issuance for a public domain (needs public DNS; the proxies were tested
+> with a self-signed or local-CA certificate).
 
 ## Connecting clients
 

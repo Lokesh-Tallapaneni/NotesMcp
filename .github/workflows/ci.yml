@@ -33,8 +33,9 @@ jobs:
 
   docker-smoke:
     # Builds the deployment image and exercises it: public-bind refusal, key scopes, probes,
-    # the core toolset, graceful stop, and the compose stack behind Caddy.
+    # the core toolset, graceful stop, the compose stack behind Caddy, the nginx example, and a
+    # full 60 s agent long-poll through each proxy.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: WITH_PROXY=1 bash deploy/smoke.sh
+      - run: WITH_PROXY=1 WITH_NGINX=1 LONG_POLL=1 bash deploy/smoke.sh

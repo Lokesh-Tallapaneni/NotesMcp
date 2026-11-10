@@ -4,6 +4,8 @@
 #
 #   deploy/smoke.sh            # image only
 #   WITH_PROXY=1 deploy/smoke.sh   # also the compose stack behind Caddy (needs ports 80 and 443 free)
+#   WITH_NGINX=1 deploy/smoke.sh   # also deploy/nginx.conf.example in front of the image
+#   LONG_POLL=1  deploy/smoke.sh   # also a full 60 s agent_recv poll through each proxy tested
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -24,7 +26,20 @@ expect_code() { # description expected curl-args...
   if [ "$got" = "$want" ]; then pass "$desc ($got)"; else fail "$desc: wanted $want, got $got"; fi
 }
 
+long_poll() { # description url token: a 60 s agent_recv must come back 200, never a proxy 504
+  local desc="$1" url="$2" token="$3" out code secs
+  out="$(curl -sk -m 100 -o /dev/null -w '%{http_code} %{time_total}' -X POST     -H "Authorization: Bearer $token" -H 'Content-Type: application/json'     -d '{"wait_secs":60}' "$url/api/agents/recv" || true)"
+  code="${out%% *}"
+  secs="${out##* }"
+  secs="${secs%%.*}"
+  if [ "$code" = "200" ] && [ "${secs:-0}" -ge 55 ]; then pass "$desc (200 after ${secs}s)"
+  else fail "$desc: got '$out'"; fi
+}
+
 cleanup() {
+  docker rm -f "nm-nginx-$$" "nm-app-$$" >/dev/null 2>&1 || true
+  docker network rm "nm-smoke-net-$$" >/dev/null 2>&1 || true
+  rm -rf deploy/.smoke-nginx
   docker rm -f "nm-smoke-$$" >/dev/null 2>&1 || true
   docker volume rm "$VOLUME" >/dev/null 2>&1 || true
   if [ "${WITH_PROXY:-0}" = "1" ]; then
@@ -108,8 +123,44 @@ if [ "${WITH_PROXY:-0}" = "1" ]; then
       -H 'X-Forwarded-For: 127.0.0.1' https://localhost/api/sources
     expect_code "via Caddy: valid key" 200 -H "Authorization: Bearer $PTOKEN" \
       https://localhost/api/sources
+    if [ "${LONG_POLL:-0}" = "1" ]; then
+      long_poll "via Caddy: 60 s agent_recv long-poll" https://localhost "$PTOKEN"
+    fi
     [ "$FAILED" -eq 0 ] || exit 1
   ) || FAILED=1
+  (cd deploy && docker compose down -v >/dev/null 2>&1 || true; rm -f .env)
+fi
+
+# 5. Optional: deploy/nginx.conf.example in front of the image (self-signed certificate).
+if [ "${WITH_NGINX:-0}" = "1" ]; then
+  NET="nm-smoke-net-$$"
+  DIR="deploy/.smoke-nginx"
+  mkdir -p "$DIR"
+  # MSYS_NO_PATHCONV: Git Bash on Windows would otherwise rewrite "/CN=localhost" as a path.
+  MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -keyout "$DIR/key.pem"     -out "$DIR/cert.pem" -days 1 -subj "/CN=localhost" 2>/dev/null
+  # The example, made runnable: real upstream name, our certificate, localhost.
+  sed -e 's#127.0.0.1:8765#notesmcp:8765#g' \
+    -e 's#server_name notes.example.com;#server_name localhost; ssl_certificate /certs/cert.pem; ssl_certificate_key /certs/key.pem;#' \
+    deploy/nginx.conf.example > "$DIR/default.conf"
+  docker network create --subnet 172.31.0.0/24 "$NET" >/dev/null
+  NTOKEN="$(docker run --rm -e NOTESMCP_MASTER_KEY="$KEY" -v "$VOLUME:/data" "$IMAGE"     notesmcp --mint-key nginx-smoke --scope write 2>/dev/null | tail -1)"
+  docker run -d --name "nm-app-$$" --network "$NET" --ip 172.31.0.3 --network-alias notesmcp     -e NOTESMCP_MASTER_KEY="$KEY" -e NOTESMCP_SOURCES=local -e NOTESMCP_TRUSTED_PROXIES=172.31.0.2     -v "$VOLUME:/data" "$IMAGE" >/dev/null
+  # MSYS_NO_PATHCONV: keep Git Bash on Windows from rewriting the in-container mount paths.
+  MSYS_NO_PATHCONV=1 docker run -d --name "nm-nginx-$$" --network "$NET" --ip 172.31.0.2 -p 18443:443     -v "$PWD/$DIR/cert.pem:/certs/cert.pem:ro" -v "$PWD/$DIR/key.pem:/certs/key.pem:ro"     -v "$PWD/$DIR/default.conf:/etc/nginx/conf.d/default.conf:ro" nginx:alpine >/dev/null
+  for _ in $(seq 1 60); do curl -skf -o /dev/null https://127.0.0.1:18443/healthz && break; sleep 2; done
+  N="https://127.0.0.1:18443"
+  curl -skf -o /dev/null "$N/healthz" || { echo "nginx logs:"; docker logs "nm-nginx-$$" 2>&1 | tail -15; }
+  expect_code "via nginx: healthz" 200 "$N/healthz"
+  expect_code "via nginx: no key is rejected" 401 "$N/api/sources"
+  expect_code "via nginx: spoofed X-Forwarded-For is still rejected" 401     -H 'X-Forwarded-For: 127.0.0.1' "$N/api/sources"
+  expect_code "via nginx: valid key" 200 -H "Authorization: Bearer $NTOKEN" "$N/api/sources"
+  # timeout ends the stream on purpose (exit 124), so the pipeline's status must not abort the script.
+  SSE="$( { timeout 5 curl -sk -N -H "Authorization: Bearer $NTOKEN" "$N/api/events" || true; } | head -1 | tr -d '')"
+  if [ "$SSE" = "event: connected" ]; then pass "via nginx: SSE arrives unbuffered"
+  else fail "via nginx: SSE first line was '$SSE'"; fi
+  if [ "${LONG_POLL:-0}" = "1" ]; then
+    long_poll "via nginx: 60 s agent_recv long-poll" "$N" "$NTOKEN"
+  fi
 fi
 
 exit "$FAILED"
