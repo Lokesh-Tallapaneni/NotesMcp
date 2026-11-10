@@ -29,6 +29,43 @@ NO_LIMIT = -1
 
 
 @dataclass(slots=True, frozen=True)
+class SearchFilters:
+    """Extra constraints applied inside a full-text search (a console scope, for instance)."""
+
+    is_task: bool | None = None
+    done: bool | None = None
+    no_project: bool = False
+    assigned_to_me: bool | None = None
+    ready_only: bool = False
+    updated_before: datetime | None = None
+
+    def sql(self, prefix: str = "") -> tuple[list[str], list[Any]]:
+        """``AND`` clauses and parameters; ``prefix`` qualifies columns (``"items."``)."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if self.is_task is not None:
+            clauses.append(f"{prefix}is_task = ?")
+            params.append(int(self.is_task))
+        if self.done is not None:
+            clauses.append(f"{prefix}done = ?")
+            params.append(int(self.done))
+        if self.no_project:
+            clauses.append(f"{prefix}project_id IS NULL")
+        if self.assigned_to_me is not None:
+            clauses.append(f"{prefix}assigned_to_me = ?")
+            params.append(int(self.assigned_to_me))
+        if self.ready_only:
+            clauses.append(
+                "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
+                f"WHERE d.blocked_id = {prefix}id AND (b.done = 0 OR b.archived = 1))"
+            )
+        if self.updated_before is not None:
+            clauses.append(f"{prefix}updated_at < ?")
+            params.append(self.updated_before.isoformat())
+        return clauses, params
+
+
+@dataclass(slots=True, frozen=True)
 class ItemTally:
     """Per-group item counts computed in SQL."""
 
@@ -529,7 +566,13 @@ class UnifiedCache(SqliteCacheBase):
         return None
 
     async def search_item_rows(
-        self, text: str, *, limit: int = 50, source: str | None = None
+        self,
+        text: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
     ) -> list[dict[str, Any]]:
         """Relevance-ranked full-text search across title/body of live items.
 
@@ -556,18 +599,31 @@ class UnifiedCache(SqliteCacheBase):
             if source is not None:
                 sql += " AND items.source = ?"
                 params.append(source)
+            if filters is not None:
+                extra, extra_params = filters.sql("items.")
+                for clause in extra:
+                    sql += f" AND {clause}"
+                params.extend(extra_params)
             # bm25 returns lower-is-better; weight title 5x over body.
-            sql += " ORDER BY bm25(items_fts, 5.0, 1.0) LIMIT ?"
-            params.append(limit)
+            sql += " ORDER BY bm25(items_fts, 5.0, 1.0) LIMIT ? OFFSET ?"
+            params.extend([limit, offset])
             try:
                 async with conn.execute(sql, params) as cur:
                     return [dict(row) async for row in cur]
             except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
                 logger.warning("fts_query_failed_falling_back", extra={"q": sanitized})
-        return await self._search_items_like(text, limit=limit, source=source)
+        return await self._search_items_like(
+            text, limit=limit, offset=offset, source=source, filters=filters
+        )
 
     async def search_items_with_snippets(
-        self, text: str, *, limit: int = 50, source: str | None = None
+        self,
+        text: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
     ) -> list[tuple[dict[str, Any], str]]:
         """Like :meth:`search_item_rows` but also returns an FTS snippet.
 
@@ -588,8 +644,13 @@ class UnifiedCache(SqliteCacheBase):
             if source is not None:
                 sql += " AND items.source = ?"
                 params.append(source)
-            sql += " ORDER BY bm25(items_fts, 5.0, 1.0) LIMIT ?"
-            params.append(limit)
+            if filters is not None:
+                extra, extra_params = filters.sql("items.")
+                for clause in extra:
+                    sql += f" AND {clause}"
+                params.extend(extra_params)
+            sql += " ORDER BY bm25(items_fts, 5.0, 1.0) LIMIT ? OFFSET ?"
+            params.extend([limit, offset])
             try:
                 async with conn.execute(sql, params) as cur:
                     out: list[tuple[dict[str, Any], str]] = []
@@ -600,11 +661,19 @@ class UnifiedCache(SqliteCacheBase):
                     return out
             except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
                 logger.warning("fts_snippet_query_failed", extra={"q": sanitized})
-        rows = await self._search_items_like(text, limit=limit, source=source)
+        rows = await self._search_items_like(
+            text, limit=limit, offset=offset, source=source, filters=filters
+        )
         return [(r, "") for r in rows]
 
     async def _search_items_like(
-        self, text: str, *, limit: int, source: str | None
+        self,
+        text: str,
+        *,
+        limit: int,
+        offset: int,
+        source: str | None,
+        filters: SearchFilters | None,
     ) -> list[dict[str, Any]]:
         """Substring fallback; wildcards in user text are escaped to literals."""
         conn = self._require_conn()
@@ -618,8 +687,13 @@ class UnifiedCache(SqliteCacheBase):
         if source is not None:
             sql += " AND source = ?"
             params.append(source)
-        sql += " ORDER BY updated_at DESC LIMIT ?"
-        params.append(limit)
+        if filters is not None:
+            extra, extra_params = filters.sql()
+            for clause in extra:
+                sql += f" AND {clause}"
+            params.extend(extra_params)
+        sql += " ORDER BY updated_at DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
         async with conn.execute(sql, params) as cur:
             return [dict(row) async for row in cur]
 

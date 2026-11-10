@@ -22,6 +22,7 @@ from notesmcp.web.schemas import (
     ItemWithSnippetResponse,
     RecentActivityResponse,
     ReviewResponse,
+    SearchedSourceResponse,
     SearchResponse,
     TodayResponse,
 )
@@ -282,7 +283,10 @@ async def find_items(
         "Paginated: limit/offset (defaults: 50/0); limits above 500 are clipped. "
         "If truncated=true, more matches exist — call again with "
         "offset=next_offset for the next page. (No `total` here — FTS does not "
-        "surface a match count cheaply.)"
+        "surface a match count cheaply.) The response also lists `searched_sources`: each "
+        "source covered by the index with its state (ok/stale/failing) and seconds since its last "
+        "sync, so you can tell the user what the results could not include (comments, unsynced "
+        "repos, a failing sync)."
     ),
 )
 @router.post("/api/search")
@@ -296,10 +300,10 @@ async def search(
     """Full-text search across item title and body, with highlighted snippets."""
     limit = clip_limit(limit)
     offset = clip_offset(offset)
-    # Overfetch by one to detect additional pages without a count query.
-    hits = await svc.search_with_snippets(text, limit=offset + limit + 1, source=source)
-    window = hits[offset : offset + limit]
-    truncated = len(hits) > offset + limit
+    # Page in SQL (LIMIT/OFFSET); overfetch by one row to detect another page without a count.
+    hits = await svc.search_with_snippets(text, limit=limit + 1, offset=offset, source=source)
+    window = hits[:limit]
+    truncated = len(hits) > limit
     return SearchResponse(
         items=[
             ItemWithSnippetResponse(**serialize_item(h.item).model_dump(), snippet=h.snippet)
@@ -307,7 +311,25 @@ async def search(
         ],
         truncated=truncated,
         next_offset=(offset + len(window)) if truncated else None,
+        searched_sources=await _searched_sources(svc, source),
     )
+
+
+async def _searched_sources(svc: WriteService, only: str | None) -> list[SearchedSourceResponse]:
+    """Which sources the index covers and how fresh each one is (aggregator mode only)."""
+    if not isinstance(svc, AggregatorService):
+        return []
+    out: list[SearchedSourceResponse] = []
+    for card in await svc.list_sources():
+        if card.unconfigured or (only is not None and card.name != only):
+            continue
+        state = {"red": "failing", "amber": "stale"}.get(card.health, "ok")
+        out.append(
+            SearchedSourceResponse(
+                name=str(card.name), state=state, last_sync_age_secs=card.last_sync_age_secs
+            )
+        )
+    return out
 
 
 @router.post(

@@ -30,6 +30,7 @@ from notesmcp.aggregator.provider import (
 from notesmcp.aggregator.sync import Clock, SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
+from notesmcp.cache.unified import SearchFilters
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import DEFAULT_LINK_TYPE, Item, ItemQuery, LinkType, Project, Tag
@@ -325,13 +326,29 @@ class AggregatorService:
     async def list_tags(self) -> list[Tag]:
         return await self._views.list_tags()
 
-    async def search(self, text: str, limit: int = 50, *, source: str | None = None) -> list[Item]:
-        return await self._views.search(text, limit, source=source)
+    async def search(
+        self,
+        text: str,
+        limit: int = 50,
+        *,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
+    ) -> list[Item]:
+        return await self._views.search(text, limit, offset=offset, source=source, filters=filters)
 
     async def search_with_snippets(
-        self, text: str, limit: int = 50, *, source: str | None = None
+        self,
+        text: str,
+        limit: int = 50,
+        *,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
     ) -> list[SearchHit]:
-        return await self._views.search_with_snippets(text, limit, source=source)
+        return await self._views.search_with_snippets(
+            text, limit, offset=offset, source=source, filters=filters
+        )
 
     async def review(self, since: datetime) -> ReviewBuckets:
         return await self._views.review(since)

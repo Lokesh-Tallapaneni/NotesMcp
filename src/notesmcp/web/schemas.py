@@ -252,11 +252,20 @@ class ItemWithSnippetResponse(ItemResponse):
     snippet: str
 
 
+class SearchedSourceResponse(BaseModel):
+    """One source covered by a search, so callers know what the results could not include."""
+
+    name: str
+    state: str  # ok | stale | failing
+    last_sync_age_secs: int | None
+
+
 class SearchResponse(BaseModel):
     items: list[ItemWithSnippetResponse]
     truncated: bool
     total: int | None = None
     next_offset: int | None = None
+    searched_sources: list[SearchedSourceResponse] = []
 
 
 # ---------------------------------------------------------------------------

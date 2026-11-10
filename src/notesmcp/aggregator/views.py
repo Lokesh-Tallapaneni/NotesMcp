@@ -17,7 +17,7 @@ from notesmcp.aggregator._row import (
     row_to_tag,
 )
 from notesmcp.aggregator.provider import SourceCard
-from notesmcp.cache.unified import NO_LIMIT
+from notesmcp.cache.unified import NO_LIMIT, SearchFilters
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
@@ -210,14 +210,32 @@ class ViewsCollaborator:
         rows = await self._cache.list_tag_rows()
         return [row_to_tag(r) for r in rows]
 
-    async def search(self, text: str, limit: int = 50, *, source: str | None = None) -> list[Item]:
-        rows = await self._cache.search_item_rows(text, limit=limit, source=source)
+    async def search(
+        self,
+        text: str,
+        limit: int = 50,
+        *,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
+    ) -> list[Item]:
+        rows = await self._cache.search_item_rows(
+            text, limit=limit, offset=offset, source=source, filters=filters
+        )
         return await self._items_with_tags(rows)
 
     async def search_with_snippets(
-        self, text: str, limit: int = 50, *, source: str | None = None
+        self,
+        text: str,
+        limit: int = 50,
+        *,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
     ) -> list[SearchHit]:
-        pairs = await self._cache.search_items_with_snippets(text, limit=limit, source=source)
+        pairs = await self._cache.search_items_with_snippets(
+            text, limit=limit, offset=offset, source=source, filters=filters
+        )
         return [SearchHit(item=row_to_item(r), snippet=snip) for r, snip in pairs]
 
     async def review(self, since: datetime) -> ReviewBuckets:
