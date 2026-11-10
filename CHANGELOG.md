@@ -6,6 +6,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ### Changed
 - **Rate limits are per API key, not per client address.** `RateLimitMiddleware` now takes `key_func=rate_limit_key` (Veloce 0.21), so a request the API-key gate verified is budgeted under its key prefix — agents sharing loopback or one reverse proxy no longer exhaust each other's limits (e.g. `/api/agents/send` 120/min is now per agent) on direct REST calls to `/api/*`. MCP tool calls over `/mcp` still share the client-address bucket because Veloce runs the limiter on a fresh per-call request that does not carry the gate's state. The key is read from `request.state.api_key_prefix`, which the gate stamps only after `verify()` succeeds, so no extra DB lookup runs and an unverified token cannot name a bucket. Requests with no or an invalid token keep the client-address bucket. Bumps `veloceframework` 0.18.0 → 0.21.0.
+
 ### Security
 - **`/api/agents/ws` honours `NOTESMCP_TRUST_PROXY_HEADERS`.** Behind a same-box reverse proxy every WebSocket peer is `127.0.0.1`, and the handler ignored X-Forwarded-For, so any remote caller got the token-less `__local__` identity while the HTTP gate correctly answered 401. The handler now shares `is_loopback_peer` with the API-key gate (right-most XFF entry when the env is set); a peerless scope is no longer trusted unless it is the in-process `testclient` shim. Real-socket regression coverage via Veloce `LiveServer` in `tests/security/test_api_key_gate_live.py` and `tests/web/test_agents_ws_live.py`.
 
