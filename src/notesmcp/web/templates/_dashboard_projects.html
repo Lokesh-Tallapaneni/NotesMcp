@@ -41,8 +41,8 @@
 .proj-row .open{
   font-family:var(--font-display);
   font-size:9.5px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  letter-spacing: 0;
+  
   color:var(--green);
   min-width:64px;
   text-align:right;
@@ -52,9 +52,9 @@
 .proj-more{
   padding:10px 18px;
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.2em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
   border-top:1px solid var(--rule);
   text-align:right;
@@ -63,7 +63,7 @@
 
 <section class="section" data-section="projects">
   <div class="section-head">
-    <span>Projects <span class="marker">// top {{ view.projects.rows|length }} of {{ view.projects.total_projects }}</span></span>
+    <span>Projects <span class="marker">top {{ view.projects.rows|length }} of {{ view.projects.total_projects }}</span></span>
     <span class="marker">by item count</span>
   </div>
   {% if view.projects.rows %}

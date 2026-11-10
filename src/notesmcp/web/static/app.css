@@ -9,9 +9,10 @@
   --rule-bright:#3a3328;    /* stronger border */
   /* Ink */
   --text-0:#e5e0d4;         /* primary ink */
-  --text-1:#8f8b81;         /* muted */
-  --text-2:#6b6759;         /* quiet */
-  --text-3:#3a3328;         /* very quiet / disabled */
+  --text-1:#a8a498;         /* secondary ink, 6.6:1+ on every surface */
+  --text-2:#8f8b81;         /* tertiary ink, 4.8:1+ on every surface */
+  --text-3:#3a3328;         /* borders and disabled only, never body text */
+  --link:#7fa8d6;
   /* Semantic colors — reserved uses only.
      --amber neutralised so old decorative uses fade to a soft ink; only
      --red keeps a saturated value because it now carries the ONE signal:
@@ -38,11 +39,24 @@
   --backend-grad: var(--ink-1);
   --hover-tint: rgba(255,255,255,.03);
 
-  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;   /* editorial — page + section titles */
-  --font-body:    'IBM Plex Mono', ui-monospace, monospace;         /* numeric + labels */
-  --font-ui:      'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-serif:   var(--font-display);
-  --font-num:     var(--font-body);
+  --font-sans:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono:    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Legacy aliases: every UI role is Inter; mono is reserved for code and ids. */
+  --font-display: var(--font-sans);
+  --font-body:    var(--font-sans);
+  --font-ui:      var(--font-sans);
+  --font-serif:   var(--font-sans);
+  --font-num:     var(--font-sans);
+
+  /* Type scale */
+  --fs-caption: 12px;
+  --fs-small:   13px;
+  --fs-body:    14px;
+  --fs-read:    16px;
+  --fs-heading: 20px;
+  --fs-title:   28px;
+  --lh-read:    28px;
+  --measure:    68ch;
 
   /* New canonical aliases — new templates should reference these */
   --paper:        var(--ink-0);
@@ -67,9 +81,10 @@
   --rule:#c8c3b6;
   --rule-bright:#a89b7e;
   --text-0:#12100e;         /* ink */
-  --text-1:#5c584f;         /* muted */
-  --text-2:#8f8b81;         /* quiet */
-  --text-3:#c8c3b6;         /* very quiet */
+  --text-1:#4f4b43;         /* secondary ink, 6.8:1+ on every surface */
+  --text-2:#625e51;         /* tertiary ink, 4.5:1+ on every surface */
+  --text-3:#c8c3b6;         /* borders and disabled only, never body text */
+  --link:#2a5d9f;
   --amber:#5c584f;          /* neutralised */
   --amber-dim:#8f8b81;
   --cyan:#5c584f;
@@ -101,6 +116,7 @@ body{
   background:var(--ink-0);
   color:var(--text-0);
   line-height:1.55;
+  font-variant-numeric:tabular-nums;
   min-height:100vh;
   overflow-x:hidden;
   font-feature-settings:"ss01","cv11";
@@ -195,9 +211,9 @@ a:hover{color:var(--signal);border-bottom-color:var(--signal)}
 }
 .tb-brand-word{
   font-family:var(--font-num);
-  font-size:11px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-1);
 }
 .tb-apps{
@@ -220,7 +236,7 @@ a:hover{color:var(--signal);border-bottom-color:var(--signal)}
 .tb-apps a.active{
   color:var(--ink);
   font-family:var(--font-serif);
-  font-style:italic;
+  
   font-weight:400;
   font-size:17px;
   letter-spacing:-.005em;
@@ -255,7 +271,7 @@ a:hover{color:var(--signal);border-bottom-color:var(--signal)}
 .tb-search input::placeholder{
   color:var(--text-2);
   font-family:var(--font-num);
-  font-size:11px;
+  font-size: var(--fs-caption);
 }
 .tb-search:focus-within{ background:var(--ink-2); }
 .tb-theme{
@@ -280,9 +296,9 @@ a:hover{color:var(--signal);border-bottom-color:var(--signal)}
 .sync-pill{
   display:inline-flex; align-items:center; gap:6px;
   padding:0 10px;
-  font-family:var(--font-num); font-size:10.5px;
+  font-family:var(--font-num); font-size: var(--fs-caption);
   color:var(--text-2);
-  letter-spacing:.04em; text-transform:uppercase;
+  letter-spacing:.04em; 
   cursor:pointer;
   background:transparent;
   border:none;
@@ -364,9 +380,9 @@ a:hover{color:var(--signal);border-bottom-color:var(--signal)}
   border-bottom:1px solid var(--rule);
   font-family:var(--font-display);
   font-weight:700;
-  font-size:10.5px;
-  letter-spacing:.28em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-1);
   display:flex;
   align-items:center;
@@ -382,9 +398,9 @@ a:hover{color:var(--signal);border-bottom-color:var(--signal)}
 /* ---------- BUTTONS / CHIPS ---------- */
 .btn{
   font-family:var(--font-display);
-  font-size:10.5px;
-  letter-spacing:.2em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   font-weight:600;
   background:transparent;
   color:var(--amber);
@@ -411,9 +427,9 @@ a:hover{color:var(--signal);border-bottom-color:var(--signal)}
 .chip{
   display:inline-flex;align-items:center;gap:6px;
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   padding:4px 9px;
   border:1px solid var(--rule);
   color:var(--text-1);
@@ -437,10 +453,10 @@ a:hover{color:var(--signal);border-bottom-color:var(--signal)}
 .source-chip{
   display:inline-block;
   font-family:var(--font-display);
-  font-size:9px;
+  font-size: var(--fs-caption);
   font-weight:700;
-  letter-spacing:.16em;
-  text-transform:uppercase;
+  letter-spacing: 0;
+  
   padding:1px 5px;
   margin-right:7px;
   border:1px solid var(--rule);
@@ -482,7 +498,7 @@ ul.bare{list-style:none}
   transition:background .15s ease;
 }
 .item-row:hover::before{background:var(--amber)}
-.item-row .marker{color:var(--text-3);font-family:var(--font-display);font-size:11px}
+.item-row .marker{color:var(--text-3);font-family:var(--font-display);font-size: var(--fs-caption)}
 .item-row .title{
   color:var(--text-0);
   font-size:13px;
@@ -491,10 +507,10 @@ ul.bare{list-style:none}
 .item-row .title:hover{color:var(--amber)}
 .item-row .aside{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.08em;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
   color:var(--text-2);
-  text-transform:uppercase;
+  
   white-space:nowrap;
 }
 .item-row .aside.due-overdue{color:var(--red)}
@@ -508,10 +524,10 @@ ul.bare{list-style:none}
 .hl-red{color:var(--red)}
 .hl-green{color:var(--green)}
 .tnum{font-variant-numeric:tabular-nums}
-.empty-line{color:var(--text-3);font-style:italic;font-size:12px;padding:8px 0}
+.empty-line{color:var(--text-3);font-size:12px;padding:8px 0}
 
 /* Page-wide section keyboard focus indicator */
-:focus-visible{outline:1px dashed var(--amber);outline-offset:3px}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 
 /* ---------- LIGHT-MODE FINE TUNING ----------
    Dark mode leans on glowing accents; on cream those glows read as noise.
@@ -593,7 +609,7 @@ ul.bare{list-style:none}
 }
 .cmdk-item .cmdk-kind{
   font-family: var(--font-num);
-  font-size: 10px; color: var(--text-2);
+  font-size: var(--fs-caption); color: var(--text-2);
   padding: 1px 5px;
   border: 1px solid var(--rule);
   min-width: 60px; text-align: center;
@@ -601,7 +617,7 @@ ul.bare{list-style:none}
 .cmdk-item .cmdk-sub{
   color: var(--text-2);
   font-family: var(--font-num);
-  font-size: 11px;
+  font-size: var(--fs-caption);
   margin-left: auto;
 }
 .cmdk-item.active, .cmdk-item:hover{
@@ -611,12 +627,12 @@ ul.bare{list-style:none}
 .cmdk-hint{
   padding: 8px 18px;
   border-top: 1px solid var(--rule);
-  font-family: var(--font-num); font-size: 10.5px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--text-2);
   display: flex; justify-content: space-between;
 }
 .cmdk-hint kbd{
-  font-family: var(--font-num); font-size: 10px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   padding: 1px 5px; border: 1px solid var(--rule);
   margin: 0 3px; color: var(--text-1);
 }
@@ -633,3 +649,11 @@ ul.bare{list-style:none}
 
 .status-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:var(--text-3,#8f8b81)}
 .status-dot.done{background:var(--green)}
+
+/* Touch and pointer targets */
+button, .btn, .tb-apps a, select, input[type="checkbox"]{ min-height:32px; }
+input[type="checkbox"]{ min-width:20px; }
+@media (pointer:coarse){
+  button, .btn, .tb-apps a, select, input:not([type="checkbox"]){ min-height:44px; }
+  input[type="checkbox"]{ min-width:24px; min-height:24px; }
+}

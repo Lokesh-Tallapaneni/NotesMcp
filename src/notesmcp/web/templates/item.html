@@ -6,9 +6,9 @@
 <style>
 .crumbs{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.28em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
   margin-bottom:18px;
   display:flex;align-items:center;gap:10px;
@@ -38,7 +38,7 @@
 }
 .item-head h1{
   font-family:var(--font-display);
-  font-style:italic;
+  
   font-weight:400;
   font-size:26px;
   letter-spacing:-.005em;
@@ -60,7 +60,7 @@
   margin:0 0 14px;
 }
 .item-head .item-actions .btn{
-  font-family:var(--font-body); font-size:11px;
+  font-family:var(--font-body); font-size: var(--fs-caption);
   padding:4px 10px;
   border:1px solid var(--rule);
   background:transparent;
@@ -79,9 +79,9 @@
 .item-head .meta{
   display:flex;gap:20px;flex-wrap:wrap;
   font-family:var(--font-display);
-  font-size:10.5px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
 }
 .item-head .meta span b{
@@ -92,9 +92,9 @@
 }
 .item-head .meta a.open-upstream{
   font-family:var(--font-display);
-  font-size:10.5px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--amber);
   border:1px solid var(--amber-dim);
   padding:2px 10px;
@@ -118,9 +118,9 @@
   padding:12px 18px;
   border-bottom:1px solid var(--rule);
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.28em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
 }
 .details-card dl.details{
@@ -134,9 +134,9 @@
 }
 .details-card dl.details dt{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.22em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
   align-self:center;
 }
@@ -160,9 +160,9 @@
   border-bottom:1px solid var(--rule);
   display:flex;justify-content:space-between;
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.28em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
 }
 .body-card .head .mode{color:var(--cyan)}
@@ -214,9 +214,9 @@
 .body-card #body thead th, .body-card #body tr:first-child th{
   font-family:var(--font-display);
   font-weight:700;
-  font-size:10.5px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
   background:var(--ink-2);
   border-bottom:2px solid var(--rule-bright);
@@ -255,8 +255,8 @@
   padding:7px 0;
   border-bottom:1px dashed var(--rule);
   font-family:var(--font-display);
-  font-size:11.5px;
-  letter-spacing:.06em;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
 }
 .rels ul.bare li:last-child{border-bottom:none}
 .rels ul.bare li::before{
@@ -277,17 +277,17 @@
   padding:12px 18px;
   border-bottom:1px solid var(--rule);
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.28em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
 }
 .links-block .body{padding:12px 18px}
 .links-block .group-label{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.22em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-3);
   margin:6px 0 4px;
 }
@@ -297,18 +297,18 @@
   padding:6px 0;
   border-bottom:1px dashed var(--rule);
   font-family:var(--font-display);
-  font-size:11.5px;
+  font-size: var(--fs-caption);
 }
 .links-block ul.links li:last-child{border-bottom:none}
 .links-block .chip{
-  font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  font-size: var(--fs-caption);letter-spacing: 0;
   padding:1px 7px;border:1px solid var(--rule);color:var(--cyan);
 }
-.links-block .ltype{color:var(--amber);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase}
+.links-block .ltype{color:var(--amber);font-size: var(--fs-caption);letter-spacing: 0;}
 .links-block .rm{margin-left:auto}
 .links-block .rm button{
   background:transparent;border:1px solid var(--rule);color:var(--text-3);
-  padding:1px 7px;font-family:var(--font-display);font-size:10px;cursor:pointer;
+  padding:1px 7px;font-family:var(--font-display);font-size: var(--fs-caption);cursor:pointer;
 }
 .links-block .rm button:hover{color:var(--amber);border-color:var(--amber-dim)}
 .links-block form.add-link{
@@ -317,7 +317,7 @@
 .links-block form.add-link input,
 .links-block form.add-link select{
   background:var(--ink-0);border:1px solid var(--rule);color:var(--text-0);
-  padding:5px 8px;font-family:var(--font-display);font-size:11.5px;
+  padding:5px 8px;font-family:var(--font-display);font-size: var(--fs-caption);
 }
 .item-picker{position:relative;flex:1;display:inline-block}
 .item-picker input[data-item-picker]{width:100%;box-sizing:border-box}
@@ -326,10 +326,10 @@
 .item-picker-results li:hover,.item-picker-results li.active{background:var(--ink-2)}
 .links-block form.add-link button{
   background:var(--amber);border:none;color:var(--ink-0);
-  padding:5px 12px;font-family:var(--font-display);font-size:10.5px;
-  letter-spacing:.16em;text-transform:uppercase;cursor:pointer;
+  padding:5px 12px;font-family:var(--font-display);font-size: var(--fs-caption);
+  letter-spacing: 0;cursor:pointer;
 }
-.links-block .empty-line{color:var(--text-3);font-size:11.5px;padding:6px 0}
+.links-block .empty-line{color:var(--text-3);font-size: var(--fs-caption);padding:6px 0}
 </style>
 
 <div class="crumbs">
@@ -363,7 +363,7 @@
   </div>
   {% endif %}
   <div class="meta">
-    {% if multi_source %}<span>Source <b>{{ source|upper }}</b></span>{% endif %}
+    {% if multi_source %}<span>Source <b>{{ source }}</b></span>{% endif %}
     <span>Project <b>{{ project_name or "—" }}</b></span>
     <span>Tags <b>{{ tag_names|join(", ") or "—" }}</b></span>
     <span>Due <b title="{{ item.due_at or '' }}">{{ item.due_at|human_date(true) }}</b></span>
@@ -374,7 +374,7 @@
     {% set _safe_ext = external_url|safe_url %}
     {% if _safe_ext %}
       <a class="open-upstream" href="{{ _safe_ext }}" target="_blank" rel="noopener">
-        [ Open in {{ source|upper }} &nearr; ]
+        [ Open in {{ source }} &nearr; ]
       </a>
     {% endif %}
   </div>
@@ -382,7 +382,7 @@
 
 {% if meta and (meta.area_path or meta.iteration_path or meta.story_points or meta.severity or meta.remaining_work or meta.original_estimate or meta.created_by or meta.changed_by or meta.reason) %}
 <section class="details-card">
-  <div class="head">// upstream details</div>
+  <div class="head">upstream details</div>
   <dl class="details">
     {% if meta.area_path %}<dt>Area path</dt><dd>{{ meta.area_path }}</dd>{% endif %}
     {% if meta.iteration_path %}<dt>Iteration</dt><dd>{{ meta.iteration_path }}</dd>{% endif %}
@@ -400,7 +400,7 @@
 
 <article class="body-card">
   <div class="head">
-    <span>// body &middot; markdown</span>
+    <span>body &middot; markdown</span>
     <span class="mode" id="save-state">click to edit</span>
   </div>
   <div id="body" tabindex="0" role="button" aria-label="Edit body"
@@ -412,7 +412,7 @@
 <div class="rels">
   <section class="section">
     <div class="section-head">
-      <span>Blockers <span class="marker">// must finish before this</span></span>
+      <span>Blockers <span class="marker">must finish before this</span></span>
     </div>
     {% if blockers %}
       <ul class="bare">
@@ -424,7 +424,7 @@
   </section>
   <section class="section">
     <div class="section-head">
-      <span>Blocking <span class="marker">// items this blocks</span></span>
+      <span>Blocking <span class="marker">items this blocks</span></span>
     </div>
     {% if blocked_by %}
       <ul class="bare">
@@ -437,7 +437,7 @@
 </div>
 
 <section class="links-block">
-  <div class="head">// related items &middot; cross-source links</div>
+  <div class="head">related items &middot; cross-source links</div>
   <div class="body">
     <div class="group-label">Outgoing</div>
     {% if links.outgoing %}
@@ -450,7 +450,7 @@
             <button type="button" class="rm-link" aria-label="Remove link"
                     data-from-id="{{ item.id }}"
                     data-to-id="{{ link.item_id }}"
-                    data-link-type="{{ link.link_type }}">[x]</button>
+                    data-link-type="{{ link.link_type }}" title="Remove link">&times;</button>
           </li>
         {% endfor %}
       </ul>
@@ -487,8 +487,7 @@
   </div>
 </section>
 
-<script nonce="{{ csp_nonce }}">
-// Link add / remove — talks to the canonical /api/links (JSON) operation
+<script nonce="{{ csp_nonce }}">Link add / remove — talks to the canonical /api/links (JSON) operation
 // instead of the retired /api/items/{id}/links form shims. Reload on 200
 // so the outgoing/incoming lists refresh.
 (function(){
