@@ -417,6 +417,7 @@ class RelationNodeResponse(BaseModel):
     source: str
     is_placeholder: bool = False
     external_url: str | None = None
+    status: str = "open"
 
 
 class RelationChildResponse(RelationNodeResponse):

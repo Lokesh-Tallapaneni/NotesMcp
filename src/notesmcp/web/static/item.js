@@ -6,60 +6,71 @@
   var id = $("page").getAttribute("data-item");
   var v = null;
 
-  function node(n, extra) {
-    return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0">' + NM.status(n.done ? "done" : "waiting") + '<a class="link" href="/item/' + n.id + '">' + NM.esc(n.title) + "</a>" + (extra || "") + "</div>";
+  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency" };
+  function who(actor) { return actor === "local" ? '<span class="who" aria-hidden="true">YO</span>' : '<span class="who agent" aria-hidden="true">AI</span>'; }
+  function rel(n, pill, sub) {
+    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div><a class="link" href="/item/' + n.id + '">' + NM.esc(n.title) + "</a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>" + (pill ? '<span class="pill">' + pill + "</span>" : "") + "</div>";
   }
-  function section(title, nodes) { return nodes.length ? "<h3 style='margin:14px 0 4px;font-size:13px'>" + title + "</h3>" + nodes.join("") : ""; }
+  function group(idBase, nodes) { $("sg-" + idBase).hidden = !nodes.length; }
 
   function render() {
-    var it = v.item, r = v.relationships;
+    var it = v.item, r = v.relationships, local = v.source === "local";
     document.title = it.title + " · NotesMCP";
-    $("title").value = it.title; $("title").disabled = v.source !== "local";
+    $("title").value = it.title; $("title").disabled = !local;
     $("title-h").textContent = it.title;
-    $("crumbs").innerHTML = r.ancestors.map(function (a) { return '<a class="link" href="/item/' + a.id + '">' + NM.esc(a.title) + "</a>"; }).join(" / ");
-    var bits = [NM.status(v.status) + " " + ({ overdue: v.days_overdue + " days overdue", waiting: "Waiting", done: "Done", open: "Open" }[v.status]), NM.srcTag(v.source, v.external_id)];
-    if (it.due_at) bits.push("Due " + NM.esc(NM.day(it.due_at)));
-    if (v.project_name) bits.push(NM.esc(v.project_name));
-    if (v.last_changed) bits.push("last changed by " + NM.esc(v.last_changed.actor) + " " + NM.esc(NM.ago(v.last_changed.at)));
-    $("metaline").innerHTML = bits.join(" · ");
+    $("title-st").innerHTML = NM.status(v.status);
+    $("crumbs").innerHTML = (v.project_name ? NM.esc(v.project_name) + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + a.id + '">' + NM.esc(a.title) + "</a> › "; }).join("") + "<b>" + NM.esc(it.title) + "</b>";
+    var statusText = { overdue: v.days_overdue + " days overdue", waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
+    $("meta").innerHTML = "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" +
+      "<div><dt>Due</dt><dd>" + (local ? '<input type="date" class="field" id="due" value="' + (it.due_at ? it.due_at.slice(0, 10) : "") + '" aria-label="Due date" style="height:28px">' : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" +
+      "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note") + "</dd></div>" +
+      (v.project_name ? "<div><dt>Project</dt><dd>" + NM.esc(v.project_name) + "</dd></div>" : "") +
+      "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>";
+    $("saved").textContent = v.last_changed ? "Last changed by " + v.last_changed.actor + " " + NM.ago(v.last_changed.at) : "";
     $("body-view").innerHTML = v.rendered_body || '<p class="muted">No notes yet.</p>';
-    $("edit-body").hidden = v.source !== "local";
+    $("edit-body").hidden = !local;
 
     var acts = "";
-    if (it.is_task && !it.done) acts += '<button class="btn primary" data-do="done">Complete</button>';
+    if (v.external_url) acts += '<a class="btn quiet" href="' + NM.esc(v.external_url) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(v.source) + " ↗</a>";
+    if (it.is_task && !it.done) acts += '<button class="btn" data-do="done">Complete</button>';
     if (it.done) acts += '<button class="btn" data-do="undone">Reopen</button>';
-    acts += '<button class="btn" data-do="snooze">Snooze</button>';
-    acts += it.archived ? '<button class="btn" data-do="restore">Restore</button>' : '<button class="btn" data-do="archive">Archive</button>';
-    if (v.external_url) acts += '<a class="btn" href="' + NM.esc(v.external_url) + '" target="_blank" rel="noopener noreferrer">Open source</a>';
+    acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';
+    acts += it.archived ? '<button class="btn quiet" data-do="restore">Restore</button>' : '<button class="btn quiet" data-do="archive">Archive</button>';
     $("actions").innerHTML = acts;
 
-    $("facts").innerHTML = "<dt>Due</dt><dd>" + (v.source === "local" ? '<input type="date" class="field" id="due" value="' + (it.due_at ? it.due_at.slice(0, 10) : "") + '" aria-label="Due date">' : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note") + "</dd>" +
-      (r.children.length ? "<dt>Children</dt><dd>" + r.progress_done + " of " + r.progress_total + " done</dd>" : "");
-    $("tags").innerHTML = v.tag_names.map(function (t) { return '<span class="pill">#' + NM.esc(t) + (v.source === "local" ? '<button data-rmtag="' + NM.esc(t) + '" aria-label="Remove ' + NM.esc(t) + '">×</button>' : "") + "</span>"; }).join("");
-    $("tag-form").hidden = v.source !== "local";
+    $("tags").innerHTML = v.tag_names.map(function (t) { return '<span class="pill">#' + NM.esc(t) + (local ? '<button data-rmtag="' + NM.esc(t) + '" aria-label="Remove ' + NM.esc(t) + '">×</button>' : "") + "</span>"; }).join("") || '<span class="meta">No tags</span>';
+    $("tag-form").hidden = !local;
 
-    $("rels").innerHTML =
-      section("Why this is waiting", r.waits_on.map(function (n) { return node(n); })) +
-      section("Holds up", r.holds_up.map(function (n) { return node(n); })) +
-      section("Children", r.children.map(function (n) { return node(n); }));
+    group("parent", r.ancestors); $("parent").innerHTML = r.ancestors.length ? rel(r.ancestors[r.ancestors.length - 1]) : "";
+    group("children", r.children); $("child-prog").textContent = r.progress_done + " of " + r.progress_total + " done";
+    $("children").innerHTML = r.children.map(function (n) { return rel(n); }).join("");
+    group("waits", r.waits_on);
+    var overdue = r.root_blockers.filter(function (n) { return n.status === "overdue"; }).length;
+    $("waits-od").innerHTML = overdue ? '<span class="due-over">' + overdue + " overdue</span>" : "";
+    $("waits").innerHTML = r.waits_on.map(function (n) { return rel(n, "depends on"); }).join("");
+    group("holds", r.holds_up); $("holds").innerHTML = r.holds_up.map(function (n) { return rel(n, "blocks"); }).join("");
     var out = v.links.outgoing || [], inc = v.links.incoming || [];
-    $("links").innerHTML = section("Links out", out.map(function (l) { return '<div style="padding:4px 0"><a class="link" href="/item/' + l.item_id + '">' + NM.esc(l.item_title || l.item_id) + '</a> <span class="meta">' + NM.esc(l.link_type || "") + "</span></div>"; })) +
-      section("Mentioned in", inc.map(function (l) { return '<div style="padding:4px 0"><a class="link" href="/item/' + l.item_id + '">' + NM.esc(l.item_title || l.item_id) + "</a></div>"; }));
+    group("in", inc); group("out", out);
+    $("linked-in").innerHTML = inc.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + l.item_id + '">' + NM.esc(l.item_title || l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }).join("");
+    $("linked-out").innerHTML = out.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + l.item_id + '">' + NM.esc(l.item_title || l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }).join("");
+
+    $("why").hidden = !r.waits_on.length;
+    $("why-list").innerHTML = r.waits_on.map(function (n) { return rel(n, "", n.status === "overdue" ? '<span class="due-over">overdue</span>' : ""); }).join("");
   }
 
   function loadComments() {
     if (v.source === "local") { $("comments").hidden = true; return; }
     NM.api("/api/items/" + id + "/comments").then(function (c) {
       $("comments").hidden = false;
-      $("cm-list").innerHTML = c.comments.length ? c.comments.map(function (m) {
+      $("cm-src").textContent = "synced with " + v.source; $("cm-list").innerHTML = c.comments.length ? c.comments.map(function (m) {
         return '<div class="row" style="align-items:flex-start;padding:10px 0"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div style="white-space:pre-wrap">' + NM.esc(m.body) + "</div></div></div>";
       }).join("") : '<p class="muted">No comments yet.</p>';
     }).catch(function (e) { $("comments").hidden = false; $("cm-list").innerHTML = '<p class="muted">Could not load comments: ' + NM.esc(e.message) + "</p>"; });
   }
 
   function load() {
-    return NM.api("/api/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); loadComments(); NM.api("/api/items/" + id + "/history?limit=5").then(function (h) {
-      $("hist").innerHTML = h.changes.length ? "<h3 style='margin:14px 0 4px;font-size:13px;color:var(--ink)'>History</h3>" + h.changes.map(function (c) { return "<div>" + NM.esc(c.actor) + " · " + NM.esc(c.op) + " · " + NM.esc(NM.ago(c.at)) + "</div>"; }).join("") : "";
+    return NM.api("/api/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); loadComments(); NM.api("/api/items/" + id + "/history?limit=20").then(function (h) {
+      $("hist").innerHTML = h.changes.length ? h.changes.map(function (c) { return '<div class="hist">' + who(c.actor) + "<div><b>" + NM.esc(c.actor === "local" ? "You" : c.actor) + "</b> " + NM.esc(OPS[c.op] || c.op) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">No changes recorded.</p>';
     }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });
   }
 

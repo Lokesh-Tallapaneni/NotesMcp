@@ -12,6 +12,7 @@ Query payloads are parsed by ``ItemQueryRequest.to_domain()`` in ``web/schemas.p
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from notesmcp.aggregator import AgentContext, BulkResult
 from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
@@ -168,11 +169,24 @@ def serialize_sync_result(result: SyncResult) -> SyncResultResponse:
 def serialize_relationships(rels: ItemRelationships) -> RelationshipsResponse:
     """Wire shape for an item's relationships (hierarchy + dependency explanation)."""
 
+    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    def status(n: Node) -> str:
+        if n.is_placeholder:
+            return "placeholder"
+        if n.done:
+            return "done"
+        due = n.due_at
+        if due is not None and (due if due.tzinfo else due.replace(tzinfo=UTC)) < today:
+            return "overdue"
+        return "open"
+
     def node(n: Node) -> RelationNodeResponse:
         return RelationNodeResponse(
             id=n.id,
             title=n.title,
             done=n.done,
+            status=status(n),
             source=n.source,
             is_placeholder=n.is_placeholder,
             external_url=n.external_url,
