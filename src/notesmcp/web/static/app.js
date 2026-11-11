@@ -257,3 +257,178 @@
     }
   });
 })();
+
+// Item page inline editing — title (contenteditable) and body (raw Markdown
+// in a textarea). Lives here, not in hx-vals='js:…', because the CSP blocks eval.
+(function(){
+  var titleEl = document.getElementById('item-title');
+  var bodyEl = document.getElementById('body');
+  var rawEl = document.getElementById('body-raw');
+  var stateEl = document.getElementById('save-state');
+  if (!titleEl && !bodyEl) return;
+  var HEADERS = {'Content-Type': 'application/json', 'X-Requested-With': 'NotesMCP'};
+
+  function setState(text){ if (stateEl) stateEl.textContent = text; }
+
+  async function save(el, value){
+    setState('saving…');
+    try {
+      var payload = {}; payload[el.dataset.saveField] = value;
+      var r = await fetch(el.dataset.saveUrl, {method: 'PATCH', headers: HEADERS, body: JSON.stringify(payload)});
+      if (!r.ok){ setState('save failed · ' + r.status); return false; }
+      setState('saved');
+      return true;
+    } catch (err){ setState('save failed · network'); return false; }
+  }
+
+  if (titleEl){
+    var savedTitle = titleEl.innerText.trim();
+    titleEl.addEventListener('keydown', function(e){
+      if (e.key === 'Enter'){ e.preventDefault(); titleEl.blur(); }
+    });
+    titleEl.addEventListener('blur', async function(){
+      var clean = (titleEl.innerText || '').replace(/\s+/g, ' ').trim();
+      if (!clean){ titleEl.innerText = savedTitle; return; }
+      if (clean !== titleEl.innerText) titleEl.innerText = clean;
+      if (clean === savedTitle) return;
+      if (await save(titleEl, clean)) savedTitle = clean;
+    });
+  }
+
+  if (bodyEl && rawEl){
+    var startEdit = function(){
+      if (bodyEl.dataset.editing) return;
+      bodyEl.dataset.editing = '1';
+      var ta = document.createElement('textarea');
+      ta.id = 'body-editor';
+      ta.className = 'body-editor';
+      ta.spellcheck = false;
+      ta.value = rawEl.value;
+      ta.style.cssText = 'width:100%;min-height:240px;font:inherit;box-sizing:border-box;';
+      bodyEl.hidden = true;
+      bodyEl.after(ta);
+      ta.focus();
+      ta.addEventListener('blur', async function(){
+        var changed = ta.value !== rawEl.value;
+        if (!changed){ ta.remove(); bodyEl.hidden = false; delete bodyEl.dataset.editing; return; }
+        if (await save(bodyEl, ta.value)) location.reload();
+        else ta.focus();
+      });
+    };
+    bodyEl.addEventListener('click', function(e){ if (!e.target.closest('a, input, .wikilink')) startEdit(); });
+    bodyEl.addEventListener('keydown', function(e){ if (e.key === 'Enter' && !e.target.closest('.wikilink')) startEdit(); });
+  }
+})();
+
+// Sticky column headers sit directly under the list header, whatever its height.
+(function(){
+  var head = document.querySelector('.list-head');
+  if (!head || !document.querySelector('.col-head')) return;
+  function sync(){
+    document.documentElement.style.setProperty('--list-head-h', head.offsetHeight + 'px');
+  }
+  sync();
+  if (window.ResizeObserver) new ResizeObserver(sync).observe(head);
+  else window.addEventListener('resize', sync);
+})();
+
+// Clickable Markdown task checkboxes in the item body.
+(function(){
+  var body = document.getElementById('body');
+  if (!body || !body.dataset.saveUrl) return;
+  body.addEventListener('click', async function(e){
+    var box = e.target.closest('input[data-task-line]');
+    if (!box) return;
+    var r = await fetch(body.dataset.saveUrl + '/task', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Requested-With': 'NotesMCP'},
+      body: JSON.stringify({line: Number(box.dataset.taskLine), checked: box.checked}),
+    });
+    if (r.ok){
+      location.reload();
+    } else {
+      box.checked = !box.checked;
+      var state = document.getElementById('save-state');
+      if (state) state.textContent = 'save failed · ' + r.status;
+    }
+  });
+})();
+
+// Item picker — choose a link target by title instead of pasting an id.
+(function(){
+  document.querySelectorAll('input[data-item-picker]').forEach(function(input){
+    var hidden = input.parentElement.querySelector('input[type="hidden"]');
+    var list = input.parentElement.querySelector('.item-picker-results');
+    var seq = 0, timer = null;
+
+    function choose(entry){
+      input.value = entry.label;
+      hidden.value = entry.id;
+      input.setCustomValidity('');
+      list.hidden = true;
+    }
+    function show(entries){
+      list.textContent = '';
+      entries.forEach(function(entry){
+        var li = document.createElement('li');
+        li.textContent = entry.label;
+        li.addEventListener('mousedown', function(e){ e.preventDefault(); choose(entry); });
+        list.appendChild(li);
+      });
+      list.hidden = entries.length === 0;
+    }
+    async function search(q){
+      var mine = ++seq;
+      var res = await fetch('/api/cmdk?q=' + encodeURIComponent(q), {headers: {'Accept': 'application/json'}});
+      if (!res.ok || mine !== seq) return;
+      var data = await res.json();
+      show((data.items || []).filter(function(it){ return it.kind === 'item' && /^\/item\//.test(it.href || ''); })
+        .map(function(it){ return {label: it.label, id: it.href.split('/').pop()}; }));
+    }
+    input.addEventListener('input', function(){
+      hidden.value = '';
+      input.setCustomValidity('');
+      clearTimeout(timer);
+      var q = input.value.trim();
+      if (!q){ list.hidden = true; return; }
+      timer = setTimeout(function(){ search(q); }, 200);
+    });
+    input.addEventListener('blur', function(){ list.hidden = true; });
+  });
+})();
+
+// Narrow-screen nav menu.
+(function(){
+  var btn = document.getElementById('nav-toggle');
+  var nav = document.getElementById('tb-apps');
+  if (!btn || !nav) return;
+  btn.addEventListener('click', function(){
+    var open = nav.toggleAttribute('data-open');
+    btn.setAttribute('aria-expanded', String(open));
+  });
+})();
+
+// Unresolved [[wikilink]] -> create the note, then open it.
+(function(){
+  var body = document.getElementById('body');
+  if (!body) return;
+  async function create(el){
+    var title = el.dataset.createTitle;
+    var r = await fetch('/api/items', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-Requested-With': 'NotesMCP'},
+      body: JSON.stringify({title: title}),
+    });
+    if (!r.ok) return;
+    var item = await r.json();
+    location.href = '/item/' + encodeURIComponent(item.id);
+  }
+  body.addEventListener('click', function(e){
+    var el = e.target.closest('.wikilink.unresolved');
+    if (el){ e.stopPropagation(); create(el); }
+  });
+  body.addEventListener('keydown', function(e){
+    var el = e.target.closest('.wikilink.unresolved');
+    if (el && e.key === 'Enter'){ e.stopPropagation(); create(el); }
+  });
+})();

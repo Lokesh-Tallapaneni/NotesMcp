@@ -7,9 +7,10 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._row import (
+    iso_to_dt,
     replace_tag_ids,
     row_to_item,
     row_to_project,
@@ -19,6 +20,7 @@ from notesmcp.aggregator.provider import SourceCard
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
+from notesmcp.core.relationships import Graph, ItemRelationships, Node, item_relationships
 from notesmcp.core.views import (
     ActivityEvent,
     ItemView,
@@ -27,6 +29,7 @@ from notesmcp.core.views import (
     TodayBuckets,
     classify_activity,
 )
+from notesmcp.core.wikilinks import normalize_title
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
@@ -110,11 +113,53 @@ class ViewsCollaborator:
             limit=q.limit,
             offset=q.offset,
         )
-        return [row_to_item(r) for r in rows]
+        return await self._items_with_tags(rows)
+
+    async def _items_with_tags(self, rows: list[dict[str, Any]]) -> list[Item]:
+        tags_by_item = await self._cache.get_tag_ids_for_items([str(r["id"]) for r in rows])
+        return [
+            replace_tag_ids(
+                row_to_item(r),
+                frozenset(TagId(t) for t in tags_by_item.get(str(r["id"]), frozenset())),
+            )
+            for r in rows
+        ]
+
+    async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
+        """Wikilink resolution: ``normalize_title(title)`` -> matching item ids."""
+        wanted = list(titles)
+        by_stored = await self._cache.find_item_ids_by_title(wanted)
+        return {normalize_title(t): by_stored.get(t.casefold(), []) for t in wanted}
+
+    async def relationship_graph(self) -> Graph:
+        rows, edges = await self._cache.load_relationship_rows()
+        nodes = [
+            Node(
+                id=str(r["id"]),
+                title=str(r["title"]),
+                done=bool(r["done"]),
+                due_at=iso_to_dt(r["due_at"]),
+                parent_id=str(r["parent_item_id"]) if r["parent_item_id"] else None,
+                source=str(r["source"]),
+                external_url=str(r["external_url"]) if r["external_url"] else None,
+                is_placeholder=bool(r["is_placeholder"]),
+            )
+            for r in rows
+        ]
+        return Graph.build(nodes, edges)
+
+    async def link_pairs(self) -> list[tuple[str, str]]:
+        return await self._cache.load_link_pairs()
+
+    async def item_relationships(self, item_id: ItemId) -> ItemRelationships:
+        graph = await self.relationship_graph()
+        if str(item_id) not in graph.nodes:
+            raise NotFoundError(f"item not found: {item_id}")
+        return item_relationships(graph, str(item_id), now=self._clock())
 
     async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
         rows = await self._cache.find_item_rows(source=source, assigned_to_me=True)
-        return [row_to_item(r) for r in rows]
+        return await self._items_with_tags(rows)
 
     async def get_item(self, item_id: ItemId) -> ItemView:
         row = await self._cache.get_item_row(str(item_id))
@@ -157,7 +202,7 @@ class ViewsCollaborator:
 
     async def search(self, text: str, limit: int = 50, *, source: str | None = None) -> list[Item]:
         rows = await self._cache.search_item_rows(text, limit=limit, source=source)
-        return [row_to_item(r) for r in rows]
+        return await self._items_with_tags(rows)
 
     async def search_with_snippets(
         self, text: str, limit: int = 50, *, source: str | None = None

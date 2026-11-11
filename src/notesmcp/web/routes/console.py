@@ -229,6 +229,8 @@ async def api_cmdk(
         ("recent", "Recent", "/console?scope=recent"),
         ("assigned", "Assigned to me", "/console?scope=assigned"),
         ("dashboard", "Dashboard", "/dashboard"),
+        ("tree", "Tree", "/tree"),
+        ("map", "Map", "/map"),
         ("search", "Search", "/search"),
         ("settings", "Settings", "/settings"),
     ]

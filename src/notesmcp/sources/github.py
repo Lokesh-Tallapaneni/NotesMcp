@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -24,9 +25,10 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
-from notesmcp.core.models import SourceName
+from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._project_cache import _ProjectIdCache
+from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
 
@@ -485,12 +487,17 @@ class GitHubSource:
             # /issues includes PRs; skip them so we don't pollute the cache.
             if issue.get("pull_request") is not None:
                 continue
-            await self._upsert_issue(issue, identity, repo_full=repo_full)
+            await self._upsert_issue(issue, identity, repo_full=repo_full, http=http)
             count += 1
         return count
 
     async def _upsert_issue(
-        self, issue: dict[str, Any], identity: str | None, *, repo_full: str | None = None
+        self,
+        issue: dict[str, Any],
+        identity: str | None,
+        *,
+        repo_full: str | None = None,
+        http: httpx.AsyncClient | None = None,
     ) -> None:
         # Composite key keeps multi-repo issue numbers from colliding on the
         # cache's UNIQUE(source, external_id) constraint.
@@ -523,6 +530,65 @@ class GitHubSource:
             raw_payload=json.dumps(meta) if meta else None,
         )
         await self._sync_issue_labels(item_id, issue.get("labels") or [])
+        await apply_relations(
+            self._cache,
+            source="github",
+            item_id=item_id,
+            refs=await self._issue_relations(issue, repo_full, http),
+        )
+
+    async def _issue_relations(
+        self, issue: dict[str, Any], repo_full: str, http: httpx.AsyncClient | None
+    ) -> RelationRefs:
+        """Sub-issue parent, issue dependencies and "closes #N" references for one issue.
+
+        Dependency lists cost one request each, so they are only fetched when the issue's
+        ``issue_dependencies_summary`` reports a non-zero count. Without an HTTP client
+        (webhook path) dependencies are left as stored.
+        """
+        owner, repo = repo_full.split("/", 1)
+        number = issue["number"]
+        base = f"/repos/{owner}/{repo}/issues/{number}/dependencies"
+        summary = issue.get("issue_dependencies_summary")
+        summary = summary if isinstance(summary, dict) else {}
+        blocked_by: frozenset[ItemRef] | None = None
+        blocks: frozenset[ItemRef] | None = None
+        if http is not None:
+            blocked_by = (
+                await self._dependency_refs(http, f"{base}/blocked_by")
+                if summary.get("blocked_by")
+                else frozenset()
+            )
+            blocks = (
+                await self._dependency_refs(http, f"{base}/blocking")
+                if summary.get("blocking")
+                else frozenset()
+            )
+        links = frozenset(
+            (ref, LinkType.IMPLEMENTS)
+            for ref in _closing_refs(str(issue.get("body") or ""), repo_full)
+        )
+        return RelationRefs(
+            parent=_parent_ref(issue.get("parent_issue_url")),
+            blocked_by=blocked_by,
+            blocks=blocks,
+            links=links,
+        )
+
+    async def _dependency_refs(self, http: httpx.AsyncClient, path: str) -> frozenset[ItemRef]:
+        refs: set[ItemRef] = set()
+        for other in await self._get_all(http, path, params={"per_page": 100}):
+            repo_name = (other.get("repository") or {}).get("full_name")
+            if not repo_name or "number" not in other:
+                continue
+            refs.add(
+                ItemRef(
+                    external_id=f"{repo_name}#{other['number']}",
+                    title=str(other.get("title") or f"{repo_name}#{other['number']}"),
+                    url=str(other["html_url"]) if other.get("html_url") else None,
+                )
+            )
+        return frozenset(refs)
 
     async def _sync_issue_labels(self, item_id: str, labels: list[Any]) -> None:
         """Upsert each GitHub label as a tag and link it to the item."""
@@ -601,6 +667,31 @@ def _parse_next_link(header: str | None) -> str | None:
             if attr.strip() == 'rel="next"':
                 return url
     return None
+
+
+_PARENT_URL = re.compile(r"/repos/([^/]+/[^/]+)/issues/(\d+)$")
+_CLOSING_REF = re.compile(
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+((?:[\w.-]+/[\w.-]+)?)#(\d+)", re.IGNORECASE
+)
+
+
+def _issue_ref(repo_full: str, number: str) -> ItemRef:
+    return ItemRef(
+        external_id=f"{repo_full}#{number}",
+        title=f"{repo_full}#{number}",
+        url=f"https://github.com/{repo_full}/issues/{number}",
+    )
+
+
+def _parent_ref(parent_issue_url: object) -> ItemRef | None:
+    """Parent from the API ``parent_issue_url`` (``.../repos/o/r/issues/12``)."""
+    match = _PARENT_URL.search(str(parent_issue_url or ""))
+    return _issue_ref(match.group(1), match.group(2)) if match else None
+
+
+def _closing_refs(body: str, repo_full: str) -> set[ItemRef]:
+    """References like "closes #12" or "fixes other/repo#3" in an issue body."""
+    return {_issue_ref(m.group(1) or repo_full, m.group(2)) for m in _CLOSING_REF.finditer(body)}
 
 
 def _repo_full_from_html_url(html_url: str) -> str | None:

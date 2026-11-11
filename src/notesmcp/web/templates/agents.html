@@ -37,14 +37,14 @@ body { background: var(--paper) !important; }
   --rule:       #c8c3b6;
   --rule-lo:    #dfdbcf;
   --ink:        #12100e;
-  --ink-mute:   #5c584f;
-  --ink-quiet:  #8f8b81;
+  --ink-mute: var(--text-1);
+  --ink-quiet: var(--text-2);
   --signal:     #a52a20;
   --positive:   #4a5d3a;
 
-  --font-serif: 'Fraunces', Georgia, 'Times New Roman', serif;
-  --font-ui:    'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-num:   'IBM Plex Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-serif: var(--font-sans);
+  --font-ui:    var(--font-sans);
+  --font-num: var(--font-sans);
 }
 :root[data-theme="dark"] .agents{
   --paper:      #12100e;
@@ -52,8 +52,8 @@ body { background: var(--paper) !important; }
   --rule:       #2a2620;
   --rule-lo:    #221f1a;
   --ink:        #e5e0d4;
-  --ink-mute:   #8f8b81;
-  --ink-quiet:  #5c584f;
+  --ink-mute: var(--text-1);
+  --ink-quiet: var(--text-2);
   --signal:     #e04e40;
   --positive:   #87a96b;
 }
@@ -75,7 +75,7 @@ body { background: var(--paper) !important; }
 .ag-crumbs{
   display: flex; align-items: center; gap: 10px;
   font-family: var(--font-num);
-  font-size: 11px; color: var(--text-2);
+  font-size: var(--fs-caption); color: var(--text-2);
   letter-spacing: .04em;
 }
 .ag-crumbs .me{ color: var(--text-1); }
@@ -83,7 +83,7 @@ body { background: var(--paper) !important; }
 .ws{
   display: inline-flex; align-items: center; gap: 6px;
   padding: 0 10px;
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--text-2);
 }
 .ws .dot{
@@ -128,7 +128,7 @@ body { background: var(--paper) !important; }
 }
 .rail-kpi .k{
   font-family: var(--font-ui);
-  font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+  font-size: var(--fs-caption); letter-spacing: 0; 
   color: var(--ink-quiet);
   line-height: 1; margin-bottom: 6px;
 }
@@ -141,7 +141,7 @@ body { background: var(--paper) !important; }
 }
 .rail-kpi.unacked .n{ color: var(--signal); }
 .rail-kpi .sub{
-  font-family: var(--font-num); font-size: 10.5px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-quiet);
 }
 
@@ -164,7 +164,7 @@ body { background: var(--paper) !important; }
 .rail-heading{
   padding: 10px 20px 6px;
   font-family: var(--font-ui);
-  font-size: 10px; letter-spacing: .24em; text-transform: uppercase;
+  font-size: var(--fs-caption); letter-spacing: 0; 
   color: var(--ink-quiet);
   display: flex; align-items: center;
 }
@@ -207,12 +207,12 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .peer .last-seen{
-  font-family: var(--font-num); font-size: 10.5px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-quiet);
   font-variant-numeric: tabular-nums;
 }
 .peer .badge{
-  font-family: var(--font-num); font-size: 10px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--signal);
   border: 1px solid var(--signal);
   padding: 0 4px;
@@ -244,24 +244,24 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
 .thread-head h1{
   margin: 0;
   font-family: var(--font-serif);
-  font-style: italic; font-weight: 400;
+   font-weight: 400;
   font-size: 22px; letter-spacing: -.005em;
   color: var(--ink);
 }
 .thread-head .peer-prefix{
   font-family: var(--font-num);
-  font-size: 11px; color: var(--ink-quiet);
+  font-size: var(--fs-caption); color: var(--ink-quiet);
 }
 .thread-head .actions{
   margin-left: auto;
   display: flex; gap: 8px; align-items: center;
 }
 .thread-head .btn-drain{
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   padding: 4px 10px;
   border: 1px solid var(--rule-lo);
   color: var(--ink-mute);
-  letter-spacing: .04em; text-transform: uppercase;
+  letter-spacing: .04em; 
 }
 .thread-head .btn-drain:hover{ border-color: var(--signal); color: var(--signal); }
 .thread-head .btn-drain.hot{
@@ -288,12 +288,12 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
   padding-left: 4px;
 }
 .msg .ts{
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-quiet);
   font-variant-numeric: tabular-nums;
 }
 .msg .who{
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-mute); margin-right: 6px;
 }
 .msg .who.me{ color: var(--positive); }
@@ -306,7 +306,7 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
   padding-left: 10px;
 }
 .msg .ack{
-  font-family: var(--font-num); font-size: 10.5px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-quiet);
   padding: 1px 8px;
   border: 1px solid transparent;
@@ -328,7 +328,7 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
   text-align: center;
 }
 .thread-empty .lead{
-  font-family: var(--font-serif); font-style: italic;
+  font-family: var(--font-serif); 
   font-size: 18px; color: var(--ink);
   margin-bottom: 8px;
 }
@@ -343,7 +343,7 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
 .composer .reply-to{
   display: none;
   align-items: center; gap: 8px;
-  font-family: var(--font-num); font-size: 10.5px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-quiet);
 }
 .composer .reply-to.on{ display: inline-flex; }
@@ -374,14 +374,14 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
   gap: 8px;
 }
 .composer .hint{
-  font-family: var(--font-num); font-size: 10.5px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-quiet);
 }
 .composer .send{
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   padding: 6px 12px;
   color: var(--paper); background: var(--signal); border: 1px solid var(--signal);
-  letter-spacing: .04em; text-transform: uppercase;
+  letter-spacing: .04em; 
   cursor: pointer;
 }
 .composer .send:disabled{ opacity: .5; cursor: not-allowed; }
@@ -407,10 +407,10 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
   display: flex; align-items: center; gap: 10px;
 }
 .composer.locked .register-btn{
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   padding: 6px 12px;
   color: var(--paper); background: var(--signal); border: 1px solid var(--signal);
-  letter-spacing: .04em; text-transform: uppercase;
+  letter-spacing: .04em; 
   cursor: pointer;
 }
 
@@ -420,7 +420,7 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
   display: flex; align-items: center; justify-content: space-between;
   padding: 0 20px;
   border-top: 1px solid var(--rule);
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-quiet);
   background: var(--paper);
 }
@@ -428,7 +428,7 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
   display: flex; gap: 18px;
 }
 .ag-hints kbd{
-  font-family: var(--font-num); font-size: 10.5px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-mute);
   padding: 1px 5px; border: 1px solid var(--rule-lo);
   margin-right: 4px;
@@ -510,7 +510,7 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
         <div class="thread-empty">
           <div class="lead">Pick a peer.</div>
           <div>
-            {% if peers %}Or press <kbd style="font-family:var(--font-num);font-size:10.5px;padding:1px 5px;border:1px solid var(--rule-lo);">j</kbd> to focus the first peer.{% else %}Waiting for another agent to register.{% endif %}
+            {% if peers %}Or press <kbd style="font-family:var(--font-num);font-size: var(--fs-caption);padding:1px 5px;border:1px solid var(--rule-lo);">j</kbd> to focus the first peer.{% else %}Waiting for another agent to register.{% endif %}
           </div>
         </div>
       </div>
@@ -524,7 +524,7 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
         </div>
         <textarea id="composer-body" placeholder="write a message · ⌘+Enter to send"></textarea>
         <div class="row">
-          <span class="hint"><kbd style="font-family:var(--font-num);font-size:10px;padding:1px 4px;border:1px solid var(--rule-lo);">⌘+Enter</kbd> send · <kbd style="font-family:var(--font-num);font-size:10px;padding:1px 4px;border:1px solid var(--rule-lo);">r</kbd> reply-to focused</span>
+          <span class="hint"><kbd style="font-family:var(--font-num);font-size: var(--fs-caption);padding:1px 4px;border:1px solid var(--rule-lo);">⌘+Enter</kbd> send · <kbd style="font-family:var(--font-num);font-size: var(--fs-caption);padding:1px 4px;border:1px solid var(--rule-lo);">r</kbd> reply-to focused</span>
           <button class="send" id="composer-send" disabled>send</button>
         </div>
       </div>
@@ -731,8 +731,8 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
       }
     });
     composerSend.addEventListener('click', send);
+    replyToClear.addEventListener('click', clearReplyTo);
   }
-  replyToClear.addEventListener('click', clearReplyTo);
   function setReplyTo(id, sample){
     replyToMessageId = id;
     replyToChip.textContent = sample.slice(0, 60) + (sample.length > 60 ? '…' : '');

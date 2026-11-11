@@ -57,6 +57,9 @@ class Item:
     archived: bool
     # Provenance: configured source name; defaults to "local" for single-backend flows.
     source: str = "local"
+    parent_id: ItemId | None = None
+    # Stand-in for a referenced upstream item that has not synced yet.
+    is_placeholder: bool = False
 
 
 @dataclass(slots=True, frozen=True)

@@ -68,6 +68,7 @@ class ItemResponse(BaseModel):
     updated_at: IsoDatetime
     archived: bool
     source: str
+    parent_id: str | None = None
 
 
 class ProjectResponse(BaseModel):
@@ -298,6 +299,39 @@ class TagsListResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class RelationNodeResponse(BaseModel):
+    """An item referenced from a relationship (parent, child, blocker, ...)."""
+
+    id: str
+    title: str
+    done: bool
+    source: str
+    is_placeholder: bool = False
+    external_url: str | None = None
+
+
+class RelationChildResponse(RelationNodeResponse):
+    """A child plus its own roll-up so the parent can show per-child progress."""
+
+    descendants_done: int = 0
+    descendants_total: int = 0
+
+
+class RelationshipsResponse(BaseModel):
+    """Where an item sits: hierarchy, roll-up progress and dependency explanation."""
+
+    item_id: str
+    ancestors: list[RelationNodeResponse]
+    children: list[RelationChildResponse]
+    progress_done: int
+    progress_total: int
+    progress_overdue: int
+    waits_on: list[RelationNodeResponse]
+    holds_up: list[RelationNodeResponse]
+    root_blockers: list[RelationNodeResponse]
+    is_blocked: bool
+
+
 class ItemDetailResponse(BaseModel):
     """GET /api/items/{id} — item plus project name, tag names, dependency edges."""
 
@@ -308,6 +342,7 @@ class ItemDetailResponse(BaseModel):
     blocked_by: list[str]
     id: str
     title: str
+    relationships: RelationshipsResponse | None = None
 
 
 class LinkedItemResponse(BaseModel):

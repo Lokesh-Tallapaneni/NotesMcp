@@ -395,6 +395,12 @@ def create_app(
     from notesmcp.web.markdown import safe_url
 
     app.state.templates.env.filters["safe_url"] = safe_url
+    from notesmcp.web.dates import format_human_date
+
+    display_tz = app.state.settings.display_timezone
+    app.state.templates.env.filters["human_date"] = lambda value, with_time=False: (
+        format_human_date(value, tz_name=display_tz, with_time=with_time)
+    )
     app.state.dashboard = DashboardService(service=service, settings=app.state.settings)
     # In-process wake registry for agent_recv waiters. Single instance shared
     # across requests so a writer's wake() reaches every concurrent waiter.

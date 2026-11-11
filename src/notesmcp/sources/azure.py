@@ -28,10 +28,11 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
-from notesmcp.core.models import SourceName
+from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._html import html_to_markdown
 from notesmcp.sources._project_cache import _ProjectIdCache
+from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
 
@@ -483,6 +484,12 @@ class AzureSource:
             raw_payload=json.dumps(meta) if meta else None,
         )
         await self._sync_item_tags(item_id, str(fields.get("System.Tags") or ""))
+        await apply_relations(
+            self._cache,
+            source=self.name,
+            item_id=item_id,
+            refs=_extract_relations(wi, self._org, self._project),
+        )
 
     async def _sync_item_tags(self, item_id: str, system_tags: str) -> None:
         """Upsert each `System.Tags` value as a tag and link it to the item.
@@ -560,6 +567,62 @@ def _extract_metadata(fields: dict[str, Any], wi: dict[str, Any]) -> dict[str, A
     if isinstance(rev, int):
         meta["revision"] = rev
     return meta
+
+
+_REL_PARENT = "System.LinkTypes.Hierarchy-Reverse"
+_REL_PREDECESSOR = "System.LinkTypes.Dependency-Reverse"
+_REL_SUCCESSOR = "System.LinkTypes.Dependency-Forward"
+_REL_RELATED = "System.LinkTypes.Related"
+_REL_DUPLICATES = frozenset(
+    {"System.LinkTypes.Duplicate-Forward", "System.LinkTypes.Duplicate-Reverse"}
+)
+
+
+def _relation_target(relation: Mapping[str, Any], org: str, project: str) -> ItemRef | None:
+    """Work-item reference from a relation, or None for non work-item links (PRs, files)."""
+    url = str(relation.get("url") or "")
+    match = re.search(r"/workItems/(\d+)$", url, re.IGNORECASE)
+    if match is None:
+        return None
+    az_id = int(match.group(1))
+    return ItemRef(
+        external_id=str(az_id),
+        title=f"Azure #{az_id}",
+        url=_browser_url(org, project, az_id) or None,
+    )
+
+
+def _extract_relations(wi: Mapping[str, Any], org: str, project: str) -> RelationRefs:
+    """Translate Azure work-item ``relations`` into hierarchy, dependency and link refs.
+
+    Hierarchy-Reverse is the parent; Dependency-Reverse (Predecessor) blocks this item and
+    Dependency-Forward (Successor) is blocked by it; Related and Duplicate become links.
+    """
+    parent: ItemRef | None = None
+    blocked_by: set[ItemRef] = set()
+    blocks: set[ItemRef] = set()
+    links: set[tuple[ItemRef, LinkType]] = set()
+    for relation in wi.get("relations") or []:
+        target = _relation_target(relation, org, project)
+        if target is None:
+            continue
+        rel = str(relation.get("rel") or "")
+        if rel == _REL_PARENT:
+            parent = target
+        elif rel == _REL_PREDECESSOR:
+            blocked_by.add(target)
+        elif rel == _REL_SUCCESSOR:
+            blocks.add(target)
+        elif rel == _REL_RELATED:
+            links.add((target, LinkType.RELATED_TO))
+        elif rel in _REL_DUPLICATES:
+            links.add((target, LinkType.DUPLICATES))
+    return RelationRefs(
+        parent=parent,
+        blocked_by=frozenset(blocked_by),
+        blocks=frozenset(blocks),
+        links=frozenset(links),
+    )
 
 
 def _browser_url(org: str, project: str, az_id: int) -> str:

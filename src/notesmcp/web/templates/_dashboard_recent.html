@@ -16,8 +16,8 @@
   font-family:var(--font-display);
   font-weight:700;
   font-size:9.5px;
-  letter-spacing:.22em;
-  text-transform:uppercase;
+  letter-spacing: 0;
+  
   padding:3px 8px;
   border:1px solid var(--rule);
   color:var(--text-2);
@@ -42,17 +42,17 @@
 .recent-row .title:hover{color:var(--amber)}
 .recent-row .when{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.16em;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
   color:var(--text-3);
-  text-transform:uppercase;
+  
   white-space:nowrap;
 }
 </style>
 
 <section class="section" data-section="recent">
   <div class="section-head">
-    <span>Recent Activity <span class="marker">// last 10 events</span></span>
+    <span>Recent Activity <span class="marker">last 10 events</span></span>
     <span class="marker">newest first</span>
   </div>
   {% if view.recent %}

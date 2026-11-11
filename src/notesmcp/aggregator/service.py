@@ -33,6 +33,7 @@ from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import DEFAULT_LINK_TYPE, Item, ItemQuery, LinkType, Project, Tag
+from notesmcp.core.relationships import Graph, ItemRelationships
 from notesmcp.core.views import (
     ActivityEvent,
     ItemView,
@@ -421,6 +422,21 @@ class AggregatorService:
 
     async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._writes.add_dependency(blocker_id, blocked_id)
+
+    async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
+        return await self._views.resolve_titles(titles)
+
+    async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
+        await self._writes.set_parent(item_id, parent_id)
+
+    async def relationship_graph(self) -> Graph:
+        return await self._views.relationship_graph()
+
+    async def link_pairs(self) -> list[tuple[str, str]]:
+        return await self._views.link_pairs()
+
+    async def item_relationships(self, item_id: ItemId) -> ItemRelationships:
+        return await self._views.item_relationships(item_id)
 
     async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._writes.remove_dependency(blocker_id, blocked_id)

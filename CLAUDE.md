@@ -52,6 +52,8 @@ Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s
 
 `docs/` is gitignored (local design/review notes); `claudedocs/` is tracked.
 
+UI pages follow `claudedocs/typography.md` (Inter + JetBrains Mono, type-scale and ink tokens in `web/static/app.css`); use tokens, not literal fonts, sizes or colours.
+
 ## Implementation Approach
 
 - Talk less and keep updates concise.

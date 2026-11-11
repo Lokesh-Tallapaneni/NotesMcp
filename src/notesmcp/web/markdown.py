@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping, Sequence
 from html import escape
+from urllib.parse import quote
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 from mdit_py_plugins.tasklists import tasklists_plugin
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
 from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
+
+from notesmcp.core.errors import ValidationError
+from notesmcp.core.wikilinks import WIKILINK, normalize_title
 
 _INTERNAL = re.compile(r"\[\[(item|project):([0-9A-Z]{26})\]\]")
 _FORMATTER = HtmlFormatter()
@@ -80,6 +86,95 @@ def _rewrite_internal(text: str) -> str:
     return _INTERNAL.sub(sub, text)
 
 
-def render_markdown(text: str) -> str:
-    """Render markdown text to safe HTML with internal-link rewriting."""
-    return str(_MD.render(_rewrite_internal(text)))
+_INTERNAL_REF = re.compile(r"^(?:item|project):[0-9A-Z]{26}$")
+_TASK_LINE = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])")
+
+
+def _enable_task_checkboxes(tokens: list[Token]) -> None:
+    """Make task checkboxes clickable and tag each with its 0-based source line."""
+    for index, token in enumerate(tokens):
+        if token.type != "list_item_open" or "task-list-item" not in str(token.attrGet("class")):
+            continue
+        if token.map is None:
+            continue
+        inline = next((t for t in tokens[index + 1 : index + 4] if t.type == "inline"), None)
+        for child in inline.children or [] if inline else []:
+            if child.type == "html_inline" and "task-list-item-checkbox" in child.content:
+                child.content = child.content.replace(' disabled="disabled"', "").replace(
+                    "<input ", f'<input data-task-line="{token.map[0]}" ', 1
+                )
+                break
+
+
+def _wikilink_html(title: str, ids: Sequence[str]) -> str:
+    label = escape(title)
+    if len(ids) == 1:
+        return f'<a class="wikilink" href="/item/{escape(ids[0])}">{label}</a>'
+    if ids:
+        return (
+            f'<a class="wikilink ambiguous" href="/console?q={quote(title)}" '
+            f'title="{len(ids)} items share this title">{label}</a>'
+        )
+    return (
+        f'<span class="wikilink unresolved" role="button" tabindex="0" '
+        f'data-create-title="{escape(title)}" '
+        f'title="No note with this title yet - click to create">'
+        f"{label}</span>"
+    )
+
+
+def _expand_wikilinks(tokens: list[Token], resolved: Mapping[str, Sequence[str]]) -> None:
+    """Turn ``[[Title]]`` in text nodes into links; code spans and blocks are left alone."""
+    for block in tokens:
+        if not block.children:
+            continue
+        rebuilt: list[Token] = []
+        for child in block.children:
+            if child.type != "text" or "[[" not in child.content:
+                rebuilt.append(child)
+                continue
+            pos = 0
+            for match in WIKILINK.finditer(child.content):
+                title = " ".join(match.group(1).split())
+                if _INTERNAL_REF.match(title):
+                    continue
+                if match.start() > pos:
+                    plain = Token("text", "", 0)
+                    plain.content = child.content[pos : match.start()]
+                    rebuilt.append(plain)
+                link = Token("html_inline", "", 0)
+                link.content = _wikilink_html(title, resolved.get(normalize_title(title), ()))
+                rebuilt.append(link)
+                pos = match.end()
+            if pos < len(child.content):
+                tail = Token("text", "", 0)
+                tail.content = child.content[pos:]
+                rebuilt.append(tail)
+        block.children = rebuilt
+
+
+def render_markdown(text: str, wikilinks: Mapping[str, Sequence[str]] | None = None) -> str:
+    """Render markdown text to safe HTML with internal-link rewriting.
+
+    ``wikilinks`` maps ``normalize_title(title)`` to matching item ids; when given, ``[[Title]]``
+    becomes a link (one match), a disambiguation link (several) or a "create" affordance (none).
+    """
+    source = _rewrite_internal(text)
+    tokens = _MD.parse(source)
+    _enable_task_checkboxes(tokens)
+    if wikilinks is not None:
+        _expand_wikilinks(tokens, wikilinks)
+    return str(_MD.renderer.render(tokens, _MD.options, {}))
+
+
+def toggle_task_line(body: str, line: int, checked: bool) -> str:
+    """Return ``body`` with the task checkbox on 0-based source ``line`` set to ``checked``."""
+    lines = body.split("\n")
+    if not 0 <= line < len(lines):
+        raise ValidationError(field="line", reason=f"out of range: {line}")
+    match = _TASK_LINE.match(lines[line])
+    if match is None:
+        raise ValidationError(field="line", reason=f"{line} is not a task item; reload the page")
+    mark = "x" if checked else " "
+    lines[line] = f"{match.group(1)}{mark}{match.group(3)}{lines[line][match.end() :]}"
+    return "\n".join(lines)

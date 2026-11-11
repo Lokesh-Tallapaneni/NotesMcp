@@ -15,7 +15,7 @@
 }
 .settings-meta h1{
   font-family:var(--font-display);
-  font-style:italic;
+  
   font-weight:400;
   font-size:26px;
   letter-spacing:-.005em;
@@ -24,17 +24,17 @@
 }
 .settings-meta .crumb{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.28em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
 }
 .settings-meta .crumb b{color:var(--amber);font-weight:500}
 .settings-meta .ledger-pos{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-3);
 }
 
@@ -50,15 +50,15 @@
   border:1px solid var(--amber-dim);
   background:var(--chip-warn-bg);
   font-family:var(--font-display);
-  font-size:11px;
-  letter-spacing:.06em;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
   opacity:0;
   animation:sectionIn .55s var(--reveal) .1s forwards;
 }
 .lock-banner .stamp{
   font-weight:800;
-  letter-spacing:.22em;
-  text-transform:uppercase;
+  letter-spacing: 0;
+  
   color:var(--amber);
   border:1px solid var(--amber-dim);
   padding:2px 7px;
@@ -125,16 +125,16 @@
   display:block;
   font-size:8.5px;
   font-weight:600;
-  letter-spacing:.24em;
+  letter-spacing: 0;
   margin-top:6px;
   opacity:.7;
 }
 .source-panel__rail .state{
   font-family:var(--font-display);
-  font-size:9px;
+  font-size: var(--fs-caption);
   font-weight:700;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  letter-spacing: 0;
+  
   padding:3px 6px;
   border:1px solid currentColor;
   white-space:nowrap;
@@ -160,15 +160,15 @@
 }
 .source-panel__head .pos{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.22em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-3);
 }
 .source-panel__head .pos b{color:var(--accent, var(--text-1));font-weight:600}
 
 .source-panel__empty{
-  font-style:italic;
+  
   font-size:12px;
   color:var(--text-2);
   padding:6px 0 4px;
@@ -206,16 +206,16 @@
 .ledger-label{
   font-family:var(--font-display);
   font-weight:700;
-  font-size:10px;
-  letter-spacing:.22em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-1);
   display:flex;flex-direction:column;gap:2px;
 }
 .ledger-label .key{
-  font-size:9px;
+  font-size: var(--fs-caption);
   font-weight:500;
-  letter-spacing:.14em;
+  letter-spacing: 0;
   color:var(--text-3);
   text-transform:none;
 }
@@ -229,7 +229,7 @@
   font-size:13px;
   transition:border-color .15s ease, background .15s ease, box-shadow .15s ease;
 }
-.ledger-input::placeholder{color:var(--text-3); font-style:italic}
+.ledger-input::placeholder{color:var(--text-3); }
 .ledger-input:focus{
   outline:none;
   border-color:var(--accent, var(--amber));
@@ -241,18 +241,18 @@
   margin-top:-9px;
   margin-bottom:6px;
   font-family:var(--font-body);
-  font-style:italic;
-  font-size:11px;
+  
+  font-size: var(--fs-caption);
   color:var(--text-2);
   padding-left:0;
 }
 
 .ledger-state{
   font-family:var(--font-display);
-  font-size:9px;
+  font-size: var(--fs-caption);
   font-weight:700;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  letter-spacing: 0;
+  
   padding:3px 8px;
   border:1px solid currentColor;
   white-space:nowrap;
@@ -274,17 +274,17 @@
 }
 .ledger-actions .actions-meta{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-3);
 }
 .btn-primary{
   font-family:var(--font-display);
   font-weight:700;
-  font-size:11px;
-  letter-spacing:.22em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   background:transparent;
   color:var(--accent, var(--amber));
   border:1px solid var(--accent, var(--amber-dim));
@@ -334,15 +334,15 @@
   font-family:var(--font-display);
   font-weight:700;
   font-size:12px;
-  letter-spacing:.22em;
-  text-transform:uppercase;
+  letter-spacing: 0;
+  
   color:var(--text-0);
 }
 .access-link .label small{
   display:block;
   font-weight:400;
-  font-size:10px;
-  letter-spacing:.16em;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
   color:var(--text-2);
   margin-top:3px;
 }

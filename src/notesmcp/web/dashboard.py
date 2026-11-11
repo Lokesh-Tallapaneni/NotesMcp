@@ -18,15 +18,18 @@ from typing import TYPE_CHECKING
 from notesmcp.aggregator.provider import SourceCard
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import Item, ItemQuery, Tag
+from notesmcp.core.relationships import longest_waiting_chain, open_blockers
 from notesmcp.core.views import ActivityKind
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from notesmcp.aggregator import AggregatorService
     from notesmcp.config import Settings
     from notesmcp.core.services import ItemService
     from notesmcp.core.views import ActivityEvent
+
+_BUCKET_FETCH_LIMIT = 50
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +95,15 @@ class BacklogFocus:
     due_today: tuple[ItemRow, ...]
     ready_to_work: tuple[ItemRow, ...]
     stale: tuple[ItemRow, ...]
+    blocked: tuple[ItemRow, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class WaitingChains:
+    """The longest run of open items each waiting on the previous one, plus how many are blocked."""
+
+    chain: tuple[tuple[str, str], ...]
+    blocked_total: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +197,7 @@ class DashboardView:
     source_load: SourceLoad | None = None
     sources: tuple[SourceCard, ...] = ()
     active_source: str | None = None
+    waiting: WaitingChains | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,9 +247,13 @@ class DashboardService:
         projects_task = asyncio.create_task(self._svc.list_projects(source=sf))
         today_task = asyncio.create_task(self._svc.today(source=sf))
         recent_task = asyncio.create_task(self._svc.recent_activity(limit=10, source=sf))
-        ready_task = asyncio.create_task(self._svc.ready_to_work(limit=5, source=sf))
+        ready_task = asyncio.create_task(
+            self._svc.ready_to_work(limit=_BUCKET_FETCH_LIMIT, source=sf)
+        )
         stale_task = asyncio.create_task(
-            self._svc.stale_open_tasks(min_age_days=stale_days, limit=5, source=sf)
+            self._svc.stale_open_tasks(
+                min_age_days=stale_days, limit=_BUCKET_FETCH_LIMIT, source=sf
+            )
         )
         tags_task = asyncio.create_task(self._svc.list_tags())
 
@@ -259,11 +276,38 @@ class DashboardService:
             overdue=len(today_buckets.overdue),
         )
 
+        # Overdue > due today > ready > stale: each item shows in its first bucket only.
+        seen: set[str] = set()
+
+        def take(items: Iterable[Item]) -> tuple[ItemRow, ...]:
+            rows: list[ItemRow] = []
+            for item in items:
+                if str(item.id) in seen:
+                    continue
+                seen.add(str(item.id))
+                rows.append(self._to_row(item, now))
+            return tuple(rows[:5])
+
+        blocked_items: list[Item] = []
+        waiting: WaitingChains | None = None
+        if agg is not None:
+            graph = await agg.relationship_graph()
+            blocked_ids = {
+                n.id for n in graph.nodes.values() if not n.done and open_blockers(graph, n.id)
+            }
+            by_id = {str(i.id): i for i in all_items}
+            blocked_items = [by_id[i] for i in sorted(blocked_ids) if i in by_id]
+            chain = longest_waiting_chain(graph)
+            waiting = WaitingChains(
+                chain=tuple((n.id, n.title) for n in chain), blocked_total=len(blocked_ids)
+            )
+
         backlog = BacklogFocus(
-            overdue=tuple(self._to_row(i, now) for i in today_buckets.overdue[:5]),
-            due_today=tuple(self._to_row(i, now) for i in today_buckets.due_today[:5]),
-            ready_to_work=tuple(self._to_row(i, now) for i in ready[:5]),
-            stale=tuple(self._to_row(i, now) for i in stale[:5]),
+            overdue=take(today_buckets.overdue),
+            due_today=take(today_buckets.due_today),
+            blocked=take(blocked_items),
+            ready_to_work=take(ready),
+            stale=take(stale),
         )
 
         recent = tuple(
@@ -319,6 +363,7 @@ class DashboardService:
             source_load=source_load,
             sources=sources,
             active_source=source_filter,
+            waiting=waiting,
         )
 
         logger.info(

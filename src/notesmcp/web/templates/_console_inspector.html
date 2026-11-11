@@ -1,7 +1,7 @@
 {# Drawer fragment — inherits palette from the parent .editor. Uses only var(--*) so light/dark mirror the console. #}
 <style scoped>
 .insp{
-  font-family: 'Inter Tight', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-sans);
   color: var(--ink, #12100e);
 }
 .insp .top{
@@ -10,22 +10,22 @@
   border-bottom: 1px solid var(--rule-lo, #dfdbcf);
 }
 .insp .top .id{
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 11px; color: var(--ink-quiet, #8f8b81);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption); color: var(--ink-quiet, #8f8b81);
   letter-spacing: .02em;
 }
 .insp .top .close{
   margin-left: auto;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 11px; color: var(--ink-mute, #5c584f);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption); color: var(--ink-mute, #5c584f);
   padding: 2px 8px;
   border: 1px solid var(--rule-lo, #dfdbcf);
   background: transparent; cursor: pointer;
 }
 .insp .top .close:hover{ color: var(--signal, #a52a20); border-color: var(--signal, #a52a20); }
 .insp h2{
-  font-family: 'Fraunces', Georgia, serif;
-  font-style: italic; font-weight: 400;
+  font-family: var(--font-sans);
+   font-weight: 400;
   font-size: 22px; line-height: 1.2;
   color: var(--ink, #12100e);
   margin: 14px 0 12px;
@@ -39,16 +39,16 @@
   font-size: 13px;
 }
 .insp .meta .k{
-  font-family: 'Inter Tight', sans-serif;
-  font-size: 10px; letter-spacing: .22em; text-transform: uppercase;
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption); letter-spacing: 0; 
   color: var(--ink-quiet, #8f8b81);
   padding-top: 3px;
 }
 .insp .meta .v{ color: var(--ink, #12100e); }
 .insp .meta .v .tag{
   display: inline-block;
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
   color: var(--ink-mute, #5c584f);
   border: 1px solid var(--rule-lo, #dfdbcf);
   padding: 1px 6px;
@@ -62,7 +62,7 @@
   color: var(--ink, #12100e);
 }
 .insp .body h1, .insp .body h2, .insp .body h3{
-  font-family: 'Inter Tight', sans-serif;
+  font-family: var(--font-sans);
   color: var(--ink, #12100e); margin-top: 1.2em;
 }
 .insp .body a{
@@ -71,12 +71,12 @@
 }
 .insp .body a:hover{ color: var(--signal, #a52a20); border-color: var(--signal, #a52a20); }
 .insp .body code{
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px; background: var(--paper-hi, #fbf9f2);
   padding: 1px 4px; border: 1px solid var(--rule-lo, #dfdbcf);
 }
 .insp .body pre{
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 12px; line-height: 1.5;
   background: var(--paper-hi, #fbf9f2);
   padding: 10px 12px; overflow-x: auto;
@@ -87,8 +87,8 @@
   border-top: 1px solid var(--rule-lo, #dfdbcf);
 }
 .insp .section h3{
-  font-family: 'Inter Tight', sans-serif;
-  font-size: 10px; letter-spacing: .22em; text-transform: uppercase;
+  font-family: var(--font-sans);
+  font-size: var(--fs-caption); letter-spacing: 0; 
   color: var(--ink-quiet, #8f8b81);
   margin: 0 0 8px;
 }
@@ -101,16 +101,16 @@
 .insp .dep:last-child, .insp .link:last-child{ border-bottom: 0; }
 .insp .dep:hover, .insp .link:hover{ color: var(--signal, #a52a20); }
 .insp .dep .sub, .insp .link .sub{
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 11px; color: var(--ink-quiet, #8f8b81);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption); color: var(--ink-quiet, #8f8b81);
 }
 .insp .actions{
   display: flex; gap: 8px;
   margin-top: 18px;
 }
 .insp .actions a{
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 11px; color: var(--ink-mute, #5c584f);
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption); color: var(--ink-mute, #5c584f);
   padding: 4px 10px;
   border: 1px solid var(--rule-lo, #dfdbcf);
 }
@@ -122,8 +122,8 @@
   margin-bottom: 4px;
 }
 .insp .insp-actions-top .btn{
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
   padding: 4px 10px;
   border: 1px solid var(--rule-lo, #dfdbcf);
   background: transparent;
@@ -142,7 +142,7 @@
 }
 .insp .insp-actions-top .btn[disabled]{ opacity: .5; cursor: not-allowed; }
 .insp .insp-actions-top .kbd{
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
   color: var(--ink-quiet, #8f8b81);
   margin-left: 4px;
@@ -186,21 +186,21 @@
     {% if item.due_at %}
     <div class="k">Due</div>
     <div class="v {% if item.due_at.isoformat() < now_iso %}overdue{% endif %}">
-      {{ item.due_at.isoformat()[:16] }}
+      {{ item.due_at|human_date(true) }}
     </div>
     {% endif %}
 
     <div class="k">Status</div>
     <div class="v">
-      {% if item.done %}done · {{ item.done_at.isoformat()[:10] if item.done_at else '' }}
-      {% elif item.snoozed_until %}snoozed → {{ item.snoozed_until.isoformat()[:10] }}
+      {% if item.done %}done · {{ item.done_at|human_date if item.done_at else '' }}
+      {% elif item.snoozed_until %}snoozed → {{ item.snoozed_until|human_date }}
       {% elif item.archived %}archived
       {% else %}open{% endif %}
     </div>
 
     <div class="k">Updated</div>
-    <div class="v" style="font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:11px;color:var(--ink-quiet,#8f8b81);">
-      {{ item.updated_at.isoformat()[:16] if item.updated_at else '—' }}
+    <div class="v" style="font-family:var(--font-mono);font-size: var(--fs-caption);color:var(--ink-quiet,#8f8b81);">
+      {{ item.updated_at|human_date(true) if item.updated_at else '—' }}
     </div>
   </div>
 

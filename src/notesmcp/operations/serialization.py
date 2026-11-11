@@ -19,12 +19,16 @@ from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Project
+from notesmcp.core.relationships import ItemRelationships, Node
 from notesmcp.web.schemas import (
     AgentContextCountsResponse,
     AgentContextResponse,
     BulkResultResponse,
     ItemResponse,
     ProjectResponse,
+    RelationChildResponse,
+    RelationNodeResponse,
+    RelationshipsResponse,
     SkippedItemResponse,
     SourceCardResponse,
     SourceStatusResponse,
@@ -59,6 +63,7 @@ def serialize_item(item: Item) -> ItemResponse:
         updated_at=item.updated_at,
         archived=item.archived,
         source=item.source,
+        parent_id=str(item.parent_id) if item.parent_id is not None else None,
     )
 
 
@@ -181,12 +186,47 @@ def item_query_from_request(payload: dict[str, Any]) -> tuple[ItemQuery, str | N
     return query, source
 
 
+def serialize_relationships(rels: ItemRelationships) -> RelationshipsResponse:
+    """Wire shape for an item's relationships (hierarchy + dependency explanation)."""
+
+    def node(n: Node) -> RelationNodeResponse:
+        return RelationNodeResponse(
+            id=n.id,
+            title=n.title,
+            done=n.done,
+            source=n.source,
+            is_placeholder=n.is_placeholder,
+            external_url=n.external_url,
+        )
+
+    return RelationshipsResponse(
+        item_id=rels.item.id,
+        ancestors=[node(n) for n in rels.ancestors],
+        children=[
+            RelationChildResponse(
+                **node(child).model_dump(),
+                descendants_done=prog.done,
+                descendants_total=prog.total,
+            )
+            for child, prog in rels.children
+        ],
+        progress_done=rels.progress.done,
+        progress_total=rels.progress.total,
+        progress_overdue=rels.progress.overdue,
+        waits_on=[node(n) for n in rels.waits_on],
+        holds_up=[node(n) for n in rels.holds_up],
+        root_blockers=[node(n) for n in rels.root_blockers],
+        is_blocked=rels.is_blocked,
+    )
+
+
 __all__ = [
     "item_query_from_request",
     "serialize_agent_context",
     "serialize_bulk_result",
     "serialize_item",
     "serialize_project",
+    "serialize_relationships",
     "serialize_source_card",
     "serialize_source_status",
     "serialize_sync_result",

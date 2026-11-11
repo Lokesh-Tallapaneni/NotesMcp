@@ -41,10 +41,14 @@ from notesmcp.core.models import (
     normalize_tag_name,
     validate_title,
 )
+from notesmcp.core.relationships import Graph, Node, would_create_parent_cycle
+from notesmcp.core.wikilinks import extract_wikilink_titles
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
     from notesmcp.cache.unified import UnifiedCache
+
+WIKILINK_ORIGIN = "wikilink"
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +240,7 @@ class WritesCollaborator:
                 backend=LOCAL_SOURCE,
                 message=f"item {new_id} vanished immediately after create",
             )
+        await self.refresh_wikilinks(str(new_id), body)
         item = row_to_item(row)
         return replace_tag_ids(item, tag_ids)
 
@@ -271,6 +276,8 @@ class WritesCollaborator:
 
         merged = {**row, **fields}
         await self._write_local_row(merged)
+        if body is not None:
+            await self.refresh_wikilinks(iid, body)
         updated = await self._cache.get_item_row(iid)
         if updated is None:
             # F13: post-write invariant → explicit AdapterError instead of
@@ -314,12 +321,14 @@ class WritesCollaborator:
 
     async def set_body(self, item_id: ItemId, body: str) -> Item:
         now = self._clock()
-        return await self._apply_mutation(
+        item = await self._apply_mutation(
             item_id,
             op="set_body",
             field_updates={"body": body, "updated_at": now.isoformat()},
             remote_kwargs={"body": body},
         )
+        await self.refresh_wikilinks(str(item_id), body)
+        return item
 
     async def archive_item(self, item_id: ItemId) -> None:
         row = await self._require_local(str(item_id))
@@ -611,6 +620,40 @@ class WritesCollaborator:
         if await self._cache.get_item_row(str(blocked_id)) is None:
             raise NotFoundError(f"item not found: {blocked_id}")
         await self._cache.add_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
+
+    async def refresh_wikilinks(self, item_id: str, body: str) -> None:
+        """Record ``[[Title]]`` mentions as ``references`` links owned by the wikilink origin."""
+        titles = extract_wikilink_titles(body)
+        matches = await self._cache.find_item_ids_by_title(titles) if titles else {}
+        targets = frozenset(
+            (ids[0], LinkType.REFERENCES)
+            for ids in matches.values()
+            if len(ids) == 1 and ids[0] != item_id
+        )
+        await self._cache.replace_origin_links(
+            from_item_id=item_id, links=targets, origin=WIKILINK_ORIGIN, now=self._clock()
+        )
+
+    async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
+        """Set or clear an item's parent. Rejects self-parenting and parent cycles."""
+        if await self._cache.get_item_row(str(item_id)) is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        if parent_id is not None:
+            if str(parent_id) == str(item_id):
+                raise ValidationError(field="parent_id", reason="an item cannot be its own parent")
+            if await self._cache.get_item_row(str(parent_id)) is None:
+                raise NotFoundError(f"item not found: {parent_id}")
+            rows, _ = await self._cache.load_relationship_rows()
+            graph = Graph.build(
+                (Node(id=str(r["id"]), parent_id=r["parent_item_id"]) for r in rows), []
+            )
+            if would_create_parent_cycle(graph, str(item_id), str(parent_id)):
+                raise ValidationError(
+                    field="parent_id", reason="parent would create a cycle in the hierarchy"
+                )
+        await self._cache.set_item_parent(
+            item_id=str(item_id), parent_id=str(parent_id) if parent_id else None
+        )
 
     async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._cache.remove_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))

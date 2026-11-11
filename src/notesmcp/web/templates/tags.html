@@ -28,17 +28,17 @@ body { background: var(--paper) !important; }
   --rule:       #c8c3b6;
   --rule-lo:    #dfdbcf;
   --ink:        #12100e;
-  --ink-mute:   #5c584f;
-  --ink-quiet:  #8f8b81;
+  --ink-mute: var(--text-1);
+  --ink-quiet: var(--text-2);
   --signal:     #a52a20;
   --positive:   #4a5d3a;
-  --font-serif: 'Fraunces', Georgia, serif;
-  --font-ui:    'Inter Tight', -apple-system, sans-serif;
-  --font-num:   'IBM Plex Mono', ui-monospace, monospace;
+  --font-serif: var(--font-sans);
+  --font-ui: var(--font-sans);
+  --font-num:   var(--font-mono);
 }
 :root[data-theme="dark"] .tags{
   --paper:#12100e; --paper-hi:#1a1814; --rule:#2a2620; --rule-lo:#221f1a;
-  --ink:#e5e0d4; --ink-mute:#8f8b81; --ink-quiet:#5c584f;
+  --ink:#e5e0d4; --ink-mute: var(--text-1); --ink-quiet: var(--text-2);
   --signal:#e04e40; --positive:#87a96b;
 }
 
@@ -54,7 +54,7 @@ body { background: var(--paper) !important; }
 .tg-crumbs{
   display: flex; align-items: center; gap: 10px;
   font-family: var(--font-num);
-  font-size: 11px; color: var(--ink-quiet);
+  font-size: var(--fs-caption); color: var(--ink-quiet);
   letter-spacing: .04em;
 }
 .tg-crumbs .me{ color: var(--ink-mute); }
@@ -72,7 +72,7 @@ body { background: var(--paper) !important; }
   font-family: var(--font-num); font-size: 12px;
   padding: 6px 0;
 }
-.tg-filter input::placeholder{ color: var(--ink-quiet); font-family: var(--font-num); font-size: 11px; }
+.tg-filter input::placeholder{ color: var(--ink-quiet); font-family: var(--font-num); font-size: var(--fs-caption); }
 .tg-filter:focus-within{ background: var(--paper-hi); }
 
 .tg-main{
@@ -99,7 +99,7 @@ body { background: var(--paper) !important; }
 .kpi{ background: var(--paper); padding: 14px 20px 12px; }
 .kpi .k{
   font-family: var(--font-ui);
-  font-size: 10px; letter-spacing: .22em; text-transform: uppercase;
+  font-size: var(--fs-caption); letter-spacing: 0; 
   color: var(--ink-quiet); margin-bottom: 4px;
 }
 .kpi .n{
@@ -116,7 +116,7 @@ body { background: var(--paper) !important; }
   gap: 14px;
   padding: 8px 20px;
   font-family: var(--font-num);
-  font-size: 10px; letter-spacing: .16em; text-transform: uppercase;
+  font-size: var(--fs-caption); letter-spacing: 0; 
   color: var(--ink-quiet);
   border-bottom: 1px solid var(--rule-lo);
   background: var(--paper);
@@ -166,7 +166,7 @@ body { background: var(--paper) !important; }
   text-align: center;
 }
 .list-empty .lead{
-  font-family: var(--font-serif); font-style: italic;
+  font-family: var(--font-serif); 
   font-size: 18px; color: var(--ink); margin-bottom: 12px;
 }
 .trunc-banner{
@@ -175,7 +175,7 @@ body { background: var(--paper) !important; }
   border: 1px solid var(--rule-lo);
   border-left: 3px solid var(--signal);
   color: var(--ink-quiet);
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
 }
 
 /* Right drawer */
@@ -203,7 +203,7 @@ body { background: var(--paper) !important; }
   padding-bottom: 10px; border-bottom: 1px solid var(--rule-lo);
 }
 .d-head h2{
-  font-family: var(--font-serif); font-style: italic; font-weight: 400;
+  font-family: var(--font-serif);  font-weight: 400;
   font-size: 22px; color: var(--ink);
 }
 .d-head .n{
@@ -215,7 +215,7 @@ body { background: var(--paper) !important; }
 }
 .d-preview h3{
   font-family: var(--font-ui);
-  font-size: 10px; letter-spacing: .22em; text-transform: uppercase;
+  font-size: var(--fs-caption); letter-spacing: 0; 
   color: var(--ink-quiet); margin-bottom: 8px;
 }
 .d-preview .item{
@@ -227,12 +227,12 @@ body { background: var(--paper) !important; }
 }
 .d-preview .item:hover{ color: var(--signal); }
 .d-preview .item .sub{
-  font-family: var(--font-num); font-size: 10.5px; color: var(--ink-quiet);
+  font-family: var(--font-num); font-size: var(--fs-caption); color: var(--ink-quiet);
   margin-left: 6px;
 }
 .d-preview .console-link{
   display: inline-block; margin-top: 10px;
-  font-family: var(--font-num); font-size: 11px; color: var(--ink-mute);
+  font-family: var(--font-num); font-size: var(--fs-caption); color: var(--ink-mute);
   border-bottom: 1px dotted var(--rule);
 }
 .d-preview .console-link:hover{ color: var(--signal); border-bottom-color: var(--signal); }
@@ -242,7 +242,7 @@ body { background: var(--paper) !important; }
 }
 .d-composer h3{
   font-family: var(--font-ui);
-  font-size: 10px; letter-spacing: .22em; text-transform: uppercase;
+  font-size: var(--fs-caption); letter-spacing: 0; 
   color: var(--ink-quiet); margin-bottom: 8px;
 }
 .d-composer .row{
@@ -251,7 +251,7 @@ body { background: var(--paper) !important; }
 }
 .d-composer label{
   font-family: var(--font-ui);
-  font-size: 10px; letter-spacing: .22em; text-transform: uppercase;
+  font-size: var(--fs-caption); letter-spacing: 0; 
   color: var(--ink-quiet);
 }
 .d-composer input[type="text"]{
@@ -267,11 +267,11 @@ body { background: var(--paper) !important; }
   display: flex; gap: 8px; margin-top: 10px;
 }
 .d-composer .btn{
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   padding: 6px 12px;
   border: 1px solid var(--rule-lo);
   color: var(--ink); cursor: pointer;
-  letter-spacing: .04em; text-transform: uppercase;
+  letter-spacing: .04em; 
 }
 .d-composer .btn.primary{
   color: var(--paper); background: var(--signal); border-color: var(--signal);
@@ -280,18 +280,18 @@ body { background: var(--paper) !important; }
 .d-composer .btn.primary:hover{ opacity: .9; }
 .d-composer .btn[disabled]{ opacity: .5; cursor: not-allowed; }
 .d-composer .hint{
-  font-family: var(--font-num); font-size: 10.5px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-quiet);
   margin-top: 6px;
 }
 .d-err{
   color: var(--signal);
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   padding: 6px 0;
 }
 .d-ok{
   color: var(--positive);
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   padding: 6px 0;
 }
 
@@ -300,13 +300,13 @@ body { background: var(--paper) !important; }
   display: flex; align-items: center; justify-content: space-between;
   padding: 0 20px;
   border-top: 1px solid var(--rule);
-  font-family: var(--font-num); font-size: 11px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-quiet);
   background: var(--paper);
 }
 .tg-hints .hints-left, .tg-hints .hints-right{ display: flex; gap: 18px; }
 .tg-hints kbd{
-  font-family: var(--font-num); font-size: 10.5px;
+  font-family: var(--font-num); font-size: var(--fs-caption);
   color: var(--ink-mute);
   padding: 1px 5px; border: 1px solid var(--rule-lo);
   margin-right: 4px;
@@ -429,7 +429,7 @@ body { background: var(--paper) !important; }
       <div class="d-preview">
         <h3>Sample · first ${items.length}</h3>
         ${items.length === 0
-          ? '<div style="color: var(--ink-quiet); font-family: var(--font-num); font-size: 11.5px;">No items with this tag.</div>'
+          ? '<div style="color: var(--ink-quiet); font-family: var(--font-num); font-size: var(--fs-caption);">No items with this tag.</div>'
           : items.map(it => `<a class="item" href="/item/${encodeURIComponent(it.id)}">${escapeHtml(it.title || '(untitled)')}<span class="sub">${escapeHtml(it.source || '')}</span></a>`).join('')}
         <a class="console-link" href="/console?tag=${encodeURIComponent(name)}">→ full list in console</a>
       </div>

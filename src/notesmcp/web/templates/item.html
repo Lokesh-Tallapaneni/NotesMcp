@@ -6,9 +6,9 @@
 <style>
 .crumbs{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.28em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
   margin-bottom:18px;
   display:flex;align-items:center;gap:10px;
@@ -38,7 +38,7 @@
 }
 .item-head h1{
   font-family:var(--font-display);
-  font-style:italic;
+  
   font-weight:400;
   font-size:26px;
   letter-spacing:-.005em;
@@ -60,7 +60,7 @@
   margin:0 0 14px;
 }
 .item-head .item-actions .btn{
-  font-family:var(--font-body); font-size:11px;
+  font-family:var(--font-body); font-size: var(--fs-caption);
   padding:4px 10px;
   border:1px solid var(--rule);
   background:transparent;
@@ -79,9 +79,9 @@
 .item-head .meta{
   display:flex;gap:20px;flex-wrap:wrap;
   font-family:var(--font-display);
-  font-size:10.5px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
 }
 .item-head .meta span b{
@@ -92,9 +92,9 @@
 }
 .item-head .meta a.open-upstream{
   font-family:var(--font-display);
-  font-size:10.5px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--amber);
   border:1px solid var(--amber-dim);
   padding:2px 10px;
@@ -118,9 +118,9 @@
   padding:12px 18px;
   border-bottom:1px solid var(--rule);
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.28em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
 }
 .details-card dl.details{
@@ -134,9 +134,9 @@
 }
 .details-card dl.details dt{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.22em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
   align-self:center;
 }
@@ -160,9 +160,9 @@
   border-bottom:1px solid var(--rule);
   display:flex;justify-content:space-between;
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.28em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
 }
 .body-card .head .mode{color:var(--cyan)}
@@ -214,9 +214,9 @@
 .body-card #body thead th, .body-card #body tr:first-child th{
   font-family:var(--font-display);
   font-weight:700;
-  font-size:10.5px;
-  letter-spacing:.18em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
   background:var(--ink-2);
   border-bottom:2px solid var(--rule-bright);
@@ -255,8 +255,8 @@
   padding:7px 0;
   border-bottom:1px dashed var(--rule);
   font-family:var(--font-display);
-  font-size:11.5px;
-  letter-spacing:.06em;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
 }
 .rels ul.bare li:last-child{border-bottom:none}
 .rels ul.bare li::before{
@@ -277,17 +277,17 @@
   padding:12px 18px;
   border-bottom:1px solid var(--rule);
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.28em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-2);
 }
 .links-block .body{padding:12px 18px}
 .links-block .group-label{
   font-family:var(--font-display);
-  font-size:10px;
-  letter-spacing:.22em;
-  text-transform:uppercase;
+  font-size: var(--fs-caption);
+  letter-spacing: 0;
+  
   color:var(--text-3);
   margin:6px 0 4px;
 }
@@ -297,18 +297,18 @@
   padding:6px 0;
   border-bottom:1px dashed var(--rule);
   font-family:var(--font-display);
-  font-size:11.5px;
+  font-size: var(--fs-caption);
 }
 .links-block ul.links li:last-child{border-bottom:none}
 .links-block .chip{
-  font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  font-size: var(--fs-caption);letter-spacing: 0;
   padding:1px 7px;border:1px solid var(--rule);color:var(--cyan);
 }
-.links-block .ltype{color:var(--amber);font-size:10.5px;letter-spacing:.18em;text-transform:uppercase}
+.links-block .ltype{color:var(--amber);font-size: var(--fs-caption);letter-spacing: 0;}
 .links-block .rm{margin-left:auto}
 .links-block .rm button{
   background:transparent;border:1px solid var(--rule);color:var(--text-3);
-  padding:1px 7px;font-family:var(--font-display);font-size:10px;cursor:pointer;
+  padding:1px 7px;font-family:var(--font-display);font-size: var(--fs-caption);cursor:pointer;
 }
 .links-block .rm button:hover{color:var(--amber);border-color:var(--amber-dim)}
 .links-block form.add-link{
@@ -317,33 +317,41 @@
 .links-block form.add-link input,
 .links-block form.add-link select{
   background:var(--ink-0);border:1px solid var(--rule);color:var(--text-0);
-  padding:5px 8px;font-family:var(--font-display);font-size:11.5px;
+  padding:5px 8px;font-family:var(--font-display);font-size: var(--fs-caption);
 }
+.item-picker{position:relative;flex:1;display:inline-block}
+.item-picker input[data-item-picker]{width:100%;box-sizing:border-box}
+.item-picker-results{position:absolute;left:0;right:0;top:100%;z-index:10;margin:0;padding:0;list-style:none;background:var(--ink-1,#fff);border:1px solid var(--rule);max-height:240px;overflow:auto}
+.item-picker-results li{padding:6px 10px;cursor:pointer}
+.item-picker-results li:hover,.item-picker-results li.active{background:var(--ink-2)}
 .links-block form.add-link button{
   background:var(--amber);border:none;color:var(--ink-0);
-  padding:5px 12px;font-family:var(--font-display);font-size:10.5px;
-  letter-spacing:.16em;text-transform:uppercase;cursor:pointer;
+  padding:5px 12px;font-family:var(--font-display);font-size: var(--fs-caption);
+  letter-spacing: 0;cursor:pointer;
 }
-.links-block .empty-line{color:var(--text-3);font-size:11.5px;padding:6px 0}
+.links-block .empty-line{color:var(--text-3);font-size: var(--fs-caption);padding:6px 0}
 </style>
 
-<div class="crumbs">
+<nav class="crumbs" aria-label="Breadcrumb">
   <a href="/console">Console</a>
+  {% if rels %}{% for a in rels.ancestors %}
   <span class="sep">/</span>
-  <span>Item</span>
+  <a href="/item/{{ a.id }}">{{ a.title }}</a>
+  {% endfor %}{% endif %}
   <span class="sep">/</span>
-  <span class="hl-amber">{{ item.id[:8] }}…</span>
-</div>
+  <span aria-current="page">{{ item.title }}</span>
+</nav>
+
+<div class="note-layout">
+<div class="note-main">
 
 <header class="item-head" data-item-id="{{ item.id }}" data-is-task="{{ 'yes' if item.is_task else 'no' }}"
         data-is-done="{{ 'yes' if item.done else 'no' }}"
         data-is-archived="{{ 'yes' if item.archived else 'no' }}">
   <h1 id="item-title" contenteditable="true" spellcheck="false"
       title="click to edit · Enter to save"
-      hx-patch="/api/items/{{ item.id }}"
-      hx-trigger="blur, keydown[key=='Enter']"
-      hx-vals='js:{"title": document.getElementById("item-title").innerText.trim()}'
-      hx-swap="none">{{ item.title }}</h1>
+      data-save-url="/api/items/{{ item.id }}"
+      data-save-field="title">{{ item.title }}</h1>
   {% if item.is_task %}
   <div class="item-actions">
     {% if item.done %}
@@ -360,18 +368,18 @@
   </div>
   {% endif %}
   <div class="meta">
-    <span>Source <b>{{ source|upper }}</b></span>
+    {% if multi_source %}<span>Source <b>{{ source }}</b></span>{% endif %}
     <span>Project <b>{{ project_name or "—" }}</b></span>
     <span>Tags <b>{{ tag_names|join(", ") or "—" }}</b></span>
-    <span>Due <b>{{ item.due_at or "—" }}</b></span>
+    <span>Due <b title="{{ item.due_at or '' }}">{{ item.due_at|human_date(true) }}</b></span>
     {% if meta.state %}<span>State <b>{{ meta.state }}</b></span>{% endif %}
-    {% if meta.priority is not none and meta.priority != '' %}<span>Priority <b>P{{ meta.priority }}</b></span>{% endif %}
+    {% if meta.priority is defined and meta.priority is not none and meta.priority != '' %}<span>Priority <b>P{{ meta.priority }}</b></span>{% endif %}
     {% if meta.work_item_type %}<span>Type <b>{{ meta.work_item_type }}</b></span>{% endif %}
     {% if meta.assignee and meta.assignee.displayName %}<span>Assignee <b>{{ meta.assignee.displayName }}</b></span>{% endif %}
     {% set _safe_ext = external_url|safe_url %}
     {% if _safe_ext %}
       <a class="open-upstream" href="{{ _safe_ext }}" target="_blank" rel="noopener">
-        [ Open in {{ source|upper }} &nearr; ]
+        [ Open in {{ source }} &nearr; ]
       </a>
     {% endif %}
   </div>
@@ -379,7 +387,7 @@
 
 {% if meta and (meta.area_path or meta.iteration_path or meta.story_points or meta.severity or meta.remaining_work or meta.original_estimate or meta.created_by or meta.changed_by or meta.reason) %}
 <section class="details-card">
-  <div class="head">// upstream details</div>
+  <div class="head">upstream details</div>
   <dl class="details">
     {% if meta.area_path %}<dt>Area path</dt><dd>{{ meta.area_path }}</dd>{% endif %}
     {% if meta.iteration_path %}<dt>Iteration</dt><dd>{{ meta.iteration_path }}</dd>{% endif %}
@@ -389,31 +397,74 @@
     {% if meta.remaining_work %}<dt>Remaining (hrs)</dt><dd>{{ meta.remaining_work }}</dd>{% endif %}
     {% if meta.completed_work %}<dt>Completed (hrs)</dt><dd>{{ meta.completed_work }}</dd>{% endif %}
     {% if meta.reason %}<dt>Reason</dt><dd>{{ meta.reason }}</dd>{% endif %}
-    {% if meta.created_by and meta.created_by.displayName %}<dt>Created by</dt><dd>{{ meta.created_by.displayName }} &middot; {{ item.created_at }}</dd>{% endif %}
-    {% if meta.changed_by and meta.changed_by.displayName %}<dt>Last changed by</dt><dd>{{ meta.changed_by.displayName }} &middot; {{ item.updated_at }}</dd>{% endif %}
+    {% if meta.created_by and meta.created_by.displayName %}<dt>Created by</dt><dd>{{ meta.created_by.displayName }} &middot; {{ item.created_at|human_date }}</dd>{% endif %}
+    {% if meta.changed_by and meta.changed_by.displayName %}<dt>Last changed by</dt><dd>{{ meta.changed_by.displayName }} &middot; {{ item.updated_at|human_date }}</dd>{% endif %}
   </dl>
 </section>
 {% endif %}
 
 <article class="body-card">
   <div class="head">
-    <span>// body &middot; markdown</span>
-    <span class="mode">click to edit</span>
+    <span>body &middot; markdown</span>
+    <span class="mode" id="save-state">click to edit</span>
   </div>
-  <div id="body" contenteditable="true"
-       hx-patch="/api/items/{{ item.id }}/body"
-       hx-trigger="blur"
-       hx-vals='js:{"body": document.getElementById("body").innerText}'>{{ rendered_body|safe }}</div>
+  <div id="body" tabindex="0" role="button" aria-label="Edit body"
+       data-save-url="/api/items/{{ item.id }}/body"
+       data-save-field="body">{{ rendered_body|safe }}</div>
+  <textarea id="body-raw" hidden spellcheck="false">{{ item.body }}</textarea>
 </article>
 
+</div>
+<aside class="note-side" aria-label="Connections">
+{% if rels %}
+{% set unfinished = rels.progress.total - rels.progress.done %}
+<section class="side-card">
+  <h2>Hierarchy</h2>
+  {% if rels.ancestors %}
+  <p class="side-row"><span class="side-k">Parent</span>
+    <a href="/item/{{ rels.ancestors[-1].id }}">{{ rels.ancestors[-1].title }}</a>
+    {% if rels.ancestors[-1].is_placeholder %}<span class="muted">not synced{% if rels.ancestors[-1].external_url %} &middot; <a href="{{ rels.ancestors[-1].external_url|safe_url }}" target="_blank" rel="noopener">open upstream</a>{% endif %}</span>{% endif %}
+  </p>
+  {% else %}<p class="side-row muted">No parent.</p>{% endif %}
+  {% if rels.children %}
+  <p class="side-row"><span class="side-k">Children</span>
+    {{ rels.progress.done }} of {{ rels.progress.total }} done{% if rels.progress.overdue %} &middot; <span class="overdue">{{ rels.progress.overdue }} overdue</span>{% endif %}</p>
+  <progress class="rollup" max="{{ rels.progress.total or 1 }}" value="{{ rels.progress.done }}" aria-label="Child progress"></progress>
+  <ul class="bare">
+    {% for child, prog in rels.children %}
+    <li class="{{ 'faded' if child.is_placeholder else '' }}"><span class="status-dot {{ 'done' if child.done else 'open' }}"></span><a href="/item/{{ child.id }}" title="{{ child.id }}">{{ child.title }}</a>{% if prog.total %} <span class="muted">{{ prog.done }}/{{ prog.total }}</span>{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+<section class="side-card">
+  <h2>Dependencies</h2>
+  <p class="side-k">Waits on</p>
+  {% if rels.waits_on %}
+  <ul class="bare">{% for n in rels.waits_on %}<li class="{{ 'faded' if n.is_placeholder else '' }}"><span class="status-dot open"></span><a href="/item/{{ n.id }}" title="{{ n.id }}">{{ n.title }}</a>{% if n.is_placeholder and n.external_url %} <a class="muted" href="{{ n.external_url|safe_url }}" target="_blank" rel="noopener">upstream</a>{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p class="muted">Nothing.</p>{% endif %}
+  <p class="side-k">Holds up</p>
+  {% if rels.holds_up %}
+  <ul class="bare">{% for n in rels.holds_up %}<li><span class="status-dot open"></span><a href="/item/{{ n.id }}" title="{{ n.id }}">{{ n.title }}</a></li>{% endfor %}</ul>
+  {% else %}<p class="muted">Nothing.</p>{% endif %}
+  {% if rels.is_blocked %}
+  <div class="why-waiting">
+    <p class="side-k">Why this is waiting</p>
+    <ul class="bare">
+      {% for n in rels.root_blockers %}<li><span class="status-dot open"></span><a href="/item/{{ n.id }}">{{ n.title }}</a> <span class="muted">is the open item at the root</span></li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</section>
+{% else %}
 <div class="rels">
   <section class="section">
     <div class="section-head">
-      <span>Blockers <span class="marker">// must finish before this</span></span>
+      <span>Blockers <span class="marker">must finish before this</span></span>
     </div>
     {% if blockers %}
       <ul class="bare">
-        {% for b in blockers %}<li><a href="/item/{{ b }}">{{ b }}</a></li>{% endfor %}
+        {% for b in blockers %}<li><span class="status-dot {{ 'done' if b.done else 'open' }}"></span><a href="/item/{{ b.id }}" title="{{ b.id }}">{{ b.title }}</a></li>{% endfor %}
       </ul>
     {% else %}
       <div class="section-body"><p class="empty-line">No blockers.</p></div>
@@ -421,20 +472,29 @@
   </section>
   <section class="section">
     <div class="section-head">
-      <span>Blocking <span class="marker">// items this blocks</span></span>
+      <span>Blocking <span class="marker">items this blocks</span></span>
     </div>
     {% if blocked_by %}
       <ul class="bare">
-        {% for b in blocked_by %}<li><a href="/item/{{ b }}">{{ b }}</a></li>{% endfor %}
+        {% for b in blocked_by %}<li><span class="status-dot {{ 'done' if b.done else 'open' }}"></span><a href="/item/{{ b.id }}" title="{{ b.id }}">{{ b.title }}</a></li>{% endfor %}
       </ul>
     {% else %}
       <div class="section-body"><p class="empty-line">Not blocking anything.</p></div>
     {% endif %}
   </section>
 </div>
+{% endif %}
+
+{% set mentions = links.incoming|selectattr("link_type", "equalto", "references")|list %}
+{% if mentions %}
+<section class="side-card">
+  <h2>Mentioned in</h2>
+  <ul class="bare">{% for m in mentions %}<li><a href="/item/{{ m.item_id }}">{{ m.item_title or m.item_id }}</a></li>{% endfor %}</ul>
+</section>
+{% endif %}
 
 <section class="links-block">
-  <div class="head">// related items &middot; cross-source links</div>
+  <div class="head">related items &middot; cross-source links</div>
   <div class="body">
     <div class="group-label">Outgoing</div>
     {% if links.outgoing %}
@@ -447,7 +507,7 @@
             <button type="button" class="rm-link" aria-label="Remove link"
                     data-from-id="{{ item.id }}"
                     data-to-id="{{ link.item_id }}"
-                    data-link-type="{{ link.link_type }}">[x]</button>
+                    data-link-type="{{ link.link_type }}" title="Remove link">&times;</button>
           </li>
         {% endfor %}
       </ul>
@@ -471,7 +531,11 @@
     {% endif %}
 
     <form class="add-link" id="add-link-form" data-from-id="{{ item.id }}">
-      <input type="text" name="to_item_id" placeholder="target item id" required>
+      <span class="item-picker">
+        <input type="text" data-item-picker autocomplete="off" placeholder="search items by title" aria-label="Target item" required>
+        <input type="hidden" name="to_item_id">
+        <ul class="item-picker-results" hidden></ul>
+      </span>
       <select name="link_type">
         {% for lt in link_types %}<option value="{{ lt.value }}">{{ lt.value }}</option>{% endfor %}
       </select>
@@ -479,6 +543,8 @@
     </form>
   </div>
 </section>
+</aside>
+</div>
 
 <script nonce="{{ csp_nonce }}">
 // Link add / remove — talks to the canonical /api/links (JSON) operation
@@ -492,6 +558,7 @@
       e.preventDefault();
       const from_item_id = form.dataset.fromId;
       const to_item_id = form.querySelector('input[name="to_item_id"]').value.trim();
+      if (!to_item_id){ form.querySelector('[data-item-picker]').setCustomValidity('Pick an item from the list'); form.reportValidity(); return; }
       const link_type = form.querySelector('select[name="link_type"]').value;
       if (!to_item_id) return;
       const r = await fetch('/api/links', {
@@ -543,20 +610,6 @@
     });
   }
 
-  // Editable title — swallow Enter (would insert a newline), reset scroll on save.
-  const titleEl = document.getElementById('item-title');
-  if (titleEl){
-    titleEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter'){ e.preventDefault(); titleEl.blur(); }
-    });
-    titleEl.addEventListener('blur', () => {
-      // Collapse whitespace + fold any accidental line breaks the browser
-      // may have inserted from a paste. The hx-vals JS runs BEFORE blur
-      // triggers the PATCH, so normalize the DOM here first.
-      const clean = (titleEl.innerText || '').replace(/\s+/g,' ').trim();
-      if (clean && clean !== titleEl.innerText) titleEl.innerText = clean;
-    });
-  }
 })();
 </script>
 {% endblock %}

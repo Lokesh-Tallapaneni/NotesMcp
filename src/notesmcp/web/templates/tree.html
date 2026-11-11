@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Tree — NotesMCP{% endblock %}
+
+{% macro tree_row(r, depth) %}
+{% set n = r.node %}
+<li class="tree-item{{ ' faded' if n.is_placeholder else '' }}" role="treeitem" aria-level="{{ depth }}"{% if r.children %} aria-expanded="true"{% endif %}>
+  {% if r.children %}
+  <details open>
+    <summary class="tree-row" tabindex="0">
+      {{ tree_cells(r) }}
+    </summary>
+    <ul class="tree-children" role="group">
+      {% for c in r.children %}{{ tree_row(c, depth + 1) }}{% endfor %}
+    </ul>
+  </details>
+  {% else %}
+  <div class="tree-row" tabindex="0">{{ tree_cells(r) }}</div>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{% macro tree_cells(r) %}
+{% set n = r.node %}
+<span class="status-dot {{ 'done' if n.done else 'open' }}"></span>
+<a class="tree-title" href="/item/{{ n.id }}" title="{{ n.id }}">{{ n.title or 'Untitled' }}</a>
+{% if n.is_placeholder %}<span class="muted">not synced{% if n.external_url %} &middot; <a href="{{ n.external_url|safe_url }}" target="_blank" rel="noopener">open upstream</a>{% endif %}</span>{% endif %}
+{% if r.progress.total %}
+<span class="tree-progress"><progress max="{{ r.progress.total }}" value="{{ r.progress.done }}" aria-label="Progress"></progress> {{ r.progress.done }}/{{ r.progress.total }}</span>
+{% endif %}
+{% if n.due_at %}<span class="tree-due{{ ' overdue' if r.overdue else '' }}">{{ n.due_at|human_date }}</span>{% endif %}
+{% if r.waits_on or r.holds_up %}<span class="tree-deps muted">{% if r.waits_on %}waits on {{ r.waits_on }}{% endif %}{% if r.waits_on and r.holds_up %} &middot; {% endif %}{% if r.holds_up %}holds up {{ r.holds_up }}{% endif %}</span>{% endif %}
+{% if n.source != 'local' %}<span class="tree-source muted">{{ n.source }}</span>{% endif %}
+{% endmacro %}
+
+{% block content %}
+<header class="page-title">
+  <h1>Tree</h1>
+  <nav class="tree-filters" aria-label="Filter">
+    <a href="/tree"{% if not attention %} aria-current="true"{% endif %}>Everything</a>
+    <a href="/tree?filter=attention"{% if attention %} aria-current="true"{% endif %}>Needs attention</a>
+    <button type="button" id="tree-expand">Expand all</button>
+    <button type="button" id="tree-collapse">Collapse all</button>
+  </nav>
+</header>
+
+{% if view.roots %}
+<ul class="tree" role="tree" id="tree">
+  {% for r in view.roots %}{{ tree_row(r, 1) }}{% endfor %}
+</ul>
+{% elif not view.standalone %}
+<p class="empty-line">{{ 'Nothing needs attention.' if attention else 'No items yet.' }}</p>
+{% else %}
+<p class="empty-line">No item has children yet. Set a parent on an item, or sync a source with sub-items.</p>
+{% endif %}
+
+{% if view.standalone %}
+<details class="tree-standalone"{% if not view.roots %} open{% endif %}>
+  <summary>Items without a parent ({{ view.standalone|length }})</summary>
+  <ul class="tree" role="tree">
+    {% for r in view.standalone %}{{ tree_row(r, 1) }}{% endfor %}
+  </ul>
+</details>
+{% endif %}
+
+<script nonce="{{ csp_nonce }}">
+// Tree keyboard navigation: arrows move between rows, left/right fold, enter opens.
+(function(){
+  var rows = function(){
+    return Array.prototype.filter.call(document.querySelectorAll('.tree-row'), function(el){
+      return el.offsetParent !== null;
+    });
+  };
+  function toggleAll(open){
+    document.querySelectorAll('.tree details').forEach(function(d){ d.open = open; });
+  }
+  document.getElementById('tree-expand').addEventListener('click', function(){ toggleAll(true); });
+  document.getElementById('tree-collapse').addEventListener('click', function(){ toggleAll(false); });
+  document.addEventListener('keydown', function(e){
+    var cur = document.activeElement;
+    if (!cur || !cur.classList.contains('tree-row')) return;
+    var list = rows(), i = list.indexOf(cur);
+    var details = cur.closest('details');
+    if (e.key === 'ArrowDown' && i < list.length - 1){ e.preventDefault(); list[i + 1].focus(); }
+    else if (e.key === 'ArrowUp' && i > 0){ e.preventDefault(); list[i - 1].focus(); }
+    else if (e.key === 'ArrowRight' && details && cur.tagName === 'SUMMARY'){ e.preventDefault(); details.open = true; }
+    else if (e.key === 'ArrowLeft' && details && cur.tagName === 'SUMMARY'){ e.preventDefault(); details.open = false; }
+    else if (e.key === 'Enter'){
+      var link = cur.querySelector('a.tree-title');
+      if (link && e.target === cur){ e.preventDefault(); location.href = link.href; }
+    }
+  });
+})();
+</script>
+{% endblock %}
