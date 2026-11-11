@@ -6,6 +6,7 @@ re-fetches data and the browser never reloads the page to see changes.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -157,8 +158,15 @@ async def agents_page(request: Request) -> Response:
 async def api_connected_keys(agg: _Agg) -> dict[str, Any]:
     """Active API keys with their scope, last use and last change (who is connected)."""
     changes = await agg.cache.last_change_by_actor()
+    now = datetime.now(UTC)
+    today = await agg.cache.changes_by_actor_since(
+        now.replace(hour=0, minute=0, second=0, microsecond=0)
+    )
+    week = await agg.cache.changes_by_actor_since(now - timedelta(days=7))
     keys = [
         {
+            "changes_today": today.get(k.prefix, 0),
+            "changes_week": week.get(k.prefix, 0),
             "label": k.label,
             "prefix": k.prefix,
             "scope": k.scope,
@@ -169,7 +177,12 @@ async def api_connected_keys(agg: _Agg) -> dict[str, Any]:
         for k in await ak.list_keys(agg.cache)
         if k.revoked_at is None and not k.is_expired
     ]
-    return {"keys": keys}
+    return {
+        "keys": keys,
+        "toolset": agg.settings.mcp_toolset,
+        "changes_week": sum(week.get(str(k["prefix"]), 0) for k in keys),
+        "pending_review": await agg.cache.count_unreviewed_changes(),
+    }
 
 
 @router.get("/api/nav-counts")

@@ -153,3 +153,18 @@ def test_a_read_only_key_cannot_review(client: TestClient, op_path: str) -> None
     reader = {**HEADERS, "Authorization": f"Bearer {token}"}
     r = client.post(f"/api/inbox/changes/{change['id']}/{op_path}", json={}, headers=reader)
     assert r.status_code == 403
+
+
+def test_connected_keys_report_changes_toolset_and_pending_reviews(client: TestClient) -> None:  # noqa: F811
+    agent = _agent(client, "claude-laptop")
+    quiet = _agent(client, "idle-phone")
+    assert quiet  # minted, never used
+    for n in range(2):
+        client.post("/api/items", json={"title": f"n{n}"}, headers=agent)
+    data = client.get("/api/connected-keys").json()
+    by_label = {k["label"]: k for k in data["keys"]}
+    assert by_label["claude-laptop"]["changes_today"] == 2
+    assert by_label["claude-laptop"]["changes_week"] == 2
+    assert by_label["idle-phone"]["changes_today"] == 0
+    assert data["changes_week"] == 2 and data["pending_review"] == 2
+    assert data["toolset"] in {"full", "core", "search"}

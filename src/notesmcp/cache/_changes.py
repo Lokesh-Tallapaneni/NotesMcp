@@ -125,6 +125,16 @@ class ChangesMixin:
         )
         return cur.rowcount > 0
 
+    async def changes_by_actor_since(self, since: datetime) -> dict[str, int]:
+        """``{actor_prefix: number of logged changes}`` made at or after ``since``."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT actor_prefix, COUNT(*) AS n FROM item_changes WHERE at >= ? "
+            "GROUP BY actor_prefix",
+            (since.isoformat(),),
+        ) as cur:
+            return {str(r["actor_prefix"]): int(r["n"]) async for r in cur}
+
     async def last_change_by_actor(self) -> dict[str, dict[str, Any]]:
         """The most recent change made by each key prefix (for the "connected agents" panel)."""
         conn = self._require_conn()
