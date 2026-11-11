@@ -289,3 +289,14 @@ async def test_health_reports_database_and_sources() -> None:
     assert out["database"] == "ok"
     assert out["status"] in {"ready", "degraded"}
     assert out["not_configured"] == []
+
+
+async def test_get_comments_tool_returns_an_empty_thread_for_local_items() -> None:
+    svc = await make_service()
+    server = await make_server(svc)
+    item = await add_item_via_service(svc, title="note")
+    out = await mcp_call(server, "get_comments", item_id=item["id"])
+    assert out == {"item_id": item["id"], "source": "local", "comments": []}
+    with pytest.raises(McpToolError) as err:
+        await mcp_call(server, "get_comments", item_id="01NOSUCHITEM000000000000")
+    assert err.value.code == "not_found"

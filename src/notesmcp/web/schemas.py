@@ -328,6 +328,18 @@ class SummaryResponse(BaseModel):
     rows: list[SummaryRowResponse]
 
 
+class CommentResponse(BaseModel):
+    author: str
+    body: str
+    created_at: str
+
+
+class CommentsResponse(BaseModel):
+    item_id: str
+    source: str
+    comments: list[CommentResponse]
+
+
 class ItemChangeResponse(BaseModel):
     """One entry of an item's change log."""
 

@@ -28,6 +28,8 @@ from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.guards import require_aggregator
 from notesmcp.web.pagination import clip_limit
 from notesmcp.web.schemas import (
+    CommentResponse,
+    CommentsResponse,
     ItemChangeResponse,
     ItemDetailResponse,
     ItemHistoryResponse,
@@ -140,6 +142,33 @@ async def item_history(
                 request_id=r.get("request_id"),
             )
             for r in rows
+        ],
+    )
+
+
+@router.get(
+    "/api/items/{item_id}/comments",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Read an item's comment thread from its provider (GitHub issue comments, Azure DevOps "
+        "discussion, Notion page comments, Todoist task comments), oldest first. Local notes "
+        "have no comments and return an empty list."
+    ),
+)
+async def get_comments(
+    svc: Annotated[WriteService, Depends(get_service)],
+    item_id: str,
+    limit: int = 50,
+) -> CommentsResponse:
+    """The remote comment thread for one item."""
+    agg = require_aggregator(svc, what="comments")
+    found = await agg.comments(as_item_id(item_id), limit=clip_limit(limit))
+    view = await agg.get_item(as_item_id(item_id))
+    return CommentsResponse(
+        item_id=item_id,
+        source=view.item.source,
+        comments=[
+            CommentResponse(author=c.author, body=c.body, created_at=c.created_at) for c in found
         ],
     )
 

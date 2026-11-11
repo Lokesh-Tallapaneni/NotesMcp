@@ -25,6 +25,7 @@ import httpx
 
 from notesmcp.adapters.azure.client import _AzureClient
 from notesmcp.aggregator.provider import (
+    Comment,
     HealthCheck,
     RemoteHit,
     SourceStatus,
@@ -511,6 +512,28 @@ class AzureSource:
             item_id=item_id,
             refs=_extract_relations(wi, self._org, self._project),
         )
+
+    async def list_comments(
+        self, *, external_id: str, external_url: str | None, limit: int
+    ) -> list[Comment]:
+        """Discussion comments (Comments API 7.1-preview.4), oldest first."""
+        await self._ensure_open()
+        resp = await self._client.get(
+            f"/wit/workItems/{external_id}/comments",
+            params={"api-version": "7.1-preview.4", "$top": limit, "order": "asc"},
+        )
+        if resp.status_code == 404:
+            raise NotFoundError(f"azure work item not found: {external_id}")
+        if resp.status_code != 200:
+            raise AdapterError(backend=_BACKEND, message=f"comments failed: {resp.status_code}")
+        return [
+            Comment(
+                author=str((c.get("createdBy") or {}).get("displayName") or "unknown"),
+                body=re.sub(r"<[^>]+>", "", str(c.get("text") or "")).strip(),
+                created_at=str(c.get("createdDate") or ""),
+            )
+            for c in resp.json().get("comments", [])[:limit]
+        ]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
         """Live title search with WIQL ``CONTAINS``; a numeric query also matches the id."""

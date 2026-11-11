@@ -19,6 +19,8 @@ from notesmcp.aggregator.bulk import BulkCollaborator, BulkResult, BulkSkip
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
 from notesmcp.aggregator.provider import (
     LOCAL_SOURCE,
+    Comment,
+    CommentReadableSource,
     HealthCheck,
     HealthLight,
     RemoteSearchableSource,
@@ -33,9 +35,17 @@ from notesmcp.aggregator.sync import Clock, SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.cache.unified import SearchFilters
-from notesmcp.core.errors import AdapterError, ValidationError
+from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId
-from notesmcp.core.models import DEFAULT_LINK_TYPE, Item, ItemQuery, LinkType, Project, Tag
+from notesmcp.core.models import (
+    DEFAULT_LINK_TYPE,
+    Item,
+    ItemQuery,
+    LinkType,
+    Project,
+    Tag,
+    is_local,
+)
 from notesmcp.core.relationships import Graph, ItemRelationships
 from notesmcp.core.views import (
     ActivityEvent,
@@ -451,6 +461,24 @@ class AggregatorService:
         self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
     ) -> list[dict[str, Any]]:
         return await self._views.summarize(dimensions, source=source, is_task=is_task)
+
+    async def comments(self, item_id: ItemId, *, limit: int = 50) -> list[Comment]:
+        """The provider's comment thread for one item; local items have none."""
+        row = await self._cache.get_item_row(str(item_id))
+        if row is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        source = str(row["source"])
+        if is_local(source):
+            return []
+        provider = self._sources.get(source)
+        if not isinstance(provider, CommentReadableSource):
+            raise ValidationError(field="source", reason=f"{source} does not support comments")
+        found: list[Comment] = await provider.list_comments(
+            external_id=str(row["external_id"]),
+            external_url=str(row.get("external_url") or "") or None,
+            limit=limit,
+        )
+        return found
 
     async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
         return await self._views.stats(source=source, days=days)

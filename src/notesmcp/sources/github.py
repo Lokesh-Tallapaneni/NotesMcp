@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import httpx
 
 from notesmcp.aggregator.provider import (
+    Comment,
     HealthCheck,
     RemoteHit,
     SourceStatus,
@@ -596,6 +597,31 @@ class GitHubSource:
             item_id=item_id,
             refs=await self._issue_relations(issue, repo_full, http),
         )
+
+    async def list_comments(
+        self, *, external_id: str, external_url: str | None, limit: int
+    ) -> list[Comment]:
+        """Issue comments, oldest first (``GET /repos/{o}/{r}/issues/{n}/comments``)."""
+        owner, repo = _parse_owner_repo(external_url)
+        number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
+        async with self._http() as http:
+            resp = await self._get(
+                http,
+                f"/repos/{owner}/{repo}/issues/{number}/comments",
+                params={"per_page": min(limit, 100)},
+            )
+        if resp.status_code == 404:
+            raise NotFoundError(f"github issue not found: {owner}/{repo}#{number}")
+        if resp.status_code != 200:
+            raise AdapterError(backend="github", message=f"comments failed: {resp.status_code}")
+        return [
+            Comment(
+                author=str((c.get("user") or {}).get("login") or "unknown"),
+                body=str(c.get("body") or ""),
+                created_at=str(c.get("created_at") or ""),
+            )
+            for c in resp.json()[:limit]
+        ]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
         """Live issue search (``GET /search/issues``, 30 requests/min) for the configured owners.

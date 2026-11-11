@@ -1,0 +1,165 @@
+"""get_comments: the provider comment thread for an item, one test per provider plus refusals."""
+
+from __future__ import annotations
+
+import pytest
+import respx
+from httpx import Response
+
+from notesmcp.aggregator.provider import SyncResult  # noqa: F401  (import order: breaks a cycle)
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
+from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.github import GitHubSource
+from notesmcp.sources.local import LocalSource
+from notesmcp.sources.notion import NotionSource
+from notesmcp.sources.todoist import TodoistSource
+
+
+def _settings() -> Settings:
+    s = Settings()
+    s.github_token = "ghp_test"
+    s.github_owners = "acme"
+    s.azure_org = "orgX"
+    s.azure_project = "projectY"
+    s.azure_token = "pat"
+    s.notion_token = "secret"
+    s.notion_database_id = "db-123"
+    s.todoist_token = "td-token"
+    return s
+
+
+@pytest.fixture
+async def svc():
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    await cache.migrate()
+    settings = _settings()
+    service = AggregatorService(
+        cache=cache,
+        sources={
+            "local": LocalSource(cache=cache),
+            "github": GitHubSource(cache=cache, settings=settings),
+            "azure": AzureSource(cache=cache, settings=settings),
+            "notion": NotionSource(cache=cache, settings=settings),
+            "todoist": TodoistSource(cache=cache, settings=settings),
+        },
+        settings=settings,
+        credential_store=CredentialStore(cache=cache, master_key=None),
+    )
+    yield service
+    await cache.close()
+
+
+async def _seed(svc: AggregatorService, source: str, external_id: str, url: str | None) -> str:
+    item_id = f"01{source.upper()}ITEM000000000000000"[:26]
+    await svc.cache.upsert_item(
+        id=item_id, source=source, external_id=external_id, title="t", external_url=url
+    )
+    return item_id
+
+
+async def test_github_comments_oldest_first(svc: AggregatorService) -> None:
+    item = await _seed(svc, "github", "acme/web#7", "https://github.com/acme/web/issues/7")
+    comments = [
+        {"user": {"login": "sam"}, "body": "first", "created_at": "2026-01-01T00:00:00Z"},
+        {"user": None, "body": "ghost", "created_at": "2026-01-02T00:00:00Z"},
+    ]
+    with respx.mock(base_url="https://api.github.com") as mock:
+        route = mock.get("/repos/acme/web/issues/7/comments").mock(
+            return_value=Response(200, json=comments)
+        )
+        found = await svc.comments(item)  # type: ignore[arg-type]
+    assert route.called
+    assert [(c.author, c.body) for c in found] == [("sam", "first"), ("unknown", "ghost")]
+
+
+async def test_github_missing_issue_is_not_found_and_errors_surface(svc: AggregatorService) -> None:
+    item = await _seed(svc, "github", "acme/web#8", "https://github.com/acme/web/issues/8")
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.get("/repos/acme/web/issues/8/comments").mock(return_value=Response(404))
+        with pytest.raises(NotFoundError):
+            await svc.comments(item)  # type: ignore[arg-type]
+        mock.get("/repos/acme/web/issues/8/comments").mock(return_value=Response(500))
+        with pytest.raises(AdapterError):
+            await svc.comments(item)  # type: ignore[arg-type]
+
+
+async def test_azure_comments_strip_html(svc: AggregatorService) -> None:
+    item = await _seed(svc, "azure", "1117", None)
+    payload = {
+        "comments": [
+            {
+                "createdBy": {"displayName": "Priya"},
+                "text": "<div>Looks <b>good</b></div>",
+                "createdDate": "2026-02-01T00:00:00Z",
+            }
+        ]
+    }
+    with respx.mock(base_url="https://dev.azure.com", assert_all_called=False) as mock:
+        mock.get("/orgX/projectY/_apis/wit/fields").mock(
+            return_value=Response(200, json={"value": []})
+        )
+        mock.get("/orgX/projectY/_apis/wit/workitemtypes/Task/states").mock(
+            return_value=Response(200, json={"value": []})
+        )
+        mock.get("/orgX/projectY/_apis/wit/workItems/1117/comments").mock(
+            return_value=Response(200, json=payload)
+        )
+        found = await svc.comments(item)  # type: ignore[arg-type]
+    assert [(c.author, c.body) for c in found] == [("Priya", "Looks good")]
+
+
+async def test_notion_comments_and_missing_capability(svc: AggregatorService) -> None:
+    item = await _seed(svc, "notion", "page-1", None)
+    payload = {
+        "results": [
+            {
+                "created_by": {"id": "u1"},
+                "rich_text": [{"plain_text": "Hello "}, {"plain_text": "there"}],
+                "created_time": "2026-03-01T00:00:00Z",
+            }
+        ]
+    }
+    with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
+        mock.get("/v1/databases/db-123").mock(
+            return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
+        )
+        mock.get("/v1/comments").mock(return_value=Response(200, json=payload))
+        found = await svc.comments(item)  # type: ignore[arg-type]
+        assert [(c.author, c.body) for c in found] == [("u1", "Hello there")]
+        mock.get("/v1/comments").mock(return_value=Response(403))
+        with pytest.raises(AdapterError, match="read comments"):
+            await svc.comments(item)  # type: ignore[arg-type]
+
+
+async def test_todoist_comments(svc: AggregatorService) -> None:
+    item = await _seed(svc, "todoist", "task-9", None)
+    payload = {
+        "results": [{"posted_by_id": "42", "content": "call back", "posted_at": "2026-04-01"}]
+    }
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(return_value=Response(200, json={"items": []}))
+        route = mock.get("/api/v1/comments").mock(return_value=Response(200, json=payload))
+        found = await svc.comments(item)  # type: ignore[arg-type]
+    assert dict(route.calls.last.request.url.params)["task_id"] == "task-9"
+    assert [(c.author, c.body) for c in found] == [("42", "call back")]
+
+
+async def test_local_items_have_no_comments_and_unknown_items_are_refused(
+    svc: AggregatorService,
+) -> None:
+    note = await svc.add_item(title="mine")
+    assert await svc.comments(note.id) == []
+    with pytest.raises(NotFoundError):
+        await svc.comments("01NOSUCHITEM000000000000")  # type: ignore[arg-type]
+
+
+async def test_a_source_without_comment_support_is_refused(svc: AggregatorService) -> None:
+    item = await _seed(svc, "github", "acme/web#1", "https://github.com/acme/web/issues/1")
+    svc._sources["github"] = LocalSource(cache=svc.cache)  # type: ignore[assignment]
+    with pytest.raises(ValidationError):
+        await svc.comments(item)  # type: ignore[arg-type]
