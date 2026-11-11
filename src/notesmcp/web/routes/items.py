@@ -384,9 +384,7 @@ async def duplicate(
     title_suffix: Annotated[str, Body(" (copy)", embed=True)] = " (copy)",
 ) -> ItemResponse:
     """Clone the given item's editable fields into a new local item."""
-    return serialize_item(
-        await svc.duplicate_item(as_item_id(item_id), title_suffix=title_suffix)
-    )
+    return serialize_item(await svc.duplicate_item(as_item_id(item_id), title_suffix=title_suffix))
 
 
 # HTTP-only PATCH (folded into update_item on the MCP surface).

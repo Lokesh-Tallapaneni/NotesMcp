@@ -132,9 +132,7 @@ class ItemService:
         gets a clean workspace they can edit without disturbing the original.
         """
         source_item = await self._adapter.get_item(item_id)
-        tag_names = [
-            t.name for t in await self._adapter.list_tags() if t.id in source_item.tag_ids
-        ]
+        tag_names = [t.name for t in await self._adapter.list_tags() if t.id in source_item.tag_ids]
         return await self.add_item(
             title=(source_item.title or "") + title_suffix,
             body=source_item.body,

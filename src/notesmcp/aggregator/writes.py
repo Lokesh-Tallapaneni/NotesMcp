@@ -382,9 +382,7 @@ class WritesCollaborator:
         item = row_to_item(row)
         return replace_tag_ids(item, tag_ids)
 
-    async def duplicate_item(
-        self, item_id: ItemId | str, *, title_suffix: str = " (copy)"
-    ) -> Item:
+    async def duplicate_item(self, item_id: ItemId | str, *, title_suffix: str = " (copy)") -> Item:
         """Clone an item's editable fields into a fresh LOCAL item.
 
         Cross-source items are copied to local (the source stays untouched);
