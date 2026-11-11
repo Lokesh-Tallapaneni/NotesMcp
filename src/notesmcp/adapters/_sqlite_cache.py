@@ -484,13 +484,9 @@ class PerBackendSqliteCache(SqliteCacheBase):
         await self.upsert_item(row)
 
     # ------------------------------------------------------------------
-    # Prefix-only reads/writes hoisted from per-backend subclasses (F5)
-    #
-    # These bodies were previously copy-pasted across azure/github/notion/
-    # todoist/blob caches, differing only in the SQL prefix. They now live
-    # here parameterized by `_TABLE_PREFIX`. Table names never come from
-    # caller input — only from a ClassVar the subclass sets, same as
-    # `find_item_rows` above.
+    # Prefix-only reads/writes shared by the per-backend caches, parameterized by
+    # `_TABLE_PREFIX`. Table names never come from caller input — only from a
+    # ClassVar the subclass sets, same as `find_item_rows` above.
     # ------------------------------------------------------------------
 
     async def get_item_row(self, item_id: str) -> dict[str, Any] | None:
@@ -590,10 +586,8 @@ class PerBackendSqliteCache(SqliteCacheBase):
     async def resolve_tag_names(self, tag_ids: frozenset[TagId]) -> list[str]:
         """Map tag ids to names in one read; raise NotFoundError on any missing id.
 
-        Batched form of the 4 copies of `_resolve_tag_names` /
-        `_resolve_label_names` that lived in the per-backend adapters (F19).
-        Preserves the frozenset-iteration-order behavior of the originals —
-        which id appears in the error message is already non-deterministic.
+        Which missing id appears in the error message follows frozenset iteration order, so
+        it is not deterministic.
         """
         by_id = {r["id"]: r["name"] for r in await self.list_tag_rows()}
         names: list[str] = []

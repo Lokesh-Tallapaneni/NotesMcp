@@ -11,35 +11,36 @@ from __future__ import annotations
 
 import asyncio
 
-from notesmcp.web.routes import main as routes_main
+from notesmcp.web.routes import events as routes_events
+from notesmcp.web.routes import webhooks as routes_webhooks
 
 
 def test_webhook_delivery_seen_lru_trim_keeps_newest_half() -> None:
     """At cap, drop OLDEST half — replays for recently-seen deliveries stay
     blocked. Uses the actual module-level dict + cap."""
     # Isolate from any test cross-contamination.
-    routes_main._WEBHOOK_DELIVERY_SEEN.clear()
-    cap = routes_main._WEBHOOK_DELIVERY_CAP
+    routes_webhooks._WEBHOOK_DELIVERY_SEEN.clear()
+    cap = routes_webhooks._WEBHOOK_DELIVERY_CAP
     # Insert cap + 100 keys; trim fires at each add past cap.
     for i in range(cap + 100):
         key = f"src:{i:06d}"
-        routes_main._WEBHOOK_DELIVERY_SEEN[key] = True
-        if len(routes_main._WEBHOOK_DELIVERY_SEEN) > cap:
-            to_drop = len(routes_main._WEBHOOK_DELIVERY_SEEN) - (cap // 2)
-            for old_key in list(routes_main._WEBHOOK_DELIVERY_SEEN)[:to_drop]:
-                routes_main._WEBHOOK_DELIVERY_SEEN.pop(old_key, None)
+        routes_webhooks._WEBHOOK_DELIVERY_SEEN[key] = True
+        if len(routes_webhooks._WEBHOOK_DELIVERY_SEEN) > cap:
+            to_drop = len(routes_webhooks._WEBHOOK_DELIVERY_SEEN) - (cap // 2)
+            for old_key in list(routes_webhooks._WEBHOOK_DELIVERY_SEEN)[:to_drop]:
+                routes_webhooks._WEBHOOK_DELIVERY_SEEN.pop(old_key, None)
     # Size stays bounded — never above cap after trim.
-    assert len(routes_main._WEBHOOK_DELIVERY_SEEN) <= cap
+    assert len(routes_webhooks._WEBHOOK_DELIVERY_SEEN) <= cap
     # Most-recent insert survives.
-    assert f"src:{cap + 99:06d}" in routes_main._WEBHOOK_DELIVERY_SEEN
+    assert f"src:{cap + 99:06d}" in routes_webhooks._WEBHOOK_DELIVERY_SEEN
     # Oldest insert dropped.
-    assert "src:000000" not in routes_main._WEBHOOK_DELIVERY_SEEN
+    assert "src:000000" not in routes_webhooks._WEBHOOK_DELIVERY_SEEN
 
 
 def test_bg_semaphore_bounds_concurrency() -> None:
     """Semaphore cap = BG_CONCURRENCY. Schedule 4x the cap in short tasks;
     peak in-flight count should never exceed the cap."""
-    cap = routes_main.BG_CONCURRENCY
+    cap = routes_events.BG_CONCURRENCY
 
     async def _run() -> int:
         sem = asyncio.Semaphore(cap)

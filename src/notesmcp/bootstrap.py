@@ -95,10 +95,8 @@ def _resolve_source_names(settings: Settings) -> list[str]:
 def _require(settings: Settings, field: str, backend: str) -> Any:
     """Return a required Settings field or raise ConfigError explaining why.
 
-    F13 replaced the ``assert settings.X is not None`` narrowing dance with
-    an explicit error that names the field and the backend, so operators see
-    ``postgres_url is required for storage_backend='postgres'`` instead of
-    ``AssertionError`` — and the check does not vanish under ``python -O``.
+    The error names the field and the backend (``postgres_url is required for
+    storage_backend='postgres'``) and, unlike an assert, survives ``python -O``.
     """
     value = getattr(settings, field)
     if value is None:

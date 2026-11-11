@@ -254,8 +254,8 @@ class SQLiteAdapter(SqliteCacheBase):
         async with conn.execute("SELECT * FROM tags WHERE name = ?", (name,)) as cur:
             row = await cur.fetchone()
         if row is None:
-            # F13: post-INSERT-DO-NOTHING SELECT must find the row (a peer
-            # inserted it concurrently). Surface any violation explicitly.
+            # The SELECT after INSERT ... DO NOTHING must find the row (a peer inserted it
+            # concurrently); raise if it does not.
             raise AdapterError(
                 backend="sqlite",
                 message=f"tag {name!r} vanished between INSERT ON CONFLICT and SELECT",

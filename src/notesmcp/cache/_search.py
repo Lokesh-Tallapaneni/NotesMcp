@@ -191,16 +191,3 @@ class SearchMixin:
         params.extend([limit, offset])
         async with conn.execute(sql, params) as cur:
             return [dict(row) async for row in cur]
-
-    async def _search_items_like(
-        self,
-        text: str,
-        *,
-        limit: int,
-        source: str | None,
-        offset: int = 0,
-        filters: SearchFilters | None = None,
-    ) -> list[dict[str, Any]]:
-        return await self._list_matching(
-            text, limit=limit, source=source, offset=offset, filters=filters
-        )

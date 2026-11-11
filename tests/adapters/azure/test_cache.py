@@ -111,17 +111,6 @@ async def test_set_item_archived(tmp_path: Path) -> None:
         await cache.close()
 
 
-async def test_delete_item(tmp_path: Path) -> None:
-    cache = await _open(tmp_path)
-    try:
-        await cache.upsert_item(_item_row(id="i4", az_id=8))
-        assert await cache.get_item_row("i4") is not None
-        await cache.delete_item("i4")
-        assert await cache.get_item_row("i4") is None
-    finally:
-        await cache.close()
-
-
 async def test_upsert_project_with_parent_and_lookups(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     try:

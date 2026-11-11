@@ -1,7 +1,7 @@
 """Source registry — name → SourceProvider, backed by the unified registry.
 
-Each source class registers itself via ``@source_provider`` in its module.
-``build_sources`` looks the name up in the registry, resolves its credentials
+Source classes are listed in ``notesmcp.sources._registry``.
+``build_sources`` looks the name up there, resolves its credentials
 via the CredentialStore (env-wins), and constructs the source through its
 ``from_credentials`` classmethod. Sources whose required credentials are missing
 register as ``UnconfiguredSource`` stubs so the UI can render a "needs

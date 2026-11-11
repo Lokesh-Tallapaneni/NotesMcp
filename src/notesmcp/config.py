@@ -14,9 +14,9 @@ from notesmcp.core.models import SourceName
 
 logger = logging.getLogger(__name__)
 
-# storage_backend values that map 1:1 to a source registered via
-# @source_provider(name=...). sqlite/postgres are local-storage backends with
-# no source CREDENTIAL_SCHEMA, so they are validated separately below.
+# storage_backend values that map 1:1 to a source listed in sources/_registry.py.
+# sqlite/postgres are local-storage backends with no source CREDENTIAL_SCHEMA, so they are
+# validated separately below.
 # Derived from SourceName minus LOCAL (LOCAL has no external CREDENTIAL_SCHEMA).
 _SCHEMA_DRIVEN_BACKENDS: frozenset[str] = frozenset(
     member.value for member in SourceName if member is not SourceName.LOCAL

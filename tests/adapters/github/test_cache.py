@@ -109,9 +109,9 @@ async def test_tags_and_item_tags(cache: _Cache) -> None:
             "etag": None,
         }
     )
-    await cache.add_item_tags(item_id, {"T1", "T2"})
+    await cache.set_item_tag_ids(item_id, {"T1", "T2"})
     assert await cache.get_item_tag_ids(item_id) == frozenset({"T1", "T2"})
-    await cache.remove_item_tags(item_id, {"T1"})
+    await cache.set_item_tag_ids(item_id, {"T2"})
     assert await cache.get_item_tag_ids(item_id) == frozenset({"T2"})
     assert await cache.get_tag_id_by_name("bug") == "T1"
 

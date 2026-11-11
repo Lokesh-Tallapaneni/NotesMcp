@@ -12,15 +12,9 @@ that reaches for the aggregator via three different helpers resolves it
 once. ``app.dependency_overrides[get_aggregator] = lambda: fake`` swaps a
 fake in for tests — no ``app.state.service = …`` monkey-patching needed.
 
-**Migration status** — introduced 2026-08-18 with two files ported
-(bulk.py, tags.py) as the working template. Sweep across the remaining
-~85 handlers is tracked in docs/todos-from-scope-audit.md T5.
-
 The agent-messaging trio (``get_identity``, ``get_cache_and_wake``,
-``get_event_publisher``) is used by agent_messaging.py inline today —
-those handlers still open with ``request:`` and call these as normal
-functions; when the T5 sweep gets to that file they become
-``Depends()`` params like the rest.
+``get_event_publisher``) is called inline by agent_messaging.py, whose handlers take
+``request:`` directly.
 """
 
 from __future__ import annotations

@@ -444,7 +444,7 @@ class WritesCollaborator:
             await self._cache.add_item_tag(item_id=str(new_id), tag_id=str(tid))
         row = await self._cache.get_item_row(str(new_id))
         if row is None:
-            # F13: post-write invariant.
+            # Post-write invariant: the row just written must exist.
             raise AdapterError(
                 backend=LOCAL_SOURCE,
                 message=f"item {new_id} vanished immediately after create",
@@ -492,12 +492,6 @@ class WritesCollaborator:
         The read-merge-write runs under the local write lock, so concurrent edits to different
         fields all land; ``expected_updated_at`` additionally rejects an edit made against a
         stale read with ``ConflictError``.
-
-        F4 removed the ``*args, **kwargs`` signature and its dead
-        ``**arbitrary_fields`` branch (unvalidated write path into the items
-        table with no live caller and no static coverage). The two real
-        shapes — positional or keyword ``item_id`` — both bind here; passing
-        an unknown kwarg now fails at the call site.
         """
         iid = str(item_id)
         async with self._lock(LOCAL_SOURCE):
@@ -521,8 +515,7 @@ class WritesCollaborator:
                 await self.refresh_wikilinks(iid, body)
         updated = await self._cache.get_item_row(iid)
         if updated is None:
-            # F13: post-write invariant → explicit AdapterError instead of
-            # an assert that vanishes under `python -O`.
+            # Post-write invariant: raise explicitly (an assert vanishes under `python -O`).
             raise AdapterError(
                 backend=LOCAL_SOURCE,
                 message=f"item {iid} vanished between update and read-back",
@@ -555,7 +548,7 @@ class WritesCollaborator:
             await self._write_cache_row(merged)
         updated = await self._cache.get_item_row(str(item_id))
         if updated is None:
-            # F13: post-write invariant → explicit AdapterError.
+            # Post-write invariant: the row just written must exist.
             raise AdapterError(
                 backend=LOCAL_SOURCE,
                 message=f"item {item_id} vanished between write and read-back",
@@ -705,7 +698,7 @@ class WritesCollaborator:
         await self._write_local_row(merged)
         updated = await self._cache.get_item_row(str(item_id))
         if updated is None:
-            # F13: post-write invariant → explicit AdapterError.
+            # Post-write invariant: the row just written must exist.
             raise AdapterError(
                 backend=LOCAL_SOURCE,
                 message=f"item {item_id} vanished between write and read-back",
@@ -842,7 +835,7 @@ class WritesCollaborator:
                 raise
         refreshed = await self._cache.get_item_row(str(item_id))
         if refreshed is None:
-            # F13: post-write invariant.
+            # Post-write invariant: the row just written must exist.
             raise AdapterError(
                 backend=LOCAL_SOURCE,
                 message=f"item {item_id} vanished between remote write and read-back",
@@ -880,7 +873,7 @@ class WritesCollaborator:
                 raise
         refreshed = await self._cache.get_item_row(str(item_id))
         if refreshed is None:
-            # F13: post-write invariant.
+            # Post-write invariant: the row just written must exist.
             raise AdapterError(
                 backend=LOCAL_SOURCE,
                 message=f"item {item_id} vanished between remote write and read-back",
@@ -904,7 +897,7 @@ class WritesCollaborator:
         await self._write_local_row(merged)
         updated = await self._cache.get_item_row(str(item_id))
         if updated is None:
-            # F13: post-write invariant → explicit AdapterError.
+            # Post-write invariant: the row just written must exist.
             raise AdapterError(
                 backend=LOCAL_SOURCE,
                 message=f"item {item_id} vanished between write and read-back",
@@ -921,7 +914,7 @@ class WritesCollaborator:
         await self._write_local_row(merged)
         updated = await self._cache.get_item_row(str(item_id))
         if updated is None:
-            # F13: post-write invariant → explicit AdapterError.
+            # Post-write invariant: the row just written must exist.
             raise AdapterError(
                 backend=LOCAL_SOURCE,
                 message=f"item {item_id} vanished between write and read-back",
@@ -940,7 +933,7 @@ class WritesCollaborator:
         await self._write_local_row(merged)
         updated = await self._cache.get_item_row(str(item_id))
         if updated is None:
-            # F13: post-write invariant → explicit AdapterError.
+            # Post-write invariant: the row just written must exist.
             raise AdapterError(
                 backend=LOCAL_SOURCE,
                 message=f"item {item_id} vanished between write and read-back",

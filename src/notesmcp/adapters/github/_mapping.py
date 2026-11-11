@@ -70,11 +70,6 @@ def issue_to_cache_row(
     }
 
 
-def issue_label_ids(issue: dict[str, Any]) -> list[str]:
-    """Return the cache tag IDs for every label on this issue."""
-    return [label_cache_id(int(lbl["id"])) for lbl in issue.get("labels", [])]
-
-
 def issue_label_names(issue: dict[str, Any]) -> list[str]:
     """Return the label names on this issue (used when posting new issues)."""
     return [lbl["name"] for lbl in issue.get("labels", [])]

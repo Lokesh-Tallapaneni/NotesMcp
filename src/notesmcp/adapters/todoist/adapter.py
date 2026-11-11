@@ -470,8 +470,6 @@ class TodoistAdapter:
             raise NotFoundError(f"project {project_id} not found")
         return td_id
 
-    # _resolve_label_names hoisted to PerBackendSqliteCache.resolve_tag_names (F19)
-
     def _sync_status_error(self, resp: dict[str, Any], cmd_uuid: str) -> None:
         """Raise for a non-ok sync_status entry; no-op if status is ok."""
         status = resp.get("sync_status", {}).get(cmd_uuid)

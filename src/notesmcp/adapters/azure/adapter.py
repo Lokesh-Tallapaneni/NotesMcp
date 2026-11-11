@@ -355,7 +355,7 @@ class AzureDevOpsAdapter:
             raise translate_http_error(resp, backend=_BACKEND, what="update area node")
         az_node_id = await self._cache.get_project_az_node_id(project.id)
         if az_node_id is None:
-            # F13: post-write invariant → explicit AdapterError.
+            # Post-write invariant: the row just written must exist.
             raise AdapterError(
                 backend=_BACKEND,
                 message=f"project {project.id} lost its az_node_id between update and read-back",
@@ -433,8 +433,6 @@ class AzureDevOpsAdapter:
         if path is None:
             raise NotFoundError(f"project {project_id} not found")
         return path
-
-    # _resolve_tag_names hoisted to PerBackendSqliteCache.resolve_tag_names (F19)
 
 
 __all__ = ["AzureDevOpsAdapter"]

@@ -39,13 +39,10 @@ class _Cache(PerBackendSqliteCache):
             row,
         )
 
-    # get_item_row / set_item_archived hoisted to PerBackendSqliteCache (F5)
-
     async def get_item_id_by_external_id(self, external_id: str) -> str | None:
         """Return the local item id for an Azure DevOps work-item id, or None.
 
-        F6: uniform name across every per-backend cache; azure coerces the
-        wire-format string to the schema's INTEGER column.
+        The wire-format string is coerced to the schema's INTEGER column.
         """
         conn = self._require_conn()
         async with conn.execute(
@@ -53,10 +50,6 @@ class _Cache(PerBackendSqliteCache):
         ) as cur:
             row = await cur.fetchone()
         return row[0] if row else None
-
-    async def delete_item(self, item_id: str) -> None:
-        conn = self._require_conn()
-        await conn.execute("DELETE FROM az_items WHERE id = ?", (item_id,))
 
     # Projects ------------------------------------------------------------
     async def upsert_project(self, row: dict[str, Any]) -> None:
@@ -76,7 +69,7 @@ class _Cache(PerBackendSqliteCache):
         )
 
     async def get_project_id_by_external_id(self, external_id: str) -> str | None:
-        """Return the local project id for an Azure DevOps node id, or None. F6."""
+        """Return the local project id for an Azure DevOps node id, or None."""
         conn = self._require_conn()
         async with conn.execute(
             "SELECT id FROM az_projects WHERE az_node_id = ?", (int(external_id),)
@@ -111,7 +104,3 @@ class _Cache(PerBackendSqliteCache):
             """,
             row,
         )
-
-    # get_tag_id_by_name / get_tag_name / set_item_tag_ids / get_item_tag_ids
-    # / list_project_rows / list_tag_rows / get_sync_state / set_sync_state
-    # all hoisted to PerBackendSqliteCache (F5).
