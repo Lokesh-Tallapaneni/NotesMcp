@@ -185,7 +185,7 @@ def _inspect_graph(seeded: Seeded) -> dict[str, object]:
             "boxes": page.locator(f"{svg} rect").count(),
             "arrows": page.locator(f"{svg} path[marker-end]").count(),
             "hot_arrows": page.locator(f"{svg} path[stroke='var(--signal)']").count(),
-            "banner": page.locator(".panel .h2").first.inner_text(),
+            "banner": page.get_by_text("Longest wait").first.inner_text(),
             "headings": page.locator(f"{svg} text[font-weight='500'][y='20']").count(),
         }
         page.goto(f"{seeded.base_url}/tree")
