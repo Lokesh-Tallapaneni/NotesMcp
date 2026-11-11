@@ -45,26 +45,26 @@ def _add(client: TestClient, title: str, body: str = "") -> str:
 def test_item_page_links_wikilinks_and_records_backlinks(client: TestClient) -> None:
     target = _add(client, "Target Note")
     source = _add(client, "Source", "Refers to [[target note]] and [[Nope]].")
-    page = client.get(f"/item/{source}").text
-    assert f'href="/item/{target}">target note</a>' in page
-    assert 'data-create-title="Nope"' in page
-    target_page = client.get(f"/item/{target}").text
-    assert "Mentioned in" in target_page and ">Source</a>" in target_page
+    html = client.get(f"/api/items/{source}/view").json()["rendered_body"]
+    assert f'href="/item/{target}">target note</a>' in html
+    assert 'data-create-title="Nope"' in html
+    incoming = client.get(f"/api/items/{target}/view").json()["links"]["incoming"]
+    assert [link["item_title"] for link in incoming] == ["Source"]
 
 
 def test_editing_body_refreshes_backlinks(client: TestClient) -> None:
     target = _add(client, "Target Note")
     source = _add(client, "Source", "[[Target Note]]")
     client.patch(f"/api/items/{source}/body", json={"body": "no links now"}, headers=HEADERS)
-    assert "Mentioned in" not in client.get(f"/item/{target}").text
+    assert client.get(f"/api/items/{target}/view").json()["links"]["incoming"] == []
     client.patch(
         f"/api/items/{source}/body", json={"body": "again [[Target Note]]"}, headers=HEADERS
     )
-    assert "Mentioned in" in client.get(f"/item/{target}").text
+    assert len(client.get(f"/api/items/{target}/view").json()["links"]["incoming"]) == 1
 
 
 def test_ambiguous_title_is_not_recorded_as_backlink(client: TestClient) -> None:
     _add(client, "Twin")
     twin2 = _add(client, "Twin")
     _add(client, "Source", "[[Twin]]")
-    assert "Mentioned in" not in client.get(f"/item/{twin2}").text
+    assert client.get(f"/api/items/{twin2}/view").json()["links"]["incoming"] == []

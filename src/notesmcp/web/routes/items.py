@@ -12,20 +12,17 @@ same code answers browsers, curl, and MCP tool calls.
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import UTC, datetime
 from typing import Annotated, Any
 from urllib.parse import urlencode
 
-from veloce import APIRouter, Body, Depends, RedirectResponse, Request, Response
+from veloce import APIRouter, Body, Depends, RedirectResponse, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
-from notesmcp.core.models import LinkType
-from notesmcp.core.wikilinks import extract_wikilink_titles
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
 from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.guards import require_aggregator
@@ -114,62 +111,6 @@ async def _item_refs(svc: WriteService, ids: Any) -> list[dict[str, Any]]:
             continue
         refs.append({"id": str(ref.id), "title": ref.title, "done": ref.done})
     return refs
-
-
-@router.get("/item/{item_id}")
-async def item_page(
-    request: Request,
-    item_id: str,
-    svc: Annotated[WriteService, Depends(get_service)],
-) -> Response:
-    """Full-page HTML view for a single item — title, body, tags, dependency edges, links."""
-    from notesmcp.web.markdown import render_markdown
-
-    view = await svc.get_item(item_id)  # type: ignore[arg-type]
-    if isinstance(svc, AggregatorService):
-        links = await svc.list_links(item_id)
-        raw = await svc.cache.get_item_row(item_id)
-    else:
-        links = {"outgoing": [], "incoming": []}
-        raw = None
-    source = str(raw.get("source") or "local") if raw else "local"
-    multi_source = isinstance(svc, AggregatorService) and len(svc.sources) > 1
-    rels = None
-    last_change: dict[str, Any] | None = None
-    wikilinks: dict[str, list[str]] | None = None
-    if isinstance(svc, AggregatorService):
-        last_change = (await svc.cache.latest_changes([item_id])).get(item_id)
-        rels = await svc.item_relationships(view.item.id)
-        wikilinks = await svc.resolve_titles(extract_wikilink_titles(view.item.body))
-    external_url = str(raw.get("external_url") or "") if raw else ""
-    meta: dict[str, Any] = {}
-    if raw and raw.get("raw_payload"):
-        try:
-            parsed = json.loads(str(raw["raw_payload"]))
-            if isinstance(parsed, dict):
-                meta = parsed
-        except json.JSONDecodeError:
-            logger.warning("item_raw_payload_invalid_json", extra={"item_id": item_id})
-    resp: Response = request.app.state.templates.TemplateResponse(
-        "item.html",
-        {
-            "item": view.item,
-            "project_name": view.project_name,
-            "tag_names": view.tag_names,
-            "blockers": await _item_refs(svc, view.blockers),
-            "blocked_by": await _item_refs(svc, view.blocked_by),
-            "multi_source": multi_source,
-            "rendered_body": render_markdown(view.item.body, wikilinks),
-            "rels": rels,
-            "last_change": last_change,
-            "links": links,
-            "link_types": list(LinkType),
-            "source": source,
-            "external_url": external_url,
-            "meta": meta,
-        },
-    )
-    return resp
 
 
 # --- JSON / MCP CRUD surface -----------------------------------------------

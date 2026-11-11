@@ -137,60 +137,63 @@ async def test_every_page_loads_clean(seeded: Seeded, theme: str, width: int) ->
     assert not overflowing, f"horizontal scroll at {width}px: {overflowing}"
 
 
-def _edit_note(seeded: Seeded) -> tuple[int, int, str, str]:
+def _edit_note(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/item/{seeded.note_id}")
-        resolved = page.locator("a.wikilink").count()
-        unresolved = page.locator(".wikilink.unresolved").count()
-        page.locator("#item-title").fill("Ship it now")
-        page.locator("#item-title").blur()
-        page.wait_for_function("document.getElementById('save-state').textContent === 'saved'")
-        state = page.locator("#save-state").inner_text()
+        page.wait_for_selector("#body-view a.wikilink")
+        out["resolved"] = page.locator("a.wikilink").count()
+        out["unresolved"] = page.locator(".wikilink.unresolved").count()
+        page.locator("#title").fill("Ship it now")
+        page.locator("#title").press("Tab")
+        page.wait_for_selector(".toast.show")
+        out["toast"] = page.locator(".toast").inner_text()
+        page.locator("#edit-body").click()
+        page.locator("#body-text").fill("Edited body with [[Write spec]].")
+        page.locator("#save-body").click()
+        page.locator("#body-view").filter(has_text="Edited body").wait_for()
         page.reload()
-        title = page.locator("#item-title").inner_text()
-        browser.close()
-    return resolved, unresolved, state, title
-
-
-async def test_note_editing_and_wikilinks_work_in_a_browser(seeded: Seeded) -> None:
-    resolved, unresolved, state, title = await asyncio.to_thread(
-        _in_browser_thread, lambda: _edit_note(seeded)
-    )
-    assert (resolved, unresolved) == (1, 1)
-    assert state == "saved"
-    assert title == "Ship it now"
-
-
-def _inspect_map(seeded: Seeded) -> dict[str, int]:
-    with sync_api.sync_playwright() as pw:
-        browser = _launch(pw)
-        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/map")
-        page.wait_for_selector(".map-node")
-        out = {
-            "nodes": page.locator(".map-node").count(),
-            "nested": page.locator(".map-parent .map-children .map-node").count(),
-            "arrows": page.locator("path.map-edge.block").count(),
-        }
-        page.locator(f'.map-node[data-id="{seeded.note_id}"] > .map-head').click()
-        out["upstream_traced"] = page.locator(".map-node.trace-up").count()
-        out["self_traced"] = page.locator(".map-node.trace-self").count()
-        tree_page = browser.new_context().new_page()
-        tree_page.goto(f"{seeded.base_url}/tree")
-        out["tree_rows"] = tree_page.locator(".tree-row").count()
+        page.wait_for_selector("#title:not([disabled])")
+        out["title"] = page.locator("#title").input_value()
+        out["body"] = page.locator("#body-view").inner_text()
         browser.close()
     return out
 
 
-async def test_map_draws_hierarchy_arrows_and_traces(seeded: Seeded) -> None:
-    seen = await asyncio.to_thread(_in_browser_thread, lambda: _inspect_map(seeded))
-    assert seen["nodes"] == 3
-    assert seen["nested"] == 2
-    assert seen["arrows"] == 1
-    assert (seen["self_traced"], seen["upstream_traced"]) == (1, 1)
-    assert seen["tree_rows"] == 3
+async def test_note_editing_and_wikilinks_work_in_a_browser(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _edit_note(seeded))
+    assert (out["resolved"], out["unresolved"]) == (1, 1)
+    assert "Title saved" in str(out["toast"])
+    assert out["title"] == "Ship it now"
+    assert "Edited body" in str(out["body"])
+
+
+def _inspect_graph(seeded: Seeded) -> dict[str, int]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/map")
+        page.wait_for_selector("svg[aria-label='Dependency map']")
+        out = {
+            "boxes": page.locator("svg[aria-label='Dependency map'] rect").count(),
+            "arrows": page.locator("svg[aria-label='Dependency map'] path[marker-end]").count(),
+        }
+        page.goto(f"{seeded.base_url}/tree")
+        page.wait_for_selector("[data-toggle]")
+        out["collapsed_rows"] = page.locator("#view .row").count()
+        page.locator("#expand").click()
+        out["expanded_rows"] = page.locator("#view .row").count()
+        browser.close()
+    return out
+
+
+async def test_map_and_tree_draw_hierarchy_and_dependencies(seeded: Seeded) -> None:
+    seen = await asyncio.to_thread(_in_browser_thread, lambda: _inspect_graph(seeded))
+    assert seen["boxes"] == 2 and seen["arrows"] == 1
+    assert seen["collapsed_rows"] == 1
+    assert seen["expanded_rows"] == 3
 
 
 def _tasks_flow(seeded: Seeded) -> dict[str, object]:
