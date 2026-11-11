@@ -112,5 +112,6 @@
     }
   });
 
-  show("sources");
+  var wanted = new URLSearchParams(location.search).get("tab");
+  show(VIEWS[wanted] ? wanted : "sources");
 })();

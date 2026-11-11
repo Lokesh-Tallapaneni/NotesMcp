@@ -80,6 +80,7 @@ def _pages(note_id: str) -> list[str]:
         "/today",
         "/tasks",
         "/inbox",
+        "/welcome",
         "/search?q=Write",
         "/notes",
         "/upcoming",

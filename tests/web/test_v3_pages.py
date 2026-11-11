@@ -250,3 +250,18 @@ def test_connected_keys_reports_never_used_keys(client) -> None:  # noqa: F811
     asyncio.run(ak.mint(client.app.state.service.cache, label="idle", scope="read"))
     keys = client.get("/api/connected-keys").json()["keys"]
     assert [(k["label"], k["scope"], k["last_used_at"]) for k in keys] == [("idle", "read", None)]
+
+
+def test_welcome_page_renders_and_tracks_progress_inputs(client) -> None:  # noqa: F811
+    r = client.get("/welcome")
+    assert r.status_code == 200 and '<h1 class="page-title">Welcome</h1>' in r.text
+    before = client.get("/api/nav-counts").json()
+    assert before["tasks"] + before["notes"] == 0
+    client.post("/api/items", json={"title": "first note"})
+    after = client.get("/api/nav-counts").json()
+    assert after["tasks"] + after["notes"] == 1
+
+
+def test_settings_page_accepts_a_tab_parameter(authed_client) -> None:
+    r = authed_client.get("/settings?tab=keys")
+    assert r.status_code == 200 and "/static/settings.js?v=" in r.text
