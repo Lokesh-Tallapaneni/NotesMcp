@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
@@ -228,3 +228,29 @@ class ItemQuery:
     offset: int = 0
     order_by: OrderBy = "updated"
     order: Order = "desc"
+
+    def row_filters(self) -> dict[str, Any]:
+        """Keyword arguments for ``UnifiedCache.find_item_rows``: the one place fields map."""
+        return {
+            "project_id": self.project_id,
+            "tag_ids": frozenset(self.tag_ids) if self.tag_ids else None,
+            "is_task": self.is_task,
+            "done": self.done,
+            "due_before": self.due_before,
+            "due_after": self.due_after,
+            "include_snoozed": self.include_snoozed,
+            "include_archived": self.include_archived,
+            "ready_only": self.ready_only,
+            "no_project": self.no_project,
+            "snoozed_between": self.snoozed_between,
+            "done_after": self.done_after,
+            "assigned_to_me": self.assigned_to_me,
+            "updated_before": self.updated_before,
+            "created_after": self.created_after,
+            "has_due": self.has_due,
+            "after": self.after,
+            "limit": self.limit,
+            "offset": self.offset,
+            "order_by": self.order_by,
+            "order": self.order,
+        }

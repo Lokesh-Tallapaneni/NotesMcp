@@ -104,30 +104,7 @@ class ViewsCollaborator:
         self, query: ItemQuery | None = None, *, source: str | None = None
     ) -> list[Item]:
         q = query or ItemQuery()
-        rows = await self._cache.find_item_rows(
-            source=source,
-            is_task=q.is_task,
-            done=q.done,
-            due_before=q.due_before,
-            due_after=q.due_after,
-            include_snoozed=q.include_snoozed,
-            include_archived=q.include_archived,
-            project_id=q.project_id,
-            tag_ids=frozenset(q.tag_ids) if q.tag_ids else None,
-            ready_only=q.ready_only,
-            no_project=q.no_project,
-            snoozed_between=q.snoozed_between,
-            done_after=q.done_after,
-            assigned_to_me=q.assigned_to_me,
-            updated_before=q.updated_before,
-            created_after=q.created_after,
-            has_due=q.has_due,
-            after=q.after,
-            order_by=q.order_by,
-            order=q.order,
-            limit=q.limit,
-            offset=q.offset,
-        )
+        rows = await self._cache.find_item_rows(source=source, **q.row_filters())
         return await self._items_with_tags(rows)
 
     async def _items_with_tags(self, rows: list[dict[str, Any]]) -> list[Item]:
