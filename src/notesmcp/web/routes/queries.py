@@ -12,7 +12,11 @@ from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import TagId, as_item_id, as_project_id
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Order, OrderBy
-from notesmcp.operations.serialization import serialize_agent_context, serialize_item
+from notesmcp.operations.serialization import (
+    serialize_agent_context,
+    serialize_item,
+    serialize_items_page,
+)
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.guards import require_aggregator
 from notesmcp.web.pagination import (
@@ -110,14 +114,7 @@ async def inbox(
     limit = clip_limit(limit)
     offset = clip_offset(offset)
     items = await svc.inbox()
-    window = items[offset : offset + limit]
-    truncated = len(items) > offset + limit
-    return ItemsListResponse(
-        items=[serialize_item(i) for i in window],
-        truncated=truncated,
-        total=len(items),
-        next_offset=(offset + len(window)) if truncated else None,
-    )
+    return serialize_items_page(items, offset=offset, limit=limit)
 
 
 @router.get(
@@ -172,14 +169,7 @@ async def ready_to_work(
     limit = clip_limit(limit)
     offset = clip_offset(offset)
     items = await svc.ready_to_work()
-    window = items[offset : offset + limit]
-    truncated = len(items) > offset + limit
-    return ItemsListResponse(
-        items=[serialize_item(i) for i in window],
-        truncated=truncated,
-        total=len(items),
-        next_offset=(offset + len(window)) if truncated else None,
-    )
+    return serialize_items_page(items, offset=offset, limit=limit)
 
 
 # HTTP-only.
@@ -195,14 +185,7 @@ async def stale_tasks(
     limit = clip_limit(limit)
     offset = clip_offset(offset)
     items = await svc.stale_open_tasks(min_age_days=min_age_days)
-    window = items[offset : offset + limit]
-    truncated = len(items) > offset + limit
-    return ItemsListResponse(
-        items=[serialize_item(i) for i in window],
-        truncated=truncated,
-        total=len(items),
-        next_offset=(offset + len(window)) if truncated else None,
-    )
+    return serialize_items_page(items, offset=offset, limit=limit)
 
 
 @router.get(

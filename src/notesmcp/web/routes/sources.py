@@ -33,7 +33,7 @@ from veloce import APIRouter, Body, Depends, JSONResponse, Request, Response
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.operations.serialization import (
-    serialize_item,
+    serialize_items_page,
     serialize_source_card,
     serialize_source_status,
     serialize_sync_result,
@@ -336,14 +336,7 @@ async def find_assigned_to_me(
     limit = clip_limit(limit)
     offset = clip_offset(offset)
     items = await agg.find_assigned_to_me(source=source)
-    window = items[offset : offset + limit]
-    truncated = len(items) > offset + limit
-    return ItemsListResponse(
-        items=[serialize_item(i) for i in window],
-        truncated=truncated,
-        total=len(items),
-        next_offset=(offset + len(window)) if truncated else None,
-    )
+    return serialize_items_page(items, offset=offset, limit=limit)
 
 
 # --- MCP-exposed consolidated tools ----------------------------------------

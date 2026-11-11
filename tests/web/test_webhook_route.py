@@ -295,7 +295,10 @@ def test_webhook_missing_secret_returns_503() -> None:
     )
     assert r.status_code == 503
     body = r.json()
-    assert body["error"] == "webhook_secret_required"
+    assert body["code"] == "webhook_secret_required"
+    assert "WEBHOOK_SECRET" in body["message"] and body["details"] == {
+        "source": body["details"]["source"]
+    }
 
 
 def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -332,7 +335,7 @@ def test_webhook_empty_secret_returns_503(monkeypatch: pytest.MonkeyPatch) -> No
         headers={"X-GitHub-Event": "issues"},
     )
     assert r.status_code == 503
-    assert r.json()["error"] == "webhook_secret_required"
+    assert r.json()["code"] == "webhook_secret_required"
 
 
 def _sign(secret: str, body: bytes) -> str:

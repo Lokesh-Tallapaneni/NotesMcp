@@ -24,6 +24,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Bumps `veloceframework` 0.21.0 → 0.22.0. No code changes were needed; a tool hidden by the `core`/`search` toolset filter is now also refused when called by name.
 
 ### Fixed
+- **One error envelope.** `not_aggregator`, `unknown_source` and the webhook secret refusal now use `{code, message, details}` like every other error (the webhook one was `{error, hint}`, now code `webhook_secret_required`). `credentials/trial` resolves sources through the shared registry instead of its own copy, and the four list routes share one paging helper.
 - **`doctor` could print a source's secret in clear.** Redaction used a hand-written list; it now derives the secret fields from every source's credential schema (so S3's access key id is masked too). New auth-switch reader `security/_flags.env_flag` makes every `NOTESMCP_*` auth flag accept 1 / true / yes / on (the dashboard gate used to accept only `1`).
 - **Search pages could overlap.** Results that tied on rank had no tiebreaker, so `offset` paging could repeat or skip rows; ordering now ends with the item id.
 - **Unconfigured sources were reported as synced.** Syncing a source with no credentials now returns outcome `not_configured` (also from `sync-all`, which previously omitted them); the header status says "N sources need setup"; `/readyz` counts `not_configured`; the agent briefing carries `sources_unconfigured`.

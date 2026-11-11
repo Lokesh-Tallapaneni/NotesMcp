@@ -97,8 +97,8 @@ def register_error_handlers(app: Veloce) -> None:
 
     @app.exception_handler(NotAggregatorError)
     async def _na(request: Request, exc: NotAggregatorError) -> JSONResponse:
-        return JSONResponse({"code": "not_aggregator", "message": str(exc)}, status_code=400)
+        return JSONResponse(_payload("not_aggregator", str(exc)), status_code=400)
 
     @app.exception_handler(UnknownSourceError)
     async def _us(request: Request, exc: UnknownSourceError) -> JSONResponse:
-        return JSONResponse({"code": "unknown_source", "message": str(exc)}, status_code=404)
+        return JSONResponse(_payload("unknown_source", str(exc)), status_code=404)
