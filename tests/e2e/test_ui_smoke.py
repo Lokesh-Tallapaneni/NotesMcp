@@ -349,3 +349,38 @@ async def test_upcoming_calendar_shows_tasks_overdue_banner_and_modes(seeded: Se
     assert "Overdue" in str(out["banner"]) and "Way late" in str(out["banner"])
     assert out["chip"] is True and out["agenda_has_grid"] == 0 and out["agenda_row"] is True
     assert out["week_cells"] == 7
+
+
+def _notes_pane(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes")
+        page.locator("#note-pane .empty").wait_for()
+        out["empty_list"] = page.locator("#note-list .empty").inner_text()
+        for title, body in (("Kickoff", "## Decisions\n\nShip it"), ("Reading list", "Deep Work")):
+            page.request.post(
+                f"{seeded.base_url}/api/items", data={"title": title, "body": body}, headers=hdr
+            )
+        page.reload()
+        page.locator(".note-title").wait_for()
+        out["first_open"] = page.locator(".note-title").inner_text()
+        page.get_by_role("button", name="Kickoff").click()
+        page.locator(".note-title", has_text="Kickoff").wait_for()
+        out["rendered_heading"] = page.locator("#note-pane .body h2").inner_text()
+        out["url"] = page.url
+        page.get_by_label("Filter notes").fill("zzz")
+        out["no_match"] = page.locator("#note-list .empty").inner_text()
+        page.get_by_label("Filter notes").fill("deep")
+        out["filtered"] = page.locator(".note-row").count()
+        browser.close()
+    return out
+
+
+async def test_notes_page_lists_reads_and_filters_in_place(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _notes_pane(seeded))
+    assert out["empty_list"] == "No notes yet. Press C to write one."
+    assert out["rendered_heading"] == "Decisions" and "note=" in str(out["url"])
+    assert out["no_match"] == "No matches." and out["filtered"] == 1
