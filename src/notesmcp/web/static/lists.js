@@ -4,7 +4,7 @@
   var NM = window.NM;
   var host = document.getElementById("list");
   var kind = host.getAttribute("data-kind");
-  var state = { items: [], q: "" };
+  var state = { items: [], q: "", picked: {} };
 
   var QUERY = {
     notes: "/api/find-items?is_task=false&limit=500&compact=true&order_by=updated",
@@ -35,11 +35,26 @@
   function render() {
     var list = state.items.filter(function (i) { return kind !== "archive" || i.archived; }).filter(matches);
     document.getElementById("sub").textContent = list.length + (kind === "notes" ? " notes" : kind === "archive" ? " archived" : " scheduled");
-    if (!list.length) { host.innerHTML = '<div class="empty">' + (state.q ? "No matches." : EMPTY[kind]) + "</div>"; return; }
+    if (!list.length) { host.innerHTML = '<div class="empty">' + (state.q ? "No matches." : EMPTY[kind]) + "</div>"; renderBar(); return; }
+    if (kind === "archive") { renderArchive(list); return; }
     if (kind !== "upcoming") { host.innerHTML = list.map(row).join(""); return; }
     var groups = {}, order = [];
     list.forEach(function (i) { var k = NM.day(i.due_at); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(i); });
     host.innerHTML = order.map(function (k) { return '<div class="group-head"><span>' + NM.esc(k) + '</span><span class="muted">' + groups[k].length + "</span></div>" + groups[k].map(row).join(""); }).join("");
+  }
+
+  function pickedIds() { return Object.keys(state.picked).filter(function (k) { return state.picked[k]; }); }
+  function renderBar() {
+    var bar = document.getElementById("bulk"), n = pickedIds().length;
+    if (!bar) return;
+    bar.hidden = !n; bar.style.display = n ? "flex" : "none";
+    bar.innerHTML = n ? '<b>' + n + ' selected</b><button class="btn" data-restore-picked style="color:var(--ink)">Restore</button><button class="btn quiet" data-clear-picked style="margin-left:auto;color:var(--surface)">Clear</button>' : "";
+  }
+  function renderArchive(list) {
+    host.innerHTML = '<table class="grid"><thead><tr><th style="width:36px"></th><th>Item</th><th>When</th><th>Source</th><th></th></tr></thead><tbody>' + list.map(function (i) {
+      return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.esc(i.title || "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + i.id + '">' + NM.esc(i.title || "(untitled)") + '</a></td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
+    }).join("") + "</tbody></table>";
+    renderBar();
   }
 
   function load() {
@@ -50,7 +65,19 @@
   }
 
   document.addEventListener("input", function (e) { if (e.target.id === "filter") { state.q = e.target.value; render(); } });
+  document.addEventListener("change", function (e) {
+    var id = e.target.getAttribute && e.target.getAttribute("data-pick");
+    if (id) { state.picked[id] = e.target.checked; renderBar(); }
+  });
   document.addEventListener("click", function (e) {
+    if (e.target.closest("[data-clear-picked]")) { state.picked = {}; render(); return; }
+    if (e.target.closest("[data-restore-picked]")) {
+      var ids = pickedIds();
+      Promise.all(ids.map(function (id) { return NM.api("/api/items/" + id + "/restore", { body: {} }); })).then(function () {
+        state.picked = {}; NM.toast("Restored " + ids.length + (ids.length === 1 ? " item" : " items")); load(); NM.refreshNav();
+      }).catch(function (err) { NM.toast(err.message); load(); });
+      return;
+    }
     var b = e.target.closest("[data-restore]");
     if (!b) return;
     b.disabled = true;

@@ -274,3 +274,36 @@ def _inbox_tabs(seeded: Seeded) -> list[str]:
 async def test_inbox_has_filter_tabs(seeded: Seeded) -> None:
     tabs = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_tabs(seeded))
     assert [t.rstrip("0123456789") for t in tabs] == ["All", "Agent changes", "Sources", "Due"]
+
+
+def _archive_bulk_restore(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        for title in ("Old A", "Old B"):
+            made = page.request.post(
+                f"{seeded.base_url}/api/items", data={"title": title}, headers=hdr
+            ).json()["id"]
+            page.request.post(f"{seeded.base_url}/api/items/{made}/archive", data={}, headers=hdr)
+        page.goto(f"{seeded.base_url}/archive")
+        page.locator("#list table").wait_for()
+        out["bar_hidden_initially"] = not page.locator("#bulk").is_visible()
+        out["headers"] = page.locator("#list th").all_inner_texts()
+        page.get_by_label("Select Old A").check()
+        page.get_by_label("Select Old B").check()
+        out["bar_text"] = page.locator("#bulk").inner_text()
+        page.get_by_role("button", name="Restore", exact=True).first.click()
+        page.locator("#list .empty").wait_for()
+        out["after"] = page.locator("#list .empty").inner_text()
+        browser.close()
+    return out
+
+
+async def test_archive_selects_and_restores_in_bulk(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_bulk_restore(seeded))
+    assert out["bar_hidden_initially"] is True
+    assert out["headers"] == ["", "Item", "When", "Source", ""]
+    assert "2 selected" in str(out["bar_text"])
+    assert out["after"] == "Nothing archived."
