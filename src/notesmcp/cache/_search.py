@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+from collections.abc import Collection
 from contextlib import _AsyncGeneratorContextManager
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +16,15 @@ from notesmcp.cache._types import FtsStatus, SearchFilters
 logger = logging.getLogger(__name__)
 
 _FTS_TOKEN = re.compile(r"[^\W_]+", flags=re.UNICODE)
+
+
+def _mark_title(title: str, text: str) -> str:
+    """The title with the first occurrence of ``text`` wrapped in ``[`` / ``]``."""
+    at = title.lower().find(text.strip().lower())
+    if at < 0:
+        return title
+    end = at + len(text.strip())
+    return f"{title[:at]}[{title[at:end]}]{title[end:]}"
 
 
 def _fts_query(text: str) -> str:
@@ -113,7 +123,36 @@ class SearchMixin:
 
         ``[`` / ``]`` mark matched terms. The snippet comes from whichever column matched best,
         so title-only and id-only matches get one too.
+
+        The index stems the query as well as the text, so a typed prefix such as ``pay`` becomes
+        ``pai`` and misses ``payment``. When the first page has room left, items whose title
+        contains the text are appended after the ranked hits.
         """
+        hits = await self._ranked_hits(
+            text, limit=limit, offset=offset, source=source, filters=filters
+        )
+        if offset or len(hits) >= limit or not _fts_query(text):
+            return hits
+        found = {row["id"] for row, _ in hits}
+        extra = await self._list_matching(
+            text,
+            limit=limit - len(hits),
+            source=source,
+            filters=filters,
+            title_only=True,
+            exclude_ids=found,
+        )
+        return [*hits, *((row, _mark_title(row["title"], text)) for row in extra)]
+
+    async def _ranked_hits(
+        self,
+        text: str,
+        *,
+        limit: int,
+        offset: int,
+        source: str | None,
+        filters: SearchFilters | None,
+    ) -> list[tuple[dict[str, Any], str]]:
         sanitized = _fts_query(text)
         if not sanitized:
             rows = await self._list_matching(
@@ -169,6 +208,8 @@ class SearchMixin:
         source: str | None,
         offset: int = 0,
         filters: SearchFilters | None = None,
+        title_only: bool = False,
+        exclude_ids: Collection[str] = (),
     ) -> list[dict[str, Any]]:
         """Substring match (wildcards in user text escaped) or, with no text, filters only."""
         conn = self._require_conn()
@@ -177,8 +218,15 @@ class SearchMixin:
         if text.strip():
             escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             like = f"%{escaped}%"
-            sql += " AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
-            params += [like, like]
+            if title_only:
+                sql += " AND title LIKE ? ESCAPE '\\'"
+                params.append(like)
+            else:
+                sql += " AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
+                params += [like, like]
+        if exclude_ids:
+            sql += f" AND id NOT IN ({','.join('?' * len(exclude_ids))})"
+            params.extend(exclude_ids)
         if source is not None:
             sql += " AND source = ?"
             params.append(source)

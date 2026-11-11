@@ -16,7 +16,7 @@
 <div id="top"></div>
 {% if nav == 'inbox' %}<div class="tabs" role="tablist" id="tabs" aria-label="Inbox filters" style="margin-bottom:14px"></div>{% endif %}
 <div id="err" class="due-over" role="alert"></div>
-<section class="panel" style="overflow:hidden" aria-live="polite">
+<section{% if nav != 'search' %} class="panel" style="overflow:hidden"{% endif %} aria-live="polite">
   <div id="list" data-kind="{{ "connect" if view_title == "Connect a source" else nav }}"><div class="empty">{% if nav == 'search' %}Type a query.{% else %}Loading…{% endif %}</div></div>
 </section>
 {% endblock %}
