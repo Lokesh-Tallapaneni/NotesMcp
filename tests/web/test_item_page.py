@@ -89,3 +89,21 @@ def test_graph_view_reports_parents_dependencies_and_status(client: TestClient) 
 
 def test_graph_view_is_empty_for_a_fresh_workspace(client: TestClient) -> None:  # noqa: F811
     assert client.get("/api/graph-view").json() == {"nodes": [], "blocks": []}
+
+
+def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestClient) -> None:  # noqa: F811
+    from datetime import UTC, datetime, timedelta
+
+    late = client.post("/api/items", json={"title": "Late", "is_task": True}).json()["id"]
+    client.patch(
+        f"/api/items/{late}", json={"due": (datetime.now(UTC) - timedelta(days=2)).isoformat()}
+    )
+    ok = client.post("/api/items", json={"title": "Fine", "is_task": True}).json()["id"]
+    done = client.post("/api/items", json={"title": "Done", "is_task": True}).json()["id"]
+    client.post(f"/api/items/{done}/done", json={})
+    target = client.post("/api/items", json={"title": "Target", "is_task": True}).json()["id"]
+    for blocker in (late, ok):
+        client.post("/api/add-dependency", json={"blocker_id": blocker, "blocked_id": target})
+    waits = client.get(f"/api/items/{target}/view").json()["relationships"]["waits_on"]
+    assert {n["title"]: n["status"] for n in waits} == {"Late": "overdue", "Fine": "open"}
+    assert client.get(f"/api/items/{done}/view").json()["relationships"]["waits_on"] == []
