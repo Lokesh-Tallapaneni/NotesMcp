@@ -61,17 +61,18 @@ def test_tokenless_requests_use_the_address_bucket(monkeypatch: pytest.MonkeyPat
     assert _register(client, first) == 200
 
 
-def test_invalid_tokens_fall_back_to_the_address_bucket(
+def test_invalid_tokens_are_rejected_before_any_bucket(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _first, _second = _client(monkeypatch)
+
+    assert [_register(client, _random_token()) for _ in range(_LIMIT + 1)] == [401] * (_LIMIT + 1)
+
+
+def test_invalid_tokens_neither_spend_nor_refill_the_address_bucket(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, _first, _second = _client(monkeypatch)
 
+    assert [_register(client, _random_token()) for _ in range(5)] == [401] * 5
     assert [_register(client, None) for _ in range(_LIMIT)] == [200] * _LIMIT
-    assert _register(client, _random_token()) == 429
-
-
-def test_invalid_tokens_cannot_mint_fresh_buckets(monkeypatch: pytest.MonkeyPatch) -> None:
-    client, _first, _second = _client(monkeypatch)
-
-    statuses = [_register(client, _random_token()) for _ in range(_LIMIT + 1)]
-    assert statuses == [200] * _LIMIT + [429]
+    assert _register(client, None) == 429
+    assert _register(client, _random_token()) == 401

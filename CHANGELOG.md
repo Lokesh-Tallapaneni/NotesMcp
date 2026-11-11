@@ -38,6 +38,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Bumps `veloceframework` 0.21.0 → 0.22.0. No code changes were needed; a tool hidden by the `core`/`search` toolset filter is now also refused when called by name.
 
 ### Fixed
+- **A bad API key on loopback is rejected:** a request from the same machine that presents an invalid or revoked token now gets 401 `invalid_api_key` instead of silently running as local admin; requests with no token are unchanged (`readability-maintainability-review.md` Theme 3).
+- **Per-backend and local SQLite writes are atomic:** replacing an item's tags (`set_item_tag_ids`) and creating or updating an item with its tags now run in one transaction, so a failure part-way no longer loses tags or leaves a half-saved item.
+- `AggregatorService.update_item` has a typed signature again, `ItemService.sync_status` raises `ValidationError` instead of a bare `AttributeError`, and the never-produced `skipped_auth_locked` sync outcome and an unused trusted-proxy helper are removed.
 - **One error envelope.** `not_aggregator`, `unknown_source` and the webhook secret refusal now use `{code, message, details}` like every other error (the webhook one was `{error, hint}`, now code `webhook_secret_required`). `credentials/trial` resolves sources through the shared registry instead of its own copy, and the four list routes share one paging helper.
 - **`doctor` could print a source's secret in clear.** Redaction used a hand-written list; it now derives the secret fields from every source's credential schema (so S3's access key id is masked too). New auth-switch reader `security/_flags.env_flag` makes every `NOTESMCP_*` auth flag accept 1 / true / yes / on (the dashboard gate used to accept only `1`).
 - **Search pages could overlap.** Results that tied on rank had no tiebreaker, so `offset` paging could repeat or skip rows; ordering now ends with the item id.

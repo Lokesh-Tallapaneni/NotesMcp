@@ -552,12 +552,12 @@ class PerBackendSqliteCache(SqliteCacheBase):
     async def set_item_tag_ids(self, item_id: str, tag_ids: set[str]) -> None:
         """Replace the full tag set for an item in one transaction."""
         item_tags = f"{self._TABLE_PREFIX}_item_tags"
-        conn = self._require_conn()
-        await conn.execute(f"DELETE FROM {item_tags} WHERE item_id = ?", (item_id,))
-        await conn.executemany(
-            f"INSERT INTO {item_tags}(item_id, tag_id) VALUES (?, ?)",
-            [(item_id, tid) for tid in tag_ids],
-        )
+        async with self.transaction() as conn:
+            await conn.execute(f"DELETE FROM {item_tags} WHERE item_id = ?", (item_id,))
+            await conn.executemany(
+                f"INSERT INTO {item_tags}(item_id, tag_id) VALUES (?, ?)",
+                [(item_id, tid) for tid in tag_ids],
+            )
 
     async def get_item_tag_ids(self, item_id: str) -> frozenset[str]:
         """Return the tag-id set attached to `item_id`."""
