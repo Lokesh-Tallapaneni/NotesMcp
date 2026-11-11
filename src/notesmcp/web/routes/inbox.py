@@ -37,6 +37,40 @@ async def list_changes(agg: _Agg, limit: int = 100) -> dict[str, Any]:
     }
 
 
+@router.get("/api/activity-feed")
+async def activity_feed(
+    agg: _Agg, limit: int = 50, offset: int = 0, days: int = 30
+) -> dict[str, Any]:
+    """Every logged change (who, what, when, diff, review state), newest first."""
+    from datetime import UTC, datetime, timedelta
+
+    limit = max(1, min(limit, 200))
+    since = datetime.now(UTC) - timedelta(days=max(1, min(days, 365)))
+    rows = await agg.cache.list_changes(limit=limit + 1, offset=max(0, offset), since=since)
+    human = set(agg.cache.HUMAN_ACTORS)
+    return {
+        "has_more": len(rows) > limit,
+        "events": [
+            {
+                "id": r["id"],
+                "item_id": r["item_id"],
+                "item_title": r["item_title"],
+                "source": r["item_source"],
+                "op": r["op"],
+                "actor": r["actor_label"],
+                "is_agent": r["actor_prefix"] not in human,
+                "at": r["at"],
+                "diff": json.loads(r["diff"]) if r["diff"] else None,
+                "review": r["review_state"],
+                "revertable": bool(r["diff"])
+                and r["reviewed_at"] is None
+                and r["actor_prefix"] not in human,
+            }
+            for r in rows[:limit]
+        ],
+    }
+
+
 @router.post("/api/inbox/changes/{change_id}/accept")
 async def accept_change(agg: _Agg, change_id: int) -> dict[str, bool]:
     await agg.accept_change(change_id)

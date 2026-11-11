@@ -125,6 +125,21 @@ class ChangesMixin:
         )
         return cur.rowcount > 0
 
+    async def list_changes(
+        self, *, limit: int = 50, offset: int = 0, since: datetime | None = None
+    ) -> list[dict[str, Any]]:
+        """The change log newest first, joined with item titles, for the Activity page."""
+        conn = self._require_conn()
+        where, params = "", []
+        if since is not None:
+            where, params = "WHERE c.at >= ?", [since.isoformat()]
+        async with conn.execute(
+            "SELECT c.*, i.title AS item_title, i.source AS item_source FROM item_changes c "
+            f"LEFT JOIN items i ON i.id = c.item_id {where} ORDER BY c.id DESC LIMIT ? OFFSET ?",
+            (*params, limit, offset),
+        ) as cur:
+            return [dict(r) async for r in cur]
+
     async def changes_by_actor_since(self, since: datetime) -> dict[str, int]:
         """``{actor_prefix: number of logged changes}`` made at or after ``since``."""
         conn = self._require_conn()

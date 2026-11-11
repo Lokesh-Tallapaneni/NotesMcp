@@ -168,3 +168,38 @@ def test_connected_keys_report_changes_toolset_and_pending_reviews(client: TestC
     assert by_label["idle-phone"]["changes_today"] == 0
     assert data["changes_week"] == 2 and data["pending_review"] == 2
     assert data["toolset"] in {"full", "core", "search"}
+
+
+def test_activity_feed_lists_people_and_agents_with_diffs(client: TestClient) -> None:  # noqa: F811
+    item = _make(client, "Plan")
+    client.patch(f"/api/items/{item}", json={"title": "Plan B"}, headers=_agent(client))
+    feed = client.get("/api/activity-feed").json()
+    assert feed["has_more"] is False
+    by_op = {(e["op"], e["is_agent"]): e for e in feed["events"]}
+    assert ("add_item", False) in by_op and ("update_item", True) in by_op
+    agent_edit = by_op[("update_item", True)]
+    assert agent_edit["diff"] == {"title": ["Plan", "Plan B"]}
+    assert agent_edit["revertable"] is True and agent_edit["review"] is None
+    assert by_op[("add_item", False)]["revertable"] is False
+
+
+def test_activity_feed_pages_and_validates_bounds(client: TestClient) -> None:  # noqa: F811
+    for n in range(5):
+        _make(client, f"n{n}")
+    first = client.get("/api/activity-feed?limit=3").json()
+    assert len(first["events"]) == 3 and first["has_more"] is True
+    rest = client.get("/api/activity-feed?limit=3&offset=3").json()
+    assert len(rest["events"]) == 2 and rest["has_more"] is False
+    clamped = client.get("/api/activity-feed?limit=9999&offset=-5&days=0").json()
+    assert len(clamped["events"]) == 5
+
+
+def test_activity_feed_marks_reviewed_changes(client: TestClient) -> None:  # noqa: F811
+    item = _make(client, "Plan")
+    client.patch(f"/api/items/{item}", json={"title": "x"}, headers=_agent(client))
+    events = client.get("/api/activity-feed").json()["events"]
+    change = next(e for e in events if e["is_agent"])
+    _as_local(client, f"/api/inbox/changes/{change['id']}/revert")
+    events = client.get("/api/activity-feed").json()["events"]
+    after = [next(e for e in events if e["id"] == change["id"])]
+    assert after[0]["review"] == "reverted" and after[0]["revertable"] is False
