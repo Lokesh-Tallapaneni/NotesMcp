@@ -1,0 +1,117 @@
+/* Upcoming: week / month / agenda over the due-dated tasks, one fetch per range, no page reloads. */
+(function () {
+  "use strict";
+  var NM = window.NM;
+  var $ = function (id) { return document.getElementById(id); };
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  var state = { mode: "month", anchor: startOfDay(new Date()), tasks: [], overdue: [], undated: 0 };
+
+  function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+  function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return startOfDay(x); }
+  function key(d) { return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+  function mondayOf(d) { return addDays(d, -((d.getDay() + 6) % 7)); }
+
+  function range() {
+    if (state.mode === "week") { var w = mondayOf(state.anchor); return [w, addDays(w, 7)]; }
+    if (state.mode === "month") {
+      var first = new Date(state.anchor.getFullYear(), state.anchor.getMonth(), 1);
+      var gridStart = mondayOf(first);
+      return [gridStart, addDays(gridStart, 42)];
+    }
+    var t = startOfDay(new Date());
+    return [t, addDays(t, 60)];
+  }
+
+  function load() {
+    var r = range(), today = startOfDay(new Date());
+    var q = "&limit=500&order_by=due&order=asc";
+    return Promise.all([
+      NM.api("/api/find-items?is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(r[0].toISOString()) + "&due_before=" + encodeURIComponent(r[1].toISOString()) + q),
+      NM.api("/api/find-items?is_task=true&done=false&has_due=true&due_before=" + encodeURIComponent(today.toISOString()) + q),
+      NM.api("/api/find-items?is_task=true&done=false&has_due=false&limit=500&compact=true"),
+    ]).then(function (res) {
+      state.tasks = res[0].items; state.overdue = res[1].items; state.undated = res[2].items.length;
+      render();
+    }).catch(function (e) {
+      $("cal").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
+      var b = $("retry"); if (b) b.addEventListener("click", load);
+    });
+  }
+
+  function chip(i) {
+    return '<a class="cal-chip' + (i.status === "waiting" ? " wait" : "") + '" href="/item/' + i.id + '" title="' + NM.esc(i.title) + '">' + NM.esc(i.title) + "</a>";
+  }
+
+  function byDay() {
+    var m = {};
+    state.tasks.forEach(function (i) { var k = key(new Date(i.due_at)); (m[k] = m[k] || []).push(i); });
+    return m;
+  }
+
+  function grid() {
+    var r = range(), days = byDay(), today = key(new Date()), n = state.mode === "week" ? 7 : 42, out = "";
+    WEEKDAYS.forEach(function (d) { out += '<div class="cal-head">' + d + "</div>"; });
+    for (var i = 0; i < n; i++) {
+      var d = addDays(r[0], i), inMonth = state.mode === "week" || d.getMonth() === state.anchor.getMonth();
+      var items = days[key(d)] || [];
+      out += '<div class="cal-cell' + (inMonth ? "" : " out") + '"><span class="cal-num' + (key(d) === today ? " today" : "") + '">' + d.getDate() + "</span>" + items.slice(0, 3).map(chip).join("") + (items.length > 3 ? '<span class="meta">+' + (items.length - 3) + " more</span>" : "") + "</div>";
+    }
+    return '<div class="cal-grid" role="grid" aria-label="Due dates">' + out + "</div>";
+  }
+
+  function agenda() {
+    if (!state.tasks.length) return '<div class="panel"><div class="empty">Nothing scheduled in the next 60 days.</div></div>';
+    var groups = {}, order = [];
+    state.tasks.forEach(function (i) { var k = NM.day(i.due_at); if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(i); });
+    return '<section class="panel" style="overflow:hidden">' + order.map(function (k) { return '<div class="group-head"><span>' + NM.esc(k) + '</span><span class="muted">' + groups[k].length + "</span></div>" + groups[k].map(row).join(""); }).join("") + "</section>";
+  }
+
+  function row(i) {
+    return '<div class="row" style="padding:8px 14px">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + i.id + '">' + NM.esc(i.title) + '</a><div class="meta">' + NM.srcTag(i.source, "") + '</div></div><span class="nums">' + NM.esc(NM.day(i.due_at)) + "</span></div>";
+  }
+
+  function nextDays() {
+    var end = addDays(startOfDay(new Date()), 14);
+    var list = state.tasks.filter(function (i) { var d = new Date(i.due_at); return d >= startOfDay(new Date()) && d < end; });
+    return '<aside class="panel" style="padding:16px;align-self:start"><div class="section-head"><h2 class="h2">Next 14 days</h2><span class="meta">' + list.length + (list.length === 1 ? " task" : " tasks") + "</span></div>" +
+      (list.length ? list.map(row).join("") : '<p class="muted">Nothing due.</p>') + '<p class="meta" style="margin-top:12px">Moving a synced task changes its due date at the source. Read-only sources cannot be moved.</p></aside>';
+  }
+
+  function banner() {
+    if (!state.overdue.length) return "";
+    return '<div class="agent-note" style="margin:0 0 16px;background:var(--signal-soft,#fbe9e7)" role="status"><b style="color:var(--signal)">Overdue · ' + state.overdue.length + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="link" href="/item/' + i.id + '">' + NM.esc(i.title) + "</a>"; }).join(" · ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + " more" : "") + "</div>";
+  }
+
+  function title() {
+    if (state.mode === "month") return MONTHS[state.anchor.getMonth()] + " " + state.anchor.getFullYear();
+    if (state.mode === "week") { var w = mondayOf(state.anchor); return w.getDate() + " " + MONTHS[w.getMonth()].slice(0, 3) + " – " + addDays(w, 6).getDate() + " " + MONTHS[addDays(w, 6).getMonth()].slice(0, 3); }
+    return "Next 60 days";
+  }
+
+  function render() {
+    $("sub").textContent = state.tasks.length + (state.tasks.length === 1 ? " task" : " tasks") + " with due dates in this view · " + state.undated + " more have none";
+    $("cal-title").textContent = title();
+    document.querySelectorAll("[data-cal-mode]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cal-mode") === state.mode ? "true" : "false"); });
+    $("cal-nav").hidden = state.mode === "agenda";
+    $("cal").innerHTML = banner() + '<div class="cal-layout">' + (state.mode === "agenda" ? agenda() : grid()) + nextDays() + "</div>";
+  }
+
+  function step(n) {
+    if (state.mode === "week") state.anchor = addDays(state.anchor, 7 * n);
+    else state.anchor = new Date(state.anchor.getFullYear(), state.anchor.getMonth() + n, 1);
+    load();
+  }
+
+  document.addEventListener("click", function (e) {
+    var m = e.target.closest("[data-cal-mode]");
+    if (m) { state.mode = m.getAttribute("data-cal-mode"); state.anchor = startOfDay(new Date()); load(); return; }
+    var s = e.target.closest("[data-cal-step]");
+    if (s) { step(parseInt(s.getAttribute("data-cal-step"), 10)); return; }
+    if (e.target.closest("[data-cal-today]")) { state.anchor = startOfDay(new Date()); load(); }
+  });
+
+  load();
+  var refresh = NM.live(load, 60000);
+  document.addEventListener("nm:changed", refresh);
+})();
