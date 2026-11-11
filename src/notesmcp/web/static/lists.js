@@ -1,4 +1,4 @@
-/* Notes and Archive: one fetch each from the item APIs, filtered and rendered in place. */
+/* Archive: one fetch each from the item APIs, filtered and rendered in place. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -7,11 +7,9 @@
   var state = { items: [], q: "", picked: {} };
 
   var QUERY = {
-    notes: "/api/find-items?is_task=false&limit=500&compact=true&order_by=updated",
     archive: "/api/find-items?include_archived=true&limit=500&compact=true&order_by=updated",
   };
   var EMPTY = {
-    notes: "No notes yet. Press C to write one.",
     archive: "Nothing archived.",
   };
 
@@ -21,17 +19,16 @@
   }
 
   function row(i) {
-    var snippet = kind === "notes" && i.body ? '<div class="meta" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + NM.esc(i.body.replace(/\s+/g, " ").slice(0, 140)) + "</div>" : "";
     var right = "";
     if (kind === "archive") right = '<button class="btn" data-restore="' + i.id + '">Restore</button>';
     else right = '<span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span>";
-    var lead = kind === "notes" ? '<span class="st st-open" aria-hidden="true"></span>' : NM.status(i.done ? "done" : "open");
-    return '<div class="row" style="padding:8px 14px">' + (kind === "notes" ? "" : lead) + '<div class="grow"><a class="title" href="/item/' + i.id + '">' + NM.esc(i.title || "(untitled)") + "</a>" + snippet + '<div class="meta">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
+    var lead = NM.status(i.done ? "done" : "open");
+    return '<div class="row" style="padding:8px 14px">' + lead + '<div class="grow"><a class="title" href="/item/' + i.id + '">' + NM.esc(i.title || "(untitled)") + "</a>" + '<div class="meta">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
   }
 
   function render() {
     var list = state.items.filter(function (i) { return kind !== "archive" || i.archived; }).filter(matches);
-    document.getElementById("sub").textContent = list.length + (kind === "notes" ? " notes" : " archived");
+    document.getElementById("sub").textContent = list.length + " archived";
     if (!list.length) { host.innerHTML = '<div class="empty">' + (state.q ? "No matches." : EMPTY[kind]) + "</div>"; renderBar(); return; }
     if (kind === "archive") { renderArchive(list); return; }
     host.innerHTML = list.map(row).join("");

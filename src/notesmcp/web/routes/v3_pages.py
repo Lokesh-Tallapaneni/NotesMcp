@@ -64,7 +64,7 @@ async def tasks_page(request: Request) -> Response:
 
 @router.get("/notes")
 async def notes_page(request: Request) -> Response:
-    return _page(request, "listpage.html", "Notes", "notes")
+    return _page(request, "notespage.html", "Notes", "notes")
 
 
 @router.get("/upcoming")
