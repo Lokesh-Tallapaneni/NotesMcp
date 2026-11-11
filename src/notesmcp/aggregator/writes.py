@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -16,7 +16,9 @@ from notesmcp.aggregator._row import (
     row_to_project,
     row_to_tag,
 )
+from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
+from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
     AdapterError,
     BlockedByDependenciesError,
@@ -55,8 +57,6 @@ if TYPE_CHECKING:
 WIKILINK_ORIGIN = "wikilink"
 
 logger = logging.getLogger(__name__)
-
-Clock = Callable[[], datetime]
 
 
 def _coerce_link_type(value: LinkType | str) -> LinkType:
@@ -223,7 +223,7 @@ class WritesCollaborator:
         cache: UnifiedCache,
         sources: dict[str, SourceProvider],
         clock: Clock,
-        locks: dict[str, asyncio.Lock],
+        locks: LockRegistry,
         sync: SyncCollaborator,
     ) -> None:
         self._cache = cache
@@ -285,7 +285,7 @@ class WritesCollaborator:
 
     def _lock(self, source: str) -> asyncio.Lock:
         """Per-source write lock (created on demand for sources not configured at startup)."""
-        return self._locks.setdefault(source, asyncio.Lock())
+        return self._locks[source]
 
     @staticmethod
     def _check_expected(row: dict[str, Any], expected: datetime | None) -> None:

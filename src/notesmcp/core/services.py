@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import (
     BlockedByDependenciesError,
     ValidationError,
@@ -33,12 +34,6 @@ from notesmcp.core.views import (
     classify_activity,
 )
 
-Clock = Callable[[], datetime]
-
-
-def _default_clock() -> datetime:
-    return datetime.now(UTC)
-
 
 def _reject_cross_source(source: str | None) -> None:
     """Single-backend ItemService only knows the local pseudo-source."""
@@ -55,9 +50,7 @@ def _reject_cross_source(source: str | None) -> None:
 class ItemService:
     """Application service for item capture and editing use-cases."""
 
-    def __init__(
-        self, *, adapter: StorageAdapter | RemoteAdapter, clock: Clock = _default_clock
-    ) -> None:
+    def __init__(self, *, adapter: StorageAdapter | RemoteAdapter, clock: Clock = utc_now) -> None:
         self._adapter: StorageAdapter | RemoteAdapter = adapter
         self._clock = clock
 

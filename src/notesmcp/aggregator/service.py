@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkResult, BulkSkip
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
+from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import (
     LOCAL_SOURCE,
     Comment,
@@ -31,10 +32,11 @@ from notesmcp.aggregator.provider import (
     WebhookResult,
 )
 from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
-from notesmcp.aggregator.sync import Clock, SyncCollaborator
+from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.cache.unified import SearchFilters
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import (
@@ -65,10 +67,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _default_clock() -> datetime:
-    return datetime.now(UTC)
-
-
 class AggregatorService:
     def __init__(
         self,
@@ -77,14 +75,14 @@ class AggregatorService:
         sources: dict[str, SourceProvider],
         settings: Settings,
         credential_store: CredentialStore,
-        clock: Clock = _default_clock,
+        clock: Clock = utc_now,
     ) -> None:
         self._cache = cache
         self._sources = sources
         self._settings = settings
         self._credential_store = credential_store
         self._clock = clock
-        self._locks: dict[str, asyncio.Lock] = {n: asyncio.Lock() for n in sources}
+        self._locks = LockRegistry(sources)
         self._background_sync: BackgroundSync | None = None
         self._events = EventBus()
         self._sync = SyncCollaborator(

@@ -18,6 +18,7 @@ from notesmcp.aggregator._row import (
 )
 from notesmcp.aggregator.provider import SourceCard
 from notesmcp.cache.unified import NO_LIMIT, SearchFilters
+from notesmcp.core.clock import Clock
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
@@ -39,7 +40,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-Clock = Callable[[], datetime]
 
 # Caps on agent_context() bucket sizes — keeps the briefing payload bounded.
 AGENT_CONTEXT_PRIMARY_CAP = 50
