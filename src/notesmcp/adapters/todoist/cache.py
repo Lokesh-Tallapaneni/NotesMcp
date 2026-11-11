@@ -45,10 +45,8 @@ class _Cache(PerBackendSqliteCache):
             row,
         )
 
-    # get_item_row / set_item_archived hoisted to PerBackendSqliteCache (F5)
-
     async def get_item_id_by_external_id(self, external_id: str) -> str | None:
-        """Return the local item id for a Todoist item id, or None. F6."""
+        """Return the local item id for a Todoist item id, or None."""
         conn = self._require_conn()
         async with conn.execute("SELECT id FROM td_items WHERE td_id = ?", (external_id,)) as cur:
             row = await cur.fetchone()
@@ -74,7 +72,7 @@ class _Cache(PerBackendSqliteCache):
         )
 
     async def get_project_id_by_external_id(self, external_id: str) -> str | None:
-        """Return the local project id for a Todoist project id, or None. F6."""
+        """Return the local project id for a Todoist project id, or None."""
         conn = self._require_conn()
         async with conn.execute(
             "SELECT id FROM td_projects WHERE td_id = ?", (external_id,)
@@ -100,9 +98,6 @@ class _Cache(PerBackendSqliteCache):
             row,
         )
 
-    # get_tag_id_by_name / get_tag_name / set_item_tag_ids / get_item_tag_ids
-    # hoisted to PerBackendSqliteCache (F5).
-
     # Dependencies --------------------------------------------------------
     async def add_dependency(
         self, blocker_id: str, blocked_id: str, *, source: str = "user"
@@ -121,7 +116,3 @@ class _Cache(PerBackendSqliteCache):
             "DELETE FROM td_dependencies WHERE blocked_id = ? AND source = 'subtask'",
             (blocked_id,),
         )
-
-    # list_project_rows / list_tag_rows / get_sync_state / set_sync_state
-    # hoisted to PerBackendSqliteCache (F5). The previous drift on the
-    # todoist copy (`VALUES(?, ?)` without a space) is gone — one impl now.

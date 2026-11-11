@@ -472,7 +472,5 @@ class GitHubAdapter:
             raise NotFoundError(f"project {project_id} not found")
         return gh_id
 
-    # _resolve_label_names hoisted to PerBackendSqliteCache.resolve_tag_names (F19)
-
 
 __all__ = ["GitHubAdapter"]

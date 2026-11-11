@@ -79,7 +79,7 @@ def configure_logging(*, level: str = "INFO", fmt: Literal["text", "json"] = "te
     root.addHandler(handler)
     root.setLevel(level)
     _installed_handler = handler
-    # F7: derive adapter loggers from the SourceName enum + local-storage
+    # Derive adapter loggers from the SourceName enum + local-storage
     # backends. Adding a new source means adding one enum member, not
     # remembering to update this tuple.
     from notesmcp.core.models import SourceName

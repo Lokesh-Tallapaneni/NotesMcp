@@ -146,16 +146,11 @@ class LinkType(StrEnum):
 
 DEFAULT_LINK_TYPE: Final[LinkType] = LinkType.RELATED_TO
 
-# Backwards-compatibility shim for callers that previously did
-# `link_type in LINK_TYPES` against the old frozenset. StrEnum membership
-# accepts string values, so this remains a drop-in replacement.
-LINK_TYPES: Final[frozenset[str]] = frozenset(member.value for member in LinkType)
-
 
 class SourceName(StrEnum):
     """Canonical name for a source registered in the aggregator.
 
-    Every source (@source_provider decorated adapter) registers under one of
+    Every source listed in sources/_registry.py registers under one of
     these names. `local` is the SQLite/Postgres backed aggregator adapter;
     the rest are external providers. Values match what appears on the wire
     (settings, API responses, MCP tool arguments), so StrEnum-vs-string

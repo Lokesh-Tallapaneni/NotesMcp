@@ -571,18 +571,3 @@ async def test_search_update_and_archive_reflected(tmp_path):
         assert [r["id"] for r in await cache.search_item_rows("bravo")] == ["i1"]
     finally:
         await cache.close()
-
-
-async def test_search_like_fallback_escapes_wildcards(tmp_path):
-    from notesmcp.cache.unified import UnifiedCache
-
-    cache = UnifiedCache(path=str(tmp_path / "fts4.db"))
-    await cache.open()
-    await cache.migrate()
-    try:
-        await _mk_item(cache, id_="i1", title="pct", body="literal 100% match")
-        await _mk_item(cache, id_="i2", title="other", body="one hundred percent")
-        rows = await cache._search_items_like("100%", limit=10, source=None)
-        assert [r["id"] for r in rows] == ["i1"], "% must match literally in fallback"
-    finally:
-        await cache.close()

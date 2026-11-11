@@ -150,7 +150,7 @@ class BlobSource(BaseSource):
 
         # validate_required raised CredentialValidationError above if any
         # required field was None — cast narrows for mypy without an assert
-        # that would vanish under `python -O` (F13).
+        # that would vanish under `python -O`.
         token = cast(str, creds["token"])
         store = _DropboxStore(
             token=token,
@@ -167,7 +167,7 @@ class BlobSource(BaseSource):
         from notesmcp.adapters.blob.s3_store import _S3Store
 
         # validate_required already rejected None for these — cast narrows
-        # for mypy (F13).
+        # for mypy.
         bucket = cast(str, creds["bucket"])
         region = cast(str, creds["region"])
         access_key_id = cast(str, creds["access_key_id"])
@@ -189,7 +189,7 @@ class BlobSource(BaseSource):
         GDRIVE_CREDENTIAL_SCHEMA.validate_required(creds)
         from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
 
-        # validate_required already rejected None — cast narrows for mypy (F13).
+        # validate_required already rejected None — cast narrows for mypy.
         token = cast(str, creds["token"])
         file_id = cast(str, creds["file_id"])
         store = _GoogleDriveStore(

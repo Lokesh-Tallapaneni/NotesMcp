@@ -79,11 +79,9 @@ class HealthCheck:
 class SourceProvider(Protocol):
     """Every source implements this — reads, sync, health, identity.
 
-    Write and webhook support are separate capability protocols
-    (``WritableSource``, ``LabelableSource``, ``WebhookAcceptingSource``);
-    F11 split them out so the aggregator can narrow via ``isinstance``
-    instead of probing via ``getattr(source, op, None)``, and so a source
-    that only reads is not required to fake unsupported write methods.
+    Optional abilities (comment reads, remote search, webhooks) are separate capability
+    protocols below; write verbs are looked up by name on the source, and a source without one
+    surfaces as a read-only error.
     """
 
     name: SourceName
@@ -107,14 +105,10 @@ class SourceProvider(Protocol):
 
 
 # ---------------------------------------------------------------------------
-# Capability protocols (F11)
+# Capability protocols
 # ---------------------------------------------------------------------------
 #
-# The aggregator narrows via ``isinstance`` on these instead of probing by
-# string with ``getattr(source, op, None)``. A source that declares itself
-# WritableSource but misses `set_body` fails mypy at the source itself —
-# the type checker stops being told to accept a claim the runtime later
-# refutes. Absence is still surfaced by the aggregator as ReadOnlyError.
+# The aggregator narrows with ``isinstance`` on these optional abilities.
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,39 +149,6 @@ class CommentReadableSource(Protocol):
 
 
 @runtime_checkable
-class WritableSource(Protocol):
-    """A source that can push edits back to the remote system."""
-
-    async def mark_done(self, *, external_id: str, external_url: str | None) -> None: ...
-    async def mark_undone(self, *, external_id: str, external_url: str | None) -> None: ...
-    async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None: ...
-    async def set_due(
-        self, *, external_id: str, external_url: str | None, due_at: datetime | None
-    ) -> None: ...
-    async def add_comment(
-        self, *, external_id: str, external_url: str | None, body: str
-    ) -> None: ...
-    async def set_assignee(
-        self, *, external_id: str, external_url: str | None, assignee: str | None
-    ) -> None: ...
-    async def set_remote_status(
-        self, *, external_id: str, external_url: str | None, status: str
-    ) -> None: ...
-
-
-@runtime_checkable
-class LabelableSource(Protocol):
-    """A source that can add or remove labels/tags on remote items."""
-
-    async def add_remote_label(
-        self, *, external_id: str, external_url: str | None, label: str
-    ) -> None: ...
-    async def remove_remote_label(
-        self, *, external_id: str, external_url: str | None, label: str
-    ) -> None: ...
-
-
-@runtime_checkable
 class WebhookAcceptingSource(Protocol):
     """A source that verifies + processes inbound webhook deliveries.
 
@@ -210,7 +171,6 @@ __all__ = [
     "CommentReadableSource",
     "HealthCheck",
     "HealthLight",
-    "LabelableSource",
     "RemoteHit",
     "RemoteSearchableSource",
     "SourceCard",
@@ -221,6 +181,5 @@ __all__ = [
     "SyncResult",
     "WebhookAcceptingSource",
     "WebhookResult",
-    "WritableSource",
     "is_local",
 ]

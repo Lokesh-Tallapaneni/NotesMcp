@@ -1,10 +1,8 @@
 """GitHubSource — multi-repo SourceProvider that writes issues into UnifiedCache.
 
-Reuses the existing single-repo `_GitHubClient` per repository for paginated
-issue fetches, then maps each issue → `UnifiedCache.upsert_item`. The mapping
-intentionally bypasses the existing per-backend cache row shape because that
-shape was modelled for the legacy `gh_items` schema; here we write straight to
-the unified `items` table.
+Fetches paginated issues for each configured repository over its own `httpx` client and maps
+each issue → `UnifiedCache.upsert_item`, writing straight to the unified `items` table rather
+than the per-backend `gh_items` row shape.
 """
 
 from __future__ import annotations
@@ -422,10 +420,9 @@ class GitHubSource(BaseSource):
         return [o.strip() for o in self._owners_raw.split(",") if o.strip()]
 
     def _http(self) -> httpx.AsyncClient:
-        # Bypass the legacy _GitHubClient: it is single-(owner, repo) and does an
-        # auth-probe on open(), neither of which fits multi-repo aggregation. The
-        # token/User-Agent/Accept headers and rate-limit parsing must stay in sync
-        # with adapters/github/client.py — see CLAUDE.md "API reuse" principle.
+        # Not the per-backend _GitHubClient: it is single-(owner, repo) and does an auth probe
+        # on open(), neither of which fits multi-repo aggregation. Keep the token, User-Agent and
+        # Accept headers and rate-limit parsing in step with adapters/github/client.py.
         headers = {
             "Authorization": f"Bearer {self._token}",
             "Accept": "application/vnd.github+json",

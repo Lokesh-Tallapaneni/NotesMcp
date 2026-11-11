@@ -46,10 +46,8 @@ class _Cache(PerBackendSqliteCache):
             row,
         )
 
-    # get_item_row / set_item_archived hoisted to PerBackendSqliteCache (F5)
-
     async def get_item_id_by_external_id(self, external_id: str) -> str | None:
-        """Return the local item id for a GitHub issue number, or None. F6."""
+        """Return the local item id for a GitHub issue number, or None."""
         conn = self._require_conn()
         async with conn.execute(
             "SELECT id FROM gh_items WHERE gh_number = ?", (int(external_id),)
@@ -75,7 +73,7 @@ class _Cache(PerBackendSqliteCache):
         )
 
     async def get_project_id_by_external_id(self, external_id: str) -> str | None:
-        """Return the local project id for a GitHub milestone id, or None. F6."""
+        """Return the local project id for a GitHub milestone id, or None."""
         conn = self._require_conn()
         async with conn.execute(
             "SELECT id FROM gh_projects WHERE gh_milestone_id = ?", (int(external_id),)
@@ -103,25 +101,3 @@ class _Cache(PerBackendSqliteCache):
             """,
             row,
         )
-
-    # get_tag_id_by_name / get_tag_name / set_item_tag_ids hoisted (F5)
-
-    async def add_item_tags(self, item_id: str, tag_ids: set[str]) -> None:
-        conn = self._require_conn()
-        await conn.executemany(
-            "INSERT OR IGNORE INTO gh_item_tags(item_id, tag_id) VALUES (?, ?)",
-            [(item_id, tid) for tid in tag_ids],
-        )
-
-    async def remove_item_tags(self, item_id: str, tag_ids: set[str]) -> None:
-        conn = self._require_conn()
-        if not tag_ids:
-            return
-        placeholders = ",".join("?" * len(tag_ids))
-        await conn.execute(
-            f"DELETE FROM gh_item_tags WHERE item_id = ? AND tag_id IN ({placeholders})",
-            (item_id, *tag_ids),
-        )
-
-    # get_item_tag_ids / list_project_rows / list_tag_rows / get_sync_state
-    # / set_sync_state hoisted to PerBackendSqliteCache (F5).

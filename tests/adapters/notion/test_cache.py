@@ -109,17 +109,6 @@ async def test_set_item_archived(tmp_path: Path) -> None:
         await cache.close()
 
 
-async def test_delete_item(tmp_path: Path) -> None:
-    cache = await _open(tmp_path)
-    try:
-        await cache.upsert_item(_item_row(id="i4", nt_id="nt-8"))
-        assert await cache.get_item_row("i4") is not None
-        await cache.delete_item("i4")
-        assert await cache.get_item_row("i4") is None
-    finally:
-        await cache.close()
-
-
 async def test_upsert_project_lookups_and_archive_filter(tmp_path: Path) -> None:
     cache = await _open(tmp_path)
     try:
@@ -136,9 +125,6 @@ async def test_upsert_project_lookups_and_archive_filter(tmp_path: Path) -> None
 
         await cache.upsert_project(_proj("p1", "Alpha", 0))
         await cache.upsert_project(_proj("p2", "Beta", 1))
-
-        assert await cache.get_project_id_by_name("Alpha") == "p1"
-        assert await cache.get_project_id_by_name("missing") is None
 
         active = await cache.list_project_rows()
         assert [r["id"] for r in active] == ["p1"]

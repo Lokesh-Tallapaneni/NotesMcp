@@ -60,7 +60,6 @@ logger = logging.getLogger(__name__)
 # Querystring params we allow to round-trip from the description-rewritten URL
 # back to the Azure attachment endpoint. Anything else gets stripped to avoid
 # reflecting attacker-controlled data into the response.
-_AZURE_ATTACHMENT_QS_WHITELIST: frozenset[str] = frozenset({"fileName", "download"})
 
 
 def _sniff_image_type(data: bytes) -> str | None:
@@ -410,4 +409,4 @@ async def sync(
     return SyncResultsMapResponse(results={source: await sync_source(request, agg, source)})
 
 
-__all__ = ["_AZURE_ATTACHMENT_QS_WHITELIST", "_sniff_image_type", "router"]
+__all__ = ["_sniff_image_type", "router"]

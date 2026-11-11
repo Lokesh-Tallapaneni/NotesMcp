@@ -316,10 +316,8 @@ class SyncCollaborator:
                 changed_item_ids=[],
                 detail=f"unknown source: {source}",
             )
-        # F11: narrow via capability protocol instead of trusting the
-        # optional method to exist. A source that lacks handle_webhook is
-        # simply not a WebhookAcceptingSource; report accepted=False and
-        # no runtime AttributeError surfaces.
+        # A source without handle_webhook is not a WebhookAcceptingSource: report
+        # accepted=False rather than probing for the method.
         if not isinstance(src, WebhookAcceptingSource):
             return WebhookResult(
                 accepted=False,

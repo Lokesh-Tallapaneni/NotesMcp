@@ -12,7 +12,7 @@ this endpoint. These tests pin the security posture:
 from __future__ import annotations
 
 from notesmcp.sources.azure import _rewrite_attachment_url
-from notesmcp.web.routes.main import _sniff_image_type
+from notesmcp.web.routes.sources import _sniff_image_type
 
 
 def test_sniff_image_type_does_not_label_svg_as_image() -> None:

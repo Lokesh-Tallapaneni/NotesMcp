@@ -64,8 +64,6 @@ class _Cache(PerBackendSqliteCache):
         if cur.rowcount == 0:
             raise NotFoundError(f"item {item_id} not found")
 
-    # get_item_row hoisted to PerBackendSqliteCache (F5)
-
     # projects ---------------------------------------------------------------
 
     async def create_project(self, row: dict[str, Any]) -> None:
@@ -126,8 +124,7 @@ class _Cache(PerBackendSqliteCache):
             row = await cur.fetchone()
         # The ON CONFLICT DO NOTHING above only returns None when another
         # writer inserted the row between the two statements — the follow-up
-        # SELECT is guaranteed to find it. Convert the invariant into an
-        # explicit AdapterError instead of an assert (F13).
+        # SELECT is guaranteed to find it. Raise explicitly rather than assert.
         if row is None:
             raise NotFoundError(f"tag {name!r} vanished between INSERT ON CONFLICT and SELECT")
         return dict(row)
@@ -137,9 +134,6 @@ class _Cache(PerBackendSqliteCache):
         async with conn.execute("SELECT * FROM blob_tags WHERE id=?", (tag_id,)) as cur:
             row = await cur.fetchone()
         return dict(row) if row is not None else None
-
-    # set_item_tag_ids / get_item_tag_ids / list_project_rows / list_tag_rows
-    # / get_sync_state / set_sync_state hoisted to PerBackendSqliteCache (F5).
 
     # dump / load ------------------------------------------------------------
 

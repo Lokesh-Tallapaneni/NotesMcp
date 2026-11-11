@@ -40,7 +40,6 @@ from notesmcp.core.ids import (
 from notesmcp.core.models import (
     ALL_SOURCE_NAMES,
     DEFAULT_LINK_TYPE,
-    LINK_TYPES,
     LOCAL_SOURCE,
     ORDER_BY_COLUMN,
     ORDER_DIRECTION,
@@ -61,7 +60,6 @@ from notesmcp.core.models import (
 __all__ = [
     "ALL_SOURCE_NAMES",
     "DEFAULT_LINK_TYPE",
-    "LINK_TYPES",
     "LOCAL_SOURCE",
     "ORDER_BY_COLUMN",
     "ORDER_DIRECTION",

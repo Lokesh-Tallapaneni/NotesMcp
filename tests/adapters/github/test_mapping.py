@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 from notesmcp.adapters.github._mapping import (
     UNSET,
     issue_cache_id,
-    issue_label_ids,
     issue_label_names,
     issue_to_cache_row,
     item_to_issue_create_body,
@@ -88,7 +87,6 @@ def test_issue_label_helpers() -> None:
             {"id": 2, "name": "enhancement"},
         ],
     }
-    assert issue_label_ids(issue) == ["gh-label-1", "gh-label-2"]
     assert issue_label_names(issue) == ["bug", "enhancement"]
 
 

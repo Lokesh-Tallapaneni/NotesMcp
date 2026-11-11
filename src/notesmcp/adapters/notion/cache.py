@@ -39,18 +39,12 @@ class _Cache(PerBackendSqliteCache):
             row,
         )
 
-    # get_item_row / set_item_archived hoisted to PerBackendSqliteCache (F5)
-
     async def get_item_id_by_external_id(self, external_id: str) -> str | None:
-        """Return the local item id for a Notion page id, or None. F6."""
+        """Return the local item id for a Notion page id, or None."""
         conn = self._require_conn()
         async with conn.execute("SELECT id FROM nt_items WHERE nt_id = ?", (external_id,)) as cur:
             row = await cur.fetchone()
         return row[0] if row else None
-
-    async def delete_item(self, item_id: str) -> None:
-        conn = self._require_conn()
-        await conn.execute("DELETE FROM nt_items WHERE id = ?", (item_id,))
 
     # Projects ------------------------------------------------------------
     async def upsert_project(self, row: dict[str, Any]) -> None:
@@ -68,14 +62,6 @@ class _Cache(PerBackendSqliteCache):
             row,
         )
 
-    async def get_project_id_by_name(self, name: str) -> str | None:
-        conn = self._require_conn()
-        async with conn.execute("SELECT id FROM nt_projects WHERE name = ?", (name,)) as cur:
-            row = await cur.fetchone()
-        return row[0] if row else None
-
-    # list_project_rows hoisted to PerBackendSqliteCache (F5)
-
     # Tags ----------------------------------------------------------------
     async def upsert_tag(self, row: dict[str, Any]) -> None:
         conn = self._require_conn()
@@ -87,6 +73,3 @@ class _Cache(PerBackendSqliteCache):
             """,
             row,
         )
-
-    # get_tag_id_by_name / get_tag_name / list_tag_rows / set_item_tag_ids
-    # / get_item_tag_ids / get_sync_state / set_sync_state hoisted (F5).

@@ -191,8 +191,6 @@ class NotionAdapter:
             raise NotFoundError(f"project {project_id} not found")
         return str(row["name"])
 
-    # _resolve_tag_names hoisted to PerBackendSqliteCache.resolve_tag_names (F19)
-
     async def create_item(self, item: Item) -> None:
         if await self._cache.get_item_row(item.id) is not None:
             raise ConflictError(f"item {item.id} already exists")

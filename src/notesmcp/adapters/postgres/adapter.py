@@ -376,8 +376,8 @@ class PostgresAdapter:
             if row is None:
                 # The ON CONFLICT DO NOTHING branch only produces None when a
                 # concurrent writer inserted the row between statements — the
-                # follow-up SELECT is guaranteed to see it. F13 turns the
-                # invariant into an explicit AdapterError, not an assert.
+                # follow-up SELECT is guaranteed to see it. Raise explicitly rather than
+                # assert.
                 raise AdapterError(
                     backend="postgres",
                     message=f"tag {name!r} vanished between INSERT ON CONFLICT and SELECT",

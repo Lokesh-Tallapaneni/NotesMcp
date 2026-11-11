@@ -5,12 +5,9 @@ Types that live in collaborator modules (``BulkResult`` / ``BulkSkip`` in
 ``events``) are re-exported here so external callers can keep importing
 them from ``notesmcp.aggregator`` without depending on the internal split.
 
-Deep imports from ``notesmcp.aggregator.provider`` (SourceProvider,
-SourceCard, SourceStatus, SyncResult, HealthCheck, WebhookResult) and
-``notesmcp.aggregator.errors`` (ReadOnlyError, etc.) stay legitimate —
-those two modules are the aggregator's PUBLIC contract with source
-adapters and typed error surface; deep-importing them is package-level
-access, not a private-module leak.
+Deep imports from ``notesmcp.aggregator.provider`` (SourceProvider, SourceCard, SourceStatus,
+SyncResult, HealthCheck, WebhookResult) stay legitimate: it is the aggregator's public contract
+with sources. Typed errors live in ``notesmcp.core.errors``.
 """
 
 from __future__ import annotations
