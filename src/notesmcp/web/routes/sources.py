@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from veloce import APIRouter, Body, Depends, JSONResponse, Request, Response
@@ -38,7 +39,7 @@ from notesmcp.operations.serialization import (
     serialize_sync_result,
 )
 from notesmcp.security.scope import require_scope
-from notesmcp.web.dashboard import DashboardService
+from notesmcp.web.dashboard import format_relative_time
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pagination import clip_limit, clip_offset
 from notesmcp.web.routes.events import _spawn_bg
@@ -89,29 +90,46 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 # --- Browser / dashboard helpers -------------------------------------------
 
 
+def _age_label(secs: int | None) -> str | None:
+    if secs is None:
+        return None
+    return format_relative_time(datetime.now(UTC) - timedelta(seconds=secs))
+
+
+async def backend_status(service: Any) -> BackendStatusResponse:
+    """Header-icon state from the source cards alone: no dashboard build, no item queries."""
+    if not isinstance(service, AggregatorService):
+        return BackendStatusResponse(
+            state="local", label="Local · no sync needed", detail="local", last_sync_age=None
+        )
+    cards = [c for c in await service.list_sources() if c.is_remote]
+    unconfigured = [c for c in cards if c.unconfigured]
+    live = [c for c in cards if not c.unconfigured]
+    ages = [c.last_sync_age_secs for c in live if c.last_sync_age_secs is not None]
+    age = _age_label(min(ages)) if ages else None
+    setup = f"{len(unconfigured)} source{'s' if len(unconfigured) != 1 else ''} need setup"
+    failing = [c for c in live if c.health == "red"]
+    if failing:
+        state, label = "error", f"{len(failing)} source{'s' if len(failing) != 1 else ''} failing"
+    elif any(c.health == "amber" for c in live):
+        state, label = "stale", "Stale · data is old"
+    elif live:
+        state = "ok"
+        label = f"Synced {age} ago" if age else "Synced"
+        if unconfigured:
+            label += f" · {setup}"
+    elif unconfigured:
+        state, label = "setup", setup
+    else:
+        state, label = "local", "Local · no sync needed"
+    detail = ", ".join(c.name for c in live) or "local"
+    return BackendStatusResponse(state=state, label=label, detail=detail, last_sync_age=age)
+
+
 @router.get("/api/backend/status")
 async def api_backend_status(request: Request) -> BackendStatusResponse:
     """Compact sync-status feed for the header icon on every page."""
-    ds: DashboardService = request.app.state.dashboard
-    view = await ds.build_view(source_filter=None)
-    bk = view.backend
-    if bk.error_class:
-        state, label = "error", f"Check failed · {bk.error_class}"
-    elif not bk.is_remote:
-        state, label = "local", "Local · no sync needed"
-    elif bk.syncing:
-        state, label = "syncing", "Syncing"
-    elif bk.is_stale:
-        state, label = "stale", "Stale · data is old"
-    else:
-        state = "ok"
-        label = f"Synced {bk.last_sync_age_label} ago" if bk.last_sync_age_label else "Synced"
-    return BackendStatusResponse(
-        state=state,
-        label=label,
-        detail=bk.identity_label or bk.backend,
-        last_sync_age=bk.last_sync_age_label,
-    )
+    return await backend_status(request.app.state.service)
 
 
 @router.get("/api/sources")

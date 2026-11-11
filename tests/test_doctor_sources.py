@@ -101,6 +101,7 @@ async def test_check_sources_skips_when_credentials_locked(
 ) -> None:
     _set_github_backend_env(monkeypatch, tmp_path / "doctor.db")
     monkeypatch.delenv("NOTESMCP_MASTER_KEY", raising=False)
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(tmp_path / "no-key-here"))
 
     async def _should_not_be_called(
         name: str,
@@ -197,3 +198,21 @@ async def test_run_doctor_returns_nonzero_when_any_source_unhealthy(
     assert rc == 1
     assert "github: FAIL: HTTPError" in out
     assert "1 source(s) unhealthy" in out
+
+
+async def test_master_key_file_counts_as_unlocked(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The running server unlocks credentials from master.key; doctor must agree."""
+    _set_github_backend_env(monkeypatch, tmp_path / "doctor.db")
+    monkeypatch.delenv("NOTESMCP_MASTER_KEY", raising=False)
+    config_dir = tmp_path / "cfg"
+    config_dir.mkdir()
+    (config_dir / "master.key").write_text("file-key", encoding="utf-8")
+    monkeypatch.setenv("NOTESMCP_CONFIG_DIR", str(config_dir))
+
+    await _check_sources(Settings())
+
+    assert "credentials locked" not in capsys.readouterr().out

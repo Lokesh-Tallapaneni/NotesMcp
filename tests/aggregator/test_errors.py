@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from notesmcp.core.errors import ReadOnlyError
-from notesmcp.core.errors import NotesMCPError
+from notesmcp.core.errors import NotesMCPError, ReadOnlyError
 
 
 def test_read_only_error_subclasses_root() -> None:

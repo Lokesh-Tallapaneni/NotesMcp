@@ -68,8 +68,7 @@ def test_tool_descriptions_are_self_introducing(tool_name: str, must_contain: st
         f"{tool_name} not found or has no mcp_description= kwarg on its decorator"
     )
     assert must_contain.lower() in description.lower(), (
-        f"{tool_name} description missing self-introducing phrase "
-        f"{must_contain!r}: {description!r}"
+        f"{tool_name} description missing self-introducing phrase {must_contain!r}: {description!r}"
     )
 
 

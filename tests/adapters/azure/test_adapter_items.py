@@ -10,7 +10,7 @@ import pytest
 import respx
 
 from notesmcp.adapters.azure import AzureDevOpsAdapter
-from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
+from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, new_item_id
 from notesmcp.core.models import Item
 
@@ -123,6 +123,25 @@ async def test_create_item_with_done_true_patches_state(
     assert row is not None
     assert row["done"] == 1
     assert row["state"] == "Done"
+
+
+async def test_create_item_failed_close_still_caches_the_remote_work_item(
+    adapter: AzureDevOpsAdapter, respx_mock: respx.MockRouter
+) -> None:
+    """The work item exists remotely, so a failed close must not lose the cache row."""
+    item = _item(done=True)
+    respx_mock.post("/wit/workitems/$Task", name="create").mock(
+        return_value=httpx.Response(200, json=_wi(105))
+    )
+    respx_mock.patch("/wit/workitems/105", name="close").mock(
+        return_value=httpx.Response(500, json={"message": "boom"})
+    )
+    with pytest.raises(AdapterError):
+        await adapter.create_item(item)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None and row["done"] == 0
+    with pytest.raises(ConflictError):
+        await adapter.create_item(item)
 
 
 async def test_create_item_duplicate_raises_conflict(

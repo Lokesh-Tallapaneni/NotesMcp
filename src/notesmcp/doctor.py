@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import logging
-import os
 
 from notesmcp.bootstrap import _resolve_source_names, build_adapter
 from notesmcp.cache.unified import FtsStatus, UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.models import is_local
+from notesmcp.credentials.master_key import read_existing as read_existing_master_key
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.credentials.trial import trial_health_check
 
@@ -55,7 +55,7 @@ async def _check_sources(settings: Settings) -> int:
     await cache.open()
     await cache.migrate()
     try:
-        master_key = os.environ.get("NOTESMCP_MASTER_KEY")
+        master_key = read_existing_master_key()
         store = CredentialStore(cache=cache, master_key=master_key)
         if store.is_locked:
             print("  credentials locked, skipping source health")

@@ -125,6 +125,7 @@ def serialize_agent_context(ctx: AgentContext) -> AgentContextResponse:
             sources_amber=ctx.counts.sources_amber,
             sources_red=ctx.counts.sources_red,
             sources_grey=ctx.counts.sources_grey,
+            sources_unconfigured=ctx.counts.sources_unconfigured,
         ),
         partial=ctx.partial,
     )

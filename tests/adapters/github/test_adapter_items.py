@@ -12,7 +12,7 @@ import pytest
 import respx
 
 from notesmcp.adapters.github import GitHubAdapter
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, new_item_id
 from notesmcp.core.models import Item
 
@@ -110,6 +110,25 @@ async def test_create_item_with_done_true_closes_after_create(
     assert row is not None
     assert row["state"] == "closed"
     assert row["closed_at"] == "2026-05-18T12:00:01Z"
+
+
+async def test_create_item_failed_close_still_caches_the_remote_issue(
+    adapter: GitHubAdapter, respx_mock: respx.MockRouter
+) -> None:
+    """The issue exists remotely, so a failed close must not lose the cache row (no duplicates)."""
+    item = _item(done=True, done_at=_now())
+    respx_mock.post("/repos/o/r/issues", name="create").mock(
+        return_value=httpx.Response(201, json=_issue_payload(number=9))
+    )
+    respx_mock.patch("/repos/o/r/issues/9", name="close").mock(
+        return_value=httpx.Response(500, json={"message": "boom"})
+    )
+    with pytest.raises(AdapterError):
+        await adapter.create_item(item)
+    row = await adapter._cache.get_item_row(item.id)
+    assert row is not None and row["state"] == "open"
+    with pytest.raises(ConflictError):
+        await adapter.create_item(item)
 
 
 async def test_create_item_422_raises_validation_error(

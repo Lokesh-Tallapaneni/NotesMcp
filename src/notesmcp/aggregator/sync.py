@@ -79,15 +79,24 @@ class SyncCollaborator:
         return await self._run_sync(name)
 
     async def sync_all(self) -> dict[str, SyncResult]:
-        targets = [
-            n
-            for n, s in self._sources.items()
-            if s.is_remote and not isinstance(s, UnconfiguredSource)
-        ]
-        results = await asyncio.gather(
-            *(self._run_sync(n) for n in targets), return_exceptions=False
+        targets = [n for n, s in self._sources.items() if s.is_remote]
+        outcomes = await asyncio.gather(
+            *(self._run_sync(n) for n in targets), return_exceptions=True
         )
-        return dict(zip(targets, results, strict=True))
+        results: dict[str, SyncResult] = {}
+        for name, outcome in zip(targets, outcomes, strict=True):
+            if isinstance(outcome, RateLimitFloorReached):
+                outcome = SyncResult(
+                    items_upserted=0,
+                    items_deleted=0,
+                    duration_ms=0,
+                    outcome="skipped_ratelimit",
+                    error=f"{outcome.remaining} requests left, floor is {outcome.floor}",
+                )
+            elif isinstance(outcome, BaseException):
+                raise outcome
+            results[name] = outcome
+        return results
 
     async def rebuild_source(self, name: str) -> None:
         """Rebuild one source in place: drain in-flight syncs, close old, swap new."""
@@ -216,7 +225,8 @@ class SyncCollaborator:
                 items_upserted=0,
                 items_deleted=0,
                 duration_ms=0,
-                outcome="ok",
+                outcome="not_configured",
+                error="source is not configured",
             )
         floor = int(getattr(self._settings, f"{name}_ratelimit_floor", 0) or 0)
         if floor > 0:

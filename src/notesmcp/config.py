@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfoNotFoundError
 
 from platformdirs import user_data_dir
@@ -40,7 +40,13 @@ def _default_timezone() -> str:
         return "UTC"
 
 
-def _missing_env_vars_for_backend(backend: str) -> list[str]:
+def _credential_value(env_var: str, loaded: Any) -> Any:
+    """A credential set via the environment or any Settings source (``.env``, ``config.toml``)."""
+    field = env_var.removeprefix("NOTESMCP_").lower()
+    return os.environ.get(env_var) or getattr(loaded, field, None)
+
+
+def _missing_env_vars_for_backend(backend: str, loaded: Any = None) -> list[str]:
     """Return env vars required by the backend's source CREDENTIAL_SCHEMA but unset.
 
     Walks the source registry instead of hand-listing fields so a new required
@@ -54,7 +60,7 @@ def _missing_env_vars_for_backend(backend: str) -> list[str]:
     schema = getattr(entry.cls, "CREDENTIAL_SCHEMA", None)
     if schema is None:  # pragma: no cover - registered sources declare a schema
         return []
-    return [f.env_var for f in schema.required_fields() if not os.environ.get(f.env_var)]
+    return [f.env_var for f in schema.required_fields() if not _credential_value(f.env_var, loaded)]
 
 
 class Settings(BaseSettings):
@@ -188,7 +194,7 @@ class Settings(BaseSettings):
         if self.postgres_pool_min > self.postgres_pool_max:
             raise ValueError("postgres_pool_min must be <= postgres_pool_max")
         if self.storage_backend in _SCHEMA_DRIVEN_BACKENDS:
-            missing = _missing_env_vars_for_backend(self.storage_backend)
+            missing = _missing_env_vars_for_backend(self.storage_backend, self)
             if missing:
                 raise ValueError(
                     f"storage_backend={self.storage_backend} requires {', '.join(missing)}"

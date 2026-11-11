@@ -49,14 +49,16 @@ class _S3Store:
 
     async def open(self) -> None:
         self._http = httpx.AsyncClient(timeout=self._timeout)
-        resp = await self._send("GET", b"")
+        try:
+            resp = await self._send("GET", b"")
+        except BaseException:
+            await self.close()
+            raise
         if resp.status_code == 403:
-            await self._http.aclose()
-            self._http = None
+            await self.close()
             raise ConfigError("s3 auth failed (403 forbidden)")
         if resp.status_code not in (200, 404):
-            await self._http.aclose()
-            self._http = None
+            await self.close()
             raise AdapterError(
                 backend=_BACKEND,
                 message=f"s3 probe failed: {resp.status_code}",

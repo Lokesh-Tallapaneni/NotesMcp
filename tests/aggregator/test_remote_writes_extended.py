@@ -12,11 +12,11 @@ from typing import Any
 
 import pytest
 
-from notesmcp.core.errors import ReadOnlyError
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.errors import ReadOnlyError
 from notesmcp.credentials.store import CredentialStore
 
 

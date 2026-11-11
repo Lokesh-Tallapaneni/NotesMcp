@@ -24,9 +24,11 @@ overriding `_done_predicate` and `_ready_blocker_predicate`.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sqlite3
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
@@ -108,6 +110,7 @@ class SqliteCacheBase:
     def __init__(self, *, path: Path) -> None:
         self._path = path
         self._conn: aiosqlite.Connection | None = None
+        self._tx_lock = asyncio.Lock()
 
     async def open(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -121,6 +124,19 @@ class SqliteCacheBase:
         # callers all write to the same file concurrently.
         await conn.execute("PRAGMA busy_timeout=5000")
         self._conn = conn
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncIterator[aiosqlite.Connection]:
+        """Run several statements atomically: all land or none do (the connection autocommits)."""
+        async with self._tx_lock:
+            conn = self._require_conn()
+            await conn.execute("BEGIN IMMEDIATE")
+            try:
+                yield conn
+            except BaseException:
+                await conn.execute("ROLLBACK")
+                raise
+            await conn.execute("COMMIT")
 
     async def close(self) -> None:
         if self._conn is not None:
