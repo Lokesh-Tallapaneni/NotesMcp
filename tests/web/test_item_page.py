@@ -1,56 +1,91 @@
 import asyncio
 
+import pytest
 from veloce import TestClient
 
 from notesmcp.core.services import ItemService
 from notesmcp.web.app import create_app
 from tests.core.fake_adapter import FakeAdapter
+from tests.web.conftest import client  # noqa: F401
 
 
-def test_item_page_renders_body() -> None:
+def _single_backend() -> tuple[ItemService, TestClient]:
     svc = ItemService(adapter=FakeAdapter())
+    return svc, TestClient(create_app(service=svc))
+
+
+def test_item_page_is_a_shell_and_the_view_api_renders_the_body() -> None:
+    svc, c = _single_backend()
     item = asyncio.run(svc.add_item(title="title", body="# heading\n\ncontent"))
-    client = TestClient(create_app(service=svc))
-    r = client.get(f"/item/{item.id}")
-    assert r.status_code == 200
-    assert "<h1>heading</h1>" in r.text
-    assert "title" in r.text
+    page = c.get(f"/item/{item.id}")
+    assert page.status_code == 200
+    assert "/static/item.js?v=" in page.text and "secret-body-text" not in page.text
+    view = c.get(f"/api/items/{item.id}/view").json()
+    assert "<h1>heading</h1>" in view["rendered_body"]
+    assert view["item"]["title"] == "title"
 
 
-def test_item_page_editing_needs_no_eval_and_exposes_raw_markdown() -> None:
-    svc = ItemService(adapter=FakeAdapter())
+def test_view_api_exposes_the_raw_markdown_for_editing() -> None:
+    svc, c = _single_backend()
     raw = "## Heading\n\n- [ ] task\n- item"
     item = asyncio.run(svc.add_item(title="t", body=raw))
-    r = TestClient(create_app(service=svc)).get(f"/item/{item.id}")
-    assert "hx-vals" not in r.text
-    assert f'data-save-url="/api/items/{item.id}"' in r.text
-    assert f'data-save-url="/api/items/{item.id}/body"' in r.text
-    assert 'id="body-raw"' in r.text
-    assert raw in r.text
+    assert c.get(f"/api/items/{item.id}/view").json()["item"]["body"] == raw
 
 
-def test_item_page_shows_blocker_titles_not_ids_and_no_empty_metadata() -> None:
-    svc = ItemService(adapter=FakeAdapter())
-    blocker = asyncio.run(svc.add_item(title="Write the spec", is_task=True))
-    blocked = asyncio.run(svc.add_item(title="Ship it", is_task=True))
-    asyncio.run(svc.add_dependency(blocker.id, blocked.id))
-    client = TestClient(create_app(service=svc))
-    page = client.get(f"/item/{blocked.id}").text
-    assert ">Write the spec</a>" in page
-    assert f">{blocker.id}</a>" not in page
-    assert "Priority" not in page
-    assert "<span>Source" not in page
-    assert "+00:00" not in client.get(f"/item/{blocker.id}").text.split("</header>")[0]
+def test_rendered_checkboxes_carry_their_source_line() -> None:
+    svc, c = _single_backend()
+    item = asyncio.run(svc.add_item(title="t", body="- [ ] one\n- [x] two"))
+    html = c.get(f"/api/items/{item.id}/view").json()["rendered_body"]
+    assert 'data-task-line="0"' in html and 'data-task-line="1"' in html
+
+
+def test_unknown_item_is_404_for_page_and_view() -> None:
+    _, c = _single_backend()
+    assert c.get("/item/01NOSUCHITEM000000000000").status_code == 404
+    assert c.get("/api/items/01NOSUCHITEM000000000000/view").status_code == 404
+
+
+def test_view_shows_waiting_status_and_blocker_titles(client: TestClient) -> None:  # noqa: F811
+    blocker = client.post("/api/items", json={"title": "Write the spec", "is_task": True}).json()
+    blocked = client.post("/api/items", json={"title": "Ship it", "is_task": True}).json()
+    client.post(
+        "/api/add-dependency", json={"blocker_id": blocker["id"], "blocked_id": blocked["id"]}
+    )
+    view = client.get(f"/api/items/{blocked['id']}/view").json()
+    assert view["status"] == "waiting"
+    assert [n["title"] for n in view["relationships"]["waits_on"]] == ["Write the spec"]
+    assert client.get(f"/api/items/{blocker['id']}/view").json()["status"] == "open"
 
 
 def test_toggle_body_task_route_persists_checkbox() -> None:
-    svc = ItemService(adapter=FakeAdapter())
+    svc, c = _single_backend()
     item = asyncio.run(svc.add_item(title="t", body="- [ ] one\n- [ ] two"))
-    client = TestClient(create_app(service=svc))
-    r = client.post(
+    r = c.post(
         f"/api/items/{item.id}/body/task",
         json={"line": 1, "checked": True},
         headers={"X-Requested-With": "NotesMCP"},
     )
     assert r.status_code == 200
     assert asyncio.run(svc.get_item(item.id)).item.body == "- [ ] one\n- [x] two"
+
+
+@pytest.mark.parametrize("path", ["/tree", "/map"])
+def test_tree_and_map_pages_render_the_shell(client: TestClient, path: str) -> None:  # noqa: F811
+    r = client.get(path)
+    assert r.status_code == 200 and "/static/graph.js?v=" in r.text
+
+
+def test_graph_view_reports_parents_dependencies_and_status(client: TestClient) -> None:  # noqa: F811
+    epic = client.post("/api/items", json={"title": "Epic", "is_task": True}).json()["id"]
+    a = client.post("/api/items", json={"title": "A", "is_task": True}).json()["id"]
+    b = client.post("/api/items", json={"title": "B", "is_task": True}).json()["id"]
+    client.patch(f"/api/items/{a}", json={"parent_id": epic})
+    client.post("/api/add-dependency", json={"blocker_id": a, "blocked_id": b})
+    data = client.get("/api/graph-view").json()
+    nodes = {n["title"]: n for n in data["nodes"]}
+    assert nodes["A"]["parent_id"] == epic and nodes["B"]["status"] == "waiting"
+    assert [a, b] in data["blocks"]
+
+
+def test_graph_view_is_empty_for_a_fresh_workspace(client: TestClient) -> None:  # noqa: F811
+    assert client.get("/api/graph-view").json() == {"nodes": [], "blocks": []}

@@ -12,15 +12,26 @@ from typing import Annotated, Any
 from veloce import APIRouter, Depends, Request, Response
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.ids import as_item_id
 from notesmcp.web import task_views
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import WriteService, get_aggregator, get_service
 
 router = APIRouter(tags=["v3"])
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 _STATIC = Path(__file__).resolve().parent.parent / "static"
-_ASSETS = ("ds.css", "ds.js", "tasks.js", "today.js", "lists.js", "insights.js", "admin.js")
+_ASSETS = (
+    "ds.css",
+    "ds.js",
+    "tasks.js",
+    "today.js",
+    "lists.js",
+    "insights.js",
+    "admin.js",
+    "graph.js",
+    "item.js",
+)
 
 
 def _asset_version() -> str:
@@ -28,9 +39,10 @@ def _asset_version() -> str:
     return str(int(max((_STATIC / name).stat().st_mtime for name in _ASSETS)))
 
 
-def _page(request: Request, template: str, title: str, nav: str) -> Response:
+def _page(request: Request, template: str, title: str, nav: str, **extra: Any) -> Response:
     resp: Response = request.app.state.templates.TemplateResponse(
-        template, {"request": request, "view_title": title, "nav": nav, "asset_v": _asset_version()}
+        template,
+        {"request": request, "view_title": title, "nav": nav, "asset_v": _asset_version(), **extra},
     )
     return resp
 
@@ -83,6 +95,38 @@ async def activity_page(request: Request) -> Response:
 @router.get("/sources")
 async def sources_page(request: Request) -> Response:
     return _page(request, "adminpage.html", "Sources", "sources")
+
+
+@router.get("/tree")
+async def tree_page(request: Request) -> Response:
+    return _page(request, "graphpage.html", "Tree", "tree")
+
+
+@router.get("/map")
+async def map_page(request: Request) -> Response:
+    return _page(request, "graphpage.html", "Map", "map")
+
+
+@router.get("/api/graph-view")
+async def api_graph_view(agg: _Agg) -> dict[str, Any]:
+    """Items, parents and dependency edges for the Tree and Map pages."""
+    return await task_views.graph_view(agg)
+
+
+@router.get("/item/{item_id}")
+async def item_page(
+    request: Request, item_id: str, svc: Annotated[WriteService, Depends(get_service)]
+) -> Response:
+    await svc.get_item(as_item_id(item_id))  # 404 for an unknown item
+    return _page(request, "itempage.html", "Item", "tasks", item_id=item_id)
+
+
+@router.get("/api/items/{item_id}/view")
+async def api_item_view(
+    item_id: str, svc: Annotated[WriteService, Depends(get_service)]
+) -> dict[str, Any]:
+    """Item, rendered Markdown body, relationships, links and last change in one call."""
+    return await task_views.item_view(svc, item_id)
 
 
 @router.get("/api/nav-counts")

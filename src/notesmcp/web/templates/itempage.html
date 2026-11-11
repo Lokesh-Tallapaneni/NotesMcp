@@ -1,0 +1,44 @@
+{% extends "shell.html" %}
+{% block head %}<style>
+.doc{max-width:72ch}
+.doc .body{font-size:16px;line-height:26px}
+.doc .body h1,.doc .body h2,.doc .body h3{margin:1.2em 0 .4em;line-height:1.3}
+.doc .body code{font-family:var(--font-mono);font-size:13px;background:var(--selected);padding:1px 4px;border-radius:4px}
+.doc .body pre{background:var(--sidebar);padding:12px;border-radius:var(--r-ctl);overflow:auto}
+.doc .body a{text-underline-offset:3px}
+.doc .body a.unresolved{color:var(--wait);text-decoration-style:dashed}
+body.v3 .title-in{width:100%;font:600 28px/36px var(--font-ui);border:1px solid transparent;border-radius:var(--r-ctl);background:transparent;padding:2px 6px;margin-left:-6px;color:var(--ink)}
+.title-in:hover{border-color:var(--line)}
+.title-in:focus{border-color:var(--line-ctl);background:var(--surface);outline:none}
+body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-mono);padding:12px;border:1px solid var(--line-ctl);border-radius:var(--r-ctl);background:var(--surface)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.pill{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid var(--line-strong);border-radius:999px;font-size:12px}
+.pill button{border:0;background:none;cursor:pointer;color:var(--ink-3);padding:0 0 0 2px}
+</style>{% endblock %}
+{% block content %}
+<div class="cols" data-item="{{ item_id }}" id="page" style="margin-top:0">
+  <article class="doc" aria-labelledby="title">
+    <div class="meta" id="crumbs" style="margin-bottom:8px"></div>
+    <h1 class="sr-only" id="title-h"></h1>
+    <input class="title-in" id="title" aria-label="Title" autocomplete="off" disabled>
+    <div class="meta" id="metaline" style="margin:6px 0 18px">Loading…</div>
+    <div id="err" class="due-over" role="alert"></div>
+    <div id="body-view" class="body"></div>
+    <div id="body-edit" hidden>
+      <textarea class="edit" id="body-text" aria-label="Body (Markdown)"></textarea>
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" id="save-body" type="button">Save</button><button class="btn" id="cancel-body" type="button">Cancel</button></div>
+    </div>
+    <div style="margin-top:12px"><button class="btn" id="edit-body" type="button">Edit body</button></div>
+  </article>
+  <aside class="panel peek" aria-label="Details">
+    <div id="actions" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+    <dl id="facts"></dl>
+    <div class="chips" id="tags" aria-label="Tags"></div>
+    <form id="tag-form" style="display:flex;gap:6px;margin-top:8px"><input class="field" name="tag" placeholder="Add tag" aria-label="Add tag" style="flex:1"><button class="btn" type="submit">Add</button></form>
+    <div id="rels"></div>
+    <div id="links"></div>
+    <div id="hist" class="meta"></div>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/item.js?v={{ asset_v }}"></script>{% endblock %}

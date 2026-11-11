@@ -51,8 +51,7 @@ def test_item_page_renders_links_section_when_present(client: TestClient) -> Non
         "/api/links",
         json={"from_item_id": a, "to_item_id": b, "link_type": "references"},
     )
-    r = client.get(f"/item/{a}")
-    assert r.status_code == 200
-    assert "related items" in r.text.lower()
-    assert "B-target-title" in r.text
-    assert "references" in r.text
+    assert client.get(f"/item/{a}").status_code == 200
+    links = client.get(f"/api/items/{a}/view").json()["links"]
+    assert [link["item_title"] for link in links["outgoing"]] == ["B-target-title"]
+    assert links["outgoing"][0]["link_type"] == "references"

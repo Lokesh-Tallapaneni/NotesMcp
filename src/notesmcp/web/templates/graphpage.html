@@ -1,0 +1,17 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1 class="page-title">{{ view_title }}</h1>
+    <p class="page-sub" id="sub">Loading…</p>
+  </div>
+  <div style="display:flex;gap:8px">
+    {% if nav == 'tree' %}<button class="btn" id="expand" type="button">Expand all</button><button class="btn" id="collapse" type="button">Collapse all</button>{% endif %}
+  </div>
+</header>
+<div id="err" class="due-over" role="alert"></div>
+<section class="panel" style="overflow:auto" aria-live="polite">
+  <div id="view" data-kind="{{ nav }}"><div style="padding:16px"><div class="skeleton" style="width:50%"></div></div></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/graph.js?v={{ asset_v }}"></script>{% endblock %}
