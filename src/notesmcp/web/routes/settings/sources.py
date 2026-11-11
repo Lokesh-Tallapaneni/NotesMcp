@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 from typing import Annotated, Any
 
 from veloce import APIRouter, Depends, Request
@@ -43,37 +42,11 @@ def _schema_for(name: str, src: Any) -> CredentialSchema | None:
 
 
 @router.get("/settings")
-async def settings_index(
-    request: Request,
-    svc: Annotated[AggregatorService, Depends(get_aggregator)],
-) -> Any:
-    sources = dict(svc.iter_sources())
-    store = svc.credential_store
-    locked = store.is_locked
-    cards: list[dict[str, Any]] = []
-    for name in sorted(sources):
-        src = sources[name]
-        schema = _schema_for(name, src)
-        if schema is None:
-            logger.warning("settings: no credential schema for source %r", name)
-            continue
-        saved: dict[str, str] = {} if locked else await store.list_for(schema.source)
-        rendered = []
-        for f in schema.fields:
-            env_val = os.environ.get(f.env_var)
-            stored_present = bool(saved.get(f.key))
-            if env_val:
-                state = "env"
-            elif stored_present:
-                state = "saved"
-            else:
-                state = "unset"
-            rendered.append({"field": f, "state": state, "stored_present": stored_present})
-        cards.append({"schema": schema, "fields": rendered, "source_name": name})
-    return request.app.state.templates.TemplateResponse(
-        "settings/index.html",
-        {"request": request, "cards": cards, "locked": locked},
-    )
+async def settings_index(request: Request) -> Any:
+    """Settings shell; every section loads from ``/api/settings/*``."""
+    from notesmcp.web.routes.v3_pages import _page
+
+    return _page(request, "settingspage.html", "Settings", "settings")
 
 
 @router.post("/settings/{source}")

@@ -1,0 +1,116 @@
+/* Settings: every section loads from and saves to /api/settings/*; nothing reloads the page. */
+(function () {
+  "use strict";
+  var NM = window.NM;
+  var $ = function (id) { return document.getElementById(id); };
+  var pane = $("pane");
+  var tab = "sources";
+  var minted = null;
+
+  function say(msg) { $("err").textContent = ""; $("ok").textContent = msg || ""; }
+  function fail(e) { $("ok").textContent = ""; $("err").textContent = e.message || String(e); }
+  function field(label, html, help) { return '<label style="display:grid;gap:4px;margin-bottom:12px"><span style="font-weight:500">' + label + "</span>" + html + (help ? '<span class="meta">' + help + "</span>" : "") + "</label>"; }
+
+  /* ---------------- sources ---------------- */
+  var STATE = { env: "set by environment", saved: "saved", unset: "not set" };
+  function sources() {
+    return NM.api("/api/settings/sources").then(function (d) {
+      if (d.locked) pane.innerHTML = '<div class="panel" style="padding:16px"><b>Credential store locked.</b><p class="muted">Set NOTESMCP_MASTER_KEY and restart to save credentials.</p></div>';
+      else pane.innerHTML = "";
+      pane.innerHTML += d.sources.map(function (s) {
+        var editable = s.fields.length > 0;
+        return '<form class="panel" data-source="' + NM.esc(s.name) + '" style="padding:16px;margin-bottom:16px"><h2 class="h2" style="margin-bottom:12px">' + NM.esc(s.title) + "</h2>" +
+          (editable ? s.fields.map(function (f) {
+            var type = f.kind === "secret" ? "password" : "text";
+            var ph = f.state === "unset" ? "" : "leave blank to keep (" + STATE[f.state] + ")";
+            return field(NM.esc(f.label) + (f.required ? " *" : ""), '<input class="field" name="' + NM.esc(f.key) + '" type="' + type + '" placeholder="' + NM.esc(ph) + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ">", (f.help ? NM.esc(f.help) + " · " : "") + STATE[f.state]);
+          }).join("") + '<button class="btn primary" type="submit"' + (d.locked ? " disabled" : "") + ">Test and save</button>" : '<p class="muted">No credentials needed.</p>') + "</form>";
+      }).join("");
+    }).catch(fail);
+  }
+
+  /* ---------------- access ---------------- */
+  function access() {
+    return NM.api("/api/settings/security").then(function (c) {
+      pane.innerHTML = '<form id="access-form" class="panel" style="padding:16px">' +
+        field("Allowed origins (one per line)", '<textarea class="field" name="origins" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_origins.join("\n")) + "</textarea>", "Browser origins allowed to call the API. Empty allows same-origin only.") +
+        field("Allowed IPs or CIDRs (one per line)", '<textarea class="field" name="ips" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_ips.join("\n")) + "</textarea>", "Empty allows every address.") +
+        '<label style="display:flex;gap:8px;margin-bottom:8px"><input type="checkbox" name="master"' + (c.require_master_key_for_dashboard ? " checked" : "") + "> Require the master key to open the dashboard</label>" +
+        '<label style="display:flex;gap:8px;margin-bottom:12px"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> Trust X-Forwarded-For from a proxy on this machine</label>" +
+        '<button class="btn primary" type="submit">Save</button></form>';
+    }).catch(fail);
+  }
+
+  /* ---------------- keys ---------------- */
+  function keys() {
+    return NM.api("/api/settings/api-keys").then(function (d) {
+      var html = "";
+      if (minted) html += '<div class="panel" style="padding:16px;margin-bottom:16px"><b>New key for ' + NM.esc(minted.label) + '</b><p class="muted">Copy it now. It is shown once.</p><input class="field mono" readonly value="' + NM.esc(minted.token) + '" style="width:100%" aria-label="New API key"></div>';
+      html += '<form id="mint-form" class="panel" style="padding:16px;margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:end">' +
+        '<label style="display:grid;gap:4px">Label<input class="field" name="label" autocomplete="off"></label>' +
+        '<label style="display:grid;gap:4px">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +
+        '<label style="display:grid;gap:4px">Expires in (days)<input class="field" name="days" type="number" min="1" style="width:110px"></label><button class="btn primary" type="submit">Create key</button></form>';
+      html += d.keys.length ? '<table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
+        var dead = k.revoked_at || k.expired;
+        return "<tr" + (dead ? ' style="opacity:.55"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? NM.esc(NM.day(k.expires_at)) : "never") + '</td><td style="text-align:right">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '">Revoke</button>') + "</td></tr>";
+      }).join("") + "</tbody></table>" : '<div class="empty">No keys yet.</div>';
+      pane.innerHTML = html;
+    }).catch(fail);
+  }
+
+  /* ---------------- master key ---------------- */
+  function master() {
+    return NM.api("/api/settings/master-key").then(function (m) {
+      pane.innerHTML = '<form id="master-form" class="panel" style="padding:16px"><p class="muted">Source: <b>' + NM.esc(m.source) + "</b>" + (m.path ? ' · <span class="mono">' + NM.esc(m.path) + "</span>" : "") + "</p>" +
+        field("Current master key", '<input class="field" name="current" type="password" autocomplete="off">') +
+        field("New master key", '<input class="field" name="new_key" type="password" autocomplete="new-password">') +
+        field("Confirm new key", '<input class="field" name="confirm" type="password" autocomplete="new-password">', "Rotating re-encrypts every saved credential and signs you out.") +
+        '<button class="btn primary" type="submit">Rotate</button></form>';
+    }).catch(fail);
+  }
+
+  /* ---------------- appearance ---------------- */
+  function appearance() {
+    var cur = document.documentElement.getAttribute("data-theme");
+    pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>';
+  }
+
+  var VIEWS = { sources: sources, access: access, keys: keys, master: master, appearance: appearance };
+  function show(t) {
+    tab = t; say("");
+    document.querySelectorAll("#tabs .tab").forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-tab") === t ? "true" : "false"); });
+    pane.innerHTML = '<div class="skeleton" style="width:40%"></div>';
+    return VIEWS[t]();
+  }
+
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-tab]");
+    if (t) { show(t.getAttribute("data-tab")); return; }
+    var r = e.target.closest("[data-revoke]");
+    if (r) { NM.api("/api/settings/api-keys/" + r.getAttribute("data-revoke") + "/revoke", { body: {} }).then(function () { say("Key revoked."); return keys(); }).catch(fail); return; }
+    var th = e.target.closest("[data-theme-set]");
+    if (th) { document.documentElement.setAttribute("data-theme", th.getAttribute("data-theme-set")); try { localStorage.setItem("nm-theme", th.getAttribute("data-theme-set")); } catch (x) {} appearance(); }
+  });
+
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    e.preventDefault();
+    say("");
+    if (f.hasAttribute("data-source")) {
+      var values = {};
+      Array.prototype.forEach.call(f.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });
+      var name = f.getAttribute("data-source");
+      NM.api("/api/settings/sources/" + name, { body: { values: values } }).then(function (r) { say(name + " connected (" + r.latency_ms + " ms). Source rebuilt."); NM.refreshNav(); return sources(); }).catch(fail);
+    } else if (f.id === "access-form") {
+      var lines = function (v) { return v.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); };
+      NM.api("/api/settings/security", { method: "PUT", body: { allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.master.checked, trust_proxy_headers: f.elements.proxy.checked } }).then(function () { say("Saved."); }).catch(fail);
+    } else if (f.id === "mint-form") {
+      var days = f.elements.days.value ? parseInt(f.elements.days.value, 10) : null;
+      NM.api("/api/settings/api-keys", { body: { label: f.elements.label.value, scope: f.elements.scope.value, expires_days: days } }).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);
+    } else if (f.id === "master-form") {
+      NM.api("/api/settings/master-key", { body: { current: f.elements.current.value, new_key: f.elements.new_key.value, confirm: f.elements.confirm.value } }).then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
+    }
+  });
+
+  show("sources");
+})();

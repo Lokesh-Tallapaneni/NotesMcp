@@ -1,0 +1,119 @@
+"""JSON settings API: access control, API keys, master key and source credentials."""
+
+from __future__ import annotations
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.aggregator.provider import HealthCheck
+
+
+def test_security_round_trip_and_validation(authed_client: TestClient) -> None:
+    body = {
+        "allowed_origins": ["https://notes.example.com", " "],
+        "allowed_ips": [],
+        "require_master_key_for_dashboard": True,
+        "trust_proxy_headers": False,
+    }
+    saved = authed_client.put("/api/settings/security", json=body)
+    assert saved.status_code == 200
+    assert saved.json()["allowed_origins"] == ["https://notes.example.com"]
+    assert saved.json()["allowed_ips"] == []
+    assert authed_client.get("/api/settings/security").json()["require_master_key_for_dashboard"]
+
+
+def test_security_rejects_a_malformed_ip(authed_client: TestClient) -> None:
+    body = {
+        "allowed_origins": [],
+        "allowed_ips": ["not-an-ip"],
+        "require_master_key_for_dashboard": False,
+        "trust_proxy_headers": False,
+    }
+    r = authed_client.put("/api/settings/security", json=body)
+    assert r.status_code == 422 and "not an IP" in r.text
+
+
+def test_api_key_mint_list_revoke_cycle(authed_client: TestClient) -> None:
+    minted = authed_client.post(
+        "/api/settings/api-keys", json={"label": "laptop", "scope": "read", "expires_days": 7}
+    ).json()
+    assert minted["token"].startswith("nmcp_")
+    keys = authed_client.get("/api/settings/api-keys").json()["keys"]
+    assert [(k["label"], k["scope"], k["revoked_at"]) for k in keys] == [("laptop", "read", None)]
+    assert "token" not in keys[0]
+    assert authed_client.post(
+        f"/api/settings/api-keys/{minted['prefix']}/revoke", json={}
+    ).json() == {"ok": True}
+    assert authed_client.get("/api/settings/api-keys").json()["keys"][0]["revoked_at"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"label": "  "},
+        {"label": "x", "scope": "root"},
+        {"label": "x", "expires_days": 0},
+    ],
+)
+def test_api_key_mint_rejects_bad_input(authed_client: TestClient, body: dict) -> None:
+    assert authed_client.post("/api/settings/api-keys", json=body).status_code == 422
+
+
+def test_revoking_an_unknown_key_is_404(authed_client: TestClient) -> None:
+    assert authed_client.post("/api/settings/api-keys/nope/revoke", json={}).status_code == 404
+
+
+def test_master_key_rotation_checks_the_current_key(authed_client_unlocked: TestClient) -> None:
+    bad = authed_client_unlocked.post(
+        "/api/settings/master-key", json={"current": "wrong", "new_key": "n", "confirm": "n"}
+    )
+    assert bad.status_code == 422 and "did not match" in bad.text
+    info = authed_client_unlocked.get("/api/settings/master-key").json()
+    assert "source" in info
+
+
+def test_master_key_rotation_requires_matching_confirmation(
+    authed_client_unlocked: TestClient,
+) -> None:
+    from tests.web.conftest import _TEST_PASSPHRASE
+
+    r = authed_client_unlocked.post(
+        "/api/settings/master-key",
+        json={"current": _TEST_PASSPHRASE, "new_key": "new-key-1", "confirm": "different"},
+    )
+    assert r.status_code == 422 and "confirmation" in r.text
+
+
+def test_source_save_refuses_unknown_and_locked(
+    authed_client: TestClient, authed_client_unlocked: TestClient
+) -> None:
+    assert authed_client.post("/api/settings/sources/local", json={"values": {}}).status_code >= 400
+    assert (
+        authed_client_unlocked.post("/api/settings/sources/nope", json={"values": {}}).status_code
+        == 422
+    )
+
+
+def test_source_save_runs_the_provider_check(
+    authed_client_unlocked: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unhealthy(name: str, creds: dict, *, cache: object) -> HealthCheck:
+        return HealthCheck(healthy=False, latency_ms=3, exc_class="AuthError")
+
+    monkeypatch.setattr("notesmcp.web.routes.settings.api.trial_health_check", unhealthy)
+    r = authed_client_unlocked.post("/api/settings/sources/local", json={"values": {}})
+    assert r.status_code == 422 and "AuthError" in r.text
+
+
+def test_security_refuses_an_allowlist_that_would_lock_the_caller_out(
+    authed_client: TestClient,
+) -> None:
+    body = {
+        "allowed_origins": [],
+        "allowed_ips": ["10.0.0.0/8"],
+        "require_master_key_for_dashboard": False,
+        "trust_proxy_headers": False,
+    }
+    r = authed_client.put("/api/settings/security", json=body)
+    assert r.status_code == 422 and "lock you out" in r.text
+    assert authed_client.get("/api/settings/security").json()["allowed_ips"] == []

@@ -13,6 +13,8 @@
   NM.api = function (path, opts) {
     opts = opts || {};
     var init = { method: opts.method || "GET", headers: { Accept: "application/json" } };
+    var csrf = document.querySelector('meta[name="csrf"]');
+    if (csrf && csrf.content) init.headers["x-csrf-token"] = csrf.content;
     if (opts.body !== undefined) {
       init.method = opts.method || "POST";
       init.headers["Content-Type"] = "application/json";
