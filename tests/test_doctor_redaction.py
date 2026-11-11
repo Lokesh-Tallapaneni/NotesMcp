@@ -53,6 +53,6 @@ def test_redact_hides_blob_secrets() -> None:
     assert redacted["dropbox_token"] == "***"
     assert redacted["dropbox_path"] == "/notesmcp.json"
     assert redacted["s3_secret_access_key"] == "***"
-    assert redacted["s3_access_key_id"] == "AKIAXXXX"  # not a secret field
+    assert redacted["s3_access_key_id"] == "***"  # the schema marks it secret
     assert redacted["gdrive_token"] == "***"
     assert redacted["gdrive_file_id"] == "1BxiMVs0XRA5"
