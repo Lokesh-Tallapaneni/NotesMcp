@@ -39,6 +39,7 @@ from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
+from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -49,7 +50,7 @@ _BASE_URL = "https://api.github.com"
 _API_VERSION = "2022-11-28"
 
 
-class GitHubSource:
+class GitHubSource(BaseSource):
     name = SourceName.GITHUB.value
     is_remote = True
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(

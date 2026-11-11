@@ -15,10 +15,8 @@ incremental sync state lived; the unified flow re-syncs in full per call.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
-from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -31,17 +29,17 @@ from notesmcp.aggregator.provider import (
     RemoteHit,
     SourceStatus,
     SyncResult,
-    WebhookResult,
 )
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.sources._helpers import resolve_or_mint, sync_tags
+from notesmcp.sources._helpers import RemoteLabelEditor, resolve_or_mint, sync_tags
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
+from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -54,7 +52,7 @@ _BACKEND = SourceName.TODOIST.value
 _RESOURCE_TYPES = ["items", "projects"]
 
 
-class TodoistSource:
+class TodoistSource(BaseSource):
     name = SourceName.TODOIST.value
     is_remote = True
 
@@ -96,7 +94,11 @@ class TodoistSource:
         # per-source lock covers calls via AggregatorService; this lock covers
         # any direct provider invocation (tests, webhook handlers, future
         # callers that bypass the aggregator).
-        self._labels_lock = asyncio.Lock()
+        self._labels = RemoteLabelEditor(
+            read=self._read_task_labels,
+            write=self._write_task_labels,
+            ensure_open=self._ensure_open,
+        )
 
     @classmethod
     async def from_credentials(
@@ -261,38 +263,14 @@ class TodoistSource:
     async def add_remote_label(
         self, *, external_id: str, external_url: str | None, label: str
     ) -> None:
-        """Append a label to the Todoist task (additive — preserves existing).
-
-        Read-modify-write is serialized by ``_labels_lock`` so two concurrent
-        adds on the same task can't interleave and lose a label. The first
-        ``_ensure_open`` runs before lock acquisition for consistency with
-        the other write methods on this provider.
-        """
-        name = (label or "").strip()
-        if not name:
-            raise ValidationError(field="label", reason="label must not be empty")
-        await self._ensure_open()
-        async with self._labels_lock:
-            labels = await self._read_task_labels(external_id)
-            if name in labels:
-                return
-            labels.append(name)
-            await self._write_task_labels(external_id, labels)
+        """Append a label to the Todoist task (additive: keeps the existing labels)."""
+        await self._labels.add(external_id, label)
 
     async def remove_remote_label(
         self, *, external_id: str, external_url: str | None, label: str
     ) -> None:
         """Remove a label from the Todoist task. No-op if absent."""
-        name = (label or "").strip()
-        if not name:
-            raise ValidationError(field="label", reason="label must not be empty")
-        await self._ensure_open()
-        async with self._labels_lock:
-            labels = await self._read_task_labels(external_id)
-            if name not in labels:
-                return
-            labels = [x for x in labels if x != name]
-            await self._write_task_labels(external_id, labels)
+        await self._labels.remove(external_id, label)
 
     async def _read_task_labels(self, task_id: str) -> list[str]:
         resp = await self._client.request("GET", f"/api/v1/tasks/{task_id}")
@@ -313,20 +291,6 @@ class TodoistSource:
                 backend=_BACKEND,
                 message=f"todoist label update failed: {resp.status_code}",
             )
-
-    async def handle_webhook(
-        self,
-        *,
-        headers: Mapping[str, str],
-        body: bytes,
-        secret: str | None,
-    ) -> WebhookResult:
-        # Todoist signs webhooks with HMAC-SHA256 in `X-Todoist-Hmac-SHA256`
-        # (base64). When implementing, follow GitHubSource.handle_webhook:
-        # verify the signature against `secret`, gate on `event_name`, then
-        # return changed_item_ids matching the task id written into
-        # `external_id` by TodoistSource sync.
-        raise NotImplementedError("todoist webhooks not implemented yet")
 
     async def close(self) -> None:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""

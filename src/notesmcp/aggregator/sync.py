@@ -305,9 +305,8 @@ class SyncCollaborator:
     ) -> WebhookResult:
         """Resolve the webhook secret and dispatch to the named provider.
 
-        Providers that don't implement `handle_webhook` (or raise
-        ``NotImplementedError`` from a stub) surface a uniform accepted=False
-        result so callers don't need provider-aware branching.
+        Sources without a webhook inherit ``BaseSource.handle_webhook`` and reject the
+        delivery, so callers need no provider-aware branching.
         """
         src = self._sources.get(source)
         if src is None:
@@ -329,17 +328,7 @@ class SyncCollaborator:
                 detail=f"source does not support webhooks: {source}",
             )
         secret = await self._resolve_credential(source, "webhook_secret")
-        try:
-            result: WebhookResult = await src.handle_webhook(
-                headers=headers, body=body, secret=secret
-            )
-        except NotImplementedError:
-            return WebhookResult(
-                accepted=False,
-                triggered_sync=False,
-                changed_item_ids=[],
-                detail=f"source does not support webhooks: {source}",
-            )
+        result: WebhookResult = await src.handle_webhook(headers=headers, body=body, secret=secret)
         return result
 
 
