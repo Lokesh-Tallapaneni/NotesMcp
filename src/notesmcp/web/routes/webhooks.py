@@ -81,11 +81,12 @@ async def webhook_receiver(
         if not secret:
             return JSONResponse(
                 {
-                    "error": "webhook_secret_required",
-                    "hint": (
+                    "code": "webhook_secret_required",
+                    "message": (
                         f"configure NOTESMCP_{source.upper()}_WEBHOOK_SECRET to enable "
                         "webhook signature verification"
                     ),
+                    "details": {"source": source},
                 },
                 status_code=503,
             )

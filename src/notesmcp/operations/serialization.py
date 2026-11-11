@@ -11,6 +11,8 @@ Query payloads are parsed by ``ItemQueryRequest.to_domain()`` in ``web/schemas.p
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from notesmcp.aggregator import AgentContext, BulkResult
 from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
 from notesmcp.core.models import Item, Project
@@ -20,6 +22,7 @@ from notesmcp.web.schemas import (
     AgentContextResponse,
     BulkResultResponse,
     ItemResponse,
+    ItemsListResponse,
     ProjectResponse,
     RelationChildResponse,
     RelationNodeResponse,
@@ -43,6 +46,18 @@ def serialize_project(p: Project) -> ProjectResponse:
 
 
 COMPACT_BODY_CHARS = 280
+
+
+def serialize_items_page(items: Sequence[Item], *, offset: int, limit: int) -> ItemsListResponse:
+    """One offset page of an already-loaded list, with the exact total and next offset."""
+    window = items[offset : offset + limit]
+    truncated = len(items) > offset + limit
+    return ItemsListResponse(
+        items=[serialize_item(i) for i in window],
+        truncated=truncated,
+        total=len(items),
+        next_offset=(offset + len(window)) if truncated else None,
+    )
 
 
 def serialize_item(item: Item, *, compact: bool = False) -> ItemResponse:

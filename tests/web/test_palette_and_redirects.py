@@ -56,3 +56,16 @@ def test_palette_with_no_match_returns_only_shortcuts_or_nothing(client: TestCli
 def test_legacy_urls_redirect_to_the_new_pages(client: TestClient, old: str, new: str) -> None:  # noqa: F811
     r = client.get(old, follow_redirects=False)
     assert r.status_code == 307 and r.headers["location"] == new
+
+
+def test_api_errors_share_one_envelope(client: TestClient) -> None:  # noqa: F811
+    """Every error body is {code, message, details}."""
+    cases = [
+        client.get("/api/items/01NOSUCHITEM000000000000"),
+        client.post("/api/create-project", json={"name": " "}),
+        client.post("/api/sync-source", json={"name": "nosuch"}),
+    ]
+    for r in cases:
+        assert r.status_code >= 400
+        body = r.json()
+        assert {"code", "message", "details"} <= set(body), body

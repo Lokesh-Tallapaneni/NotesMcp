@@ -201,3 +201,47 @@ def test_item_query_request_accepts_all_documented_order_by_values() -> None:
     for value in ("created", "updated", "due", "title"):
         query, _ = _to_domain({"order_by": value})
         assert query.order_by == value
+
+
+def _items(n: int):
+    from datetime import UTC, datetime
+
+    from notesmcp.core.ids import new_item_id
+    from notesmcp.core.models import Item
+
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    return [
+        Item(
+            id=new_item_id(),
+            title=f"t{i}",
+            body="",
+            is_task=True,
+            done=False,
+            done_at=None,
+            due_at=None,
+            snoozed_until=None,
+            project_id=None,
+            tag_ids=frozenset(),
+            created_at=now,
+            updated_at=now,
+            archived=False,
+        )
+        for i in range(n)
+    ]
+
+
+def test_serialize_items_page_reports_truncation_and_next_offset() -> None:
+    from notesmcp.operations.serialization import serialize_items_page
+
+    page = serialize_items_page(_items(25), offset=10, limit=10)
+    assert [i.title for i in page.items] == [f"t{i}" for i in range(10, 20)]
+    assert (page.total, page.truncated, page.next_offset) == (25, True, 20)
+
+
+def test_serialize_items_page_last_page_and_past_the_end() -> None:
+    from notesmcp.operations.serialization import serialize_items_page
+
+    last = serialize_items_page(_items(25), offset=20, limit=10)
+    assert len(last.items) == 5 and last.truncated is False and last.next_offset is None
+    beyond = serialize_items_page(_items(25), offset=40, limit=10)
+    assert beyond.items == [] and beyond.next_offset is None and beyond.total == 25
