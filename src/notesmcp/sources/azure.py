@@ -34,10 +34,10 @@ from notesmcp.aggregator.provider import (
 )
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
-from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
+from notesmcp.sources._helpers import resolve_or_mint, sync_tags
 from notesmcp.sources._html import html_to_markdown
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
@@ -473,8 +473,7 @@ class AzureSource:
     async def _upsert_workitem(self, wi: dict[str, Any], identity: str | None) -> None:
         az_id = int(wi["id"])
         external_id = str(az_id)
-        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
-        item_id = str(existing["id"]) if existing else str(new_item_id())
+        item_id = await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
         fields = wi.get("fields", {}) or {}
         state = str(fields.get("System.State") or "")
         done = state in self._done_states
@@ -582,14 +581,7 @@ class AzureSource:
         whitespace-only values are dropped. Idempotent re-syncs are safe;
         ``add_item_tag`` is INSERT OR IGNORE and ``upsert_tag`` keys on name.
         """
-        names = [t.strip() for t in system_tags.split(";") if t.strip()]
-        if not names:
-            return
-        for name in names:
-            existing = await self._cache.get_tag_by_name(name)
-            tag_id = str(existing["id"]) if existing else str(new_tag_id())
-            await self._cache.upsert_tag(id=tag_id, name=name)
-            await self._cache.add_item_tag(item_id=item_id, tag_id=tag_id)
+        await sync_tags(self._cache, item_id, system_tags.split(";"))
 
     async def _project_row_id(self) -> str | None:
         """Resolve the internal id of the (org, project) Project row.

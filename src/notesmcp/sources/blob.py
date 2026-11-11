@@ -21,8 +21,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError
-from notesmcp.core.ids import new_item_id
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.sources._helpers import resolve_or_mint
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
 
@@ -279,8 +279,7 @@ class BlobSource:
 
     async def _upsert_item(self, raw: dict[str, Any]) -> None:
         external_id = str(raw["id"])
-        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
-        item_id = str(existing["id"]) if existing else str(new_item_id())
+        item_id = await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
         await self._cache.upsert_item(
             id=item_id,
             source=self.name,

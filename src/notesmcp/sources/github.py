@@ -31,10 +31,10 @@ from notesmcp.aggregator.provider import (
 )
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
-from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
+from notesmcp.sources._helpers import resolve_or_mint, sync_tags
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -569,8 +569,7 @@ class GitHubSource:
                 message="cannot derive owner/repo for issue upsert",
             )
         external_id = f"{repo_full}#{issue['number']}"
-        existing = await self._cache.get_item_by_external(source="github", external_id=external_id)
-        item_id = str(existing["id"]) if existing else str(new_item_id())
+        item_id = await resolve_or_mint(self._cache, source="github", external_id=external_id)
         assignees = issue.get("assignees") or []
         assigned = bool(identity and identity in {a.get("login") for a in assignees})
         project_id = await self._projects.ensure(external_id=repo_full, display_name=repo_full)
@@ -731,15 +730,12 @@ class GitHubSource:
 
     async def _sync_issue_labels(self, item_id: str, labels: list[Any]) -> None:
         """Upsert each GitHub label as a tag and link it to the item."""
-        for label in labels:
-            name = label.get("name") if isinstance(label, dict) else None
-            if not isinstance(name, str) or not name.strip():
-                continue
-            name = name.strip()
-            existing = await self._cache.get_tag_by_name(name)
-            tag_id = str(existing["id"]) if existing else str(new_tag_id())
-            await self._cache.upsert_tag(id=tag_id, name=name)
-            await self._cache.add_item_tag(item_id=item_id, tag_id=tag_id)
+        names = [
+            label["name"]
+            for label in labels
+            if isinstance(label, dict) and isinstance(label.get("name"), str)
+        ]
+        await sync_tags(self._cache, item_id, names)
 
     def _record_rate_limit(self, resp: httpx.Response) -> None:
         if "X-RateLimit-Remaining" in resp.headers:
