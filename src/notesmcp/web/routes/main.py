@@ -19,6 +19,7 @@ from notesmcp.web.routes import (
     bulk,
     dependencies,
     events,
+    inbox,
     items,
     links,
     palette,
@@ -55,6 +56,7 @@ async def root() -> RedirectResponse:
 router.include_router(events.router)
 router.include_router(webhooks.router)
 router.include_router(palette.router)
+router.include_router(inbox.router)
 router.include_router(v3_pages.router)
 
 # JSON + MCP tool surfaces (formerly ``notesmcp.operations.*``). Every route

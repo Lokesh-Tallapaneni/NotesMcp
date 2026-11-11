@@ -221,6 +221,7 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
         for c in await agg.list_sources()
     ]
     return {
+        "inbox": await agg.cache.count_unreviewed_changes(),
         "tasks": tasks,
         "notes": notes,
         "today": len(today_rows),

@@ -106,13 +106,19 @@ def requires_scope(needed: str) -> Callable[[F], F]:
     return decorate
 
 
-def _guarded(fn: F, needed: str, after: Callable[..., Awaitable[None]] | None) -> F:
+def _guarded(
+    fn: F,
+    needed: str,
+    after: Callable[..., Awaitable[None]] | None,
+    before: Callable[..., Awaitable[Any]] | None = None,
+) -> F:
     @functools.wraps(fn)
     async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
         require_scope(needed)
+        snapshot = await before(self, fn.__name__, args, kwargs) if before is not None else None
         result = await fn(self, *args, **kwargs)
         if after is not None:
-            await after(self, fn.__name__, args, kwargs, result)
+            await after(self, fn.__name__, args, kwargs, result, snapshot)
         return result
 
     return wrapper  # type: ignore[return-value]
@@ -124,11 +130,13 @@ def guard_methods(
     read_only: frozenset[str] = frozenset(),
     skip: frozenset[str] = frozenset(),
     after: Callable[..., Awaitable[None]] | None = None,
+    before: Callable[..., Awaitable[Any]] | None = None,
 ) -> Callable[[type], type]:
     """Class decorator: every public coroutine method requires ``needed`` unless listed.
 
     ``read_only`` methods stay open to any scope; ``skip`` methods are left unwrapped (internal
-    helpers called from already-authorised methods). ``after`` runs after a successful call.
+    helpers called from already-authorised methods). ``before`` runs first and its return value
+    is handed to ``after``, which runs after a successful call.
     """
 
     def decorate(cls: type) -> type:
@@ -136,7 +144,7 @@ def guard_methods(
             if name.startswith("_") or name in read_only or name in skip:
                 continue
             if inspect.iscoroutinefunction(fn):
-                setattr(cls, name, _guarded(fn, needed, after))
+                setattr(cls, name, _guarded(fn, needed, after, before))
         return cls
 
     return decorate

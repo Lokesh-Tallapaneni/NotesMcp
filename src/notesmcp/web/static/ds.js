@@ -159,6 +159,7 @@
   NM.refreshNav = function () {
     return NM.api("/api/nav-counts")
       .then(function (d) {
+        setCount("inbox", d.inbox);
         setCount("tasks", d.tasks);
         setCount("notes", d.notes);
         setCount("today", d.today);

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Callable, Iterable
 from datetime import datetime
@@ -110,24 +111,91 @@ _ITEM_ARG = {
 }
 
 
+# Item columns whose change a person can accept or revert from the Inbox.
+_REVIEWED_FIELDS = (
+    "title",
+    "body",
+    "is_task",
+    "done",
+    "due_at",
+    "snoozed_until",
+    "project_id",
+    "archived",
+)
+# Operations that carry no reviewable diff (they touch other tables or the remote only).
+_NO_DIFF_OPS = frozenset(
+    {
+        "add_comment",
+        "set_assignee",
+        "set_remote_status",
+        "add_remote_label",
+        "remove_remote_label",
+        "add_dependency",
+        "remove_dependency",
+        "set_parent",
+        "link_items",
+        "unlink_items",
+    }
+)
+
+
+def _logged_item_id(op: str, args: tuple[Any, ...], kwargs: dict[str, Any], result: Any) -> str:
+    if op == "add_item":
+        return str(getattr(result, "id", "") or "")
+    name, position = _ITEM_ARG.get(op, ("item_id", 0))
+    raw = kwargs.get(name)
+    if raw is None and position is not None and len(args) > position:
+        raw = args[position]
+    if raw is None and args and name != "from_item_id":
+        raw = args[0]
+    return str(raw or "")
+
+
+async def _item_state(self: WritesCollaborator, item_id: str) -> dict[str, Any] | None:
+    row = await self._cache.get_item_row(item_id)
+    if row is None:
+        return None
+    names = {str(t["id"]): str(t["name"]) for t in await self._cache.list_tag_rows()}
+    tag_ids = await self._cache.get_item_tag_ids(item_id)
+    state = {
+        f: (bool(row[f]) if f in {"is_task", "done", "archived"} else row[f])
+        for f in _REVIEWED_FIELDS
+    }
+    state["tags"] = sorted(names.get(t, t) for t in tag_ids)
+    return state
+
+
+async def _snapshot_before(
+    self: WritesCollaborator, op: str, args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The item as it was before a logged write, so the change can be diffed and reverted."""
+    if op not in _LOGGED_OPS or op in _NO_DIFF_OPS or op == "add_item":
+        return None
+    item_id = _logged_item_id(op, args, kwargs, None)
+    return await _item_state(self, item_id) if item_id else None
+
+
 async def _record_change(
-    self: WritesCollaborator, op: str, args: tuple[Any, ...], kwargs: dict[str, Any], result: Any
+    self: WritesCollaborator,
+    op: str,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    result: Any,
+    before: dict[str, Any] | None = None,
 ) -> None:
-    """After a successful item write, log which key made it (see security.scope)."""
+    """After a successful item write, log which key made it and what it changed."""
     if op not in _LOGGED_OPS:
         return
-    if op == "add_item":
-        item_id = str(getattr(result, "id", "") or "")
-    else:
-        name, position = _ITEM_ARG.get(op, ("item_id", 0))
-        raw = kwargs.get(name)
-        if raw is None and position is not None and len(args) > position:
-            raw = args[position]
-        if raw is None and args and name != "from_item_id":
-            raw = args[0]
-        item_id = str(raw or "")
+    item_id = _logged_item_id(op, args, kwargs, result)
     if not item_id:
         return
+    diff: dict[str, Any] | None = None
+    if op == "add_item":
+        diff = {"__created__": [None, str(getattr(result, "title", ""))]}
+    elif before is not None:
+        after = await _item_state(self, item_id)
+        if after is not None:
+            diff = {k: [before[k], after[k]] for k in after if before.get(k) != after[k]} or None
     actor = current_actor()
     await self._cache.record_item_change(
         item_id=item_id,
@@ -135,6 +203,7 @@ async def _record_change(
         actor_prefix=actor.prefix if actor else "system",
         actor_label=actor.label if actor else "system",
         request_id=current_request_id(),
+        diff=diff,
     )
 
 
@@ -143,6 +212,7 @@ async def _record_change(
     read_only=frozenset({"list_links", "get_project"}),
     skip=frozenset({"refresh_wikilinks"}),
     after=_record_change,
+    before=_snapshot_before,
 )
 class WritesCollaborator:
     """All item / project / tag / link / dependency mutations plus row writers."""
@@ -516,6 +586,74 @@ class WritesCollaborator:
         row = await self._require_local(str(item_id))
         merged = {**row, "archived": False, "updated_at": self._clock().isoformat()}
         await self._write_local_row(merged)
+
+    async def revert_change(self, change_id: int) -> None:
+        """Undo one logged change by restoring the values it replaced.
+
+        Refused when the item no longer holds the values the change produced (someone edited it
+        since), so a revert can never clobber later work.
+        """
+        change = await self._cache.get_change(change_id)
+        if change is None:
+            raise NotFoundError(f"change not found: {change_id}")
+        if change["reviewed_at"] is not None:
+            raise ConflictError("this change was already reviewed")
+        diff = json.loads(change["diff"]) if change["diff"] else None
+        if not diff:
+            raise ValidationError(field="change", reason="this change cannot be reverted")
+        item_id = ItemId(str(change["item_id"]))
+        if "__created__" in diff:
+            await self.archive_item(item_id)
+        else:
+            current = await _item_state(self, str(item_id))
+            if current is None:
+                raise NotFoundError(f"item not found: {item_id}")
+            for field, (_, new) in diff.items():
+                if current.get(field) != new:
+                    raise ConflictError(f"{field} changed since this edit; revert it by hand")
+            await self._apply_inverse(item_id, diff)
+        await self._cache.mark_change_reviewed(change_id, "reverted")
+
+    async def accept_change(self, change_id: int) -> None:
+        """Mark an agent's change as seen and kept."""
+        change = await self._cache.get_change(change_id)
+        if change is None:
+            raise NotFoundError(f"change not found: {change_id}")
+        if not await self._cache.mark_change_reviewed(change_id, "accepted"):
+            raise ConflictError("this change was already reviewed")
+
+    async def _apply_inverse(self, item_id: ItemId, diff: dict[str, Any]) -> None:
+        core = {k: diff[k][0] for k in ("title", "body", "is_task") if k in diff}
+        if core:
+            await self.update_item(item_id, **core)
+        if "due_at" in diff:
+            old = diff["due_at"][0]
+            await self.set_due(item_id, datetime.fromisoformat(old) if old else None)
+        if "done" in diff:
+            if diff["done"][0]:
+                await self.mark_done(item_id, force=True)
+            else:
+                await self.mark_undone(item_id)
+        if "archived" in diff:
+            if diff["archived"][0]:
+                await self.archive_item(item_id)
+            else:
+                await self.restore_item(item_id)
+        if "project_id" in diff:
+            old_project = diff["project_id"][0]
+            await self.set_project(item_id, ProjectId(old_project) if old_project else None)
+        if "snoozed_until" in diff:
+            old_snooze = diff["snoozed_until"][0]
+            if old_snooze:
+                await self.snooze(item_id, datetime.fromisoformat(old_snooze))
+            else:
+                await self.unsnooze(item_id)
+        if "tags" in diff:
+            old_tags, new_tags = set(diff["tags"][0]), set(diff["tags"][1])
+            if old_tags - new_tags:
+                await self.add_tags(item_id, sorted(old_tags - new_tags))
+            if new_tags - old_tags:
+                await self.remove_tags(item_id, sorted(new_tags - old_tags))
 
     async def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
         row = await self._require_item(str(item_id))
