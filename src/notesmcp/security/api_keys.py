@@ -164,6 +164,8 @@ async def mint(
         raise ValueError("label must be non-empty")
     if scope not in {"read", "write", "admin"}:
         raise ValueError(f"scope must be read, write or admin (got {scope!r})")
+    if expires_at is not None and expires_at <= datetime.now(UTC):
+        raise ValueError("expires_at must be in the future")
     label = label.strip()
     # Prefix has its own 48-bit entropy so collisions are negligible; retry
     # at the SQL layer if one ever fires.
