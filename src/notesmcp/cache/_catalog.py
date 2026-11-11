@@ -1,0 +1,216 @@
+"""Projects and tags: the catalogue items are filed under."""
+
+from __future__ import annotations
+
+from contextlib import _AsyncGeneratorContextManager
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+import aiosqlite
+
+
+class CatalogMixin:
+    """Project and tag rows, and the item-tag links."""
+
+    if TYPE_CHECKING:
+
+        def _require_conn(self) -> aiosqlite.Connection: ...
+
+        def transaction(self) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
+
+    async def upsert_project(
+        self,
+        *,
+        id: str,
+        source: str,
+        external_id: str | None,
+        name: str,
+        parent_id: str | None = None,
+        archived: bool = False,
+        created_at: datetime | None = None,
+        updated_at: datetime | None = None,
+    ) -> None:
+        conn = self._require_conn()
+        now = datetime.now(UTC)
+        # Same NULL-key normalisation as upsert_item: local projects with no
+        # external_id store id-as-external-id so (source, external_id) is
+        # always non-NULL and ON CONFLICT fires correctly on re-upsert.
+        effective_external_id = external_id if external_id is not None else id
+        await conn.execute(
+            """
+            INSERT INTO projects (
+              id, source, external_id, parent_id, name, archived, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(source, external_id) DO UPDATE SET
+              name       = excluded.name,
+              parent_id  = excluded.parent_id,
+              archived   = excluded.archived,
+              updated_at = excluded.updated_at
+            """,
+            (
+                id,
+                source,
+                effective_external_id,
+                parent_id,
+                name,
+                int(archived),
+                (created_at or now).isoformat(),
+                (updated_at or now).isoformat(),
+            ),
+        )
+
+    async def get_project_by_external(
+        self, *, source: str, external_id: str
+    ) -> dict[str, Any] | None:
+        """Indexed lookup of a single project via the UNIQUE(source, external_id) key."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT * FROM projects WHERE source = ? AND external_id = ? LIMIT 1",
+            (source, external_id),
+        ) as cur:
+            async for row in cur:
+                return dict(row)
+        return None
+
+    async def get_project_row(self, project_id: str) -> dict[str, Any] | None:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)) as cur:
+            async for row in cur:
+                return dict(row)
+        return None
+
+    async def list_project_rows(self, *, source: str | None = None) -> list[dict[str, Any]]:
+        conn = self._require_conn()
+        sql = "SELECT * FROM projects"
+        params: list[Any] = []
+        if source is not None:
+            sql += " WHERE source = ?"
+            params.append(source)
+        sql += " ORDER BY name"
+        async with conn.execute(sql, params) as cur:
+            return [dict(row) async for row in cur]
+
+    async def upsert_tag(self, *, id: str, name: str) -> None:
+        conn = self._require_conn()
+        await conn.execute(
+            """
+            INSERT INTO tags (id, name) VALUES (?, ?)
+            ON CONFLICT(name) DO UPDATE SET id = excluded.id
+            """,
+            (id, name),
+        )
+
+    async def get_tag_by_name(self, name: str) -> dict[str, Any] | None:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM tags WHERE name = ?", (name,)) as cur:
+            async for row in cur:
+                return dict(row)
+        return None
+
+    async def count_synced_items_with_tag(self, tag_id: str) -> int:
+        """Items from provider sources carrying the tag (their labels belong to the provider)."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT COUNT(*) FROM item_tags t JOIN items i ON i.id = t.item_id "
+            "WHERE t.tag_id = ? AND i.source != 'local'",
+            (tag_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row[0]) if row else 0
+
+    async def rename_tag(self, tag_id: str, new_name: str) -> None:
+        async with self.transaction() as conn:
+            await conn.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, tag_id))
+
+    async def merge_tag(self, source_id: str, target_id: str) -> None:
+        """Move every item of ``source_id`` onto ``target_id`` and delete ``source_id``."""
+        async with self.transaction() as conn:
+            await conn.execute(
+                "UPDATE OR IGNORE item_tags SET tag_id = ? WHERE tag_id = ?", (target_id, source_id)
+            )
+            await conn.execute("DELETE FROM item_tags WHERE tag_id = ?", (source_id,))
+            await conn.execute("DELETE FROM tags WHERE id = ?", (source_id,))
+
+    async def delete_tag(self, tag_id: str) -> None:
+        async with self.transaction() as conn:
+            await conn.execute("DELETE FROM item_tags WHERE tag_id = ?", (tag_id,))
+            await conn.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
+
+    async def list_tag_rows(self) -> list[dict[str, Any]]:
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM tags ORDER BY name") as cur:
+            return [dict(row) async for row in cur]
+
+    async def source_map_for_ids(self, ids: list[str]) -> dict[str, str]:
+        """Return {item_id: source} for the given ids only.
+
+        Replaces the previous whole-table scan used purely to attach a source
+        label to a handful of already-loaded rows (dashboard recent-activity).
+        """
+        if not ids:
+            return {}
+        conn = self._require_conn()
+        placeholders = ",".join("?" * len(ids))
+        async with conn.execute(
+            f"SELECT id, source FROM items WHERE id IN ({placeholders})", ids
+        ) as cur:
+            return {str(r["id"]): str(r["source"]) async for r in cur}
+
+    async def get_item_tag_ids(self, item_id: str) -> list[str]:
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT tag_id FROM item_tags WHERE item_id = ?", (item_id,)
+        ) as cur:
+            return [row["tag_id"] async for row in cur]
+
+    async def get_tag_ids_for_items(self, item_ids: list[str]) -> dict[str, frozenset[str]]:
+        """Return ``{item_id: tag_ids}`` for the given items; items without tags are omitted."""
+        if not item_ids:
+            return {}
+        conn = self._require_conn()
+        grouped: dict[str, set[str]] = {}
+        for start in range(0, len(item_ids), 500):
+            chunk = item_ids[start : start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            async with conn.execute(
+                f"SELECT item_id, tag_id FROM item_tags WHERE item_id IN ({placeholders})",
+                chunk,
+            ) as cur:
+                async for row in cur:
+                    grouped.setdefault(str(row["item_id"]), set()).add(str(row["tag_id"]))
+        return {k: frozenset(v) for k, v in grouped.items()}
+
+    async def find_item_ids_by_title(self, titles: list[str]) -> dict[str, list[str]]:
+        """Map each title to the ids of live (non-archived, non-placeholder) items titled so.
+
+        Matching is case-insensitive; keys are the lower-cased stored titles.
+        """
+        if not titles:
+            return {}
+        conn = self._require_conn()
+        found: dict[str, list[str]] = {}
+        for start in range(0, len(titles), 500):
+            chunk = titles[start : start + 500]
+            placeholders = ",".join("?" * len(chunk))
+            async with conn.execute(
+                "SELECT id, title FROM items WHERE archived = 0 AND is_placeholder = 0 "
+                f"AND title COLLATE NOCASE IN ({placeholders}) ORDER BY created_at",
+                chunk,
+            ) as cur:
+                async for row in cur:
+                    found.setdefault(str(row["title"]).casefold(), []).append(str(row["id"]))
+        return found
+
+    async def add_item_tag(self, *, item_id: str, tag_id: str) -> None:
+        conn = self._require_conn()
+        await conn.execute(
+            "INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)",
+            (item_id, tag_id),
+        )
+
+    async def remove_item_tag(self, *, item_id: str, tag_id: str) -> None:
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?",
+            (item_id, tag_id),
+        )
