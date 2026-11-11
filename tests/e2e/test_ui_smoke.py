@@ -450,3 +450,52 @@ async def test_item_attachments_upload_view_navigate_and_remove(seeded: Seeded) 
     assert out["second"] == "notes.txt" and "No preview" in str(out["no_preview"])
     assert out["closed"] == 0 and out["focus_back"] == "0"
     assert out["after_remove"] == ["notes.txt"]
+
+
+def _search_and_palette(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        for title, task in (
+            ("Payments API contract", True),
+            ("Payment provider comparison", False),
+        ):
+            page.request.post(
+                f"{seeded.base_url}/api/items", data={"title": title, "is_task": task}, headers=hdr
+            )
+        page.goto(f"{seeded.base_url}/search?q=payment")
+        page.locator(".panel .meta", has_text="Top result").wait_for()
+        out["chips"] = [
+            c.split("\n")[0] for c in page.locator("[data-search-in]").all_inner_texts()
+        ]
+        out["sections"] = page.locator("#list h2.h2").all_inner_texts()
+        page.locator("[data-search-in=notes]").click()
+        out["notes_only"] = page.locator("a.title").all_inner_texts()
+        page.goto(f"{seeded.base_url}/search?q=zzzzqq")
+        page.locator("#list .empty").wait_for()
+        out["empty"] = page.locator("#list .empty").inner_text()
+        page.goto(f"{seeded.base_url}/today")
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("pay")
+        page.locator(".pal-group", has_text="Items").wait_for()
+        out["groups"] = page.locator(".pal-group").all_inner_texts()
+        page.locator("#palette-preview b").wait_for()
+        out["preview"] = page.locator("#palette-preview b").inner_text()
+        page.keyboard.press("Escape")
+        page.locator("#palette").wait_for(state="hidden")
+        out["closed"] = page.locator("#palette").is_visible()
+        browser.close()
+    return out
+
+
+async def test_search_page_groups_filters_and_the_palette_previews(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _search_and_palette(seeded))
+    chips = [str(c).rstrip("0123456789 ") for c in out["chips"]]  # type: ignore[union-attr]
+    assert chips == ["Everything", "Tasks", "Notes"]
+    assert len(out["sections"]) == 1  # type: ignore[arg-type]
+    assert out["notes_only"] == ["Payment provider comparison"]
+    assert "No matches" in str(out["empty"])
+    assert "Items" in out["groups"] and "Notes" in out["groups"]  # type: ignore[operator]
+    assert out["preview"] == "Payments API contract" and out["closed"] is False

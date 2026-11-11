@@ -26,7 +26,8 @@ async def api_cmdk(
         source:github  → source (aggregator only)
         scope:today    → console scope
         (bare text)    → item titles via search()
-    Returns {items: [{kind, label, sub, href}, ...]} capped at ~30.
+    Returns {items: [{kind, label, sub, href, id?}, ...]} capped at ~30; `item` (task) and
+    `note` entries carry the item id so the client can preview them.
     """
     q = (q or "").strip()
     items: list[dict[str, str]] = []
@@ -132,7 +133,8 @@ async def api_cmdk(
             for it in list(await svc.search(q, limit=15))[:15]:
                 items.append(
                     {
-                        "kind": "item",
+                        "kind": "item" if it.is_task else "note",
+                        "id": str(it.id),
                         "label": it.title,
                         "sub": it.source,
                         "href": f"/item/{it.id}",

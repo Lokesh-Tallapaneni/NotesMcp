@@ -8,25 +8,64 @@
   function fail(e) { $("err").textContent = e.message || String(e); }
 
   /* ---------------- search ---------------- */
+  var found = null, searchIn = "all";
   function snippet(s) {
     return NM.esc(s || "").replace(/\[([^\]]+)\]/g, "<mark>$1</mark>");
   }
+  function marked(title, snip) {
+    var m = /\[([^\]]+)\]/.exec(snip || "");
+    if (!m || title.toLowerCase().indexOf(m[1].toLowerCase()) === -1) return NM.esc(title);
+    var at = title.toLowerCase().indexOf(m[1].toLowerCase());
+    return NM.esc(title.slice(0, at)) + "<mark>" + NM.esc(title.slice(at, at + m[1].length)) + "</mark>" + NM.esc(title.slice(at + m[1].length));
+  }
+  function bodySnippet(i) {
+    var plain = (i.snippet || "").replace(/[\[\]]/g, "");
+    return plain.trim() && plain.trim() !== i.title.trim() ? '<div class="meta" style="white-space:normal;margin-top:2px">' + snippet(i.snippet) + "</div>" : "";
+  }
+  function freshness(list) {
+    return list.map(function (x) {
+      var tone = x.state === "ok" ? "var(--positive)" : x.state === "stale" ? "var(--wait)" : "var(--signal)";
+      var age = x.last_sync_age_secs == null ? "" : x.state === "ok" ? " · synced " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString()) : " · data from " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString());
+      return '<span class="meta" style="display:inline-flex;gap:6px;align-items:center"><span aria-hidden="true" style="width:8px;height:8px;border-radius:999px;background:' + tone + '"></span>' + NM.esc(x.name) + (x.state === "ok" ? "" : " · " + NM.esc(x.state)) + age + "</span>";
+    }).join("");
+  }
+  function hitRow(i) {
+    var right = i.due_at ? '<span class="nums meta">' + NM.esc(NM.day(i.due_at)) + "</span>" : "";
+    return '<div class="row" style="padding:12px 4px;align-items:flex-start;border-bottom:1px solid var(--line)">' + (i.is_task ? NM.status(i.done ? "done" : "open") : '<span class="st st-open" aria-hidden="true"></span>') + '<div class="grow"><a class="title" href="/item/' + i.id + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta" style="margin-top:2px">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
+  }
+  function section(label, list) {
+    return list.length ? '<h2 class="h2" style="margin:24px 0 4px">' + label + ' <span class="meta">' + list.length + "</span></h2>" + list.map(hitRow).join("") : "";
+  }
+  function renderSearch() {
+    var d = found, tasks = d.items.filter(function (i) { return i.is_task; }), notes = d.items.filter(function (i) { return !i.is_task; });
+    var chips = [["all", "Everything", d.items.length], ["tasks", "Tasks", tasks.length], ["notes", "Notes", notes.length]];
+    if (d.remote_hits.length) chips.push(["remote", "Not synced", d.remote_hits.length]);
+    var note = d.searched_sources.filter(function (x) { return x.state !== "ok"; });
+    $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return x.name + " is " + x.state; }).join(", ") + ", so results may be incomplete" : "");
+    var head = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><span class="meta">In</span>' + chips.map(function (ch) {
+      return '<button type="button" class="chip" data-search-in="' + ch[0] + '" aria-pressed="' + (searchIn === ch[0]) + '">' + ch[1] + " " + ch[2] + "</button>";
+    }).join("") + '</div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px">' + freshness(d.searched_sources) + "</div>";
+    var shown = searchIn === "tasks" ? tasks : searchIn === "notes" ? notes : d.items;
+    var body = "";
+    if (searchIn !== "remote" && shown.length) {
+      var top = shown[0], rest = shown.slice(1);
+      body += '<div class="panel" style="padding:16px 20px;margin-bottom:8px"><div class="meta">Top result</div><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><a class="title" style="font-size:20px;line-height:28px;font-weight:600" href="/item/' + top.id + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta" style="margin-top:4px">' + NM.srcTag(top.source, "") + (top.due_at ? " · due " + NM.esc(NM.day(top.due_at)) : "") + '</div></div><a class="btn" href="/item/' + top.id + '">Open</a></div></div>';
+      var t = rest.filter(function (i) { return i.is_task; }), n = rest.filter(function (i) { return !i.is_task; });
+      body += section("Tasks", t) + section("Notes", n);
+    }
+    if ((searchIn === "all" || searchIn === "remote") && d.remote_hits.length) {
+      body += '<div class="panel" style="padding:16px 20px;margin-top:24px;border-style:dashed"><div style="display:flex;justify-content:space-between;gap:12px"><h2 class="h2">Not synced yet</h2><span class="meta">Found by searching the source directly</span></div><p class="meta" style="margin:4px 0 8px">These match but are not in NotesMCP because they sit in something you do not sync.</p>' + d.remote_hits.map(function (h, k) {
+        return '<div class="row" style="padding:10px 0;align-items:center"><div class="grow"><a class="title" href="' + NM.esc(h.url || "#") + '" target="_blank" rel="noopener noreferrer">' + NM.esc(h.title) + '</a><div class="meta">' + NM.esc(h.source) + " · " + NM.esc(h.external_id || "") + '</div></div><button type="button" class="btn" data-import="' + k + '">Import</button></div>';
+      }).join("") + "</div>";
+    }
+    host.innerHTML = head + (body || '<div class="panel"><div class="empty">No matches. Check the spelling or sync a source.</div></div>');
+  }
   function doSearch(q) {
     $("err").textContent = "";
-    if (!q.trim()) { host.innerHTML = '<div class="empty">Type a query.</div>'; return Promise.resolve(); }
+    if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     host.innerHTML = '<div style="padding:16px"><div class="skeleton" style="width:45%"></div></div>';
     return NM.api("/api/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto", { method: "POST", body: {} }).then(function (d) {
-      var note = d.searched_sources.filter(function (s) { return s.state !== "ok"; }).map(function (s) { return s.name + " is " + s.state; }).join(", ");
-      $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note ? " · " + note + ", so results may be incomplete" : "");
-      var html = d.items.map(function (i) {
-        return '<div class="row" style="padding:10px 14px">' + NM.status(i.done ? "done" : "open") + '<div class="grow"><a class="title" href="/item/' + i.id + '">' + NM.esc(i.title || "(untitled)") + '</a><div class="meta" style="white-space:normal">' + snippet(i.snippet) + "</div></div>" + NM.srcTag(i.source, "") + "</div>";
-      }).join("");
-      if (d.remote_hits && d.remote_hits.length) {
-        html += '<div class="group-head"><span>Found live at the source</span><span class="muted">not imported yet</span></div>' + d.remote_hits.map(function (h) {
-          return '<div class="row" style="padding:10px 14px"><div class="grow"><a class="title" href="' + NM.esc(h.url || "#") + '" target="_blank" rel="noopener noreferrer">' + NM.esc(h.title) + '</a><div class="meta">' + NM.esc(h.source) + " · " + NM.esc(h.external_id || "") + "</div></div></div>";
-        }).join("");
-      }
-      host.innerHTML = html || '<div class="empty">No matches. Check the spelling or sync a source.</div>';
+      found = d; searchIn = "all"; renderSearch();
     }).catch(fail);
   }
 
@@ -153,6 +192,15 @@
     });
   }
   document.addEventListener("click", function (e) {
+    var sin = e.target.closest("[data-search-in]");
+    if (sin && found) { searchIn = sin.getAttribute("data-search-in"); renderSearch(); return; }
+    var imp = e.target.closest("[data-import]");
+    if (imp && found) {
+      var h = found.remote_hits[parseInt(imp.getAttribute("data-import"), 10)];
+      imp.disabled = true;
+      NM.api("/api/import-remote", { body: { source: h.source, external_id: h.external_id } }).then(function () { NM.toast("Imported " + h.title); return doSearch($("q").value); }).catch(function (err) { imp.disabled = false; NM.toast(err.message); });
+      return;
+    }
     var itab = e.target.closest("[data-inbox-tab]");
     if (itab) { inboxTab = itab.getAttribute("data-inbox-tab"); loadInbox(); return; }
     var pick = e.target.closest("[data-pick]");

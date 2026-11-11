@@ -224,23 +224,57 @@
     if (!dlg || typeof dlg.showModal !== "function") return;
     var input = document.getElementById("palette-input");
     var list = document.getElementById("palette-list");
-    var items = [], active = 0, timer = null, seq = 0;
+    var preview = document.getElementById("palette-preview");
+    var items = [], active = 0, timer = null, seq = 0, views = {};
+    var GROUPS = { item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources" };
+    function ordered(list) {
+      var order = ["run", "item", "note", "scope", "project", "tag", "source"];
+      return list.slice().sort(function (a, b) { return order.indexOf(a.kind) - order.indexOf(b.kind); });
+    }
+    function showPreview(it) {
+      var has = !!(it && it.id);
+      dlg.classList.toggle("has-preview", has);
+      preview.hidden = !has;
+      if (!has) return;
+      var v = views[it.id];
+      if (!v) {
+        preview.innerHTML = '<div class="skeleton" style="width:60%"></div>';
+        NM.api("/api/items/" + it.id + "/view").then(function (d) {
+          views[it.id] = d;
+          if (items[active] && items[active].id === it.id) showPreview(it);
+        }).catch(function () { preview.innerHTML = '<p class="muted">No preview.</p>'; });
+        return;
+      }
+      var due = v.status === "overdue" ? '<span class="pill due-over">' + v.days_overdue + " days overdue</span>" : v.item.due_at ? '<span class="pill">Due ' + NM.esc(NM.day(v.item.due_at)) + "</span>" : "";
+      var body = (v.item.body || "").replace(/[#>*`\[\]-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+      preview.innerHTML = '<div class="meta">Preview</div><div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + (v.item.is_task ? NM.status(v.status) : "") + '<b style="font-size:16px">' + NM.esc(v.item.title) + "</b></div>" + due + (body ? '<p style="margin:10px 0">' + NM.esc(body) + "</p>" : "") +
+        '<dl class="meta" style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:10px 0 0"><dt>Source</dt><dd style="margin:0;text-align:right">' + NM.esc(v.source === "local" ? "Local" : v.source) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd style=\"margin:0;text-align:right\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd style=\"margin:0;text-align:right\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
+    }
     function paint() {
-      list.innerHTML = items.length
-        ? items.map(function (it, i) {
-            return '<li role="option" data-i="' + i + '" aria-selected="' + (i === active) + '" style="padding:8px 10px;border-radius:6px;cursor:pointer;display:flex;gap:10px;' + (i === active ? "background:var(--selected)" : "") + '"><span class="meta" style="width:56px">' + NM.esc(it.kind) + '</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + NM.esc(it.label) + '</span><span class="meta">' + NM.esc(it.sub || "") + "</span></li>";
-          }).join("")
-        : '<li class="empty">No matches.</li>';
+      if (!items.length) { list.innerHTML = '<li class="empty">No matches.</li>'; showPreview(null); return; }
+      var last = null;
+      list.innerHTML = items.map(function (it, i) {
+        var head = "";
+        if (it.kind !== last) { last = it.kind; head = '<li role="presentation" class="pal-group">' + (GROUPS[it.kind] || it.kind) + "</li>"; }
+        return head + '<li role="option" class="pal-row" data-i="' + i + '" aria-selected="' + (i === active) + '"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + NM.esc(it.label) + '</span><span class="meta">' + NM.esc(it.sub || "") + "</span></li>";
+      }).join("");
+      var cur = list.querySelector('[aria-selected="true"]');
+      if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+      showPreview(items[active]);
     }
     function query() {
       var mine = ++seq;
       NM.api("/api/cmdk?q=" + encodeURIComponent(input.value)).then(function (d) {
         if (mine !== seq) return;
-        items = d.items; active = 0; paint();
+        items = ordered(d.items); active = 0; paint();
       }).catch(function () { items = []; paint(); });
     }
     function open() { input.value = ""; dlg.showModal(); query(); input.focus(); }
-    function go(i) { if (items[i]) location.href = items[i].href; }
+    function go(i, newTab) {
+      if (!items[i]) return;
+      if (newTab) window.open(items[i].href, "_blank", "noopener");
+      else location.href = items[i].href;
+    }
     var btn = document.getElementById("search-jump");
     if (btn) btn.addEventListener("click", function (e) { e.preventDefault(); open(); });
     document.addEventListener("keydown", function (e) {
@@ -250,7 +284,7 @@
     input.addEventListener("keydown", function (e) {
       if (e.key === "ArrowDown") { e.preventDefault(); active = Math.min(items.length - 1, active + 1); paint(); }
       else if (e.key === "ArrowUp") { e.preventDefault(); active = Math.max(0, active - 1); paint(); }
-      else if (e.key === "Enter") { e.preventDefault(); go(active); }
+      else if (e.key === "Enter") { e.preventDefault(); go(active, e.ctrlKey || e.metaKey); }
     });
     list.addEventListener("click", function (e) { var li = e.target.closest("[data-i]"); if (li) go(parseInt(li.getAttribute("data-i"), 10)); });
     dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
