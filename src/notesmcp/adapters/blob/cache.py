@@ -183,48 +183,48 @@ class _Cache(PerBackendSqliteCache):
         transport error handler maps (produces an unhandled 500). Now it
         surfaces as ConflictError with the backend name.
         """
-        conn = self._require_conn()
         try:
-            # delete in FK-safe order
-            await conn.execute("DELETE FROM blob_item_tags")
-            await conn.execute("DELETE FROM blob_dependencies")
-            await conn.execute("DELETE FROM blob_items")
-            await conn.execute("DELETE FROM blob_tags")
-            await conn.execute("DELETE FROM blob_projects")
+            async with self.transaction() as conn:
+                # delete in FK-safe order
+                await conn.execute("DELETE FROM blob_item_tags")
+                await conn.execute("DELETE FROM blob_dependencies")
+                await conn.execute("DELETE FROM blob_items")
+                await conn.execute("DELETE FROM blob_tags")
+                await conn.execute("DELETE FROM blob_projects")
 
-            for p in doc.get("projects", []):
-                await conn.execute(
-                    "INSERT INTO blob_projects(id, name, parent_id, archived, "
-                    "created_at, updated_at) "
-                    "VALUES (:id, :name, :parent_id, :archived, :created_at, :updated_at)",
-                    p,
-                )
+                for p in doc.get("projects", []):
+                    await conn.execute(
+                        "INSERT INTO blob_projects(id, name, parent_id, archived, "
+                        "created_at, updated_at) "
+                        "VALUES (:id, :name, :parent_id, :archived, :created_at, :updated_at)",
+                        p,
+                    )
 
-            for t in doc.get("tags", []):
-                await conn.execute("INSERT INTO blob_tags(id, name) VALUES (:id, :name)", t)
+                for t in doc.get("tags", []):
+                    await conn.execute("INSERT INTO blob_tags(id, name) VALUES (:id, :name)", t)
 
-            for item in doc.get("items", []):
-                item_row = {k: v for k, v in item.items() if k != "tag_ids"}
-                tag_ids: list[str] = item.get("tag_ids", [])
-                await conn.execute(
-                    "INSERT INTO blob_items "
-                    "(id, title, body, is_task, done, done_at, due_at, snoozed_until, "
-                    "project_id, created_at, updated_at, archived) "
-                    "VALUES (:id, :title, :body, :is_task, :done, :done_at, :due_at, "
-                    ":snoozed_until, :project_id, :created_at, :updated_at, :archived)",
-                    item_row,
-                )
-                await conn.executemany(
-                    "INSERT INTO blob_item_tags(item_id, tag_id) VALUES (?, ?)",
-                    [(item_row["id"], tid) for tid in tag_ids],
-                )
+                for item in doc.get("items", []):
+                    item_row = {k: v for k, v in item.items() if k != "tag_ids"}
+                    tag_ids: list[str] = item.get("tag_ids", [])
+                    await conn.execute(
+                        "INSERT INTO blob_items "
+                        "(id, title, body, is_task, done, done_at, due_at, snoozed_until, "
+                        "project_id, created_at, updated_at, archived) "
+                        "VALUES (:id, :title, :body, :is_task, :done, :done_at, :due_at, "
+                        ":snoozed_until, :project_id, :created_at, :updated_at, :archived)",
+                        item_row,
+                    )
+                    await conn.executemany(
+                        "INSERT INTO blob_item_tags(item_id, tag_id) VALUES (?, ?)",
+                        [(item_row["id"], tid) for tid in tag_ids],
+                    )
 
-            for dep in doc.get("dependencies", []):
-                await conn.execute(
-                    "INSERT INTO blob_dependencies(blocker_id, blocked_id) "
-                    "VALUES (:blocker_id, :blocked_id)",
-                    dep,
-                )
+                for dep in doc.get("dependencies", []):
+                    await conn.execute(
+                        "INSERT INTO blob_dependencies(blocker_id, blocked_id) "
+                        "VALUES (:blocker_id, :blocked_id)",
+                        dep,
+                    )
         except sqlite3.IntegrityError as e:
             raise ConflictError(
                 f"remote document for {self._BACKEND} violates local schema constraints: {e}"

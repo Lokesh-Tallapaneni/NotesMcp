@@ -179,6 +179,7 @@ class AgentContextCountsResponse(BaseModel):
     sources_amber: int
     sources_red: int
     sources_grey: int
+    sources_unconfigured: int = 0
 
 
 class AgentContextResponse(BaseModel):

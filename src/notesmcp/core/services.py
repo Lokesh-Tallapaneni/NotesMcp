@@ -154,7 +154,7 @@ class ItemService:
         updated = replace(
             current,
             title=new_title,
-            body=current.body if body is None else body,
+            body=current.body if body is None else validate_body(body),
             is_task=current.is_task if is_task is None else is_task,
             updated_at=self._clock(),
         )

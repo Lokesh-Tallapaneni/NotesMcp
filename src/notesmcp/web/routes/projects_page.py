@@ -49,13 +49,14 @@ async def projects_page(
     archived_count = len(projects) - active_count
     root_count = sum(1 for p in projects if p.parent_id is None)
     avg_items = (
-        round(sum(by_proj_total.get(str(p.id), 0) for p in projects if not p.archived) / active_count, 1)
+        round(
+            sum(by_proj_total.get(str(p.id), 0) for p in projects if not p.archived) / active_count,
+            1,
+        )
         if active_count
         else 0
     )
-    parent_options = [
-        {"id": str(p.id), "name": p.name} for p in projects if not p.archived
-    ]
+    parent_options = [{"id": str(p.id), "name": p.name} for p in projects if not p.archived]
     resp: Response = request.app.state.templates.TemplateResponse(
         "projects.html",
         {

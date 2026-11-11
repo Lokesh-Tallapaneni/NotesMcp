@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.credentials.crypto import decrypt
 from notesmcp.core.errors import CredentialsLockedError
+from notesmcp.credentials.crypto import decrypt
 from notesmcp.credentials.store import CredentialStore
 
 

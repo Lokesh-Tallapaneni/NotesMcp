@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import logging
 from typing import Annotated, Any
 
@@ -58,7 +59,7 @@ async def master_key_post(
         "master_key_path": str(getattr(mk_obj, "path", "") or ""),
         "error": None,
     }
-    if not existing or current != existing:
+    if not existing or not hmac.compare_digest(current.encode(), existing.encode()):
         ctx["error"] = "Current master key did not match."
         return templates.TemplateResponse("settings/master_key.html", ctx, status_code=401)
     if not new_key or new_key != confirm:

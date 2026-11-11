@@ -200,21 +200,31 @@ class GitHubAdapter:
         api_updated_at: str = issue["updated_at"]
         api_created_at: str = issue["created_at"]
         etag: str | None = resp.headers.get("ETag")
+        close_error: Exception | None = None
         if item.done and state != IssueState.CLOSED:
-            patch_resp = await self._client.patch(
-                f"/repos/{self._owner}/{self._repo}/issues/{gh_number}",
-                json={
-                    "state": IssueState.CLOSED.value,
-                    "state_reason": CloseReason.COMPLETED.value,
-                },
-            )
-            if patch_resp.status_code != 200:
-                raise translate_http_error(patch_resp, backend=_BACKEND, what="close-after-create")
-            patch_json = patch_resp.json()
-            state = IssueState.CLOSED
-            closed_at_iso = patch_json.get("closed_at")
-            api_updated_at = patch_json.get("updated_at", api_updated_at)
-            etag = patch_resp.headers.get("ETag")
+            try:
+                patch_resp = await self._client.patch(
+                    f"/repos/{self._owner}/{self._repo}/issues/{gh_number}",
+                    json={
+                        "state": IssueState.CLOSED.value,
+                        "state_reason": CloseReason.COMPLETED.value,
+                    },
+                )
+            except AdapterError as exc:
+                close_error = exc
+                patch_resp = None
+            if patch_resp is not None and patch_resp.status_code != 200:
+                close_error = translate_http_error(
+                    patch_resp, backend=_BACKEND, what="close-after-create"
+                )
+            elif patch_resp is not None:
+                patch_json = patch_resp.json()
+                state = IssueState.CLOSED
+                closed_at_iso = patch_json.get("closed_at")
+                api_updated_at = patch_json.get("updated_at", api_updated_at)
+                etag = patch_resp.headers.get("ETag")
+        # The remote issue exists now: cache it before surfacing a failed close, so a retry
+        # finds the row (ConflictError) instead of creating a duplicate issue.
         row = item_to_cache_params(
             item,
             gh_number=gh_number,
@@ -226,6 +236,8 @@ class GitHubAdapter:
         )
         await self._cache.upsert_item(row)
         await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
+        if close_error is not None:
+            raise close_error
 
     async def update_item(self, item: Item) -> None:
         current = await self._cache.get_item_row(item.id)

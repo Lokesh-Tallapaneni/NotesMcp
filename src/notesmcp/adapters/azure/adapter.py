@@ -39,6 +39,8 @@ from notesmcp.core.ports import BackendInfo
 logger = logging.getLogger(__name__)
 
 _BACKEND = "azure"
+# Azure rejects a WIQL query that matches more than 20,000 work items unless it carries $top.
+WIQL_RESULT_CAP = 19_999
 
 
 class AzureDevOpsAdapter:
@@ -160,7 +162,12 @@ class AzureDevOpsAdapter:
         if last is not None:
             query += f" AND [System.ChangedDate] >= '{last}'"
         query += " ORDER BY [System.ChangedDate] ASC"
-        ids = await self._client.wiql(query)
+        ids = await self._client.wiql(query, top=WIQL_RESULT_CAP)
+        if len(ids) >= WIQL_RESULT_CAP:
+            logger.warning(
+                "azure_wiql_truncated",
+                extra={"cap": WIQL_RESULT_CAP, "hint": "use the azure source for paged sync"},
+            )
         if not ids:
             return
         work_items = await self._client.get_work_items(ids)
@@ -207,25 +214,37 @@ class AzureDevOpsAdapter:
         body = resp.json()
         az_id = int(body["id"])
         created_state = body.get("fields", {}).get("System.State", self._open_state)
+        close_error: Exception | None = None
+        state = created_state
         if item.done:
-            patch_resp = await self._client.patch_json_patch(
-                f"/wit/workitems/{az_id}",
-                ops=[{"op": "add", "path": "/fields/System.State", "value": self._done_state}],
-            )
-            if patch_resp.status_code not in (200, 201):
-                raise translate_http_error(patch_resp, backend=_BACKEND, what="close work item")
-            state = self._done_state
-        else:
-            state = created_state
+            try:
+                patch_resp = await self._client.patch_json_patch(
+                    f"/wit/workitems/{az_id}",
+                    ops=[{"op": "add", "path": "/fields/System.State", "value": self._done_state}],
+                )
+            except AdapterError as exc:
+                close_error = exc
+                patch_resp = None
+            if patch_resp is not None and patch_resp.status_code not in (200, 201):
+                close_error = translate_http_error(
+                    patch_resp, backend=_BACKEND, what="close work item"
+                )
+            elif patch_resp is not None:
+                state = self._done_state
+        # The remote work item exists now: cache it before surfacing a failed close, so a retry
+        # finds the row (ConflictError) instead of creating a duplicate work item.
+        closed = item.done and close_error is None
         row = item_to_cache_params(
             item,
             az_id=az_id,
             state=state,
-            done=item.done,
-            closed_at=item.done_at if item.done else None,
+            done=closed,
+            closed_at=item.done_at if closed else None,
         )
         await self._cache.upsert_item(row)
         await self._cache.set_item_tag_ids(item.id, {str(t) for t in item.tag_ids})
+        if close_error is not None:
+            raise close_error
 
     async def update_item(self, item: Item) -> None:
         current = await self._cache.get_item_row(item.id)

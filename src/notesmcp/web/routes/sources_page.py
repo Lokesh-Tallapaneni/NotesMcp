@@ -58,7 +58,7 @@ async def sources_page(
     healthy = sum(1 for r in configured if r["health"] == "ok")
     degraded = sum(1 for r in configured if r["health"] in ("stale", "warn"))
     failing = sum(1 for r in configured if r["health"] in ("error", "fail"))
-    oldest = max((r["last_sync_age_secs"] or 0) for r in configured) if configured else 0
+    oldest = max(int(r["last_sync_age_secs"] or 0) for r in configured) if configured else 0
     resp: Response = request.app.state.templates.TemplateResponse(
         "sources.html",
         {

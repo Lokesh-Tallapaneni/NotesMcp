@@ -5,11 +5,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from notesmcp.core.errors import ReadOnlyError
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.errors import ReadOnlyError
 from notesmcp.core.models import ItemQuery
 from notesmcp.credentials.store import CredentialStore
 
@@ -112,7 +112,7 @@ async def test_sync_all_fans_out(svc) -> None:
 
 
 @pytest.mark.asyncio
-async def test_run_sync_skips_unconfigured_silently(tmp_path) -> None:
+async def test_run_sync_reports_unconfigured_source_as_not_configured(tmp_path) -> None:
     from notesmcp.aggregator._stub import UnconfiguredSource
     from notesmcp.credentials.schema import CredentialSchema
 
@@ -128,8 +128,8 @@ async def test_run_sync_skips_unconfigured_silently(tmp_path) -> None:
             credential_store=CredentialStore(cache=cache, master_key=None),
         )
         result = await svc.sync_source("github")
-        # No API call, no raise — clean skip.
-        assert result.outcome == "ok"
+        # No API call, no raise, and never reported as a successful sync.
+        assert result.outcome == "not_configured"
         assert result.items_upserted == 0
         assert result.duration_ms == 0
         assert svc.is_configured("github") is False
@@ -138,7 +138,7 @@ async def test_run_sync_skips_unconfigured_silently(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_sync_all_only_iterates_configured(tmp_path) -> None:
+async def test_sync_all_reports_unconfigured_sources_without_calling_them(tmp_path) -> None:
     from notesmcp.aggregator._stub import UnconfiguredSource
     from notesmcp.credentials.schema import CredentialSchema
 
@@ -158,9 +158,9 @@ async def test_sync_all_only_iterates_configured(tmp_path) -> None:
             credential_store=CredentialStore(cache=cache, master_key=None),
         )
         results = await svc.sync_all()
-        # Stub source is filtered out — only configured remotes are in the result.
-        assert "github" not in results
-        assert "notion" in results
+        # The stub is reported (so the UI cannot say "synced"), and never called.
+        assert results["github"].outcome == "not_configured"
+        assert results["notion"].outcome == "ok"
         assert real.sync_calls == 1
     finally:
         await cache.close()
@@ -600,12 +600,24 @@ async def test_search_unknown_source_returns_empty(svc) -> None:
 @pytest.mark.asyncio
 async def test_find_items_hydrates_tag_ids(svc) -> None:
     await svc._cache.upsert_item(
-        id="01T", source="local", external_id=None, title="tagged", body="",
-        is_task=False, done=False, assigned_to_me=False,
+        id="01T",
+        source="local",
+        external_id=None,
+        title="tagged",
+        body="",
+        is_task=False,
+        done=False,
+        assigned_to_me=False,
     )
     await svc._cache.upsert_item(
-        id="01U", source="local", external_id=None, title="untagged", body="",
-        is_task=False, done=False, assigned_to_me=False,
+        id="01U",
+        source="local",
+        external_id=None,
+        title="untagged",
+        body="",
+        is_task=False,
+        done=False,
+        assigned_to_me=False,
     )
     await svc._cache.upsert_tag(id="tag1", name="alpha")
     await svc._cache.add_item_tag(item_id="01T", tag_id="tag1")

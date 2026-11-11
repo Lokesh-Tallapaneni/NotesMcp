@@ -28,6 +28,28 @@ def _make_store() -> _S3Store:
     )
 
 
+@pytest.mark.asyncio
+async def test_failed_open_releases_the_http_client() -> None:
+    import httpx
+
+    store = _make_store()
+    with respx.mock:
+        respx.get(_URL).mock(side_effect=httpx.ConnectError("no route"))
+        with pytest.raises(AdapterError):
+            await store.open()
+    assert store._http is None
+
+
+@pytest.mark.asyncio
+async def test_open_auth_failure_releases_the_http_client() -> None:
+    store = _make_store()
+    with respx.mock:
+        respx.get(_URL).mock(return_value=Response(403))
+        with pytest.raises(ConfigError):
+            await store.open()
+    assert store._http is None
+
+
 @respx.mock
 @pytest.mark.asyncio
 async def test_open_probe_404_ok() -> None:

@@ -40,6 +40,7 @@ from notesmcp.core.models import (
     Tag,
     first_line,
     normalize_tag_name,
+    validate_body,
     validate_title,
 )
 from notesmcp.core.relationships import Graph, Node, would_create_parent_cycle
@@ -440,7 +441,7 @@ class WritesCollaborator:
             fields: dict[str, Any] = {"updated_at": self._clock().isoformat()}
             fields["title"] = row["title"] if title is None else validate_title(str(title))
             if body is not None:
-                fields["body"] = body
+                fields["body"] = validate_body(body)
             if is_task is not None:
                 fields["is_task"] = is_task
 

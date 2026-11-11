@@ -39,7 +39,7 @@ _GATE_EXEMPT_EXACT: frozenset[str] = frozenset({"/health", "/healthz", "/readyz"
 # apply): the API and MCP surfaces authenticate via the API-key middleware,
 # not browser session cookies — gating them on a cookie would break every
 # non-browser client the moment the dashboard gate is enabled.
-_SESSION_EXEMPT_PREFIXES: tuple[str, ...] = ("/api/", "/mcp")
+_SESSION_EXEMPT_PREFIXES: tuple[str, ...] = ("/api/", "/mcp/")
 
 Gate = Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]
 

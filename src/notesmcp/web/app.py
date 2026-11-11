@@ -231,17 +231,17 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     # settings via /settings/security.
     if isinstance(service, AggregatorService):
         app.state.app_settings_store = AppSettingsStore(cache=service.cache)
-        app.middleware("http")(build_gate(app.state.app_settings_store))
+        app.add_http_middleware(build_gate(app.state.app_settings_store))
         # API key gate runs after the IP/origin gate so a banned IP can't
         # mint or test tokens even on /api/*.
-        app.middleware("http")(build_api_key_gate(service.cache))
+        app.add_http_middleware(build_api_key_gate(service.cache))
 
     # Exception logger — preserves the traceback and correlation id that
     # would otherwise be lost when Veloce's default handler turns an
     # uncaught error into a 500. instrument_access_log fires AFTER
     # response and doesn't carry exc_info, so this stays as a separate
     # middleware.
-    @app.middleware("http")  # type: ignore[untyped-decorator]
+    @app.add_http_middleware
     async def _log_uncaught(request: Request, call_next):  # type: ignore[no-untyped-def]
         try:
             return await call_next(request)
@@ -309,13 +309,16 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
 async def _readiness(app: Veloce) -> Response:
     """Ready when the database answers; stale or failing sources degrade but do not fail."""
     service = app.state.service
-    counts = {"ok": 0, "stale": 0, "failing": 0}
+    counts = {"ok": 0, "stale": 0, "failing": 0, "not_configured": 0}
     try:
         if isinstance(service, AggregatorService):
             async with service.cache.connect() as conn:
                 await conn.execute("SELECT 1")
             for card in await service.list_sources():
-                if card.unconfigured or not card.is_remote:
+                if not card.is_remote:
+                    continue
+                if card.unconfigured:
+                    counts["not_configured"] += 1
                     continue
                 state = {"red": "failing", "amber": "stale"}.get(card.health, "ok")
                 counts[state] += 1

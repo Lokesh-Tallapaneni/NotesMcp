@@ -201,15 +201,15 @@ async def send(
             ),
         )
 
+    if reply_to is not None and not reply_to:
+        raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
+
     # Auto-register sender so list_agents shows them and so the FK-like
     # invariant (every message references a known agent) holds.
     if not await _agent_exists(cache, from_prefix):
         await register(cache, prefix=from_prefix, display_name=from_prefix)
     else:
         await _touch_last_seen(cache, from_prefix)
-
-    if reply_to is not None and not reply_to:
-        raise ValidationError(field="reply_to", reason="reply_to must be non-empty if provided")
 
     message_id = new_ulid()
     now = _now_iso()
@@ -338,9 +338,9 @@ async def recv(
     if rows or wait_secs == 0:
         return rows
 
-    event = wake.subscribe(recipient_prefix)
     try:
-        await asyncio.wait_for(event.wait(), timeout=wait_secs)
+        async with wake.waiting(recipient_prefix) as event:
+            await asyncio.wait_for(event.wait(), timeout=wait_secs)
     except TimeoutError:
         return []
     # Re-read after wake; concurrent sends between wake and select are fine

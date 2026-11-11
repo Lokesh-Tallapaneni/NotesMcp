@@ -27,7 +27,7 @@ def test_p8_readyz_reports_database_and_source_counts(client: TestClient) -> Non
     body = r.json()
     assert body["status"] == "ready"
     assert body["database"] == "ok"
-    assert set(body["sources"]) == {"ok", "stale", "failing"}
+    assert set(body["sources"]) == {"ok", "stale", "failing", "not_configured"}
 
 
 def test_p8_readyz_is_503_when_the_database_is_unavailable(client: TestClient) -> None:

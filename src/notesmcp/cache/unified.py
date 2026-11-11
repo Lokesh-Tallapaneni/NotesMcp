@@ -434,6 +434,7 @@ class UnifiedCache(SqliteCacheBase):
         project_id: str | None = None,
         tag_ids: frozenset[str] | None = None,
         no_project: bool = False,
+        snoozed_between: tuple[datetime, datetime] | None = None,
         after: tuple[str, str] | None = None,
         created_after: datetime | None = None,
         done_after: datetime | None = None,
@@ -468,6 +469,9 @@ class UnifiedCache(SqliteCacheBase):
             params.append(project_id)
         if no_project:
             wheres.append("project_id IS NULL")
+        if snoozed_between is not None:
+            wheres.append("snoozed_until >= ? AND snoozed_until < ?")
+            params.extend(t.isoformat() for t in snoozed_between)
         if created_after is not None:
             wheres.append("created_at >= ?")
             params.append(created_after.isoformat())
@@ -1243,28 +1247,34 @@ class UnifiedCache(SqliteCacheBase):
         Edges with a different origin (notably ``user``) are never touched. An edge that would
         close a cycle is skipped and logged rather than failing the sync.
         """
-        conn = self._require_conn()
-        if blocker_ids is not None:
-            await conn.execute(
-                "DELETE FROM dependencies WHERE origin = ? AND blocked_id = ?", (origin, item_id)
-            )
-        if blocked_ids is not None:
-            await conn.execute(
-                "DELETE FROM dependencies WHERE origin = ? AND blocker_id = ?", (origin, item_id)
-            )
-        edges = [(b, item_id) for b in blocker_ids or ()] + [
-            (item_id, b) for b in blocked_ids or ()
-        ]
-        for blocker_id, blocked_id in edges:
-            try:
-                await self.add_dependency(
-                    blocker_id=blocker_id, blocked_id=blocked_id, origin=origin
+        async with self.transaction() as conn:
+            if blocker_ids is not None:
+                await conn.execute(
+                    "DELETE FROM dependencies WHERE origin = ? AND blocked_id = ?",
+                    (origin, item_id),
                 )
-            except CycleError:
-                logger.warning(
-                    "provider_dependency_skipped_cycle",
-                    extra={"blocker_id": blocker_id, "blocked_id": blocked_id, "origin": origin},
+            if blocked_ids is not None:
+                await conn.execute(
+                    "DELETE FROM dependencies WHERE origin = ? AND blocker_id = ?",
+                    (origin, item_id),
                 )
+            edges = [(b, item_id) for b in blocker_ids or ()] + [
+                (item_id, b) for b in blocked_ids or ()
+            ]
+            for blocker_id, blocked_id in edges:
+                try:
+                    await self.add_dependency(
+                        blocker_id=blocker_id, blocked_id=blocked_id, origin=origin
+                    )
+                except CycleError:
+                    logger.warning(
+                        "provider_dependency_skipped_cycle",
+                        extra={
+                            "blocker_id": blocker_id,
+                            "blocked_id": blocked_id,
+                            "origin": origin,
+                        },
+                    )
 
     async def replace_origin_links(
         self,
@@ -1275,19 +1285,20 @@ class UnifiedCache(SqliteCacheBase):
         now: datetime,
     ) -> None:
         """Replace the outgoing links of ``from_item_id`` that ``origin`` owns."""
-        conn = self._require_conn()
-        await conn.execute(
-            "DELETE FROM item_links WHERE origin = ? AND from_item_id = ?", (origin, from_item_id)
-        )
-        for to_id, link_type in links:
-            if to_id != from_item_id:
-                await self.add_link(
-                    from_item_id=from_item_id,
-                    to_item_id=to_id,
-                    link_type=link_type,
-                    now=now,
-                    origin=origin,
-                )
+        async with self.transaction() as conn:
+            await conn.execute(
+                "DELETE FROM item_links WHERE origin = ? AND from_item_id = ?",
+                (origin, from_item_id),
+            )
+            for to_id, link_type in links:
+                if to_id != from_item_id:
+                    await self.add_link(
+                        from_item_id=from_item_id,
+                        to_item_id=to_id,
+                        link_type=link_type,
+                        now=now,
+                        origin=origin,
+                    )
 
     async def load_link_pairs(self) -> list[tuple[str, str]]:
         """Every ``(from_item_id, to_item_id)`` cross-link, any type."""

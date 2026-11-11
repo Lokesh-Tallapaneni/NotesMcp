@@ -60,6 +60,7 @@ class AgentContextCounts:
     sources_amber: int
     sources_red: int
     sources_grey: int
+    sources_unconfigured: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +116,8 @@ class ViewsCollaborator:
             tag_ids=frozenset(q.tag_ids) if q.tag_ids else None,
             ready_only=q.ready_only,
             no_project=q.no_project,
+            snoozed_between=q.snoozed_between,
+            done_after=q.done_after,
             after=q.after,
             order_by=q.order_by,
             order=q.order,
@@ -316,7 +319,14 @@ class ViewsCollaborator:
         tomorrow = start + timedelta(days=1)
         yesterday = start - timedelta(days=1)
         overdue = await self.find_items(
-            ItemQuery(is_task=True, done=False, due_before=start, order_by="due", order="asc"),
+            ItemQuery(
+                is_task=True,
+                done=False,
+                due_before=start,
+                order_by="due",
+                order="asc",
+                limit=NO_LIMIT,
+            ),
             source=source,
         )
         due_today = await self.find_items(
@@ -327,17 +337,18 @@ class ViewsCollaborator:
                 due_before=tomorrow,
                 order_by="due",
                 order="asc",
+                limit=NO_LIMIT,
             ),
             source=source,
         )
-        snoozed_all = await self.find_items(ItemQuery(include_snoozed=True), source=source)
-        snoozed_waking_today = [
-            i
-            for i in snoozed_all
-            if i.snoozed_until is not None and start <= i.snoozed_until < tomorrow
-        ]
-        recent_done = await self.find_items(ItemQuery(is_task=True, done=True), source=source)
-        recently_done = [i for i in recent_done if i.done_at is not None and i.done_at >= yesterday]
+        snoozed_waking_today = await self.find_items(
+            ItemQuery(include_snoozed=True, snoozed_between=(start, tomorrow), limit=NO_LIMIT),
+            source=source,
+        )
+        recently_done = await self.find_items(
+            ItemQuery(is_task=True, done=True, done_after=yesterday, limit=NO_LIMIT),
+            source=source,
+        )
         return TodayBuckets(
             overdue=tuple(overdue),
             due_today=tuple(due_today),
@@ -480,6 +491,7 @@ class ViewsCollaborator:
         snoozed_waking_today = tuple(today_buckets.snoozed_waking_today)
 
         sources_healthy = sum(1 for c in source_cards if c.health == "green")
+        sources_unconfigured = sum(1 for c in source_cards if c.unconfigured)
         sources_amber = sum(1 for c in source_cards if c.health == "amber")
         sources_red = sum(1 for c in source_cards if c.health == "red")
         sources_grey = sum(1 for c in source_cards if c.health == "grey")
@@ -494,6 +506,7 @@ class ViewsCollaborator:
             sources_amber=sources_amber,
             sources_red=sources_red,
             sources_grey=sources_grey,
+            sources_unconfigured=sources_unconfigured,
         )
 
         return AgentContext(

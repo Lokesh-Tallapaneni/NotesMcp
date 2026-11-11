@@ -228,7 +228,9 @@ class AggregatorService:
                     identity=identity,
                     is_remote=source.is_remote,
                     items_total=status.items_cached,
-                    assigned_to_me=0,  # populated by Task 8 read methods
+                    assigned_to_me=await self._cache.count_items(
+                        source=name, assigned_to_me=True, done=False, include_archived=False
+                    ),
                     last_sync_at=status.last_sync_at,
                     last_sync_age_secs=self._age_secs(status.last_sync_at),
                     health="amber" if unconfigured else self._health_light(status),
