@@ -31,9 +31,28 @@
   }
 
   /* ---------------- inbox ---------------- */
+  function show(v) {
+    if (v === null || v === undefined || v === "") return "none";
+    if (v === true) return "yes";
+    if (v === false) return "no";
+    if (Array.isArray(v)) return v.length ? v.map(function (x) { return "#" + x; }).join(" ") : "none";
+    var s = String(v);
+    return s.length > 80 ? s.slice(0, 79) + "…" : s;
+  }
+  function diffHtml(diff) {
+    if (diff.__created__) return '<div class="mono" style="padding:6px 8px;background:var(--selected);border-radius:6px;margin-top:6px">+ created “' + NM.esc(show(diff.__created__[1])) + "”</div>";
+    return '<div class="mono" style="padding:6px 8px;background:var(--selected);border-radius:6px;margin-top:6px">' + Object.keys(diff).map(function (k) {
+      return NM.esc(k) + ': <span style="color:var(--signal);text-decoration:line-through">' + NM.esc(show(diff[k][0])) + '</span> → <span style="color:var(--positive)">' + NM.esc(show(diff[k][1])) + "</span>";
+    }).join("<br>") + "</div>";
+  }
+  var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged" };
+
   function loadInbox() {
-    return Promise.all([NM.api("/api/today-view"), NM.api("/api/nav-counts")]).then(function (r) {
+    return Promise.all([NM.api("/api/today-view"), NM.api("/api/nav-counts"), NM.api("/api/inbox/changes")]).then(function (r) {
       var t = r[0], n = r[1], entries = [];
+      r[2].changes.forEach(function (c) {
+        entries.push('<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + c.item_id + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">Accept</button><button class="btn" data-revert="' + c.id + '">Revert</button></div></div>');
+      });
       n.sources.filter(function (s) { return s.state === "setup" || s.state === "failing" || s.state === "stale"; }).forEach(function (s) {
         entries.push('<div class="row" style="padding:12px 14px">' + NM.status(s.state === "failing" ? "overdue" : "waiting") + '<div class="grow"><div class="title">' + NM.esc(s.name) + " " + ({ setup: "needs setup", failing: "stopped syncing", stale: "is stale" }[s.state]) + '</div><div class="meta">Open Sources to fix it.</div></div><a class="btn" href="/sources">Open Sources</a></div>');
       });
@@ -43,7 +62,7 @@
       t.back_from_snooze.forEach(function (x) {
         entries.push('<div class="row" style="padding:12px 14px">' + NM.status("open") + '<div class="grow"><a class="title" href="/item/' + x.id + '">Back from snooze: ' + NM.esc(x.title) + "</a></div></div>");
       });
-      $("sub").textContent = entries.length ? entries.length + " thing" + (entries.length === 1 ? "" : "s") + " that need you" : "Nothing needs you right now.";
+      $("sub").textContent = entries.length ? entries.length + (entries.length === 1 ? " thing needs" : " things need") + " you" : "Nothing needs you right now.";
       host.innerHTML = entries.join("") || '<div class="empty">All clear.</div>';
     }).catch(fail);
   }
@@ -75,6 +94,14 @@
     });
   }
   document.addEventListener("click", function (e) {
+    var rv = e.target.closest("[data-accept],[data-revert]");
+    if (rv) {
+      var accept = rv.hasAttribute("data-accept");
+      var cid = rv.getAttribute(accept ? "data-accept" : "data-revert");
+      rv.disabled = true;
+      NM.api("/api/inbox/changes/" + cid + "/" + (accept ? "accept" : "revert"), { body: {} }).then(function () { NM.toast(accept ? "Kept" : "Reverted"); return loadInbox(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
+      return;
+    }
     var b = e.target.closest("[data-done]");
     if (!b) return;
     b.disabled = true;

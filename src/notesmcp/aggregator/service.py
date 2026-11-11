@@ -448,6 +448,12 @@ class AggregatorService:
     ) -> dict[str, Any]:
         return await self._writes.manage_tag(action, name, new_name)
 
+    async def revert_change(self, change_id: int) -> None:
+        await self._writes.revert_change(change_id)
+
+    async def accept_change(self, change_id: int) -> None:
+        await self._writes.accept_change(change_id)
+
     async def restore_item(self, item_id: ItemId) -> None:
         await self._writes.restore_item(item_id)
 

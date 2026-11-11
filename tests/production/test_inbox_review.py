@@ -1,0 +1,155 @@
+"""Inbox review queue: agent changes are diffed, and can be accepted or reverted."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.security import api_keys as ak
+from tests.web.conftest import client  # noqa: F401
+
+HEADERS = {"X-Requested-With": "NotesMCP"}
+
+
+def _agent(client: TestClient, label: str = "claude-laptop") -> dict[str, str]:  # noqa: F811
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label=label, scope="write")).token
+    return {**HEADERS, "Authorization": f"Bearer {token}"}
+
+
+def _as_local(client: TestClient, path: str, **kw):  # noqa: F811
+    return client.post(path, headers=HEADERS, **kw)
+
+
+def _changes(client: TestClient) -> list[dict]:  # noqa: F811
+    return client.get("/api/inbox/changes").json()["changes"]
+
+
+def _make(client: TestClient, title: str = "Plan", **body) -> str:  # noqa: F811
+    r = client.post("/api/items", json={"title": title, "is_task": True, **body}, headers=HEADERS)
+    return str(r.json()["id"])
+
+
+def _item(client: TestClient, item_id: str) -> dict:  # noqa: F811
+    return client.get(f"/api/items/{item_id}", headers=HEADERS).json()["item"]
+
+
+def test_dashboard_edits_are_not_queued_but_agent_edits_are(client: TestClient) -> None:  # noqa: F811
+    item = _make(client)
+    client.patch(f"/api/items/{item}", json={"title": "mine"}, headers=HEADERS)
+    assert _changes(client) == []
+    agent = _agent(client)
+    client.patch(f"/api/items/{item}", json={"title": "agent edit"}, headers=agent)
+    (change,) = _changes(client)
+    assert change["actor"] == "claude-laptop" and change["op"] == "update_item"
+    assert change["diff"] == {"title": ["mine", "agent edit"]}
+    assert client.get("/api/nav-counts").json()["inbox"] == 1
+
+
+def test_revert_restores_title_and_body(client: TestClient) -> None:  # noqa: F811
+    item = _make(client, "Original", body="first")
+    agent = _agent(client)
+    client.patch(f"/api/items/{item}", json={"title": "Changed", "body": "second"}, headers=agent)
+    (change,) = _changes(client)
+    assert _as_local(client, f"/api/inbox/changes/{change['id']}/revert").status_code == 200
+    now = _item(client, item)
+    assert (now["title"], now["body"]) == ("Original", "first")
+    assert _changes(client) == []
+
+
+def test_revert_restores_due_date_done_state_and_tags(client: TestClient) -> None:  # noqa: F811
+    due = (datetime.now(UTC) + timedelta(days=3)).isoformat()
+    item = _make(client, "Task")
+    client.patch(f"/api/items/{item}", json={"due": due}, headers=HEADERS)
+    agent = _agent(client)
+    client.patch(f"/api/items/{item}", json={"clear_due": True}, headers=agent)
+    client.post(f"/api/items/{item}/done", json={}, headers=agent)
+    client.patch(f"/api/items/{item}", json={"add_tags": ["x"]}, headers=agent)
+    changes = {c["op"]: c for c in _changes(client)}
+    for op in ("add_tags", "mark_done", "update_item", "set_due"):
+        if op in changes:
+            assert (
+                _as_local(client, f"/api/inbox/changes/{changes[op]['id']}/revert").status_code
+                == 200
+            )
+    now = _item(client, item)
+    assert now["done"] is False and now["tag_ids"] == []
+    assert now["due_at"] and now["due_at"][:10] == due[:10]
+
+
+def test_revert_of_archive_and_project_move(client: TestClient) -> None:  # noqa: F811
+    project = client.post("/api/create-project", json={"name": "P"}, headers=HEADERS).json()["id"]
+    item = _make(client, "Task")
+    agent = _agent(client)
+    client.patch(f"/api/items/{item}", json={"project_id": project}, headers=agent)
+    client.post(f"/api/items/{item}/archive", json={}, headers=agent)
+    for change in _changes(client):
+        assert _as_local(client, f"/api/inbox/changes/{change['id']}/revert").status_code == 200
+    now = _item(client, item)
+    assert now["archived"] is False and now["project_id"] is None
+
+
+def test_revert_of_a_created_item_archives_it(client: TestClient) -> None:  # noqa: F811
+    agent = _agent(client)
+    made = client.post("/api/items", json={"title": "agent note"}, headers=agent).json()["id"]
+    (change,) = _changes(client)
+    assert "__created__" in change["diff"]
+    _as_local(client, f"/api/inbox/changes/{change['id']}/revert")
+    everything = client.get("/api/find-items?include_archived=true", headers=HEADERS).json()[
+        "items"
+    ]
+    assert [i["archived"] for i in everything if i["id"] == made] == [True]
+
+
+def test_accept_keeps_the_change_and_clears_the_queue(client: TestClient) -> None:  # noqa: F811
+    item = _make(client)
+    client.patch(f"/api/items/{item}", json={"title": "kept"}, headers=_agent(client))
+    (change,) = _changes(client)
+    assert _as_local(client, f"/api/inbox/changes/{change['id']}/accept").status_code == 200
+    assert _changes(client) == [] and _item(client, item)["title"] == "kept"
+
+
+def test_a_change_can_only_be_reviewed_once(client: TestClient) -> None:  # noqa: F811
+    item = _make(client)
+    client.patch(f"/api/items/{item}", json={"title": "x"}, headers=_agent(client))
+    (change,) = _changes(client)
+    _as_local(client, f"/api/inbox/changes/{change['id']}/accept")
+    assert _as_local(client, f"/api/inbox/changes/{change['id']}/revert").status_code == 409
+    assert _as_local(client, f"/api/inbox/changes/{change['id']}/accept").status_code == 409
+
+
+def test_revert_is_refused_when_the_item_changed_again(client: TestClient) -> None:  # noqa: F811
+    item = _make(client, "Original")
+    client.patch(f"/api/items/{item}", json={"title": "agent"}, headers=_agent(client))
+    (change,) = _changes(client)
+    client.patch(f"/api/items/{item}", json={"title": "person edit"}, headers=HEADERS)
+    r = _as_local(client, f"/api/inbox/changes/{change['id']}/revert")
+    assert r.status_code == 409 and "changed since" in r.text
+    assert _item(client, item)["title"] == "person edit"
+
+
+def test_unknown_change_is_404(client: TestClient) -> None:  # noqa: F811
+    assert _as_local(client, "/api/inbox/changes/99999/accept").status_code == 404
+    assert _as_local(client, "/api/inbox/changes/99999/revert").status_code == 404
+
+
+def test_accept_all_clears_every_pending_change(client: TestClient) -> None:  # noqa: F811
+    agent = _agent(client)
+    for n in range(3):
+        client.post("/api/items", json={"title": f"n{n}"}, headers=agent)
+    assert len(_changes(client)) == 3
+    assert _as_local(client, "/api/inbox/changes/accept-all").json() == {"accepted": 3}
+    assert _changes(client) == []
+
+
+@pytest.mark.parametrize("op_path", ["accept", "revert"])
+def test_a_read_only_key_cannot_review(client: TestClient, op_path: str) -> None:  # noqa: F811
+    item = _make(client)
+    client.patch(f"/api/items/{item}", json={"title": "x"}, headers=_agent(client))
+    (change,) = _changes(client)
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label="viewer", scope="read")).token
+    reader = {**HEADERS, "Authorization": f"Bearer {token}"}
+    r = client.post(f"/api/inbox/changes/{change['id']}/{op_path}", json={}, headers=reader)
+    assert r.status_code == 403
