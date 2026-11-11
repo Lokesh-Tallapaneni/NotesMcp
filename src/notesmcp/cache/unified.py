@@ -856,7 +856,8 @@ class UnifiedCache(SqliteCacheBase):
             "OR lower(items.external_id) LIKE ?) DESC, "
             "bm25(items_search, 5.0, 1.0, 8.0, 2.0, 1.0, 1.0) "
             "* CASE WHEN items.done = 0 THEN 1.25 ELSE 1.0 END "
-            "- 0.5 / (1.0 + MAX(0.0, julianday('now') - julianday(items.updated_at)) / 30.0) "
+            "- 0.5 / (1.0 + MAX(0.0, julianday('now') - julianday(items.updated_at)) / 30.0), "
+            "items.id "
             "LIMIT ? OFFSET ?"
         )
         params.extend([raw, raw, f"%#{raw.lstrip('#')}", limit, offset])

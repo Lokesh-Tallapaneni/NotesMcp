@@ -1,0 +1,115 @@
+"""v3 shell, Today and Tasks pages and the JSON endpoints behind them."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from veloce import TestClient
+
+from tests.web.conftest import client  # noqa: F401
+
+
+def _make(client: TestClient, title: str, **body: object) -> str:  # noqa: F811
+    due = body.pop("due", None)
+    r = client.post("/api/items", json={"title": title, "is_task": True, **body})
+    assert r.status_code == 200, r.text
+    item_id = str(r.json()["id"])
+    if due is not None:
+        assert client.patch(f"/api/items/{item_id}", json={"due": due}).status_code == 200
+    return item_id
+
+
+# --- pages ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("path", "marker"), [("/today", "Today"), ("/tasks", "Tasks")])
+def test_pages_render_the_shell_with_assets_and_no_inline_data(client, path, marker) -> None:  # noqa: F811
+    _make(client, "SECRET-TITLE-NOT-IN-HTML")
+    r = client.get(path)
+    assert r.status_code == 200
+    html = r.text
+    assert 'class="side"' in html and marker in html
+    assert "/static/ds.css?v=" in html
+    # data is fetched from the API, never rendered into the page
+    assert "SECRET-TITLE-NOT-IN-HTML" not in html
+
+
+def test_root_redirects_to_today(client) -> None:  # noqa: F811
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 307 and r.headers["location"] == "/today"
+
+
+# --- /api/tasks-view ------------------------------------------------------------------------
+
+
+def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa: F811
+    past = (datetime.now(UTC) - timedelta(days=3)).isoformat()
+    blocker = _make(client, "Blocker", due=past)
+    blocked = _make(client, "Blocked")
+    _make(client, "Plain", tags=["errand"])
+    client.post("/api/add-dependency", json={"blocker_id": blocker, "blocked_id": blocked})
+
+    data = client.get("/api/tasks-view").json()
+    by_title = {t["title"]: t for t in data["tasks"]}
+    assert by_title["Blocker"]["status"] == "overdue"
+    assert by_title["Blocker"]["days_overdue"] == 3
+    assert by_title["Blocker"]["holds_up"] == 1
+    assert by_title["Blocked"]["status"] == "waiting"
+    assert by_title["Blocked"]["waiting_on"] == 1
+    assert by_title["Plain"]["status"] == "open" and by_title["Plain"]["tags"] == ["errand"]
+    assert data["counts"]["all"] == 3 and data["counts"]["overdue"] == 1
+    assert data["counts"]["waiting"] == 1 and data["counts"]["no_due"] == 2
+
+
+def test_tasks_view_excludes_done_and_archived_and_notes(client) -> None:  # noqa: F811
+    done = _make(client, "Finished")
+    client.post(f"/api/items/{done}/done", json={})
+    gone = _make(client, "Archived")
+    client.post(f"/api/items/{gone}/archive", json={})
+    client.post("/api/items", json={"title": "A note", "is_task": False})
+    data = client.get("/api/tasks-view").json()
+    assert data["tasks"] == []
+    assert data["done_total"] == 1
+
+
+def test_tasks_view_is_empty_for_a_fresh_workspace(client) -> None:  # noqa: F811
+    data = client.get("/api/tasks-view").json()
+    assert data["tasks"] == [] and data["counts"] == {} and data["truncated"] is False
+
+
+# --- /api/today-view ------------------------------------------------------------------------
+
+
+def test_today_view_buckets(client) -> None:  # noqa: F811
+    now = datetime.now(UTC)
+    _make(client, "Late", due=(now - timedelta(days=2)).isoformat())
+    _make(client, "Soon", due=(now + timedelta(days=3)).isoformat())
+    _make(client, "Undated")
+    data = client.get("/api/today-view").json()
+    assert [t["title"] for t in data["act_now"]] == ["Late"]
+    assert [t["title"] for t in data["rest_of_week"]] == ["Soon"]
+    assert data["week"]["overdue"] == 1 and data["week"]["open"] == 3
+    assert sum(data["created_per_day"].values()) == 3
+    assert {r["project"] for r in data["by_project"]} == {"No project"}
+
+
+def test_today_view_reports_the_longest_waiting_chain(client) -> None:  # noqa: F811
+    a, b, c = _make(client, "A"), _make(client, "B"), _make(client, "C")
+    client.post("/api/add-dependency", json={"blocker_id": a, "blocked_id": b})
+    client.post("/api/add-dependency", json={"blocker_id": b, "blocked_id": c})
+    chain = client.get("/api/today-view").json()["holding_up"]
+    assert [n["title"] for n in chain] == ["A", "B", "C"]
+
+
+# --- /api/nav-counts ------------------------------------------------------------------------
+
+
+def test_nav_counts_match_the_data(client) -> None:  # noqa: F811
+    _make(client, "t1")
+    _make(client, "t2")
+    client.post("/api/items", json={"title": "n1", "is_task": False})
+    data = client.get("/api/nav-counts").json()
+    assert (data["tasks"], data["notes"]) == (2, 1)
+    assert data["sources"][0]["name"] == "local"
+    assert data["sources_attention"] == 0

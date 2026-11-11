@@ -1,0 +1,66 @@
+"""v3 pages (Today, Tasks) and the JSON endpoints that fill them.
+
+The pages are static shells; every number and row comes from ``/api/*`` so a refresh only
+re-fetches data and the browser never reloads the page to see changes.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated, Any
+
+from veloce import APIRouter, Depends, Request, Response
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.web import task_views
+from notesmcp.web.deps import get_aggregator
+
+router = APIRouter(tags=["v3"])
+
+_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
+
+_STATIC = Path(__file__).resolve().parent.parent / "static"
+_ASSETS = ("ds.css", "ds.js", "tasks.js", "today.js")
+
+
+def _asset_version() -> str:
+    """Changes whenever a v3 asset changes, so the 1 h static cache never serves a stale one."""
+    return str(int(max((_STATIC / name).stat().st_mtime for name in _ASSETS)))
+
+
+def _page(request: Request, template: str, title: str, nav: str) -> Response:
+    resp: Response = request.app.state.templates.TemplateResponse(
+        template, {"request": request, "view_title": title, "nav": nav, "asset_v": _asset_version()}
+    )
+    return resp
+
+
+@router.get("/today")
+async def today_page(request: Request) -> Response:
+    return _page(request, "today.html", "Today", "today")
+
+
+@router.get("/tasks")
+async def tasks_page(request: Request) -> Response:
+    return _page(request, "tasks.html", "Tasks", "tasks")
+
+
+@router.get("/api/nav-counts")
+async def api_nav_counts(agg: _Agg) -> dict[str, Any]:
+    """Sidebar badges and the per-source status list."""
+    return await task_views.nav_counts(agg)
+
+
+@router.get("/api/tasks-view")
+async def api_tasks_view(agg: _Agg, include_done: bool = False) -> dict[str, Any]:
+    """Every open task with status, project, dependency counts and tags."""
+    return await task_views.tasks_view(agg, include_done=include_done)
+
+
+@router.get("/api/today-view")
+async def api_today_view(agg: _Agg) -> dict[str, Any]:
+    """Everything the Today page renders."""
+    return await task_views.today_view(agg)
+
+
+__all__ = ["router"]

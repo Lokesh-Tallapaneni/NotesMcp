@@ -1,0 +1,125 @@
+/* Today page: one fetch to /api/today-view, rendered in place; actions re-fetch instead of reloading. */
+(function () {
+  "use strict";
+  var NM = window.NM;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function taskRow(t, actions) {
+    var meta = [];
+    if (t.status === "overdue") meta.push('<span class="due-over">' + t.days_overdue + " day" + (t.days_overdue === 1 ? "" : "s") + " overdue</span>");
+    else if (t.due_at) meta.push("<b>" + NM.esc(NM.day(t.due_at)) + "</b>");
+    meta.push(NM.srcTag(t.source, t.ref));
+    if (t.project) meta.push(NM.esc(t.project));
+    if (t.status === "waiting") meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
+    if (t.holds_up) meta.push("holds up " + t.holds_up);
+    t.tags.forEach(function (x) { meta.push('<span class="tag">#' + NM.esc(x) + "</span>"); });
+    var btns = actions
+      ? '<div style="display:flex;gap:8px"><button class="btn" data-act="done" data-id="' + t.id + '">Complete</button><button class="btn quiet" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>'
+      : "";
+    return (
+      '<div class="row">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + t.id + '">' + NM.esc(t.title) + '</a><div class="meta">' + meta.join(" · ") + "</div></div>" + btns + "</div>"
+    );
+  }
+
+  function empty(msg) { return '<div class="empty">' + msg + "</div>"; }
+
+  function chart(created, done) {
+    var days = [];
+    for (var i = 13; i >= 0; i--) { var d = new Date(); d.setDate(d.getDate() - i); days.push(d.toISOString().slice(0, 10)); }
+    var max = Math.max(1, Math.max.apply(null, days.map(function (k) { return Math.max(created[k] || 0, done[k] || 0); })));
+    var W = 760, H = 170, pad = 28, bw = (W - pad) / days.length;
+    var bars = days.map(function (k, idx) {
+      var x = pad + idx * bw, c = (created[k] || 0) / max * (H - 40), dn = (done[k] || 0) / max * (H - 40);
+      return '<rect x="' + (x + 3) + '" y="' + (H - 24 - c) + '" width="' + (bw / 2 - 4) + '" height="' + c + '" fill="var(--line-strong)"><title>' + k + " created " + (created[k] || 0) + "</title></rect>" +
+        '<rect x="' + (x + bw / 2) + '" y="' + (H - 24 - dn) + '" width="' + (bw / 2 - 4) + '" height="' + dn + '" fill="var(--ink)"><title>' + k + " done " + (done[k] || 0) + "</title></rect>" +
+        (idx % 2 === 0 ? '<text x="' + (x + bw / 2) + '" y="' + (H - 8) + '" font-size="11" fill="var(--ink-3)" text-anchor="middle">' + k.slice(8) + "</text>" : "");
+    }).join("");
+    return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Created versus done per day">' +
+      '<line x1="' + pad + '" x2="' + W + '" y1="' + (H - 24) + '" y2="' + (H - 24) + '" stroke="var(--line)"/>' +
+      '<text x="0" y="14" font-size="11" fill="var(--ink-3)">' + max + "</text>" + bars + "</svg>";
+  }
+
+  function render(d) {
+    $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+    $("act-n").textContent = d.act_now.length + " item" + (d.act_now.length === 1 ? "" : "s");
+    $("act").innerHTML = d.act_now.length ? d.act_now.map(function (t) { return taskRow(t, true); }).join("") : empty("Nothing due. Enjoy the quiet.");
+
+    var chain = d.holding_up.slice().reverse();
+    if (chain.length > 1) {
+      $("hold").innerHTML = '<div class="chain">' + chain.map(function (n, i) {
+        return (i ? '<span class="muted">waits on</span>' : "") + '<a class="chip" href="/item/' + n.id + '">' + NM.status(i === chain.length - 1 ? "overdue" : "waiting") + NM.esc(n.title) + "</a>";
+      }).join("") + "</div><p class=\"muted\">" + (chain.length - 1) + " item" + (chain.length === 2 ? " is" : "s are") + " queued behind <b>" + NM.esc(chain[chain.length - 1].title) + "</b>.</p>";
+    } else $("hold").innerHTML = empty("Nothing is waiting on anything else.");
+
+    $("week").innerHTML = d.rest_of_week.length ? d.rest_of_week.map(function (t) { return taskRow(t, false); }).join("") : empty("Nothing else due this week.");
+
+    var rows = d.by_project;
+    $("proj-n").textContent = d.week.open + " open";
+    $("proj").innerHTML = rows.length
+      ? '<table class="grid"><thead><tr><th>Project</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th class="num">Done</th><th class="num">Progress</th><th style="width:26%">Share of open work</th></tr></thead><tbody>' +
+        rows.map(function (r) {
+          var total = r.open + r.done, pct = total ? Math.round(r.done / total * 100) : 0, share = d.week.open ? r.open / d.week.open : 0;
+          return "<tr><td>" + NM.esc(r.project) + '</td><td class="num">' + r.open + '</td><td class="num ' + (r.overdue ? "due-over" : "muted") + '">' + r.overdue + '</td><td class="num ' + (r.waiting ? "due-wait" : "muted") + '">' + r.waiting + '</td><td class="num">' + r.done + '</td><td class="num"><b>' + pct + '%</b></td><td><div class="bar" aria-label="' + Math.round(share * 100) + '% of open work"><i style="width:' + Math.round(share * 100) + '%"></i></div></td></tr>';
+        }).join("") + "</tbody></table>"
+      : empty("No projects yet.");
+
+    var cs = 0, ds = 0;
+    Object.keys(d.created_per_day).forEach(function (k) { cs += d.created_per_day[k]; });
+    Object.keys(d.done_per_day).forEach(function (k) { ds += d.done_per_day[k]; });
+    $("lg-c").textContent = cs; $("lg-d").textContent = ds;
+    $("chart").innerHTML = chart(d.created_per_day, d.done_per_day) + '<p class="muted">' + (cs > ds ? "More is arriving than finishing: " + cs + " created, " + ds + " done." : cs + " created, " + ds + " done.") + "</p>";
+
+    $("stats").innerHTML =
+      '<div><div class="meta">Done</div><div class="n">' + d.week.done + '</div><div class="meta">' + d.week.done_last_week + " last week</div></div>" +
+      '<div><div class="meta">Open</div><div class="n">' + d.week.open + '</div><div class="meta">tasks</div></div>' +
+      '<div><div class="meta">Overdue</div><div class="n ' + (d.week.overdue ? "due-over" : "") + '">' + d.week.overdue + '</div><div class="meta">need you</div></div>';
+
+    $("recent").innerHTML = d.recent.length ? d.recent.map(function (e) {
+      return '<div class="row" style="min-height:48px"><span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓" }[e.kind] || "·") + '</span><div class="grow"><a class="title" href="/item/' + e.item_id + '">' + NM.esc(e.title) + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
+    }).join("") : empty("No changes yet.");
+
+    $("snz").innerHTML = d.back_from_snooze.length ? d.back_from_snooze.map(function (t) {
+      return '<div class="row" style="min-height:44px">' + NM.status("open") + '<a class="title grow" href="/item/' + t.id + '">' + NM.esc(t.title) + "</a></div>";
+    }).join("") : empty("Nothing woke up today.");
+  }
+
+  function load() {
+    return NM.api("/api/today-view").then(render).catch(function (e) {
+      $("act").innerHTML = '<div class="empty due-over" role="alert">Could not load Today: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
+      var r = $("retry"); if (r) r.addEventListener("click", load);
+    });
+  }
+
+  function tomorrow9() { var d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); }
+
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-act]");
+    if (!b) return;
+    var id = b.getAttribute("data-id"), kind = b.getAttribute("data-act");
+    b.disabled = true;
+    var call = kind === "done" ? NM.api("/api/items/" + id + "/done", { body: {} }) : NM.api("/api/items/" + id + "/snooze", { body: { until: tomorrow9() } });
+    call.then(function () {
+      NM.toast(kind === "done" ? "Completed" : "Snoozed to tomorrow 9:00", function () {
+        (kind === "done" ? NM.api("/api/items/" + id + "/undone", { body: {} }) : NM.api("/api/items/" + id + "/snooze", { body: { until: new Date(Date.now() + 60000).toISOString() } })).then(load);
+      });
+      load(); NM.refreshNav();
+    }).catch(function (err) { b.disabled = false; NM.toast(err.message); });
+  });
+
+  $("capture").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var raw = $("capture-input").value.trim();
+    if (!raw) return;
+    var tags = (raw.match(/#[\w-]+/g) || []).map(function (t) { return t.slice(1); });
+    var title = raw.replace(/#[\w-]+/g, "").replace(/\s+/g, " ").trim() || raw;
+    NM.api("/api/items", { body: { title: title, tags: tags, is_task: true } }).then(function (it) {
+      $("capture-input").value = "";
+      NM.toast('Captured "' + it.title + '"', function () { NM.api("/api/items/" + it.id + "/archive", { body: {} }).then(load); });
+      load(); NM.refreshNav();
+    }).catch(function (err) { NM.toast(err.message); });
+  });
+
+  load();
+  var refresh = NM.live(load, 60000);
+  document.addEventListener("nm:changed", refresh);
+})();
