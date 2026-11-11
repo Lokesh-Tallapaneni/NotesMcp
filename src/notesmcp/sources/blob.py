@@ -14,17 +14,17 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._helpers import resolve_or_mint
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
+from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.adapters.blob._store import _BlobStore
@@ -122,7 +122,7 @@ GDRIVE_CREDENTIAL_SCHEMA = CredentialSchema(
 )
 
 
-class BlobSource:
+class BlobSource(BaseSource):
     is_remote = True
 
     def __init__(
@@ -255,21 +255,6 @@ class BlobSource:
     # Blob storage isn't a work-item system; no write-through is supported.
     # mark_done / mark_undone / set_body / set_due are intentionally absent;
     # the aggregator's getattr-based dispatch surfaces ReadOnlyError.
-
-    async def handle_webhook(
-        self,
-        *,
-        headers: Mapping[str, str],
-        body: bytes,
-        secret: str | None,
-    ) -> WebhookResult:
-        # Blob storage doesn't push webhooks for individual document deltas.
-        return WebhookResult(
-            accepted=False,
-            triggered_sync=False,
-            changed_item_ids=[],
-            detail=f"{self.name} source has no webhook",
-        )
 
     async def _ensure_open(self) -> None:
         if self._opened:

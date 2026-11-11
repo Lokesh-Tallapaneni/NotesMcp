@@ -13,7 +13,6 @@ category, falling back to the legacy hardcoded set when the probe fails.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import re
@@ -30,19 +29,19 @@ from notesmcp.aggregator.provider import (
     RemoteHit,
     SourceStatus,
     SyncResult,
-    WebhookResult,
 )
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
-from notesmcp.sources._helpers import resolve_or_mint, sync_tags
+from notesmcp.sources._helpers import RemoteLabelEditor, resolve_or_mint, sync_tags
 from notesmcp.sources._html import html_to_markdown
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
+from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -60,6 +59,14 @@ _ATTACHMENT_GUID = re.compile(
 
 
 _ATTACHMENT_QS_ALLOWED: frozenset[str] = frozenset({"fileName", "download"})
+
+
+def _reject_semicolon(name: str) -> None:
+    if ";" in name:
+        raise ValidationError(
+            field="label",
+            reason="azure tags may not contain ';' (used as the separator in System.Tags)",
+        )
 
 
 def _rewrite_attachment_url(src: str, alt: str) -> tuple[str, str]:
@@ -83,7 +90,7 @@ def _rewrite_attachment_url(src: str, alt: str) -> tuple[str, str]:
     return f"/api/sources/azure/attachment/{guid}{qs}", alt
 
 
-class AzureSource:
+class AzureSource(BaseSource):
     name = SourceName.AZURE.value
     is_remote = True
 
@@ -159,7 +166,12 @@ class AzureSource:
         self._last_error: str | None = None
         self._projects = _ProjectIdCache(cache=cache, source=self.name)
         # Defense-in-depth for read-modify-write tag ops (see Todoist).
-        self._tags_lock = asyncio.Lock()
+        self._tags = RemoteLabelEditor(
+            read=self._read_tags,
+            write=self._write_tags,
+            ensure_open=self._ensure_open,
+            validate=_reject_semicolon,
+        )
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         budget = SyncBudget.from_settings(self._settings)
@@ -326,62 +338,21 @@ class AzureSource:
     async def add_remote_label(
         self, *, external_id: str, external_url: str | None, label: str
     ) -> None:
-        """Add a tag to System.Tags. Idempotent — does not duplicate.
-
-        Azure DevOps disallows ``;`` and ``,`` in tag names; the ``;`` is what
-        we split on in ``_read_tags`` so we also reject it on input to keep
-        round-trip parity. Read-modify-write is serialized by
-        ``_tags_lock`` so concurrent calls cannot lose a tag.
-        """
-        name = (label or "").strip()
-        if not name:
-            raise ValidationError(field="label", reason="label must not be empty")
-        if ";" in name:
-            raise ValidationError(
-                field="label",
-                reason="azure tags may not contain ';' (used as the separator in System.Tags)",
-            )
-        await self._ensure_open()
-        async with self._tags_lock:
-            existing = await self._read_tags(external_id)
-            if name in existing:
-                return
-            existing.append(name)
-            await self._patch_workitem(
-                external_id,
-                [{"op": "add", "path": "/fields/System.Tags", "value": "; ".join(existing)}],
-            )
+        """Add a tag to System.Tags. Idempotent: does not duplicate."""
+        await self._tags.add(external_id, label)
 
     async def remove_remote_label(
         self, *, external_id: str, external_url: str | None, label: str
     ) -> None:
         """Remove a tag from System.Tags. No-op if absent."""
-        name = (label or "").strip()
-        if not name:
-            raise ValidationError(field="label", reason="label must not be empty")
-        if ";" in name:
-            # Symmetric with add_remote_label so accidental `;` from a caller
-            # produces a clear ValidationError instead of a silent no-op (the
-            # name can never have been stored on the remote anyway).
-            raise ValidationError(
-                field="label",
-                reason="azure tags may not contain ';' (used as the separator in System.Tags)",
-            )
-        await self._ensure_open()
-        async with self._tags_lock:
-            existing = await self._read_tags(external_id)
-            if name not in existing:
-                return
-            remaining = [t for t in existing if t != name]
-            if remaining:
-                await self._patch_workitem(
-                    external_id,
-                    [{"op": "add", "path": "/fields/System.Tags", "value": "; ".join(remaining)}],
-                )
-            else:
-                await self._patch_workitem(
-                    external_id, [{"op": "remove", "path": "/fields/System.Tags"}]
-                )
+        await self._tags.remove(external_id, label)
+
+    async def _write_tags(self, external_id: str, tags: list[str]) -> None:
+        if tags:
+            ops = [{"op": "add", "path": "/fields/System.Tags", "value": "; ".join(tags)}]
+        else:
+            ops = [{"op": "remove", "path": "/fields/System.Tags"}]
+        await self._patch_workitem(external_id, ops)
 
     async def _read_tags(self, external_id: str) -> list[str]:
         await self._ensure_open()
@@ -393,20 +364,6 @@ class AzureSource:
             )
         raw = ((resp.json() or {}).get("fields") or {}).get("System.Tags") or ""
         return [t.strip() for t in str(raw).split(";") if t.strip()]
-
-    async def handle_webhook(
-        self,
-        *,
-        headers: Mapping[str, str],
-        body: bytes,
-        secret: str | None,
-    ) -> WebhookResult:
-        # Azure DevOps webhooks ("service hooks") POST a typed payload per
-        # subscription. When implementing, follow GitHubSource.handle_webhook:
-        # verify the basic-auth secret on the subscription, gate on
-        # `eventType`, then return changed_item_ids matching the work-item id
-        # written into `external_id` by AzureSource sync.
-        raise NotImplementedError("azure webhooks not implemented yet")
 
     async def close(self) -> None:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""

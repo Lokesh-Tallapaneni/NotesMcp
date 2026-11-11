@@ -7,17 +7,17 @@ strip, one entry in list_sources MCP tool, etc.).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import datetime
 from typing import ClassVar
 
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialSchema
+from notesmcp.sources.base import BaseSource
 
 
-class LocalSource:
+class LocalSource(BaseSource):
     name = SourceName.LOCAL.value
     is_remote = False
     CREDENTIAL_SCHEMA: ClassVar[CredentialSchema] = CredentialSchema(
@@ -64,21 +64,6 @@ class LocalSource:
     # Local items go through UnifiedCache writes directly — the aggregator never
     # routes write-through here, so mark_done / mark_undone / set_body / set_due
     # are intentionally absent.
-
-    async def handle_webhook(
-        self,
-        *,
-        headers: Mapping[str, str],
-        body: bytes,
-        secret: str | None,
-    ) -> WebhookResult:
-        # Local has no external system to receive webhooks from.
-        return WebhookResult(
-            accepted=False,
-            triggered_sync=False,
-            changed_item_ids=[],
-            detail="local source has no webhook",
-        )
 
 
 __all__ = ["LocalSource"]

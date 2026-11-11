@@ -15,9 +15,7 @@ one degrade to `assigned_to_me=False`.
 
 from __future__ import annotations
 
-import asyncio
 import logging
-from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -30,18 +28,18 @@ from notesmcp.aggregator.provider import (
     RemoteHit,
     SourceStatus,
     SyncResult,
-    WebhookResult,
 )
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
-from notesmcp.sources._helpers import resolve_or_mint
+from notesmcp.sources._helpers import RemoteLabelEditor, resolve_or_mint
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
+from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
@@ -51,7 +49,7 @@ logger = logging.getLogger(__name__)
 _BACKEND = SourceName.NOTION.value
 
 
-class NotionSource:
+class NotionSource(BaseSource):
     name = SourceName.NOTION.value
     is_remote = True
 
@@ -115,7 +113,9 @@ class NotionSource:
         self._last_error: str | None = None
         self._projects = _ProjectIdCache(cache=cache, source=self.name)
         # Defense-in-depth for read-modify-write tag ops (see Todoist).
-        self._tags_lock = asyncio.Lock()
+        self._tags = RemoteLabelEditor(
+            read=self._read_tags, write=self._write_tags, ensure_open=self._ensure_open
+        )
         # Database title resolved from /v1/databases/{id} on first open. Falls
         # back to the database id so the projects panel always shows something.
         self._database_title: str | None = None
@@ -308,46 +308,21 @@ class NotionSource:
     async def add_remote_label(
         self, *, external_id: str, external_url: str | None, label: str
     ) -> None:
-        """Append a multi-select option to the discovered tags property.
-
-        Read-modify-write is serialized by ``_tags_lock`` so concurrent
-        adds can't interleave and lose a tag. The schema probe in
-        ``_ensure_open`` runs before lock acquisition so the very first
-        label op doesn't pin a slow schema fetch behind the tag lock.
-        """
-        name = (label or "").strip()
-        if not name:
-            raise ValidationError(field="label", reason="label must not be empty")
-        await self._ensure_open()
-        async with self._tags_lock:
-            existing = await self._read_tags(external_id)
-            if name in existing:
-                return
-            new_options = [{"name": x} for x in [*existing, name]]
-            await self._patch_page(
-                external_id,
-                {"properties": {self._tags_prop: {"multi_select": new_options}}},
-                hint_property=self._tags_prop,
-            )
+        """Append a multi-select option to the discovered tags property."""
+        await self._tags.add(external_id, label)
 
     async def remove_remote_label(
         self, *, external_id: str, external_url: str | None, label: str
     ) -> None:
         """Remove a multi-select option from the discovered tags property."""
-        name = (label or "").strip()
-        if not name:
-            raise ValidationError(field="label", reason="label must not be empty")
-        await self._ensure_open()
-        async with self._tags_lock:
-            existing = await self._read_tags(external_id)
-            if name not in existing:
-                return
-            remaining = [{"name": x} for x in existing if x != name]
-            await self._patch_page(
-                external_id,
-                {"properties": {self._tags_prop: {"multi_select": remaining}}},
-                hint_property=self._tags_prop,
-            )
+        await self._tags.remove(external_id, label)
+
+    async def _write_tags(self, page_id: str, names: list[str]) -> None:
+        await self._patch_page(
+            page_id,
+            {"properties": {self._tags_prop: {"multi_select": [{"name": x} for x in names]}}},
+            hint_property=self._tags_prop,
+        )
 
     async def _read_tags(self, page_id: str) -> list[str]:
         await self._ensure_open()
@@ -365,20 +340,6 @@ class NotionSource:
     async def close(self) -> None:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""
         await self._client.close()
-
-    async def handle_webhook(
-        self,
-        *,
-        headers: Mapping[str, str],
-        body: bytes,
-        secret: str | None,
-    ) -> WebhookResult:
-        # Notion sends webhooks via "subscriptions" (preview). When implementing,
-        # follow GitHubSource.handle_webhook: verify the `X-Notion-Signature`
-        # header against `secret` using HMAC-SHA256, gate on `event` shape, then
-        # return a WebhookResult whose `changed_item_ids` matches the page id
-        # written into `external_id` by `_upsert_page`.
-        raise NotImplementedError("notion webhooks not implemented yet")
 
     async def _patch_done(self, external_id: str, done: bool) -> None:
         await self._ensure_open()
