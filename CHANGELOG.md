@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- **Connect-a-source wizard** (`/settings/connect`, behind the master-key session): pick a source, fill its credentials, test and save; provider errors show inline. Sources and Welcome link to it.
 - **Welcome page** (`/welcome`, linked from an empty Today and the palette): a four-step checklist (first note, connect a source, give an agent a key, ⌘K) that ticks off from live data; Settings opens on a tab with `?tab=sources|access|keys|master|appearance`.
 - **Inbox review of agent changes** (migration 0015): every item change made through an API key now records a field-by-field diff. The Inbox lists unreviewed agent changes with Accept and Revert (`/api/inbox/changes`, `.../{id}/accept`, `.../{id}/revert`, `.../accept-all`) and the sidebar badge counts them. Revert restores the replaced values (due date, done state, project, snooze, archive and tags included, and archives an item the agent created) and is refused if the item changed again since; a change can be reviewed once; read-only keys cannot review. Changes made from the dashboard are not queued.
 - **`get_comments`** (`GET /api/items/{id}/comments`, MCP tool): the provider's comment thread for an item, read live from GitHub issues, Azure DevOps work items, Notion pages (needs the read-comments capability) and Todoist tasks; local notes return an empty list. The Item page shows it.

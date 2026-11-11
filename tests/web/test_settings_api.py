@@ -117,3 +117,13 @@ def test_security_refuses_an_allowlist_that_would_lock_the_caller_out(
     r = authed_client.put("/api/settings/security", json=body)
     assert r.status_code == 422 and "lock you out" in r.text
     assert authed_client.get("/api/settings/security").json()["allowed_ips"] == []
+
+
+def test_connect_wizard_page_needs_a_session_and_carries_the_csrf_meta(
+    client: TestClient, authed_client: TestClient
+) -> None:
+    gated = client.get("/settings/connect", follow_redirects=False)
+    assert gated.status_code == 303 and "/settings/login" in gated.headers["location"]
+    page = authed_client.get("/settings/connect")
+    assert page.status_code == 200
+    assert 'name="csrf" content="' in page.text and "Connect a source" in page.text

@@ -50,6 +50,14 @@ async def settings_index(request: Request) -> Any:
     return _page(request, "settingspage.html", "Settings", "settings")
 
 
+@router.get("/settings/connect")
+async def settings_connect(request: Request) -> Any:
+    """Connect-a-source wizard shell; it uses ``/api/settings/sources``."""
+    from notesmcp.web.routes.v3_pages import _page
+
+    return _page(request, "miscpage.html", "Connect a source", "sources")
+
+
 @router.post("/settings/{source}")
 async def settings_source_post(
     request: Request,

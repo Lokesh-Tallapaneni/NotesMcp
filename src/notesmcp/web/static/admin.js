@@ -77,7 +77,7 @@
       host.innerHTML = rows.map(function (s) {
         var shape = s.unconfigured ? "placeholder" : s.health === "red" ? "overdue" : s.health === "amber" ? "waiting" : s.is_remote ? "done" : "open";
         var note = s.unconfigured ? "needs setup" : s.error ? s.error : s.last_sync_age_secs != null ? "synced " + Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min ago" : s.is_remote ? "never synced" : "live";
-        var act = !s.is_remote ? "" : s.unconfigured ? '<a class="btn" href="/settings/sources">Connect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>';
+        var act = !s.is_remote ? "" : s.unconfigured ? '<a class="btn" href="/settings/connect">Connect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>';
         return '<div class="row" style="padding:10px 14px">' + NM.status(shape) + '<div class="grow"><div class="title">' + NM.esc(NAMES[s.name] || s.name) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + NM.esc(note) + '</div></div><span class="meta nums">' + s.items_total + " items</span>" + act + "</div>";
       }).join("");
     });
