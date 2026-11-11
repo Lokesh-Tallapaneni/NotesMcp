@@ -9,15 +9,18 @@
     {% if nav == 'projects' %}
     <div class="seg" id="proj-seg" role="group" aria-label="Show"></div>
     <form id="create" style="display:flex;gap:8px"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off"><button class="btn primary" type="submit">Create</button></form>
+    {% elif nav == 'tags' %}
+    <input class="field" id="tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags" style="width:220px">
     {% elif nav == 'sources' %}
     <button class="btn" id="sync-all" type="button">Sync all</button><a class="btn" href="/settings/connect">Connect or edit</a>
     {% endif %}
   </div>
 </header>
+{% if nav == 'activity' %}<div class="tabs" role="tablist" id="tabs" aria-label="Who" style="margin-bottom:14px"></div>{% endif %}
 <div id="err" class="due-over" role="alert" style="margin-bottom:8px"></div>
 <section class="panel" style="overflow-x:auto" aria-live="polite">
   <div id="list" data-kind="{{ nav }}"><div style="padding:16px"><div class="skeleton" style="width:50%"></div></div></div>
 </section>
-<div id="more-wrap" style="margin-top:12px" hidden><button class="btn" id="more" type="button">Load more</button></div>
+<div id="more-wrap" style="margin-top:12px" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>
 {% endblock %}
 {% block scripts %}<script src="/static/admin.js?v={{ asset_v }}"></script>{% endblock %}

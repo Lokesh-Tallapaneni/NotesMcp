@@ -48,35 +48,79 @@
   }
 
   /* ---------------- tags ---------------- */
+  state.tagFilter = "";
+  function similar(a, b) {
+    var n = function (x) { return x.toLowerCase().replace(/s$/, ""); };
+    return a !== b && n(a) === n(b);
+  }
   function loadTags() {
-    return NM.api("/api/list-tags", { body: { offset: 0 } }).then(function (d) {
-      $("sub").textContent = d.total + " tags";
-      if (!d.tags.length) return emptyMsg("No tags yet. Add #tags to items.");
-      var max = d.tags[0].item_count || 1;
-      host.innerHTML = '<table class="grid"><thead><tr><th>Tag</th><th class="num">Items</th><th style="width:30%">Usage</th><th></th></tr></thead><tbody>' +
-        d.tags.map(function (t) {
-          var name = state.editing === t.name
-            ? '<form data-tagrename="' + NM.esc(t.name) + '" style="display:flex;gap:6px"><input class="field" name="new_name" value="' + NM.esc(t.name) + '" aria-label="New tag name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
-            : "#" + NM.esc(t.name);
-          var del = state.confirm === t.name ? '<button class="btn primary" data-tagdel="' + NM.esc(t.name) + '">Confirm delete</button>' : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>';
-          return "<tr><td>" + name + '</td><td class="num">' + t.item_count + '</td><td><div class="bar"><i style="width:' + (t.item_count / max * 100) + '%"></i></div></td><td style="text-align:right;white-space:nowrap"><button class="btn quiet" data-tagedit="' + NM.esc(t.name) + '">Rename</button>' + del + "</td></tr>";
-        }).join("") + "</tbody></table>";
+    return Promise.all([
+      NM.api("/api/list-tags", { body: { offset: 0 } }),
+      NM.api("/api/summarize", { body: { group_by: ["tag", "status"], is_task: true } }),
+      NM.api("/api/summarize", { body: { group_by: ["tag"], is_task: false } }),
+      NM.api("/api/summarize", { body: { group_by: ["tag", "source"] } }),
+    ]).then(function (r) {
+      var by = {};
+      r[1].rows.forEach(function (x) {
+        var t = by[x.group[0]] = by[x.group[0]] || { open: 0, overdue: 0, done: 0 };
+        if (x.group[1] === "done") t.done += x.count; else t.open += x.count;
+        if (x.group[1] === "overdue") t.overdue += x.count;
+      });
+      var notes = {}; r[2].rows.forEach(function (x) { notes[x.group[0]] = x.count; });
+      var src = {}; r[3].rows.forEach(function (x) { (src[x.group[0]] = src[x.group[0]] || []).push(x.group[1]); });
+      var all = r[0].tags;
+      $("sub").textContent = all.length + " tags. Labels from synced sources show up here too. Counts use each item's tags, so one task can count under two tags.";
+      var q = state.tagFilter.toLowerCase();
+      var rows = all.filter(function (t) { return !q || t.name.toLowerCase().indexOf(q) !== -1; });
+      var max = Math.max.apply(null, all.map(function (t) { return t.item_count; })) || 1;
+      var table = rows.length ? '<table class="grid"><thead><tr><th>Tag</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Done</th><th class="num">Notes</th><th style="width:22%">Use</th><th>Comes from</th><th></th></tr></thead><tbody>' + rows.map(function (t) {
+        var c = by[t.name] || { open: 0, overdue: 0, done: 0 };
+        var name = state.editing === t.name
+          ? '<form data-tagrename="' + NM.esc(t.name) + '" style="display:flex;gap:6px"><input class="field" name="new_name" value="' + NM.esc(t.name) + '" aria-label="New tag name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
+          : "#" + NM.esc(t.name);
+        var del = state.confirm === t.name ? '<button class="btn primary" data-tagdel="' + NM.esc(t.name) + '">Confirm delete</button>' : '<button class="btn quiet" data-tagconfirm="' + NM.esc(t.name) + '">Delete</button>';
+        var from = (src[t.name] || []).map(function (x) { return '<span class="src-tag">' + NM.srcCode(x) + "</span>"; }).join(" ");
+        return "<tr><td>" + name + '</td><td class="num">' + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + c.overdue + '</td><td class="num">' + c.done + '</td><td class="num">' + (notes[t.name] || 0) + '</td><td><div class="bar"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td><td>' + from + '</td><td style="text-align:right;white-space:nowrap"><button class="btn quiet" data-tagedit="' + NM.esc(t.name) + '">Rename</button>' + del + "</td></tr>";
+      }).join("") + "</tbody></table>" : '<div class="empty">' + (q ? "No tags match." : "No tags yet. Add #tags to items.") + "</div>";
+      var tidy = [];
+      all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(a.name) + '|' + NM.esc(b.name) + '">Merge</button></div>'); }); });
+      all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div><button class="btn quiet" data-tagdel="' + NM.esc(t.name) + '">Delete</button></div>'); });
+      host.innerHTML = '<div class="cols" style="grid-template-columns:minmax(0,1fr) 260px;gap:20px;padding:0"><div style="overflow-x:auto">' + table + '</div><aside style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Tidy up</h2>' + (tidy.join("") || '<p class="muted">Nothing to tidy.</p>') + '<p class="meta" style="margin-top:12px">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>';
     });
   }
 
   /* ---------------- activity ---------------- */
-  var VERB = { created: "created", edited: "edited", done: "completed" };
+  var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on" };
+  state.actTab = "all"; state.feed = [];
+  function show(v) { if (v === null || v === undefined || v === "") return "none"; if (Array.isArray(v)) return v.join(", ") || "none"; var t = String(v); return t.length > 60 ? t.slice(0, 59) + "…" : t; }
+  function diffLine(d) {
+    if (!d) return "";
+    if (d.__created__) return "New: “" + NM.esc(show(d.__created__[1])) + "”";
+    return Object.keys(d).map(function (k) { return NM.esc(k.replace("_", " ")) + ' <span style="color:var(--signal);text-decoration:line-through">' + NM.esc(show(d[k][0])) + '</span> → <span style="color:var(--positive)">' + NM.esc(show(d[k][1])) + "</span>"; }).join(" · ");
+  }
+  function dayKey(iso) { var d = new Date(iso); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function renderFeed() {
+    var ev = state.feed;
+    var counts = { all: ev.length, people: ev.filter(function (e) { return !e.is_agent; }).length, agents: ev.filter(function (e) { return e.is_agent; }).length };
+    $("tabs").innerHTML = [["all", "Everyone"], ["people", "People"], ["agents", "Agents"]].map(function (t) { return '<button type="button" role="tab" class="tab" data-act-tab="' + t[0] + '" aria-selected="' + (state.actTab === t[0]) + '">' + t[1] + '<span class="count">' + counts[t[0]] + "</span></button>"; }).join("");
+    var shown = ev.filter(function (e) { return state.actTab === "all" || (state.actTab === "agents") === e.is_agent; });
+    $("sub").textContent = "Every change, who made it and where it came from. Agent changes can be reverted from here until you review them.";
+    if (!shown.length) { host.innerHTML = '<div class="empty">No activity in this range.</div>'; return; }
+    var last = null;
+    host.innerHTML = shown.map(function (e) {
+      var k = dayKey(e.at), head = "";
+      if (k !== last) { last = k; head = '<div class="group-head"><span>' + NM.esc(NM.day(e.at)) + "</span></div>"; }
+      var time = new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      var status = e.review === "accepted" ? "accepted" : e.review === "reverted" ? "reverted" : e.is_agent && e.diff ? "waiting for your review" : "";
+      return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who' + (e.is_agent ? " agent" : "") + '" aria-hidden="true">' + (e.is_agent ? "AI" : "YO") + '</span><div class="grow"><div><b>' + NM.esc(e.is_agent ? e.actor : "You") + "</b> " + NM.esc(VERB[e.op] || e.op) + ' <a class="link" href="/item/' + e.item_id + '">' + NM.esc(e.item_title || e.item_id) + '</a></div>' + (e.diff ? '<div class="meta" style="margin-top:2px">' + diffLine(e.diff) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + e.id + '">Revert</button>' : "") + "</div>";
+    }).join("");
+  }
   function loadActivity(more) {
-    if (!more) { state.offset = 0; state.events = []; }
-    return NM.api("/api/recent-activity?limit=50&offset=" + state.offset).then(function (d) {
-      state.events = state.events.concat(d.events);
-      state.offset += d.events.length;
-      $("sub").textContent = state.events.length + " recent changes";
-      $("more-wrap").hidden = !d.truncated;
-      if (!state.events.length) return emptyMsg("No activity yet.");
-      host.innerHTML = state.events.map(function (e) {
-        return '<div class="row" style="padding:8px 14px"><span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓" }[e.kind] || "·") + '</span><div class="grow"><a class="title" href="/item/' + e.item_id + '">' + NM.esc(e.title) + '</a><div class="meta">' + (e.actor ? NM.esc(e.actor) + " " : "") + NM.esc(VERB[e.kind] || e.kind) + " · " + NM.esc(NM.ago(e.occurred_at)) + "</div></div></div>";
-      }).join("");
+    if (!more) state.feed = [];
+    return NM.api("/api/activity-feed?limit=50&offset=" + state.feed.length).then(function (d) {
+      state.feed = state.feed.concat(d.events);
+      $("more-wrap").hidden = !d.has_more;
+      renderFeed();
     });
   }
 
@@ -112,6 +156,9 @@
   document.addEventListener("click", function (e) {
     var t = e.target;
     var a;
+    if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); renderFeed(); return; }
+    if ((a = t.closest("[data-act-revert]"))) { a.disabled = true; NM.api("/api/inbox/changes/" + a.getAttribute("data-act-revert") + "/revert", { body: {} }).then(function () { NM.toast("Reverted"); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
+    if ((a = t.closest("[data-merge]"))) { var pr = a.getAttribute("data-merge").split("|"); run(NM.api("/api/manage-tag", { body: { action: "merge", name: pr[1], new_name: pr[0] } }), "Tags merged"); return; }
     if ((a = t.closest("[data-show]"))) { state.showArchived = a.getAttribute("data-show") === "archived"; load(); return; }
     if ((a = t.closest("[data-edit]"))) { state.editing = a.getAttribute("data-edit"); load(); return; }
     if (t.closest("[data-cancel-edit]")) { state.editing = null; load(); return; }
@@ -140,6 +187,10 @@
       return;
     }
     if (t.id === "more") loadActivity(true).catch(fail);
+  });
+
+  document.addEventListener("input", function (e) {
+    if (e.target.id === "tag-filter") { state.tagFilter = e.target.value; loadTags().catch(fail); }
   });
 
   document.addEventListener("submit", function (e) {
