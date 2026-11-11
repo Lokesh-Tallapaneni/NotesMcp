@@ -45,6 +45,24 @@
     }).catch(function (e) { $("by-source").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</div>"; });
   }
 
+  function group() {
+    var dims = [$("g1").value];
+    if ($("g2").value) dims.push($("g2").value);
+    $("group-err").textContent = "";
+    return NM.api("/api/summarize", { body: { group_by: dims } }).then(function (d) {
+      var max = Math.max.apply(null, d.rows.map(function (r) { return r.count; })) || 1;
+      $("group-out").innerHTML = d.rows.length ? '<table class="grid"><thead><tr>' + dims.map(function (x) { return "<th>" + NM.esc(x.replace("_", " ")) + "</th>"; }).join("") + '<th class="num">Items</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th class="num">Done</th><th style="width:22%">Share</th></tr></thead><tbody>' + d.rows.map(function (r) {
+        return "<tr>" + r.group.map(function (g) { return "<td>" + NM.esc(g) + "</td>"; }).join("") + '<td class="num">' + r.count + '</td><td class="num">' + r.open + '</td><td class="num ' + (r.overdue ? "due-over" : "muted") + '">' + r.overdue + '</td><td class="num ' + (r.waiting ? "due-wait" : "muted") + '">' + r.waiting + '</td><td class="num">' + r.done + '</td><td><div class="bar"><i style="width:' + Math.round(r.count / max * 100) + '%"></i></div></td></tr>';
+      }).join("") + "</tbody></table>" : '<div class="empty">Nothing to group yet.</div>';
+    }).catch(function (e) { $("group-err").textContent = e.message; });
+  }
+  document.addEventListener("change", function (e) {
+    if (e.target.id === "g1" || e.target.id === "g2") {
+      if ($("g2").value === $("g1").value) $("g2").value = "";
+      group();
+    }
+  });
+
   var days = 14;
   document.addEventListener("click", function (e) {
     var b = e.target.closest("#range button");
@@ -54,6 +72,7 @@
     load(days);
   });
   load(days);
-  var refresh = NM.live(function () { load(days); }, 60000);
+  group();
+  var refresh = NM.live(function () { load(days); group(); }, 60000);
   document.addEventListener("nm:changed", refresh);
 })();

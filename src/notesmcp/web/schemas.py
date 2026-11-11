@@ -312,6 +312,22 @@ class HealthResponse(BaseModel):
     not_configured: list[str]
 
 
+class SummaryRowResponse(BaseModel):
+    group: list[str]
+    count: int
+    open: int
+    done: int
+    overdue: int
+    waiting: int
+
+
+class SummaryResponse(BaseModel):
+    """Group-by summary: one row per combination of the requested dimensions."""
+
+    group_by: list[str]
+    rows: list[SummaryRowResponse]
+
+
 class ItemChangeResponse(BaseModel):
     """One entry of an item's change log."""
 

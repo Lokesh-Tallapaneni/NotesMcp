@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- **Group-by summaries** (`POST /api/summarize`, MCP tool `summarize`): counts grouped by one or two of source, project, status, assignee, tag, due week, created month and done week, in one SQL `GROUP BY`, with named buckets for missing values. Insights has a Group by control. Polars was measured and rejected for the request path (see the pr-reviews note).
 - **Command palette** (⌘K / Ctrl+K and the sidebar button): jump to any page, or search items, `#tags` and `project:` from anywhere, fed by `/api/cmdk`.
 
 ### Removed

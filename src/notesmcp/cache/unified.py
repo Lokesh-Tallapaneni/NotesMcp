@@ -628,6 +628,103 @@ class UnifiedCache(SqliteCacheBase):
         async with conn.execute(sql, params) as cur:
             return {str(r["day"]): int(r["n"]) async for r in cur}
 
+    SUMMARY_DIMENSIONS: ClassVar[tuple[str, ...]] = (
+        "source",
+        "project",
+        "status",
+        "assignee",
+        "tag",
+        "due_week",
+        "created_month",
+        "done_week",
+    )
+
+    async def summarize(
+        self,
+        dimensions: list[str],
+        *,
+        source: str | None = None,
+        is_task: bool | None = None,
+    ) -> list[dict[str, Any]]:
+        """Counts grouped by up to two dimensions, computed with one SQL ``GROUP BY``.
+
+        Each row carries the group labels and ``count`` / ``open`` / ``done`` / ``overdue`` /
+        ``waiting``. Items missing a value land in an explicit bucket (``No project``,
+        ``Unassigned``, ``No due date``, ``No tag``, ``Not done``) instead of disappearing.
+        """
+        if not 1 <= len(dimensions) <= 2:
+            raise ValueError("group by one or two dimensions")
+        if len(set(dimensions)) != len(dimensions):
+            raise ValueError("dimensions must differ")
+        unknown = [d for d in dimensions if d not in self.SUMMARY_DIMENSIONS]
+        if unknown:
+            raise ValueError(f"unknown dimension {unknown[0]!r}")
+        today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        blocked = (
+            "EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
+            "WHERE d.blocked_id = i.id AND b.done = 0 AND b.archived = 0)"
+        )
+        status = (
+            f"CASE WHEN i.done = 1 THEN 'done' WHEN i.due_at IS NOT NULL AND i.due_at < ? "
+            f"THEN 'overdue' WHEN {blocked} THEN 'waiting' ELSE 'open' END"
+        )
+        assignee = (
+            "COALESCE(NULLIF(json_extract(i.raw_payload, '$.assignee.displayName'), ''), "
+            "NULLIF(json_extract(i.raw_payload, '$.assignee.login'), ''), "
+            "NULLIF(json_extract(i.raw_payload, '$.assignee.uniqueName'), ''), 'Unassigned')"
+        )
+        exprs = {
+            "source": "i.source",
+            "project": "COALESCE(p.name, 'No project')",
+            "status": status,
+            "assignee": assignee,
+            "tag": "COALESCE(tg.name, 'No tag')",
+            "due_week": "COALESCE(strftime('%Y-W%W', i.due_at), 'No due date')",
+            "created_month": "strftime('%Y-%m', i.created_at)",
+            "done_week": "COALESCE(strftime('%Y-W%W', i.done_at), 'Not done')",
+        }
+        joins = ["LEFT JOIN projects p ON p.id = i.project_id"]
+        if "tag" in dimensions:
+            joins.append(
+                "LEFT JOIN item_tags it ON it.item_id = i.id LEFT JOIN tags tg ON tg.id = it.tag_id"
+            )
+        label_params = [today for dim in dimensions if dim == "status"]
+        labels = [f"{exprs[dim]} AS g{n}" for n, dim in enumerate(dimensions)]
+        params: list[Any] = []
+        wheres = ["i.is_placeholder = 0", "i.archived = 0"]
+        if source is not None:
+            wheres.append("i.source = ?")
+            params.append(source)
+        if is_task is not None:
+            wheres.append("i.is_task = ?")
+            params.append(int(is_task))
+        group = ", ".join(f"g{n}" for n in range(len(dimensions)))
+        sql = (
+            f"SELECT {', '.join(labels)}, COUNT(DISTINCT i.id) AS count, "
+            "COUNT(DISTINCT CASE WHEN i.done = 0 THEN i.id END) AS open, "
+            "COUNT(DISTINCT CASE WHEN i.done = 1 THEN i.id END) AS done, "
+            "COUNT(DISTINCT CASE WHEN i.done = 0 AND i.due_at IS NOT NULL AND i.due_at < ? "
+            "THEN i.id END) AS overdue, "
+            f"COUNT(DISTINCT CASE WHEN i.done = 0 AND {blocked} THEN i.id END) AS waiting "
+            f"FROM items i {' '.join(joins)} WHERE {' AND '.join(wheres)} "
+            f"GROUP BY {group} ORDER BY count DESC, {group}"
+        )
+        conn = self._require_conn()
+        # Placeholders appear in this order: status label, overdue column, WHERE clause.
+        async with conn.execute(sql, [*label_params, today, *params]) as cur:
+            rows = [dict(r) async for r in cur]
+        return [
+            {
+                "group": [str(r[f"g{n}"]) for n in range(len(dimensions))],
+                "count": int(r["count"]),
+                "open": int(r["open"]),
+                "done": int(r["done"]),
+                "overdue": int(r["overdue"]),
+                "waiting": int(r["waiting"]),
+            }
+            for r in rows
+        ]
+
     async def get_item_rows_by_ids(self, ids: list[str]) -> list[dict[str, Any]]:
         """Item rows for ``ids`` (any order); unknown ids are skipped."""
         if not ids:
