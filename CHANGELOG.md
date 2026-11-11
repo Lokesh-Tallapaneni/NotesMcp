@@ -4,6 +4,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+- `POST /api/items/{id}/duplicate` clones an item's title, body, tags, project and task flag into a new local item (not done state, due date, snooze, dependencies or links); `POST /api/items/{id}/unsnooze` clears a snooze. Both are also MCP tools.
+
 ### Security
 - **Authentication no longer fails open behind a proxy.** A request carrying `X-Forwarded-For`, `Forwarded` or `X-Real-IP` is treated as remote unless the proxy is declared (`NOTESMCP_TRUSTED_PROXIES`, or the existing `NOTESMCP_TRUST_PROXY_HEADERS=1` for a same-box proxy); previously every such request looked like loopback and skipped the API key. New `NOTESMCP_REQUIRE_AUTH=1` requires a key for `/api`, `/mcp` and `/metrics` even from loopback. The server refuses to start on a non-loopback address until an API key exists (`notesmcp --mint-key LABEL` creates one; `NOTESMCP_ALLOW_UNAUTHENTICATED_API=1` is the explicit opt-out). `/metrics` is now behind the same gate. Two live tests that encoded the old behaviour were updated.
 

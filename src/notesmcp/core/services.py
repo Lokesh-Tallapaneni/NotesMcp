@@ -124,6 +124,23 @@ class ItemService:
         await self._adapter.create_item(item)
         return item
 
+    async def duplicate_item(self, item_id: ItemId, *, title_suffix: str = " (copy)") -> Item:
+        """Create a fresh item that mirrors ``item_id``'s title/body/tags/project.
+
+        Not copied: done state, done_at, due_at, snoozed_until, dependencies,
+        incoming/outgoing links. The new item always starts fresh — the user
+        gets a clean workspace they can edit without disturbing the original.
+        """
+        source_item = await self._adapter.get_item(item_id)
+        tag_names = [t.name for t in await self._adapter.list_tags() if t.id in source_item.tag_ids]
+        return await self.add_item(
+            title=(source_item.title or "") + title_suffix,
+            body=source_item.body,
+            project_id=source_item.project_id,
+            tags=tag_names,
+            is_task=source_item.is_task,
+        )
+
     async def update_item(
         self,
         item_id: ItemId,
@@ -183,6 +200,15 @@ class ItemService:
             raise ValidationError(field="snoozed_until", reason="must be in the future")
         current = await self._adapter.get_item(item_id)
         updated = replace(current, snoozed_until=until, updated_at=self._clock())
+        await self._adapter.update_item(updated)
+        return updated
+
+    async def unsnooze(self, item_id: ItemId) -> Item:
+        """Clear an item's snooze — item becomes visible in default reads again."""
+        current = await self._adapter.get_item(item_id)
+        if current.snoozed_until is None:
+            return current
+        updated = replace(current, snoozed_until=None, updated_at=self._clock())
         await self._adapter.update_item(updated)
         return updated
 
