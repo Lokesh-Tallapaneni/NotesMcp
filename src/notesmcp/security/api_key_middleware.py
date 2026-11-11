@@ -41,6 +41,7 @@ from veloce import JSONResponse, Request, Response
 
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.security.scope import Actor, acting_as
+from notesmcp.security.trust import LOOPBACK_HOSTS, peer_may_forward
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -70,7 +71,7 @@ def _is_gated_path(path: str) -> bool:
 # `testclient` is Starlette/Veloce's in-process shim — safe to include here
 # because `request.client.host` is the socket peer, not a resolvable hostname,
 # so a real remote client cannot set it to the literal string "testclient".
-_LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+_LOOPBACK_HOSTS: Final[frozenset[str]] = LOOPBACK_HOSTS
 _BEARER_HEADER: Final[str] = "authorization"
 _X_API_KEY_HEADER: Final[str] = "x-notesmcp-api-key"
 _XFF_HEADER: Final[str] = "x-forwarded-for"
@@ -167,10 +168,8 @@ def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
         return host_hdr == "testclient"
     host = getattr(client, "host", "") or ""
     forwarded = any(headers.get(name) for name in _FORWARDED_HEADERS)
-    proxies = _trusted_proxy_peers()
-    # Trust forwarded headers only from a configured proxy peer (NOTESMCP_TRUSTED_PROXIES) or,
-    # for same-box setups, when NOTESMCP_TRUST_PROXY_HEADERS=1 and no peer list is set.
-    trusted = host in proxies if proxies else _trust_proxy_headers()
+    # Forwarded headers count only from a declared proxy peer, or (same-box flag) a loopback peer.
+    trusted = peer_may_forward(host, flag_enabled=_trust_proxy_headers())
     if forwarded and not trusted:
         # A proxy is in front of us but was not declared: the true client is unknown, so it
         # cannot be called local.

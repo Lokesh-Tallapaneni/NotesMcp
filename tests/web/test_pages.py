@@ -62,7 +62,7 @@ def test_today_renders_the_v3_page() -> None:
     c = _client()
     r = c.get("/today", follow_redirects=False)
     assert r.status_code == 200
-    assert "<h1 class=\"page-title\">Today</h1>" in r.text
+    assert '<h1 class="page-title">Today</h1>' in r.text
 
 
 def test_inbox_redirects_to_console() -> None:
