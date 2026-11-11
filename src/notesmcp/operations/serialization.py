@@ -6,19 +6,14 @@ model; Veloce handles JSON serialization. Single source of truth for the
 wire representation so a dataclass field change surfaces here (typed) rather
 than as an "API is missing X" bug.
 
-``item_query_from_request`` stays here — same-shape parser for the bulk-op
-request payload.
+Query payloads are parsed by ``ItemQueryRequest.to_domain()`` in ``web/schemas.py``.
 """
 
 from __future__ import annotations
 
-from typing import Any
-
 from notesmcp.aggregator import AgentContext, BulkResult
 from notesmcp.aggregator.provider import SourceCard, SourceStatus, SyncResult
-from notesmcp.core.dates import parse_when
-from notesmcp.core.errors import ValidationError
-from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Project
+from notesmcp.core.models import Item, Project
 from notesmcp.core.relationships import ItemRelationships, Node
 from notesmcp.web.schemas import (
     AgentContextCountsResponse,
@@ -154,45 +149,6 @@ def serialize_sync_result(result: SyncResult) -> SyncResultResponse:
     )
 
 
-def item_query_from_request(payload: dict[str, Any]) -> tuple[ItemQuery, str | None]:
-    """Build an ItemQuery from the same dict shape ``find_items`` accepts.
-
-    Returns ``(query, source)``. ``source`` is not an ``ItemQuery`` field —
-    it's a separate kwarg on the aggregator's find/bulk methods.
-    """
-    due_before = payload.get("due_before")
-    due_after = payload.get("due_after")
-    source = payload.get("source")
-    order_by = payload.get("order_by", "updated")
-    if order_by not in ORDER_BY_COLUMN:
-        raise ValidationError(
-            field="order_by",
-            reason=f"must be one of {sorted(ORDER_BY_COLUMN)}; got {order_by!r}",
-        )
-    order = payload.get("order", "desc")
-    if order not in ORDER_DIRECTION:
-        raise ValidationError(
-            field="order",
-            reason=f"must be one of {sorted(ORDER_DIRECTION)}; got {order!r}",
-        )
-    query = ItemQuery(
-        project_id=payload.get("project_id"),
-        tag_ids=frozenset(payload.get("tag_ids") or ()),
-        is_task=payload.get("is_task"),
-        done=payload.get("done"),
-        due_before=parse_when(due_before) if due_before else None,
-        due_after=parse_when(due_after) if due_after else None,
-        include_snoozed=bool(payload.get("include_snoozed", False)),
-        include_archived=bool(payload.get("include_archived", False)),
-        ready_only=bool(payload.get("ready_only", False)),
-        limit=int(payload.get("limit", 100)),
-        offset=int(payload.get("offset", 0)),
-        order_by=order_by,
-        order=order,
-    )
-    return query, source
-
-
 def serialize_relationships(rels: ItemRelationships) -> RelationshipsResponse:
     """Wire shape for an item's relationships (hierarchy + dependency explanation)."""
 
@@ -228,7 +184,6 @@ def serialize_relationships(rels: ItemRelationships) -> RelationshipsResponse:
 
 
 __all__ = [
-    "item_query_from_request",
     "serialize_agent_context",
     "serialize_bulk_result",
     "serialize_item",

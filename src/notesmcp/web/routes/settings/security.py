@@ -140,9 +140,6 @@ def _current_master_key(request: Request) -> str:
     return resolve_master_key(request)
 
 
-_STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-
-
 async def _presented_csrf_token(request: Request) -> str | None:
     """Pull the CSRF token from the form body or the header."""
     header: str | None = request.headers.get(CSRF_HEADER)

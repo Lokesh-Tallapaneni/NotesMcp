@@ -10,7 +10,6 @@ source / bulk / sync payload shapers imported by the moved routes.
 from __future__ import annotations
 
 from notesmcp.operations.serialization import (
-    item_query_from_request,
     serialize_agent_context,
     serialize_bulk_result,
     serialize_item,
@@ -21,7 +20,6 @@ from notesmcp.operations.serialization import (
 )
 
 __all__ = [
-    "item_query_from_request",
     "serialize_agent_context",
     "serialize_bulk_result",
     "serialize_item",

@@ -203,12 +203,6 @@ class AgentContextResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class BucketTruncationFlags(BaseModel):
-    """Per-bucket ``truncated`` flags for today / review responses."""
-
-    model_config = ConfigDict(extra="allow")
-
-
 # Callers use `total` to render "showing 100 of 847" and `next_offset` to
 # fetch the next page without recomputing `offset + len(items)` themselves.
 # Both are optional: `None` means the handler couldn't populate it cheaply
@@ -727,7 +721,6 @@ __all__ = [
     "BackendInfoResponse",
     "BackendStatusResponse",
     "BackendSyncResponse",
-    "BucketTruncationFlags",
     "BulkArchiveRequest",
     "BulkResultResponse",
     "BulkSnoozeRequest",

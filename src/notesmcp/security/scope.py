@@ -71,11 +71,6 @@ def acting_as(actor: Actor | None) -> Iterator[None]:
         _ACTOR.reset(token)
 
 
-def set_actor(actor: Actor | None) -> None:
-    """Bind the actor for the rest of this request's context (the gate calls this)."""
-    _ACTOR.set(actor)
-
-
 def current_request_id() -> str | None:
     """The id the access log uses for the in-flight request, if there is one."""
     try:
