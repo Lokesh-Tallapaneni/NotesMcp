@@ -34,6 +34,7 @@ from notesmcp.security.session import (
     verify,
     verify_csrf,
 )
+from notesmcp.web import state as app_state
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,7 @@ def _login_client_ip(request: Request) -> str:
     # NOTESMCP_TRUST_PROXY_HEADERS is the fallback for the boot window before
     # the first middleware pass populates the store.
     trust_proxy = False
-    store = getattr(request.app.state, "app_settings_store", None)
+    store = app_state.settings_store(request)
     if store is not None:
         snapshot = getattr(store, "_snapshot", None)
         if snapshot is not None:
@@ -205,7 +206,7 @@ def settings_error(request: Request, msg: str, *, status_code: int = 400) -> Res
     every ``register()`` before the APIRouter split. Import as
     ``from notesmcp.web.routes.settings.security import settings_error``.
     """
-    resp: Response = request.app.state.templates.TemplateResponse(
+    resp: Response = app_state.templates(request).TemplateResponse(
         "settings/_error.html",
         {"request": request, "error": msg},
         status_code=status_code,
@@ -221,7 +222,7 @@ _error = settings_error
 @router.get("/settings/login")
 async def login_get(request: Request) -> Any:
     next_path = _safe_next_path(request.query_params.get("next"))
-    return request.app.state.templates.TemplateResponse(
+    return app_state.templates(request).TemplateResponse(
         "settings/login.html",
         {"request": request, "next_path": next_path, "error": None},
     )
@@ -231,7 +232,7 @@ async def login_get(request: Request) -> Any:
 async def login_post(request: Request) -> Any:
     import time as _time
 
-    templates = request.app.state.templates
+    templates = app_state.templates(request)
     form = await request.form()
     attempted = form.get("passphrase", "")
     next_path = _safe_next_path(form.get("next"))
@@ -288,11 +289,11 @@ async def logout_post(request: Request) -> Any:
 
 @router.get("/settings/security")
 async def security_get(request: Request) -> Any:
-    store = getattr(request.app.state, "app_settings_store", None)
+    store = app_state.settings_store(request)
     if store is None:
         return _error(request, "Access control unavailable in this configuration.")
     cfg = await store.snapshot()
-    return request.app.state.templates.TemplateResponse(
+    return app_state.templates(request).TemplateResponse(
         "settings/security.html",
         {"request": request, "cfg": cfg},
     )
@@ -302,7 +303,7 @@ async def security_get(request: Request) -> Any:
 async def security_post(request: Request) -> Any:
     from notesmcp.security.settings_store import AppSettings
 
-    store = getattr(request.app.state, "app_settings_store", None)
+    store = app_state.settings_store(request)
     if store is None:
         return _error(request, "Access control unavailable in this configuration.")
     form = await request.form()

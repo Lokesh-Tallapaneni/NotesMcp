@@ -10,6 +10,7 @@ from veloce import APIRouter, Depends, Request
 from notesmcp.aggregator import AggregatorService
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.trial import trial_health_check
+from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.routes.settings.security import settings_error
 
@@ -55,7 +56,7 @@ async def settings_source_post(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
 ) -> Any:
     source_name = request.path_params["source"]
-    templates = request.app.state.templates
+    templates = app_state.templates(request)
     sources = dict(svc.iter_sources())
     store = svc.credential_store
     cache = svc.cache

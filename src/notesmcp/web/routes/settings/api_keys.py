@@ -8,6 +8,7 @@ from typing import Annotated, Any
 from veloce import APIRouter, Depends, RedirectResponse, Request
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 
 # Auth is enforced by SettingsAuthMiddleware (see settings/security.py) —
@@ -24,7 +25,7 @@ async def api_keys_get(
     from notesmcp.security import api_keys as ak
 
     keys = await ak.list_keys(svc.cache)
-    return request.app.state.templates.TemplateResponse(
+    return app_state.templates(request).TemplateResponse(
         "settings/api_keys.html",
         {"request": request, "keys": keys, "minted": None, "error": None},
     )
@@ -37,7 +38,7 @@ async def api_keys_post(
 ) -> Any:
     from notesmcp.security import api_keys as ak
 
-    templates = request.app.state.templates
+    templates = app_state.templates(request)
     form = await request.form()
     label = (form.get("label") or "").strip()
     if not label:
