@@ -127,3 +127,19 @@ def test_connect_wizard_page_needs_a_session_and_carries_the_csrf_meta(
     page = authed_client.get("/settings/connect")
     assert page.status_code == 200
     assert 'name="csrf" content="' in page.text and "Connect a source" in page.text
+
+
+def test_mcp_settings_report_the_toolset_and_ready_to_paste_configs(
+    authed_client: TestClient,
+) -> None:
+    data = authed_client.get("/api/settings/mcp").json()
+    assert data["toolset"] in {"full", "core", "search"} and data["core_tools"] > 0
+    http = data["http_config"]["mcpServers"]["notesmcp"]
+    assert http["type"] == "http" and http["url"].endswith("/mcp")
+    assert "<your key>" in http["headers"]["Authorization"]
+    assert data["stdio_config"]["mcpServers"]["notesmcp"]["command"] == "uv"
+
+
+def test_mcp_settings_need_a_session(client: TestClient) -> None:
+    gated = client.get("/api/settings/mcp", follow_redirects=False)
+    assert gated.status_code in {303, 401, 403}

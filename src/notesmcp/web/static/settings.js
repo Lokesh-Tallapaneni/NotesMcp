@@ -4,12 +4,30 @@
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
   var pane = $("pane");
-  var tab = "sources";
+  var tab = "mcp";
   var minted = null;
 
   function say(msg) { $("err").textContent = ""; $("ok").textContent = msg || ""; }
   function fail(e) { $("ok").textContent = ""; $("err").textContent = e.message || String(e); }
   function field(label, html, help) { return '<label style="display:grid;gap:4px;margin-bottom:12px"><span style="font-weight:500">' + label + "</span>" + html + (help ? '<span class="meta">' + help + "</span>" : "") + "</label>"; }
+
+  /* ---------------- mcp server ---------------- */
+  var mcpMode = "http";
+  var mcpData = null;
+  function mcp() {
+    var load = mcpData ? Promise.resolve(mcpData) : NM.api("/api/settings/mcp");
+    return load.then(function (d) {
+      mcpData = d;
+      var cards = [["full", "Full", "Everything, including sync and admin."], ["core", "Core · " + d.core_tools + " tools", "Read, search, create and edit items and notes."], ["search", "Search · 3 tools", "Agents look tools up on demand. Smallest footprint."]].map(function (c) {
+        var on = d.toolset === c[0];
+        return '<div class="panel" style="padding:14px;border:' + (on ? "2px solid var(--ink)" : "1px solid var(--line)") + '"' + (on ? ' aria-current="true"' : "") + '><b>' + (c[0] === "full" ? "Full" : c[1]) + (on ? ' <span class="pill">Active</span>' : "") + '</b><div class="meta" style="margin-top:4px">' + c[2] + "</div></div>";
+      }).join("");
+      var json = JSON.stringify(mcpMode === "http" ? d.http_config : d.stdio_config, null, 2);
+      pane.innerHTML = '<h2 class="h2" style="margin-bottom:8px">Tools agents can see</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">' + cards + '</div><p class="meta" style="margin:8px 0 20px">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each key can narrow it further on the Agents page.</p>' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>Add to Claude Desktop or Claude Code</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="' + (mcpMode === "http") + '">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="' + (mcpMode === "stdio") + '">Local (stdio)</button></div></div>' +
+        '<pre class="panel mono" id="mcp-json" style="padding:14px;overflow:auto;font-size:13px;line-height:20px">' + NM.esc(json) + '</pre><div style="display:flex;gap:12px;align-items:center;margin-top:8px"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link" href="/settings?tab=keys">Create a key</a></div>';
+    }).catch(fail);
+  }
 
   /* ---------------- sources ---------------- */
   var STATE = { env: "set by environment", saved: "saved", unset: "not set" };
@@ -75,7 +93,7 @@
     pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>';
   }
 
-  var VIEWS = { sources: sources, access: access, keys: keys, master: master, appearance: appearance };
+  var VIEWS = { mcp: mcp, sources: sources, access: access, keys: keys, master: master, appearance: appearance };
   function show(t) {
     tab = t; say("");
     document.querySelectorAll("#tabs .tab").forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-tab") === t ? "true" : "false"); });
@@ -88,6 +106,13 @@
     if (t) { show(t.getAttribute("data-tab")); return; }
     var r = e.target.closest("[data-revoke]");
     if (r) { NM.api("/api/settings/api-keys/" + r.getAttribute("data-revoke") + "/revoke", { body: {} }).then(function () { say("Key revoked."); return keys(); }).catch(fail); return; }
+    var mm = e.target.closest("[data-mcp-mode]");
+    if (mm) { mcpMode = mm.getAttribute("data-mcp-mode"); mcp(); return; }
+    if (e.target.closest("[data-mcp-copy]")) {
+      var txt = $("mcp-json").textContent;
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject(new Error("Clipboard is not available here"))).then(function () { say("Copied."); }).catch(fail);
+      return;
+    }
     var th = e.target.closest("[data-theme-set]");
     if (th) { document.documentElement.setAttribute("data-theme", th.getAttribute("data-theme-set")); try { localStorage.setItem("nm-theme", th.getAttribute("data-theme-set")); } catch (x) {} appearance(); }
   });
@@ -113,5 +138,5 @@
   });
 
   var wanted = new URLSearchParams(location.search).get("tab");
-  show(VIEWS[wanted] ? wanted : "sources");
+  show(VIEWS[wanted] ? wanted : "mcp");
 })();

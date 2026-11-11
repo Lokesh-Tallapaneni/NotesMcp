@@ -98,6 +98,33 @@ async def settings_save_source(
     return {"ok": True, "latency_ms": health.latency_ms}
 
 
+# --- MCP server -------------------------------------------------------------------------------
+
+
+@router.get("/api/settings/mcp")
+async def settings_mcp(request: Request, svc: _Agg) -> dict[str, Any]:
+    """The published tool profile and ready-to-paste client configs (read-only: set at startup)."""
+    from notesmcp.mcp_surface import CORE_TOOLS
+
+    base = str(request.base_url).rstrip("/")
+    return {
+        "toolset": svc.settings.mcp_toolset,
+        "core_tools": len(CORE_TOOLS),
+        "http_config": {
+            "mcpServers": {
+                "notesmcp": {
+                    "type": "http",
+                    "url": f"{base}/mcp",
+                    "headers": {"Authorization": "Bearer <your key>"},
+                }
+            }
+        },
+        "stdio_config": {
+            "mcpServers": {"notesmcp": {"command": "uv", "args": ["run", "notesmcp"]}}
+        },
+    }
+
+
 # --- access control ---------------------------------------------------------------------------
 
 
