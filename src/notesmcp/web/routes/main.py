@@ -14,7 +14,6 @@ from __future__ import annotations
 from veloce import APIRouter, RedirectResponse
 
 from notesmcp.web.routes import (
-    activity,
     agent_messaging,
     agents,
     backends,
@@ -26,15 +25,12 @@ from notesmcp.web.routes import (
     items,
     links,
     projects,
-    projects_page,
     queries,
     relationship_pages,
     remote,
     sources,
-    sources_page,
     state,
     tags,
-    tags_page,
     v3_pages,
     webhooks,
 )
@@ -64,12 +60,8 @@ router.include_router(dashboard.router)
 router.include_router(webhooks.router)
 router.include_router(console.router)
 router.include_router(agents.router)
-router.include_router(activity.router)
-router.include_router(projects_page.router)
-router.include_router(tags_page.router)
 router.include_router(v3_pages.router)
 router.include_router(relationship_pages.router)
-router.include_router(sources_page.router)
 
 # JSON + MCP tool surfaces (formerly ``notesmcp.operations.*``). Every route
 # here is HTTP; routes decorated ``expose_as_mcp_tool=True`` are also MCP

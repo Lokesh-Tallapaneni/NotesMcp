@@ -65,8 +65,14 @@ async def test_p4_unknown_scope_is_rejected(svc: AggregatorService) -> None:
 
 async def test_p4_expired_keys_do_not_authenticate(svc: AggregatorService) -> None:
     ak.clear_verify_cache()
-    past = datetime.now(UTC) - timedelta(seconds=1)
-    minted = await ak.mint(svc.cache, label="old", scope="write", expires_at=past)
+    minted = await ak.mint(
+        svc.cache, label="old", scope="write", expires_at=datetime.now(UTC) + timedelta(days=1)
+    )
+    assert await ak.verify(svc.cache, token=minted.token) is not None
+    ak.clear_verify_cache()
+    async with svc.cache.connect() as conn:
+        past = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+        await conn.execute("UPDATE api_keys SET expires_at = ?", (past,))
     assert await ak.verify(svc.cache, token=minted.token) is None
 
 
@@ -128,7 +134,15 @@ def test_p4_expired_key_over_http_is_401(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ak.clear_verify_cache()
-    token = _mint(client, "gone", scope="write", expires_at=datetime.now(UTC) - timedelta(days=1))
+    token = _mint(client, "gone", scope="write", expires_at=datetime.now(UTC) + timedelta(days=1))
+
+    async def expire() -> None:
+        async with client.app.state.service.cache.connect() as conn:
+            past = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+            await conn.execute("UPDATE api_keys SET expires_at = ?", (past,))
+
+    asyncio.run(expire())
+    ak.clear_verify_cache()
     monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
     r = client.get("/api/sources", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 401
@@ -171,8 +185,9 @@ def test_p5_history_lists_every_change_newest_first(client: TestClient) -> None:
 def test_p5_activity_page_names_the_actor(client: TestClient) -> None:
     token = _mint(client, "claude-laptop", scope="write")
     client.post("/api/items", json={"title": "from the laptop"}, headers=_bearer(token))
-    page = client.get("/activity").text
-    assert "from the laptop" in page and "claude-laptop" in page
+    events = client.get("/api/recent-activity").json()["events"]
+    mine = [e for e in events if e["title"] == "from the laptop"]
+    assert mine and mine[0]["actor"] == "claude-laptop"
 
 
 def test_p5_browser_and_loopback_edits_are_attributed_too(client: TestClient) -> None:

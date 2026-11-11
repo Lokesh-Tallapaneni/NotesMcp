@@ -1,0 +1,22 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1 class="page-title">{{ view_title }}</h1>
+    <p class="page-sub" id="sub">Loading…</p>
+  </div>
+  <div id="head-actions" style="display:flex;gap:8px;align-items:center">
+    {% if nav == 'projects' %}
+    <form id="create" style="display:flex;gap:8px"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off"><button class="btn primary" type="submit">Create</button></form>
+    {% elif nav == 'sources' %}
+    <button class="btn" id="sync-all" type="button">Sync all</button><a class="btn" href="/settings/sources">Connect or edit</a>
+    {% endif %}
+  </div>
+</header>
+<div id="err" class="due-over" role="alert" style="margin-bottom:8px"></div>
+<section class="panel" style="overflow:hidden" aria-live="polite">
+  <div id="list" data-kind="{{ nav }}"><div style="padding:16px"><div class="skeleton" style="width:50%"></div></div></div>
+</section>
+<div id="more-wrap" style="margin-top:12px" hidden><button class="btn" id="more" type="button">Load more</button></div>
+{% endblock %}
+{% block scripts %}<script src="/static/admin.js?v={{ asset_v }}"></script>{% endblock %}

@@ -69,8 +69,9 @@ def test_pages_render_quickly_with_thousands_of_items(loaded: TestClient, path: 
 
 
 def test_counts_stay_exact_past_the_old_scan_caps(loaded: TestClient) -> None:
-    assert f">{ITEMS}<" in _timed(loaded, "/tags")[2] or str(ITEMS) in _timed(loaded, "/tags")[2]
-    assert str(ITEMS // 2) in _timed(loaded, "/projects")[2]
+    stats = loaded.get("/api/stats").json()
+    assert stats["total"] == ITEMS
+    assert ITEMS // 2 in {p["total"] for p in stats["by_project"].values()}
     assert str(ITEMS) in _timed(loaded, "/dashboard")[2]
 
 
