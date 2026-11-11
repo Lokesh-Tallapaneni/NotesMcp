@@ -81,13 +81,13 @@ async def test_p28_search_filters_respect_scope(cache: UnifiedCache) -> None:
     }
 
 
-def test_p28_console_search_stays_inside_the_selected_scope(client: TestClient) -> None:
+def test_p28_search_filters_narrow_the_matches(client: TestClient) -> None:
     for title, task in (("needle task", True), ("needle note", False)):
         client.post("/api/items", json={"title": title, "is_task": task}, headers=HEADERS)
-    inbox = client.get("/console", params={"scope": "inbox", "q": "needle"}).text
-    assert "needle task" in inbox and "needle note" in inbox
-    stale = client.get("/console", params={"scope": "assigned", "q": "needle"}).text
-    assert "needle task" not in stale and "needle note" not in stale
+    both = client.post("/api/search?text=needle", headers=HEADERS).json()["items"]
+    assert {i["title"] for i in both} == {"needle task", "needle note"}
+    mine = client.post("/api/search?text=needle%20assigned:me", headers=HEADERS).json()["items"]
+    assert mine == []
 
 
 def test_p25_search_says_which_sources_were_searched(client: TestClient) -> None:

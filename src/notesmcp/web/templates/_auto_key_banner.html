@@ -3,23 +3,13 @@
   <strong>Auto-generated master key in use.</strong>
   A fresh random key was written to <code>{{ master_key_path }}</code> on first boot. Anyone with read access to that file can decrypt your stored source credentials.
   Set <code>NOTESMCP_MASTER_KEY</code> or
-  <a href="/settings/security/master-key">rotate the key from the UI</a>
+  <a href="/settings">rotate the key from Settings</a>
   to remove this warning.
 </aside>
 <style>
-.auto-key-banner{
-  border:1px solid var(--red);background:rgba(224,120,86,.08);
-  padding:14px 18px;margin-bottom:18px;
-  font-family:var(--font-display);font-size: var(--fs-caption);letter-spacing:.04em;
-  color:var(--text-0);line-height:1.6;
-}
-.auto-key-banner strong{color:var(--red);font-weight:800;letter-spacing: 0;}
-.auto-key-banner code{
-  font-family:var(--font-display);color:var(--amber);
-  background:rgba(0,0,0,.18);padding:1px 5px;font-size: var(--fs-caption);
-}
-.auto-key-banner a{color:var(--amber);border-bottom:1px dotted var(--amber-dim)}
-.auto-key-banner a:hover{color:var(--ink-0);background:var(--amber);padding:0 2px}
-:root[data-theme="light"] .auto-key-banner code{background:rgba(0,0,0,.06)}
+.auto-key-banner{border:1px solid var(--signal,var(--red));background:var(--surface,transparent);padding:12px 16px;margin-bottom:18px;border-radius:10px;line-height:1.5}
+.auto-key-banner strong{color:var(--signal,var(--red))}
+.auto-key-banner code{font-family:var(--font-mono,monospace);font-size:12px;background:var(--selected,rgba(0,0,0,.08));padding:1px 5px;border-radius:4px}
+.auto-key-banner a{color:inherit;text-underline-offset:3px}
 </style>
 {% endif %}

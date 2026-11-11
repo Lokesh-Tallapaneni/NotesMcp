@@ -14,14 +14,14 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated
 from urllib.parse import urlencode
 
-from veloce import APIRouter, Body, Depends, RedirectResponse, Request
+from veloce import APIRouter, Body, Depends, RedirectResponse
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
-from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
 from notesmcp.web.deps import WriteService, get_service
@@ -42,57 +42,34 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["items"])
 
 
-# --- HTML list-view redirects ----------------------------------------------
+# --- Legacy URL redirects ----------------------------------------------------
 
 
-def _console_redirect(
-    scope: str = "today",
-    *,
-    source: str | None = None,
-    project_id: str | None = None,
-    tag: str | None = None,
-    q: str | None = None,
-) -> RedirectResponse:
-    """All list views funnel into /console — one triage interaction model."""
-    params = {"scope": scope}
-    for key, value in (("source", source), ("project_id", project_id), ("tag", tag), ("q", q)):
-        if value:
-            params[key] = value
-    return RedirectResponse("/console?" + urlencode(params), status_code=307)
+@router.get("/console")
+async def console(q: str = "") -> RedirectResponse:
+    """Legacy console URL: a query goes to Search, anything else to Today."""
+    return RedirectResponse("/search?" + urlencode({"q": q}) if q else "/today", status_code=307)
+
+
+@router.get("/dashboard")
+async def dashboard() -> RedirectResponse:
+    """Legacy dashboard URL: its counts and charts live on Insights."""
+    return RedirectResponse("/insights", status_code=307)
 
 
 @router.get("/project/{project_id}")
-async def project(request: Request, project_id: str, source: str | None = None) -> RedirectResponse:
-    """Legacy /project/{id} URL — 307 to the console filtered to that project."""
-    return _console_redirect("today", project_id=project_id, source=source)
+async def project(project_id: str) -> RedirectResponse:
+    return RedirectResponse("/tasks", status_code=307)
 
 
 @router.get("/tag/{name}")
-async def tag(request: Request, name: str, source: str | None = None) -> RedirectResponse:
-    """Legacy /tag/{name} URL — 307 to the console filtered to that tag."""
-    return _console_redirect("today", tag=name, source=source)
+async def tag(name: str) -> RedirectResponse:
+    return RedirectResponse("/search?" + urlencode({"q": "#" + name}), status_code=307)
 
 
 @router.get("/source/{name}")
-async def source_page(request: Request, name: str) -> RedirectResponse:
-    """Source-scoped view is the console with the source filter bound."""
-    return _console_redirect("today", source=name)
-
-
-# --- Single-item HTML detail page ------------------------------------------
-
-
-async def _item_refs(svc: WriteService, ids: Any) -> list[dict[str, Any]]:
-    """Resolve dependency ids to title + done so the page never shows raw ULIDs."""
-    refs: list[dict[str, Any]] = []
-    for ref_id in ids:
-        try:
-            ref = (await svc.get_item(ref_id)).item
-        except NotFoundError:
-            refs.append({"id": str(ref_id), "title": str(ref_id), "done": False})
-            continue
-        refs.append({"id": str(ref.id), "title": ref.title, "done": ref.done})
-    return refs
+async def source_page(name: str) -> RedirectResponse:
+    return RedirectResponse("/search?" + urlencode({"q": "source:" + name}), status_code=307)
 
 
 # --- JSON / MCP CRUD surface -----------------------------------------------

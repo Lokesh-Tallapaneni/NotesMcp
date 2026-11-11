@@ -57,8 +57,7 @@ def test_post_api_sources_sync_all_returns_202() -> None:
     assert r.status_code == 202
 
 
-def test_post_api_dashboard_sync_back_compat_still_works() -> None:
-    """Legacy dashboard sync still accepted; calls sync_all under the hood."""
+def test_dashboard_sync_endpoint_is_gone() -> None:
+    """The old dashboard's sync route was replaced by /api/sync-all."""
     c = _build_app_client()
-    r = c.post("/api/dashboard/sync")
-    assert r.status_code in {200, 202}
+    assert c.post("/api/dashboard/sync").status_code == 404
