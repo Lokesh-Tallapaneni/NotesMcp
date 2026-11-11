@@ -11,6 +11,7 @@ import asyncio
 import sys
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
 import pytest
@@ -307,3 +308,44 @@ async def test_archive_selects_and_restores_in_bulk(seeded: Seeded) -> None:
     assert out["headers"] == ["", "Item", "When", "Source", ""]
     assert "2 selected" in str(out["bar_text"])
     assert out["after"] == "Nothing archived."
+
+
+def _calendar(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    soon = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    late = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/upcoming")
+        page.locator(".cal-grid").wait_for()
+        out["empty_banner"] = page.locator(".agent-note").count()
+        for title, due in (("Due soon", soon), ("Way late", late)):
+            made = page.request.post(
+                f"{seeded.base_url}/api/items", data={"title": title, "is_task": True}, headers=hdr
+            ).json()["id"]
+            page.request.patch(
+                f"{seeded.base_url}/api/items/{made}", data={"due": due}, headers=hdr
+            )
+        page.reload()
+        page.locator(".agent-note").wait_for()
+        out["banner"] = page.locator(".agent-note").inner_text()
+        out["chip"] = page.get_by_role("link", name="Due soon").first.is_visible()
+        page.get_by_role("button", name="Agenda").click()
+        page.locator(".group-head").first.wait_for()
+        out["agenda_has_grid"] = page.locator(".cal-grid").count()
+        out["agenda_row"] = page.locator(".row", has_text="Due soon").count() > 0
+        page.get_by_role("button", name="Week").click()
+        page.locator(".cal-cell").first.wait_for()
+        out["week_cells"] = page.locator(".cal-cell").count()
+        browser.close()
+    return out
+
+
+async def test_upcoming_calendar_shows_tasks_overdue_banner_and_modes(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _calendar(seeded))
+    assert out["empty_banner"] == 0
+    assert "Overdue" in str(out["banner"]) and "Way late" in str(out["banner"])
+    assert out["chip"] is True and out["agenda_has_grid"] == 0 and out["agenda_row"] is True
+    assert out["week_cells"] == 7

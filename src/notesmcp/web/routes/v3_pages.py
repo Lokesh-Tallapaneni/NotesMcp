@@ -69,7 +69,7 @@ async def notes_page(request: Request) -> Response:
 
 @router.get("/upcoming")
 async def upcoming_page(request: Request) -> Response:
-    return _page(request, "listpage.html", "Upcoming", "upcoming")
+    return _page(request, "upcomingpage.html", "Upcoming", "upcoming")
 
 
 @router.get("/archive")

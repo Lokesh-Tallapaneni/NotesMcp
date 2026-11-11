@@ -1,0 +1,30 @@
+{% extends "shell.html" %}
+{% block head %}<style>
+.cal-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--surface);border:1px solid var(--line);border-radius:var(--r-card,12px);overflow:hidden}
+.cal-head{padding:8px 10px;font-size:12px;font-weight:500;color:var(--ink-2);border-bottom:1px solid var(--line)}
+.cal-cell{min-height:104px;padding:6px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:4px;min-width:0}
+.cal-cell:nth-child(7n){border-right:0}
+.cal-cell.out{color:var(--ink-3)}
+.cal-num{font-size:12px;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border-radius:999px}
+.cal-num.today{background:var(--ink);color:var(--surface);font-weight:600}
+.cal-chip{display:block;font-size:12px;line-height:20px;padding:0 6px;border-radius:4px;background:var(--selected);color:var(--ink);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cal-chip.wait{background:var(--wait-soft,#f6ecd5)}
+.cal-chip:hover{background:var(--line-strong)}
+@media (max-width:1000px){.cal-layout{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){.cal-cell{min-height:64px;padding:3px}.cal-chip{font-size:11px;padding:0 3px}}
+</style>{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1 class="page-title">Upcoming</h1>
+    <p class="page-sub" id="sub">Loading…</p>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div class="seg" role="group" aria-label="View"><button type="button" data-cal-mode="week" aria-pressed="false">Week</button><button type="button" data-cal-mode="month" aria-pressed="true">Month</button><button type="button" data-cal-mode="agenda" aria-pressed="false">Agenda</button></div>
+    <div id="cal-nav" style="display:flex;gap:8px;align-items:center"><button class="btn quiet" type="button" data-cal-step="-1" aria-label="Previous">‹</button><b id="cal-title" style="min-width:130px;text-align:center"></b><button class="btn quiet" type="button" data-cal-step="1" aria-label="Next">›</button><button class="btn" type="button" data-cal-today>Today</button></div>
+  </div>
+</header>
+<div id="cal" aria-live="polite"><div class="skeleton" style="width:55%"></div></div>
+{% endblock %}
+{% block scripts %}<script src="/static/upcoming.js?v={{ asset_v }}"></script>{% endblock %}
