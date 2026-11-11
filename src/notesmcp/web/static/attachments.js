@@ -1,0 +1,125 @@
+/* Item attachments: list, upload, delete and a keyboard-driven viewer; every call is an API fetch. */
+(function () {
+  "use strict";
+  var NM = window.NM;
+  var $ = function (id) { return document.getElementById(id); };
+  var itemId = $("page").getAttribute("data-item");
+  var MAX = 5 * 1024 * 1024;
+  var list = [], view = null, opener = null;
+
+  function size(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B"; }
+  function isImage(a) { return a.mime_type.indexOf("image/") === 0; }
+  function kind(a) { return a.mime_type === "application/pdf" ? "PDF" : isImage(a) ? a.mime_type.slice(6).toUpperCase() + " image" : "File"; }
+
+  function render() {
+    $("att-count").textContent = list.length ? list.length + (list.length === 1 ? " file" : " files") : "";
+    $("att-list").innerHTML = list.length ? '<div class="att-grid">' + list.map(function (a, i) {
+      var thumb = isImage(a) ? '<img src="' + a.url + '" alt="" loading="lazy">' : '<span class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</span>";
+      return '<div class="att"><button type="button" class="att-open" data-att-open="' + i + '" aria-label="Open ' + NM.esc(a.file_name) + '">' + thumb + '</button><div class="att-name" title="' + NM.esc(a.file_name) + '">' + NM.esc(a.file_name) + '</div><div class="meta">' + size(a.size_bytes) + ' · <button type="button" class="link" data-att-del="' + a.id + '">Remove</button></div></div>';
+    }).join("") + "</div>" : '<p class="muted">No files attached. Add a screenshot, a PDF or any file up to 5 MB.</p>';
+  }
+
+  function load() {
+    return NM.api("/api/items/" + itemId + "/attachments").then(function (d) { list = d.attachments; render(); }).catch(function (e) {
+      $("att-list").innerHTML = '<p class="due-over" role="alert">Could not load attachments: ' + NM.esc(e.message) + "</p>";
+    });
+  }
+
+  function toBase64(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result).split(",")[1] || ""); };
+      r.onerror = function () { reject(new Error("Could not read the file")); };
+      r.readAsDataURL(file);
+    });
+  }
+
+  function upload(file) {
+    if (file.size > MAX) { NM.toast(file.name + " is larger than 5 MB"); return Promise.resolve(); }
+    return toBase64(file).then(function (b64) {
+      return NM.api("/api/items/" + itemId + "/attachments", { body: { file_name: file.name, content_base64: b64 } });
+    }).then(function () { NM.toast("Attached " + file.name); return load(); }).catch(function (e) { NM.toast(e.message); });
+  }
+
+  /* ---------------- viewer ---------------- */
+  function open(i) {
+    view = { i: i, zoom: 1 };
+    opener = document.activeElement;
+    var el = document.createElement("div");
+    el.id = "viewer"; el.className = "viewer"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Attachment viewer");
+    document.body.appendChild(el);
+    document.body.style.overflow = "hidden";
+    paint();
+    $("v-close").focus();
+  }
+  function close() {
+    var el = $("viewer");
+    if (el) el.remove();
+    document.body.style.overflow = "";
+    view = null;
+    if (opener && opener.focus) opener.focus();
+  }
+  function paint() {
+    var a = list[view.i], el = $("viewer");
+    var stage = isImage(a)
+      ? '<img id="v-img" src="' + a.url + '" alt="' + NM.esc(a.file_name) + '" style="transform:scale(' + view.zoom + ')">'
+      : '<div class="v-file"><div class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + '</div><p>No preview for this type.</p><a class="vbtn" href="' + a.url + '" target="_blank" rel="noopener">' + (a.inline ? "Open" : "Download") + "</a></div>";
+    var strip = list.map(function (x, k) { return '<button type="button" class="v-thumb" data-v-go="' + k + '" aria-current="' + (k === view.i) + '">' + NM.esc(kind(x).split(" ")[0]) + "</button>"; }).join("");
+    var zoomBtns = isImage(a) ? '<button type="button" class="vbtn" data-v-zoom="-1" aria-label="Zoom out">−</button><span class="v-dim" aria-live="polite">' + Math.round(view.zoom * 100) + '%</span><button type="button" class="vbtn" data-v-zoom="1" aria-label="Zoom in">+</button>' : "";
+    var nav = list.length > 1 ? '<button type="button" class="v-nav prev" data-v-step="-1" aria-label="Previous file">‹</button><button type="button" class="v-nav next" data-v-step="1" aria-label="Next file">›</button>' : "";
+    el.innerHTML = '<header class="v-bar"><div><b>' + NM.esc(a.file_name) + '</b> <span class="v-dim">' + (view.i + 1) + " of " + list.length + '</span></div><div class="v-actions">' + zoomBtns +
+      '<a class="vbtn" href="' + a.url + '" download="' + NM.esc(a.file_name) + '">Download</a><button type="button" class="vbtn" data-v-copy>Copy link</button><button type="button" class="vbtn" id="v-close" aria-label="Close viewer">✕</button></div></header>' +
+      '<div class="v-body"><div class="v-stage">' + nav + stage + '</div><aside class="v-side"><dl><dt>Type</dt><dd>' + NM.esc(kind(a)) + "</dd><dt>Size</dt><dd>" + size(a.size_bytes) + "</dd><dt>From</dt><dd>" + NM.esc(a.source === "local" ? "Uploaded to NotesMCP" : a.source) + "</dd><dt>Added</dt><dd>" + NM.esc(a.added_by === "local" ? "You" : a.added_by) + " · " + NM.esc(NM.day(a.created_at)) + '</dd></dl><p class="v-dim">Keys: ← → previous / next · + − zoom · Esc close</p></aside></div><footer class="v-strip">' + strip + "</footer>";
+    var c = $("v-close");
+    if (c && document.activeElement === document.body) c.focus();
+  }
+  function step(n) { view.i = (view.i + n + list.length) % list.length; view.zoom = 1; paint(); }
+  function zoom(n) { view.zoom = Math.min(4, Math.max(0.25, view.zoom + n * 0.25)); paint(); }
+
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    var o = t.closest("[data-att-open]");
+    if (o) { open(parseInt(o.getAttribute("data-att-open"), 10)); return; }
+    var d = t.closest("[data-att-del]");
+    if (d) {
+      d.disabled = true;
+      NM.api("/api/attachments/" + d.getAttribute("data-att-del"), { method: "DELETE" }).then(function () { NM.toast("Removed"); return load(); }).catch(function (err) { d.disabled = false; NM.toast(err.message); });
+      return;
+    }
+    if (!view) return;
+    if (t.closest("#v-close")) { close(); return; }
+    var s = t.closest("[data-v-step]");
+    if (s) { step(parseInt(s.getAttribute("data-v-step"), 10)); return; }
+    var z = t.closest("[data-v-zoom]");
+    if (z) { zoom(parseInt(z.getAttribute("data-v-zoom"), 10)); return; }
+    var g = t.closest("[data-v-go]");
+    if (g) { view.i = parseInt(g.getAttribute("data-v-go"), 10); view.zoom = 1; paint(); return; }
+    if (t.closest("[data-v-copy]")) {
+      var url = location.origin + list[view.i].url;
+      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject(new Error("Clipboard is not available here"))).then(function () { NM.toast("Link copied"); }).catch(function (err) { NM.toast(err.message); });
+    }
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (!view) return;
+    if (e.key === "Escape") { close(); e.preventDefault(); }
+    else if (e.key === "ArrowRight" && list.length > 1) { step(1); e.preventDefault(); }
+    else if (e.key === "ArrowLeft" && list.length > 1) { step(-1); e.preventDefault(); }
+    else if ((e.key === "+" || e.key === "=") && isImage(list[view.i])) { zoom(1); e.preventDefault(); }
+    else if (e.key === "-" && isImage(list[view.i])) { zoom(-1); e.preventDefault(); }
+    else if (e.key === "Tab") {
+      var f = Array.prototype.slice.call($("viewer").querySelectorAll("button, a[href]"));
+      if (!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { last.focus(); e.preventDefault(); }
+      else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+    }
+  });
+
+  $("att-file").addEventListener("change", function () {
+    var files = Array.prototype.slice.call(this.files);
+    this.value = "";
+    files.reduce(function (p, f) { return p.then(function () { return upload(f); }); }, Promise.resolve());
+  });
+  load();
+})();
