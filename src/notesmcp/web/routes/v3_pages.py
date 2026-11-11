@@ -20,7 +20,7 @@ router = APIRouter(tags=["v3"])
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 _STATIC = Path(__file__).resolve().parent.parent / "static"
-_ASSETS = ("ds.css", "ds.js", "tasks.js", "today.js")
+_ASSETS = ("ds.css", "ds.js", "tasks.js", "today.js", "lists.js", "insights.js")
 
 
 def _asset_version() -> str:
@@ -43,6 +43,26 @@ async def today_page(request: Request) -> Response:
 @router.get("/tasks")
 async def tasks_page(request: Request) -> Response:
     return _page(request, "tasks.html", "Tasks", "tasks")
+
+
+@router.get("/notes")
+async def notes_page(request: Request) -> Response:
+    return _page(request, "listpage.html", "Notes", "notes")
+
+
+@router.get("/upcoming")
+async def upcoming_page(request: Request) -> Response:
+    return _page(request, "listpage.html", "Upcoming", "upcoming")
+
+
+@router.get("/archive")
+async def archive_page(request: Request) -> Response:
+    return _page(request, "listpage.html", "Archive", "archive")
+
+
+@router.get("/insights")
+async def insights_page(request: Request) -> Response:
+    return _page(request, "insights.html", "Insights", "insights")
 
 
 @router.get("/api/nav-counts")

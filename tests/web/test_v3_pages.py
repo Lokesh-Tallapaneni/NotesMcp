@@ -113,3 +113,58 @@ def test_nav_counts_match_the_data(client) -> None:  # noqa: F811
     assert (data["tasks"], data["notes"]) == (2, 1)
     assert data["sources"][0]["name"] == "local"
     assert data["sources_attention"] == 0
+
+
+# --- Notes, Upcoming, Archive, Insights ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "heading"),
+    [
+        ("/notes", "Notes"),
+        ("/upcoming", "Upcoming"),
+        ("/archive", "Archive"),
+        ("/insights", "Insights"),
+    ],
+)
+def test_list_pages_render_the_shell(client, path, heading) -> None:  # noqa: F811
+    r = client.get(path)
+    assert r.status_code == 200
+    assert f'<h1 class="page-title">{heading}</h1>' in r.text
+    assert 'aria-current="page"' in r.text
+
+
+def test_upcoming_query_returns_only_dated_open_tasks_in_order(client) -> None:  # noqa: F811
+    now = datetime.now(UTC)
+    _make(client, "Later", due=(now + timedelta(days=5)).isoformat())
+    _make(client, "Sooner", due=(now + timedelta(days=1)).isoformat())
+    _make(client, "No date")
+    done = _make(client, "Done", due=(now + timedelta(days=2)).isoformat())
+    client.post(f"/api/items/{done}/done", json={})
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    r = client.get(
+        "/api/find-items",
+        params={
+            "is_task": "true",
+            "done": "false",
+            "has_due": "true",
+            "due_after": start,
+            "order_by": "due",
+            "order": "asc",
+        },
+    )
+    assert [i["title"] for i in r.json()["items"]] == ["Sooner", "Later"]
+
+
+def test_archive_and_restore_round_trip_through_the_api(client) -> None:  # noqa: F811
+    item = _make(client, "Shelved")
+    client.post(f"/api/items/{item}/archive", json={})
+    archived = client.get("/api/find-items?include_archived=true").json()["items"]
+    assert [i["title"] for i in archived if i["archived"]] == ["Shelved"]
+    assert client.get("/api/find-items").json()["items"] == []
+    assert client.post(f"/api/items/{item}/restore", json={}).status_code == 200
+    assert [i["title"] for i in client.get("/api/find-items").json()["items"]] == ["Shelved"]
+
+
+def test_restore_of_an_unknown_item_is_404(client) -> None:  # noqa: F811
+    assert client.post("/api/items/01NOSUCHITEM000000000000/restore", json={}).status_code == 404
