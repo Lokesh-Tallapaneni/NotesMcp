@@ -105,7 +105,28 @@
     }).catch(fail);
   }
 
-  var load = { welcome: loadWelcome, search: function () { return doSearch($("q").value); }, inbox: loadInbox, agents: loadAgents }[kind];
+  /* ---------------- connect a source (wizard) ---------------- */
+  var chosen = null;
+  function loadConnect() {
+    return NM.api("/api/settings/sources").then(function (d) {
+      var cards = d.sources.filter(function (s) { return s.fields.length; });
+      if (!chosen) {
+        $("sub").textContent = "Step 1 of 2 · choose what to connect";
+        host.innerHTML = d.locked ? '<div class="empty"><b>Credential store locked.</b><br>Set NOTESMCP_MASTER_KEY and restart to save credentials.</div>' : cards.map(function (s) {
+          var done = s.fields.filter(function (f) { return f.required; }).every(function (f) { return f.state !== "unset"; });
+          return '<div class="row" style="padding:12px 14px">' + NM.status(done ? "done" : "placeholder") + '<div class="grow"><div class="title">' + NM.esc(s.title) + '</div><div class="meta">' + (done ? "Connected" : "Needs credentials") + '</div></div><button class="btn' + (done ? "" : " primary") + '" data-pick="' + NM.esc(s.name) + '">' + (done ? "Edit" : "Connect") + "</button></div>";
+        }).join("") || '<div class="empty">No sources are enabled. Set NOTESMCP_SOURCES and restart.</div>';
+        return;
+      }
+      var s = cards.filter(function (c) { return c.name === chosen; })[0];
+      $("sub").textContent = "Step 2 of 2 · " + s.title;
+      host.innerHTML = '<form id="connect-form" style="padding:16px;max-width:520px">' + s.fields.map(function (f) {
+        return '<label style="display:grid;gap:4px;margin-bottom:12px"><span style="font-weight:500">' + NM.esc(f.label) + (f.required ? " *" : "") + '</span><input class="field" name="' + NM.esc(f.key) + '" type="' + (f.kind === "secret" ? "password" : "text") + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ' placeholder="' + (f.state === "unset" ? "" : "leave blank to keep") + '"><span class="meta">' + NM.esc(f.help || "") + "</span></label>";
+      }).join("") + '<div style="display:flex;gap:8px"><button class="btn primary" type="submit">Test and connect</button><button class="btn" type="button" data-back>Back</button></div></form>';
+    }).catch(fail);
+  }
+
+  var load = { connect: loadConnect, welcome: loadWelcome, search: function () { return doSearch($("q").value); }, inbox: loadInbox, agents: loadAgents }[kind];
   if (kind === "search") {
     $("search-form").addEventListener("submit", function (e) {
       e.preventDefault();
@@ -114,6 +135,9 @@
     });
   }
   document.addEventListener("click", function (e) {
+    var pick = e.target.closest("[data-pick]");
+    if (pick) { chosen = pick.getAttribute("data-pick"); $("err").textContent = ""; loadConnect(); return; }
+    if (e.target.closest("[data-back]")) { chosen = null; loadConnect(); return; }
     var rv = e.target.closest("[data-accept],[data-revert]");
     if (rv) {
       var accept = rv.hasAttribute("data-accept");
@@ -126,6 +150,17 @@
     if (!b) return;
     b.disabled = true;
     NM.api("/api/items/" + b.getAttribute("data-done") + "/done", { body: {} }).then(function () { NM.toast("Completed"); loadInbox(); NM.refreshNav(); }).catch(function (err) { b.disabled = false; fail(err); });
+  });
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "connect-form") return;
+    e.preventDefault();
+    var values = {};
+    Array.prototype.forEach.call(e.target.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });
+    $("err").textContent = "";
+    NM.api("/api/settings/sources/" + chosen, { body: { values: values } }).then(function (r) {
+      NM.toast("Connected (" + r.latency_ms + " ms). Source rebuilt.");
+      chosen = null; NM.refreshNav(); return loadConnect();
+    }).catch(fail);
   });
   load();
   if (kind !== "search") {
