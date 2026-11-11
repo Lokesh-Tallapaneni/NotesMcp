@@ -49,31 +49,34 @@ class SQLiteAdapter(SqliteCacheBase):
         return row_to_item(row, _parse_tag_csv(row["tag_ids_csv"]))
 
     async def create_item(self, item: Item) -> None:
-        conn = self._require_conn()
         try:
-            await conn.execute(
-                "INSERT INTO items (id, title, body, is_task, done, done_at, due_at, "
-                "snoozed_until, project_id, created_at, updated_at, archived) "
-                "VALUES (:id, :title, :body, :is_task, :done, :done_at, :due_at, "
-                ":snoozed_until, :project_id, :created_at, :updated_at, :archived)",
-                item_to_params(item),
-            )
+            async with self.transaction() as conn:
+                await conn.execute(
+                    "INSERT INTO items (id, title, body, is_task, done, done_at, due_at, "
+                    "snoozed_until, project_id, created_at, updated_at, archived) "
+                    "VALUES (:id, :title, :body, :is_task, :done, :done_at, :due_at, "
+                    ":snoozed_until, :project_id, :created_at, :updated_at, :archived)",
+                    item_to_params(item),
+                )
+                await self._sync_item_tags(item.id, item.tag_ids)
         except sqlite3.IntegrityError as e:
-            raise ConflictError(f"item {item.id} already exists") from e
-        await self._sync_item_tags(item.id, item.tag_ids)
+            raise ConflictError(f"item {item.id} cannot be saved: {e}") from e
 
     async def update_item(self, item: Item) -> None:
-        conn = self._require_conn()
-        cur = await conn.execute(
-            "UPDATE items SET title=:title, body=:body, is_task=:is_task, done=:done, "
-            "done_at=:done_at, due_at=:due_at, snoozed_until=:snoozed_until, "
-            "project_id=:project_id, created_at=:created_at, updated_at=:updated_at, "
-            "archived=:archived WHERE id=:id",
-            item_to_params(item),
-        )
-        if cur.rowcount == 0:
-            raise NotFoundError(f"item {item.id} not found")
-        await self._sync_item_tags(item.id, item.tag_ids)
+        try:
+            async with self.transaction() as conn:
+                cur = await conn.execute(
+                    "UPDATE items SET title=:title, body=:body, is_task=:is_task, done=:done, "
+                    "done_at=:done_at, due_at=:due_at, snoozed_until=:snoozed_until, "
+                    "project_id=:project_id, created_at=:created_at, updated_at=:updated_at, "
+                    "archived=:archived WHERE id=:id",
+                    item_to_params(item),
+                )
+                if cur.rowcount == 0:
+                    raise NotFoundError(f"item {item.id} not found")
+                await self._sync_item_tags(item.id, item.tag_ids)
+        except sqlite3.IntegrityError as e:
+            raise ConflictError(f"item {item.id} cannot be saved: {e}") from e
 
     async def _sync_item_tags(self, item_id: ItemId, tag_ids: frozenset[TagId]) -> None:
         conn = self._require_conn()

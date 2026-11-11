@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from notesmcp.core.errors import ValidationError
 from notesmcp.core.ports import BackendInfo
 from notesmcp.core.services import ItemService
 from tests.core.fake_adapter import FakeAdapter
@@ -81,7 +82,7 @@ def test_item_service_sync_status_delegates_to_adapter() -> None:
 
 
 def test_item_service_sync_status_raises_for_local_adapter() -> None:
-    """ItemService.sync_status() raises AttributeError when the adapter has no sync_status."""
+    """ItemService.sync_status() raises ValidationError when the adapter has no sync_status."""
 
     async def _go() -> None:
         a = FakeAdapter()  # no sync_status method
@@ -90,5 +91,5 @@ def test_item_service_sync_status_raises_for_local_adapter() -> None:
         svc = ItemService(adapter=a)
         await svc.sync_status()
 
-    with pytest.raises(AttributeError, match="sync_status"):
+    with pytest.raises(ValidationError, match="sync_status"):
         asyncio.run(_go())

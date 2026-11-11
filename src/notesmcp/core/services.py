@@ -312,7 +312,7 @@ class ItemService:
     async def sync_status(self) -> dict[str, Any]:
         """Diagnostic snapshot of cache/rate-limit state. Raises if backend has no remote."""
         if not isinstance(self._adapter, RemoteAdapter):
-            raise AttributeError("backend has no sync_status")
+            raise ValidationError(field="backend", reason="backend has no sync_status")
         return await self._adapter.sync_status()
 
     async def sync(self) -> None:

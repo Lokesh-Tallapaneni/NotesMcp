@@ -429,8 +429,22 @@ class AggregatorService:
             idempotency_key=idempotency_key,
         )
 
-    async def update_item(self, *args: Any, **kwargs: Any) -> Item:
-        return await self._writes.update_item(*args, **kwargs)
+    async def update_item(
+        self,
+        item_id: ItemId | str,
+        *,
+        title: str | None = None,
+        body: str | None = None,
+        is_task: bool | None = None,
+        expected_updated_at: datetime | None = None,
+    ) -> Item:
+        return await self._writes.update_item(
+            item_id,
+            title=title,
+            body=body,
+            is_task=is_task,
+            expected_updated_at=expected_updated_at,
+        )
 
     async def duplicate_item(self, item_id: ItemId, *, title_suffix: str = " (copy)") -> Item:
         return await self._writes.duplicate_item(item_id, title_suffix=title_suffix)

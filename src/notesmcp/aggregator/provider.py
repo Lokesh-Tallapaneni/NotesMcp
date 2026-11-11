@@ -23,9 +23,7 @@ SourceName = str  # narrow later if needed; kept as a str alias here for
 # back-compat — the enum `core.models.SourceName` is the domain type.
 HealthLight = Literal["green", "amber", "red", "grey"]
 # "partial": the run hit its item or time cap; progress is checkpointed and the next run resumes.
-SyncOutcome = Literal[
-    "ok", "partial", "failed", "skipped_ratelimit", "skipped_auth_locked", "not_configured"
-]
+SyncOutcome = Literal["ok", "partial", "failed", "skipped_ratelimit", "not_configured"]
 
 
 class WebhookResult(TypedDict):

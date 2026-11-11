@@ -33,7 +33,6 @@ Two header names accepted: ``Authorization: Bearer nmcp_<prefix>.<secret>``
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
@@ -124,12 +123,6 @@ def _trust_proxy_headers() -> bool:
     """Opt-in via env — behind nginx/Caddy on the same box the operator sets
     NOTESMCP_TRUST_PROXY_HEADERS=1 so XFF is consulted for the loopback check."""
     return env_flag(_TRUST_PROXY_ENV)
-
-
-def _trusted_proxy_peers() -> frozenset[str]:
-    """Peer addresses allowed to speak for a client via X-Forwarded-For (may be empty)."""
-    raw = os.environ.get(_TRUSTED_PROXIES_ENV, "")
-    return frozenset(p.strip() for p in raw.split(",") if p.strip())
 
 
 def _require_auth() -> bool:
@@ -245,9 +238,13 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
             actor = Actor(prefix="local", label="local", scope="admin")
             if token is not None:
                 key = await verify(cache, token=token)
-                if key is not None:
-                    request.state.api_key_prefix = key.prefix
-                    actor = Actor(prefix=key.prefix, label=key.label, scope=key.scope)
+                if key is None:
+                    return JSONResponse(
+                        {"code": "invalid_api_key", "message": "Token is invalid or revoked."},
+                        status_code=401,
+                    )
+                request.state.api_key_prefix = key.prefix
+                actor = Actor(prefix=key.prefix, label=key.label, scope=key.scope)
             with acting_as(actor):
                 return await call_next(request)
 

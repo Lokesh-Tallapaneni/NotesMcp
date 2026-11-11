@@ -295,3 +295,25 @@ async def test_unauthenticated_api_env_disables_gate(
         assert called["hit"]
     finally:
         await cache.close()
+
+
+def test_loopback_with_a_valid_token_runs_as_that_key() -> None:
+    client, svc = _client_with_aggregator()
+    token = asyncio.run(ak.mint(svc.cache, label="laptop", scope="read")).token  # type: ignore[attr-defined]
+    r = client.get(_API_LIST_SOURCES, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("token", ["nmcp_notakey.garbage", "not-even-a-key", "nmcp_"])
+def test_loopback_with_an_invalid_token_is_rejected_not_waved_through(token: str) -> None:
+    client, _ = _client_with_aggregator()
+    r = client.get(_API_LIST_SOURCES, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401 and r.json()["code"] == "invalid_api_key"
+
+
+def test_loopback_with_a_revoked_token_is_rejected() -> None:
+    client, svc = _client_with_aggregator()
+    minted = asyncio.run(ak.mint(svc.cache, label="old", scope="write"))  # type: ignore[attr-defined]
+    asyncio.run(ak.revoke(svc.cache, prefix=minted.prefix))  # type: ignore[attr-defined]
+    r = client.get(_API_LIST_SOURCES, headers={"Authorization": f"Bearer {minted.token}"})
+    assert r.status_code == 401
