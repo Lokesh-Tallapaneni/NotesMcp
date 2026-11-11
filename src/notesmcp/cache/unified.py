@@ -19,6 +19,7 @@ import aiosqlite
 
 from notesmcp.adapters._sqlite_cache import SqliteCacheBase
 from notesmcp.cache._aggregates import AggregatesMixin
+from notesmcp.cache._attachments import AttachmentsMixin
 from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
 from notesmcp.cache._relationships import RelationshipsMixin
@@ -49,6 +50,7 @@ _BLOCK_RE = re.compile(
 
 class UnifiedCache(
     AggregatesMixin,
+    AttachmentsMixin,
     CatalogMixin,
     ChangesMixin,
     RelationshipsMixin,

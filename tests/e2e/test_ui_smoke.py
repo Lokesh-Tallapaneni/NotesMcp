@@ -8,6 +8,7 @@ in-process server keeps its event loop.
 from __future__ import annotations
 
 import asyncio
+import base64
 import sys
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -398,3 +399,54 @@ async def test_notes_page_lists_reads_and_filters_in_place(seeded: Seeded) -> No
     assert out["empty_list"] == "No notes yet. Press C to write one."
     assert out["rendered_heading"] == "Decisions" and "note=" in str(out["url"])
     assert out["no_match"] == "No matches." and out["filtered"] == 1
+
+
+_PIXEL = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def _attachment_flow(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{seeded.note_id}")
+        page.locator("#att-list .muted").wait_for()
+        out["empty"] = page.locator("#att-list .muted").inner_text()
+        files = [
+            {"name": "shot.png", "mimeType": "image/png", "buffer": _PIXEL},
+            {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"},
+        ]
+        page.set_input_files("#att-file", files)
+        page.locator(".att-name", has_text="notes.txt").wait_for()
+        out["names"] = page.locator(".att-name").all_inner_texts()
+        out["thumb_is_image"] = page.locator(".att-open img").count()
+        page.get_by_role("button", name="Open shot.png").click()
+        page.get_by_role("dialog").wait_for()
+        out["viewer_title"] = page.locator(".v-bar b").inner_text()
+        out["counter"] = page.locator(".v-bar .v-dim").first.inner_text()
+        page.get_by_label("Zoom in").click()
+        out["zoom"] = page.locator(".v-actions .v-dim").inner_text()
+        page.keyboard.press("ArrowRight")
+        out["second"] = page.locator(".v-bar b").inner_text()
+        out["no_preview"] = page.locator(".v-file p").inner_text()
+        page.keyboard.press("Escape")
+        out["closed"] = page.get_by_role("dialog").count()
+        out["focus_back"] = page.evaluate("document.activeElement.getAttribute('data-att-open')")
+        page.locator("[data-att-del]").first.click()
+        page.locator(".att").nth(1).wait_for(state="detached")
+        out["after_remove"] = page.locator(".att-name").all_inner_texts()
+        browser.close()
+    return out
+
+
+async def test_item_attachments_upload_view_navigate_and_remove(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _attachment_flow(seeded))
+    assert "No files attached" in str(out["empty"])
+    assert out["names"] == ["shot.png", "notes.txt"] and out["thumb_is_image"] == 1
+    assert out["viewer_title"] == "shot.png" and out["counter"] == "1 of 2"
+    assert out["zoom"] == "125%"
+    assert out["second"] == "notes.txt" and "No preview" in str(out["no_preview"])
+    assert out["closed"] == 0 and out["focus_back"] == "0"
+    assert out["after_remove"] == ["notes.txt"]

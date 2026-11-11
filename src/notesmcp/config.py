@@ -83,6 +83,8 @@ class Settings(BaseSettings):
         "gdrive",
     ] = "sqlite"
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
+    # Where uploaded attachments are stored; defaults to a folder beside the database.
+    attachments_path: Path | None = None
     postgres_url: str | None = None
     postgres_pool_min: int = 1
     postgres_pool_max: int = 10
@@ -182,6 +184,12 @@ class Settings(BaseSettings):
         if not 1 <= v <= 65535:
             raise ValueError(f"web_port must be 1..65535, got {v}")
         return v
+
+    @model_validator(mode="after")
+    def _attachments_beside_database(self) -> Settings:
+        if self.attachments_path is None:
+            self.attachments_path = self.sqlite_path.parent / "attachments"
+        return self
 
     @model_validator(mode="after")
     def _backend_credentials_present(self) -> Settings:
