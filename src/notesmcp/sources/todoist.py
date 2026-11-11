@@ -35,9 +35,10 @@ from notesmcp.aggregator.provider import (
 )
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
-from notesmcp.core.ids import new_item_id, new_project_id, new_tag_id
+from notesmcp.core.ids import new_project_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.sources._helpers import resolve_or_mint, sync_tags
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
@@ -341,8 +342,7 @@ class TodoistSource:
 
     async def _upsert_task(self, task: dict[str, Any], identity: str | None) -> None:
         external_id = str(task["id"])
-        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
-        item_id = str(existing["id"]) if existing else str(new_item_id())
+        item_id = await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
         assigned = _assigned_to_identity(task, identity)
         td_project_id = task.get("project_id")
         project_id = self._project_id_map.get(str(td_project_id)) if td_project_id else None
@@ -426,16 +426,7 @@ class TodoistSource:
 
     async def _sync_task_labels(self, item_id: str, labels: list[Any]) -> None:
         """Upsert each Todoist label as a tag and link it to the item."""
-        for raw in labels:
-            if not isinstance(raw, str):
-                continue
-            name = raw.strip()
-            if not name:
-                continue
-            existing = await self._cache.get_tag_by_name(name)
-            tag_id = str(existing["id"]) if existing else str(new_tag_id())
-            await self._cache.upsert_tag(id=tag_id, name=name)
-            await self._cache.add_item_tag(item_id=item_id, tag_id=tag_id)
+        await sync_tags(self._cache, item_id, [raw for raw in labels if isinstance(raw, str)])
 
     async def _sync_projects(self, projects: list[dict[str, Any]]) -> None:
         """Upsert each Todoist project and record the id mapping for task sync.

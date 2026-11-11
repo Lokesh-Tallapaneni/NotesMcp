@@ -34,10 +34,10 @@ from notesmcp.aggregator.provider import (
 )
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
-from notesmcp.core.ids import new_item_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
+from notesmcp.sources._helpers import resolve_or_mint
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -485,8 +485,7 @@ class NotionSource:
 
     async def _upsert_page(self, page: dict[str, Any], identity: str | None) -> None:
         external_id = str(page["id"])
-        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
-        item_id = str(existing["id"]) if existing else str(new_item_id())
+        item_id = await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
         props = page.get("properties", {}) or {}
         title = _plain_title(props.get(self._title_prop, {}))
         body = _plain_rich_text(props.get(self._body_prop, {}))
