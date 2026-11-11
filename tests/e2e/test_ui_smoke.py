@@ -231,3 +231,28 @@ async def test_tasks_page_selects_completes_and_undoes_without_reloading(seeded:
     assert out["rows_after_complete"] == 2
     assert out["rows_after_undo"] == 3
     assert "Nothing here" in str(out["empty"])
+
+
+def _admin_pages(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/projects")
+        page.wait_for_selector("#list .empty")
+        out["segments"] = page.locator("#proj-seg button").all_inner_texts()
+        page.locator("#proj-seg button").nth(1).click()
+        page.wait_for_selector("#list .empty")
+        out["archived_empty"] = page.locator("#list .empty").inner_text()
+        page.goto(f"{seeded.base_url}/sources")
+        page.wait_for_selector("#list table")
+        out["source_headers"] = page.locator("#list th").all_inner_texts()
+        browser.close()
+    return out
+
+
+async def test_projects_and_sources_show_the_designed_columns(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _admin_pages(seeded))
+    assert [s.split()[0] for s in out["segments"]] == ["Active", "Archived"]
+    assert "Nothing archived" in str(out["archived_empty"])
+    assert out["source_headers"][:4] == ["Source", "State", "Last good sync", "Last attempt"]
