@@ -6,11 +6,11 @@
     <p class="page-sub" id="sub">Loading…</p>
   </div>
   <div style="display:flex;gap:8px">
-    {% if nav == 'tree' %}<button class="btn" id="expand" type="button">Expand all</button><button class="btn" id="collapse" type="button">Collapse all</button>{% endif %}
+    {% if nav == 'tree' %}<div class="seg" role="group" aria-label="Show"><button type="button" data-filter="all" aria-pressed="true">Everything</button><button type="button" data-filter="attention" aria-pressed="false">Needs attention</button></div><button class="btn" id="expand" type="button">Expand all</button><button class="btn" id="collapse" type="button">Collapse all</button>{% endif %}
   </div>
 </header>
 <div id="err" class="due-over" role="alert"></div>
-<section class="panel" style="overflow:auto" aria-live="polite">
+<section aria-live="polite">
   <div id="view" data-kind="{{ nav }}"><div style="padding:16px"><div class="skeleton" style="width:50%"></div></div></div>
 </section>
 {% endblock %}

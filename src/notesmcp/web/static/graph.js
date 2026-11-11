@@ -13,44 +13,78 @@
     return n.due_at ? "<span>" + NM.esc(NM.day(n.due_at)) + "</span>" : "";
   }
 
+  var filter = "all";
+  var LEGEND = [["done", "Done"], ["overdue", "Overdue"], ["waiting", "Waiting"], ["open", "Open"], ["placeholder", "Not synced"]];
+
+  function links() {
+    var map = byId(), blockers = {}, holds = {};
+    data.blocks.forEach(function (e) {
+      if (!map[e[0]] || !map[e[1]]) return;
+      (blockers[e[1]] = blockers[e[1]] || []).push(map[e[0]]);
+      (holds[e[0]] = holds[e[0]] || []).push(map[e[1]]);
+    });
+    return { map: map, blockers: blockers, holds: holds };
+  }
+  function names(list) { return list.map(function (x) { return NM.esc(x.title); }).join(", "); }
+
   /* ---------------- tree ---------------- */
   function renderTree() {
-    var map = byId(), kids = {}, roots = [];
+    var L = links(), kids = {}, roots = [];
     data.nodes.forEach(function (n) {
-      if (n.parent_id && map[n.parent_id]) (kids[n.parent_id] = kids[n.parent_id] || []).push(n);
+      if (n.parent_id && L.map[n.parent_id]) (kids[n.parent_id] = kids[n.parent_id] || []).push(n);
       else roots.push(n);
     });
+    function tally(n) {
+      var t = { done: 0, total: 0 };
+      (kids[n.id] || []).forEach(function (c) { var x = tally(c); t.total += 1 + x.total; t.done += (c.status === "done" ? 1 : 0) + x.done; });
+      return t;
+    }
+    var keep = null;
+    if (filter === "attention") {
+      keep = {};
+      var mark = function (n) { var hit = n.status === "overdue" || n.status === "waiting"; (kids[n.id] || []).forEach(function (c) { if (mark(c)) hit = true; }); if (hit) keep[n.id] = true; return hit; };
+      roots.forEach(mark);
+    }
+    function row(n, depth) {
+      var c = kids[n.id] || [], t = tally(n);
+      var toggle = c.length ? '<button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="' + n.id + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.esc(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span style="display:inline-block;width:30px"></span>';
+      var prog = t.total ? '<div style="display:flex;gap:8px;align-items:center"><div class="bar" style="width:100px"><i class="pos" style="width:' + Math.round(t.done / t.total * 100) + '%"></i></div><span class="nums meta">' + t.done + " / " + t.total + "</span></div>" : "";
+      var bl = L.blockers[n.id] || [], hd = L.holds[n.id] || [];
+      var rel = (bl.length ? "<div>Waits on " + names(bl) + "</div>" : "") + (hd.length ? "<div>Holds up " + names(hd) + "</div>" : "");
+      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div style="display:flex;align-items:center;gap:6px">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + n.id + '">' + NM.esc(n.title) + "</a>" + (n.status === "placeholder" ? '<span class="meta">not synced</span>' : "") + "</div></td><td>" + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta">' + rel + "</td><td>" + NM.srcTag(n.source, n.ref) + "</td></tr>";
+    }
+    function walk(n, depth) {
+      if (keep && !keep[n.id]) return "";
+      var out = row(n, depth);
+      if (open[n.id]) out += (kids[n.id] || []).map(function (x) { return walk(x, depth + 1); }).join("");
+      return out;
+    }
     var withKids = roots.filter(function (n) { return kids[n.id]; });
-    var loose = roots.filter(function (n) { return !kids[n.id]; });
-    function node(n, depth) {
-      var c = kids[n.id] || [];
-      var done = c.filter(function (x) { return x.status === "done"; }).length;
-      var toggle = c.length ? '<button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="' + n.id + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.esc(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span style="width:30px"></span>';
-      var row = '<div class="row" style="padding:4px 14px 4px ' + (14 + depth * 22) + 'px;min-height:40px">' + toggle + NM.status(n.status) + '<div class="grow"><a class="title" href="/item/' + n.id + '">' + NM.esc(n.title) + '</a></div><span class="meta">' + due(n) + (c.length ? " · " + done + "/" + c.length + " done" : "") + "</span>" + NM.srcTag(n.source, "") + "</div>";
-      return row + (open[n.id] ? c.map(function (x) { return node(x, depth + 1); }).join("") : "");
-    }
-    document.getElementById("sub").textContent = data.nodes.length + " items · " + withKids.length + " with children";
-    var html = withKids.map(function (n) { return node(n, 0); }).join("");
+    var loose = roots.filter(function (n) { return !kids[n.id] && (!keep || keep[n.id]); });
+    document.getElementById("sub").textContent = "Epics, features, stories and tasks. Progress counts the tasks underneath.";
+    var body = withKids.map(function (n) { return walk(n, 0); }).join("");
     if (loose.length) {
-      var key = "__loose";
-      html += '<div class="group-head"><button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="' + key + '" aria-expanded="' + !!open[key] + '">' + (open[key] ? "▾" : "▸") + "</button><span>Items without a parent</span><span class=\"muted\">" + loose.length + "</span></div>";
-      if (open[key]) html += loose.map(function (n) { return node(n, 0); }).join("");
+      body += '<tr><td colspan="5" style="background:var(--sidebar)"><button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="__loose" aria-expanded="' + !!open.__loose + '">' + (open.__loose ? "▾" : "▸") + '</button> <b>No parent</b> <span class="meta">' + loose.length + " items</span></td></tr>";
+      if (open.__loose) body += loose.map(function (n) { return row(n, 0); }).join("");
     }
-    host.innerHTML = html || '<div class="empty">Nothing here yet. Give an item a parent to see a hierarchy.</div>';
+    var legend = '<div style="display:flex;gap:16px;flex-wrap:wrap;margin:0 0 14px">' + LEGEND.map(function (l) { return '<span style="display:inline-flex;gap:6px;align-items:center" class="meta">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + "</div>";
+    host.innerHTML = body ? legend + '<section class="panel" style="overflow:auto"><table class="grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th><th>Source</th></tr></thead><tbody>' + body + '</tbody></table></section><p class="meta" style="padding:12px 4px">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (keep ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
+    document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false"); });
   }
 
   /* ---------------- map ---------------- */
+  var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
   function renderMap() {
-    var map = byId(), blockers = {}, hasEdge = {};
+    var L = links(), blockers = {}, hasEdge = {};
     data.blocks.forEach(function (e) {
-      if (!map[e[0]] || !map[e[1]]) return;
+      if (!L.map[e[0]] || !L.map[e[1]]) return;
       (blockers[e[1]] = blockers[e[1]] || []).push(e[0]);
       hasEdge[e[0]] = hasEdge[e[1]] = true;
     });
     var related = data.nodes.filter(function (n) { return hasEdge[n.id]; });
     var unrelated = data.nodes.length - related.length;
-    document.getElementById("sub").textContent = related.length + " connected items" + (unrelated ? " · " + unrelated + " unrelated hidden" : "");
-    if (!related.length) { host.innerHTML = '<div class="empty">No dependencies yet. Mark one item as blocking another to see the map.</div>'; return; }
+    document.getElementById("sub").textContent = "What must finish before what. Read left to right.";
+    if (!related.length) { host.innerHTML = '<div class="panel"><div class="empty">No dependencies yet. Mark one item as blocking another to see the map.</div></div>'; return; }
     var depth = {};
     function d(id, seen) {
       if (depth[id] != null) return depth[id];
@@ -61,40 +95,69 @@
       return depth[id];
     }
     related.forEach(function (n) { d(n.id, {}); });
+    var tail = related.reduce(function (a, b) { return depth[b.id] > depth[a.id] ? b : a; }, related[0]);
+    var chain = [tail], onChain = {};
+    onChain[tail.id] = true;
+    while ((blockers[chain[chain.length - 1].id] || []).length) {
+      var cur = chain[chain.length - 1], best = null;
+      blockers[cur.id].forEach(function (b) { if (!best || depth[b] > depth[best]) best = b; });
+      if (onChain[best]) break;
+      onChain[best] = true;
+      chain.push(L.map[best]);
+    }
+    var hot = {};
+    for (var k = 0; k + 1 < chain.length; k++) hot[chain[k + 1].id + ">" + chain[k].id] = true;
+    var banner = "";
+    if (chain.length > 1) {
+      var pieces = chain.map(function (n, idx) {
+        var chip = '<a class="btn" style="gap:6px;text-decoration:none" href="/item/' + n.id + '">' + NM.status(n.status) + NM.esc(n.title) + (n.status === "overdue" ? ' <span class="meta due-over">' + n.days_overdue + " days</span>" : "") + "</a>";
+        return chip + (idx < chain.length - 1 ? '<span class="meta">' + (idx === chain.length - 2 ? "stuck on" : "waits on") + "</span>" : "");
+      });
+      banner = '<div class="panel" style="padding:14px 16px;margin-bottom:16px;border-color:var(--signal)"><div style="color:var(--signal);font-weight:600;font-size:16px;margin-bottom:10px">Longest wait · ' + chain.length + ' steps</div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' + pieces.join("") + "</div></div>";
+    }
     var cols = [];
-    related.forEach(function (n) { (cols[depth[n.id]] = cols[depth[n.id]] || []).push(n); });
-    var W = 220, H = 52, GX = 90, GY = 18, pos = {};
-    var svgBoxes = "";
-    cols.forEach(function (col, ci) {
-      (col || []).forEach(function (n, ri) {
-        var x = 20 + ci * (W + GX), y = 20 + ri * (H + GY);
+    related.forEach(function (n) { var c = Math.min(depth[n.id], 2); (cols[c] = cols[c] || []).push(n); });
+    var W = 240, H = 84, GX = 100, GY = 20, TOP = 34, pos = {}, boxes = "", heads = "";
+    for (var ci = 0; ci < cols.length; ci++) {
+      if (!cols[ci]) continue;
+      heads += '<text x="' + (20 + ci * (W + GX)) + '" y="20" font-size="12" font-weight="500" fill="var(--ink-2)">' + COLS[ci] + "</text>";
+      cols[ci].forEach(function (n, ri) {
+        var x = 20 + ci * (W + GX), y = TOP + ri * (H + GY);
         pos[n.id] = { x: x, y: y };
         var color = n.status === "overdue" ? "var(--signal)" : n.status === "waiting" ? "var(--wait)" : n.status === "done" ? "var(--positive)" : "var(--line-strong)";
-        svgBoxes += '<a href="/item/' + n.id + '"><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="6" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +
-          '<text x="' + (x + 12) + '" y="' + (y + 22) + '" font-size="13" font-weight="500" fill="var(--ink)">' + NM.esc(n.title.length > 28 ? n.title.slice(0, 27) + "…" : n.title) + "</text>" +
-          '<text x="' + (x + 12) + '" y="' + (y + 40) + '" font-size="12" fill="' + (n.status === "overdue" ? "var(--signal)" : "var(--ink-3)") + '">' + NM.esc({ overdue: n.days_overdue + " days overdue", waiting: "Waiting on " + n.waiting_on, done: "Done", open: "Open", placeholder: "Not synced" }[n.status] || "") + "</text></a>";
+        var t = n.title.length > 26 ? n.title.slice(0, 25) + "…" : n.title;
+        var l2 = n.status === "overdue" ? n.days_overdue + " days overdue" : n.waiting_on ? "Waits on " + n.waiting_on : n.due_at ? NM.day(n.due_at) : "No due date";
+        var l3 = (L.holds[n.id] || []).length ? "Holds up " + L.holds[n.id].length : "";
+        boxes += '<a href="/item/' + n.id + '"><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="8" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +
+          '<text x="' + (x + 14) + '" y="' + (y + 26) + '" font-size="14" font-weight="500" fill="var(--ink)">' + NM.esc(t) + "</text>" +
+          '<text x="' + (x + 14) + '" y="' + (y + 48) + '" font-size="12" fill="' + (n.status === "overdue" ? "var(--signal)" : "var(--ink-2)") + '">' + NM.esc(l2) + "</text>" +
+          '<text x="' + (x + 14) + '" y="' + (y + 68) + '" font-size="12" fill="var(--ink-3)">' + NM.esc(l3) + "</text></a>";
       });
-    });
+    }
     var arrows = "";
     data.blocks.forEach(function (e) {
       var a = pos[e[0]], b = pos[e[1]];
       if (!a || !b) return;
+      var isHot = hot[e[0] + ">" + e[1]];
       var x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, mx = (x1 + x2) / 2;
-      arrows += '<path d="M' + x1 + " " + y1 + " C" + mx + " " + y1 + " " + mx + " " + y2 + " " + (x2 - 6) + " " + y2 + '" fill="none" stroke="var(--ink-3)" stroke-width="1.5" marker-end="url(#arr)"/>';
+      arrows += '<path d="M' + x1 + " " + y1 + " C" + mx + " " + y1 + " " + mx + " " + y2 + " " + (x2 - 6) + " " + y2 + '" fill="none" stroke="' + (isHot ? "var(--signal)" : "var(--ink-3)") + '" stroke-width="' + (isHot ? 2 : 1.5) + '" marker-end="url(#' + (isHot ? "arrh" : "arr") + ')"/>';
     });
     var maxRows = Math.max.apply(null, cols.map(function (c) { return (c || []).length; }));
-    var width = 40 + cols.length * (W + GX), height = 40 + maxRows * (H + GY);
-    host.innerHTML = '<div class="meta" style="padding:10px 14px">Arrows point from the item that blocks to the item it holds up.</div><svg viewBox="0 0 ' + width + " " + height + '" width="' + width + '" height="' + height + '" role="img" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker></defs>' + arrows + svgBoxes + "</svg>";
+    var width = 40 + cols.length * (W + GX), height = TOP + 20 + maxRows * (H + GY);
+    var key = '<div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 4px" class="meta"><span style="display:inline-flex;gap:16px"><span>→ Must finish first</span><span style="color:var(--signal)">→ On the longest wait</span></span><span>Showing the ' + related.length + " items that have dependencies." + (unrelated ? " " + unrelated + " others have none." : "") + "</span></div>";
+    host.innerHTML = banner + '<div class="panel" style="overflow:auto;padding:8px"><svg viewBox="0 0 ' + width + " " + height + '" width="' + width + '" height="' + height + '" role="img" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
   }
 
   function render() { if (kind === "tree") renderTree(); else renderMap(); }
   function load() {
-    return NM.api("/api/graph-view").then(function (d) { data = d; document.getElementById("err").textContent = ""; render(); }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; });
+    return NM.api("/api/graph-view").then(function (d) { var first = !data; data = d; document.getElementById("err").textContent = ""; if (first && kind === "tree") { d.nodes.forEach(function (n) { open[n.id] = true; }); open.__loose = true; } render(); }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; });
   }
 
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-toggle]");
     if (t) { var id = t.getAttribute("data-toggle"); open[id] = !open[id]; render(); return; }
+    var f = e.target.closest("[data-filter]");
+    if (f) { filter = f.getAttribute("data-filter"); render(); return; }
     if (e.target.id === "expand" && data) { data.nodes.forEach(function (n) { open[n.id] = true; }); open.__loose = true; render(); }
     if (e.target.id === "collapse") { open = {}; render(); }
   });

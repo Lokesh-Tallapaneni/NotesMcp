@@ -174,30 +174,44 @@ async def test_note_editing_and_wikilinks_work_in_a_browser(seeded: Seeded) -> N
     assert "Edited body" in str(out["body"])
 
 
-def _inspect_graph(seeded: Seeded) -> dict[str, int]:
+def _inspect_graph(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{seeded.base_url}/map")
         page.wait_for_selector("svg[aria-label='Dependency map']")
-        out = {
-            "boxes": page.locator("svg[aria-label='Dependency map'] rect").count(),
-            "arrows": page.locator("svg[aria-label='Dependency map'] path[marker-end]").count(),
+        svg = "svg[aria-label='Dependency map']"
+        out: dict[str, object] = {
+            "boxes": page.locator(f"{svg} rect").count(),
+            "arrows": page.locator(f"{svg} path[marker-end]").count(),
+            "hot_arrows": page.locator(f"{svg} path[stroke='var(--signal)']").count(),
+            "banner": page.get_by_text("Longest wait").first.inner_text(),
+            "headings": page.locator(f"{svg} text[font-weight='500'][y='20']").count(),
         }
         page.goto(f"{seeded.base_url}/tree")
         page.wait_for_selector("[data-toggle]")
-        out["collapsed_rows"] = page.locator("#view .row").count()
+        out["headers"] = page.locator("#view th").all_inner_texts()
+        out["expanded_rows"] = page.locator("#view tbody tr").count()
+        out["progress"] = page.locator("#view tbody tr").first.locator("span.nums").inner_text()
+        page.locator("#collapse").click()
+        out["collapsed_rows"] = page.locator("#view tbody tr").count()
         page.locator("#expand").click()
-        out["expanded_rows"] = page.locator("#view .row").count()
+        page.get_by_role("button", name="Needs attention").click()
+        out["attention_rows"] = page.locator("#view tbody tr").count()
+        out["attention_titles"] = page.locator("#view tbody a.title").all_inner_texts()
         browser.close()
     return out
 
 
 async def test_map_and_tree_draw_hierarchy_and_dependencies(seeded: Seeded) -> None:
     seen = await asyncio.to_thread(_in_browser_thread, lambda: _inspect_graph(seeded))
-    assert seen["boxes"] == 2 and seen["arrows"] == 1
-    assert seen["collapsed_rows"] == 1
-    assert seen["expanded_rows"] == 3
+    assert seen["boxes"] == 2 and seen["arrows"] == 1 and seen["hot_arrows"] == 1
+    assert str(seen["banner"]).startswith("Longest wait") and seen["headings"] >= 1
+    assert seen["headers"] == ["Work item", "Progress", "Due", "Waits on · holds up", "Source"]
+    assert seen["expanded_rows"] == 3 and seen["collapsed_rows"] == 1
+    assert "0 / 2" in str(seen["progress"])
+    assert seen["attention_rows"] == 2
+    assert seen["attention_titles"] == ["Launch epic", "Ship it"]
 
 
 def _tasks_flow(seeded: Seeded) -> dict[str, object]:
