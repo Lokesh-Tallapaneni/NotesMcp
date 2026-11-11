@@ -27,6 +27,7 @@ from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
     BackendInfoResponse,
+    ItemLookupResponse,
     ItemResponse,
     ItemsListResponse,
     ItemWithSnippetResponse,
@@ -35,10 +36,13 @@ from notesmcp.web.schemas import (
     ReviewResponse,
     SearchedSourceResponse,
     SearchResponse,
+    StatsResponse,
     TodayResponse,
 )
 
 router = APIRouter(tags=["queries"])
+
+MAX_BATCH_IDS = 100
 
 
 def _validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
@@ -199,8 +203,14 @@ async def stale_tasks(
     )
 
 
-# HTTP-only.
-@router.get("/api/recent-activity")
+@router.get(
+    "/api/recent-activity",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Workspace-wide change feed, newest first: kind, item id, title and time. "
+        "Paginate with limit/offset."
+    ),
+)
 @router.post("/api/recent-activity")
 async def recent_activity(
     svc: Annotated[WriteService, Depends(get_service)],
@@ -237,7 +247,9 @@ async def recent_activity(
         "read. Defaults hide archived items and snoozed items. If has_more=true, "
         "call again with the same filters and cursor=next_cursor to get the next "
         "page; the cursor stays correct while other sessions add or edit items "
-        "(each item is returned exactly once). Pass compact=true to get a short body preview "
+        "(each item is returned exactly once). Extra filters: no_project=true (the inbox), "
+        "assigned_to_me, updated_before (stale work), created_after, done_after, "
+        "has_due=false (undated). Pass compact=true to get a short body preview "
         "(body_truncated=true when cut) instead of the full note text — much smaller for "
         "long lists; fetch the full item with get_item. Keep order_by/order identical "
         "between calls. Loop until has_more=false. offset still works but can "
@@ -263,8 +275,24 @@ async def find_items(
     source: str | None = None,
     cursor: str | None = None,
     compact: bool = False,
+    no_project: bool = False,
+    assigned_to_me: bool | None = None,
+    updated_before: str | None = None,
+    created_after: str | None = None,
+    done_after: str | None = None,
+    has_due: bool | None = None,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
+    multi_source_only = {
+        "assigned_to_me": assigned_to_me,
+        "updated_before": updated_before,
+        "created_after": created_after,
+        "done_after": done_after,
+        "has_due": has_due,
+    }
+    for name, value in multi_source_only.items():
+        if value is not None:
+            require_aggregator(svc, what=f"the {name} filter")
     offset = clip_offset(offset)
     limit = clip_limit(limit)
     validated_order_by, validated_order = _validate_order(order_by, order)
@@ -279,6 +307,12 @@ async def find_items(
         include_snoozed=include_snoozed,
         include_archived=include_archived,
         ready_only=ready_only,
+        no_project=no_project,
+        assigned_to_me=assigned_to_me,
+        updated_before=parse_when(updated_before) if updated_before else None,
+        created_after=parse_when(created_after) if created_after else None,
+        done_after=parse_when(done_after) if done_after else None,
+        has_due=has_due,
         limit=limit + 1,  # one extra row tells us whether another page exists
         offset=0 if after else offset,
         order_by=validated_order_by,
@@ -307,6 +341,73 @@ async def find_items(
         next_cursor=next_cursor,
         has_more=has_more,
     )
+
+
+@router.post(
+    "/api/get-items",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Read several items in one call. Pass ids (up to 100); items come back in the order "
+        "given and unknown ids are skipped. Use it instead of calling get_item in a loop."
+    ),
+)
+async def get_items(
+    svc: Annotated[WriteService, Depends(get_service)],
+    ids: Annotated[list[str], Body(embed=True)],
+    compact: Annotated[bool, Body(False, embed=True)] = False,
+) -> ItemsListResponse:
+    """Batch read by id."""
+    if len(ids) > MAX_BATCH_IDS:
+        raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
+    agg = require_aggregator(svc, what="batch reads")
+    items = await agg.items_by_ids([str(as_item_id(i)) for i in ids])
+    return ItemsListResponse(
+        items=[serialize_item(i, compact=compact) for i in items],
+        truncated=False,
+        total=len(items),
+    )
+
+
+@router.post(
+    "/api/find-by-external",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Resolve a provider id to the local item without searching: source is github, azure, "
+        "notion or todoist, external_id is the provider's own id (for example 'acme/web#501' "
+        "or an Azure work item number). Returns {item: null} when it is not synced."
+    ),
+)
+async def find_by_external(
+    svc: Annotated[WriteService, Depends(get_service)],
+    source: Annotated[str, Body(embed=True)],
+    external_id: Annotated[str, Body(embed=True)],
+) -> ItemLookupResponse:
+    """Local item for a ``(source, external_id)`` pair."""
+    agg = require_aggregator(svc, what="external lookups")
+    agg.require_source(source)
+    item = await agg.find_item_by_external(source, external_id)
+    return ItemLookupResponse(item=None if item is None else serialize_item(item))
+
+
+@router.get(
+    "/api/stats",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Workspace overview for planning: total items, counts by source and by project "
+        "(total / open / done) and items created and completed per day for the last `days` "
+        "days (default 14). Optional source filter."
+    ),
+)
+async def stats(
+    svc: Annotated[WriteService, Depends(get_service)],
+    source: str | None = None,
+    days: int = 14,
+) -> StatsResponse:
+    """Aggregated counts, computed in SQL."""
+    if not 1 <= days <= 365:
+        raise ValidationError(field="days", reason="must be between 1 and 365")
+    data = await require_aggregator(svc, what="stats").stats(source=source, days=days)
+    return StatsResponse(**data)
 
 
 def _sort_value(item: Item, order_by: str) -> str:

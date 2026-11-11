@@ -511,6 +511,12 @@ class WritesCollaborator:
         merged = {**row, "archived": True, "updated_at": self._clock().isoformat()}
         await self._write_local_row(merged)
 
+    async def restore_item(self, item_id: ItemId) -> None:
+        """Undo ``archive_item``."""
+        row = await self._require_local(str(item_id))
+        merged = {**row, "archived": False, "updated_at": self._clock().isoformat()}
+        await self._write_local_row(merged)
+
     async def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
         row = await self._require_item(str(item_id))
         if not bool(row["is_task"]):
@@ -1018,6 +1024,40 @@ class WritesCollaborator:
         if row is None:
             raise NotFoundError(f"project not found: {project_id}")
         return row_to_project(row)
+
+    async def manage_tag(
+        self, action: str, name: str, new_name: str | None = None
+    ) -> dict[str, Any]:
+        """Rename, merge or delete a local tag. Tags used by synced items belong to the provider."""
+        row = await self._cache.get_tag_by_name(name)
+        if row is None:
+            raise NotFoundError(f"tag not found: {name!r}")
+        tag_id = str(row["id"])
+        if await self._cache.count_synced_items_with_tag(tag_id):
+            raise ValidationError(
+                field="name",
+                reason=f"tag {name!r} is used by synced items; change it at the source",
+            )
+        if action == "delete":
+            await self._cache.delete_tag(tag_id)
+            return {"action": action, "name": name}
+        if not new_name or not new_name.strip():
+            raise ValidationError(field="new_name", reason=f"required for action={action}")
+        new_name = new_name.strip()
+        existing = await self._cache.get_tag_by_name(new_name)
+        if action == "rename":
+            if existing is not None:
+                raise ConflictError(f"tag {new_name!r} already exists; use action=merge")
+            await self._cache.rename_tag(tag_id, new_name)
+        elif action == "merge":
+            if existing is None:
+                raise NotFoundError(f"tag not found: {new_name!r}")
+            if str(existing["id"]) == tag_id:
+                raise ValidationError(field="new_name", reason="cannot merge a tag into itself")
+            await self._cache.merge_tag(tag_id, str(existing["id"]))
+        else:
+            raise ValidationError(field="action", reason="must be rename, merge or delete")
+        return {"action": action, "name": name, "new_name": new_name}
 
     # --- tag helpers ----------------------------------------------------
 

@@ -9,6 +9,7 @@ from veloce import APIRouter, Body, Depends
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.ids import as_project_id
 from notesmcp.operations.serialization import serialize_bulk_result
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import (
@@ -83,18 +84,24 @@ async def bulk_tag(
         "- action=archive: archive matches\n"
         "- action=snooze: needs until (ISO/natural language)\n"
         "- action=tag: needs add and/or remove tag lists\n"
+        "- action=complete: mark matching tasks done (blocked ones are skipped)\n"
+        "- action=move: needs project_id (null moves them to the inbox)\n"
+        "- action=set_due: needs until (null clears the due date)\n"
         "Remote (read-only) items are skipped per-item with reason='read_only'. "
         "Returns {matched, applied, skipped, skipped_items, duration_ms}. "
         "Example: {action: 'tag', query: {is_task: true}, add: ['triage']}."
     ),
 )
 async def bulk_apply(
-    action: Annotated[Literal["archive", "snooze", "tag"], Body(embed=True)],
+    action: Annotated[
+        Literal["archive", "snooze", "tag", "complete", "move", "set_due"], Body(embed=True)
+    ],
     query: Annotated[ItemQueryRequest, Body(embed=True)],
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
     until: Annotated[str | None, Body(None, embed=True)] = None,
     add: Annotated[list[str] | None, Body(None, embed=True)] = None,
     remove: Annotated[list[str] | None, Body(None, embed=True)] = None,
+    project_id: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> BulkResultResponse:
     """Consolidated bulk action (bulk_archive/snooze/tag stay HTTP-only)."""
     q, source = query.to_domain()
@@ -104,6 +111,14 @@ async def bulk_apply(
         if not until:
             raise ValidationError(field="until", reason="required for action=snooze")
         result = await svc.bulk_snooze(query=q, until=require_when("until", until), source=source)
+    elif action == "complete":
+        result = await svc.bulk_complete(query=q, source=source)
+    elif action == "move":
+        result = await svc.bulk_move(query=q, project_id=as_project_id(project_id), source=source)
+    elif action == "set_due":
+        result = await svc.bulk_set_due(
+            query=q, due=require_when("until", until) if until else None, source=source
+        )
     else:  # action == "tag" — Literal narrows the exhaustive set.
         if not add and not remove:
             raise ValidationError(field="add/remove", reason="at least one required for action=tag")

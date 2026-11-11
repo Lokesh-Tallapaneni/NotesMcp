@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -118,6 +118,10 @@ class ViewsCollaborator:
             no_project=q.no_project,
             snoozed_between=q.snoozed_between,
             done_after=q.done_after,
+            assigned_to_me=q.assigned_to_me,
+            updated_before=q.updated_before,
+            created_after=q.created_after,
+            has_due=q.has_due,
             after=q.after,
             order_by=q.order_by,
             order=q.order,
@@ -140,6 +144,32 @@ class ViewsCollaborator:
         """Items for ``ids`` in the order given; unknown ids are skipped."""
         rows = {str(r["id"]): r for r in await self._cache.get_item_rows_by_ids(ids)}
         return [row_to_item(rows[i]) for i in ids if i in rows]
+
+    async def find_item_by_external(self, source: str, external_id: str) -> Item | None:
+        """The local item for a provider id (``acme/web#501``, a Notion page id, ...)."""
+        row = await self._cache.get_item_by_external(source=source, external_id=external_id)
+        return None if row is None else row_to_item(row)
+
+    async def item_history(self, item_id: ItemId, *, limit: int = 50) -> list[dict[str, Any]]:
+        """Change-log entries for one item, newest first."""
+        if await self._cache.get_item_row(str(item_id)) is None:
+            raise NotFoundError(f"item not found: {item_id}")
+        return await self._cache.list_item_changes(str(item_id), limit=limit)
+
+    async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
+        """Counts by source and project plus created/done per day, all computed in SQL."""
+        since = self._clock() - timedelta(days=days)
+        by_source = await self._cache.tally_by("source", source=source)
+        by_project = await self._cache.tally_by("project_id", source=source)
+        return {
+            "total": await self._cache.count_items(source=source, include_archived=False),
+            "by_source": {k: asdict(v) for k, v in by_source.items()},
+            "by_project": {k: asdict(v) for k, v in by_project.items()},
+            "created_per_day": await self._cache.daily_counts(
+                "created_at", since=since, source=source
+            ),
+            "done_per_day": await self._cache.daily_counts("done_at", since=since, source=source),
+        }
 
     async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
         """Wikilink resolution: ``normalize_title(title)`` -> matching item ids."""

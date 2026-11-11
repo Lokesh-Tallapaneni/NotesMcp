@@ -47,6 +47,7 @@ from notesmcp.web.schemas import (
     BackendStatusResponse,
     ErrorResponse,
     HealthCheckResponse,
+    HealthResponse,
     ItemsListResponse,
     SourcesListResponse,
     SourceStatusResponse,
@@ -124,6 +125,35 @@ async def backend_status(service: Any) -> BackendStatusResponse:
         state, label = "local", "Local · no sync needed"
     detail = ", ".join(c.name for c in live) or "local"
     return BackendStatusResponse(state=state, label=label, detail=detail, last_sync_age=age)
+
+
+@router.get(
+    "/api/health",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Server health in one call: database reachable, each source's state (ok, stale, "
+        "failing, not_configured) and which sources still need credentials."
+    ),
+)
+async def health(agg: _Agg) -> HealthResponse:
+    """Database and per-source health."""
+    async with agg.cache.connect() as conn:
+        await conn.execute("SELECT 1")
+    states: dict[str, str] = {}
+    for card in await agg.list_sources():
+        if not card.is_remote:
+            continue
+        if card.unconfigured:
+            states[card.name] = "not_configured"
+        else:
+            states[card.name] = {"red": "failing", "amber": "stale"}.get(card.health, "ok")
+    bad = any(s in {"failing", "stale"} for s in states.values())
+    return HealthResponse(
+        status="degraded" if bad else "ready",
+        database="ok",
+        sources=states,
+        not_configured=sorted(n for n, s in states.items() if s == "not_configured"),
+    )
 
 
 @router.get("/api/backend/status")

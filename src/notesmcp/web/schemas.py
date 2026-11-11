@@ -290,6 +290,62 @@ class SearchResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class TagManageResponse(BaseModel):
+    action: str
+    name: str
+    new_name: str | None = None
+
+
+class AgentWhoamiResponse(BaseModel):
+    prefix: str
+    display_name: str | None
+    registered: bool
+
+
+class AgentBroadcastResponse(BaseModel):
+    sent_to: list[str]
+    skipped: dict[str, str]
+
+
+class HealthResponse(BaseModel):
+    """One-call health: database, per-source state, key counts."""
+
+    status: str
+    database: str
+    sources: dict[str, str]
+    not_configured: list[str]
+
+
+class ItemChangeResponse(BaseModel):
+    """One entry of an item's change log."""
+
+    op: str
+    actor: str
+    at: str
+    request_id: str | None = None
+
+
+class ItemHistoryResponse(BaseModel):
+    item_id: str
+    changes: list[ItemChangeResponse]
+
+
+class ItemLookupResponse(BaseModel):
+    """find_by_external: the local item for a provider id, or none."""
+
+    item: ItemResponse | None
+
+
+class StatsResponse(BaseModel):
+    """Workspace counts for planning: by source/project and created/done per day."""
+
+    total: int
+    by_source: dict[str, dict[str, int]]
+    by_project: dict[str, dict[str, int]]
+    created_per_day: dict[str, int]
+    done_per_day: dict[str, int]
+
+
 class ItemsListResponse(BaseModel):
     items: list[ItemResponse]
     truncated: bool

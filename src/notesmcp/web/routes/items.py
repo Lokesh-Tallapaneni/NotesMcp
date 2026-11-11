@@ -29,8 +29,11 @@ from notesmcp.core.wikilinks import extract_wikilink_titles
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
 from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.guards import require_aggregator
+from notesmcp.web.pagination import clip_limit
 from notesmcp.web.schemas import (
+    ItemChangeResponse,
     ItemDetailResponse,
+    ItemHistoryResponse,
     ItemResponse,
     LastChangeResponse,
     OkResponse,
@@ -215,6 +218,50 @@ async def get_item(
         title=view.item.title,
         relationships=relationships,
     )
+
+
+@router.get(
+    "/api/items/{item_id}/history",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Who changed an item, when, and how (newest first): operation, actor label and "
+        "request id. Use it to see what other agents or people did to an item."
+    ),
+)
+async def item_history(
+    svc: Annotated[WriteService, Depends(get_service)],
+    item_id: str,
+    limit: int = 50,
+) -> ItemHistoryResponse:
+    """The change log of one item."""
+    agg = require_aggregator(svc, what="item history")
+    rows = await agg.item_history(as_item_id(item_id), limit=clip_limit(limit))
+    return ItemHistoryResponse(
+        item_id=item_id,
+        changes=[
+            ItemChangeResponse(
+                op=str(r["op"]),
+                actor=str(r["actor_label"]),
+                at=str(r["at"]),
+                request_id=r.get("request_id"),
+            )
+            for r in rows
+        ],
+    )
+
+
+@router.post(
+    "/api/items/{item_id}/restore",
+    expose_as_mcp_tool=True,
+    mcp_description="Undo archive_item: make an archived item visible in default reads again.",
+)
+async def restore_item(
+    svc: Annotated[WriteService, Depends(get_service)],
+    item_id: str,
+) -> OkResponse:
+    """Un-archive a local item."""
+    await require_aggregator(svc, what="restore").restore_item(as_item_id(item_id))
+    return OkResponse()
 
 
 @router.get(

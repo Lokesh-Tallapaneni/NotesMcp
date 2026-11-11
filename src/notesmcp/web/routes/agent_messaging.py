@@ -39,8 +39,10 @@ from notesmcp.agents.messaging import (
 from notesmcp.agents.messaging import (
     send as msg_send,
 )
+from notesmcp.core.errors import ValidationError
 from notesmcp.web.deps import get_cache_and_wake, get_event_publisher, get_identity
 from notesmcp.web.schemas import (
+    AgentBroadcastResponse,
     AgentDrainResponse,
     AgentListResponse,
     AgentMessageResponse,
@@ -49,6 +51,7 @@ from notesmcp.web.schemas import (
     AgentRecvResponse,
     AgentRegisterResponse,
     AgentResponse,
+    AgentWhoamiResponse,
 )
 
 router = APIRouter(tags=["agents"])
@@ -126,6 +129,64 @@ async def agent_send(
         publish_event=get_event_publisher(request),
     )
     return AgentMessageResponse(**asdict(msg))
+
+
+@router.get(
+    "/api/agents/whoami",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Your own agent identity: the API-key prefix other agents address you by, your "
+        "display name, and whether you have registered yet."
+    ),
+)
+async def agent_whoami(request: Request) -> AgentWhoamiResponse:
+    """The caller's prefix and registration state."""
+    cache, _ = get_cache_and_wake(request)
+    me = get_identity(request)
+    match = next((a for a in await msg_list_agents(cache) if a.prefix == me), None)
+    return AgentWhoamiResponse(
+        prefix=me,
+        display_name=match.display_name if match else None,
+        registered=match is not None,
+    )
+
+
+@router.post(
+    "/api/agents/broadcast",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Send one message to every other registered agent. Recipients whose unacked queue is "
+        "full are skipped and listed in `skipped` with the reason."
+    ),
+)
+async def agent_broadcast(
+    request: Request,
+    body: Annotated[str, Body(embed=True)],
+) -> AgentBroadcastResponse:
+    """Fan one message out to every peer."""
+    if not body.strip():
+        raise ValidationError(field="body", reason="message body must be non-empty")
+    cache, wake = get_cache_and_wake(request)
+    me = get_identity(request)
+    sent: list[str] = []
+    skipped: dict[str, str] = {}
+    for peer in await msg_list_agents(cache):
+        if peer.prefix == me:
+            continue
+        try:
+            await msg_send(
+                cache,
+                wake,
+                from_prefix=me,
+                to_prefix=peer.prefix,
+                body=body,
+                publish_event=get_event_publisher(request),
+            )
+        except ValidationError as exc:
+            skipped[peer.prefix] = str(exc)
+        else:
+            sent.append(peer.prefix)
+    return AgentBroadcastResponse(sent_to=sent, skipped=skipped)
 
 
 @router.post(

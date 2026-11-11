@@ -217,6 +217,11 @@ class ItemQuery:
     # Items snoozed until a moment inside [start, end), filtered in SQL.
     snoozed_between: tuple[datetime, datetime] | None = None
     done_after: datetime | None = None
+    # Multi-source only: the single-backend adapters cannot filter on these.
+    assigned_to_me: bool | None = None
+    updated_before: datetime | None = None
+    created_after: datetime | None = None
+    has_due: bool | None = None
     # Keyset cursor: (sort value, id) of the last row already seen, in the query ordering.
     after: tuple[str, str] | None = None
     limit: int = 100
