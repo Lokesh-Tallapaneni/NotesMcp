@@ -13,23 +13,36 @@
   function emptyMsg(m) { host.innerHTML = '<div class="empty">' + m + "</div>"; }
 
   /* ---------------- projects ---------------- */
+  state.showArchived = false;
   function loadProjects() {
     return Promise.all([
       NM.api("/api/list-projects", { body: { include_archived: true, limit: 500 } }),
       NM.api("/api/stats"),
+      NM.api("/api/tasks-view"),
     ]).then(function (r) {
-      var counts = r[1].by_project;
-      var rows = r[0].projects;
-      $("sub").textContent = rows.filter(function (p) { return !p.archived; }).length + " active · " + rows.filter(function (p) { return p.archived; }).length + " archived";
-      if (!rows.length) return emptyMsg("No projects yet. Create one above.");
-      host.innerHTML = '<table class="grid"><thead><tr><th>Project</th><th class="num">Open</th><th class="num">Done</th><th class="num">Items</th><th></th></tr></thead><tbody>' +
+      var counts = r[1].by_project, tasks = r[2].tasks, all = r[0].projects;
+      var active = all.filter(function (p) { return !p.archived; }), archived = all.filter(function (p) { return p.archived; });
+      $("sub").textContent = active.length + " projects · " + tasks.length + " open tasks";
+      var seg = $("proj-seg");
+      if (seg) {
+        seg.innerHTML = '<button type="button" data-show="active" aria-pressed="' + !state.showArchived + '">Active</button><button type="button" data-show="archived" aria-pressed="' + state.showArchived + '">Archived ' + archived.length + "</button>";
+      }
+      var rows = state.showArchived ? archived : active;
+      if (!rows.length) return emptyMsg(state.showArchived ? "Nothing archived." : "No projects yet. Create one above.");
+      host.innerHTML = '<table class="grid"><thead><tr><th>Project</th><th>Health</th><th>Progress</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th>Next due</th><th></th></tr></thead><tbody>' +
         rows.map(function (p) {
           var c = counts[p.id] || { open_all: 0, done: 0, total: 0 };
+          var mine = tasks.filter(function (t) { return t.project_id === p.id; });
+          var overdue = mine.filter(function (t) { return t.status === "overdue"; }).length;
+          var waiting = mine.filter(function (t) { return t.status === "waiting"; }).length;
+          var dated = mine.filter(function (t) { return t.due_at; }).sort(function (a, b) { return a.due_at < b.due_at ? -1 : 1; });
+          var health = overdue ? ["overdue", "Off track", "due-over"] : waiting ? ["waiting", "Blocked work", "due-wait"] : mine.length && !dated.length ? ["open", "No dates", "muted"] : ["done", "On track", ""];
+          var total = c.done + mine.length, pct = total ? Math.round(c.done / total * 100) : 0;
           var name = state.editing === p.id
             ? '<form data-rename="' + p.id + '" style="display:flex;gap:6px"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
-            : NM.esc(p.name) + (p.archived ? ' <span class="meta">(archived)</span>' : "");
+            : '<div class="title" style="font-weight:500">' + NM.esc(p.name) + "</div>" + (p.archived ? '<div class="meta">archived</div>' : '<div class="meta">' + c.total + " items</div>");
           var actions = p.archived ? "" : '<button class="btn quiet" data-edit="' + p.id + '">Rename</button><button class="btn quiet" data-archive="' + p.id + '">Archive</button>';
-          return "<tr><td>" + name + '</td><td class="num">' + c.open_all + '</td><td class="num">' + c.done + '</td><td class="num">' + c.total + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
+          return "<tr><td>" + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div style="display:flex;gap:8px;align-items:center"><div class="bar" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + mine.length + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (dated.length ? NM.esc(dated[0].title) + ' <span class="meta">· ' + NM.esc(NM.day(dated[0].due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
         }).join("") + "</tbody></table>";
     });
   }
@@ -72,14 +85,19 @@
   function loadSources() {
     return NM.api("/api/sources").then(function (d) {
       var rows = d.sources;
-      var attention = rows.filter(function (s) { return s.health !== "green" && s.is_remote; }).length;
-      $("sub").textContent = rows.length + " sources" + (attention ? " · " + attention + " need attention" : "");
-      host.innerHTML = rows.map(function (s) {
+      var need = rows.filter(function (s) { return s.is_remote && (s.unconfigured || s.health !== "green"); });
+      $("sub").textContent = "Where your work comes from. A source only counts as synced after a successful sync, not just an attempt.";
+      var banner = need.length ? '<div class="agent-note" style="background:color-mix(in srgb,var(--wait) 14%,var(--surface));margin-bottom:16px" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + need.map(function (s) { return NM.esc(NAMES[s.name] || s.name) + (s.unconfigured ? " was added but never set up." : s.health === "red" ? " stopped syncing." : " data is old."); }).join(" ") + "</div></div>" : "";
+      var table = '<table class="grid"><thead><tr><th>Source</th><th>State</th><th>Last good sync</th><th>Last attempt</th><th></th></tr></thead><tbody>' + rows.map(function (s) {
         var shape = s.unconfigured ? "placeholder" : s.health === "red" ? "overdue" : s.health === "amber" ? "waiting" : s.is_remote ? "done" : "open";
-        var note = s.unconfigured ? "needs setup" : s.error ? s.error : s.last_sync_age_secs != null ? "synced " + Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min ago" : s.is_remote ? "never synced" : "live";
-        var act = !s.is_remote ? "" : s.unconfigured ? '<a class="btn" href="/settings/connect">Connect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>';
-        return '<div class="row" style="padding:10px 14px">' + NM.status(shape) + '<div class="grow"><div class="title">' + NM.esc(NAMES[s.name] || s.name) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + NM.esc(note) + '</div></div><span class="meta nums">' + s.items_total + " items</span>" + act + "</div>";
-      }).join("");
+        var state = s.unconfigured ? "Needs setup" : s.health === "red" ? "Sync failing" : s.health === "amber" ? "Stale" : s.is_remote ? "Healthy" : "Local";
+        var color = shape === "overdue" ? "due-over" : shape === "waiting" || shape === "placeholder" ? "due-wait" : "";
+        var good = s.unconfigured ? "Never" : s.last_sync_age_secs != null ? Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min ago" : s.is_remote ? "Never" : "Live";
+        var attempt = s.unconfigured ? "Never" : s.error ? NM.esc(s.error) : s.is_remote ? "ok" : "file change";
+        var act = !s.is_remote ? "" : s.unconfigured ? '<a class="btn" href="/settings/connect">Finish setup</a>' : s.health === "red" ? '<a class="btn primary" href="/settings/connect">Reconnect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>';
+        return "<tr><td><div style='display:flex;gap:12px;align-items:center'><span class='src-tag' style='min-width:36px;padding:8px 6px;font-size:12px;border-style:" + (s.unconfigured ? "dashed" : "solid") + "'>" + NM.srcCode(s.name) + "</span><div><div style='font-weight:500'>" + NM.esc(NAMES[s.name] || s.name) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + s.items_total + " items</div></div></div></td><td><span class='" + color + "' style='display:inline-flex;gap:6px;align-items:center;font-weight:500'>" + NM.status(shape) + state + "</span></td><td>" + good + "</td><td>" + attempt + '</td><td style="text-align:right">' + act + "</td></tr>";
+      }).join("") + "</tbody></table>";
+      host.innerHTML = banner + table;
     });
   }
 
@@ -94,6 +112,7 @@
   document.addEventListener("click", function (e) {
     var t = e.target;
     var a;
+    if ((a = t.closest("[data-show]"))) { state.showArchived = a.getAttribute("data-show") === "archived"; load(); return; }
     if ((a = t.closest("[data-edit]"))) { state.editing = a.getAttribute("data-edit"); load(); return; }
     if (t.closest("[data-cancel-edit]")) { state.editing = null; load(); return; }
     if ((a = t.closest("[data-archive]"))) { run(NM.api("/api/archive-project", { body: { project_id: a.getAttribute("data-archive") } }), "Project archived"); return; }
