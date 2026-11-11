@@ -14,6 +14,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Bumps `veloceframework` 0.21.0 → 0.22.0. No code changes were needed; a tool hidden by the `core`/`search` toolset filter is now also refused when called by name.
 
 ### Fixed
+- **`notesmcp --web` hung when the port was already in use.** Uvicorn's bind failure returned with the SQLite cache still open, and its non-daemon worker thread kept the process alive (Ctrl+C did nothing). Every exit path of the web server now stops background sync and closes the cache; covered by a subprocess test against a busy port.
 - **`httpx` was missing from the runtime dependencies.** The sources import it, but it was declared only in the `dev` extra, so a clean install (such as the Docker image) failed with `ModuleNotFoundError`. It is now a runtime dependency, and `tests/test_dependencies_declared.py` fails if any imported package is undeclared.
 - **Refusing a public bind with no API key left the process hanging** (the open SQLite worker thread kept it alive after the error). It now closes the database, prints one line and exits with status 1.
 - **Item counts and lists were silently capped.** Source "items cached" stopped at 100, assigned-to-me at 100 (and the push-notification delta at 10,000), and the dashboard, tag, project, inbox, review and console date views loaded 5,000–10,000 items and counted in Python. They now use SQL (`count_items`, `tally_by`, `tag_counts`, `daily_counts`, filters in the query).
