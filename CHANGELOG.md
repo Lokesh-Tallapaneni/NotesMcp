@@ -7,6 +7,9 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ### Security
 - **Authentication no longer fails open behind a proxy.** A request carrying `X-Forwarded-For`, `Forwarded` or `X-Real-IP` is treated as remote unless the proxy is declared (`NOTESMCP_TRUSTED_PROXIES`, or the existing `NOTESMCP_TRUST_PROXY_HEADERS=1` for a same-box proxy); previously every such request looked like loopback and skipped the API key. New `NOTESMCP_REQUIRE_AUTH=1` requires a key for `/api`, `/mcp` and `/metrics` even from loopback. The server refuses to start on a non-loopback address until an API key exists (`notesmcp --mint-key LABEL` creates one; `NOTESMCP_ALLOW_UNAUTHENTICATED_API=1` is the explicit opt-out). `/metrics` is now behind the same gate. Two live tests that encoded the old behaviour were updated.
 
+### Changed
+- Bumps `veloceframework` 0.21.0 → 0.22.0. No code changes were needed; a tool hidden by the `core`/`search` toolset filter is now also refused when called by name.
+
 ### Fixed
 - **`httpx` was missing from the runtime dependencies.** The sources import it, but it was declared only in the `dev` extra, so a clean install (such as the Docker image) failed with `ModuleNotFoundError`. It is now a runtime dependency, and `tests/test_dependencies_declared.py` fails if any imported package is undeclared.
 - **Refusing a public bind with no API key left the process hanging** (the open SQLite worker thread kept it alive after the error). It now closes the database, prints one line and exits with status 1.
