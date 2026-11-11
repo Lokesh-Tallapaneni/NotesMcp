@@ -1127,7 +1127,7 @@ requires-dist = [
     { name = "types-dateparser", marker = "extra == 'dev'" },
     { name = "tzlocal", specifier = ">=5.2" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.27" },
-    { name = "veloceframework", extras = ["metrics"], specifier = "==0.21.0" },
+    { name = "veloceframework", extras = ["metrics"], specifier = "==0.22.0" },
 ]
 provides-extras = ["dev"]
 
@@ -2049,7 +2049,7 @@ wheels = [
 
 [[package]]
 name = "veloceframework"
-version = "0.21.0"
+version = "0.22.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httptools" },
@@ -2060,9 +2060,9 @@ dependencies = [
     { name = "python-multipart" },
     { name = "uvloop", marker = "sys_platform != 'win32'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/19/9d/f4e6c08f530bbd2b1eb3d86b738e03d409921a142b82d63eba1ba987ece6/veloceframework-0.21.0.tar.gz", hash = "sha256:58ee20467254744e88468922821259064067440e1da6157b87fe7f538f48b1a1", size = 2013938, upload-time = "2026-10-25T13:54:55.865Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b5/cf/270616785c545a291e4e36cbe48216542fdc20cb03e855bb6e7d5005b396/veloceframework-0.22.0.tar.gz", hash = "sha256:3249c466c39db26df608ed52f604c841e861bfb8b1c1475a4d8584098221b5e2", size = 2053506, upload-time = "2026-11-11T15:34:14.213Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/41/54/d15a7b41b841102867cc8f285e288d1c242fa39b5597610b6940525e9a49/veloceframework-0.21.0-py3-none-any.whl", hash = "sha256:7c81325eae8e46e3ee1c3e37e387cc30d61f8617ce38a7bfde1e5ca0d09712a5", size = 732442, upload-time = "2026-10-25T13:54:54.237Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/49/da76ceae1afe36984f64353a2392b0e1b37c1ecd20acf6ffac81cfb6bfd0/veloceframework-0.22.0-py3-none-any.whl", hash = "sha256:9a85dcd172bf116fb01117c4ff2e6a4fa9e3ec2d2cc7d5af061fa1c26a301d73", size = 751160, upload-time = "2026-11-11T15:34:12.421Z" },
 ]
 
 [package.optional-dependencies]

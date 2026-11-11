@@ -5,7 +5,7 @@ description = "Personal task/notes MCP server with local web view"
 requires-python = ">=3.11"
 readme = "README.md"
 dependencies = [
-    "veloceframework[metrics]==0.21.0",
+    "veloceframework[metrics]==0.22.0",
     "uvicorn[standard]>=0.27",
     "aiosqlite>=0.20",
     "cryptography>=42.0,<46",
