@@ -217,28 +217,31 @@ def _run_web() -> None:
         # actually drive them. Veloce is ASGI-compatible; uvicorn drives it
         # the same way it drives FastAPI/Starlette.
         service, master_key = await build_service(settings)
-        if isinstance(service, AggregatorService):
-            try:
-                await check_bind_safety(settings.web_host, service.cache)
-            except ConfigError as exc:
-                # Close first: the open SQLite worker thread would otherwise keep the process
-                # alive after the error and the container would hang instead of exiting.
+        try:
+            if isinstance(service, AggregatorService):
+                try:
+                    await check_bind_safety(settings.web_host, service.cache)
+                except ConfigError as exc:
+                    raise SystemExit(f"error: {exc}") from exc
+                service.start_background_sync()
+            app = create_app(service=service, settings=settings, master_key=master_key)
+            # Same create_app() as stdio; only the transport differs: HTTP here (so remote
+            # MCP clients can hit /mcp over the network).
+            app.mount_mcp(transport="http", path="/mcp", **mcp_mount_options(settings))
+            # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE subscriber registry and
+            # agent WakeRegistry are process-local, so workers=1 is pinned here; anyone bypassing
+            # this entrypoint (uvicorn CLI, PM2 cluster mode) must keep one process (README).
+            server = build_server(
+                app, host=settings.web_host, port=settings.web_port, service=service
+            )
+            logger.info("single_process_mode", extra={"reason": "in-process state registries"})
+            await server.serve()
+        finally:
+            # Any exit path (refused bind, port already in use, shutdown) must close the cache:
+            # its non-daemon SQLite worker thread otherwise keeps the process alive.
+            if isinstance(service, AggregatorService):
+                await service.stop_background_sync()
                 await service.cache.close()
-                raise SystemExit(f"error: {exc}") from exc
-            service.start_background_sync()
-        app = create_app(service=service, settings=settings, master_key=master_key)
-        # Same create_app() as stdio — only the transport differs: HTTP
-        # here (so remote MCP clients can hit /mcp over the network).
-        app.mount_mcp(transport="http", path="/mcp", **mcp_mount_options(settings))
-        # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE
-        # subscriber registry, and agent WakeRegistry are process-local.
-        # Running multiple workers would silently break replay protection,
-        # SSE fan-out, and agent wake-ups. workers=1 is pinned here; anyone
-        # bypassing this entrypoint (uvicorn CLI, PM2 cluster mode) must
-        # keep a single process — see README "Deployment".
-        server = build_server(app, host=settings.web_host, port=settings.web_port, service=service)
-        logger.info("single_process_mode", extra={"reason": "in-process state registries"})
-        await server.serve()
 
     asyncio.run(_serve())
 
