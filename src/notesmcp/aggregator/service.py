@@ -369,6 +369,21 @@ class AggregatorService:
     async def bulk_archive(self, *, query: ItemQuery, source: str | None = None) -> BulkResult:
         return await self._bulk.bulk_archive(query=query, source=source)
 
+    async def bulk_complete(
+        self, *, query: ItemQuery, force: bool = False, source: str | None = None
+    ) -> BulkResult:
+        return await self._bulk.bulk_complete(query=query, force=force, source=source)
+
+    async def bulk_move(
+        self, *, query: ItemQuery, project_id: ProjectId | None, source: str | None = None
+    ) -> BulkResult:
+        return await self._bulk.bulk_move(query=query, project_id=project_id, source=source)
+
+    async def bulk_set_due(
+        self, *, query: ItemQuery, due: datetime | None, source: str | None = None
+    ) -> BulkResult:
+        return await self._bulk.bulk_set_due(query=query, due=due, source=source)
+
     async def bulk_tag(
         self,
         *,
@@ -417,6 +432,23 @@ class AggregatorService:
 
     async def archive_item(self, item_id: ItemId) -> None:
         await self._writes.archive_item(item_id)
+
+    async def manage_tag(
+        self, action: str, name: str, new_name: str | None = None
+    ) -> dict[str, Any]:
+        return await self._writes.manage_tag(action, name, new_name)
+
+    async def restore_item(self, item_id: ItemId) -> None:
+        await self._writes.restore_item(item_id)
+
+    async def find_item_by_external(self, source: str, external_id: str) -> Item | None:
+        return await self._views.find_item_by_external(source, external_id)
+
+    async def item_history(self, item_id: ItemId, *, limit: int = 50) -> list[dict[str, Any]]:
+        return await self._views.item_history(item_id, limit=limit)
+
+    async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
+        return await self._views.stats(source=source, days=days)
 
     async def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
         return await self._writes.mark_done(item_id, force=force)

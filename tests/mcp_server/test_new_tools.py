@@ -22,12 +22,11 @@ async def test_list_tags_returns_known_tags() -> None:
 
 
 @pytest.mark.asyncio
-async def test_recent_activity_demoted_from_mcp() -> None:
-    # recent_activity is HTTP-only after the N-004 curation; agents use
-    # find_items / today instead. Assert it is no longer an MCP tool.
+async def test_recent_activity_is_an_mcp_tool() -> None:
+    # Promoted back to MCP (mcp-tool-gaps P1): agents need the workspace change feed.
     svc = await make_service()
     server = await make_server(svc)
-    assert "recent_activity" not in await list_tool_names(server)
+    assert "recent_activity" in await list_tool_names(server)
 
 
 @pytest.mark.asyncio

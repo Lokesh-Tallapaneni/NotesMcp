@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- **MCP tools from the tool-gap review** (claudedocs/mcp-tool-gaps.md): `get_items` (batch read), `item_history` (who changed an item), `get_project`, `restore_item` (undo archive), `find_by_external` (provider id to local item), `stats`, `recent_activity`, `manage_tag` (rename / merge / delete local tags), `agent_whoami`, `agent_broadcast` and `health`. `find_items` gains `no_project`, `assigned_to_me`, `updated_before`, `created_after`, `done_after` and `has_due`; `bulk_apply` gains `complete`, `move` and `set_due` (blocked tasks are skipped with reason `blocked`). Not done: `get_comments` (needs a read path in each provider) and a hard `delete_item` (archive stays the default).
 - `POST /api/items/{id}/duplicate` clones an item's title, body, tags, project and task flag into a new local item (not done state, due date, snooze, dependencies or links); `POST /api/items/{id}/unsnooze` clears a snooze. Both are also MCP tools.
 
 ### Security

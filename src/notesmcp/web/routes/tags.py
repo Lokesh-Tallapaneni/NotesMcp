@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Depends
 
@@ -10,8 +10,14 @@ from notesmcp.core.ids import as_item_id
 from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.aggregates import tag_counts
 from notesmcp.web.deps import WriteService, get_service
+from notesmcp.web.guards import require_aggregator
 from notesmcp.web.pagination import clip_offset
-from notesmcp.web.schemas import ItemResponse, TagCountResponse, TagsListResponse
+from notesmcp.web.schemas import (
+    ItemResponse,
+    TagCountResponse,
+    TagManageResponse,
+    TagsListResponse,
+)
 
 router = APIRouter(tags=["tags"])
 
@@ -50,6 +56,27 @@ async def list_tags(
         total=len(tags),
         next_offset=(offset + len(window)) if truncated else None,
     )
+
+
+@router.post(
+    "/api/manage-tag",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Rename, merge or delete a tag. action=rename needs new_name (must not exist); "
+        "action=merge folds `name` into the existing tag new_name and removes `name`; "
+        "action=delete removes the tag from every item. Tags used by synced provider items "
+        "are refused: change those at the source."
+    ),
+)
+async def manage_tag(
+    svc: Annotated[WriteService, Depends(get_service)],
+    action: Annotated[Literal["rename", "merge", "delete"], Body(embed=True)],
+    name: Annotated[str, Body(embed=True)],
+    new_name: Annotated[str | None, Body(None, embed=True)] = None,
+) -> TagManageResponse:
+    """Tag rename / merge / delete (multi-source deployments)."""
+    out = await require_aggregator(svc, what="tag management").manage_tag(action, name, new_name)
+    return TagManageResponse(**out)
 
 
 # HTTP-only (folded into update_item on the MCP surface).

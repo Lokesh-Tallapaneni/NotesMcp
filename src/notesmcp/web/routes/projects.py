@@ -48,6 +48,19 @@ async def list_projects(
     )
 
 
+@router.get(
+    "/api/projects/{project_id}",
+    expose_as_mcp_tool=True,
+    mcp_description="Read one project's metadata (name, parent, archived flag, timestamps).",
+)
+async def get_project(
+    svc: Annotated[WriteService, Depends(get_service)],
+    project_id: str,
+) -> ProjectResponse:
+    """A single project."""
+    return serialize_project(await svc.get_project(ProjectId(project_id)))
+
+
 # HTTP-only (folded into manage_project on the MCP surface).
 @router.post("/api/create-project")
 async def create_project(

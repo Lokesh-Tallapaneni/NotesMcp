@@ -7,8 +7,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from notesmcp.core.errors import ReadOnlyError, ValidationError
-from notesmcp.core.ids import ItemId
+from notesmcp.core.errors import BlockedByDependenciesError, ReadOnlyError, ValidationError
+from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import ItemQuery
 from notesmcp.security.scope import guard_methods
 
@@ -69,6 +69,36 @@ class BulkCollaborator:
 
         async def op(item_id: ItemId) -> None:
             await self._writes.snooze(item_id, until)
+
+        return await self._run_bulk(query, op, source=source)
+
+    async def bulk_complete(
+        self, *, query: ItemQuery, force: bool = False, source: str | None = None
+    ) -> BulkResult:
+        """Mark every matching task done (items blocked by open dependencies are skipped)."""
+
+        async def op(item_id: ItemId) -> None:
+            await self._writes.mark_done(item_id, force=force)
+
+        return await self._run_bulk(query, op, source=source)
+
+    async def bulk_move(
+        self, *, query: ItemQuery, project_id: ProjectId | None, source: str | None = None
+    ) -> BulkResult:
+        """Move every matching item to ``project_id`` (``None`` returns them to the inbox)."""
+
+        async def op(item_id: ItemId) -> None:
+            await self._writes.set_project(item_id, project_id)
+
+        return await self._run_bulk(query, op, source=source)
+
+    async def bulk_set_due(
+        self, *, query: ItemQuery, due: datetime | None, source: str | None = None
+    ) -> BulkResult:
+        """Set (or clear, with ``None``) the due date of every matching item."""
+
+        async def op(item_id: ItemId) -> None:
+            await self._writes.set_due(item_id, due)
 
         return await self._run_bulk(query, op, source=source)
 
@@ -137,6 +167,13 @@ class BulkCollaborator:
                 if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
                     skipped_items.append(
                         BulkSkip(item_id=str(item.id), source=e.source, reason="read_only")
+                    )
+                continue
+            except BlockedByDependenciesError:
+                skipped += 1
+                if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
+                    skipped_items.append(
+                        BulkSkip(item_id=str(item.id), source=item.source, reason="blocked")
                     )
                 continue
             applied += 1

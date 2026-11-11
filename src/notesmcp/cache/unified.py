@@ -435,6 +435,7 @@ class UnifiedCache(SqliteCacheBase):
         tag_ids: frozenset[str] | None = None,
         no_project: bool = False,
         snoozed_between: tuple[datetime, datetime] | None = None,
+        has_due: bool | None = None,
         after: tuple[str, str] | None = None,
         created_after: datetime | None = None,
         done_after: datetime | None = None,
@@ -493,6 +494,8 @@ class UnifiedCache(SqliteCacheBase):
         if due_after is not None:
             wheres.append("due_at >= ?")
             params.append(due_after.isoformat())
+        if has_due is not None:
+            wheres.append("due_at IS NOT NULL" if has_due else "due_at IS NULL")
         if tag_ids:
             placeholders = ",".join("?" * len(tag_ids))
             wheres.append(
@@ -1004,6 +1007,35 @@ class UnifiedCache(SqliteCacheBase):
             async for row in cur:
                 return dict(row)
         return None
+
+    async def count_synced_items_with_tag(self, tag_id: str) -> int:
+        """Items from provider sources carrying the tag (their labels belong to the provider)."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT COUNT(*) FROM item_tags t JOIN items i ON i.id = t.item_id "
+            "WHERE t.tag_id = ? AND i.source != 'local'",
+            (tag_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row[0]) if row else 0
+
+    async def rename_tag(self, tag_id: str, new_name: str) -> None:
+        async with self.transaction() as conn:
+            await conn.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, tag_id))
+
+    async def merge_tag(self, source_id: str, target_id: str) -> None:
+        """Move every item of ``source_id`` onto ``target_id`` and delete ``source_id``."""
+        async with self.transaction() as conn:
+            await conn.execute(
+                "UPDATE OR IGNORE item_tags SET tag_id = ? WHERE tag_id = ?", (target_id, source_id)
+            )
+            await conn.execute("DELETE FROM item_tags WHERE tag_id = ?", (source_id,))
+            await conn.execute("DELETE FROM tags WHERE id = ?", (source_id,))
+
+    async def delete_tag(self, tag_id: str) -> None:
+        async with self.transaction() as conn:
+            await conn.execute("DELETE FROM item_tags WHERE tag_id = ?", (tag_id,))
+            await conn.execute("DELETE FROM tags WHERE id = ?", (tag_id,))
 
     async def list_tag_rows(self) -> list[dict[str, Any]]:
         conn = self._require_conn()
