@@ -1,0 +1,219 @@
+/* Tasks page: one fetch to /api/tasks-view, then everything (tabs, grouping, filter, selection,
+   bulk actions, peek) happens in the browser; actions call the item APIs and re-fetch. */
+(function () {
+  "use strict";
+  var NM = window.NM;
+  var state = { data: null, tab: "all", group: "project", q: "", sel: new Set(), focus: null };
+
+  var TABS = [
+    ["all", "All open", function () { return true; }],
+    ["overdue", "Overdue", function (t) { return t.status === "overdue"; }],
+    ["today", "Due today", function (t) { return t.due_at && NM.day(t.due_at) === "Today"; }],
+    ["waiting", "Waiting", function (t) { return t.status === "waiting"; }],
+    ["nodue", "No due date", function (t) { return !t.due_at; }],
+  ];
+
+  function visible() {
+    var tab = TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0];
+    var q = state.q.toLowerCase();
+    return state.data.tasks.filter(function (t) {
+      if (!tab[2](t)) return false;
+      if (!q) return true;
+      return (t.title + " " + (t.project || "") + " " + t.tags.map(function (x) { return "#" + x; }).join(" ")).toLowerCase().indexOf(q) !== -1;
+    });
+  }
+
+  function renderTabs() {
+    var host = document.getElementById("tabs");
+    host.innerHTML = TABS.map(function (t) {
+      var n = state.data.tasks.filter(t[2]).length;
+      return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
+    }).join("");
+    document.getElementById("sub").textContent =
+      state.data.tasks.length + " open · " + state.data.done_total + " done" + (state.data.truncated ? " · showing the first " + state.data.tasks.length : "");
+  }
+
+  function groupKey(t) {
+    if (state.group === "project") return t.project || "No project";
+    if (state.group === "status") return { overdue: "Overdue", waiting: "Waiting", open: "Open", done: "Done" }[t.status];
+    if (state.group === "due") {
+      if (!t.due_at) return "No due date";
+      var d = NM.day(t.due_at);
+      return t.status === "overdue" ? "Overdue" : d === "Today" ? "Today" : d === "Tomorrow" ? "Tomorrow" : "Later";
+    }
+    return "";
+  }
+
+  function dueCell(t) {
+    if (!t.due_at) return '<span class="muted">—</span>';
+    var cls = t.status === "overdue" ? "due-over" : "";
+    return '<span class="' + cls + '">' + NM.esc(NM.day(t.due_at)) + "</span>";
+  }
+  function subline(t) {
+    var bits = [];
+    if (t.status === "overdue") bits.push('<span class="due-over">' + t.days_overdue + " day" + (t.days_overdue === 1 ? "" : "s") + " overdue</span>");
+    if (t.status === "waiting") bits.push('<span class="due-wait">Waits on ' + t.waiting_on + "</span>");
+    if (t.holds_up) bits.push("holds up " + t.holds_up);
+    t.tags.forEach(function (x) { bits.push('<span class="tag">#' + NM.esc(x) + "</span>"); });
+    return bits.join(" · ");
+  }
+
+  function row(t) {
+    return (
+      '<div class="task" tabindex="0" data-id="' + t.id + '" aria-selected="' + (state.focus === t.id) + '">' +
+      '<input type="checkbox" aria-label="Select ' + NM.esc(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
+      NM.status(t.status) +
+      '<div style="min-width:0"><div class="t-title">' + NM.esc(t.title) + '</div><div class="meta">' + subline(t) + "</div></div>" +
+      '<div class="t-proj muted">' + NM.esc(t.project || "") + "</div>" +
+      "<div>" + dueCell(t) + "</div>" +
+      '<div class="t-src">' + NM.srcTag(t.source, t.ref) + "</div></div>"
+    );
+  }
+
+  function renderList() {
+    var rows = visible();
+    var host = document.getElementById("list");
+    if (!rows.length) {
+      host.innerHTML = '<div class="empty">Nothing here. ' + (state.q ? "Try a different filter." : "You are clear.") + "</div>";
+      return;
+    }
+    var order = [];
+    var groups = {};
+    rows.forEach(function (t) {
+      var k = groupKey(t);
+      if (!(k in groups)) { groups[k] = []; order.push(k); }
+      groups[k].push(t);
+    });
+    var rank = { Overdue: 0, Today: 1, Tomorrow: 2, Later: 3, "No due date": 4 };
+    if (state.group === "due") order.sort(function (a, b) { return (rank[a] || 9) - (rank[b] || 9); });
+    host.innerHTML = order.map(function (k) {
+      var list = groups[k];
+      var head = "";
+      if (k) head = '<div class="group-head"><span>' + NM.esc(k) + '</span><span class="muted">' + list.length + " open</span></div>";
+      return head + list.map(row).join("");
+    }).join("");
+  }
+
+  function renderBulk() {
+    var bar = document.getElementById("bulk");
+    bar.hidden = state.sel.size === 0;
+    document.getElementById("bulk-n").textContent = state.sel.size + " selected";
+  }
+
+  function peek(id) {
+    state.focus = id;
+    var t = state.data.tasks.filter(function (x) { return x.id === id; })[0];
+    var host = document.getElementById("peek");
+    if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; return; }
+    host.innerHTML =
+      '<div style="display:flex;justify-content:space-between"><span class="muted">Peek</span><a class="link" href="/item/' + t.id + '">Open full page</a></div>' +
+      '<h2 class="h2" style="display:flex;gap:8px;align-items:center;margin-top:10px">' + NM.status(t.status) + NM.esc(t.title) + "</h2>" +
+      "<dl><dt>Status</dt><dd>" + ({ overdue: t.days_overdue + " days overdue", waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
+      "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
+      "<dt>Project</dt><dd>" + NM.esc(t.project || "—") + "</dd>" +
+      "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + '</dd></dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
+      '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" data-act="done" data-id="' + t.id + '">Complete</button><button class="btn" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>';
+    NM.api("/api/items/" + id + "/relationships").then(function (r) {
+      var el = document.getElementById("peek-rel");
+      if (!el || state.focus !== id) return;
+      function list(title, nodes) {
+        if (!nodes.length) return "";
+        return "<h3 style='margin:12px 0 4px;font-size:13px;color:var(--ink)'>" + title + "</h3>" + nodes.map(function (n) {
+          return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0">' + NM.status(n.done ? "done" : "waiting") + '<a class="link" href="/item/' + n.id + '">' + NM.esc(n.title) + "</a></div>";
+        }).join("");
+      }
+      el.innerHTML = list("Waits on", r.waits_on) + list("Holds up", r.holds_up) || "No dependencies.";
+    }).catch(function () {
+      var el = document.getElementById("peek-rel");
+      if (el) el.textContent = "";
+    });
+  }
+
+  function paint() { renderTabs(); renderList(); renderBulk(); }
+
+  function load() {
+    return NM.api("/api/tasks-view").then(function (d) {
+      state.data = d;
+      state.sel.forEach(function (id) { if (!d.tasks.some(function (t) { return t.id === id; })) state.sel.delete(id); });
+      paint();
+      if (state.focus) peek(state.focus);
+    }).catch(function (e) {
+      document.getElementById("list").innerHTML = '<div class="empty due-over" role="alert">Could not load tasks: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
+      var r = document.getElementById("retry");
+      if (r) r.addEventListener("click", load);
+    });
+  }
+
+  function tomorrow9() {
+    var d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString();
+  }
+  function act(kind, ids) {
+    var calls = ids.map(function (id) {
+      if (kind === "done") return NM.api("/api/items/" + id + "/done", { body: {} });
+      if (kind === "snooze") return NM.api("/api/items/" + id + "/snooze", { body: { until: tomorrow9() } });
+      return NM.api("/api/items/" + id + "/archive", { body: {} });
+    });
+    return Promise.allSettled(calls).then(function (res) {
+      var failed = res.filter(function (r) { return r.status === "rejected"; });
+      var ok = res.length - failed.length;
+      var verb = { done: "Completed", snooze: "Snoozed", archive: "Archived" }[kind];
+      var undo = null;
+      if (ok && kind === "done") undo = function () { Promise.all(ids.map(function (id) { return NM.api("/api/items/" + id + "/undone", { body: {} }).catch(function () {}); })).then(load); };
+      if (ok && kind === "archive") undo = function () { Promise.all(ids.map(function (id) { return NM.api("/api/items/" + id + "/restore", { body: {} }).catch(function () {}); })).then(load); };
+      NM.toast(verb + " " + ok + " task" + (ok === 1 ? "" : "s") + (failed.length ? "; " + failed.length + " failed: " + failed[0].reason.message : ""), undo);
+      state.sel.clear();
+      return load().then(NM.refreshNav);
+    });
+  }
+
+  document.addEventListener("click", function (e) {
+    var tab = e.target.closest("[data-tab]");
+    if (tab) { state.tab = tab.getAttribute("data-tab"); paint(); return; }
+    var g = e.target.closest("#group button");
+    if (g) {
+      state.group = g.getAttribute("data-g");
+      document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", b === g ? "true" : "false"); });
+      renderList(); return;
+    }
+    var b = e.target.closest("[data-bulk]");
+    if (b) {
+      var k = b.getAttribute("data-bulk");
+      if (k === "clear") { state.sel.clear(); renderList(); renderBulk(); } else act(k, Array.from(state.sel));
+      return;
+    }
+    var a = e.target.closest("[data-act]");
+    if (a) { act(a.getAttribute("data-act"), [a.getAttribute("data-id")]); return; }
+    var r = e.target.closest(".task[data-id]");
+    if (r) {
+      var id = r.getAttribute("data-id");
+      if (e.target.matches("input[type=checkbox]")) {
+        if (e.target.checked) state.sel.add(id); else state.sel.delete(id);
+        renderBulk();
+      } else { peek(id); renderList(); }
+    }
+  });
+  document.addEventListener("input", function (e) {
+    if (e.target.id === "filter") { state.q = e.target.value; renderList(); }
+  });
+  document.addEventListener("keydown", function (e) {
+    var t = e.target;
+    if (t && (t.tagName === "INPUT" && t.type !== "checkbox" || t.tagName === "TEXTAREA")) return;
+    if (!state.data || e.metaKey || e.ctrlKey || e.altKey) return;
+    var rows = Array.from(document.querySelectorAll(".task[data-id]"));
+    var i = rows.findIndex(function (x) { return x.getAttribute("data-id") === state.focus; });
+    if (e.key === "j" || e.key === "k") {
+      var n = rows[Math.max(0, Math.min(rows.length - 1, i + (e.key === "j" ? 1 : -1)))];
+      if (n) { peek(n.getAttribute("data-id")); renderList(); var f = document.querySelector('.task[data-id="' + state.focus + '"]'); if (f) f.scrollIntoView({ block: "nearest" }); }
+    } else if (e.key === "x" && state.focus) {
+      if (state.sel.has(state.focus)) state.sel.delete(state.focus); else state.sel.add(state.focus);
+      renderList(); renderBulk();
+    } else if (e.key === " " && t && t.classList && t.classList.contains("task")) {
+      e.preventDefault(); peek(t.getAttribute("data-id")); renderList();
+    } else if (e.key === "e" && state.focus) { act("archive", [state.focus]); }
+    else if (e.key === "Enter" && state.focus && rows.length) { location.href = "/item/" + state.focus; }
+  });
+
+  load();
+  var refresh = NM.live(load, 60000);
+  document.addEventListener("nm:changed", refresh);
+})();

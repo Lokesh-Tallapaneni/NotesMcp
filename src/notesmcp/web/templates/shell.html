@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}{{ view_title }} · NotesMCP{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<script nonce="{{ csp_nonce }}">
+(function(){
+  var saved = null;
+  try { saved = localStorage.getItem('nm-theme'); } catch(e) {}
+  var theme = saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
+<link rel="stylesheet" href="/static/ds.css?v={{ asset_v }}">
+{% block head %}{% endblock %}
+</head>
+<body class="v3">
+{% macro icon(name) -%}
+<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == 'inbox' %}<path d="M2 9.5 4 3h8l2 6.5V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/>
+{%- elif name == 'today' %}<circle cx="8" cy="8" r="2.6"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/>
+{%- elif name == 'upcoming' %}<rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/>
+{%- elif name == 'tasks' %}<rect x="2" y="2" width="12" height="12" rx="2"/><path d="m5.2 8.2 2 2 3.6-4"/>
+{%- elif name == 'notes' %}<path d="M4 1.8h5.5L13 5.3V14H4z"/><path d="M9.5 1.8v3.5H13"/>
+{%- elif name == 'projects' %}<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.8h5A1.5 1.5 0 0 1 14 6.3v5.2A1.5 1.5 0 0 1 12.5 13h-9A1.5 1.5 0 0 1 2 11.5z"/>
+{%- elif name == 'tree' %}<path d="M2.5 3h5M5.5 8h8M5.5 13h8M2.5 3v10M2.5 8h3M2.5 13h3"/>
+{%- elif name == 'map' %}<circle cx="3.5" cy="8" r="1.6"/><circle cx="12.5" cy="3.5" r="1.6"/><circle cx="12.5" cy="12.5" r="1.6"/><path d="m5 7.3 6-3M5 8.7l6 3"/>
+{%- elif name == 'insights' %}<path d="M2.5 13.5h11M4.5 12V8M8 12V3.5M11.5 12V6"/>
+{%- elif name == 'tags' %}<path d="M2 8.3V3.2A1.2 1.2 0 0 1 3.2 2h5.1l5.5 5.5a1.2 1.2 0 0 1 0 1.7l-4.6 4.6a1.2 1.2 0 0 1-1.7 0z"/><circle cx="5.4" cy="5.4" r=".8"/>
+{%- elif name == 'activity' %}<path d="M1.5 8h3l2-5 3 10 2-5h3"/>
+{%- elif name == 'agents' %}<rect x="3" y="5" width="10" height="8" rx="2"/><path d="M8 5V2.5M6 8.5v1M10 8.5v1"/>
+{%- elif name == 'sources' %}<path d="M5.5 2v3.5M10.5 2v3.5M3.5 5.5h9v2.2a4.5 4.5 0 0 1-9 0zM8 12.2V14.5"/>
+{%- elif name == 'archive' %}<rect x="2" y="2.5" width="12" height="3.5" rx="1"/><path d="M3 6v6.5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6M6.5 9h3"/>
+{%- elif name == 'settings' %}<path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.5"/><circle cx="5.5" cy="11.5" r="1.5"/>
+{%- elif name == 'plus' %}<path d="M8 3v10M3 8h10"/>
+{%- elif name == 'search' %}<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+
+{% macro link(href, key, label, count_key=none) -%}
+<a class="nav-link" href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}>
+  {{ icon(key) }}<span>{{ label }}</span>
+  {%- if count_key %}<span class="count" data-count="{{ count_key }}"></span>{% endif %}
+  {%- if key == 'sources' %}<span class="nav-dot" id="src-dot" hidden title="Sources need attention"></span>{% endif %}
+</a>
+{%- endmacro %}
+
+<a class="skip" href="#main">Skip to main content</a>
+<div class="app">
+  <aside class="side" id="side" aria-label="Main">
+    <a class="brand" href="/today"><span class="brand-mark" aria-hidden="true">N</span>NotesMCP</a>
+    <button type="button" class="btn primary" data-new-item><span style="display:inline-flex;gap:8px;align-items:center">{{ icon('plus') }}New item</span><kbd>C</kbd></button>
+    <a class="btn wide" id="search-jump" href="/console"><span style="display:inline-flex;gap:8px;align-items:center">{{ icon('search') }}Search or jump</span><kbd>⌘K</kbd></a>
+    <nav aria-label="Primary">
+      {{ link('/inbox', 'inbox', 'Inbox') }}
+      {{ link('/today', 'today', 'Today', 'today') }}
+      {{ link('/console?scope=upcoming', 'upcoming', 'Upcoming') }}
+      {{ link('/tasks', 'tasks', 'Tasks', 'tasks') }}
+      {{ link('/console?scope=notes', 'notes', 'Notes', 'notes') }}
+      <div class="nav-group">Workspace</div>
+      {{ link('/projects', 'projects', 'Projects') }}
+      {{ link('/tree', 'tree', 'Tree') }}
+      {{ link('/map', 'map', 'Map') }}
+      {{ link('/dashboard', 'insights', 'Insights') }}
+      {{ link('/tags', 'tags', 'Tags') }}
+      <div class="nav-group">System</div>
+      {{ link('/activity', 'activity', 'Activity') }}
+      {{ link('/agents', 'agents', 'Agents') }}
+      {{ link('/sources', 'sources', 'Sources') }}
+      {{ link('/console?scope=archive', 'archive', 'Archive') }}
+      {{ link('/settings', 'settings', 'Settings') }}
+    </nav>
+    <section class="side-sources" aria-label="Sources">
+      <h2>Sources</h2>
+      <div id="side-sources"></div>
+      <div class="side-foot"><button type="button" class="btn quiet" id="theme-toggle" aria-label="Toggle theme">Theme</button></div>
+    </section>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <main class="main" id="main" tabindex="-1">
+    <button type="button" class="btn menu-btn" id="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="side" style="margin-bottom:12px">Menu</button>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<dialog id="new-item" aria-labelledby="ni-h" class="panel" style="padding:20px;width:min(440px,92vw);color:var(--ink)">
+  <form method="dialog" style="display:grid;gap:12px">
+    <h2 class="h2" id="ni-h">New item</h2>
+    <label>Title<input class="field" name="title" style="width:100%" autocomplete="off" maxlength="200"></label>
+    <label>Notes<textarea class="field" name="body" rows="3" style="width:100%;height:auto;padding:8px 10px"></textarea></label>
+    <fieldset style="border:0;padding:0;display:flex;gap:16px;margin:0">
+      <label><input type="radio" name="kind" value="task" checked> Task</label>
+      <label><input type="radio" name="kind" value="note"> Note</label>
+    </fieldset>
+    <div data-err class="due-over" role="alert"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn" data-cancel>Cancel</button>
+      <button type="submit" class="btn primary">Create</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/ds.js?v={{ asset_v }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

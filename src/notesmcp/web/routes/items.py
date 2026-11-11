@@ -64,12 +64,6 @@ def _console_redirect(
     return RedirectResponse("/console?" + urlencode(params), status_code=307)
 
 
-@router.get("/today")
-async def today(request: Request, source: str | None = None) -> RedirectResponse:
-    """Legacy /today URL — 307 to the console with scope=today."""
-    return _console_redirect("today", source=source)
-
-
 @router.get("/inbox")
 async def inbox(request: Request, source: str | None = None) -> RedirectResponse:
     """Legacy /inbox URL — 307 to the console with scope=inbox."""

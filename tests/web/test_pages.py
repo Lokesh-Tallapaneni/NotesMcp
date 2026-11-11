@@ -58,12 +58,11 @@ def test_root_redirects_today() -> None:
 # in the console template + is exercised by tests/web/test_console_route.py.
 
 
-def test_today_redirects_to_console() -> None:
+def test_today_renders_the_v3_page() -> None:
     c = _client()
     r = c.get("/today", follow_redirects=False)
-    assert r.status_code in (302, 307)
-    assert "/console" in r.headers["location"]
-    assert "scope=today" in r.headers["location"]
+    assert r.status_code == 200
+    assert "<h1 class=\"page-title\">Today</h1>" in r.text
 
 
 def test_inbox_redirects_to_console() -> None:

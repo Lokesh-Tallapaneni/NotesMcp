@@ -77,6 +77,8 @@ def _launch(playwright: sync_api.Playwright) -> sync_api.Browser:
 
 def _pages(note_id: str) -> list[str]:
     return [
+        "/today",
+        "/tasks",
         "/dashboard",
         "/console?scope=ready",
         "/projects",
@@ -185,3 +187,37 @@ async def test_map_draws_hierarchy_arrows_and_traces(seeded: Seeded) -> None:
     assert seen["arrows"] == 1
     assert (seen["self_traced"], seen["upstream_traced"]) == (1, 1)
     assert seen["tree_rows"] == 3
+
+
+def _tasks_flow(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        out["rows"] = page.locator(".task[data-id]").count()
+        out["waiting_tab"] = page.get_by_role("tab", name="Waiting").inner_text()
+        out["bulk_hidden"] = page.locator("#bulk").is_hidden()
+        page.locator(".task[data-id] input[type=checkbox]").first.check()
+        out["bulk_visible"] = page.locator("#bulk").is_visible()
+        page.locator("[data-bulk=done]").click()
+        page.wait_for_selector(".toast.show")
+        out["rows_after_complete"] = page.locator(".task[data-id]").count()
+        page.locator(".toast .btn").click()
+        page.wait_for_timeout(700)
+        out["rows_after_undo"] = page.locator(".task[data-id]").count()
+        page.fill("#filter", "no-such-task")
+        out["empty"] = page.locator("#list .empty").inner_text()
+        browser.close()
+    return out
+
+
+async def test_tasks_page_selects_completes_and_undoes_without_reloading(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tasks_flow(seeded))
+    assert out["rows"] == 3
+    assert "Waiting" in str(out["waiting_tab"])
+    assert out["bulk_hidden"] is True and out["bulk_visible"] is True
+    assert out["rows_after_complete"] == 2
+    assert out["rows_after_undo"] == 3
+    assert "Nothing here" in str(out["empty"])

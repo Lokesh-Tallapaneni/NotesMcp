@@ -93,12 +93,12 @@ def test_source_page_redirects_to_console_with_source_filter() -> None:
     assert "source=local" in r.headers["location"]
 
 
-def test_today_source_query_param_survives_redirect() -> None:
-    """/today?source=X → /console?scope=today&source=X (307)."""
+def test_today_serves_the_v3_page_and_ignores_unknown_params() -> None:
+    """/today is the v3 landing page now, not a redirect into the console."""
     c = _client_with_items("alpha")
     r = c.get("/today?source=local", follow_redirects=False)
-    assert r.status_code in (302, 307)
-    assert "source=local" in r.headers["location"]
+    assert r.status_code == 200
+    assert 'class="side"' in r.text
 
 
 def test_dashboard_kicks_stale_sources_on_access(monkeypatch) -> None:  # type: ignore[no-untyped-def]
