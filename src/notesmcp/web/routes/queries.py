@@ -37,6 +37,8 @@ from notesmcp.web.schemas import (
     SearchedSourceResponse,
     SearchResponse,
     StatsResponse,
+    SummaryResponse,
+    SummaryRowResponse,
     TodayResponse,
 )
 
@@ -395,6 +397,30 @@ async def find_by_external(
     agg.require_source(source)
     item = await agg.find_item_by_external(source, external_id)
     return ItemLookupResponse(item=None if item is None else serialize_item(item))
+
+
+@router.post(
+    "/api/summarize",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Group-by counts in SQL. group_by is one or two of: source, project, status "
+        "(done / overdue / waiting / open), assignee, tag, due_week, created_month, done_week. "
+        "Each row gives count, open, done, overdue and waiting; items with no value fall in a "
+        "named bucket (No project, Unassigned, No due date, No tag, Not done). Optional source "
+        "and is_task filters. Example: {group_by: ['project', 'status']} answers 'what is "
+        "stuck in each project?'."
+    ),
+)
+async def summarize(
+    svc: Annotated[WriteService, Depends(get_service)],
+    group_by: Annotated[list[str], Body(embed=True)],
+    source: Annotated[str | None, Body(None, embed=True)] = None,
+    is_task: Annotated[bool | None, Body(None, embed=True)] = None,
+) -> SummaryResponse:
+    """Counts grouped by one or two dimensions."""
+    agg = require_aggregator(svc, what="summaries")
+    rows = await agg.summarize(group_by, source=source, is_task=is_task)
+    return SummaryResponse(group_by=group_by, rows=[SummaryRowResponse(**r) for r in rows])
 
 
 @router.get(

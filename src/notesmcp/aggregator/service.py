@@ -447,6 +447,11 @@ class AggregatorService:
     async def item_history(self, item_id: ItemId, *, limit: int = 50) -> list[dict[str, Any]]:
         return await self._views.item_history(item_id, limit=limit)
 
+    async def summarize(
+        self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
+    ) -> list[dict[str, Any]]:
+        return await self._views.summarize(dimensions, source=source, is_task=is_task)
+
     async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
         return await self._views.stats(source=source, days=days)
 

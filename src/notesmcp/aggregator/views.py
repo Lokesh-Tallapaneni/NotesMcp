@@ -145,6 +145,14 @@ class ViewsCollaborator:
         rows = {str(r["id"]): r for r in await self._cache.get_item_rows_by_ids(ids)}
         return [row_to_item(rows[i]) for i in ids if i in rows]
 
+    async def summarize(
+        self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
+    ) -> list[dict[str, Any]]:
+        try:
+            return await self._cache.summarize(dimensions, source=source, is_task=is_task)
+        except ValueError as exc:
+            raise ValidationError(field="group_by", reason=str(exc)) from exc
+
     async def find_item_by_external(self, source: str, external_id: str) -> Item | None:
         """The local item for a provider id (``acme/web#501``, a Notion page id, ...)."""
         row = await self._cache.get_item_by_external(source=source, external_id=external_id)
