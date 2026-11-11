@@ -35,7 +35,6 @@ from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.api_key_middleware import build_api_key_gate, rate_limit_key
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
-from notesmcp.web.dashboard import DashboardService
 from notesmcp.web.errors import register_error_handlers
 from notesmcp.web.guards import WriteService
 from notesmcp.web.routes import agents_ws as routes_agents_ws
@@ -491,7 +490,6 @@ def create_app(
     app.state.templates.env.filters["human_date"] = lambda value, with_time=False: (
         format_human_date(value, tz_name=display_tz, with_time=with_time)
     )
-    app.state.dashboard = DashboardService(service=service, settings=app.state.settings)
     # In-process wake registry for agent_recv waiters. Single instance shared
     # across requests so a writer's wake() reaches every concurrent waiter.
     from notesmcp.agents.wake_registry import WakeRegistry as _WakeRegistry

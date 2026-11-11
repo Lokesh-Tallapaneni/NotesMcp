@@ -216,3 +216,31 @@ async def test_master_key_file_counts_as_unlocked(
     await _check_sources(Settings())
 
     assert "credentials locked" not in capsys.readouterr().out
+
+
+def test_every_source_secret_is_redacted_and_plain_fields_are_not() -> None:
+    from notesmcp.doctor import _redact, secret_fields
+    from notesmcp.sources._registry import all_sources
+    from notesmcp.web.routes.settings.sources import _schema_for
+
+    secrets = secret_fields()
+    checked = 0
+    for entry in all_sources():
+        schema = _schema_for(entry.name, entry.cls)
+        assert schema is not None
+        for f in schema.fields:
+            key = f.env_var.removeprefix("NOTESMCP_").lower()
+            shown = _redact({key: "value-123"})[key]
+            if f.kind == "secret":
+                assert shown == "***" and key in secrets, f"{key} would print in clear"
+                checked += 1
+            else:
+                assert shown == "value-123", f"{key} is not secret but was redacted"
+    assert checked >= 4
+
+
+def test_generic_secret_names_are_redacted() -> None:
+    from notesmcp.doctor import _redact
+
+    out = _redact({"token": "t", "postgres_url": "p", "web_port": 8765})
+    assert out == {"token": "***", "postgres_url": "***", "web_port": 8765}

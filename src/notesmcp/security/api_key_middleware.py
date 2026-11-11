@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Final
 
 from veloce import JSONResponse, Request, Response
 
+from notesmcp.security._flags import env_flag
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.security.scope import Actor, acting_as
 from notesmcp.security.trust import LOOPBACK_HOSTS, peer_may_forward
@@ -122,7 +123,7 @@ def _is_cross_origin_csrf(request: Request) -> bool:
 def _trust_proxy_headers() -> bool:
     """Opt-in via env — behind nginx/Caddy on the same box the operator sets
     NOTESMCP_TRUST_PROXY_HEADERS=1 so XFF is consulted for the loopback check."""
-    return os.environ.get(_TRUST_PROXY_ENV, "").strip().lower() in {"1", "true", "yes"}
+    return env_flag(_TRUST_PROXY_ENV)
 
 
 def _trusted_proxy_peers() -> frozenset[str]:
@@ -133,7 +134,7 @@ def _trusted_proxy_peers() -> frozenset[str]:
 
 def _require_auth() -> bool:
     """Production mode: every /api and /mcp call needs a key, loopback included."""
-    return os.environ.get(_REQUIRE_AUTH_ENV, "").strip().lower() in {"1", "true", "yes"}
+    return env_flag(_REQUIRE_AUTH_ENV)
 
 
 def _is_loopback_client(request: Request) -> bool:
@@ -202,7 +203,7 @@ def _extract_token(request: Request) -> str | None:
 
 def _unauthenticated_allowed() -> bool:
     """Honour the deploy-time escape hatch documented in CHANGELOG."""
-    return os.environ.get(_DISABLE_ENV, "").strip().lower() in {"1", "true", "yes"}
+    return env_flag(_DISABLE_ENV)
 
 
 def build_api_key_gate(cache: UnifiedCache) -> Gate:

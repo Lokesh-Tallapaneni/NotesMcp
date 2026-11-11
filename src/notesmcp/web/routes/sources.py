@@ -39,7 +39,7 @@ from notesmcp.operations.serialization import (
     serialize_sync_result,
 )
 from notesmcp.security.scope import require_scope
-from notesmcp.web.dashboard import format_relative_time
+from notesmcp.web.dates import format_relative_time
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pagination import clip_limit, clip_offset
 from notesmcp.web.routes.events import _spawn_bg

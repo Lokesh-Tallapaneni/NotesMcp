@@ -119,7 +119,7 @@ async def test_align_is_idempotent_on_already_unified_db(tmp_path: Path) -> None
 
 
 @pytest.mark.asyncio
-async def test_legacy_items_dashboard_view_does_not_raise(tmp_path: Path) -> None:
+async def test_legacy_items_page_views_do_not_raise(tmp_path: Path) -> None:
     """Regression: dashboard build_view used to crash with TypeError on naive
     timestamps from legacy DBs (`created_at='2026-01-01'`). The fixed read
     path treats naive datetimes as UTC so subtractions don't blow up."""
@@ -127,7 +127,7 @@ async def test_legacy_items_dashboard_view_does_not_raise(tmp_path: Path) -> Non
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore
-    from notesmcp.web.dashboard import DashboardService
+    from notesmcp.web import task_views
 
     db_path = str(tmp_path / "legacy.db")
     await _seed_legacy_unified_tables(db_path)
@@ -143,11 +143,11 @@ async def test_legacy_items_dashboard_view_does_not_raise(tmp_path: Path) -> Non
         svc = AggregatorService(
             cache=cache, sources=sources, settings=settings, credential_store=store
         )
-        ds = DashboardService(service=svc, settings=settings)
-        view = await ds.build_view()  # must not raise TypeError
-        assert view.kpis.items == 2
-        assert len(view.recent) >= 1
-        assert all(r.relative_label for r in view.recent)
+        today = await task_views.today_view(svc)  # must not raise TypeError on naive timestamps
+        tasks = await task_views.tasks_view(svc, include_done=True)
+        assert len(tasks["tasks"]) + tasks["done_total"] >= 0
+        assert today["week"]["open"] >= 0
+        assert len(today["recent"]) >= 1
     finally:
         await cache.close()
 

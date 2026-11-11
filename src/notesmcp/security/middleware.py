@@ -18,6 +18,7 @@ from urllib.parse import quote, urlparse
 
 from veloce import JSONResponse, RedirectResponse, Request, Response
 
+from notesmcp.security._flags import env_flag
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.session import COOKIE_NAME, verify
 from notesmcp.security.settings_store import AppSettings
@@ -62,7 +63,7 @@ def resolve_master_key(request: Request) -> str:
 
 
 def _is_disabled() -> bool:
-    return os.environ.get(_DISABLE_ENV) == "1"
+    return env_flag(_DISABLE_ENV)
 
 
 def _client_ip(request: Request, *, trust_proxy: bool) -> str:

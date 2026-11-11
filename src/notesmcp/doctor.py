@@ -14,24 +14,34 @@ from notesmcp.credentials.trial import trial_health_check
 
 logger = logging.getLogger(__name__)
 
-_SECRET_FIELDS = {
-    "api_key",
-    "token",
-    "password",
-    "connection_string",
-    "postgres_url",
-    "github_token",
-    "todoist_token",
-    "azure_token",
-    "notion_token",
-    "dropbox_token",
-    "s3_secret_access_key",
-    "gdrive_token",
-}
+_GENERIC_SECRET_FIELDS = frozenset(
+    {"api_key", "token", "password", "connection_string", "postgres_url"}
+)
+
+
+def secret_fields() -> frozenset[str]:
+    """Settings keys whose values must never be printed.
+
+    Derived from every registered source's credential schema (fields of kind ``secret``), so a
+    new source's token is redacted without anyone remembering to list it here.
+    """
+    from notesmcp.sources._registry import all_sources
+    from notesmcp.web.routes.settings.sources import _schema_for
+
+    found = set(_GENERIC_SECRET_FIELDS)
+    for entry in all_sources():
+        schema = _schema_for(entry.name, entry.cls)
+        if schema is None:
+            continue
+        for f in schema.fields:
+            if f.kind == "secret":
+                found.add(f.env_var.removeprefix("NOTESMCP_").lower())
+    return frozenset(found)
 
 
 def _redact(d: dict[str, object]) -> dict[str, object]:
-    return {k: ("***" if k in _SECRET_FIELDS else v) for k, v in d.items()}
+    secrets = secret_fields()
+    return {k: ("***" if k in secrets else v) for k, v in d.items()}
 
 
 _LOCAL_STORAGE_BACKENDS = frozenset({"sqlite", "postgres"})

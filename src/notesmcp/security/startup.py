@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import os
 from typing import TYPE_CHECKING
 
 from notesmcp.core.errors import ConfigError
+from notesmcp.security._flags import env_flag
 from notesmcp.security.api_keys import has_any_active_key
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ async def check_bind_safety(host: str, cache: UnifiedCache) -> None:
     """
     if is_loopback_host(host):
         return
-    if os.environ.get(_ALLOW_UNAUTH_ENV, "").strip().lower() in {"1", "true", "yes"}:
+    if env_flag(_ALLOW_UNAUTH_ENV):
         logger.warning("unauthenticated_api_on_public_bind", extra={"host": host})
         return
     if await has_any_active_key(cache):
