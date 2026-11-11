@@ -1,0 +1,206 @@
+"""Full-text index maintenance and ranked search."""
+
+from __future__ import annotations
+
+import logging
+import re
+import sqlite3
+from contextlib import _AsyncGeneratorContextManager
+from typing import TYPE_CHECKING, Any
+
+import aiosqlite
+
+from notesmcp.cache._types import FtsStatus, SearchFilters
+
+logger = logging.getLogger(__name__)
+
+_FTS_TOKEN = re.compile(r"[^\W_]+", flags=re.UNICODE)
+
+
+def _fts_query(text: str) -> str:
+    """Build a safe FTS5 query: each user word becomes a quoted prefix term.
+
+    ``"veloce audi"`` → ``"veloce"* "audi"*`` — implicit AND, prefix match on
+    every word, and no way for user input to inject FTS syntax (quotes inside
+    a quoted token aren't possible because tokens contain no quote chars).
+    Returns "" when the text has no indexable word characters.
+    """
+    words = _FTS_TOKEN.findall(text)[:12]
+    return " ".join(f'"{w}"*' for w in words)
+
+
+# Same projection the items_search triggers maintain; used to rebuild the index from scratch.
+_REINDEX_SQL = """
+INSERT INTO items_search(rowid, title, body, ids, tags, project, meta)
+SELECT i.rowid, i.title, i.body,
+  CASE WHEN i.source = 'local' THEN '' ELSE COALESCE(i.external_id, '') END || ' ' || i.source,
+  COALESCE((SELECT group_concat(t.name, ' ') FROM item_tags it JOIN tags t ON t.id = it.tag_id
+            WHERE it.item_id = i.id), ''),
+  COALESCE((SELECT p.name FROM projects p WHERE p.id = i.project_id), ''),
+  CASE WHEN json_valid(i.raw_payload) THEN
+    COALESCE(json_extract(i.raw_payload, '$.state'), '') || ' ' ||
+    COALESCE(json_extract(i.raw_payload, '$.work_item_type'), '') || ' ' ||
+    COALESCE(json_extract(i.raw_payload, '$.assignee.displayName'), '') || ' ' ||
+    COALESCE(json_extract(i.raw_payload, '$.assignee.uniqueName'), '')
+  ELSE '' END
+FROM items i
+"""
+
+
+class SearchMixin:
+    """Full-text index maintenance and ranked search."""
+
+    if TYPE_CHECKING:
+
+        def _require_conn(self) -> aiosqlite.Connection: ...
+
+        def transaction(self) -> _AsyncGeneratorContextManager[aiosqlite.Connection]: ...
+
+        _change_writes: int
+
+    async def fts_status(self) -> FtsStatus:
+        """Item rows vs documents in the search index (docsize holds one row per document)."""
+        conn = self._require_conn()
+        async with conn.execute("SELECT COUNT(*) AS n FROM items") as cur:
+            items = int((await cur.fetchone())["n"])  # type: ignore[index]
+        async with conn.execute("SELECT COUNT(*) AS n FROM items_search_docsize") as cur:
+            indexed = int((await cur.fetchone())["n"])  # type: ignore[index]
+        return FtsStatus(items=items, indexed=indexed)
+
+    async def rebuild_fts(self) -> None:
+        """Re-index every item from scratch (repairs drift between items and the index)."""
+        conn = self._require_conn()
+        await conn.execute("DELETE FROM items_search")
+        await conn.execute(_REINDEX_SQL)
+
+    async def optimize_fts(self) -> None:
+        """Merge FTS segments; keeps queries fast as the index grows."""
+        conn = self._require_conn()
+        await conn.execute("INSERT INTO items_search(items_search) VALUES ('optimize')")
+
+    async def search_item_rows(
+        self,
+        text: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
+    ) -> list[dict[str, Any]]:
+        """Relevance-ranked search over title, body, ids, tags, project and provider metadata.
+
+        FTS5 ``MATCH`` on ``items_search`` with the porter tokenizer. User text is sanitized into
+        quoted prefix terms so FTS query syntax cannot be injected. Exact id / title matches rank
+        first, then bm25 (title and id columns weighted up) with a boost for open and recently
+        updated items. A query with no indexable words (``is:open`` alone) lists matching items
+        newest-first instead.
+        """
+        pairs = await self.search_items_with_snippets(
+            text, limit=limit, offset=offset, source=source, filters=filters
+        )
+        return [row for row, _ in pairs]
+
+    async def search_items_with_snippets(
+        self,
+        text: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
+    ) -> list[tuple[dict[str, Any], str]]:
+        """Like :meth:`search_item_rows` but also returns a highlighted snippet.
+
+        ``[`` / ``]`` mark matched terms. The snippet comes from whichever column matched best,
+        so title-only and id-only matches get one too.
+        """
+        sanitized = _fts_query(text)
+        if not sanitized:
+            rows = await self._list_matching(
+                text, limit=limit, offset=offset, source=source, filters=filters
+            )
+            return [(r, "") for r in rows]
+        conn = self._require_conn()
+        sql = (
+            "SELECT items.*, snippet(items_search, -1, '[', ']', ' ', 12) AS _snippet "
+            "FROM items_search JOIN items ON items.rowid = items_search.rowid "
+            "WHERE items_search MATCH ? AND items.archived = 0 AND items.is_placeholder = 0"
+        )
+        params: list[Any] = [sanitized]
+        if source is not None:
+            sql += " AND items.source = ?"
+            params.append(source)
+        if filters is not None:
+            extra, extra_params = filters.sql("items.")
+            for clause in extra:
+                sql += f" AND {clause}"
+            params.extend(extra_params)
+        raw = text.strip().lower()
+        sql += (
+            " ORDER BY (lower(items.title) = ? OR lower(items.external_id) = ? "
+            "OR lower(items.external_id) LIKE ?) DESC, "
+            "ROUND(bm25(items_search, 5.0, 1.0, 8.0, 2.0, 1.0, 1.0) "
+            "* CASE WHEN items.done = 0 THEN 1.25 ELSE 1.0 END "
+            "- 0.5 / (1.0 + MAX(0.0, julianday('now') - julianday(items.updated_at)) / 30.0), 6), "
+            "items.id "
+            "LIMIT ? OFFSET ?"
+        )
+        params.extend([raw, raw, f"%#{raw.lstrip('#')}", limit, offset])
+        try:
+            async with conn.execute(sql, params) as cur:
+                out: list[tuple[dict[str, Any], str]] = []
+                async for row in cur:
+                    d = dict(row)
+                    snip = str(d.pop("_snippet", "") or "")
+                    out.append((d, snip))
+                return out
+        except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
+            logger.warning("fts_query_failed_falling_back", extra={"q": sanitized})
+        rows = await self._list_matching(
+            text, limit=limit, offset=offset, source=source, filters=filters
+        )
+        return [(r, "") for r in rows]
+
+    async def _list_matching(
+        self,
+        text: str,
+        *,
+        limit: int,
+        source: str | None,
+        offset: int = 0,
+        filters: SearchFilters | None = None,
+    ) -> list[dict[str, Any]]:
+        """Substring match (wildcards in user text escaped) or, with no text, filters only."""
+        conn = self._require_conn()
+        sql = "SELECT * FROM items WHERE archived = 0 AND is_placeholder = 0"
+        params: list[Any] = []
+        if text.strip():
+            escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            like = f"%{escaped}%"
+            sql += " AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
+            params += [like, like]
+        if source is not None:
+            sql += " AND source = ?"
+            params.append(source)
+        if filters is not None:
+            extra, extra_params = filters.sql()
+            for clause in extra:
+                sql += f" AND {clause}"
+            params.extend(extra_params)
+        sql += " ORDER BY updated_at DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+        async with conn.execute(sql, params) as cur:
+            return [dict(row) async for row in cur]
+
+    async def _search_items_like(
+        self,
+        text: str,
+        *,
+        limit: int,
+        source: str | None,
+        offset: int = 0,
+        filters: SearchFilters | None = None,
+    ) -> list[dict[str, Any]]:
+        return await self._list_matching(
+            text, limit=limit, source=source, offset=offset, filters=filters
+        )
