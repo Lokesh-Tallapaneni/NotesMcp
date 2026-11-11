@@ -144,6 +144,7 @@ class SourceCardResponse(BaseModel):
     last_sync_age_secs: int | None
     health: str
     error: str | None
+    unconfigured: bool = False
 
 
 class SyncResultResponse(BaseModel):
@@ -234,6 +235,7 @@ class ActivityEventResponse(BaseModel):
     item_id: str
     title: str
     occurred_at: str
+    actor: str | None = None
 
 
 class RecentActivityResponse(BaseModel):

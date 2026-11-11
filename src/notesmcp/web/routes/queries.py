@@ -223,6 +223,11 @@ async def recent_activity(
     events = await svc.recent_activity(limit=offset + limit + 1)
     window = events[offset : offset + limit]
     truncated = len(events) > offset + limit
+    latest = (
+        await svc.cache.latest_changes([str(e.item_id) for e in window])
+        if isinstance(svc, AggregatorService)
+        else {}
+    )
     return RecentActivityResponse(
         events=[
             ActivityEventResponse(
@@ -230,6 +235,9 @@ async def recent_activity(
                 item_id=str(e.item_id),
                 title=e.title,
                 occurred_at=e.occurred_at.isoformat(),
+                actor=str(latest[str(e.item_id)]["actor_label"])
+                if str(e.item_id) in latest
+                else None,
             )
             for e in window
         ],

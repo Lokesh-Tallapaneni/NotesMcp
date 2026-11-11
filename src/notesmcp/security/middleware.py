@@ -21,6 +21,7 @@ from veloce import JSONResponse, RedirectResponse, Request, Response
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.session import COOKIE_NAME, verify
 from notesmcp.security.settings_store import AppSettings
+from notesmcp.security.trust import peer_may_forward
 
 if TYPE_CHECKING:
     from notesmcp.security.settings_store import AppSettingsStore
@@ -74,13 +75,13 @@ def _client_ip(request: Request, *, trust_proxy: bool) -> str:
     in the chain APPENDS its observed peer), so trusting it would let any
     remote client trivially satisfy an IP allowlist.
     """
-    if trust_proxy:
+    client = getattr(request, "client", None)
+    host = str(getattr(client, "host", None) or "")
+    if trust_proxy and peer_may_forward(host, flag_enabled=True):
         xff: str | None = request.headers.get("x-forwarded-for")
         if xff:
             return xff.rsplit(",", 1)[-1].strip()
-    client = getattr(request, "client", None)
-    host = getattr(client, "host", None)
-    return str(host) if host else ""
+    return host
 
 
 def _ip_allowed(ip: str, allowed_cidrs: tuple[str, ...]) -> bool:

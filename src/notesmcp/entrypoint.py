@@ -54,6 +54,13 @@ _KEEP_ALIVE_SECS = 20
 _MAX_CONCURRENT_CONNECTIONS = 512
 
 
+def _positive_days(raw: str) -> int:
+    days = int(raw)
+    if days < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return days
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Dispatch to stdio (default), web, or doctor based on flags."""
     parser = argparse.ArgumentParser(
@@ -98,7 +105,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Scope for --mint-key (default: write).",
     )
     parser.add_argument(
-        "--expires-days", type=int, default=None, help="Make the --mint-key key expire."
+        "--expires-days",
+        type=_positive_days,
+        default=None,
+        help="Make the --mint-key key expire after this many days (at least 1).",
     )
     args = parser.parse_args(argv)
     if args.mint_key:
@@ -283,7 +293,11 @@ def _run_mint_key(label: str, scope: str = "write", expires_days: int | None = N
         await cache.open()
         await cache.migrate()
         try:
-            expires_at = datetime.now(UTC) + timedelta(days=expires_days) if expires_days else None
+            expires_at = (
+                datetime.now(UTC) + timedelta(days=expires_days)
+                if expires_days is not None
+                else None
+            )
             return (
                 await api_keys.mint(cache, label=label, scope=scope, expires_at=expires_at)
             ).token

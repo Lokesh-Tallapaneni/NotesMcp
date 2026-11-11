@@ -296,3 +296,30 @@ async def test_transactions_do_not_interleave(tmp_path: Path) -> None:
         assert row is not None and row["title"].startswith("t")
     finally:
         await cache.close()
+
+
+# --- API key expiry must be in the future ---------------------------------------------------
+
+
+async def test_mint_rejects_a_key_that_is_already_expired(tmp_path: Path) -> None:
+    from notesmcp.security import api_keys as ak
+
+    cache = UnifiedCache(path=str(tmp_path / "k.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        with pytest.raises(ValueError, match="future"):
+            await ak.mint(cache, label="old", expires_at=datetime.now(UTC) - timedelta(days=1))
+        key = await ak.mint(cache, label="ok", expires_at=datetime.now(UTC) + timedelta(days=1))
+        assert key.token.startswith("nmcp_")
+    finally:
+        await cache.close()
+
+
+@pytest.mark.parametrize("bad", ["0", "-3", "abc"])
+def test_mint_key_cli_rejects_non_positive_expiry(bad: str) -> None:
+    from notesmcp.entrypoint import main
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--mint-key", "x", "--expires-days", bad])
+    assert exit_info.value.code == 2

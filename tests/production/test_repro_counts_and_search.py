@@ -94,8 +94,8 @@ def test_p15_tag_counts_are_exact_beyond_the_old_scan_cap(client: TestClient) ->
 
     svc = client.app.state.service
     asyncio.run(_bulk_insert(svc.cache, 5200, "tag-bulk"))
-    page = client.get("/tags").text
-    assert "5200" in page and "5000<" not in page
+    tags = client.post("/api/list-tags", json={}).json()["tags"]
+    assert [t["item_count"] for t in tags if t["name"]][:1] == [5200]
 
 
 def test_p15_project_counts_are_exact_beyond_the_old_scan_cap(client: TestClient) -> None:
@@ -117,7 +117,8 @@ def test_p15_project_counts_are_exact_beyond_the_old_scan_cap(client: TestClient
         )
 
     asyncio.run(seed())
-    assert "5200" in client.get("/projects").text
+    by_project = client.get("/api/stats").json()["by_project"]
+    assert by_project["p1"]["total"] == 5200
 
 
 def test_p24_search_redirect_round_trips_special_characters(client: TestClient) -> None:

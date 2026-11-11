@@ -125,3 +125,35 @@ def test_p1_refusing_a_public_bind_exits_promptly_instead_of_hanging(tmp_path) -
     assert done.returncode != 0
     assert "refusing to listen" in done.stderr and "--mint-key" in done.stderr
     assert "Traceback" not in done.stderr
+
+
+class _Peer:
+    def __init__(self, host: str) -> None:
+        self.host = host
+
+
+def test_xff_is_ignored_when_the_socket_peer_is_remote_even_with_the_proxy_flag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Remote host connecting directly (no proxy) sends X-Forwarded-For: 127.0.0.1."""
+    from notesmcp.security.api_key_middleware import is_loopback_peer
+
+    monkeypatch.setenv("NOTESMCP_TRUST_PROXY_HEADERS", "1")
+    spoof = {"x-forwarded-for": "127.0.0.1"}
+    assert is_loopback_peer(_Peer("203.0.113.9"), spoof) is False
+    # positive: a same-box proxy (loopback peer) is believed, and sees a remote client
+    assert is_loopback_peer(_Peer("127.0.0.1"), spoof) is True
+    assert is_loopback_peer(_Peer("127.0.0.1"), {"x-forwarded-for": "198.51.100.4"}) is False
+
+
+def test_dashboard_allowlist_ignores_forwarded_for_from_a_remote_peer() -> None:
+    from types import SimpleNamespace
+
+    from notesmcp.security.middleware import _client_ip
+
+    def req(host: str, xff: str) -> SimpleNamespace:
+        return SimpleNamespace(client=_Peer(host), headers={"x-forwarded-for": xff})
+
+    assert _client_ip(req("203.0.113.9", "10.0.0.5"), trust_proxy=True) == "203.0.113.9"
+    assert _client_ip(req("127.0.0.1", "10.0.0.5"), trust_proxy=True) == "10.0.0.5"
+    assert _client_ip(req("127.0.0.1", "10.0.0.5"), trust_proxy=False) == "127.0.0.1"

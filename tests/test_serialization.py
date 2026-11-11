@@ -71,6 +71,7 @@ def test_serialize_source_card_with_last_sync_at() -> None:
         "last_sync_age_secs": 30,
         "health": "green",
         "error": None,
+        "unconfigured": False,
     }
 
 
