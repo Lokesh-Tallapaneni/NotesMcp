@@ -79,6 +79,8 @@ def _pages(note_id: str) -> list[str]:
     return [
         "/today",
         "/tasks",
+        "/inbox",
+        "/search?q=Write",
         "/notes",
         "/upcoming",
         "/archive",

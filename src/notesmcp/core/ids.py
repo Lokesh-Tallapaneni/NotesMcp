@@ -10,7 +10,7 @@ operations layer. Coercion is identity at runtime — a NewType is just ``str``
 
 from typing import NewType
 
-from ulid import ULID
+from notesmcp.core.ulid import new_ulid
 
 ItemId = NewType("ItemId", str)
 ProjectId = NewType("ProjectId", str)
@@ -18,7 +18,7 @@ TagId = NewType("TagId", str)
 
 
 def _new_id() -> str:
-    return str(ULID())
+    return new_ulid()
 
 
 def new_item_id() -> ItemId:

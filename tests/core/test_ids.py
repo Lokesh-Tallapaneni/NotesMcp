@@ -35,3 +35,11 @@ def test_factories_return_typed_ids() -> None:
     assert isinstance(new_item_id(), str)
     assert isinstance(new_project_id(), str)
     assert isinstance(new_tag_id(), str)
+
+
+def test_ids_stay_sortable_when_generated_within_one_millisecond(monkeypatch) -> None:
+    import time
+
+    monkeypatch.setattr(time, "time", lambda: 1_700_000_000.123)
+    ids = [new_item_id() for _ in range(500)]
+    assert ids == sorted(ids) and len(set(ids)) == 500

@@ -13,6 +13,7 @@ from veloce import APIRouter, Depends, Request, Response
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.ids import as_item_id
+from notesmcp.security import api_keys as ak
 from notesmcp.web import task_views
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 
@@ -31,6 +32,7 @@ _ASSETS = (
     "admin.js",
     "graph.js",
     "item.js",
+    "misc.js",
 )
 
 
@@ -127,6 +129,40 @@ async def api_item_view(
 ) -> dict[str, Any]:
     """Item, rendered Markdown body, relationships, links and last change in one call."""
     return await task_views.item_view(svc, item_id)
+
+
+@router.get("/search")
+async def search_page(request: Request, q: str = "") -> Response:
+    return _page(request, "miscpage.html", "Search", "search", q=q)
+
+
+@router.get("/inbox")
+async def inbox_page(request: Request) -> Response:
+    return _page(request, "miscpage.html", "Inbox", "inbox")
+
+
+@router.get("/agents")
+async def agents_page(request: Request) -> Response:
+    return _page(request, "miscpage.html", "Agents", "agents")
+
+
+@router.get("/api/connected-keys")
+async def api_connected_keys(agg: _Agg) -> dict[str, Any]:
+    """Active API keys with their scope, last use and last change (who is connected)."""
+    changes = await agg.cache.last_change_by_actor()
+    keys = [
+        {
+            "label": k.label,
+            "prefix": k.prefix,
+            "scope": k.scope,
+            "last_used_at": k.last_used_at,
+            "expires_at": k.expires_at,
+            "last_change": changes.get(k.prefix),
+        }
+        for k in await ak.list_keys(agg.cache)
+        if k.revoked_at is None and not k.is_expired
+    ]
+    return {"keys": keys}
 
 
 @router.get("/api/nav-counts")

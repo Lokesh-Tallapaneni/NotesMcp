@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-
 from veloce import TestClient
 
 from notesmcp.aggregator.registry import build_sources
@@ -63,36 +61,3 @@ def test_today_renders_the_v3_page() -> None:
     r = c.get("/today", follow_redirects=False)
     assert r.status_code == 200
     assert '<h1 class="page-title">Today</h1>' in r.text
-
-
-def test_inbox_redirects_to_console() -> None:
-    c = _client()
-    r = c.get("/inbox", follow_redirects=False)
-    assert r.status_code in (302, 307)
-    assert "scope=inbox" in r.headers["location"]
-
-
-def test_search_redirects_to_console() -> None:
-    c = _client()
-    r = c.get("/search", params={"q": "anything"}, follow_redirects=False)
-    assert r.status_code in (302, 307)
-    assert "/console" in r.headers["location"]
-    assert "q=anything" in r.headers["location"]
-
-
-def test_search_route_accepts_source_query_param() -> None:
-    svc = asyncio.run(_build_aggregator_with_mixed_items())
-    c = TestClient(create_app(service=svc))
-    r = c.get("/search", params={"q": "rollout", "source": "github"}, follow_redirects=False)
-    assert r.status_code in (302, 307)
-    loc = r.headers["location"]
-    assert "source=github" in loc and "q=rollout" in loc
-
-
-def test_search_route_default_returns_all_sources() -> None:
-    svc = asyncio.run(_build_aggregator_with_mixed_items())
-    c = TestClient(create_app(service=svc))
-    r = c.get("/search", params={"q": "rollout"}, follow_redirects=False)
-    assert r.status_code in (302, 307)
-    # No source param → console shows all sources by default.
-    assert "source=" not in r.headers["location"]

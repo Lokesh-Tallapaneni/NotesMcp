@@ -252,8 +252,9 @@ def test_p12_agents_page_lists_connected_keys_with_their_last_activity(client: T
     writer = _mint(client, "claude-laptop", scope="write")
     _mint(client, "idle-phone", scope="read")
     client.post("/api/items", json={"title": "shared note"}, headers=_bearer(writer))
-    page = client.get("/agents").text
-    assert "Connected keys" in page
-    assert "claude-laptop" in page and "add_item" in page
-    assert "idle-phone" in page and "never used" in page
-    assert "write" in page and "read" in page
+    assert client.get("/agents").status_code == 200
+    keys = {k["label"]: k for k in client.get("/api/connected-keys").json()["keys"]}
+    assert keys["claude-laptop"]["scope"] == "write"
+    assert keys["claude-laptop"]["last_change"]["op"] == "add_item"
+    assert keys["idle-phone"]["scope"] == "read" and keys["idle-phone"]["last_used_at"] is None
+    assert keys["idle-phone"]["last_change"] is None

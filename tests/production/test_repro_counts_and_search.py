@@ -121,13 +121,13 @@ def test_p15_project_counts_are_exact_beyond_the_old_scan_cap(client: TestClient
     assert by_project["p1"]["total"] == 5200
 
 
-def test_p24_search_redirect_round_trips_special_characters(client: TestClient) -> None:
-    query = "a&b #x +y=z"
-    r = client.get("/search", params={"q": query}, follow_redirects=False)
-    assert r.status_code in (302, 307)
-    parsed = parse_qs(urlparse(r.headers["location"]).query)
-    assert parsed["q"] == [query]
-    assert parsed["scope"] == ["today"]
+def test_p24_search_page_round_trips_special_characters_without_injecting_markup(
+    client: TestClient,
+) -> None:
+    query = 'a&b #x +y=z "q" <script>'
+    page = client.get("/search", params={"q": query}).text
+    assert 'value="a&amp;b #x +y=z &#34;q&#34; &lt;script&gt;"' in page
+    assert "<script>" not in page.split('id="q"')[1].split("</form>")[0]
 
 
 def test_p24_cmdk_run_link_round_trips_special_characters(client: TestClient) -> None:

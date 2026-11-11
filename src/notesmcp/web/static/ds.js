@@ -251,7 +251,7 @@
       document.addEventListener("keydown", function (e) {
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
           e.preventDefault();
-          location.href = "/console?focus=search";
+          location.href = "/search";
         }
       });
     }

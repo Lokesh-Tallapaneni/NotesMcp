@@ -1,0 +1,88 @@
+/* Search, Inbox and Agents pages, all fetched from /api/* and rendered in place. */
+(function () {
+  "use strict";
+  var NM = window.NM;
+  var $ = function (id) { return document.getElementById(id); };
+  var host = $("list");
+  var kind = host.getAttribute("data-kind");
+  function fail(e) { $("err").textContent = e.message || String(e); }
+
+  /* ---------------- search ---------------- */
+  function snippet(s) {
+    return NM.esc(s || "").replace(/\[([^\]]+)\]/g, "<mark>$1</mark>");
+  }
+  function doSearch(q) {
+    $("err").textContent = "";
+    if (!q.trim()) { host.innerHTML = '<div class="empty">Type a query.</div>'; return Promise.resolve(); }
+    host.innerHTML = '<div style="padding:16px"><div class="skeleton" style="width:45%"></div></div>';
+    return NM.api("/api/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto", { method: "POST", body: {} }).then(function (d) {
+      var note = d.searched_sources.filter(function (s) { return s.state !== "ok"; }).map(function (s) { return s.name + " is " + s.state; }).join(", ");
+      $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note ? " · " + note + ", so results may be incomplete" : "");
+      var html = d.items.map(function (i) {
+        return '<div class="row" style="padding:10px 14px">' + NM.status(i.done ? "done" : "open") + '<div class="grow"><a class="title" href="/item/' + i.id + '">' + NM.esc(i.title || "(untitled)") + '</a><div class="meta" style="white-space:normal">' + snippet(i.snippet) + "</div></div>" + NM.srcTag(i.source, "") + "</div>";
+      }).join("");
+      if (d.remote_hits && d.remote_hits.length) {
+        html += '<div class="group-head"><span>Found live at the source</span><span class="muted">not imported yet</span></div>' + d.remote_hits.map(function (h) {
+          return '<div class="row" style="padding:10px 14px"><div class="grow"><a class="title" href="' + NM.esc(h.url || "#") + '" target="_blank" rel="noopener noreferrer">' + NM.esc(h.title) + '</a><div class="meta">' + NM.esc(h.source) + " · " + NM.esc(h.external_id || "") + "</div></div></div>";
+        }).join("");
+      }
+      host.innerHTML = html || '<div class="empty">No matches. Check the spelling or sync a source.</div>';
+    }).catch(fail);
+  }
+
+  /* ---------------- inbox ---------------- */
+  function loadInbox() {
+    return Promise.all([NM.api("/api/today-view"), NM.api("/api/nav-counts")]).then(function (r) {
+      var t = r[0], n = r[1], entries = [];
+      n.sources.filter(function (s) { return s.state === "setup" || s.state === "failing" || s.state === "stale"; }).forEach(function (s) {
+        entries.push('<div class="row" style="padding:12px 14px">' + NM.status(s.state === "failing" ? "overdue" : "waiting") + '<div class="grow"><div class="title">' + NM.esc(s.name) + " " + ({ setup: "needs setup", failing: "stopped syncing", stale: "is stale" }[s.state]) + '</div><div class="meta">Open Sources to fix it.</div></div><a class="btn" href="/sources">Open Sources</a></div>');
+      });
+      t.act_now.forEach(function (x) {
+        entries.push('<div class="row" style="padding:12px 14px">' + NM.status(x.status) + '<div class="grow"><a class="title" href="/item/' + x.id + '">' + NM.esc(x.title) + '</a><div class="meta">' + (x.status === "overdue" ? '<span class="due-over">' + x.days_overdue + " days overdue</span>" : "Due today") + " · " + NM.srcTag(x.source, x.ref) + '</div></div><button class="btn" data-done="' + x.id + '">Complete</button></div>');
+      });
+      t.back_from_snooze.forEach(function (x) {
+        entries.push('<div class="row" style="padding:12px 14px">' + NM.status("open") + '<div class="grow"><a class="title" href="/item/' + x.id + '">Back from snooze: ' + NM.esc(x.title) + "</a></div></div>");
+      });
+      $("sub").textContent = entries.length ? entries.length + " thing" + (entries.length === 1 ? "" : "s") + " that need you" : "Nothing needs you right now.";
+      host.innerHTML = entries.join("") || '<div class="empty">All clear.</div>';
+    }).catch(fail);
+  }
+
+  /* ---------------- agents ---------------- */
+  function keysTable(keys) {
+    if (!keys.length) return "";
+    return '<div class="section-head" style="padding:12px 14px 8px"><h2 class="h2">Connected keys</h2></div><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Last used</th><th>Last change</th></tr></thead><tbody>' + keys.map(function (k) {
+      return "<tr><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never used</span>') + "</td><td>" + (k.last_change ? NM.esc(k.last_change.op) + " · " + NM.esc(NM.ago(k.last_change.at)) : '<span class="muted">none</span>') + "</td></tr>";
+    }).join("") + "</tbody></table>";
+  }
+  function loadAgents() {
+    return Promise.all([NM.api("/api/agents/list"), NM.api("/api/connected-keys")]).then(function (r) { var d = r[0];
+      var now = Date.now();
+      $("sub").textContent = d.agents.length + " registered · you are " + d.you;
+      host.innerHTML = d.agents.length ? '<table class="grid"><thead><tr><th>Agent</th><th>Prefix</th><th>Last seen</th><th>Registered</th></tr></thead><tbody>' + d.agents.map(function (a) {
+        var live = now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000;
+        return "<tr><td>" + '<span class="who agent" aria-hidden="true">AI</span> ' + NM.esc(a.display_name) + (a.prefix === d.you ? ' <span class="meta">(you)</span>' : "") + '</td><td class="mono">' + NM.esc(a.prefix) + "</td><td>" + (live ? '<span style="color:var(--positive)">● live</span>' : NM.esc(NM.ago(a.last_seen_at))) + "</td><td>" + NM.esc(NM.ago(a.registered_at)) + "</td></tr>";
+      }).join("") + '</tbody></table>' + keysTable(r[1].keys) + '<p class="meta" style="padding:12px 14px">Mint or revoke the keys agents connect with in <a class="link" href="/settings/api-keys">Settings</a>.</p>' : keysTable(r[1].keys) + '<div class="empty">No agents have registered. An agent calls <span class="mono">agent_register</span> after connecting with a key.</div>';
+    }).catch(fail);
+  }
+
+  var load = { search: function () { return doSearch($("q").value); }, inbox: loadInbox, agents: loadAgents }[kind];
+  if (kind === "search") {
+    $("search-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      history.replaceState(null, "", "/search?q=" + encodeURIComponent($("q").value));
+      doSearch($("q").value);
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-done]");
+    if (!b) return;
+    b.disabled = true;
+    NM.api("/api/items/" + b.getAttribute("data-done") + "/done", { body: {} }).then(function () { NM.toast("Completed"); loadInbox(); NM.refreshNav(); }).catch(function (err) { b.disabled = false; fail(err); });
+  });
+  load();
+  if (kind !== "search") {
+    var refresh = NM.live(load, 60000);
+    document.addEventListener("nm:changed", refresh);
+  }
+})();
