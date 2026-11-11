@@ -37,7 +37,7 @@ SSE_HEARTBEAT_SECS = 30.0
 # webhooks would otherwise create one task per delivery with no ceiling —
 # gate acquisition inside the wrapped coroutine keeps the fleet bounded
 # without stalling the request that scheduled it.
-_BG_CONCURRENCY: Final[int] = 8
+BG_CONCURRENCY: Final[int] = 8
 
 
 def _log_task_exception(t: asyncio.Task[Any]) -> None:
@@ -63,8 +63,6 @@ def _spawn_bg(app: Veloce, coro: Awaitable[Any]) -> asyncio.Task[Any]:
     The semaphore + task set live on ``app.state`` so multiple registered
     modules (webhooks, sources, dashboard) share one bounded fleet.
     """
-    if not hasattr(app.state, "bg_semaphore"):
-        app.state.bg_semaphore = asyncio.Semaphore(_BG_CONCURRENCY)
 
     async def _gated() -> Any:
         async with app.state.bg_semaphore:
@@ -134,4 +132,4 @@ async def api_events(agg: Annotated[AggregatorService, Depends(get_aggregator)])
     )
 
 
-__all__ = ["SSE_HEARTBEAT_SECS", "_BG_CONCURRENCY", "_spawn_bg", "router"]
+__all__ = ["BG_CONCURRENCY", "SSE_HEARTBEAT_SECS", "_spawn_bg", "router"]

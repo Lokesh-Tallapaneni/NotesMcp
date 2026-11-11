@@ -14,6 +14,7 @@ from veloce import APIRouter, Depends, Request, Response
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.ids import as_item_id
 from notesmcp.security import api_keys as ak
+from notesmcp.web import state as app_state
 from notesmcp.web import task_views
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 
@@ -43,7 +44,7 @@ def _asset_version() -> str:
 
 
 def _page(request: Request, template: str, title: str, nav: str, **extra: Any) -> Response:
-    resp: Response = request.app.state.templates.TemplateResponse(
+    resp: Response = app_state.templates(request).TemplateResponse(
         template,
         {"request": request, "view_title": title, "nav": nav, "asset_v": _asset_version(), **extra},
     )

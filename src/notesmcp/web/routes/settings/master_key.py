@@ -10,6 +10,7 @@ from veloce import APIRouter, Depends, RedirectResponse, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.security.session import COOKIE_NAME
+from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.routes.settings.security import _current_master_key, settings_error
 
@@ -20,8 +21,8 @@ router = APIRouter(tags=["settings", "master-key"])
 
 @router.get("/settings/security/master-key")
 async def master_key_get(request: Request) -> Any:
-    mk_obj = getattr(request.app.state, "master_key", None)
-    return request.app.state.templates.TemplateResponse(
+    mk_obj = app_state.master_key(request)
+    return app_state.templates(request).TemplateResponse(
         "settings/master_key.html",
         {
             "request": request,
@@ -39,7 +40,7 @@ async def master_key_post(
 ) -> Any:
     from notesmcp.credentials.master_key import MasterKey, rotate_to
 
-    templates = request.app.state.templates
+    templates = app_state.templates(request)
     store = svc.credential_store
     if store.is_locked:
         return settings_error(
@@ -52,7 +53,7 @@ async def master_key_post(
     new_key = (form.get("new_key") or "").strip()
     confirm = (form.get("confirm") or "").strip()
     existing = _current_master_key(request)
-    mk_obj = getattr(request.app.state, "master_key", None)
+    mk_obj = app_state.master_key(request)
     ctx = {
         "request": request,
         "master_key_source": getattr(mk_obj, "source", "env"),
@@ -77,7 +78,7 @@ async def master_key_post(
     path = rotate_to(new_key=new_key)
     # Replace the in-memory MasterKey so subsequent logins use the new key and
     # downgrade the source to "file" (no longer the auto-generated banner).
-    request.app.state.master_key = MasterKey(value=new_key, source="file", path=path)
+    app_state.set_master_key(request, MasterKey(value=new_key, source="file", path=path))
     logger.info(
         "master_key_rotated_via_ui",
         extra={"path": str(path), "credentials_re_encrypted": rotated},

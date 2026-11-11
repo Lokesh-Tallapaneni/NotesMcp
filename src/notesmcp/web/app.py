@@ -40,6 +40,7 @@ from notesmcp.web.guards import WriteService
 from notesmcp.web.routes import agents_ws as routes_agents_ws
 from notesmcp.web.routes import main as routes_main
 from notesmcp.web.routes import settings as routes_settings
+from notesmcp.web.routes.events import BG_CONCURRENCY
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +163,7 @@ class _AppStateTemplates(Jinja2Templates):
         media_type: str | None = None,
         background: Any = None,
     ) -> Response:
-        mk = getattr(self._app.state, "master_key", None)
+        mk = self._app.state.get("master_key")
         context.setdefault("master_key_source", getattr(mk, "source", None))
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
         # Templates get ``request``/``csp_nonce`` from Veloce 0.14+; the CSRF
@@ -446,12 +447,12 @@ def create_app(
             # Drain any in-flight background tasks (sync-all, webhook-triggered
             # syncs, dashboard on-access kicks) BEFORE closing the adapter so
             # they don't get killed mid-write against a torn-down DB handle.
-            bg: set[Any] = getattr(app.state, "bg_tasks", set())
+            bg: set[Any] = app.state.get("bg_tasks") or set()
             if bg:
                 for t in list(bg):
                     t.cancel()
                 await asyncio.gather(*list(bg), return_exceptions=True)
-            svc = getattr(app.state, "service", None)
+            svc = app.state.get("service")
             if svc is not None:
                 if isinstance(svc, AggregatorService):
                     await svc.stop_background_sync()
@@ -497,6 +498,7 @@ def create_app(
     app.state.wake_registry = _WakeRegistry()
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()
+    app.state.bg_semaphore = asyncio.Semaphore(BG_CONCURRENCY)
     app.mount_static(prefix="/static", directory=str(_STATIC_DIR))
 
     _build_middleware_stack(app, service)

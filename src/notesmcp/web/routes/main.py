@@ -35,7 +35,7 @@ from notesmcp.web.routes import (
 
 # Re-exports for callers (and tests) that reach for module-level state by
 # its historical location. New code should import from the owning module.
-from notesmcp.web.routes.events import _BG_CONCURRENCY, SSE_HEARTBEAT_SECS, _spawn_bg
+from notesmcp.web.routes.events import BG_CONCURRENCY, SSE_HEARTBEAT_SECS, _spawn_bg
 from notesmcp.web.routes.sources import _AZURE_ATTACHMENT_QS_WHITELIST, _sniff_image_type
 from notesmcp.web.routes.webhooks import (
     _WEBHOOK_DELIVERY_CAP,
@@ -77,10 +77,10 @@ router.include_router(tags.router)
 
 
 __all__ = [
+    "BG_CONCURRENCY",
     "SSE_HEARTBEAT_SECS",
     "WEBHOOK_MAX_BODY_BYTES",
     "_AZURE_ATTACHMENT_QS_WHITELIST",
-    "_BG_CONCURRENCY",
     "_WEBHOOK_DELIVERY_CAP",
     "_WEBHOOK_DELIVERY_SEEN",
     "_sniff_image_type",

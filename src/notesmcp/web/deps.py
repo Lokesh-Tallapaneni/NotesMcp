@@ -83,7 +83,7 @@ def get_cache_and_wake(request: Request) -> tuple[UnifiedCache, WakeRegistry]:
     it).
     """
     agg = get_aggregator(request)
-    wake = getattr(request.app.state, "wake_registry", None)
+    wake = request.app.state.get("wake_registry")
     if wake is None:
         raise AdapterError(
             backend="agents",

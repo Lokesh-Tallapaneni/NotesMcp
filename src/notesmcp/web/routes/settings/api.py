@@ -19,6 +19,7 @@ from notesmcp.core.errors import ConfigError, ValidationError
 from notesmcp.credentials.trial import trial_health_check
 from notesmcp.security import api_keys as ak
 from notesmcp.security.settings_store import AppSettings
+from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.routes.settings.security import _current_master_key
 from notesmcp.web.routes.settings.sources import _schema_for
@@ -110,7 +111,7 @@ def _security_payload(cfg: AppSettings) -> dict[str, Any]:
 
 
 def _store(request: Request) -> Any:
-    store = getattr(request.app.state, "app_settings_store", None)
+    store = app_state.settings_store(request)
     if store is None:
         raise ConfigError("Access control is unavailable in this configuration.")
     return store
@@ -212,7 +213,7 @@ async def settings_keys_revoke(svc: _Agg, prefix: str) -> dict[str, Any]:
 
 @router.get("/api/settings/master-key")
 async def settings_master_key_get(request: Request) -> dict[str, Any]:
-    mk = getattr(request.app.state, "master_key", None)
+    mk = app_state.master_key(request)
     return {
         "source": getattr(mk, "source", "env"),
         "path": str(getattr(mk, "path", "") or ""),
@@ -242,7 +243,7 @@ async def settings_master_key_rotate(
         raise ValidationError(field="new_key", reason="identical to the current key")
     await store.rotate_master_key(new_key=new_key)
     path = rotate_to(new_key=new_key)
-    request.app.state.master_key = MasterKey(value=new_key, source="file", path=path)
+    app_state.set_master_key(request, MasterKey(value=new_key, source="file", path=path))
     return {"ok": True, "relogin": True}
 
 
