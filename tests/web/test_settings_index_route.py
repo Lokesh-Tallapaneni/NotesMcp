@@ -17,15 +17,18 @@ def test_settings_renders_with_session(authed_client: TestClient) -> None:
     assert "Settings" in r.text
 
 
-def test_settings_shows_source_cards(authed_client: TestClient) -> None:
-    """The 'local' source card always renders — it's the only registered source in the fixture."""
+def test_settings_page_is_a_shell_with_a_csrf_meta(authed_client: TestClient) -> None:
     r = authed_client.get("/settings")
     assert r.status_code == 200
-    assert 'data-section="source-local"' in r.text
+    assert 'name="csrf"' in r.text and "/static/settings.js?v=" in r.text
 
 
-def test_settings_shows_locked_banner_when_store_locked(authed_client: TestClient) -> None:
-    """Fixture builds the store with master_key=None so the banner must render."""
-    r = authed_client.get("/settings")
-    assert r.status_code == 200
-    assert "Credential store locked" in r.text
+def test_settings_sources_api_lists_cards_and_the_locked_flag(authed_client: TestClient) -> None:
+    data = authed_client.get("/api/settings/sources").json()
+    assert data["locked"] is True
+    assert [s["name"] for s in data["sources"]] == ["local"]
+
+
+def test_settings_api_requires_a_session(client: TestClient) -> None:
+    r = client.get("/api/settings/sources", follow_redirects=False)
+    assert r.status_code == 303 and "/settings/login" in r.headers["location"]

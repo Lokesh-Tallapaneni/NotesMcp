@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from veloce import APIRouter
 
-from notesmcp.web.routes.settings import api_keys, master_key, security, sources
+from notesmcp.web.routes.settings import api, api_keys, master_key, security, sources
 from notesmcp.web.routes.settings.security import (
     _LOGIN_BACKOFF_CAP_SECS,
     _LOGIN_FAILURES,
@@ -35,6 +35,7 @@ router.include_router(security.router)
 router.include_router(sources.router)
 router.include_router(master_key.router)
 router.include_router(api_keys.router)
+router.include_router(api.router)
 
 
 __all__ = [

@@ -33,6 +33,7 @@ _ASSETS = (
     "graph.js",
     "item.js",
     "misc.js",
+    "settings.js",
 )
 
 

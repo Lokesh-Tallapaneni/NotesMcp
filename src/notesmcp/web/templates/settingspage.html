@@ -1,0 +1,18 @@
+{% extends "shell.html" %}
+{% block head %}<meta name="csrf" content="{{ csrf_token }}">{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><h1 class="page-title">Settings</h1><p class="page-sub">Sources, access control, API keys and the master key.</p></div>
+</header>
+<div class="tabs" role="tablist" id="tabs" aria-label="Settings sections">
+  <button type="button" class="tab" role="tab" data-tab="sources" aria-selected="true">Sources</button>
+  <button type="button" class="tab" role="tab" data-tab="access" aria-selected="false">Access</button>
+  <button type="button" class="tab" role="tab" data-tab="keys" aria-selected="false">API keys</button>
+  <button type="button" class="tab" role="tab" data-tab="master" aria-selected="false">Master key</button>
+  <button type="button" class="tab" role="tab" data-tab="appearance" aria-selected="false">Appearance</button>
+</div>
+<div id="err" class="due-over" role="alert" style="margin:12px 0 0"></div>
+<div id="ok" class="meta" role="status" style="margin:8px 0;color:var(--positive)"></div>
+<section id="pane" style="margin-top:16px;max-width:760px" aria-live="polite"></section>
+{% endblock %}
+{% block scripts %}<script src="/static/settings.js?v={{ asset_v }}"></script>{% endblock %}
