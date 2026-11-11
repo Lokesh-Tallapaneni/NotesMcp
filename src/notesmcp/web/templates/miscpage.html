@@ -1,0 +1,20 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1 class="page-title">{{ view_title }}</h1>
+    <p class="page-sub" id="sub">{% if nav == 'search' %}Search titles, notes, ids and tags. Try <span class="mono">is:open #q4 project:Checkout</span>.{% else %}Loading…{% endif %}</p>
+  </div>
+</header>
+{% if nav == 'search' %}
+<form id="search-form" role="search" style="display:flex;gap:8px;margin-bottom:16px">
+  <input class="field" id="q" name="q" type="search" value="{{ q }}" placeholder="Search" aria-label="Search" style="flex:1;height:40px" autocomplete="off" autofocus>
+  <button class="btn primary" type="submit" style="height:40px">Search</button>
+</form>
+{% endif %}
+<div id="err" class="due-over" role="alert"></div>
+<section class="panel" style="overflow:hidden" aria-live="polite">
+  <div id="list" data-kind="{{ nav }}"><div class="empty">{% if nav == 'search' %}Type a query.{% else %}Loading…{% endif %}</div></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/misc.js?v={{ asset_v }}"></script>{% endblock %}

@@ -61,12 +61,6 @@ def _console_redirect(
     return RedirectResponse("/console?" + urlencode(params), status_code=307)
 
 
-@router.get("/inbox")
-async def inbox(request: Request, source: str | None = None) -> RedirectResponse:
-    """Legacy /inbox URL — 307 to the console with scope=inbox."""
-    return _console_redirect("inbox", source=source)
-
-
 @router.get("/project/{project_id}")
 async def project(request: Request, project_id: str, source: str | None = None) -> RedirectResponse:
     """Legacy /project/{id} URL — 307 to the console filtered to that project."""
@@ -77,18 +71,6 @@ async def project(request: Request, project_id: str, source: str | None = None) 
 async def tag(request: Request, name: str, source: str | None = None) -> RedirectResponse:
     """Legacy /tag/{name} URL — 307 to the console filtered to that tag."""
     return _console_redirect("today", tag=name, source=source)
-
-
-@router.get("/search")
-async def search(request: Request, q: str = "", source: str | None = None) -> RedirectResponse:
-    """Search is the console with a query bound. Redirect for consistency.
-
-    Users get the rank column, filter chips, drawer, keyboard nav, and the
-    KPI rail for free — one view, one interaction model. The old /search
-    view rendering index.html is retired to avoid two ways to do the same
-    thing.
-    """
-    return _console_redirect("today", source=source, q=q)
 
 
 @router.get("/source/{name}")

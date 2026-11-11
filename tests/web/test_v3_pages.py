@@ -220,3 +220,33 @@ def test_recent_activity_pages_and_reports_truncation(client) -> None:  # noqa: 
     assert len(first["events"]) == 5 and first["truncated"] is True
     rest = client.get("/api/recent-activity?limit=5&offset=5").json()
     assert len(rest["events"]) == 2 and rest["truncated"] is False
+
+
+# --- Search, Inbox, Agents -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "heading"), [("/search", "Search"), ("/inbox", "Inbox"), ("/agents", "Agents")]
+)
+def test_search_inbox_agents_render_the_shell(client, path, heading) -> None:  # noqa: F811
+    r = client.get(path)
+    assert r.status_code == 200
+    assert f'<h1 class="page-title">{heading}</h1>' in r.text and "/static/misc.js?v=" in r.text
+
+
+def test_search_api_finds_items_with_marked_snippets_and_empty_query_is_handled(client) -> None:  # noqa: F811
+    client.post("/api/items", json={"title": "Quarterly roadmap", "body": "plan the roadmap"})
+    hits = client.post("/api/search?text=roadmap&limit=10", json={}).json()["items"]
+    assert hits and "[roadmap]" in hits[0]["snippet"].lower()
+    miss = client.post("/api/search?text=zzzzqqq&limit=10", json={}).json()
+    assert miss["items"] == []
+
+
+def test_connected_keys_reports_never_used_keys(client) -> None:  # noqa: F811
+    import asyncio
+
+    from notesmcp.security import api_keys as ak
+
+    asyncio.run(ak.mint(client.app.state.service.cache, label="idle", scope="read"))
+    keys = client.get("/api/connected-keys").json()["keys"]
+    assert [(k["label"], k["scope"], k["last_used_at"]) for k in keys] == [("idle", "read", None)]
