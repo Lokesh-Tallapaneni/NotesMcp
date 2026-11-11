@@ -142,6 +142,11 @@ async def inbox_page(request: Request) -> Response:
     return _page(request, "miscpage.html", "Inbox", "inbox")
 
 
+@router.get("/welcome")
+async def welcome_page(request: Request) -> Response:
+    return _page(request, "miscpage.html", "Welcome", "welcome")
+
+
 @router.get("/agents")
 async def agents_page(request: Request) -> Response:
     return _page(request, "miscpage.html", "Agents", "agents")

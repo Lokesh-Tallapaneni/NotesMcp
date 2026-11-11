@@ -85,7 +85,27 @@
     }).catch(fail);
   }
 
-  var load = { search: function () { return doSearch($("q").value); }, inbox: loadInbox, agents: loadAgents }[kind];
+  /* ---------------- welcome ---------------- */
+  function loadWelcome() {
+    return Promise.all([NM.api("/api/nav-counts"), NM.api("/api/connected-keys")]).then(function (r) {
+      var n = r[0], keys = r[1].keys;
+      var items = n.tasks + n.notes;
+      var remote = n.sources.filter(function (s) { return s.remote && s.state !== "setup"; }).length;
+      var steps = [
+        { done: items > 0, title: "Write your first note or task", body: "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
+        { done: remote > 0, title: "Connect a source", body: "Pull in GitHub issues, Azure DevOps work items, Notion pages or Todoist tasks.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a>' },
+        { done: keys.length > 0, title: "Give an agent a key", body: "Agents connect over MCP with an API key and show up under Agents.", cta: '<a class="btn" href="/settings?tab=keys">Create a key</a>' },
+        { done: false, title: "Jump anywhere with ⌘K", body: "Search items, tags and pages from one box.", cta: '<a class="btn" href="/today">Go to Today</a>' },
+      ];
+      var finished = steps.filter(function (s) { return s.done; }).length;
+      $("sub").textContent = finished + " of " + steps.length + " done";
+      host.innerHTML = steps.map(function (s, i) {
+        return '<div class="row" style="padding:14px">' + NM.status(s.done ? "done" : "open") + '<div class="grow"><div class="title">' + (i + 1) + ". " + NM.esc(s.title) + '</div><div class="meta">' + NM.esc(s.body) + "</div></div>" + (s.done ? '<span class="meta">Done</span>' : s.cta) + "</div>";
+      }).join("");
+    }).catch(fail);
+  }
+
+  var load = { welcome: loadWelcome, search: function () { return doSearch($("q").value); }, inbox: loadInbox, agents: loadAgents }[kind];
   if (kind === "search") {
     $("search-form").addEventListener("submit", function (e) {
       e.preventDefault();

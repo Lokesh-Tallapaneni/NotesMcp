@@ -42,7 +42,7 @@
   function render(d) {
     $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     $("act-n").textContent = d.act_now.length + " item" + (d.act_now.length === 1 ? "" : "s");
-    $("act").innerHTML = d.act_now.length ? d.act_now.map(function (t) { return taskRow(t, true); }).join("") : empty("Nothing due. Enjoy the quiet.");
+    $("act").innerHTML = d.act_now.length ? d.act_now.map(function (t) { return taskRow(t, true); }).join("") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.');
 
     var chain = d.holding_up.slice().reverse();
     if (chain.length > 1) {

@@ -77,6 +77,7 @@ async def api_cmdk(
         ("agents", "Agents", "/agents"),
         ("sources", "Sources", "/sources"),
         ("archive", "Archive", "/archive"),
+        ("welcome", "Get started", "/welcome"),
         ("settings", "Settings", "/settings"),
     ]
     ql = q.lower()
