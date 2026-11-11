@@ -544,12 +544,9 @@ async def update_item(
     if expected is not None:
         # Verify against the current row up front so a stale caller changes nothing at all.
         agg = require_aggregator(svc, what="expected_updated_at")
-        if title is None and body is None and is_task is None:
-            await agg.update_item(iid, expected_updated_at=expected)
-        else:
-            item = await agg.update_item(
-                iid, title=title, body=body, is_task=is_task, expected_updated_at=expected
-            )
+        item = await agg.update_item(
+            iid, title=title, body=body, is_task=is_task, expected_updated_at=expected
+        )
     elif title is not None or body is not None or is_task is not None:
         item = await svc.update_item(iid, title=title, body=body, is_task=is_task)
     if due is not None or clear_due:

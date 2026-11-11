@@ -21,12 +21,16 @@ from notesmcp.aggregator.service import (
 )
 from notesmcp.core.errors import ValidationError
 from notesmcp.operations.serialization import (
-    item_query_from_request,
     serialize_agent_context,
     serialize_bulk_result,
     serialize_source_card,
     serialize_sync_result,
 )
+from notesmcp.web.schemas import ItemQueryRequest
+
+
+def _to_domain(payload: dict) -> tuple:
+    return ItemQueryRequest(**payload).to_domain()
 
 
 def _empty_counts() -> AgentContextCounts:
@@ -143,8 +147,8 @@ def test_serialize_agent_context_empty() -> None:
     assert out["counts"]["sources_grey"] == 0
 
 
-def test_item_query_from_request_defaults_match_prior_query_from_dict() -> None:
-    query, source = item_query_from_request({})
+def test_item_query_request_defaults_match_prior_query_from_dict() -> None:
+    query, source = _to_domain({})
     assert source is None
     assert query.project_id is None
     assert query.tag_ids == frozenset()
@@ -161,38 +165,38 @@ def test_item_query_from_request_defaults_match_prior_query_from_dict() -> None:
     assert query.order == "desc"
 
 
-def test_item_query_from_request_extracts_source_separately() -> None:
-    query, source = item_query_from_request({"source": "github", "project_id": "p1", "limit": 10})
+def test_item_query_request_extracts_source_separately() -> None:
+    query, source = _to_domain({"source": "github", "project_id": "p1", "limit": 10})
     assert source == "github"
     assert query.project_id == "p1"
     assert query.limit == 10
 
 
-def test_item_query_from_request_parses_due_before_via_parse_when() -> None:
-    query, _ = item_query_from_request({"due_before": "2026-06-19T00:00:00+00:00"})
+def test_item_query_request_parses_due_before_via_parse_when() -> None:
+    query, _ = _to_domain({"due_before": "2026-06-19T00:00:00+00:00"})
     assert query.due_before == datetime(2026, 6, 19, tzinfo=UTC)
 
 
-def test_item_query_from_request_tag_ids_to_frozenset() -> None:
-    query, _ = item_query_from_request({"tag_ids": ["a", "b", "a"]})
+def test_item_query_request_tag_ids_to_frozenset() -> None:
+    query, _ = _to_domain({"tag_ids": ["a", "b", "a"]})
     assert query.tag_ids == frozenset({"a", "b"})
 
 
-def test_item_query_from_request_rejects_unknown_order_by() -> None:
+def test_item_query_request_rejects_unknown_order_by() -> None:
     with pytest.raises(ValidationError) as exc_info:
-        item_query_from_request({"order_by": "priority"})
+        _to_domain({"order_by": "priority"})
     assert exc_info.value.field == "order_by"
     assert "priority" in exc_info.value.reason
 
 
-def test_item_query_from_request_rejects_unknown_order() -> None:
+def test_item_query_request_rejects_unknown_order() -> None:
     with pytest.raises(ValidationError) as exc_info:
-        item_query_from_request({"order": "sideways"})
+        _to_domain({"order": "sideways"})
     assert exc_info.value.field == "order"
     assert "sideways" in exc_info.value.reason
 
 
-def test_item_query_from_request_accepts_all_documented_order_by_values() -> None:
+def test_item_query_request_accepts_all_documented_order_by_values() -> None:
     for value in ("created", "updated", "due", "title"):
-        query, _ = item_query_from_request({"order_by": value})
+        query, _ = _to_domain({"order_by": value})
         assert query.order_by == value
