@@ -26,6 +26,7 @@ import httpx
 
 from notesmcp.adapters.todoist.client import _TodoistClient
 from notesmcp.aggregator.provider import (
+    Comment,
     HealthCheck,
     RemoteHit,
     SourceStatus,
@@ -365,6 +366,27 @@ class TodoistSource:
         await apply_relations(
             self._cache, source=self.name, item_id=item_id, refs=_extract_relations(task)
         )
+
+    async def list_comments(
+        self, *, external_id: str, external_url: str | None, limit: int
+    ) -> list[Comment]:
+        """Task comments (``GET /api/v1/comments?task_id=``), oldest first."""
+        await self._ensure_open()
+        resp = await self._client.request(
+            "GET", "/api/v1/comments", params={"task_id": external_id, "limit": limit}
+        )
+        if resp.status_code == 404:
+            raise NotFoundError(f"todoist task not found: {external_id}")
+        if resp.status_code != 200:
+            raise AdapterError(backend=self.name, message=f"comments failed: {resp.status_code}")
+        return [
+            Comment(
+                author=str(c.get("posted_by_id") or c.get("user_id") or "unknown"),
+                body=str(c.get("content") or ""),
+                created_at=str(c.get("posted_at") or ""),
+            )
+            for c in resp.json().get("results", [])[:limit]
+        ]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
         """Live keyword search with the filter ``search: <words>`` (``GET /api/v1/tasks/filter``).

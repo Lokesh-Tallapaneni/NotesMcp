@@ -25,6 +25,7 @@ import httpx
 
 from notesmcp.adapters.notion.client import _NotionClient
 from notesmcp.aggregator.provider import (
+    Comment,
     HealthCheck,
     RemoteHit,
     SourceStatus,
@@ -520,6 +521,36 @@ class NotionSource:
                 blocks=_relation_refs(props, self._blocking_prop),
             ),
         )
+
+    async def list_comments(
+        self, *, external_id: str, external_url: str | None, limit: int
+    ) -> list[Comment]:
+        """Page comments (``GET /v1/comments?block_id=``); needs the comment-read capability."""
+        await self._ensure_open()
+        resp = await self._client.get(
+            f"/v1/comments?block_id={external_id}&page_size={min(limit, 100)}"
+        )
+        if resp.status_code == 404:
+            raise NotFoundError(f"notion page not found: {external_id}")
+        if resp.status_code == 403:
+            raise AdapterError(
+                backend=self.name,
+                message="the integration lacks the 'read comments' capability",
+            )
+        if resp.status_code != 200:
+            raise AdapterError(backend=self.name, message=f"comments failed: {resp.status_code}")
+        return [
+            Comment(
+                author=str(
+                    (c.get("created_by") or {}).get("name")
+                    or (c.get("created_by") or {}).get("id")
+                    or "unknown"
+                ),
+                body="".join(str(t.get("plain_text") or "") for t in c.get("rich_text", [])),
+                created_at=str(c.get("created_time") or ""),
+            )
+            for c in resp.json().get("results", [])[:limit]
+        ]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
         """Live title search (``POST /v1/search``), keeping pages of the configured database."""

@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- **`get_comments`** (`GET /api/items/{id}/comments`, MCP tool): the provider's comment thread for an item, read live from GitHub issues, Azure DevOps work items, Notion pages (needs the read-comments capability) and Todoist tasks; local notes return an empty list. The Item page shows it.
 - **Group-by summaries** (`POST /api/summarize`, MCP tool `summarize`): counts grouped by one or two of source, project, status, assignee, tag, due week, created month and done week, in one SQL `GROUP BY`, with named buckets for missing values. Insights has a Group by control. Polars was measured and rejected for the request path (see the pr-reviews note).
 - **Command palette** (⌘K / Ctrl+K and the sidebar button): jump to any page, or search items, `#tags` and `project:` from anywhere, fed by `/api/cmdk`.
 

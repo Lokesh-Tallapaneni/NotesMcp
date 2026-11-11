@@ -47,8 +47,18 @@
       section("Mentioned in", inc.map(function (l) { return '<div style="padding:4px 0"><a class="link" href="/item/' + l.item_id + '">' + NM.esc(l.item_title || l.item_id) + "</a></div>"; }));
   }
 
+  function loadComments() {
+    if (v.source === "local") { $("comments").hidden = true; return; }
+    NM.api("/api/items/" + id + "/comments").then(function (c) {
+      $("comments").hidden = false;
+      $("cm-list").innerHTML = c.comments.length ? c.comments.map(function (m) {
+        return '<div class="row" style="align-items:flex-start;padding:10px 0"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div style="white-space:pre-wrap">' + NM.esc(m.body) + "</div></div></div>";
+      }).join("") : '<p class="muted">No comments yet.</p>';
+    }).catch(function (e) { $("comments").hidden = false; $("cm-list").innerHTML = '<p class="muted">Could not load comments: ' + NM.esc(e.message) + "</p>"; });
+  }
+
   function load() {
-    return NM.api("/api/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); NM.api("/api/items/" + id + "/history?limit=5").then(function (h) {
+    return NM.api("/api/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); loadComments(); NM.api("/api/items/" + id + "/history?limit=5").then(function (h) {
       $("hist").innerHTML = h.changes.length ? "<h3 style='margin:14px 0 4px;font-size:13px;color:var(--ink)'>History</h3>" + h.changes.map(function (c) { return "<div>" + NM.esc(c.actor) + " · " + NM.esc(c.op) + " · " + NM.esc(NM.ago(c.at)) + "</div>"; }).join("") : "";
     }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });
   }

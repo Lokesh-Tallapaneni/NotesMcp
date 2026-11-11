@@ -138,6 +138,24 @@ class RemoteSearchableSource(Protocol):
     async def import_remote(self, external_id: str) -> str: ...
 
 
+@dataclass(frozen=True, slots=True)
+class Comment:
+    """One comment on a provider item."""
+
+    author: str
+    body: str
+    created_at: str
+
+
+@runtime_checkable
+class CommentReadableSource(Protocol):
+    """A source that can read the comment thread of one of its items."""
+
+    async def list_comments(
+        self, *, external_id: str, external_url: str | None, limit: int
+    ) -> list[Comment]: ...
+
+
 @runtime_checkable
 class WritableSource(Protocol):
     """A source that can push edits back to the remote system."""
@@ -190,6 +208,8 @@ class WebhookAcceptingSource(Protocol):
 
 __all__ = [
     "LOCAL_SOURCE",
+    "Comment",
+    "CommentReadableSource",
     "HealthCheck",
     "HealthLight",
     "LabelableSource",
