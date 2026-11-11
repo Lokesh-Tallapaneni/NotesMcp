@@ -61,7 +61,16 @@ def _timed(client: TestClient, path: str) -> tuple[float, int, str]:
     return time.monotonic() - started, response.status_code, response.text
 
 
-@pytest.mark.parametrize("path", ["/dashboard", "/tags", "/projects", "/console?scope=inbox"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/stats",
+        "/api/tasks-view",
+        "/api/today-view",
+        "/api/graph-view",
+        "/api/nav-counts",
+    ],
+)
 def test_pages_render_quickly_with_thousands_of_items(loaded: TestClient, path: str) -> None:
     elapsed, status, _ = _timed(loaded, path)
     assert status == 200
@@ -72,7 +81,11 @@ def test_counts_stay_exact_past_the_old_scan_caps(loaded: TestClient) -> None:
     stats = loaded.get("/api/stats").json()
     assert stats["total"] == ITEMS
     assert ITEMS // 2 in {p["total"] for p in stats["by_project"].values()}
-    assert str(ITEMS) in _timed(loaded, "/dashboard")[2]
+    assert (
+        loaded.get("/api/nav-counts").json()["tasks"]
+        + loaded.get("/api/nav-counts").json()["notes"]
+        == ITEMS
+    )
 
 
 def test_deep_search_pages_cost_the_same_as_the_first(loaded: TestClient) -> None:
@@ -103,7 +116,14 @@ async def test_concurrent_requests_against_a_live_server_all_succeed() -> None:
         [(f"C{i:05d}", f"C{i:05d}", f"item {i}") for i in range(3000)],
     )
     await conn.execute("COMMIT")
-    paths = ["/dashboard", "/tags", "/projects", "/api/sources", "/healthz", "/readyz"] * 5
+    paths = [
+        "/api/stats",
+        "/api/tasks-view",
+        "/api/today-view",
+        "/api/nav-counts",
+        "/healthz",
+        "/readyz",
+    ] * 5
     async with (
         LiveServer(create_app(service=svc)) as server,
         httpx.AsyncClient(base_url=f"http://{server.authority}", timeout=30) as http,

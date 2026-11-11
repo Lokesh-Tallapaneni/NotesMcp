@@ -17,12 +17,11 @@ from notesmcp.web.routes import (
     agent_messaging,
     backends,
     bulk,
-    console,
-    dashboard,
     dependencies,
     events,
     items,
     links,
+    palette,
     projects,
     queries,
     remote,
@@ -54,9 +53,8 @@ async def root() -> RedirectResponse:
 
 # HTML + streaming surfaces (public-facing pages, dashboard, SSE, webhooks).
 router.include_router(events.router)
-router.include_router(dashboard.router)
 router.include_router(webhooks.router)
-router.include_router(console.router)
+router.include_router(palette.router)
 router.include_router(v3_pages.router)
 
 # JSON + MCP tool surfaces (formerly ``notesmcp.operations.*``). Every route

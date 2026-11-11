@@ -22,7 +22,7 @@ def _client_with_auto_master_key(tmp_path: Path) -> TestClient:
 # /today, /inbox, /source/{name} now 307-redirect into /console. The banner
 # is included on the destination console/dashboard pages, which is what
 # actually renders in the operator's browser after the redirect.
-@pytest.mark.parametrize("path", ["/console", "/dashboard"])
+@pytest.mark.parametrize("path", ["/today", "/tasks", "/projects"])
 def test_auto_banner_renders_on_top_level_pages(tmp_path: Path, path: str) -> None:
     client = _client_with_auto_master_key(tmp_path)
     r = client.get(path)
@@ -38,7 +38,7 @@ def test_no_banner_when_master_key_source_is_env() -> None:
     svc = asyncio.run(_build_aggregator())
     mk = MasterKey(value="y" * 43, source="env", path=None)
     client = TestClient(create_app(service=svc, master_key=mk))
-    for path in ("/console", "/dashboard"):
+    for path in ("/today", "/tasks"):
         r = client.get(path)
         assert r.status_code == 200
         assert "auto-key-banner" not in r.text, f"banner unexpectedly present on {path}"
@@ -49,7 +49,7 @@ def test_no_banner_when_master_key_source_is_file() -> None:
     svc = asyncio.run(_build_aggregator())
     mk = MasterKey(value="z" * 43, source="file", path=Path("/tmp/fake-master.key"))
     client = TestClient(create_app(service=svc, master_key=mk))
-    r = client.get("/console")
+    r = client.get("/today")
     assert r.status_code == 200
     assert "auto-key-banner" not in r.text
 
@@ -58,6 +58,6 @@ def test_no_banner_when_master_key_not_set() -> None:
     """Pure ItemService / no MasterKey configured: don't crash, don't show banner."""
     svc = asyncio.run(_build_aggregator())
     client = TestClient(create_app(service=svc, master_key=None))
-    r = client.get("/console")
+    r = client.get("/today")
     assert r.status_code == 200
     assert "auto-key-banner" not in r.text

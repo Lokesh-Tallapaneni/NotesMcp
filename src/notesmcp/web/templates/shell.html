@@ -84,6 +84,7 @@
   <div class="scrim" id="scrim"></div>
   <main class="main" id="main" tabindex="-1">
     <button type="button" class="btn menu-btn" id="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="side" style="margin-bottom:12px">Menu</button>
+    {% include "_auto_key_banner.html" %}
     {% block content %}{% endblock %}
   </main>
 </div>
@@ -105,6 +106,11 @@
   </form>
 </dialog>
 
+<dialog id="palette" aria-label="Command palette" class="panel" style="padding:0;width:min(560px,94vw);color:var(--ink);margin-top:12vh">
+  <input class="field" id="palette-input" role="combobox" aria-expanded="true" aria-controls="palette-list" placeholder="Search items, jump to a page, #tag, project:name" autocomplete="off" style="width:100%;height:48px;border:0;border-bottom:1px solid var(--line);border-radius:0">
+  <ul id="palette-list" role="listbox" style="list-style:none;margin:0;padding:6px;max-height:50vh;overflow:auto"></ul>
+  <div class="meta" style="padding:8px 14px;border-top:1px solid var(--line)"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>↵</kbd> open · <kbd>Esc</kbd> close</div>
+</dialog>
 <script src="/static/ds.js?v={{ asset_v }}"></script>
 {% block scripts %}{% endblock %}
 </body>

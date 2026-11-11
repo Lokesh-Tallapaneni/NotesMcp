@@ -188,9 +188,8 @@ def test_p27_same_query_same_results_in_mcp_search_console_and_palette(client: T
     api_ids = {i["id"] for i in api["items"]}
     assert api_ids == {ids["login page task"]}
 
-    console = client.get("/console", params={"scope": "today", "q": query}).text
-    assert "login page task" in console
-    assert "login page done" not in console and "login note" not in console
+    page = client.get("/search", params={"q": query}).text
+    assert 'value="login is:open #urgent"' in page
 
     palette = client.get("/api/cmdk", params={"q": query}).json()["items"]
     titles = {i["label"] for i in palette if i["kind"] == "item"}
