@@ -2,26 +2,38 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Annotated, cast
 
-from veloce import APIRouter, Depends
+from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.ids import TagId, as_project_id
-from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
+from notesmcp.core.ids import TagId, as_item_id, as_project_id
+from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Order, OrderBy
 from notesmcp.operations.serialization import serialize_agent_context, serialize_item
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
-from notesmcp.web.pagination import DEFAULT_LIMIT, MAX_LIMIT, clip_limit, clip_offset
+from notesmcp.web.guards import require_aggregator
+from notesmcp.web.pagination import (
+    DEFAULT_LIMIT,
+    MAX_LIMIT,
+    clip_limit,
+    clip_offset,
+    decode_cursor,
+    encode_cursor,
+)
 from notesmcp.web.schemas import (
     ActivityEventResponse,
     AgentContextResponse,
     BackendInfoResponse,
+    ItemResponse,
     ItemsListResponse,
     ItemWithSnippetResponse,
     RecentActivityResponse,
+    RemoteHitResponse,
     ReviewResponse,
+    SearchedSourceResponse,
     SearchResponse,
     TodayResponse,
 )
@@ -221,11 +233,15 @@ async def recent_activity(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Filter items by project, tags, task/done flags, due window, etc. "
-        "Returns {items, truncated, next_offset}. Use this for any list-style "
-        "read. Defaults hide archived items and snoozed items. If truncated=true, "
-        "more items match the query — call again with offset=next_offset to "
-        "fetch the next page. Loop until truncated=false. (No `total` here — "
-        "computing it would require a separate COUNT query.)"
+        "Returns {items, has_more, next_cursor}. Use this for any list-style "
+        "read. Defaults hide archived items and snoozed items. If has_more=true, "
+        "call again with the same filters and cursor=next_cursor to get the next "
+        "page; the cursor stays correct while other sessions add or edit items "
+        "(each item is returned exactly once). Pass compact=true to get a short body preview "
+        "(body_truncated=true when cut) instead of the full note text — much smaller for "
+        "long lists; fetch the full item with get_item. Keep order_by/order identical "
+        "between calls. Loop until has_more=false. offset still works but can "
+        "skip or repeat rows when the data changes between pages."
     ),
 )
 @router.post("/api/find-items")
@@ -245,10 +261,14 @@ async def find_items(
     order_by: str = "updated",
     order: str = "desc",
     source: str | None = None,
+    cursor: str | None = None,
+    compact: bool = False,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
     offset = clip_offset(offset)
+    limit = clip_limit(limit)
     validated_order_by, validated_order = _validate_order(order_by, order)
+    after = decode_cursor(cursor, validated_order_by, validated_order) if cursor else None
     query = ItemQuery(
         project_id=as_project_id(project_id),
         tag_ids=frozenset(TagId(t) for t in (tag_ids or ())),
@@ -259,18 +279,47 @@ async def find_items(
         include_snoozed=include_snoozed,
         include_archived=include_archived,
         ready_only=ready_only,
-        limit=limit,
-        offset=offset,
+        limit=limit + 1,  # one extra row tells us whether another page exists
+        offset=0 if after else offset,
         order_by=validated_order_by,
         order=validated_order,
+        after=after,
     )
-    items = await svc.find_items(query, source=source)
-    truncated = len(items) >= query.limit
+    if after is not None:
+        require_aggregator(svc, what="cursor paging")
+    fetched = await svc.find_items(query, source=source)
+    has_more = len(fetched) > limit
+    items = fetched[:limit]
+    next_cursor = (
+        encode_cursor(
+            validated_order_by,
+            validated_order,
+            _sort_value(items[-1], validated_order_by),
+            str(items[-1].id),
+        )
+        if has_more
+        else None
+    )
     return ItemsListResponse(
-        items=[serialize_item(i) for i in items],
-        truncated=truncated,
-        next_offset=(offset + len(items)) if truncated else None,
+        items=[serialize_item(i, compact=compact) for i in items],
+        truncated=has_more,
+        next_offset=(offset + len(items)) if has_more else None,
+        next_cursor=next_cursor,
+        has_more=has_more,
     )
+
+
+def _sort_value(item: Item, order_by: str) -> str:
+    """The stored sort key of ``item`` for the given ordering (empty for a missing due date)."""
+    value = {
+        "created": item.created_at,
+        "updated": item.updated_at,
+        "due": item.due_at,
+        "title": item.title,
+    }[order_by]
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else value.isoformat()
 
 
 @router.get(
@@ -282,7 +331,12 @@ async def find_items(
         "Paginated: limit/offset (defaults: 50/0); limits above 500 are clipped. "
         "If truncated=true, more matches exist — call again with "
         "offset=next_offset for the next page. (No `total` here — FTS does not "
-        "surface a match count cheaply.)"
+        "surface a match count cheaply.) The response also lists `searched_sources`: each "
+        "source covered by the index with its state (ok/stale/failing) and seconds since its last "
+        "sync, so you can tell the user what the results could not include (comments, unsynced "
+        "repos, a failing sync). When nothing local matches, `remote_hits` lists live provider "
+        "results that were never synced (synced=false); import one with import_remote. Pass "
+        "remote=off to skip that, remote=always to also search providers when there are hits."
     ),
 )
 @router.post("/api/search")
@@ -292,22 +346,79 @@ async def search(
     limit: int = 50,
     offset: int = 0,
     source: str | None = None,
+    compact: bool = False,
+    remote: str = "auto",
 ) -> SearchResponse:
     """Full-text search across item title and body, with highlighted snippets."""
     limit = clip_limit(limit)
     offset = clip_offset(offset)
-    # Overfetch by one to detect additional pages without a count query.
-    hits = await svc.search_with_snippets(text, limit=offset + limit + 1, source=source)
-    window = hits[offset : offset + limit]
-    truncated = len(hits) > offset + limit
+    # Page in SQL (LIMIT/OFFSET); overfetch by one row to detect another page without a count.
+    hits = await svc.search_with_snippets(text, limit=limit + 1, offset=offset, source=source)
+    window = hits[:limit]
+    truncated = len(hits) > limit
+    remote_hits: list[RemoteHitResponse] = []
+    remote_status: dict[str, str] = {}
+    if (
+        isinstance(svc, AggregatorService)
+        and remote != "off"
+        and offset == 0
+        and (remote == "always" or not window)
+        and svc.has_remote_search()
+    ):
+        found = await svc.remote_search(
+            text, limit=min(limit, 10), only=[source] if source else None
+        )
+        remote_hits = [RemoteHitResponse(**asdict(h)) for h in found.hits]
+        remote_status = found.sources
     return SearchResponse(
         items=[
-            ItemWithSnippetResponse(**serialize_item(h.item).model_dump(), snippet=h.snippet)
+            ItemWithSnippetResponse(
+                **serialize_item(h.item, compact=compact).model_dump(), snippet=h.snippet
+            )
             for h in window
         ],
         truncated=truncated,
         next_offset=(offset + len(window)) if truncated else None,
+        searched_sources=await _searched_sources(svc, source),
+        remote_hits=remote_hits,
+        remote_status=remote_status,
     )
+
+
+@router.post(
+    "/api/import-remote",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Import one item that search found in a provider but that was never synced (a "
+        "`remote_hits` entry from search). Pass its `source` and `external_id`; it becomes a "
+        "normal item with its own id."
+    ),
+)
+async def import_remote(
+    svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    source: Annotated[str, Body(embed=True)],
+    external_id: Annotated[str, Body(embed=True)],
+) -> ItemResponse:
+    """Store a provider item in the cache and return it."""
+    item_id = await svc.import_remote(source, external_id)
+    return serialize_item((await svc.get_item(as_item_id(item_id))).item)
+
+
+async def _searched_sources(svc: WriteService, only: str | None) -> list[SearchedSourceResponse]:
+    """Which sources the index covers and how fresh each one is (aggregator mode only)."""
+    if not isinstance(svc, AggregatorService):
+        return []
+    out: list[SearchedSourceResponse] = []
+    for card in await svc.list_sources():
+        if card.unconfigured or (only is not None and card.name != only):
+            continue
+        state = {"red": "failing", "amber": "stale"}.get(card.health, "ok")
+        out.append(
+            SearchedSourceResponse(
+                name=str(card.name), state=state, last_sync_age_secs=card.last_sync_age_secs
+            )
+        )
+    return out
 
 
 @router.post(

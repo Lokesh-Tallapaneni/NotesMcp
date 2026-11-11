@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from veloce import APIRouter, Body, Depends, RedirectResponse, Request, Response
 
@@ -30,6 +32,7 @@ from notesmcp.web.guards import require_aggregator
 from notesmcp.web.schemas import (
     ItemDetailResponse,
     ItemResponse,
+    LastChangeResponse,
     OkResponse,
     RelationshipsResponse,
 )
@@ -51,16 +54,11 @@ def _console_redirect(
     q: str | None = None,
 ) -> RedirectResponse:
     """All list views funnel into /console — one triage interaction model."""
-    params = [f"scope={scope}"]
-    if source:
-        params.append(f"source={source}")
-    if project_id:
-        params.append(f"project_id={project_id}")
-    if tag:
-        params.append(f"tag={tag}")
-    if q:
-        params.append(f"q={q}")
-    return RedirectResponse("/console?" + "&".join(params), status_code=307)
+    params = {"scope": scope}
+    for key, value in (("source", source), ("project_id", project_id), ("tag", tag), ("q", q)):
+        if value:
+            params[key] = value
+    return RedirectResponse("/console?" + urlencode(params), status_code=307)
 
 
 @router.get("/today")
@@ -96,12 +94,7 @@ async def search(request: Request, q: str = "", source: str | None = None) -> Re
     view rendering index.html is retired to avoid two ways to do the same
     thing.
     """
-    target = "/console?scope=today"
-    if q:
-        target += f"&q={q}"
-    if source:
-        target += f"&source={source}"
-    return RedirectResponse(target, status_code=307)
+    return _console_redirect("today", source=source, q=q)
 
 
 @router.get("/source/{name}")
@@ -145,8 +138,10 @@ async def item_page(
     source = str(raw.get("source") or "local") if raw else "local"
     multi_source = isinstance(svc, AggregatorService) and len(svc.sources) > 1
     rels = None
+    last_change: dict[str, Any] | None = None
     wikilinks: dict[str, list[str]] | None = None
     if isinstance(svc, AggregatorService):
+        last_change = (await svc.cache.latest_changes([item_id])).get(item_id)
         rels = await svc.item_relationships(view.item.id)
         wikilinks = await svc.resolve_titles(extract_wikilink_titles(view.item.body))
     external_url = str(raw.get("external_url") or "") if raw else ""
@@ -169,6 +164,7 @@ async def item_page(
             "multi_source": multi_source,
             "rendered_body": render_markdown(view.item.body, wikilinks),
             "rels": rels,
+            "last_change": last_change,
             "links": links,
             "link_types": list(LinkType),
             "source": source,
@@ -201,7 +197,15 @@ async def get_item(
         if isinstance(svc, AggregatorService)
         else None
     )
+    last_changed = None
+    if isinstance(svc, AggregatorService):
+        latest = (await svc.cache.latest_changes([str(view.item.id)])).get(str(view.item.id))
+        if latest is not None:
+            last_changed = LastChangeResponse(
+                actor=str(latest["actor_label"]), op=str(latest["op"]), at=str(latest["at"])
+            )
     return ItemDetailResponse(
+        last_changed=last_changed,
         item=serialize_item(view.item),
         project_name=view.project_name,
         tag_names=list(view.tag_names),
@@ -232,13 +236,26 @@ async def get_item_relationships(
     return serialize_relationships(await agg.item_relationships(as_item_id(item_id)))
 
 
+def _parse_expected(value: str | None) -> datetime | None:
+    """Parse the caller's ``expected_updated_at`` (ISO 8601); bad input is a validation error."""
+    if value is None or value == "":
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValidationError(field="expected_updated_at", reason="must be ISO 8601") from exc
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
 @router.post(
     "/api/items",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Capture a new item (note or task). If 'title' is omitted, it is "
         "derived from the first non-empty line of 'body'. Tags are auto-"
-        "created by name (lowercased, dash-case). Returns the created item."
+        "created by name (lowercased, dash-case). Pass 'idempotency_key' (any unique string) so "
+        "a retried call returns the same item instead of creating a duplicate. Returns the "
+        "created item."
     ),
 )
 async def add_item(
@@ -248,8 +265,19 @@ async def add_item(
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     is_task: Annotated[bool, Body(False, embed=True)] = False,
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
-    """Create an item."""
+    """Create an item; a repeated ``idempotency_key`` returns the item the first call made."""
+    if idempotency_key is not None:
+        item = await require_aggregator(svc, what="idempotency_key").add_item(
+            title=title,
+            body=body,
+            project_id=as_project_id(project_id),
+            tags=list(tags or ()),
+            is_task=is_task,
+            idempotency_key=idempotency_key,
+        )
+        return serialize_item(item)
     item = await svc.add_item(
         title=title,
         body=body,
@@ -329,8 +357,15 @@ async def set_body(
     svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
     body: Annotated[str, Body(embed=True)],
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Replace an item's body in one call."""
+    expected = _parse_expected(expected_updated_at)
+    if expected is not None:
+        agg = require_aggregator(svc, what="expected_updated_at")
+        return serialize_item(
+            await agg.set_body(as_item_id(item_id), body, expected_updated_at=expected)
+        )
     return serialize_item(await svc.set_body(as_item_id(item_id), body))
 
 
@@ -379,6 +414,8 @@ async def archive_item(
         "- due: ISO 8601 or natural language ('next friday'); pass \"\" to clear\n"
         '- project_id: move to a project; pass "" to clear\n'
         '- parent_id: nest under another item (single parent); pass "" to clear\n'
+        "- expected_updated_at: the item's updated_at you last read; the edit is refused with a "
+        "409 conflict if someone else changed the item since\n"
         "- add_tags / remove_tags: tag names (lowercased, auto-created)\n"
         "Returns the updated item. Example: update the body and add a tag → "
         "{item_id, body: '...', add_tags: ['urgent']}."
@@ -398,6 +435,7 @@ async def update_item(
     remove_tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     clear_due: Annotated[bool, Body(False, embed=True)] = False,
     clear_project: Annotated[bool, Body(False, embed=True)] = False,
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Edit ``item_id`` in place; only the supplied fields change.
 
@@ -419,7 +457,17 @@ async def update_item(
     # a tag-only edit against a remote item raises ReadOnlyError, and on
     # ItemService it bumps updated_at spuriously (breaks order_by=updated).
     item = None
-    if title is not None or body is not None or is_task is not None:
+    expected = _parse_expected(expected_updated_at)
+    if expected is not None:
+        # Verify against the current row up front so a stale caller changes nothing at all.
+        agg = require_aggregator(svc, what="expected_updated_at")
+        if title is None and body is None and is_task is None:
+            await agg.update_item(iid, expected_updated_at=expected)
+        else:
+            item = await agg.update_item(
+                iid, title=title, body=body, is_task=is_task, expected_updated_at=expected
+            )
+    elif title is not None or body is not None or is_task is not None:
         item = await svc.update_item(iid, title=title, body=body, is_task=is_task)
     if due is not None or clear_due:
         if clear_due:

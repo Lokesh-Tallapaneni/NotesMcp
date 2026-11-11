@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final, TypeVar
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.cache.unified import SearchFilters
 from notesmcp.core.models import Item, ItemQuery
 from notesmcp.web.guards import WriteService
 
@@ -85,6 +86,25 @@ async def _tag_id_for(svc: WriteService, name: str) -> str | None:
     return None
 
 
+_SEARCH_WINDOW = 1000
+_STALE_DAYS = 14
+
+
+def _scope_filters(scope: str, now: datetime) -> SearchFilters | None:
+    """Constraints a console scope puts on search results (scopes without a clear rule add none)."""
+    if scope == "ready":
+        return SearchFilters(is_task=True, done=False, ready_only=True)
+    if scope == "inbox":
+        return SearchFilters(no_project=True)
+    if scope == "stale":
+        return SearchFilters(
+            is_task=True, done=False, updated_before=now - timedelta(days=_STALE_DAYS)
+        )
+    if scope == "assigned":
+        return SearchFilters(assigned_to_me=True)
+    return None
+
+
 async def _console_scope_items(
     svc: WriteService,
     scope: str,
@@ -96,7 +116,17 @@ async def _console_scope_items(
 ) -> list[Item]:
     """Resolve the (scope + filter) → item list."""
     if q:
-        return list(await svc.search(q, limit=1000, source=source))
+        # Search stays inside the selected scope: the scope's constraints become SQL filters.
+        if isinstance(svc, AggregatorService):
+            return list(
+                await svc.search(
+                    q,
+                    limit=_SEARCH_WINDOW,
+                    source=source,
+                    filters=_scope_filters(scope, datetime.now(UTC)),
+                )
+            )
+        return list(await svc.search(q, limit=_SEARCH_WINDOW, source=source))
     if project_id:
         return list(
             await svc.find_items(

@@ -69,6 +69,8 @@ class ItemResponse(BaseModel):
     archived: bool
     source: str
     parent_id: str | None = None
+    # True when a compact listing cut the body down to a preview.
+    body_truncated: bool = False
 
 
 class ProjectResponse(BaseModel):
@@ -252,11 +254,34 @@ class ItemWithSnippetResponse(ItemResponse):
     snippet: str
 
 
+class SearchedSourceResponse(BaseModel):
+    """One source covered by a search, so callers know what the results could not include."""
+
+    name: str
+    state: str  # ok | stale | failing
+    last_sync_age_secs: int | None
+
+
+class RemoteHitResponse(BaseModel):
+    """A provider search result that was never synced; import it to work with it here."""
+
+    source: str
+    external_id: str
+    title: str
+    url: str | None = None
+    state: str | None = None
+    synced: bool = False
+
+
 class SearchResponse(BaseModel):
     items: list[ItemWithSnippetResponse]
     truncated: bool
     total: int | None = None
     next_offset: int | None = None
+    searched_sources: list[SearchedSourceResponse] = []
+    # Live provider results when the local index had nothing (see the `remote` parameter).
+    remote_hits: list[RemoteHitResponse] = []
+    remote_status: dict[str, str] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -269,6 +294,9 @@ class ItemsListResponse(BaseModel):
     truncated: bool
     total: int | None = None
     next_offset: int | None = None
+    # Keyset paging: pass next_cursor back as `cursor`; has_more is exact (no guessing at limit).
+    next_cursor: str | None = None
+    has_more: bool = False
 
 
 class ProjectsListResponse(BaseModel):
@@ -332,6 +360,14 @@ class RelationshipsResponse(BaseModel):
     is_blocked: bool
 
 
+class LastChangeResponse(BaseModel):
+    """Who last changed an item, how, and when (from the change log)."""
+
+    actor: str
+    op: str
+    at: str
+
+
 class ItemDetailResponse(BaseModel):
     """GET /api/items/{id} — item plus project name, tag names, dependency edges."""
 
@@ -343,6 +379,7 @@ class ItemDetailResponse(BaseModel):
     id: str
     title: str
     relationships: RelationshipsResponse | None = None
+    last_changed: LastChangeResponse | None = None
 
 
 class LinkedItemResponse(BaseModel):

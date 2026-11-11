@@ -1,0 +1,147 @@
+"""Who is making this call, and what they may do.
+
+The API-key gate sets the acting ``Actor`` for the duration of a request (a contextvar, so it
+follows the call into the service layer whichever transport carried it: REST, MCP over HTTP, SSE).
+Service code asks ``require_scope`` before mutating and records the actor on every change. Calls
+with no actor (background sync, tests, in-process use) are trusted.
+"""
+
+from __future__ import annotations
+
+import functools
+import inspect
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import Any, Final, Literal, TypeVar
+
+from notesmcp.core.errors import NotesMCPError
+
+__all__ = [
+    "SCOPES",
+    "Actor",
+    "ScopeError",
+    "acting_as",
+    "current_actor",
+    "current_request_id",
+    "guard_methods",
+    "require_scope",
+    "requires_scope",
+]
+
+Scope = Literal["read", "write", "admin"]
+SCOPES: Final[tuple[str, ...]] = ("read", "write", "admin")
+_RANK: Final[dict[str, int]] = {name: i for i, name in enumerate(SCOPES)}
+
+
+class ScopeError(NotesMCPError):
+    """The API key in use is not allowed to do this."""
+
+    def __init__(self, *, needed: str, actual: str) -> None:
+        self.needed = needed
+        self.actual = actual
+        super().__init__(f"this key has scope '{actual}' but the operation needs '{needed}'")
+
+
+@dataclass(frozen=True, slots=True)
+class Actor:
+    """The caller of the current request."""
+
+    prefix: str
+    label: str
+    scope: str
+    request_id: str | None = None
+
+
+_ACTOR: ContextVar[Actor | None] = ContextVar("notesmcp_actor", default=None)
+
+
+def current_actor() -> Actor | None:
+    return _ACTOR.get()
+
+
+@contextmanager
+def acting_as(actor: Actor | None) -> Iterator[None]:
+    """Run a block as ``actor`` (used by the gate; handy in tests)."""
+    token = _ACTOR.set(actor)
+    try:
+        yield
+    finally:
+        _ACTOR.reset(token)
+
+
+def set_actor(actor: Actor | None) -> None:
+    """Bind the actor for the rest of this request's context (the gate calls this)."""
+    _ACTOR.set(actor)
+
+
+def current_request_id() -> str | None:
+    """The id the access log uses for the in-flight request, if there is one."""
+    try:
+        from veloce import request as current_request
+
+        value = current_request.state.get("request_id")
+    except Exception:
+        return None
+    return str(value) if value else None
+
+
+def require_scope(needed: str) -> None:
+    """Raise ``ScopeError`` if the current actor's scope is below ``needed``."""
+    actor = _ACTOR.get()
+    if actor is not None and _RANK.get(actor.scope, 0) < _RANK[needed]:
+        raise ScopeError(needed=needed, actual=actor.scope)
+
+
+F = TypeVar("F", bound=Callable[..., Awaitable[Any]])
+
+
+def requires_scope(needed: str) -> Callable[[F], F]:
+    """Decorator for a plain async function that needs at least ``needed``."""
+
+    def decorate(fn: F) -> F:
+        @functools.wraps(fn)
+        async def wrapper(*args: Any, **kwargs: Any) -> Any:
+            require_scope(needed)
+            return await fn(*args, **kwargs)
+
+        return wrapper  # type: ignore[return-value]
+
+    return decorate
+
+
+def _guarded(fn: F, needed: str, after: Callable[..., Awaitable[None]] | None) -> F:
+    @functools.wraps(fn)
+    async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+        require_scope(needed)
+        result = await fn(self, *args, **kwargs)
+        if after is not None:
+            await after(self, fn.__name__, args, kwargs, result)
+        return result
+
+    return wrapper  # type: ignore[return-value]
+
+
+def guard_methods(
+    *,
+    needed: str,
+    read_only: frozenset[str] = frozenset(),
+    skip: frozenset[str] = frozenset(),
+    after: Callable[..., Awaitable[None]] | None = None,
+) -> Callable[[type], type]:
+    """Class decorator: every public coroutine method requires ``needed`` unless listed.
+
+    ``read_only`` methods stay open to any scope; ``skip`` methods are left unwrapped (internal
+    helpers called from already-authorised methods). ``after`` runs after a successful call.
+    """
+
+    def decorate(cls: type) -> type:
+        for name, fn in list(vars(cls).items()):
+            if name.startswith("_") or name in read_only or name in skip:
+                continue
+            if inspect.iscoroutinefunction(fn):
+                setattr(cls, name, _guarded(fn, needed, after))
+        return cls
+
+    return decorate

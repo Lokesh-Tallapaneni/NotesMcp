@@ -480,6 +480,19 @@ ul.peers{ list-style: none; margin: 0; padding: 0; overflow-y: auto; }
         <input type="text" id="peer-filter" placeholder="filter peers · /" autocomplete="off">
       </div>
 
+      <div class="rail-heading">Connected keys</div>
+      <ul class="peers" id="connected-keys">
+        {% for k in connected %}
+        <li class="peer" title="{{ k.prefix }}">
+          <span class="dot" aria-hidden="true"></span>
+          <span class="name">{{ k.label }} <span class="muted">{{ k.scope }}</span></span>
+          <span class="last-seen">{% if k.last_change %}{{ k.last_change.op }} {{ k.last_change.at|human_date(true) }}{% elif k.last_used_at %}used {{ k.last_used_at|human_date(true) }}{% else %}never used{% endif %}</span>
+        </li>
+        {% else %}
+        <div class="peers-empty">No API keys yet.</div>
+        {% endfor %}
+      </ul>
+
       <div class="rail-heading">Peers · last seen ↓</div>
       <ul class="peers" id="peers">
         {% if peers %}

@@ -90,13 +90,15 @@ async def test_rightmost_loopback_xff_is_trusted(
     assert r.status_code == 200
 
 
-async def test_xff_ignored_without_trust_proxy_env(
+async def test_forwarded_request_without_trust_setting_is_remote(
     live: tuple[LiveServer, AggregatorService],
 ) -> None:
+    """A proxy we were not told about must not make a remote caller look local (P1)."""
     server, svc = live
     await ak.mint(svc.cache, label="exists")
     r = await server.get(_API_PATH, headers={"X-Forwarded-For": _REMOTE_IP})
-    assert r.status_code == 200
+    assert r.status_code == 401
+    assert r.json()["code"] == "missing_api_key"
 
 
 @pytest.mark.usefixtures("trust_proxy")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
 from typing import Any, ClassVar
 
 import httpx
@@ -84,13 +85,27 @@ class _NotionClient(HttpClientBase):
     async def query_database(
         self, database_id: str, *, filter: dict[str, Any] | None = None
     ) -> list[dict[str, Any]]:
-        """POST /v1/databases/{id}/query, following cursor pagination."""
+        """POST /v1/databases/{id}/query, following cursor pagination (collects every page)."""
         results: list[dict[str, Any]] = []
+        async for page in self.iter_database_pages(database_id, filter=filter):
+            results.extend(page)
+        return results
+
+    async def iter_database_pages(
+        self,
+        database_id: str,
+        *,
+        filter: dict[str, Any] | None = None,
+        sorts: list[dict[str, Any]] | None = None,
+    ) -> AsyncIterator[list[dict[str, Any]]]:
+        """Yield one result page at a time so callers can store as they go."""
         cursor: str | None = None
         while True:
             body: dict[str, Any] = {"page_size": 100}
             if filter is not None:
                 body["filter"] = filter
+            if sorts is not None:
+                body["sorts"] = sorts
             if cursor is not None:
                 body["start_cursor"] = cursor
             resp = await self.post(f"/v1/databases/{database_id}/query", json=body)
@@ -100,13 +115,12 @@ class _NotionClient(HttpClientBase):
                     message=f"database query failed: {resp.status_code}",
                 )
             payload = resp.json()
-            results.extend(payload.get("results", []))
+            yield list(payload.get("results", []))
             if not payload.get("has_more"):
-                break
+                return
             cursor = payload.get("next_cursor")
             if cursor is None:
                 raise AdapterError(
                     backend=self._BACKEND,
                     message="notion paginate: has_more=true but next_cursor=null",
                 )
-        return results

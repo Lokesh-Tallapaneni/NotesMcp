@@ -16,6 +16,7 @@ from typing import Annotated
 from veloce import APIRouter, Depends, Request, Response
 
 from notesmcp.agents.messaging import list_agents as msg_list_agents
+from notesmcp.security import api_keys as ak
 from notesmcp.web.deps import WriteService, get_identity, get_service
 from notesmcp.web.guards import require_aggregator
 
@@ -33,6 +34,19 @@ async def agents_page(
     all_agents = await msg_list_agents(agg.cache)
     me = next((a for a in all_agents if a.prefix == my_prefix), None)
     peers = [a for a in all_agents if a.prefix != my_prefix]
+    changes = await agg.cache.last_change_by_actor()
+    connected = [
+        {
+            "label": key.label,
+            "prefix": key.prefix,
+            "scope": key.scope,
+            "last_used_at": key.last_used_at,
+            "expires_at": key.expires_at,
+            "last_change": changes.get(key.prefix),
+        }
+        for key in await ak.list_keys(agg.cache)
+        if key.revoked_at is None and not key.is_expired
+    ]
     resp: Response = request.app.state.templates.TemplateResponse(
         "agents.html",
         {
@@ -40,6 +54,7 @@ async def agents_page(
             "my_prefix": my_prefix,
             "me": asdict(me) if me else None,
             "peers": [asdict(p) for p in peers],
+            "connected": connected,
             "now_iso": datetime.now(UTC).isoformat(),
         },
     )

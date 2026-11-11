@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from notesmcp.agents.ulid import new_ulid
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
+from notesmcp.security.scope import requires_scope
 
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
@@ -81,6 +82,7 @@ def _now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
+@requires_scope("write")
 async def register(cache: UnifiedCache, *, prefix: str, display_name: str) -> Agent:
     """Create or update an agent's display name + last_seen.
 
@@ -149,6 +151,7 @@ async def _count_unacked_for_pair(cache: UnifiedCache, *, to_prefix: str, from_p
     return int(row["n"]) if row is not None else 0
 
 
+@requires_scope("write")
 async def send(
     cache: UnifiedCache,
     wake: WakeRegistry,
@@ -351,6 +354,7 @@ async def recv(
     )
 
 
+@requires_scope("write")
 async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
     """Mark a message as read by its recipient.
 
@@ -389,6 +393,7 @@ async def ack(cache: UnifiedCache, *, prefix: str, message_id: str) -> Message:
     )
 
 
+@requires_scope("write")
 async def drain_inbox(
     cache: UnifiedCache, *, prefix: str, limit: int | None = None
 ) -> list[Message]:

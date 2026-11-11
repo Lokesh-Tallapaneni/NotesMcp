@@ -143,11 +143,19 @@ async def test_remote_with_valid_token_receives_frames(
         assert frame["from_prefix"] == other.prefix
 
 
-@pytest.mark.parametrize("headers", [{}, {"X-Forwarded-For": "203.0.113.9"}], ids=["plain", "xff"])
+async def test_forwarded_socket_without_trust_setting_is_closed_4001(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    server, svc = live
+    await ak.mint(svc.cache, label="exists")
+    assert await _server_close_frame(server, headers=_REMOTE_XFF) == (4001, "missing_api_key")
+
+
+@pytest.mark.parametrize("headers", [{}], ids=["plain"])
 async def test_loopback_without_token_is_local_identity(
     live: tuple[LiveServer, AggregatorService], headers: dict[str, str]
 ) -> None:
-    """Without the trust-proxy env, a forwarded header must not change the verdict."""
+    """A direct loopback socket without a token gets the local identity."""
     server, svc = live
     other = await ak.mint(svc.cache, label="other")
     assert (

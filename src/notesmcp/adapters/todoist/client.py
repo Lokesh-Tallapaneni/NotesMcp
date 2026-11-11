@@ -87,13 +87,14 @@ class _TodoistClient(HttpClientBase):
         path: str,
         *,
         json: Any | None = None,
+        params: dict[str, Any] | None = None,
     ) -> httpx.Response:
         """Send a request to the Todoist REST API.
 
         Used for non-sync endpoints like `/api/v1/tasks/{id}/close`. The
         legacy `sync()` helper remains the way to pull task lists.
         """
-        return await self._request(method, path, json=json)
+        return await self._request(method, path, json=json, params=params)
 
     async def sync(
         self,

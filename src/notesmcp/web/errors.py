@@ -17,6 +17,7 @@ from notesmcp.core.errors import (
 )
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
+from notesmcp.security.scope import ScopeError
 from notesmcp.web.guards import NotAggregatorError, UnknownSourceError
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,13 @@ def register_error_handlers(app: Veloce) -> None:
         return JSONResponse(
             _payload("validation", str(exc), {"field": exc.field, "reason": exc.reason}),
             status_code=422,
+        )
+
+    @app.exception_handler(ScopeError)
+    async def _scope_denied(request: Request, exc: ScopeError) -> JSONResponse:
+        return JSONResponse(
+            _payload("insufficient_scope", str(exc), {"needed": exc.needed, "actual": exc.actual}),
+            status_code=403,
         )
 
     @app.exception_handler(ConflictError)

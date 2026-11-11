@@ -4,6 +4,32 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ## [Unreleased]
 
+### Security
+- **Authentication no longer fails open behind a proxy.** A request carrying `X-Forwarded-For`, `Forwarded` or `X-Real-IP` is treated as remote unless the proxy is declared (`NOTESMCP_TRUSTED_PROXIES`, or the existing `NOTESMCP_TRUST_PROXY_HEADERS=1` for a same-box proxy); previously every such request looked like loopback and skipped the API key. New `NOTESMCP_REQUIRE_AUTH=1` requires a key for `/api`, `/mcp` and `/metrics` even from loopback. The server refuses to start on a non-loopback address until an API key exists (`notesmcp --mint-key LABEL` creates one; `NOTESMCP_ALLOW_UNAUTHENTICATED_API=1` is the explicit opt-out). `/metrics` is now behind the same gate. Two live tests that encoded the old behaviour were updated.
+
+### Fixed
+- **`httpx` was missing from the runtime dependencies.** The sources import it, but it was declared only in the `dev` extra, so a clean install (such as the Docker image) failed with `ModuleNotFoundError`. It is now a runtime dependency, and `tests/test_dependencies_declared.py` fails if any imported package is undeclared.
+- **Refusing a public bind with no API key left the process hanging** (the open SQLite worker thread kept it alive after the error). It now closes the database, prints one line and exits with status 1.
+- **Item counts and lists were silently capped.** Source "items cached" stopped at 100, assigned-to-me at 100 (and the push-notification delta at 10,000), and the dashboard, tag, project, inbox, review and console date views loaded 5,000–10,000 items and counted in Python. They now use SQL (`count_items`, `tally_by`, `tag_counts`, `daily_counts`, filters in the query).
+- **Concurrent edits could erase each other.** `update_item` and the state mutations read, merged and wrote a full row with awaits in between; they now run under the write lock. `expected_updated_at` on `update_item` / `set_body` returns 409 when the item changed since you read it, and `idempotency_key` on `add_item` makes retried creates return the same item (migration 0011).
+- **Sync requests no longer outlive the client.** `/api/sync`, `/api/sync-source` and `/api/sync-all` wait up to about a second, then answer with outcome `running` while the sync finishes in the background.
+- **Restarts no longer hang on open streams.** SSE streams end and `agent_recv` waiters wake when shutdown starts; uvicorn gets a 10 s graceful-shutdown timeout, keep-alive timeout and connection limit.
+- **Search.** Queries containing `&`, `#` or `+` survive the `/search` redirect and the command palette link; `/api/search` pages in SQL (deep pages cost the same as the first); the console applies the selected scope to search results; results list `searched_sources` with each source's state and sync age.
+- **Blob sources** refuse documents over 25 MiB with a clear "small-vault" error instead of loading them into memory.
+- **`NOTESMCP_STORAGE_BACKEND=postgres` is refused** at startup. The server always stored items in SQLite; the setting used to be accepted and ignored.
+
+### Added
+- **Scoped, expiring API keys** (`read` / `write` / `admin`, migration 0014) enforced on every write path, **per-item change log** with key label and request id ("Edited by ..." on the item page, actor on Activity, `last_changed` on `get_item`), and a **connected keys** panel on the Agents page.
+- **Richer search** (migration 0013): ids, tags, project and provider metadata are indexed with stemming; exact id/title first, open and recent items boosted; one query syntax (`is:`, `#tag`, `project:`, `source:`, `assignee:`, `type:`, `state:`, `due:`) in MCP search, the console and the palette; the console search stays inside the selected scope; **live provider search** (GitHub, Azure DevOps, Notion, Todoist) when the index has nothing, with `import_remote`.
+- **Keyset cursors** for `find_items` (`cursor` / `next_cursor`, exact `has_more`), so paging is correct while other sessions write.
+- **Bounded, resumable provider syncs** (migration 0012): page-by-page storage, `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` / `NOTESMCP_SYNC_DEADLINE_SECS`, outcome `partial`, checkpoints; Azure WIQL is limited with `$top`.
+- **MCP tool sets**: `NOTESMCP_MCP_TOOLSET=full|core|search`, `compact=true` list previews, and a documented error-code table.
+- `/healthz` (liveness) and `/readyz` (database reachable; source counts, 503 when the database is down), plus Prometheus gauges for per-source sync age, items cached, failing sources and SSE subscribers.
+- `notesmcp --backup DEST` (online copy), automatic backup before schema upgrades (newest three kept), `notesmcp --reindex`, and a search-index coverage check in `notesmcp --doctor`.
+- `NOTESMCP_STDIO_BACKGROUND_SYNC=0` so stdio sessions do not each run a sync loop when a central server owns syncing.
+- `deploy/` (Dockerfile, Compose + Caddy, nginx example with long-poll-safe timeouts, step-by-step guide with the restore drill) and `claudedocs/scale-path-decision.md`.
+- `tests/production/`: a reproduction test per confirmed finding (each fails on the pre-fix code) and a small load smoke test.
+
 ### Added
 - **Hierarchy and relationship model.** Migration `0010` adds `items.parent_item_id`, `items.is_placeholder` and an `origin` on dependency and link edges. New pure `core/relationships.py` (tree, roll-up progress, upstream/downstream, longest waiting chain, cycle detection); `set_parent` rejects self-parenting and cycles; `update_item` accepts `parent_id`; `get_item` returns `relationships`; new MCP tool `item_relationships` ("why is this blocked?").
 - **Provider relationship sync.** Azure DevOps relations, GitHub sub-issues / issue dependencies / "closes #N" (endpoints checked against the current REST docs; dependency lists are only fetched when the issue reports a non-zero count), Todoist `parent_id`, and Notion relation properties (names configurable). A sync replaces only the edges its source owns; unsynced upstream items become placeholders.

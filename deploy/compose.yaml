@@ -1,0 +1,46 @@
+# NotesMCP behind Caddy (automatic HTTPS). Copy .env.example to .env and set DOMAIN first.
+#
+#   docker compose run --rm notesmcp notesmcp --mint-key my-laptop   # prints the key once
+#   docker compose up -d
+services:
+  notesmcp:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Trust forwarded headers only from the proxy's fixed address below.
+      NOTESMCP_TRUSTED_PROXIES: 172.30.0.2
+    volumes:
+      - notesmcp-data:/data
+    networks:
+      stack:
+        ipv4_address: 172.30.0.3
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - notesmcp
+    networks:
+      stack:
+        ipv4_address: 172.30.0.2
+
+volumes:
+  notesmcp-data:
+  caddy-data:
+
+networks:
+  stack:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

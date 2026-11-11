@@ -41,6 +41,7 @@ async def activity_page(
             "occurred_at": e.occurred_at.isoformat(),
             "occurred_short": e.occurred_at.strftime("%H:%M:%S"),
             "occurred_date": e.occurred_at.strftime("%Y-%m-%d"),
+            "actor": e.actor or "",
         }
         for e in events
     ]

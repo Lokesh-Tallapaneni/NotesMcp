@@ -371,6 +371,7 @@
     {% if multi_source %}<span>Source <b>{{ source }}</b></span>{% endif %}
     <span>Project <b>{{ project_name or "—" }}</b></span>
     <span>Tags <b>{{ tag_names|join(", ") or "—" }}</b></span>
+    {% if last_change %}<span>Edited by <b title="{{ last_change.op }} · {{ last_change.at }}">{{ last_change.actor_label }}</b> {{ last_change.at|human_date(true) }}</span>{% endif %}
     <span>Due <b title="{{ item.due_at or '' }}">{{ item.due_at|human_date(true) }}</b></span>
     {% if meta.state %}<span>State <b>{{ meta.state }}</b></span>{% endif %}
     {% if meta.priority is defined and meta.priority is not none and meta.priority != '' %}<span>Priority <b>P{{ meta.priority }}</b></span>{% endif %}

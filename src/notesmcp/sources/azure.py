@@ -24,12 +24,19 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import httpx
 
 from notesmcp.adapters.azure.client import _AzureClient
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.aggregator.provider import (
+    HealthCheck,
+    RemoteHit,
+    SourceStatus,
+    SyncResult,
+    WebhookResult,
+)
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
+from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id, new_tag_id
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.sources._budget import Checkpoint, SyncBudget
 from notesmcp.sources._html import html_to_markdown
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
@@ -154,26 +161,40 @@ class AzureSource:
         self._tags_lock = asyncio.Lock()
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
+        budget = SyncBudget.from_settings(self._settings)
+        checkpoint = Checkpoint(self._cache, self.name)
         async with track_sync(self.name, logger) as state:
             await self._ensure_open()
-            query = self._build_wiql(since)
-            ids = await self._client.wiql(query)
-            if ids:
-                items = await self._client.get_work_items(ids)
-                for wi in items:
+            resume_from = since.isoformat() if since is not None else await checkpoint.get()
+            query = self._build_wiql(resume_from)
+            ids = await self._client.wiql(query, top=budget.max_items)
+            # A full result means the project has more changes beyond this run's cap.
+            more = len(ids) >= budget.max_items
+            fetched = 0
+            async for batch in self._client.iter_work_items(ids):
+                for wi in batch:
                     await self._upsert_workitem(wi, identity)
                     state.upserted += 1
+                fetched += len(batch)
+                if since is None:
+                    changed = [str(w["fields"].get("System.ChangedDate") or "") for w in batch]
+                    await checkpoint.advance(max(changed))
+                budget.spend(len(batch))
+                if budget.exhausted and fetched < len(ids):
+                    more = True
+                    break
+            state.partial = more
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_item_rows(source=self.name)
+        items_cached = await self._cache.count_items(source=self.name)
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
-            items_cached=len(rows),
+            items_cached=items_cached,
             ratelimit_remaining=self._client.ratelimit_remaining,
             ratelimit_resets_at=delta_seconds_to_wallclock(self._client.ratelimit_resets_at),
             last_error=self._last_error,
@@ -440,11 +461,11 @@ class AzureSource:
         # deterministic discovered state so the write path stays reproducible.
         self._default_done_state = "Closed" if "Closed" in done else sorted(done)[0]
 
-    def _build_wiql(self, since: datetime | None) -> str:
+    def _build_wiql(self, since: str | None) -> str:
         # Mirrors the legacy adapter's query so behavior stays consistent.
         query = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project"
         if since is not None:
-            query += f" AND [System.ChangedDate] >= '{since.isoformat()}'"
+            query += f" AND [System.ChangedDate] >= '{since}'"
         query += " ORDER BY [System.ChangedDate] ASC"
         return query
 
@@ -490,6 +511,46 @@ class AzureSource:
             item_id=item_id,
             refs=_extract_relations(wi, self._org, self._project),
         )
+
+    async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
+        """Live title search with WIQL ``CONTAINS``; a numeric query also matches the id."""
+        await self._ensure_open()
+        needle = text.replace("'", "''")
+        clause = f"[System.Title] CONTAINS '{needle}'"
+        if text.strip().isdigit():
+            clause = f"({clause} OR [System.Id] = {int(text.strip())})"
+        query = (
+            "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project "
+            f"AND {clause} ORDER BY [System.ChangedDate] DESC"
+        )
+        ids = await self._client.wiql(query, top=limit)
+        hits = []
+        for wi in await self._client.get_work_items(ids):
+            fields = wi.get("fields", {}) or {}
+            az_id = int(wi["id"])
+            hits.append(
+                RemoteHit(
+                    source=self.name,
+                    external_id=str(az_id),
+                    title=str(fields.get("System.Title") or ""),
+                    url=_browser_url(self._org, self._project, az_id) or None,
+                    state=str(fields.get("System.State") or "") or None,
+                )
+            )
+        return hits
+
+    async def import_remote(self, external_id: str) -> str:
+        """Fetch one work item and store it like a synced item; returns its id."""
+        if not external_id.isdigit():
+            raise ValidationError(field="external_id", reason="expected a work-item number")
+        await self._ensure_open()
+        items = await self._client.get_work_items([int(external_id)])
+        if not items:
+            raise NotFoundError(f"azure work item not found: {external_id}")
+        await self._upsert_workitem(items[0], None)
+        row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        assert row is not None
+        return str(row["id"])
 
     async def _sync_item_tags(self, item_id: str, system_tags: str) -> None:
         """Upsert each `System.Tags` value as a tag and link it to the item.

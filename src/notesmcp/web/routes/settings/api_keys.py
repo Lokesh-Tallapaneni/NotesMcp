@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from veloce import APIRouter, Depends, RedirectResponse, Request
@@ -51,8 +52,11 @@ async def api_keys_post(
             },
             status_code=400,
         )
+    scope = str(form.get("scope") or "write")
+    days_raw = str(form.get("expires_days") or "").strip()
     try:
-        minted = await ak.mint(svc.cache, label=label)
+        expires_at = datetime.now(UTC) + timedelta(days=int(days_raw)) if days_raw else None
+        minted = await ak.mint(svc.cache, label=label, scope=scope, expires_at=expires_at)
     except ValueError as exc:
         keys = await ak.list_keys(svc.cache)
         return templates.TemplateResponse(

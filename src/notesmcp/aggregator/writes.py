@@ -19,6 +19,7 @@ from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
 from notesmcp.core.errors import (
     AdapterError,
     BlockedByDependenciesError,
+    ConflictError,
     NotFoundError,
     ReadOnlyError,
     ValidationError,
@@ -43,6 +44,7 @@ from notesmcp.core.models import (
 )
 from notesmcp.core.relationships import Graph, Node, would_create_parent_cycle
 from notesmcp.core.wikilinks import extract_wikilink_titles
+from notesmcp.security.scope import current_actor, current_request_id, guard_methods
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
@@ -65,6 +67,82 @@ def _coerce_link_type(value: LinkType | str) -> LinkType:
         raise ValidationError(field="link_type", reason=f"unknown link_type: {value!r}") from e
 
 
+def validate_idempotency_key(key: str) -> str:
+    """Keys are short opaque strings chosen by the caller."""
+    cleaned = key.strip()
+    if not cleaned or len(cleaned) > 200:
+        raise ValidationError(field="idempotency_key", reason="must be 1-200 characters")
+    return cleaned
+
+
+# Item operations whose first argument is the item id unless noted in _ITEM_ARG.
+_LOGGED_OPS = frozenset(
+    {
+        "add_item",
+        "update_item",
+        "set_body",
+        "archive_item",
+        "mark_done",
+        "mark_undone",
+        "snooze",
+        "set_due",
+        "add_comment",
+        "set_assignee",
+        "set_remote_status",
+        "add_remote_label",
+        "remove_remote_label",
+        "set_project",
+        "add_tags",
+        "remove_tags",
+        "add_dependency",
+        "remove_dependency",
+        "set_parent",
+        "link_items",
+        "unlink_items",
+    }
+)
+_ITEM_ARG = {
+    "add_dependency": ("blocked_id", 1),
+    "remove_dependency": ("blocked_id", 1),
+    "link_items": ("from_item_id", None),
+    "unlink_items": ("from_item_id", None),
+}
+
+
+async def _record_change(
+    self: WritesCollaborator, op: str, args: tuple[Any, ...], kwargs: dict[str, Any], result: Any
+) -> None:
+    """After a successful item write, log which key made it (see security.scope)."""
+    if op not in _LOGGED_OPS:
+        return
+    if op == "add_item":
+        item_id = str(getattr(result, "id", "") or "")
+    else:
+        name, position = _ITEM_ARG.get(op, ("item_id", 0))
+        raw = kwargs.get(name)
+        if raw is None and position is not None and len(args) > position:
+            raw = args[position]
+        if raw is None and args and name != "from_item_id":
+            raw = args[0]
+        item_id = str(raw or "")
+    if not item_id:
+        return
+    actor = current_actor()
+    await self._cache.record_item_change(
+        item_id=item_id,
+        op=op,
+        actor_prefix=actor.prefix if actor else "system",
+        actor_label=actor.label if actor else "system",
+        request_id=current_request_id(),
+    )
+
+
+@guard_methods(
+    needed="write",
+    read_only=frozenset({"list_links", "get_project"}),
+    skip=frozenset({"refresh_wikilinks"}),
+    after=_record_change,
+)
 class WritesCollaborator:
     """All item / project / tag / link / dependency mutations plus row writers."""
 
@@ -134,6 +212,23 @@ class WritesCollaborator:
             raw_payload=(str(merged["raw_payload"]) if merged.get("raw_payload") else None),
         )
 
+    def _lock(self, source: str) -> asyncio.Lock:
+        """Per-source write lock (created on demand for sources not configured at startup)."""
+        return self._locks.setdefault(source, asyncio.Lock())
+
+    @staticmethod
+    def _check_expected(row: dict[str, Any], expected: datetime | None) -> None:
+        """Optimistic concurrency: refuse to overwrite an item changed since the caller read it."""
+        if expected is None:
+            return
+        current = iso_to_dt(row.get("updated_at"))
+        if current != expected:
+            raise ConflictError(
+                f"item {row['id']} changed since you read it "
+                f"(updated_at is {current.isoformat() if current else 'unknown'}); "
+                "re-read and retry"
+            )
+
     async def _require_item(self, item_id: str) -> dict[str, Any]:
         row = await self._cache.get_item_row(item_id)
         if row is None:
@@ -196,6 +291,49 @@ class WritesCollaborator:
         is_task: bool = False,
         due_at: datetime | None = None,
         snoozed_until: datetime | None = None,
+        idempotency_key: str | None = None,
+    ) -> Item:
+        if idempotency_key is None:
+            return await self._add_item(
+                title=title,
+                body=body,
+                project_id=project_id,
+                tags=tags,
+                is_task=is_task,
+                due_at=due_at,
+                snoozed_until=snoozed_until,
+            )
+        key = validate_idempotency_key(idempotency_key)
+        async with self._lock(LOCAL_SOURCE):
+            seen = await self._cache.get_idempotent_item_id(key)
+            if seen is not None:
+                row = await self._cache.get_item_row(seen)
+                if row is not None:
+                    return await self._enrich(row_to_item(row))
+            item = await self._add_item(
+                title=title,
+                body=body,
+                project_id=project_id,
+                tags=tags,
+                is_task=is_task,
+                due_at=due_at,
+                snoozed_until=snoozed_until,
+            )
+            await self._cache.record_idempotency_key(
+                key=key, item_id=str(item.id), now=self._clock()
+            )
+            return item
+
+    async def _add_item(
+        self,
+        *,
+        title: str | None,
+        body: str | None,
+        project_id: ProjectId | None,
+        tags: Iterable[str],
+        is_task: bool,
+        due_at: datetime | None,
+        snoozed_until: datetime | None,
     ) -> Item:
         body = body or ""
         effective_title = validate_title(title or first_line(body))
@@ -251,8 +389,13 @@ class WritesCollaborator:
         title: str | None = None,
         body: str | None = None,
         is_task: bool | None = None,
+        expected_updated_at: datetime | None = None,
     ) -> Item:
         """Edit user-editable fields on a local item.
+
+        The read-merge-write runs under the local write lock, so concurrent edits to different
+        fields all land; ``expected_updated_at`` additionally rejects an edit made against a
+        stale read with ``ConflictError``.
 
         F4 removed the ``*args, **kwargs`` signature and its dead
         ``**arbitrary_fields`` branch (unvalidated write path into the items
@@ -261,23 +404,25 @@ class WritesCollaborator:
         an unknown kwarg now fails at the call site.
         """
         iid = str(item_id)
-        row = await self._cache.get_item_row(iid)
-        if row is None:
-            raise NotFoundError(f"item not found: {iid}")
-        if not is_local(str(row["source"])):
-            raise ReadOnlyError(source=str(row["source"]), item_id=iid)
+        async with self._lock(LOCAL_SOURCE):
+            row = await self._cache.get_item_row(iid)
+            if row is None:
+                raise NotFoundError(f"item not found: {iid}")
+            if not is_local(str(row["source"])):
+                raise ReadOnlyError(source=str(row["source"]), item_id=iid)
+            self._check_expected(row, expected_updated_at)
 
-        fields: dict[str, Any] = {"updated_at": self._clock().isoformat()}
-        fields["title"] = row["title"] if title is None else validate_title(str(title))
-        if body is not None:
-            fields["body"] = body
-        if is_task is not None:
-            fields["is_task"] = is_task
+            fields: dict[str, Any] = {"updated_at": self._clock().isoformat()}
+            fields["title"] = row["title"] if title is None else validate_title(str(title))
+            if body is not None:
+                fields["body"] = body
+            if is_task is not None:
+                fields["is_task"] = is_task
 
-        merged = {**row, **fields}
-        await self._write_local_row(merged)
-        if body is not None:
-            await self.refresh_wikilinks(iid, body)
+            merged = {**row, **fields}
+            await self._write_local_row(merged)
+            if body is not None:
+                await self.refresh_wikilinks(iid, body)
         updated = await self._cache.get_item_row(iid)
         if updated is None:
             # F13: post-write invariant → explicit AdapterError instead of
@@ -295,6 +440,7 @@ class WritesCollaborator:
         op: str,
         field_updates: dict[str, Any],
         remote_kwargs: dict[str, Any],
+        expected_updated_at: datetime | None = None,
     ) -> Item:
         """Shared load -> merge -> branch -> reload -> enrich for state mutations.
 
@@ -302,13 +448,14 @@ class WritesCollaborator:
         and the cache write so an in-flight sync cannot clobber the new row
         with stale upstream data.
         """
-        row = await self._require_item(str(item_id))
-        merged = {**row, **field_updates}
-        if not is_local(str(row["source"])):
-            async with self._locks[str(row["source"])]:
+        source = str((await self._require_item(str(item_id)))["source"])
+        async with self._lock(source):
+            # Re-read inside the lock: the row we merge into must be the latest committed one.
+            row = await self._require_item(str(item_id))
+            self._check_expected(row, expected_updated_at)
+            merged = {**row, **field_updates}
+            if not is_local(source):
                 await self._remote_write(row, op, **remote_kwargs)
-                await self._write_cache_row(merged)
-        else:
             await self._write_cache_row(merged)
         updated = await self._cache.get_item_row(str(item_id))
         if updated is None:
@@ -319,13 +466,16 @@ class WritesCollaborator:
             )
         return await self._enrich(row_to_item(updated))
 
-    async def set_body(self, item_id: ItemId, body: str) -> Item:
+    async def set_body(
+        self, item_id: ItemId, body: str, *, expected_updated_at: datetime | None = None
+    ) -> Item:
         now = self._clock()
         item = await self._apply_mutation(
             item_id,
             op="set_body",
             field_updates={"body": body, "updated_at": now.isoformat()},
             remote_kwargs={"body": body},
+            expected_updated_at=expected_updated_at,
         )
         await self.refresh_wikilinks(str(item_id), body)
         return item

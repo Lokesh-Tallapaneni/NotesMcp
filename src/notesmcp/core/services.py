@@ -323,10 +323,10 @@ class ItemService:
         return await self._adapter.search(text, limit=limit)
 
     async def search_with_snippets(
-        self, text: str, limit: int = 50, *, source: str | None = None
+        self, text: str, limit: int = 50, *, offset: int = 0, source: str | None = None
     ) -> list[SearchHit]:
         _reject_cross_source(source)
-        items = await self._adapter.search(text, limit=limit)
+        items = (await self._adapter.search(text, limit=offset + limit))[offset:]
         # Single-backend adapters don't expose FTS snippets; return items with
         # empty excerpts so callers get a uniform shape across service types.
         return [SearchHit(item=i, snippet="") for i in items]

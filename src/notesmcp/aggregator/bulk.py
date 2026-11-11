@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from notesmcp.core.errors import ReadOnlyError, ValidationError
 from notesmcp.core.ids import ItemId
 from notesmcp.core.models import ItemQuery
+from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.views import ViewsCollaborator
@@ -42,6 +43,7 @@ class BulkResult:
     duration_ms: int
 
 
+@guard_methods(needed="write")
 class BulkCollaborator:
     """Bulk snooze / archive / tag over ItemQuery matches with per-item skip reporting."""
 

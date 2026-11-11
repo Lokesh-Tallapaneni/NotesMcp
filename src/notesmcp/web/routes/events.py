@@ -23,6 +23,7 @@ from veloce import (
 )
 
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS, AggregatorService
+from notesmcp.aggregator.events import SHUTDOWN_EVENT
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import ErrorResponse
 
@@ -54,8 +55,10 @@ def _log_task_exception(t: asyncio.Task[Any]) -> None:
         )
 
 
-def _spawn_bg(app: Veloce, coro: Awaitable[Any]) -> None:
-    """Fire-and-forget a coroutine gated by the app-wide background semaphore.
+def _spawn_bg(app: Veloce, coro: Awaitable[Any]) -> asyncio.Task[Any]:
+    """Run a coroutine in the background, gated by the app-wide background semaphore.
+
+    Returns the task so a caller can wait on it briefly; callers that do not care may ignore it.
 
     The semaphore + task set live on ``app.state`` so multiple registered
     modules (webhooks, sources, dashboard) share one bounded fleet.
@@ -63,15 +66,16 @@ def _spawn_bg(app: Veloce, coro: Awaitable[Any]) -> None:
     if not hasattr(app.state, "bg_semaphore"):
         app.state.bg_semaphore = asyncio.Semaphore(_BG_CONCURRENCY)
 
-    async def _gated() -> None:
+    async def _gated() -> Any:
         async with app.state.bg_semaphore:
-            await coro
+            return await coro
 
     task = asyncio.create_task(_gated())
     bg: set[asyncio.Task[Any]] = app.state.bg_tasks
     bg.add(task)
     task.add_done_callback(bg.discard)
     task.add_done_callback(_log_task_exception)
+    return task
 
 
 router = APIRouter(tags=["events"])
@@ -117,6 +121,8 @@ async def api_events(agg: Annotated[AggregatorService, Depends(get_aggregator)])
                 except TimeoutError:
                     yield b": keepalive\n\n"
                 else:
+                    if event.get("type") == SHUTDOWN_EVENT:
+                        return
                     event_type = str(event.get("type") or "message")
                     payload = json.dumps(event)
                     yield f"event: {event_type}\ndata: {payload}\n\n".encode()

@@ -13,7 +13,11 @@ route modules — they mean different things and shouldn't move together.
 
 from __future__ import annotations
 
+import base64
+import json
 from typing import Final
+
+from notesmcp.core.errors import ValidationError
 
 DEFAULT_LIMIT: Final = 100
 MAX_LIMIT: Final = 500
@@ -29,4 +33,34 @@ def clip_offset(offset: int) -> int:
     return max(0, offset)
 
 
-__all__ = ["DEFAULT_LIMIT", "MAX_LIMIT", "clip_limit", "clip_offset"]
+def encode_cursor(order_by: str, order: str, sort_value: str, item_id: str) -> str:
+    """Opaque keyset cursor bound to the ordering it was issued for."""
+    raw = json.dumps([order_by, order, sort_value, item_id]).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str, order_by: str, order: str) -> tuple[str, str]:
+    """``(sort_value, id)`` from a cursor, or a ValidationError if it is malformed or was issued
+    for a different ordering (continuing across orderings would skip or repeat rows)."""
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        kind, direction, sort_value, item_id = json.loads(base64.urlsafe_b64decode(padded))
+        if not (isinstance(sort_value, str) and isinstance(item_id, str)):
+            raise ValueError("bad cursor fields")
+    except (ValueError, TypeError) as exc:
+        raise ValidationError(field="cursor", reason="not a valid cursor") from exc
+    if (kind, direction) != (order_by, order):
+        raise ValidationError(
+            field="cursor", reason=f"was issued for order_by={kind} order={direction}"
+        )
+    return sort_value, item_id
+
+
+__all__ = [
+    "DEFAULT_LIMIT",
+    "MAX_LIMIT",
+    "clip_limit",
+    "clip_offset",
+    "decode_cursor",
+    "encode_cursor",
+]

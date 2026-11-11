@@ -21,16 +21,19 @@ from notesmcp.aggregator.provider import (
     LOCAL_SOURCE,
     HealthCheck,
     HealthLight,
+    RemoteSearchableSource,
     SourceCard,
     SourceProvider,
     SourceStatus,
     SyncResult,
     WebhookResult,
 )
+from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
 from notesmcp.aggregator.sync import Clock, SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
-from notesmcp.core.errors import AdapterError
+from notesmcp.cache.unified import SearchFilters
+from notesmcp.core.errors import AdapterError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import DEFAULT_LINK_TYPE, Item, ItemQuery, LinkType, Project, Tag
 from notesmcp.core.relationships import Graph, ItemRelationships
@@ -41,6 +44,7 @@ from notesmcp.core.views import (
     SearchHit,
     TodayBuckets,
 )
+from notesmcp.security.scope import current_actor, current_request_id, require_scope
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.background_sync import BackgroundSync
@@ -191,6 +195,10 @@ class AggregatorService:
         """Current count of connected SSE event subscribers."""
         return self._events.subscriber_count()
 
+    def close_streams(self) -> None:
+        """End every open SSE stream (called when the server begins shutting down)."""
+        self._events.close()
+
     async def publish_event(self, event: dict[str, Any]) -> None:
         await self._events.publish(event)
 
@@ -267,6 +275,7 @@ class AggregatorService:
         return await self._sync.sync_all()
 
     async def rebuild_source(self, name: str) -> None:
+        require_scope("admin")
         await self._sync.rebuild_source(name)
 
     def stale_secs_for(self, name: str) -> int:
@@ -291,8 +300,8 @@ class AggregatorService:
     async def today(self, *, source: str | None = None) -> TodayBuckets:
         return await self._views.today(source=source)
 
-    async def inbox(self, *, source: str | None = None) -> list[Item]:
-        return await self._views.inbox(source=source)
+    async def inbox(self, *, limit: int = 500, source: str | None = None) -> list[Item]:
+        return await self._views.inbox(limit=limit, source=source)
 
     async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
         return await self._views.ready_to_work(limit, source=source)
@@ -321,13 +330,29 @@ class AggregatorService:
     async def list_tags(self) -> list[Tag]:
         return await self._views.list_tags()
 
-    async def search(self, text: str, limit: int = 50, *, source: str | None = None) -> list[Item]:
-        return await self._views.search(text, limit, source=source)
+    async def search(
+        self,
+        text: str,
+        limit: int = 50,
+        *,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
+    ) -> list[Item]:
+        return await self._views.search(text, limit, offset=offset, source=source, filters=filters)
 
     async def search_with_snippets(
-        self, text: str, limit: int = 50, *, source: str | None = None
+        self,
+        text: str,
+        limit: int = 50,
+        *,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
     ) -> list[SearchHit]:
-        return await self._views.search_with_snippets(text, limit, source=source)
+        return await self._views.search_with_snippets(
+            text, limit, offset=offset, source=source, filters=filters
+        )
 
     async def review(self, since: datetime) -> ReviewBuckets:
         return await self._views.review(since)
@@ -364,6 +389,7 @@ class AggregatorService:
         is_task: bool = False,
         due_at: datetime | None = None,
         snoozed_until: datetime | None = None,
+        idempotency_key: str | None = None,
     ) -> Item:
         return await self._writes.add_item(
             title=title,
@@ -373,13 +399,16 @@ class AggregatorService:
             is_task=is_task,
             due_at=due_at,
             snoozed_until=snoozed_until,
+            idempotency_key=idempotency_key,
         )
 
     async def update_item(self, *args: Any, **kwargs: Any) -> Item:
         return await self._writes.update_item(*args, **kwargs)
 
-    async def set_body(self, item_id: ItemId, body: str) -> Item:
-        return await self._writes.set_body(item_id, body)
+    async def set_body(
+        self, item_id: ItemId, body: str, *, expected_updated_at: datetime | None = None
+    ) -> Item:
+        return await self._writes.set_body(item_id, body, expected_updated_at=expected_updated_at)
 
     async def archive_item(self, item_id: ItemId) -> None:
         await self._writes.archive_item(item_id)
@@ -422,6 +451,47 @@ class AggregatorService:
 
     async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._writes.add_dependency(blocker_id, blocked_id)
+
+    async def items_by_ids(self, ids: list[str]) -> list[Item]:
+        return await self._views.items_by_ids(ids)
+
+    async def remote_search(
+        self,
+        text: str,
+        *,
+        limit: int = 10,
+        timeout_secs: float = 2.5,
+        only: Iterable[str] | None = None,
+    ) -> RemoteSearchResult:
+        """Search provider APIs live for matches that were never synced (see remote_search.py)."""
+        return await remote_search(
+            self._sources,
+            self._cache,
+            self._settings,
+            text,
+            limit=limit,
+            timeout_secs=timeout_secs,
+            only=only,
+        )
+
+    async def import_remote(self, source: str, external_id: str) -> str:
+        """Store one provider item in the cache like a synced one; returns the local item id."""
+        require_scope("write")
+        provider = self._sources.get(source)
+        if not isinstance(provider, RemoteSearchableSource):
+            raise ValidationError(field="source", reason=f"{source!r} cannot import single items")
+        item_id = await provider.import_remote(external_id)
+        await self._cache.record_item_change(
+            item_id=item_id,
+            op="import_remote",
+            actor_prefix=(current_actor().prefix if current_actor() else "system"),
+            actor_label=(current_actor().label if current_actor() else "system"),
+            request_id=current_request_id(),
+        )
+        return item_id
+
+    def has_remote_search(self) -> bool:
+        return any(isinstance(s, RemoteSearchableSource) for s in self._sources.values())
 
     async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
         return await self._views.resolve_titles(titles)

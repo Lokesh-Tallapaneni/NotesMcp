@@ -17,9 +17,10 @@ from typing import TYPE_CHECKING
 
 from notesmcp.aggregator.provider import SourceCard
 from notesmcp.core.ids import ItemId, ProjectId
-from notesmcp.core.models import Item, ItemQuery, Tag
+from notesmcp.core.models import Item
 from notesmcp.core.relationships import longest_waiting_chain, open_blockers
 from notesmcp.core.views import ActivityKind
+from notesmcp.web.aggregates import DashboardAggregates, dashboard_aggregates
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from notesmcp.core.views import ActivityEvent
 
 _BUCKET_FETCH_LIMIT = 50
+_VELOCITY_DAYS = 14
 
 logger = logging.getLogger(__name__)
 
@@ -241,8 +243,8 @@ class DashboardService:
         sf: str | None = source_filter if agg is not None else None
 
         stale_days = self._settings.dashboard_stale_task_days
-        all_items_task = asyncio.create_task(
-            self._svc.find_items(ItemQuery(limit=10_000, include_snoozed=True), source=sf)
+        totals_task = asyncio.create_task(
+            dashboard_aggregates(self._svc, source=sf, now=now, window_days=_VELOCITY_DAYS)
         )
         projects_task = asyncio.create_task(self._svc.list_projects(source=sf))
         today_task = asyncio.create_task(self._svc.today(source=sf))
@@ -257,20 +259,19 @@ class DashboardService:
         )
         tags_task = asyncio.create_task(self._svc.list_tags())
 
-        all_items = await all_items_task
+        totals = await totals_task
         projects = await projects_task
         tags = await tags_task
         today_buckets = await today_task
         recent_events = await recent_task
         ready = await ready_task
         stale = await stale_task
-        open_tasks = [i for i in all_items if i.is_task and not i.done]
 
         recent_source_by_id = await self._recent_source_map(agg, recent_events)
 
         kpis = KPIStrip(
-            items=len(all_items),
-            open_tasks=len(open_tasks),
+            items=totals.items_total,
+            open_tasks=totals.open_tasks,
             projects=len(projects),
             tags=len(tags),
             overdue=len(today_buckets.overdue),
@@ -295,8 +296,7 @@ class DashboardService:
             blocked_ids = {
                 n.id for n in graph.nodes.values() if not n.done and open_blockers(graph, n.id)
             }
-            by_id = {str(i.id): i for i in all_items}
-            blocked_items = [by_id[i] for i in sorted(blocked_ids) if i in by_id]
+            blocked_items = await agg.items_by_ids(sorted(blocked_ids)[:_BUCKET_FETCH_LIMIT])
             chain = longest_waiting_chain(graph)
             waiting = WaitingChains(
                 chain=tuple((n.id, n.title) for n in chain), blocked_total=len(blocked_ids)
@@ -322,14 +322,14 @@ class DashboardService:
             for e in recent_events
         )
 
-        project_counts = self._project_counts(all_items)
+        project_counts = {ProjectId(k): v for k, v in totals.projects.items()}
         proj_rows = sorted(
             (
                 ProjectRow(
                     id=p.id,
                     name=p.name,
-                    item_count=project_counts.get(p.id, _ProjectCount(total=0, open=0)).total,
-                    open_count=project_counts.get(p.id, _ProjectCount(total=0, open=0)).open,
+                    item_count=project_counts[p.id].total if p.id in project_counts else 0,
+                    open_count=project_counts[p.id].open_tasks if p.id in project_counts else 0,
                 )
                 for p in projects
             ),
@@ -340,7 +340,7 @@ class DashboardService:
             rows=tuple(proj_rows[:8]), total_projects=len(projects)
         )
 
-        tag_counts = self._tag_counts(all_items, tags)
+        tag_counts = totals.tags
         tag_rows = sorted(
             (TagRow(name=t.name, item_count=tag_counts.get(t.id, 0)) for t in tags),
             key=lambda r: r.item_count,
@@ -348,8 +348,8 @@ class DashboardService:
         )
         tags_cloud = TagsCloud(tags=tuple(tag_rows[:15]), total_tags=len(tags))
 
-        velocity = self._build_velocity(all_items, now, window_days=14)
-        source_load = self._build_source_load(all_items)
+        velocity = self._build_velocity(totals, now, window_days=_VELOCITY_DAYS)
+        source_load = self._build_source_load(totals)
 
         view = DashboardView(
             backend=backend_card,
@@ -563,45 +563,20 @@ class DashboardService:
         ids = [str(e.item_id) for e in recent_events]
         return await agg.cache.source_map_for_ids(ids)
 
-    def _project_counts(self, items: list[Item]) -> dict[ProjectId, _ProjectCount]:
-        counts: dict[ProjectId, _ProjectCount] = {}
-        for i in items:
-            if not i.project_id:
-                continue
-            current = counts.get(i.project_id, _ProjectCount(total=0, open=0))
-            counts[i.project_id] = _ProjectCount(
-                total=current.total + 1,
-                open=current.open + (1 if (i.is_task and not i.done) else 0),
-            )
-        return counts
-
-    def _tag_counts(self, items: list[Item], tags: list[Tag]) -> dict[str, int]:
-        counts: dict[str, int] = {t.id: 0 for t in tags}
-        for i in items:
-            for tag_id in i.tag_ids:
-                if tag_id in counts:
-                    counts[tag_id] += 1
-        return counts
-
     def _build_velocity(
-        self, items: list[Item], now: datetime, *, window_days: int = 14
+        self, totals: DashboardAggregates, now: datetime, *, window_days: int = 14
     ) -> VelocityWindow:
-        """Bucket item.created_at + item.done_at over the trailing N days.
+        """Trailing N days of created / completed counts, oldest-first for left-to-right SVG.
 
-        Returned arrays are oldest-first so the SVG can render left-to-right
-        without reversing on the frontend. Missing days render as zero-height
-        bars, which is a real signal (nothing happened) rather than a gap.
+        Missing days render as zero-height bars, which is a real signal (nothing happened).
         """
         created = [0] * window_days
         completed = [0] * window_days
-        for it in items:
-            for ts, bucket in ((it.created_at, created), (it.done_at, completed)):
-                if ts is None:
-                    continue
-                stamp = ts if ts.tzinfo else ts.replace(tzinfo=UTC)
-                age = (now.date() - stamp.date()).days
+        for daily, bucket in ((totals.created_daily, created), (totals.completed_daily, completed)):
+            for day, count in daily.items():
+                age = (now.date() - datetime.fromisoformat(day).date()).days
                 if 0 <= age < window_days:
-                    bucket[window_days - 1 - age] += 1
+                    bucket[window_days - 1 - age] += count
         # M/D labels for x-axis; show every other one so the chart isn't crowded.
         labels: list[str] = []
         for i in range(window_days):
@@ -626,21 +601,15 @@ class DashboardService:
             week_completed_delta=week_completed - prev_week_completed,
         )
 
-    def _build_source_load(self, items: list[Item]) -> SourceLoad:
-        """Bucket every item by its source; return rows ordered by total desc.
+    def _build_source_load(self, totals: DashboardAggregates) -> SourceLoad:
+        """One row per source with items, ordered by total desc.
 
-        Sources that contribute nothing are omitted — the widget shows what
-        the workload actually distributes across, not the catalogue.
+        Sources that contribute nothing are omitted: the widget shows where the workload sits.
         """
-        counts: dict[str, dict[str, int]] = {}
-        for it in items:
-            src = it.source or "local"
-            bucket = counts.setdefault(src, {"total": 0, "open": 0, "done": 0})
-            bucket["total"] += 1
-            if it.done:
-                bucket["done"] += 1
-            else:
-                bucket["open"] += 1
+        counts = {
+            (src or "local"): {"total": t.total, "open": t.open_all, "done": t.done}
+            for src, t in totals.by_source.items()
+        }
         rows = tuple(
             sorted(
                 (

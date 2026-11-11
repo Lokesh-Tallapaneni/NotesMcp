@@ -10,12 +10,11 @@ endpoints.
 
 from __future__ import annotations
 
-from collections import Counter
 from typing import Annotated
 
 from veloce import APIRouter, Depends, Request, Response
 
-from notesmcp.core.models import ItemQuery
+from notesmcp.web.aggregates import project_counts
 from notesmcp.web.deps import WriteService, get_service
 
 router = APIRouter(tags=["projects"])
@@ -29,18 +28,7 @@ async def projects_page(
 ) -> Response:
     """Project catalog with per-row counts + drawer for rename/archive."""
     projects = await svc.list_projects(include_archived=include_archived)
-    # One find_items scan across the workspace; we group by project_id in
-    # Python so the per-project counts do not fan out to N HTTP calls.
-    items = await svc.find_items(
-        ItemQuery(limit=5000, include_snoozed=True, include_archived=include_archived)
-    )
-    by_proj_total: Counter[str] = Counter()
-    by_proj_open: Counter[str] = Counter()
-    for it in items:
-        pid = str(it.project_id) if it.project_id else ""
-        by_proj_total[pid] += 1
-        if it.is_task and not it.done:
-            by_proj_open[pid] += 1
+    by_proj_total, by_proj_open = await project_counts(svc, include_archived=include_archived)
     proj_name_by_id = {str(p.id): p.name for p in projects}
     rows = [
         {

@@ -7,8 +7,8 @@ from typing import Annotated
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.core.ids import as_item_id
-from notesmcp.core.models import ItemQuery
 from notesmcp.operations.serialization import serialize_item
+from notesmcp.web.aggregates import tag_counts
 from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.pagination import clip_offset
 from notesmcp.web.schemas import ItemResponse, TagCountResponse, TagsListResponse
@@ -41,15 +41,8 @@ async def list_tags(
     offset = clip_offset(offset)
     window = tags[offset : offset + _LIST_TAGS_PAGE_SIZE]
     truncated = len(tags) > offset + _LIST_TAGS_PAGE_SIZE
-    all_items = await svc.find_items(
-        ItemQuery(limit=10_000, include_archived=True, include_snoozed=True)
-    )
-    counts: dict[str, int] = {t.id: 0 for t in window}
-    for item in all_items:
-        for tag_id in item.tag_ids:
-            if tag_id in counts:
-                counts[tag_id] += 1
-    out = [TagCountResponse(name=t.name, item_count=counts[t.id]) for t in window]
+    counts = await tag_counts(svc, include_archived=True)
+    out = [TagCountResponse(name=t.name, item_count=counts.get(str(t.id), 0)) for t in window]
     out.sort(key=lambda x: x.item_count, reverse=True)
     return TagsListResponse(
         tags=out,

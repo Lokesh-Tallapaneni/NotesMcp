@@ -6,7 +6,7 @@ import logging
 import os
 
 from notesmcp.bootstrap import _resolve_source_names, build_adapter
-from notesmcp.cache.unified import UnifiedCache
+from notesmcp.cache.unified import FtsStatus, UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.models import is_local
 from notesmcp.credentials.store import CredentialStore
@@ -87,6 +87,19 @@ async def _check_sources(settings: Settings) -> int:
         await cache.close()
 
 
+async def _check_search_index(settings: Settings) -> FtsStatus | None:
+    """FTS coverage of the unified cache, or None when there is no unified database yet."""
+    if not settings.sqlite_path.exists():
+        return None
+    cache = UnifiedCache(path=str(settings.sqlite_path))
+    await cache.open()
+    try:
+        await cache.migrate()
+        return await cache.fts_status()
+    finally:
+        await cache.close()
+
+
 async def run_doctor() -> int:
     settings = Settings()
     print("== NotesMCP doctor ==")
@@ -98,6 +111,12 @@ async def run_doctor() -> int:
         print(f"  schema versions: {versions}")
     finally:
         await adapter.close()
+    fts = await _check_search_index(settings)
+    if fts is not None:
+        print(f"  search index: {fts.indexed} of {fts.items} items indexed")
+        if not fts.in_sync:
+            print("FAIL: search index is out of sync; run `notesmcp --reindex`")
+            return 1
     failures = await _check_sources(settings)
     if failures:
         print(f"FAIL: {failures} source(s) unhealthy")

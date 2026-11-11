@@ -22,7 +22,8 @@ if TYPE_CHECKING:
 SourceName = str  # narrow later if needed; kept as a str alias here for
 # back-compat — the enum `core.models.SourceName` is the domain type.
 HealthLight = Literal["green", "amber", "red", "grey"]
-SyncOutcome = Literal["ok", "failed", "skipped_ratelimit", "skipped_auth_locked"]
+# "partial": the run hit its item or time cap; progress is checkpointed and the next run resumes.
+SyncOutcome = Literal["ok", "partial", "failed", "skipped_ratelimit", "skipped_auth_locked"]
 
 
 class WebhookResult(TypedDict):
@@ -116,6 +117,25 @@ class SourceProvider(Protocol):
 # refutes. Absence is still surfaced by the aggregator as ReadOnlyError.
 
 
+@dataclass(frozen=True, slots=True)
+class RemoteHit:
+    """A provider search result that is not (yet) in the local cache."""
+
+    source: str
+    external_id: str
+    title: str
+    url: str | None = None
+    state: str | None = None
+
+
+@runtime_checkable
+class RemoteSearchableSource(Protocol):
+    """A source that can search its provider live and import one result into the cache."""
+
+    async def search_remote(self, text: str, limit: int) -> list[RemoteHit]: ...
+    async def import_remote(self, external_id: str) -> str: ...
+
+
 @runtime_checkable
 class WritableSource(Protocol):
     """A source that can push edits back to the remote system."""
@@ -171,6 +191,8 @@ __all__ = [
     "HealthCheck",
     "HealthLight",
     "LabelableSource",
+    "RemoteHit",
+    "RemoteSearchableSource",
     "SourceCard",
     "SourceName",
     "SourceProvider",

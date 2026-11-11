@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -17,10 +17,12 @@ from notesmcp.aggregator._row import (
     row_to_tag,
 )
 from notesmcp.aggregator.provider import SourceCard
+from notesmcp.cache.unified import NO_LIMIT, SearchFilters
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 from notesmcp.core.relationships import Graph, ItemRelationships, Node, item_relationships
+from notesmcp.core.search_query import parse_search_query
 from notesmcp.core.views import (
     ActivityEvent,
     ItemView,
@@ -77,6 +79,10 @@ class AgentContext:
     partial: bool = False
 
 
+REVIEW_BUCKET_LIMIT = 1000
+_STALE_DAYS = 14
+
+
 class ViewsCollaborator:
     """Composes the read/briefing views the routes and MCP tools consume."""
 
@@ -108,6 +114,8 @@ class ViewsCollaborator:
             project_id=q.project_id,
             tag_ids=frozenset(q.tag_ids) if q.tag_ids else None,
             ready_only=q.ready_only,
+            no_project=q.no_project,
+            after=q.after,
             order_by=q.order_by,
             order=q.order,
             limit=q.limit,
@@ -124,6 +132,11 @@ class ViewsCollaborator:
             )
             for r in rows
         ]
+
+    async def items_by_ids(self, ids: list[str]) -> list[Item]:
+        """Items for ``ids`` in the order given; unknown ids are skipped."""
+        rows = {str(r["id"]): r for r in await self._cache.get_item_rows_by_ids(ids)}
+        return [row_to_item(rows[i]) for i in ids if i in rows]
 
     async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
         """Wikilink resolution: ``normalize_title(title)`` -> matching item ids."""
@@ -158,7 +171,7 @@ class ViewsCollaborator:
         return item_relationships(graph, str(item_id), now=self._clock())
 
     async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
-        rows = await self._cache.find_item_rows(source=source, assigned_to_me=True)
+        rows = await self._cache.find_item_rows(source=source, assigned_to_me=True, limit=NO_LIMIT)
         return await self._items_with_tags(rows)
 
     async def get_item(self, item_id: ItemId) -> ItemView:
@@ -200,29 +213,101 @@ class ViewsCollaborator:
         rows = await self._cache.list_tag_rows()
         return [row_to_tag(r) for r in rows]
 
-    async def search(self, text: str, limit: int = 50, *, source: str | None = None) -> list[Item]:
-        rows = await self._cache.search_item_rows(text, limit=limit, source=source)
+    def _resolve_search(
+        self, text: str, source: str | None, filters: SearchFilters | None
+    ) -> tuple[str, str | None, SearchFilters | None]:
+        """Apply the shared query syntax: ``is:open #tag project:X`` become SQL filters.
+
+        Every entry point (MCP search, console, command palette) goes through here, so the same
+        query returns the same items everywhere.
+        """
+        parsed = parse_search_query(text)
+        if not parsed.has_filters:
+            return text, source, filters
+        now = self._clock()
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        due = parsed.due
+        syntax = SearchFilters(
+            project_name=parsed.project,
+            tags=(*parsed.tags, *(("doing",) if "doing" in parsed.flags else ())),
+            done=True if "done" in parsed.flags else False if "open" in parsed.flags else None,
+            is_task=True if "task" in parsed.flags else False if "note" in parsed.flags else None,
+            blocked="blocked" in parsed.flags,
+            assigned_to_me=True if (parsed.assignee or "").lower() == "me" else None,
+            assignee=None if (parsed.assignee or "me").lower() == "me" else parsed.assignee,
+            item_type=parsed.type,
+            state=parsed.state,
+            overdue_before=now if "overdue" in parsed.flags or due == "overdue" else None,
+            due_from=day if due in {"today", "week"} else None,
+            due_until=day + timedelta(days=1 if due == "today" else 7)
+            if due in {"today", "week"}
+            else None,
+            no_due=due == "none",
+            snoozed_after=now if "snoozed" in parsed.flags else None,
+        )
+        if "stale" in parsed.flags:
+            syntax = syntax.merge(
+                SearchFilters(
+                    is_task=True, done=False, updated_before=now - timedelta(days=_STALE_DAYS)
+                )
+            )
+        merged = syntax.merge(filters) if filters is not None else syntax
+        return parsed.text, source or parsed.source, merged
+
+    async def search(
+        self,
+        text: str,
+        limit: int = 50,
+        *,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
+    ) -> list[Item]:
+        text, source, filters = self._resolve_search(text, source, filters)
+        rows = await self._cache.search_item_rows(
+            text, limit=limit, offset=offset, source=source, filters=filters
+        )
         return await self._items_with_tags(rows)
 
     async def search_with_snippets(
-        self, text: str, limit: int = 50, *, source: str | None = None
+        self,
+        text: str,
+        limit: int = 50,
+        *,
+        offset: int = 0,
+        source: str | None = None,
+        filters: SearchFilters | None = None,
     ) -> list[SearchHit]:
-        pairs = await self._cache.search_items_with_snippets(text, limit=limit, source=source)
+        text, source, filters = self._resolve_search(text, source, filters)
+        pairs = await self._cache.search_items_with_snippets(
+            text, limit=limit, offset=offset, source=source, filters=filters
+        )
         return [SearchHit(item=row_to_item(r), snippet=snip) for r, snip in pairs]
 
     async def review(self, since: datetime) -> ReviewBuckets:
-        all_items = await self.find_items(ItemQuery(limit=10_000))
-        created = [i for i in all_items if i.created_at >= since]
-        completed = [
-            i for i in all_items if i.done and i.done_at is not None and i.done_at >= since
-        ]
-        still_open = [i for i in all_items if i.is_task and not i.done]
-        stale = [i for i in still_open if i.updated_at < since]
+        # Each bucket is its own bounded SQL query instead of one 10k-row scan filtered in Python.
+        created = await self._cache.find_item_rows(
+            created_after=since, order_by="created", limit=REVIEW_BUCKET_LIMIT
+        )
+        completed = await self._cache.find_item_rows(
+            done=True, done_after=since, limit=REVIEW_BUCKET_LIMIT
+        )
+        still_open = await self._cache.find_item_rows(
+            is_task=True, done=False, limit=REVIEW_BUCKET_LIMIT
+        )
+        stale = await self._cache.find_item_rows(
+            is_task=True,
+            done=False,
+            updated_before=since,
+            order_by="updated",
+            order="asc",
+            limit=REVIEW_BUCKET_LIMIT,
+        )
         return ReviewBuckets(
-            created=tuple(created),
-            completed=tuple(completed),
-            still_open=tuple(still_open),
-            stale=tuple(stale),
+            created=tuple(row_to_item(r) for r in created),
+            completed=tuple(row_to_item(r) for r in completed),
+            still_open=tuple(row_to_item(r) for r in still_open),
+            stale=tuple(row_to_item(r) for r in stale),
         )
 
     async def today(self, *, source: str | None = None) -> TodayBuckets:
@@ -260,9 +345,8 @@ class ViewsCollaborator:
             recently_done=tuple(recently_done),
         )
 
-    async def inbox(self, *, source: str | None = None) -> list[Item]:
-        items = await self.find_items(ItemQuery(limit=10_000), source=source)
-        return [i for i in items if i.project_id is None]
+    async def inbox(self, *, limit: int = 500, source: str | None = None) -> list[Item]:
+        return await self.find_items(ItemQuery(no_project=True, limit=limit), source=source)
 
     async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
         return await self.find_items(
@@ -308,7 +392,14 @@ class ViewsCollaborator:
             kind, when = classify_activity(it)
             events.append(ActivityEvent(kind=kind, item_id=it.id, title=it.title, occurred_at=when))
         events.sort(key=lambda e: e.occurred_at, reverse=True)
-        return events[:limit]
+        events = events[:limit]
+        latest = await self._cache.latest_changes([str(e.item_id) for e in events])
+        return [
+            replace(e, actor=str(latest[str(e.item_id)]["actor_label"]))
+            if str(e.item_id) in latest
+            else e
+            for e in events
+        ]
 
     async def agent_context(self) -> AgentContext:
         """Compose a single LLM-friendly briefing across all sources.

@@ -47,11 +47,17 @@ def serialize_project(p: Project) -> ProjectResponse:
     )
 
 
-def serialize_item(item: Item) -> ItemResponse:
+COMPACT_BODY_CHARS = 280
+
+
+def serialize_item(item: Item, *, compact: bool = False) -> ItemResponse:
+    """Wire shape of an item; ``compact`` cuts the body to a short preview for list results."""
+    cut = compact and len(item.body) > COMPACT_BODY_CHARS
     return ItemResponse(
         id=str(item.id),
         title=item.title,
-        body=item.body,
+        body=item.body[:COMPACT_BODY_CHARS] if cut else item.body,
+        body_truncated=cut,
         is_task=item.is_task,
         done=item.done,
         done_at=item.done_at,

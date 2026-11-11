@@ -275,7 +275,7 @@ body { background: var(--paper) !important; }
             title="{{ r.occurred_at }} · {{ r.item_id }}">
           <span class="when">{{ r.occurred_short }}</span>
           <span class="kind">{% if r.kind == 'created' %}●{% elif r.kind == 'edited' %}◐{% elif r.kind == 'completed' %}✓{% elif r.kind == 'archived' %}▢{% else %}·{% endif %}</span>
-          <span class="title">{{ r.title }}</span>
+          <span class="title">{{ r.title }}{% if r.actor %} <span class="by">by {{ r.actor }}</span>{% endif %}</span>
           
         </li>
         {% endfor %}

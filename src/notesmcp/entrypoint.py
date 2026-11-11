@@ -29,15 +29,29 @@ import argparse
 import asyncio
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import uvicorn
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
+from notesmcp.core.errors import ConfigError
 from notesmcp.logging_setup import configure_logging
+from notesmcp.mcp_surface import mcp_mount_options
+from notesmcp.security.startup import check_bind_safety
 from notesmcp.web.app import create_app
 
 logger = logging.getLogger(__name__)
+
+# Hard ceiling for draining connections on SIGTERM/SIGINT. Open SSE streams and agent_recv
+# long-polls are closed by the app first; this bounds anything that still lingers.
+SHUTDOWN_TIMEOUT_SECS = 10
+_KEEP_ALIVE_SECS = 20
+_MAX_CONCURRENT_CONNECTIONS = 512
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -58,12 +72,44 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Run the full web app (uvicorn + dashboard + /mcp HTTP + WebSocket + SSE).",
     )
     mode.add_argument(
+        "--mint-key",
+        metavar="LABEL",
+        help="Mint an API key with this label, print it once, then exit (no server).",
+    )
+    mode.add_argument(
+        "--backup",
+        metavar="DEST",
+        help="Write a consistent online copy of the database to DEST (a new file), then exit.",
+    )
+    mode.add_argument(
+        "--reindex",
+        action="store_true",
+        help="Rebuild and optimize the full-text search index, then exit.",
+    )
+    mode.add_argument(
         "--doctor",
         action="store_true",
         help="Print resolved settings (redacted) + run migrations, then exit.",
     )
+    parser.add_argument(
+        "--scope",
+        choices=("read", "write", "admin"),
+        default="write",
+        help="Scope for --mint-key (default: write).",
+    )
+    parser.add_argument(
+        "--expires-days", type=int, default=None, help="Make the --mint-key key expire."
+    )
     args = parser.parse_args(argv)
-    if args.doctor:
+    if args.mint_key:
+        _run_mint_key(args.mint_key, args.scope, args.expires_days)
+    elif args.backup:
+        _run_with_cache(lambda cache: cache.backup_to(Path(args.backup)))
+        print(f"backup written to {args.backup}")
+    elif args.reindex:
+        _run_with_cache(_reindex)
+        print("search index rebuilt")
+    elif args.doctor:
         _run_doctor()
     elif args.web:
         _run_web()
@@ -85,12 +131,25 @@ def _run_stdio() -> None:
     asyncio.run(_stdio_async())
 
 
+def maybe_start_stdio_sync(service: Any, settings: Settings) -> None:
+    """Start the background sync loop for a stdio session unless a central server owns syncing.
+
+    Every stdio session shares one SQLite file; with several sessions (or devices pointing at a
+    central ``/mcp``) each loop would duplicate the others' provider calls.
+    """
+    if not isinstance(service, AggregatorService):
+        return
+    if settings.stdio_background_sync:
+        service.start_background_sync()
+    else:
+        logger.info("stdio_background_sync_disabled")
+
+
 async def _stdio_async() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
     service, master_key = await build_service(settings)
-    if isinstance(service, AggregatorService):
-        service.start_background_sync()
+    maybe_start_stdio_sync(service, settings)
     # Same create_app() the web mode uses — the ONLY difference between the
     # two modes is the mount_mcp transport arg on the next line. HTTP
     # middleware and web routes are registered but nothing listens on them
@@ -98,7 +157,7 @@ async def _stdio_async() -> None:
     # registration.
     app = create_app(service=service, settings=settings, master_key=master_key)
     try:
-        await app.mount_mcp(transport="stdio")
+        await app.mount_mcp(transport="stdio", **mcp_mount_options(settings))
     finally:
         if isinstance(service, AggregatorService):
             await service.stop_background_sync()
@@ -107,14 +166,45 @@ async def _stdio_async() -> None:
 # --- web mode -------------------------------------------------------------
 
 
+def build_server(app: Any, *, host: str, port: int, service: Any) -> uvicorn.Server:
+    """Uvicorn server with bounded shutdown so a restart never waits on a stuck connection.
+
+    On shutdown the app first ends SSE streams and wakes ``agent_recv`` waiters (those would
+    otherwise hold the connection open until the long-poll expires), then uvicorn drains for at
+    most ``SHUTDOWN_TIMEOUT_SECS``.
+    """
+    config = uvicorn.Config(
+        app,
+        host=host,
+        port=port,
+        log_config=None,
+        workers=1,
+        timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_SECS,
+        timeout_keep_alive=_KEEP_ALIVE_SECS,
+        limit_concurrency=_MAX_CONCURRENT_CONNECTIONS,
+    )
+
+    def close_streams() -> None:
+        if isinstance(service, AggregatorService):
+            service.close_streams()
+        registry = getattr(getattr(app, "state", None), "wake_registry", None)
+        if registry is not None:
+            registry.wake_all()
+
+    class _StreamClosingServer(uvicorn.Server):
+        async def shutdown(self, sockets: Any = None) -> None:
+            close_streams()
+            await super().shutdown(sockets)
+
+    return _StreamClosingServer(config)
+
+
 def _run_web() -> None:
     """Start the full web application.
 
     On Windows flips the event loop to Selector so psycopg3 async works.
     The stdio reader is not used in this mode, so losing Proactor is fine.
     """
-    import uvicorn
-
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
@@ -128,28 +218,76 @@ def _run_web() -> None:
         # the same way it drives FastAPI/Starlette.
         service, master_key = await build_service(settings)
         if isinstance(service, AggregatorService):
+            try:
+                await check_bind_safety(settings.web_host, service.cache)
+            except ConfigError as exc:
+                # Close first: the open SQLite worker thread would otherwise keep the process
+                # alive after the error and the container would hang instead of exiting.
+                await service.cache.close()
+                raise SystemExit(f"error: {exc}") from exc
             service.start_background_sync()
         app = create_app(service=service, settings=settings, master_key=master_key)
         # Same create_app() as stdio — only the transport differs: HTTP
         # here (so remote MCP clients can hit /mcp over the network).
-        app.mount_mcp(transport="http", path="/mcp")
+        app.mount_mcp(transport="http", path="/mcp", **mcp_mount_options(settings))
         # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE
         # subscriber registry, and agent WakeRegistry are process-local.
         # Running multiple workers would silently break replay protection,
         # SSE fan-out, and agent wake-ups. workers=1 is pinned here; anyone
         # bypassing this entrypoint (uvicorn CLI, PM2 cluster mode) must
         # keep a single process — see README "Deployment".
-        config = uvicorn.Config(
-            app,
-            host=settings.web_host,
-            port=settings.web_port,
-            log_config=None,
-            workers=1,
-        )
+        server = build_server(app, host=settings.web_host, port=settings.web_port, service=service)
         logger.info("single_process_mode", extra={"reason": "in-process state registries"})
-        await uvicorn.Server(config).serve()
+        await server.serve()
 
     asyncio.run(_serve())
+
+
+# --- maintenance commands -----------------------------------------------------
+
+
+async def _reindex(cache: Any) -> None:
+    await cache.rebuild_fts()
+    await cache.optimize_fts()
+
+
+def _run_with_cache(action: Callable[[Any], Awaitable[None]]) -> None:
+    """Open the configured database, run one maintenance action, close it."""
+    from notesmcp.cache.unified import UnifiedCache
+
+    async def _go() -> None:
+        cache = UnifiedCache(path=str(Settings().sqlite_path))
+        await cache.open()
+        try:
+            await cache.migrate()
+            await action(cache)
+        finally:
+            await cache.close()
+
+    asyncio.run(_go())
+
+
+# --- key minting ------------------------------------------------------------
+
+
+def _run_mint_key(label: str, scope: str = "write", expires_days: int | None = None) -> None:
+    """Mint an API key before the server is reachable from other devices."""
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.security import api_keys
+
+    async def _mint() -> str:
+        cache = UnifiedCache(path=str(Settings().sqlite_path))
+        await cache.open()
+        await cache.migrate()
+        try:
+            expires_at = datetime.now(UTC) + timedelta(days=expires_days) if expires_days else None
+            return (
+                await api_keys.mint(cache, label=label, scope=scope, expires_at=expires_at)
+            ).token
+        finally:
+            await cache.close()
+
+    print(asyncio.run(_mint()))
 
 
 # --- doctor mode ----------------------------------------------------------

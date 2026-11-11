@@ -6,8 +6,9 @@ that back the same page.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
+from urllib.parse import urlencode
 
 from veloce import APIRouter, Depends, JSONResponse, Request, Response
 
@@ -38,6 +39,7 @@ _CONSOLE_TRUNCATION_HINT = 200
 # line with _CONSOLE_TRUNCATION_HINT so the truncation banner and the
 # Load-more window sit at the same threshold.
 _CONSOLE_PAGE_SIZE = 200
+_DATE_VIEW_LIMIT = 500
 
 
 def _get_summary_cache(request: Request) -> SummaryCache:
@@ -80,19 +82,19 @@ async def console(
             date_filter = None
 
     if date_filter is not None:
-        # Pull a wider set (any item with a due_at) and filter to this day.
-        candidates = await svc.find_items(
-            ItemQuery(is_task=True, limit=5000, include_snoozed=True),
+        day_start = date_filter.replace(hour=0, minute=0, second=0, microsecond=0)
+        items = await svc.find_items(
+            ItemQuery(
+                is_task=True,
+                include_snoozed=True,
+                due_after=day_start,
+                due_before=day_start + timedelta(days=1),
+                order_by="due",
+                order="asc",
+                limit=_DATE_VIEW_LIMIT,
+            ),
             source=source,
         )
-        target_date = date_filter.date()
-        items = [
-            it
-            for it in candidates
-            if it.due_at is not None
-            and (it.due_at if it.due_at.tzinfo else it.due_at.replace(tzinfo=UTC)).date()
-            == target_date
-        ]
     else:
         items = await _console_scope_items(
             svc, scope, source=source, project_id=project_id, tag=tag, q=q
@@ -214,7 +216,7 @@ async def api_cmdk(
                 "kind": "run",
                 "label": f"Open in console: {q}",
                 "sub": f"scope={scope}",
-                "href": f"/console?scope={scope}&q={q}",
+                "href": "/console?" + urlencode({"scope": scope, "q": q}),
             }
         )
 

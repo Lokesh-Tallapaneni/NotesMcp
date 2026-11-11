@@ -1,0 +1,70 @@
+"""Every third-party module the server imports must be a declared runtime dependency.
+
+The dev extra hides gaps: a clean install (or the Docker image, which syncs without dev extras)
+failed on ``import httpx`` while the test environment worked.
+"""
+
+from __future__ import annotations
+
+import ast
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# import name -> distribution that provides it
+DISTRIBUTION = {
+    "aiosqlite": "aiosqlite",
+    "cryptography": "cryptography",
+    "dateparser": "dateparser",
+    "httpx": "httpx",
+    "jinja2": "jinja2",
+    "markdown_it": "markdown-it-py",
+    "mdit_py_plugins": "mdit-py-plugins",
+    "platformdirs": "platformdirs",
+    "prometheus_client": "veloceframework",  # via the [metrics] extra
+    "psycopg": "psycopg",
+    "psycopg_pool": "psycopg",
+    "pydantic": "pydantic",
+    "pydantic_settings": "pydantic-settings",
+    "pygments": "pygments",
+    "tzlocal": "tzlocal",
+    "ulid": "python-ulid",
+    "uvicorn": "uvicorn",
+    "veloce": "veloceframework",
+}
+
+
+def _imported_top_levels() -> set[str]:
+    found: set[str] = set()
+    for path in (ROOT / "src" / "notesmcp").rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                found.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                found.add(node.module.split(".")[0])
+    return {m for m in found if m not in sys.stdlib_module_names and m != "notesmcp"}
+
+
+def _declared() -> set[str]:
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    names = set()
+    for requirement in data["project"]["dependencies"]:
+        name = requirement
+        for sep in ("[", "=", ">", "<", "~", " "):
+            name = name.split(sep, 1)[0]
+        names.add(name.lower().replace("_", "-"))
+    return names
+
+
+def test_every_imported_package_is_a_declared_runtime_dependency() -> None:
+    declared = _declared()
+    unmapped = sorted(m for m in _imported_top_levels() if m not in DISTRIBUTION)
+    assert not unmapped, f"add these imports to DISTRIBUTION (and pyproject): {unmapped}"
+    missing = sorted(
+        f"{module} ({DISTRIBUTION[module]})"
+        for module in _imported_top_levels()
+        if DISTRIBUTION[module] not in declared
+    )
+    assert not missing, f"imported but not in [project.dependencies]: {missing}"

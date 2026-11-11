@@ -24,12 +24,19 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import httpx
 
 from notesmcp.adapters.notion.client import _NotionClient
-from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult, WebhookResult
+from notesmcp.aggregator.provider import (
+    HealthCheck,
+    RemoteHit,
+    SourceStatus,
+    SyncResult,
+    WebhookResult,
+)
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError, ConfigError, ValidationError
+from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
+from notesmcp.sources._budget import Checkpoint, SyncBudget
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -127,24 +134,42 @@ class NotionSource:
         return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
+        budget = SyncBudget.from_settings(self._settings)
+        checkpoint = Checkpoint(self._cache, self.name)
         async with track_sync(self.name, logger) as state:
             await self._ensure_open()
-            pages = await self._client.query_database(self._database_id)
-            for page in pages:
-                await self._upsert_page(page, identity)
-                state.upserted += 1
+            resume_from = since.isoformat() if since is not None else await checkpoint.get()
+            flt = (
+                {"timestamp": "last_edited_time", "last_edited_time": {"on_or_after": resume_from}}
+                if resume_from
+                else None
+            )
+            # Oldest edit first, so the checkpoint only ever moves forward over stored pages.
+            sorts = [{"timestamp": "last_edited_time", "direction": "ascending"}]
+            async for page_set in self._client.iter_database_pages(
+                self._database_id, filter=flt, sorts=sorts
+            ):
+                for page in page_set:
+                    await self._upsert_page(page, identity)
+                    state.upserted += 1
+                if page_set and since is None:
+                    await checkpoint.advance(str(page_set[-1]["last_edited_time"]))
+                budget.spend(len(page_set))
+                if budget.exhausted:
+                    state.partial = True
+                    break
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
         return state.result
 
     async def sync_status(self) -> SourceStatus:
-        rows = await self._cache.find_item_rows(source=self.name)
+        items_cached = await self._cache.count_items(source=self.name)
         resets_at = delta_seconds_to_wallclock(self._client.ratelimit_resets_at)
         return SourceStatus(
             name=self.name,
             last_sync_at=self._last_sync_at,
-            items_cached=len(rows),
+            items_cached=items_cached,
             ratelimit_remaining=self._client.ratelimit_remaining,
             ratelimit_resets_at=resets_at,
             last_error=self._last_error,
@@ -495,6 +520,51 @@ class NotionSource:
                 blocks=_relation_refs(props, self._blocking_prop),
             ),
         )
+
+    async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
+        """Live title search (``POST /v1/search``), keeping pages of the configured database."""
+        await self._ensure_open()
+        resp = await self._client.post(
+            "/v1/search",
+            json={
+                "query": text,
+                "filter": {"property": "object", "value": "page"},
+                "page_size": min(100, max(limit * 4, 25)),  # search is workspace-wide: overfetch
+            },
+        )
+        if resp.status_code != 200:
+            raise AdapterError(backend=self.name, message=f"search failed: {resp.status_code}")
+        wanted = self._database_id.replace("-", "")
+        hits: list[RemoteHit] = []
+        for page in resp.json().get("results", []):
+            parent = page.get("parent") or {}
+            if str(parent.get("database_id") or "").replace("-", "") != wanted:
+                continue
+            props = page.get("properties") or {}
+            hits.append(
+                RemoteHit(
+                    source=self.name,
+                    external_id=str(page["id"]),
+                    title=_plain_title(props.get(self._title_prop, {})),
+                    url=str(page.get("url") or "") or None,
+                )
+            )
+            if len(hits) >= limit:
+                break
+        return hits
+
+    async def import_remote(self, external_id: str) -> str:
+        """Fetch one page and store it like a synced item; returns its id."""
+        await self._ensure_open()
+        resp = await self._client.get(f"/v1/pages/{external_id}")
+        if resp.status_code == 404:
+            raise NotFoundError(f"notion page not found: {external_id}")
+        if resp.status_code != 200:
+            raise AdapterError(backend=self.name, message=f"fetch failed: {resp.status_code}")
+        await self._upsert_page(resp.json(), None)
+        row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        assert row is not None
+        return str(row["id"])
 
     async def _project_row_id(self) -> str | None:
         """Resolve the internal id of the database-as-project row.

@@ -20,10 +20,13 @@ from notesmcp.adapters.blob._serde import dump_document, load_document
 from notesmcp.adapters.blob._store import _BlobStore
 from notesmcp.adapters.blob.cache import _Cache
 from notesmcp.adapters.row_utils import parse_tag_csv
-from notesmcp.core.errors import ConfigError, CycleError, NotFoundError
+from notesmcp.core.errors import AdapterError, ConfigError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
 from notesmcp.core.ports import BackendInfo
+
+# Blob sources load and rewrite the whole document, so cap it; see _check_size.
+MAX_BLOB_BYTES = 25 * 1024 * 1024
 
 logger = logging.getLogger(__name__)
 
@@ -73,15 +76,31 @@ class BlobAdapter:
     async def schema_versions(self) -> list[int]:
         return await self._cache.schema_versions()
 
+    def _check_size(self, size: int, action: str) -> None:
+        if size > MAX_BLOB_BYTES:
+            raise AdapterError(
+                backend=self._store.name,
+                message=(
+                    f"cannot {action}: the document is {size / 1_048_576:.1f} MiB, over the "
+                    f"{MAX_BLOB_BYTES // 1_048_576} MiB limit. Blob sources hold the whole vault "
+                    "in "
+                    "memory and rewrite it on every change, so they are for small-vault use only; "
+                    "move larger data to GitHub, Notion, Azure DevOps or Todoist."
+                ),
+            )
+
     async def _load(self) -> None:
         data = await self._store.download()
         if data:
+            self._check_size(len(data), "load the remote document")
             await load_document(self._cache, data)
 
     async def _flush(self) -> None:
         if self._tx_depth > 0:
             return
-        await self._store.upload(await dump_document(self._cache))
+        data = await dump_document(self._cache)
+        self._check_size(len(data), "upload the document")
+        await self._store.upload(data)
 
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[None]:
