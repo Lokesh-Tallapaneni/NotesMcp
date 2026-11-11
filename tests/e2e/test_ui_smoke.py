@@ -256,3 +256,21 @@ async def test_projects_and_sources_show_the_designed_columns(seeded: Seeded) ->
     assert [s.split()[0] for s in out["segments"]] == ["Active", "Archived"]
     assert "Nothing archived" in str(out["archived_empty"])
     assert out["source_headers"][:4] == ["Source", "State", "Last good sync", "Last attempt"]
+
+
+def _inbox_tabs(seeded: Seeded) -> list[str]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/inbox")
+        page.get_by_role("tab", name="Sources").wait_for()
+        page.get_by_role("tab", name="Agent changes").click()
+        page.locator("#list .empty").wait_for()
+        out = [t.split("\n")[0] for t in page.locator("#tabs .tab").all_inner_texts()]
+        browser.close()
+    return out
+
+
+async def test_inbox_has_filter_tabs(seeded: Seeded) -> None:
+    tabs = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_tabs(seeded))
+    assert [t.rstrip("0123456789") for t in tabs] == ["All", "Agent changes", "Sources", "Due"]

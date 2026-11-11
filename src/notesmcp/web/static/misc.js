@@ -47,41 +47,59 @@
   }
   var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged" };
 
+  var inboxTab = "all";
   function loadInbox() {
     return Promise.all([NM.api("/api/today-view"), NM.api("/api/nav-counts"), NM.api("/api/inbox/changes")]).then(function (r) {
       var t = r[0], n = r[1], entries = [];
+      function add(cat, html) { entries.push({ cat: cat, html: html }); }
       r[2].changes.forEach(function (c) {
-        entries.push('<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + c.item_id + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">Accept</button><button class="btn" data-revert="' + c.id + '">Revert</button></div></div>');
+        add("agent", '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + c.item_id + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">Accept</button><button class="btn" data-revert="' + c.id + '">Revert</button></div></div>');
       });
       n.sources.filter(function (s) { return s.state === "setup" || s.state === "failing" || s.state === "stale"; }).forEach(function (s) {
-        entries.push('<div class="row" style="padding:12px 14px">' + NM.status(s.state === "failing" ? "overdue" : "waiting") + '<div class="grow"><div class="title">' + NM.esc(s.name) + " " + ({ setup: "needs setup", failing: "stopped syncing", stale: "is stale" }[s.state]) + '</div><div class="meta">Open Sources to fix it.</div></div><a class="btn" href="/sources">Open Sources</a></div>');
+        add("sources", '<div class="row" style="padding:12px 14px">' + NM.status(s.state === "failing" ? "overdue" : "waiting") + '<div class="grow"><div class="title">' + NM.esc(s.name) + " " + ({ setup: "needs setup", failing: "stopped syncing", stale: "is stale" }[s.state]) + '</div><div class="meta">Open Sources to fix it.</div></div><a class="btn" href="/sources">Open Sources</a></div>');
       });
       t.act_now.forEach(function (x) {
-        entries.push('<div class="row" style="padding:12px 14px">' + NM.status(x.status) + '<div class="grow"><a class="title" href="/item/' + x.id + '">' + NM.esc(x.title) + '</a><div class="meta">' + (x.status === "overdue" ? '<span class="due-over">' + x.days_overdue + " days overdue</span>" : "Due today") + " · " + NM.srcTag(x.source, x.ref) + '</div></div><button class="btn" data-done="' + x.id + '">Complete</button></div>');
+        add("due", '<div class="row" style="padding:12px 14px">' + NM.status(x.status) + '<div class="grow"><a class="title" href="/item/' + x.id + '">' + NM.esc(x.title) + '</a><div class="meta">' + (x.status === "overdue" ? '<span class="due-over">' + x.days_overdue + " days overdue</span>" : "Due today") + " · " + NM.srcTag(x.source, x.ref) + '</div></div><button class="btn" data-done="' + x.id + '">Complete</button></div>');
       });
       t.back_from_snooze.forEach(function (x) {
-        entries.push('<div class="row" style="padding:12px 14px">' + NM.status("open") + '<div class="grow"><a class="title" href="/item/' + x.id + '">Back from snooze: ' + NM.esc(x.title) + "</a></div></div>");
+        add("due", '<div class="row" style="padding:12px 14px">' + NM.status("open") + '<div class="grow"><a class="title" href="/item/' + x.id + '">Back from snooze: ' + NM.esc(x.title) + "</a></div></div>");
       });
-      $("sub").textContent = entries.length ? entries.length + (entries.length === 1 ? " thing needs" : " things need") + " you" : "Nothing needs you right now.";
-      host.innerHTML = entries.join("") || '<div class="empty">All clear.</div>';
+      var TABS = [["all", "All"], ["agent", "Agent changes"], ["sources", "Sources"], ["due", "Due"]];
+      var counts = {};
+      entries.forEach(function (e) { counts[e.cat] = (counts[e.cat] || 0) + 1; });
+      $("tabs").innerHTML = TABS.map(function (tb) {
+        var c = tb[0] === "all" ? entries.length : counts[tb[0]] || 0;
+        return '<button type="button" role="tab" class="tab" data-inbox-tab="' + tb[0] + '" aria-selected="' + (inboxTab === tb[0]) + '">' + tb[1] + '<span class="count">' + c + "</span></button>";
+      }).join("");
+      var shown = entries.filter(function (e) { return inboxTab === "all" || e.cat === inboxTab; });
+      $("sub").textContent = entries.length ? entries.length + (entries.length === 1 ? " thing needs" : " things need") + " you · newest first" : "Nothing needs you right now.";
+      host.innerHTML = shown.map(function (e) { return e.html; }).join("") || '<div class="empty">All clear.</div>';
     }).catch(fail);
   }
 
   /* ---------------- agents ---------------- */
-  function keysTable(keys) {
-    if (!keys.length) return "";
-    return '<div class="section-head" style="padding:12px 14px 8px"><h2 class="h2">Connected keys</h2></div><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Last used</th><th>Last change</th></tr></thead><tbody>' + keys.map(function (k) {
-      return "<tr><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never used</span>') + "</td><td>" + (k.last_change ? NM.esc(k.last_change.op) + " · " + NM.esc(NM.ago(k.last_change.at)) : '<span class="muted">none</span>') + "</td></tr>";
-    }).join("") + "</tbody></table>";
+  var SCOPE = { read: "Read only", write: "Read and write", admin: "Admin" };
+  function kpi(label, value, sub) {
+    return '<div style="padding:14px 18px;border-right:1px solid var(--line)"><div class="meta">' + label + '</div><div class="n nums" style="font-size:28px;line-height:36px;font-weight:600">' + value + '</div><div class="meta">' + sub + "</div></div>";
   }
   function loadAgents() {
-    return Promise.all([NM.api("/api/agents/list"), NM.api("/api/connected-keys")]).then(function (r) { var d = r[0];
-      var now = Date.now();
-      $("sub").textContent = d.agents.length + " registered · you are " + d.you;
-      host.innerHTML = d.agents.length ? '<table class="grid"><thead><tr><th>Agent</th><th>Prefix</th><th>Last seen</th><th>Registered</th></tr></thead><tbody>' + d.agents.map(function (a) {
-        var live = now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000;
-        return "<tr><td>" + '<span class="who agent" aria-hidden="true">AI</span> ' + NM.esc(a.display_name) + (a.prefix === d.you ? ' <span class="meta">(you)</span>' : "") + '</td><td class="mono">' + NM.esc(a.prefix) + "</td><td>" + (live ? '<span style="color:var(--positive)">● live</span>' : NM.esc(NM.ago(a.last_seen_at))) + "</td><td>" + NM.esc(NM.ago(a.registered_at)) + "</td></tr>";
-      }).join("") + '</tbody></table>' + keysTable(r[1].keys) + '<p class="meta" style="padding:12px 14px">Mint or revoke the keys agents connect with in <a class="link" href="/settings/api-keys">Settings</a>.</p>' : keysTable(r[1].keys) + '<div class="empty">No agents have registered. An agent calls <span class="mono">agent_register</span> after connecting with a key.</div>';
+    return Promise.all([NM.api("/api/agents/list"), NM.api("/api/connected-keys")]).then(function (r) {
+      var d = r[0], k = r[1], now = Date.now();
+      var live = d.agents.filter(function (a) { return now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000; }).length;
+      var today = k.keys.reduce(function (n, x) { return n + x.changes_today; }, 0);
+      $("sub").textContent = "AI tools that read and change your work through MCP. Each has its own key, scope and history.";
+      var banner = k.pending_review ? '<div class="agent-note" style="margin:0 0 16px" role="status"><span class="who agent" aria-hidden="true">AI</span><div><b>' + k.pending_review + " agent change" + (k.pending_review === 1 ? " is" : "s are") + ' waiting for your review.</b> <a class="link" href="/inbox">Review in Inbox</a></div></div>' : "";
+      var tiles = '<div class="panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin:0 0 20px;overflow:hidden">' +
+        kpi("Live now", live, "registered in the last 5 min") + kpi("Changes today", today, "made through keys") + kpi("Changes this week", k.changes_week, k.pending_review + " to review") + kpi("Tool set", NM.esc(k.toolset), "Change with NOTESMCP_MCP_TOOLSET") + "</div>";
+      var table = k.keys.length ? '<table class="grid"><thead><tr><th>Key</th><th>Access</th><th>Last call</th><th class="num">Changes today</th><th>Last action</th></tr></thead><tbody>' + k.keys.map(function (x) {
+        return '<tr><td><div style="display:flex;gap:10px;align-items:center"><span class="who agent" aria-hidden="true">AI</span><div><div style="font-weight:500">' + NM.esc(x.label) + '</div><div class="meta mono">' + NM.esc(x.prefix) + (x.expires_at ? " · expires " + NM.esc(NM.day(x.expires_at)) : "") + '</div></div></div></td><td><span class="pill">' + NM.esc(SCOPE[x.scope] || x.scope) + "</span></td><td>" + (x.last_used_at ? NM.esc(NM.ago(x.last_used_at)) : '<span class="muted">never used</span>') + '</td><td class="num">' + x.changes_today + "</td><td>" + (x.last_change ? NM.esc(x.last_change.op) + ' <span class="meta">· ' + NM.esc(NM.ago(x.last_change.at)) + "</span>" : '<span class="muted">none</span>') + "</td></tr>";
+      }).join("") + "</tbody></table>" : '<div class="empty">No keys yet. Create one in <a class="link" href="/settings?tab=keys">Settings</a>.</div>';
+      var reg = d.agents.length ? '<div class="section-head" style="padding:16px 14px 8px"><h2 class="h2">Registered agents</h2><span class="meta">' + d.agents.length + " · you are " + NM.esc(d.you) + '</span></div><table class="grid"><thead><tr><th>Agent</th><th>Prefix</th><th>Last seen</th></tr></thead><tbody>' + d.agents.map(function (a) {
+        var on = now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000;
+        return "<tr><td>" + NM.esc(a.display_name) + (a.prefix === d.you ? ' <span class="meta">(you)</span>' : "") + '</td><td class="mono">' + NM.esc(a.prefix) + "</td><td>" + (on ? '<span style="color:var(--positive)">● live</span>' : NM.esc(NM.ago(a.last_seen_at))) + "</td></tr>";
+      }).join("") + "</tbody></table>" : '<p class="meta" style="padding:12px 14px">No agents have registered yet. An agent calls <span class="mono">agent_register</span> after connecting with a key.</p>';
+      $("top").innerHTML = banner + tiles;
+      host.innerHTML = '<div class="section-head" style="padding:16px 14px 8px"><h2 class="h2">Keys and sessions</h2><span class="meta">' + k.keys.length + " active keys</span></div>" + table + reg;
     }).catch(fail);
   }
 
@@ -135,6 +153,8 @@
     });
   }
   document.addEventListener("click", function (e) {
+    var itab = e.target.closest("[data-inbox-tab]");
+    if (itab) { inboxTab = itab.getAttribute("data-inbox-tab"); loadInbox(); return; }
     var pick = e.target.closest("[data-pick]");
     if (pick) { chosen = pick.getAttribute("data-pick"); $("err").textContent = ""; loadConnect(); return; }
     if (e.target.closest("[data-back]")) { chosen = null; loadConnect(); return; }
