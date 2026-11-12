@@ -164,22 +164,45 @@
 
   /* ---------------- connect a source (wizard) ---------------- */
   var chosen = null;
+  var stage = "choose", checked = null, synced = null;
+  var STEPS = ["Choose", "Sign in", "Check", "First sync"];
+  function stepper() {
+    var at = { choose: 0, signin: 1, check: 2, sync: 3 }[stage];
+    return '<ol class="stepper" aria-label="Progress">' + STEPS.map(function (t, i) {
+      var st = i < at ? "done" : i === at ? "now" : "next";
+      return '<li class="' + st + '"' + (i === at ? ' aria-current="step"' : "") + '><span class="dot">' + (i < at ? "✓" : i + 1) + "</span>" + t + "</li>";
+    }).join("") + "</ol>";
+  }
   function loadConnect() {
     return NM.api("/api/settings/sources").then(function (d) {
       var cards = d.sources.filter(function (s) { return s.fields.length; });
-      if (!chosen) {
-        $("sub").textContent = "Step 1 of 2 · choose what to connect";
-        host.innerHTML = d.locked ? '<div class="empty"><b>Credential store locked.</b><br>Set NOTESMCP_MASTER_KEY and restart to save credentials.</div>' : cards.map(function (s) {
-          var done = s.fields.filter(function (f) { return f.required; }).every(function (f) { return f.state !== "unset"; });
-          return '<div class="row" style="padding:12px 14px">' + NM.status(done ? "done" : "placeholder") + '<div class="grow"><div class="title">' + NM.esc(s.title) + '</div><div class="meta">' + (done ? "Connected" : "Needs credentials") + '</div></div><button class="btn' + (done ? "" : " primary") + '" data-pick="' + NM.esc(s.name) + '">' + (done ? "Edit" : "Connect") + "</button></div>";
-        }).join("") || '<div class="empty">No sources are enabled. Set NOTESMCP_SOURCES and restart.</div>';
+      var s = chosen && cards.filter(function (c) { return c.name === chosen; })[0];
+      if (!s) { chosen = null; stage = "choose"; }
+      $("sub").textContent = stage === "choose" ? "Pick a tool to pull work from. Credentials are stored encrypted on this server." : "";
+      var head = stepper();
+      if (stage === "choose") {
+        host.innerHTML = head + (d.locked ? '<div class="empty"><b>Credential store locked.</b><br>Set NOTESMCP_MASTER_KEY and restart to save credentials.</div>' : '<div class="panel" style="overflow:hidden">' + (cards.map(function (x) {
+          var done = x.fields.filter(function (f) { return f.required; }).every(function (f) { return f.state !== "unset"; });
+          return '<div class="row" style="padding:12px 14px">' + NM.status(done ? "done" : "placeholder") + '<div class="grow"><div class="title">' + NM.esc(x.title) + '</div><div class="meta">' + (done ? "Connected" : "Needs credentials") + '</div></div><button class="btn' + (done ? "" : " primary") + '" data-pick="' + NM.esc(x.name) + '">' + (done ? "Edit" : "Connect") + "</button></div>";
+        }).join("") || '<div class="empty">No sources are enabled. Set NOTESMCP_SOURCES and restart.</div>') + "</div>");
         return;
       }
-      var s = cards.filter(function (c) { return c.name === chosen; })[0];
-      $("sub").textContent = "Step 2 of 2 · " + s.title;
-      host.innerHTML = '<form id="connect-form" style="padding:16px;max-width:520px">' + s.fields.map(function (f) {
-        return '<label style="display:grid;gap:4px;margin-bottom:12px"><span style="font-weight:500">' + NM.esc(f.label) + (f.required ? " *" : "") + '</span><input class="field" name="' + NM.esc(f.key) + '" type="' + (f.kind === "secret" ? "password" : "text") + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ' placeholder="' + (f.state === "unset" ? "" : "leave blank to keep") + '"><span class="meta">' + NM.esc(f.help || "") + "</span></label>";
-      }).join("") + '<div style="display:flex;gap:8px"><button class="btn primary" type="submit">Test and connect</button><button class="btn" type="button" data-back>Back</button></div></form>';
+      if (stage === "signin") {
+        host.innerHTML = head + '<h2 class="h2" style="margin:24px 0 16px;font-size:20px">Sign in to ' + NM.esc(s.title) + '</h2><form id="connect-form" style="max-width:760px">' + s.fields.map(function (f) {
+          return '<label style="display:grid;gap:4px;margin-bottom:14px"><span style="font-weight:500">' + NM.esc(f.label) + (f.required ? " *" : "") + '</span><input class="field" name="' + NM.esc(f.key) + '" type="' + (f.kind === "secret" ? "password" : "text") + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ' placeholder="' + (f.state === "unset" ? "" : "leave blank to keep") + '"' + (f.required && f.state === "unset" ? " required" : "") + '><span class="meta">' + NM.esc(f.help || "") + (f.kind === "secret" ? " Stored encrypted on the server, never shown again." : "") + "</span></label>";
+        }).join("") + '<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:16px;margin-top:8px"><button class="btn quiet" type="button" data-back>Back</button><button class="btn primary" type="submit" id="connect-go">Test connection</button></div></form>';
+        return;
+      }
+      if (stage === "check") {
+        host.innerHTML = head + '<div class="panel" style="padding:20px;margin-top:24px;max-width:760px"><div style="display:flex;gap:10px;align-items:center">' + NM.status("done") + '<b>Connected to ' + NM.esc(s.title) + '</b><span class="meta">' + (checked ? checked.latency_ms + " ms" : "") + '</span></div><p class="meta" style="margin:8px 0 16px">The credentials work and are saved. The first sync pulls your existing items in; later syncs only fetch what changed.</p><div style="display:flex;gap:8px"><button class="btn primary" data-run-sync>Run first sync</button><a class="btn quiet" href="/sources">Skip for now</a></div></div>';
+        return;
+      }
+      var r = synced || {};
+      var running = r.outcome === "running";
+      var ok = r.outcome === "ok" || r.outcome === "partial";
+      var title = running ? "First sync is running" : ok ? "First sync finished" : "First sync did not finish";
+      var detail = running ? "It is taking a while, so it continues in the background. Items appear as it progresses; Sources shows when it is done." : ok ? NM.esc(String(r.items_upserted || 0)) + " items pulled in" + (r.outcome === "partial" ? ". It hit its per-run limit and will continue in the background." : ".") : NM.esc(r.error || "Open Sources to see what went wrong.");
+      host.innerHTML = head + '<div class="panel" style="padding:20px;margin-top:24px;max-width:760px"><div style="display:flex;gap:10px;align-items:center">' + NM.status(running ? "waiting" : ok ? "done" : "overdue") + "<b>" + title + '</b></div><p class="meta" style="margin:8px 0 16px">' + detail + '</p><a class="btn primary" href="/sources">Go to Sources</a></div>';
     }).catch(fail);
   }
 
@@ -204,8 +227,14 @@
     var itab = e.target.closest("[data-inbox-tab]");
     if (itab) { inboxTab = itab.getAttribute("data-inbox-tab"); loadInbox(); return; }
     var pick = e.target.closest("[data-pick]");
-    if (pick) { chosen = pick.getAttribute("data-pick"); $("err").textContent = ""; loadConnect(); return; }
-    if (e.target.closest("[data-back]")) { chosen = null; loadConnect(); return; }
+    if (pick) { chosen = pick.getAttribute("data-pick"); stage = "signin"; $("err").textContent = ""; loadConnect(); return; }
+    if (e.target.closest("[data-back]")) { chosen = null; stage = "choose"; loadConnect(); return; }
+    var go = e.target.closest("[data-run-sync]");
+    if (go) {
+      go.disabled = true; go.textContent = "Syncing…";
+      NM.api("/api/sync-source", { body: { name: chosen } }).then(function (r) { synced = r; stage = "sync"; NM.refreshNav(); return loadConnect(); }).catch(function (err) { go.disabled = false; go.textContent = "Run first sync"; fail(err); });
+      return;
+    }
     var rv = e.target.closest("[data-accept],[data-revert]");
     if (rv) {
       var accept = rv.hasAttribute("data-accept");
@@ -225,10 +254,11 @@
     var values = {};
     Array.prototype.forEach.call(e.target.elements, function (el) { if (el.name && el.value) values[el.name] = el.value; });
     $("err").textContent = "";
+    var goBtn = $("connect-go");
+    goBtn.disabled = true; goBtn.textContent = "Testing…";
     NM.api("/api/settings/sources/" + chosen, { body: { values: values } }).then(function (r) {
-      NM.toast("Connected (" + r.latency_ms + " ms). Source rebuilt.");
-      chosen = null; NM.refreshNav(); return loadConnect();
-    }).catch(fail);
+      checked = r; stage = "check"; NM.refreshNav(); return loadConnect();
+    }).catch(function (err) { goBtn.disabled = false; goBtn.textContent = "Test connection"; fail(err); });
   });
   load();
   if (kind !== "search") {

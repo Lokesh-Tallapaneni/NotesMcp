@@ -3,6 +3,7 @@
 {% block content %}
 <header class="page-head">
   <div>
+    {% if view_title == "Connect a source" %}<a class="link meta" href="/sources">Sources</a>{% endif %}
     <h1 class="page-title">{{ view_title }}</h1>
     <p class="page-sub" id="sub">{% if nav == 'search' %}Search titles, notes, ids and tags. Try <span class="mono">is:open #q4 project:Checkout</span>.{% else %}Loading…{% endif %}</p>
   </div>
@@ -16,7 +17,7 @@
 <div id="top"></div>
 {% if nav == 'inbox' %}<div class="tabs" role="tablist" id="tabs" aria-label="Inbox filters" style="margin-bottom:14px"></div>{% endif %}
 <div id="err" class="due-over" role="alert"></div>
-<section{% if nav != 'search' %} class="panel" style="overflow:hidden"{% endif %} aria-live="polite">
+<section{% if nav != 'search' and view_title != 'Connect a source' %} class="panel" style="overflow:hidden"{% endif %} aria-live="polite">
   <div id="list" data-kind="{{ "connect" if view_title == "Connect a source" else nav }}"><div class="empty">{% if nav == 'search' %}Type a query.{% else %}Loading…{% endif %}</div></div>
 </section>
 {% endblock %}

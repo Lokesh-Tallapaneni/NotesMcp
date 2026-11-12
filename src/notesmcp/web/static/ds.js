@@ -151,7 +151,7 @@
         var note = SRC_NOTE[s.state] || (s.age_secs != null ? Math.max(1, Math.round(s.age_secs / 60)) + " min" : s.remote ? "" : "live");
         return (
           '<a class="src-row ' + NM.esc(s.state) + '" href="/sources">' + NM.status(shape) +
-          "<span>" + NM.esc(SRC_NAMES[s.name] || s.name) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
+          '<span class="src-name">' + NM.esc(SRC_NAMES[s.name] || s.name) + '</span><span class="src-note">' + NM.esc(note) + "</span></a>"
         );
       })
       .join("");

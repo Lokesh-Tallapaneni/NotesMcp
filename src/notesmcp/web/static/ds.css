@@ -237,10 +237,18 @@ body.v3 :focus-visible {
   padding: 0 8px;
   text-decoration: none;
 }
+.src-row .src-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .src-row .src-note {
   margin-left: auto;
+  flex: none;
   color: var(--ink-3);
   font-size: 12px;
+  white-space: nowrap;
 }
 .src-row.setup .src-note,
 .src-row.stale .src-note {
@@ -849,4 +857,43 @@ table.grid th.num {
     animation: none !important;
     transition: none !important;
   }
+}
+.stepper {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  list-style: none;
+  margin: 0 0 4px;
+  padding: 0 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.stepper li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+}
+.stepper li.now {
+  color: var(--ink);
+  font-weight: 600;
+}
+.stepper .dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-ctl);
+  border-radius: 999px;
+  font-size: 12px;
+}
+.stepper li.now .dot {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+.stepper li.done .dot {
+  background: var(--positive);
+  border-color: var(--positive);
+  color: var(--surface);
 }
