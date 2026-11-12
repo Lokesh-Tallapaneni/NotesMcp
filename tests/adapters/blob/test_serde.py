@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 
 from notesmcp.adapters.blob._serde import dump_document, load_document
-from notesmcp.adapters.blob._store import _BlobStore, _FakeBlobStore
+from notesmcp.adapters.blob._store import _BlobStore
 from notesmcp.adapters.blob.cache import _Cache
 from notesmcp.core.errors import AdapterError
+from tests.adapters.blob.fake_store import FakeBlobStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -41,7 +42,7 @@ def _item_row(item_id: str, **over: object) -> dict:
 
 
 async def test_fake_store_roundtrip() -> None:
-    store = _FakeBlobStore()
+    store = FakeBlobStore()
     assert isinstance(store, _BlobStore)
     assert await store.download() is None
     await store.upload(b"hello")

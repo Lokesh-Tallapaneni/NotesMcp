@@ -14,7 +14,7 @@ from notesmcp.config import Settings
 from notesmcp.sources.blob import BlobSource
 
 
-class _FakeBlobStore:
+class FakeBlobStore:
     """In-memory _BlobStore that returns a fixed JSON payload."""
 
     name = "fake"
@@ -108,7 +108,7 @@ async def test_blob_sync_upserts_items_with_assigned_to_me_zero(
             _item_row(id="01ULID0002", title="Second", body="", is_task=0, done=0),
         ]
     )
-    store = _FakeBlobStore(payload)
+    store = FakeBlobStore(payload)
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     result = await src.sync(since=None, identity=None)
     assert isinstance(result, SyncResult)
@@ -126,7 +126,7 @@ async def test_blob_sync_upserts_items_with_assigned_to_me_zero(
 
 @pytest.mark.asyncio
 async def test_blob_sync_empty_blob_is_noop(cache: UnifiedCache) -> None:
-    store = _FakeBlobStore(_payload([]))
+    store = FakeBlobStore(_payload([]))
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "ok"
@@ -138,7 +138,7 @@ async def test_blob_sync_empty_blob_is_noop(cache: UnifiedCache) -> None:
 @pytest.mark.asyncio
 async def test_blob_sync_missing_blob_returns_ok_zero(cache: UnifiedCache) -> None:
     # download() -> None means the blob hasn't been created yet.
-    store = _FakeBlobStore(None)
+    store = FakeBlobStore(None)
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "ok"
@@ -147,7 +147,7 @@ async def test_blob_sync_missing_blob_returns_ok_zero(cache: UnifiedCache) -> No
 
 @pytest.mark.asyncio
 async def test_blob_sync_corrupt_blob_fails_cleanly(cache: UnifiedCache) -> None:
-    class _Corrupt(_FakeBlobStore):
+    class _Corrupt(FakeBlobStore):
         async def download(self) -> bytes | None:
             return b"not-json{"
 
@@ -161,7 +161,7 @@ async def test_blob_sync_corrupt_blob_fails_cleanly(cache: UnifiedCache) -> None
 @pytest.mark.asyncio
 async def test_blob_sync_unsupported_version_fails(cache: UnifiedCache) -> None:
     bad = {"version": 999, "items": [], "projects": [], "tags": []}
-    store = _FakeBlobStore(bad)
+    store = FakeBlobStore(bad)
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     result = await src.sync(since=None, identity=None)
     assert result.outcome == "failed"
@@ -170,7 +170,7 @@ async def test_blob_sync_unsupported_version_fails(cache: UnifiedCache) -> None:
 
 @pytest.mark.asyncio
 async def test_blob_backend_info_marks_remote(cache: UnifiedCache) -> None:
-    store = _FakeBlobStore(_payload([]))
+    store = FakeBlobStore(_payload([]))
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     info = await src.backend_info()
     assert info["backend"] == "blob"
@@ -180,7 +180,7 @@ async def test_blob_backend_info_marks_remote(cache: UnifiedCache) -> None:
 
 @pytest.mark.asyncio
 async def test_blob_health_check_green_on_download_ok(cache: UnifiedCache) -> None:
-    store = _FakeBlobStore(_payload([]))
+    store = FakeBlobStore(_payload([]))
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     hc = await src.health_check()
     assert hc.healthy is True
@@ -189,7 +189,7 @@ async def test_blob_health_check_green_on_download_ok(cache: UnifiedCache) -> No
 
 @pytest.mark.asyncio
 async def test_blob_health_check_red_on_download_error(cache: UnifiedCache) -> None:
-    store = _FakeBlobStore(None, raise_on_download=RuntimeError("boom"))
+    store = FakeBlobStore(None, raise_on_download=RuntimeError("boom"))
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     hc = await src.health_check()
     assert hc.healthy is False
@@ -199,7 +199,7 @@ async def test_blob_health_check_red_on_download_error(cache: UnifiedCache) -> N
 @pytest.mark.asyncio
 async def test_blob_sync_reuses_existing_id_on_re_sync(cache: UnifiedCache) -> None:
     payload = _payload([_item_row(id="01EXT0001", title="v1")])
-    store = _FakeBlobStore(payload)
+    store = FakeBlobStore(payload)
     src = BlobSource(cache=cache, settings=Settings(), store=store)
     await src.sync(since=None, identity=None)
     rows1 = await cache.find_item_rows(source="blob", include_archived=True)
@@ -207,7 +207,7 @@ async def test_blob_sync_reuses_existing_id_on_re_sync(cache: UnifiedCache) -> N
     first_id = rows1[0]["id"]
 
     # Second sync with same external_id but updated title.
-    store2 = _FakeBlobStore(_payload([_item_row(id="01EXT0001", title="v2")]))
+    store2 = FakeBlobStore(_payload([_item_row(id="01EXT0001", title="v2")]))
     src2 = BlobSource(cache=cache, settings=Settings(), store=store2)
     await src2.sync(since=None, identity=None)
     rows2 = await cache.find_item_rows(source="blob", include_archived=True)

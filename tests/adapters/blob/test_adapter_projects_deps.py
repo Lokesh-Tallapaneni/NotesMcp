@@ -6,11 +6,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from notesmcp.adapters.blob._store import _FakeBlobStore
 from notesmcp.adapters.blob.base import BlobAdapter
 from notesmcp.core.errors import ConflictError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, new_item_id, new_project_id
 from notesmcp.core.models import Item, Project
+from tests.adapters.blob.fake_store import FakeBlobStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -56,7 +56,7 @@ def _item(**over: object) -> Item:
 
 
 async def test_create_project_caches_and_uploads(
-    adapter: BlobAdapter, store: _FakeBlobStore
+    adapter: BlobAdapter, store: FakeBlobStore
 ) -> None:
     p = _project(name="alpha")
     await adapter.create_project(p)
@@ -79,7 +79,7 @@ async def test_create_project_unknown_parent_raises(adapter: BlobAdapter) -> Non
         await adapter.create_project(p)
 
 
-async def test_update_project_renames(adapter: BlobAdapter, store: _FakeBlobStore) -> None:
+async def test_update_project_renames(adapter: BlobAdapter, store: FakeBlobStore) -> None:
     p = _project(name="old")
     await adapter.create_project(p)
     renamed = Project(

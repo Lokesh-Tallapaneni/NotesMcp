@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
-from notesmcp.adapters.blob._store import _FakeBlobStore
 from notesmcp.adapters.blob.base import BlobAdapter
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
 from notesmcp.web.routes.backends import blob_sync, blob_sync_status
+from tests.adapters.blob.fake_store import FakeBlobStore
 from tests.core.fake_adapter import FakeAdapter
 
 pytestmark = pytest.mark.asyncio
@@ -25,8 +25,8 @@ def _clock() -> datetime:
 
 @pytest_asyncio.fixture
 async def blob_svc(tmp_path: Path) -> AsyncIterator[ItemService]:
-    """ItemService wired to a real BlobAdapter backed by an in-memory _FakeBlobStore."""
-    adapter = BlobAdapter(store=_FakeBlobStore(), cache_path=tmp_path / "blob.db")
+    """ItemService wired to a real BlobAdapter backed by an in-memory FakeBlobStore."""
+    adapter = BlobAdapter(store=FakeBlobStore(), cache_path=tmp_path / "blob.db")
     await adapter.open()
     try:
         yield ItemService(adapter=adapter, clock=_clock)

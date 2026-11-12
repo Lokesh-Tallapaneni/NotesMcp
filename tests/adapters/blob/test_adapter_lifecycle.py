@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 
 from notesmcp.adapters.blob._serde import dump_document
-from notesmcp.adapters.blob._store import _FakeBlobStore
 from notesmcp.adapters.blob.base import BlobAdapter
 from notesmcp.adapters.blob.cache import _Cache
 from notesmcp.core.ports import StorageAdapter
+from tests.adapters.blob.fake_store import FakeBlobStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -54,7 +54,7 @@ async def test_sync_loads_from_store(tmp_path: Path) -> None:
     data = await dump_document(seed)
     await seed.close()
 
-    store = _FakeBlobStore(initial=data)
+    store = FakeBlobStore(initial=data)
     ad = BlobAdapter(store=store, cache_path=tmp_path / "blob.db")
     await ad.open()
     try:
