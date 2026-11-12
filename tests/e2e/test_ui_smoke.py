@@ -34,6 +34,7 @@ _IGNORED_ERRORS = ("favicon.ico",)
 class Seeded:
     base_url: str
     note_id: str
+    svc: Any = None
 
 
 @pytest.fixture
@@ -50,7 +51,7 @@ async def seeded() -> AsyncIterator[Seeded]:
     await svc.set_parent(second.id, epic.id)
     await svc.add_dependency(first.id, second.id)
     async with LiveServer(create_app(service=svc)) as server:
-        yield Seeded(base_url=f"http://{server.authority}", note_id=str(second.id))
+        yield Seeded(base_url=f"http://{server.authority}", note_id=str(second.id), svc=svc)
 
 
 T = TypeVar("T")
@@ -2612,3 +2613,33 @@ async def test_checkboxes_are_themed_not_native_white(seeded: Seeded) -> None:
     assert out["appearance"] == "none"
     assert out["unchecked_bg"] != "rgb(255, 255, 255)" and out["checked_bg"] != out["unchecked_bg"]
     assert "move" in str(out["hints"]) and "snooze" in str(out["hints"])
+
+
+def _inbox_mark_all(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/inbox")
+        page.get_by_role("button", name="Mark all read").wait_for()
+        out["agent_tab"] = page.locator("[data-inbox-tab=agent]").inner_text()
+        page.get_by_role("button", name="Mark all read").click()
+        page.locator(".toast.show", has_text="as kept").wait_for()
+        page.get_by_role("button", name="Mark all read").wait_for(state="hidden")
+        out["after"] = page.locator("[data-inbox-tab=agent]").inner_text()
+        browser.close()
+    return out
+
+
+async def test_mark_all_read_keeps_every_pending_agent_change(seeded: Seeded) -> None:
+    from notesmcp.security.scope import Actor, acting_as
+
+    agent = Actor(prefix="nmk_agent", label="claude-laptop", scope="write")
+    with acting_as(agent):
+        await seeded.svc.add_item(title="Agent made this", is_task=True)
+        await seeded.svc.add_item(title="And this", is_task=True)
+    pending = await seeded.svc.cache.count_unreviewed_changes()
+    assert pending >= 2
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_mark_all(seeded))
+    assert f"{pending}" in str(out["agent_tab"]) and str(out["after"]).strip().endswith("0")
+    assert await seeded.svc.cache.count_unreviewed_changes() == 0
