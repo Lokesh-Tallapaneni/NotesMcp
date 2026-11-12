@@ -1,0 +1,36 @@
+{% extends "shell.html" %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <div class="eyebrow"><a class="link" href="/projects">Projects</a></div>
+    <h1 class="page-title" id="title">Project</h1>
+    <p class="page-sub" id="sub">Loading…</p>
+  </div>
+  <div style="display:flex;gap:8px"><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
+</header>
+<div id="error" class="due-over" role="alert" hidden></div>
+<div class="panel" id="tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));overflow:hidden;margin:0 0 24px"></div>
+<div class="cols">
+  <div>
+    <section aria-labelledby="h-tasks">
+      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-tasks">Open tasks</h2><span class="meta" id="tasks-n"></span></div>
+      <div id="tasks"></div>
+    </section>
+  </div>
+  <aside>
+    <section aria-labelledby="h-block">
+      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-block">Blocking the most</h2></div>
+      <div id="blocking"></div>
+    </section>
+    <section class="section" aria-labelledby="h-next">
+      <div class="section-head"><h2 class="h2" id="h-next">Next due</h2></div>
+      <div id="next"></div>
+    </section>
+    <section class="section" aria-labelledby="h-notes">
+      <div class="section-head"><h2 class="h2" id="h-notes">Notes</h2></div>
+      <div id="notes"></div>
+    </section>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/project.js?v={{ asset_v }}"></script>{% endblock %}

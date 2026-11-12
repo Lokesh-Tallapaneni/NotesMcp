@@ -31,6 +31,7 @@ _ASSETS = (
     "today.js",
     "lists.js",
     "insights.js",
+    "project.js",
     "admin.js",
     "graph.js",
     "item.js",
@@ -85,6 +86,11 @@ async def insights_page(request: Request) -> Response:
 @router.get("/projects")
 async def projects_page(request: Request) -> Response:
     return _page(request, "adminpage.html", "Projects", "projects")
+
+
+@router.get("/projects/{project_id}")
+async def project_page(request: Request, project_id: str) -> Response:
+    return _page(request, "projectpage.html", "Project", "projects", project_id=project_id)
 
 
 @router.get("/tags")
@@ -195,6 +201,12 @@ async def api_nav_counts(agg: _Agg) -> dict[str, Any]:
 async def api_tasks_view(agg: _Agg, include_done: bool = False) -> dict[str, Any]:
     """Every open task with status, project, dependency counts and tags."""
     return await task_views.tasks_view(agg, include_done=include_done)
+
+
+@router.get("/api/project-view/{project_id}")
+async def api_project_view(agg: _Agg, project_id: str) -> dict[str, Any]:
+    """One project's counts, blockers, next due items, open tasks and notes."""
+    return await task_views.project_view(agg, project_id)
 
 
 @router.get("/api/today-view")
