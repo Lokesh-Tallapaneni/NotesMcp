@@ -978,3 +978,44 @@ async def test_a_synced_item_says_when_its_source_is_failing(seeded: Seeded) -> 
 async def test_a_healthy_source_shows_no_banner(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _sync_banner(seeded, "ok"))
     assert out["visible"] is False and out["local_visible"] is False
+
+
+def _refused_in_activity(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    event = {
+        "id": 1,
+        "item_id": "01ABC",
+        "item_title": "PCI scan fixes",
+        "source": "local",
+        "op": "refused:mark_done:write",
+        "actor": "ci-agent",
+        "is_agent": True,
+        "at": datetime.now(UTC).isoformat(),
+        "diff": None,
+        "review": None,
+        "refused": True,
+        "needed": "write",
+        "revertable": False,
+    }
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.route(
+            "**/api/activity-feed*",
+            lambda route: route.fulfill(json={"has_more": False, "events": [event]}),
+        )
+        page.goto(f"{seeded.base_url}/activity")
+        page.locator("#list .row").wait_for()
+        out["text"] = page.locator("#list .row").inner_text()
+        out["revert_buttons"] = page.locator("[data-act-revert]").count()
+        out["link"] = page.get_by_role("link", name="PCI scan fixes").get_attribute("href")
+        browser.close()
+    return out
+
+
+async def test_activity_shows_a_refused_agent_write_without_a_revert(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _refused_in_activity(seeded))
+    text = str(out["text"])
+    assert "ci-agent tried to complete PCI scan fixes" in " ".join(text.split())
+    assert "Refused: this key does not have write access. Nothing changed." in text
+    assert out["revert_buttons"] == 0 and out["link"] == "/item/01ABC"
