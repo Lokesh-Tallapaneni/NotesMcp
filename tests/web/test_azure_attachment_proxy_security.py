@@ -11,31 +11,31 @@ this endpoint. These tests pin the security posture:
 
 from __future__ import annotations
 
+from notesmcp.services.attachments import sniff_image_type
 from notesmcp.sources.azure import _rewrite_attachment_url
-from notesmcp.web.api.sources import _sniff_image_type
 
 
 def test_sniff_image_type_does_not_label_svg_as_image() -> None:
     """An SVG payload must fall back to octet-stream, not image/svg+xml."""
     svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
-    assert _sniff_image_type(svg) is None
+    assert sniff_image_type(svg) is None
 
 
 def test_sniff_image_type_does_not_label_xml_prologue_as_svg() -> None:
     """An XML payload must not be reflected as an image type."""
     xml = b"<?xml version='1.0'?><root>...</root>"
-    assert _sniff_image_type(xml) is None
+    assert sniff_image_type(xml) is None
 
 
 def test_sniff_image_type_still_recognises_png() -> None:
     png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
-    assert _sniff_image_type(png) == "image/png"
+    assert sniff_image_type(png) == "image/png"
 
 
 def test_sniff_image_type_still_recognises_jpeg_gif_webp() -> None:
-    assert _sniff_image_type(b"\xff\xd8\xff\xe0..jfif") == "image/jpeg"
-    assert _sniff_image_type(b"GIF89a..") == "image/gif"
-    assert _sniff_image_type(b"RIFF\x00\x00\x00\x00WEBPVP8X") == "image/webp"
+    assert sniff_image_type(b"\xff\xd8\xff\xe0..jfif") == "image/jpeg"
+    assert sniff_image_type(b"GIF89a..") == "image/gif"
+    assert sniff_image_type(b"RIFF\x00\x00\x00\x00WEBPVP8X") == "image/webp"
 
 
 def test_rewrite_attachment_url_keeps_only_allowed_qs_params() -> None:

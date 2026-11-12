@@ -23,7 +23,8 @@ from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
-from notesmcp.web import task_views
+from notesmcp.services.changes import latest_changes
+from notesmcp.services.items import item_view
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.guards import require_aggregator
 from notesmcp.web.pagination import clip_limit
@@ -67,12 +68,11 @@ async def get_item(
         else None
     )
     last_changed = None
-    if isinstance(svc, AggregatorService):
-        latest = (await svc.cache.latest_changes([str(view.item.id)])).get(str(view.item.id))
-        if latest is not None:
-            last_changed = LastChangeResponse(
-                actor=str(latest["actor_label"]), op=str(latest["op"]), at=str(latest["at"])
-            )
+    latest = (await latest_changes(svc, [str(view.item.id)])).get(str(view.item.id))
+    if latest is not None:
+        last_changed = LastChangeResponse(
+            actor=str(latest["actor_label"]), op=str(latest["op"]), at=str(latest["at"])
+        )
     return ItemDetailResponse(
         last_changed=last_changed,
         item=serialize_item(view.item),
@@ -349,7 +349,7 @@ async def toggle_body_task(
     checked: Annotated[bool, Body(embed=True)],
 ) -> ItemResponse:
     """Set the Markdown task checkbox on a 0-based body line."""
-    from notesmcp.web.markdown import toggle_task_line
+    from notesmcp.services.markdown import toggle_task_line
 
     current = (await svc.get_item(as_item_id(item_id))).item
     updated = toggle_task_line(current.body, line, checked)
@@ -467,7 +467,7 @@ async def api_item_view(
     item_id: str, svc: Annotated[WriteService, Depends(get_service)]
 ) -> dict[str, Any]:
     """Item, rendered Markdown body, relationships, links and last change in one call."""
-    return await task_views.item_view(svc, item_id)
+    return await item_view(svc, item_id)
 
 
 __all__ = ["router"]

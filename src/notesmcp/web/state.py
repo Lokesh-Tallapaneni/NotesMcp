@@ -18,7 +18,7 @@ from notesmcp.security.settings_store import AppSettingsStore
 if TYPE_CHECKING:
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.config import Settings
-    from notesmcp.web.guards import WriteService
+    from notesmcp.services.types import WriteService
 
 
 def _state(request: Any) -> Any:

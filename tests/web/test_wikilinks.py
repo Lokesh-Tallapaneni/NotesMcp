@@ -1,7 +1,7 @@
 from veloce import TestClient
 
 from notesmcp.core.wikilinks import extract_wikilink_titles, normalize_title
-from notesmcp.web.markdown import render_markdown
+from notesmcp.services.markdown import render_markdown
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
 

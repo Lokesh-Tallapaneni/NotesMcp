@@ -1,0 +1,327 @@
+"""The service layer: structure guards plus direct (no HTTP) tests of the extracted services."""
+
+from __future__ import annotations
+
+import ast
+import base64
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+
+import notesmcp.services as services_pkg
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
+from notesmcp.services import (
+    agent_rules,
+    attachments,
+    changes,
+    export,
+    inbox,
+    palette,
+    pins,
+    priorities,
+    project_updates,
+    saved_views,
+    search,
+    sources,
+)
+from tests.web.conftest import _build_aggregator
+
+SRC = Path(services_pkg.__file__).resolve().parent.parent
+WEB_ROUTES = [SRC / "web" / "api", SRC / "web" / "pages"]
+# The websocket handler owns a long-lived connection and hands the cache to the wake registry.
+TRANSPORT_EXCEPTIONS = {"agents_ws.py"}
+
+
+@pytest.fixture
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
+
+
+async def _item(agg: AggregatorService, title: str = "T") -> str:
+    return str((await agg.add_item(title=title, is_task=True)).id)
+
+
+# ---------------------------------------------------------------- structure guards
+
+
+def _uses_cache(path: Path) -> list[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return [
+        f"{path.name}:{n.lineno}"
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Attribute) and n.attr == "cache"
+    ]
+
+
+def test_routes_and_pages_never_reach_into_the_cache() -> None:
+    offenders = [
+        hit
+        for root in WEB_ROUTES
+        for f in root.rglob("*.py")
+        if f.name not in TRANSPORT_EXCEPTIONS
+        for hit in _uses_cache(f)
+    ]
+    assert offenders == []
+
+
+def test_services_do_not_import_the_web_layer() -> None:
+    offenders = []
+    for f in (SRC / "services").glob("*.py"):
+        for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            module = n.module if isinstance(n, ast.ImportFrom) else None
+            names = [a.name for a in n.names] if isinstance(n, ast.Import) else []
+            if (module or "").startswith("notesmcp.web") or any(
+                x.startswith("notesmcp.web") for x in names
+            ):
+                offenders.append(f.name)
+    assert offenders == []
+
+
+def test_the_cache_guard_catches_a_violation(tmp_path: Path) -> None:
+    bad = tmp_path / "route.py"
+    bad.write_text(
+        "async def h(agg):\n    return await agg.cache.list_things()\n", encoding="utf-8"
+    )
+    assert _uses_cache(bad) == ["route.py:2"]
+
+
+# ---------------------------------------------------------------- project updates
+
+
+async def test_project_updates_validate_and_store(agg: AggregatorService) -> None:
+    project = await agg.create_project("Launch")
+    pid = str(project.id)
+    stored = await project_updates.post_update(
+        agg, pid, body="  On schedule  ", health="on_track", author="web"
+    )
+    assert stored["body"] == "On schedule" and stored["health"] == "on_track"
+    assert [u["body"] for u in await project_updates.list_updates(agg, pid, 10)] == ["On schedule"]
+
+
+@pytest.mark.parametrize(
+    ("body", "health", "field"),
+    [("   ", None, "body"), ("x" * 2001, None, "body"), ("ok", "great", "health")],
+)
+async def test_project_updates_reject_bad_input(
+    agg: AggregatorService, body: str, health: str | None, field: str
+) -> None:
+    pid = str((await agg.create_project("P")).id)
+    with pytest.raises(ValidationError) as err:
+        await project_updates.post_update(agg, pid, body=body, health=health, author="web")
+    assert field in str(err.value)
+    assert await project_updates.list_updates(agg, pid, 10) == []
+
+
+async def test_project_updates_need_a_real_project(agg: AggregatorService) -> None:
+    with pytest.raises(NotFoundError):
+        await project_updates.list_updates(agg, "01JZZZZZZZZZZZZZZZZZZZZZZZ", 10)
+
+
+async def test_project_target_reads_words_clears_and_rejects_nonsense(
+    agg: AggregatorService,
+) -> None:
+    pid = str((await agg.create_project("P")).id)
+    assert (await project_updates.set_target(agg, pid, "tomorrow")) is not None
+    assert await project_updates.set_target(agg, pid, "  ") is None
+    with pytest.raises(ValidationError):
+        await project_updates.set_target(agg, pid, "the day after never")
+
+
+# ---------------------------------------------------------------- agent rules
+
+
+async def test_agent_rules_toggle_and_reject_unknown(agg: AggregatorService) -> None:
+    listing = await agent_rules.rule_listing(agg)
+    name = listing["rules"][0]["rule"]
+    flipped = await agent_rules.set_rule(agg, name, not listing["rules"][0]["enabled"])
+    assert flipped["rules"][0]["enabled"] is (not listing["rules"][0]["enabled"])
+    with pytest.raises(ValidationError):
+        await agent_rules.set_rule(agg, "no-such-rule", True)
+
+
+# ---------------------------------------------------------------- pins and priorities
+
+
+async def test_pins_need_a_real_item_and_unpinning_is_harmless(agg: AggregatorService) -> None:
+    item = await _item(agg)
+    await pins.pin(agg, item)
+    await pins.pin(agg, item)
+    assert await pins.pinned_ids(agg) == [item]
+    await pins.unpin(agg, item)
+    await pins.unpin(agg, item)
+    assert await pins.pinned_ids(agg) == []
+    with pytest.raises(NotFoundError):
+        await pins.pin(agg, "01JZZZZZZZZZZZZZZZZZZZZZZZ")
+
+
+async def test_priorities_set_clear_and_reject(agg: AggregatorService) -> None:
+    item = await _item(agg)
+    assert await priorities.set_priority(agg, item, "high") == "high"
+    assert await priorities.all_priorities(agg) == {item: "high"}
+    assert await priorities.set_priority(agg, item, "none") is None
+    with pytest.raises(ValidationError):
+        await priorities.set_priority(agg, item, "critical")
+    with pytest.raises(NotFoundError):
+        await priorities.set_priority(agg, "01JZZZZZZZZZZZZZZZZZZZZZZZ", "low")
+
+
+# ---------------------------------------------------------------- saved views
+
+
+async def test_saved_views_store_clean_state_and_refuse_duplicates(agg: AggregatorService) -> None:
+    made = await saved_views.create_view(
+        agg, " Hot ", {"order": "priority", "junk": "dropped", "mine": True}
+    )
+    assert made["name"] == "Hot" and made["state"] == {"order": "priority", "mine": True}
+    with pytest.raises(ConflictError):
+        await saved_views.create_view(agg, "hot", {})
+    with pytest.raises(ValidationError):
+        await saved_views.create_view(agg, "Bad", {"tab": "nowhere"})
+    with pytest.raises(ValidationError):
+        await saved_views.create_view(agg, "  ", {})
+    await saved_views.delete_view(agg, made["id"])
+    with pytest.raises(NotFoundError):
+        await saved_views.delete_view(agg, made["id"])
+
+
+# ---------------------------------------------------------------- attachments
+
+
+@pytest.mark.parametrize(
+    ("raw", "clean"),
+    [("../../etc/passwd", "passwd"), ("a\\b\\c.txt", "c.txt"), ("x\x00y.png", "xy.png")],
+)
+def test_file_names_lose_directories_and_control_characters(raw: str, clean: str) -> None:
+    assert attachments.clean_file_name(raw) == clean
+
+
+@pytest.mark.parametrize("raw", ["", "  ", "..", "/"])
+def test_empty_file_names_are_refused(raw: str) -> None:
+    with pytest.raises(ValidationError):
+        attachments.clean_file_name(raw)
+
+
+def test_only_pdfs_and_known_images_get_a_real_type() -> None:
+    assert attachments.detect_mime(b"%PDF-1.7") == "application/pdf"
+    assert attachments.detect_mime(b"\x89PNG\r\n\x1a\nxxxx") == "image/png"
+    assert attachments.detect_mime(b"<svg onload=alert(1)>") == "application/octet-stream"
+
+
+async def test_attachments_store_read_and_remove(agg: AggregatorService, tmp_path: Path) -> None:
+    agg.settings.attachments_path = tmp_path / "files"
+    item = await _item(agg)
+    data = b"%PDF-1.4 hello"
+    view = await attachments.store(
+        agg,
+        item,
+        file_name="a.pdf",
+        content_base64=base64.b64encode(data).decode(),
+        added_by="tester",
+    )
+    assert view["mime_type"] == "application/pdf" and view["added_by"] == "tester"
+    row, body = await attachments.read(agg, view["id"])
+    assert body == data and row["file_name"] == "a.pdf"
+    await attachments.remove(agg, view["id"])
+    with pytest.raises(NotFoundError):
+        await attachments.read(agg, view["id"])
+
+
+@pytest.mark.parametrize("payload", ["!!!not-base64!!!", ""])
+async def test_attachments_reject_bad_content(
+    agg: AggregatorService, tmp_path: Path, payload: str
+) -> None:
+    agg.settings.attachments_path = tmp_path / "files"
+    item = await _item(agg)
+    with pytest.raises(ValidationError):
+        await attachments.store(agg, item, file_name="x.bin", content_base64=payload, added_by="t")
+    assert await attachments.list_for_item(agg, item) == []
+
+
+async def test_attachments_need_a_real_item(agg: AggregatorService, tmp_path: Path) -> None:
+    agg.settings.attachments_path = tmp_path / "files"
+    with pytest.raises(NotFoundError):
+        await attachments.list_for_item(agg, "01JZZZZZZZZZZZZZZZZZZZZZZZ")
+
+
+# ---------------------------------------------------------------- export, inbox, palette
+
+
+async def test_export_omits_payloads_and_names_the_file(agg: AggregatorService) -> None:
+    await _item(agg)
+    payload = await export.build_export(agg)
+    assert all("raw_payload" not in row for row in payload["items"])
+    assert export.export_filename().startswith("notesmcp-export-")
+    assert export.export_bytes(payload).startswith(b"{")
+
+
+async def test_inbox_feed_clamps_its_window_and_accept_all_is_zero_when_empty(
+    agg: AggregatorService,
+) -> None:
+    await _item(agg)
+    feed = await inbox.activity_feed(agg, limit=10_000, offset=-5, days=10_000)
+    assert isinstance(feed["events"], list) and feed["has_more"] is False
+    assert await inbox.accept_all(agg) == 0
+    assert (await inbox.unreviewed_changes(agg, 0))["count"] == 0
+
+
+async def test_palette_routes_prefixes_and_dedupes(agg: AggregatorService) -> None:
+    assert await palette.palette_entries(agg, "@") == []
+    who = await palette.palette_entries(agg, "@sam")
+    assert who[0]["kind"] == "person" and "assignee%3Asam" in who[0]["href"]
+    commands = await palette.palette_entries(agg, ">sync")
+    assert [c["action"] for c in commands] == ["sync-all"]
+    await _item(agg, "Quarterly planning")
+    found = await palette.palette_entries(agg, "Quarterly")
+    assert any(e["kind"] in {"item", "note"} and e["label"] == "Quarterly planning" for e in found)
+    everything = await palette.palette_entries(agg, "")
+    keys = [(e["kind"], e["href"]) for e in everything]
+    assert len(keys) == len(set(keys)) and len(everything) <= 30
+
+
+# ---------------------------------------------------------------- sources, search, changes
+
+
+async def test_backend_status_for_a_local_only_server(agg: AggregatorService) -> None:
+    status = await sources.backend_status(agg)
+    assert status.state == "local" and status.last_sync_age is None
+
+
+async def test_health_report_is_ready_when_nothing_remote_is_configured(
+    agg: AggregatorService,
+) -> None:
+    report = await sources.health_report(agg)
+    assert report.status == "ready" and report.database == "ok" and report.sources == {}
+
+
+async def test_fetching_an_azure_attachment_needs_the_azure_source(
+    agg: AggregatorService,
+) -> None:
+    with pytest.raises(Exception, match="azure"):
+        await sources.fetch_azure_attachment(agg, "00000000-0000-0000-0000-000000000000")
+
+
+@pytest.mark.parametrize(
+    ("value", "is_uuid"),
+    [("00000000-0000-0000-0000-000000000000", True), ("nope", False), ("../x", False), ("", False)],
+)
+def test_azure_attachment_ids_must_be_uuids(value: str, is_uuid: bool) -> None:
+    assert bool(sources._AZURE_ATTACHMENT_ID.fullmatch(value)) is is_uuid
+
+
+async def test_did_you_mean_needs_exactly_one_misspelled_word(agg: AggregatorService) -> None:
+    await _item(agg, "Quarterly planning")
+    assert await search.did_you_mean(agg, "two words here", None) == (None, None)
+    assert await search.did_you_mean(agg, "tag:foo", None) == (None, None)
+    suggestion, count = await search.did_you_mean(agg, "quartrly", None)
+    assert suggestion == "quarterly" and count == 1
+
+
+async def test_latest_changes_names_who_changed_an_item(agg: AggregatorService) -> None:
+    item = await _item(agg)
+    assert await changes.latest_changes(agg, []) == {}
+    latest = await changes.latest_changes(agg, [item])
+    assert item in latest and latest[item]["op"]

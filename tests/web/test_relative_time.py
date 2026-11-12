@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from notesmcp.web.dates import format_relative_time
+from notesmcp.services.dates import format_relative_time
 
 
 def test_format_relative_time_seconds() -> None:

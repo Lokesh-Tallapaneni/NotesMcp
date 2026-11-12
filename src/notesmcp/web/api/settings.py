@@ -16,9 +16,8 @@ from veloce import APIRouter, Body, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, ValidationError
-from notesmcp.credentials.trial import trial_health_check
-from notesmcp.security import api_keys as ak
 from notesmcp.security.settings_store import AppSettings
+from notesmcp.services import api_keys as key_service
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pages.settings.security import _current_master_key
@@ -83,7 +82,7 @@ async def settings_save_source(
     stored = await store.list_for(name)
     merged = {f.key: submitted[f.key] or stored.get(f.key) for f in schema.fields}
     try:
-        health = await trial_health_check(name, merged, cache=svc.cache)
+        health = await key_service.trial_check(svc, name, merged)
     except Exception as exc:
         logger.warning("settings_trial_failed", extra={"source": name})
         raise ValidationError(field="credentials", reason=f"{type(exc).__name__}: {exc}") from exc
@@ -201,7 +200,7 @@ async def settings_keys_list(svc: _Agg) -> dict[str, Any]:
                 "revoked_at": k.revoked_at,
                 "expired": k.is_expired,
             }
-            for k in await ak.list_keys(svc.cache)
+            for k in await key_service.list_keys(svc)
         ]
     }
 
@@ -220,7 +219,7 @@ async def settings_keys_mint(
         raise ValidationError(field="expires_days", reason="must be at least 1")
     expires_at = datetime.now(UTC) + timedelta(days=expires_days) if expires_days else None
     try:
-        minted = await ak.mint(svc.cache, label=label, scope=scope, expires_at=expires_at)
+        minted = await key_service.mint(svc, label=label, scope=scope, expires_at=expires_at)
     except ValueError as exc:
         raise ValidationError(field="scope", reason=str(exc)) from exc
     return {"prefix": minted.prefix, "label": minted.label, "token": minted.token}
@@ -228,7 +227,7 @@ async def settings_keys_mint(
 
 @router.post("/api-keys/{prefix}/revoke")
 async def settings_keys_revoke(svc: _Agg, prefix: str) -> dict[str, Any]:
-    if not await ak.revoke(svc.cache, prefix=prefix):
+    if not await key_service.revoke(svc, prefix=prefix):
         from notesmcp.core.errors import NotFoundError
 
         raise NotFoundError(f"no key with prefix {prefix!r}")

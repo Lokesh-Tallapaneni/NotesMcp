@@ -1,0 +1,87 @@
+"""Item page read model: item, rendered body, relationships, links, history."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.core.relationships import open_blockers
+from notesmcp.services._shared import (
+    days_overdue,
+    task_status,
+)
+
+
+async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
+    """Everything the item page shows: item, rendered body, relationships, links, history.
+
+    Single-backend deployments (``ItemService``) get the item, body and blockers only.
+    """
+    import json
+
+    from notesmcp.core.ids import as_item_id
+    from notesmcp.core.wikilinks import extract_wikilink_titles
+    from notesmcp.operations.serialization import serialize_item, serialize_relationships
+    from notesmcp.services.markdown import render_markdown
+    from notesmcp.sources._remote_attachments import remote_attachments
+
+    view = await svc.get_item(as_item_id(item_id))
+    item = view.item
+    now = datetime.now(UTC)
+    row = {"done": item.done, "due_at": item.due_at.isoformat() if item.due_at else None}
+    out: dict[str, Any] = {
+        "item": serialize_item(item).model_dump(mode="json"),
+        "project_name": view.project_name,
+        "tag_names": list(view.tag_names),
+        "external_url": "",
+        "external_id": "",
+        "source": "local",
+        "meta": {},
+        "last_changed": None,
+        "links": {"outgoing": [], "incoming": []},
+        "relationships": {
+            "ancestors": [],
+            "children": [],
+            "progress_done": 0,
+            "progress_total": 0,
+            "waits_on": [],
+            "holds_up": [],
+        },
+        "days_overdue": days_overdue(row, now),
+        "placeholder": False,
+        "remote_attachments": [],
+        "priority": None,
+    }
+    waiting = len(view.blockers)
+    out["rendered_body"] = render_markdown(item.body, None)
+    if isinstance(svc, AggregatorService):
+        raw = await svc.cache.get_item_row(item_id) or {}
+        wikilinks = await svc.resolve_titles(extract_wikilink_titles(item.body))
+        out["rendered_body"] = render_markdown(item.body, wikilinks)
+        if raw.get("raw_payload"):
+            try:
+                parsed = json.loads(str(raw["raw_payload"]))
+                out["meta"] = parsed if isinstance(parsed, dict) else {}
+            except json.JSONDecodeError:
+                out["meta"] = {}
+        latest = (await svc.cache.latest_changes([item_id])).get(item_id)
+        if latest:
+            out["last_changed"] = {
+                "actor": latest["actor_label"],
+                "op": latest["op"],
+                "at": latest["at"],
+            }
+        graph = await svc.relationship_graph()
+        waiting = len(open_blockers(graph, item_id))
+        rels = serialize_relationships(await svc.item_relationships(item.id))
+        out["relationships"] = rels.model_dump(mode="json")
+        out["links"] = await svc.list_links(item_id)
+        out["external_url"] = raw.get("external_url") or ""
+        out["external_id"] = raw.get("external_id") or ""
+        out["source"] = raw.get("source") or "local"
+        out["placeholder"] = bool(raw.get("is_placeholder"))
+        out["priority"] = (await svc.cache.get_priorities([item_id])).get(item_id)
+        out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
+    out["status"] = "placeholder" if out["placeholder"] else task_status(row, waiting, now)
+    return out

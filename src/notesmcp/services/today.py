@@ -1,0 +1,114 @@
+"""Today read model for the Today page."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.cache.unified import NO_LIMIT
+from notesmcp.core.relationships import longest_waiting_chain
+from notesmcp.services._shared import (
+    parse_time,
+    tag_names,
+    task_row,
+)
+
+
+async def today_view(agg: AggregatorService) -> dict[str, Any]:
+    """Everything the Today page shows, in one call."""
+    now = datetime.now(UTC)
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week_end = start + timedelta(days=8)
+    graph = await agg.relationship_graph()
+    projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
+
+    open_rows = await agg.cache.find_item_rows(
+        is_task=True, done=False, limit=NO_LIMIT, include_snoozed=True, order_by="due", order="asc"
+    )
+    tags = await tag_names(agg, [str(r["id"]) for r in open_rows])
+    priorities = await agg.cache.get_priorities([str(r["id"]) for r in open_rows])
+    rows = [
+        task_row(r, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities)
+        for r in open_rows
+    ]
+
+    def due_between(row: dict[str, Any], lo: datetime, hi: datetime) -> bool:
+        due = parse_time(row["due_at"])
+        return due is not None and lo <= due < hi
+
+    act_now = [
+        r
+        for r in rows
+        if r["status"] == "overdue" or due_between(r, start, start + timedelta(days=1))
+    ]
+    rest_of_week = [r for r in rows if due_between(r, start + timedelta(days=1), week_end)]
+
+    chain = longest_waiting_chain(graph)
+    holding_up = [{"id": n.id, "title": n.title, "done": n.done} for n in chain]
+
+    week_start = start - timedelta(days=start.weekday())
+    stats = await agg.stats(days=14)
+    last_week_start = week_start - timedelta(days=7)
+
+    async def completed_between(lo: datetime, hi: datetime) -> int:
+        found = await agg.cache.find_item_rows(
+            is_task=True, done_after=lo, limit=NO_LIMIT, include_archived=True
+        )
+        return sum(1 for r in found if (d := parse_time(r["done_at"])) is not None and lo <= d < hi)
+
+    by_project: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"open": 0, "overdue": 0, "waiting": 0, "done": 0}
+    )
+    for r in rows:
+        key = r["project"] or "No project"
+        by_project[key]["open"] += 1
+        if r["status"] in ("overdue", "waiting"):
+            by_project[key][r["status"]] += 1
+    for pid, tally in (await agg.cache.tally_by("project_id")).items():
+        name = projects.get(pid, "No project")
+        by_project[name]["done"] += tally.done
+
+    recent = await agg.recent_activity(limit=6)
+    snoozed_back = await agg.cache.find_item_rows(
+        snoozed_between=(start, start + timedelta(days=1)), include_snoozed=True, limit=10
+    )
+    return {
+        "date": now.date().isoformat(),
+        "act_now": act_now,
+        "holding_up": holding_up,
+        "rest_of_week": rest_of_week,
+        "week": {
+            "done": await completed_between(week_start, now + timedelta(days=1)),
+            "done_last_week": await completed_between(last_week_start, week_start),
+            "overdue": sum(1 for r in rows if r["status"] == "overdue"),
+            "open": len(rows),
+        },
+        "by_project": [{"project": k, **v} for k, v in sorted(by_project.items())],
+        "created_per_day": stats["created_per_day"],
+        "done_per_day": stats["done_per_day"],
+        "recent": [
+            {
+                "kind": e.kind,
+                "item_id": str(e.item_id),
+                "title": e.title,
+                "at": e.occurred_at.isoformat(),
+            }
+            for e in recent
+        ],
+        "back_from_snooze": [
+            {"id": str(r["id"]), "title": r["title"], "source": r["source"]} for r in snoozed_back
+        ],
+        "pinned_notes": await _pinned_notes(agg),
+    }
+
+
+async def _pinned_notes(agg: AggregatorService) -> list[dict[str, Any]]:
+    ids = await agg.cache.list_pinned_ids()
+    rows = {str(r["id"]): r for r in await agg.cache.get_item_rows_by_ids(ids)}
+    return [
+        {"id": i, "title": rows[i]["title"], "updated_at": rows[i]["updated_at"]}
+        for i in ids
+        if i in rows and not rows[i]["archived"]
+    ]

@@ -1,7 +1,7 @@
 import pytest
 
 from notesmcp.core.errors import ValidationError
-from notesmcp.web.markdown import render_markdown, toggle_task_line
+from notesmcp.services.markdown import render_markdown, toggle_task_line
 
 
 def test_renders_basic_markdown() -> None:

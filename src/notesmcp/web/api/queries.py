@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import difflib
-import re
 from dataclasses import asdict
 from typing import Annotated, cast
 
@@ -19,6 +17,8 @@ from notesmcp.operations.serialization import (
     serialize_item,
     serialize_items_page,
 )
+from notesmcp.services import search as search_service
+from notesmcp.services.changes import latest_changes
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.guards import require_aggregator
 from notesmcp.web.pagination import (
@@ -211,11 +211,7 @@ async def recent_activity(
     events = await svc.recent_activity(limit=offset + limit + 1)
     page = paged_window(events, offset, limit)
     window = page.window
-    latest = (
-        await svc.cache.latest_changes([str(e.item_id) for e in window])
-        if isinstance(svc, AggregatorService)
-        else {}
-    )
+    latest = await latest_changes(svc, [str(e.item_id) for e in window])
     return RecentActivityResponse(
         events=[
             ActivityEventResponse(
@@ -489,7 +485,9 @@ async def search(
         remote_hits = [RemoteHitResponse(**asdict(h)) for h in found.hits]
         remote_status = found.sources
     suggestion, suggestion_count = (
-        await _did_you_mean(svc, text, source) if not window and offset == 0 else (None, None)
+        await search_service.did_you_mean(svc, text, source)
+        if not window and offset == 0
+        else (None, None)
     )
     return SearchResponse(
         did_you_mean=suggestion,
@@ -502,7 +500,10 @@ async def search(
         ],
         truncated=truncated,
         next_offset=(offset + len(window)) if truncated else None,
-        searched_sources=await _searched_sources(svc, source),
+        searched_sources=[
+            SearchedSourceResponse(**asdict(s))
+            for s in await search_service.searched_sources(svc, source)
+        ],
         remote_hits=remote_hits,
         remote_status=remote_status,
     )
@@ -525,43 +526,6 @@ async def import_remote(
     """Store a provider item in the cache and return it."""
     item_id = await svc.import_remote(source, external_id)
     return serialize_item((await svc.get_item(as_item_id(item_id))).item)
-
-
-async def _did_you_mean(
-    svc: WriteService, text: str, source: str | None
-) -> tuple[str | None, int | None]:
-    """A close spelling of a single misspelled word, if it finds results; else (None, None)."""
-    words = [w for w in text.split() if ":" not in w and not w.startswith("#") and len(w) >= 4]
-    if len(words) != 1 or not isinstance(svc, AggregatorService):
-        return None, None
-    rows = await svc.cache.find_item_rows(limit=2000)
-    vocabulary = {w.lower() for r in rows for w in re.findall(r"[^\W_]{4,}", str(r["title"]))}
-    for candidate in difflib.get_close_matches(
-        words[0].lower(), sorted(vocabulary), n=3, cutoff=0.75
-    ):
-        if candidate == words[0].lower():
-            continue
-        hits = await svc.search(candidate, limit=50, source=source)
-        if hits:
-            return candidate, len(hits)
-    return None, None
-
-
-async def _searched_sources(svc: WriteService, only: str | None) -> list[SearchedSourceResponse]:
-    """Which sources the index covers and how fresh each one is (aggregator mode only)."""
-    if not isinstance(svc, AggregatorService):
-        return []
-    out: list[SearchedSourceResponse] = []
-    for card in await svc.list_sources():
-        if card.unconfigured or (only is not None and card.name != only):
-            continue
-        state = {"red": "failing", "amber": "stale"}.get(card.health, "ok")
-        out.append(
-            SearchedSourceResponse(
-                name=str(card.name), state=state, last_sync_age_secs=card.last_sync_age_secs
-            )
-        )
-    return out
 
 
 @router.post(
