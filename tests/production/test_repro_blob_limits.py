@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.adapters.blob._store import _FakeBlobStore
 from notesmcp.adapters.blob.base import MAX_BLOB_BYTES, BlobAdapter
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.ids import ItemId
 from notesmcp.core.models import Item
+from tests.adapters.blob.fake_store import FakeBlobStore
 
 
 def _item() -> Item:
@@ -36,7 +36,7 @@ def _item() -> Item:
 async def test_p18_oversized_remote_document_fails_fast_with_a_readable_error(
     tmp_path: Path,
 ) -> None:
-    store = _FakeBlobStore()
+    store = FakeBlobStore()
     store._data = b"x" * (MAX_BLOB_BYTES + 1)
     adapter = BlobAdapter(store=store, cache_path=tmp_path / "blob.db")
     with pytest.raises(AdapterError, match="small-vault"):
@@ -47,7 +47,7 @@ async def test_p18_oversized_remote_document_fails_fast_with_a_readable_error(
 async def test_p18_writes_that_would_exceed_the_limit_are_refused_before_upload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    store = _FakeBlobStore()
+    store = FakeBlobStore()
     adapter = BlobAdapter(store=store, cache_path=tmp_path / "blob.db")
     await adapter.open()
     try:

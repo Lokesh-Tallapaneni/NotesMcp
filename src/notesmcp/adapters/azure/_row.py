@@ -85,7 +85,3 @@ def project_to_cache_params(project: Project, *, az_node_id: int, az_path: str) 
 
 def row_to_tag(row: dict[str, Any]) -> Tag:
     return Tag(id=TagId(row["id"]), name=row["name"])
-
-
-def tag_to_cache_params(tag: Tag) -> dict[str, Any]:
-    return {"id": tag.id, "name": tag.name}

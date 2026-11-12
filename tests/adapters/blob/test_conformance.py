@@ -7,15 +7,15 @@ from pathlib import Path
 
 import pytest_asyncio
 
-from notesmcp.adapters.blob._store import _FakeBlobStore
 from notesmcp.adapters.blob.base import BlobAdapter
 from tests.adapters._conformance import ConformanceTests
+from tests.adapters.blob.fake_store import FakeBlobStore
 
 
 class TestBlobConformance(ConformanceTests):
     @pytest_asyncio.fixture
     async def adapter(self, tmp_path: Path) -> AsyncIterator[BlobAdapter]:
-        ad = BlobAdapter(store=_FakeBlobStore(), cache_path=tmp_path / "blob.db")
+        ad = BlobAdapter(store=FakeBlobStore(), cache_path=tmp_path / "blob.db")
         await ad.open()
         try:
             yield ad

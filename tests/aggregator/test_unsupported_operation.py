@@ -47,7 +47,7 @@ class _NoopLocal:
         return HealthCheck(healthy=True, latency_ms=0, exc_class=None)
 
 
-class _FakeBlobStore:
+class FakeBlobStore:
     name = "fake"
     identity: ClassVar[dict[str, str]] = {"file": "test.json"}
 
@@ -115,7 +115,7 @@ async def test_aggregator_set_body_on_azure_raises_read_only(cache: UnifiedCache
 
 @pytest.mark.asyncio
 async def test_aggregator_mark_done_on_blob_raises_read_only(cache: UnifiedCache) -> None:
-    src = BlobSource(cache=cache, settings=Settings(), store=_FakeBlobStore())  # type: ignore[arg-type]
+    src = BlobSource(cache=cache, settings=Settings(), store=FakeBlobStore())  # type: ignore[arg-type]
     svc = _make_svc(cache, {"local": _NoopLocal(), "blob": src})
     await cache.upsert_item(
         id="B1",

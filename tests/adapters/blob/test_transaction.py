@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.adapters.blob._store import _FakeBlobStore
 from notesmcp.adapters.blob.base import BlobAdapter
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import Item, Project
+from tests.adapters.blob.fake_store import FakeBlobStore
 
 pytestmark = pytest.mark.asyncio
 
@@ -47,7 +47,7 @@ def _project(project_id: str, *, name: str = "p") -> Project:
 
 
 async def test_transaction_batches_mutations_into_one_upload(
-    adapter: BlobAdapter, store: _FakeBlobStore
+    adapter: BlobAdapter, store: FakeBlobStore
 ) -> None:
     store.upload_count = 0
     async with adapter.transaction():
@@ -58,7 +58,7 @@ async def test_transaction_batches_mutations_into_one_upload(
     assert store.upload_count == 1
 
 
-async def test_transaction_error_skips_upload(adapter: BlobAdapter, store: _FakeBlobStore) -> None:
+async def test_transaction_error_skips_upload(adapter: BlobAdapter, store: FakeBlobStore) -> None:
     store.upload_count = 0
     with pytest.raises(RuntimeError):
         async with adapter.transaction():
@@ -68,7 +68,7 @@ async def test_transaction_error_skips_upload(adapter: BlobAdapter, store: _Fake
 
 
 async def test_non_transactional_path_still_flushes_per_mutation(
-    adapter: BlobAdapter, store: _FakeBlobStore
+    adapter: BlobAdapter, store: FakeBlobStore
 ) -> None:
     store.upload_count = 0
     await adapter.create_item(_item("i1"))
@@ -77,7 +77,7 @@ async def test_non_transactional_path_still_flushes_per_mutation(
 
 
 async def test_nested_transactions_collapse_to_outer_commit(
-    adapter: BlobAdapter, store: _FakeBlobStore
+    adapter: BlobAdapter, store: FakeBlobStore
 ) -> None:
     store.upload_count = 0
     async with adapter.transaction():
@@ -90,7 +90,7 @@ async def test_nested_transactions_collapse_to_outer_commit(
     assert store.upload_count == 1
 
 
-async def test_transaction_persists_all_mutations(tmp_path: Path, store: _FakeBlobStore) -> None:
+async def test_transaction_persists_all_mutations(tmp_path: Path, store: FakeBlobStore) -> None:
     primary = BlobAdapter(store=store, cache_path=tmp_path / "primary.db")
     await primary.open()
     try:

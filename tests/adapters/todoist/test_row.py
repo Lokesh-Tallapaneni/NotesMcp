@@ -12,7 +12,6 @@ from notesmcp.adapters.todoist._row import (
     row_to_item,
     row_to_project,
     row_to_tag,
-    tag_to_cache_params,
 )
 from notesmcp.adapters.todoist.cache import _Cache
 from notesmcp.core.ids import ItemId, ProjectId, TagId
@@ -162,7 +161,7 @@ async def test_tag_round_trip(tmp_path: Path) -> None:
     c = await _open(tmp_path)
     try:
         tag = Tag(id=TagId("t1"), name="bug")
-        await c.upsert_tag(tag_to_cache_params(tag, td_id="td-l1"))
+        await c.upsert_tag({"id": tag.id, "td_id": "td-l1", "name": tag.name})
         rows = await c.list_tag_rows()
         assert row_to_tag(rows[0]) == tag
     finally:
@@ -173,7 +172,7 @@ async def test_synthetic_tag_has_null_td_id(tmp_path: Path) -> None:
     c = await _open(tmp_path)
     try:
         tag = Tag(id=TagId("td-tag-p1"), name="p1")
-        await c.upsert_tag(tag_to_cache_params(tag, td_id=None))
+        await c.upsert_tag({"id": tag.id, "td_id": None, "name": tag.name})
         rows = await c.list_tag_rows()
         assert row_to_tag(rows[0]) == tag
     finally:

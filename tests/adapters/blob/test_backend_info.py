@@ -6,17 +6,17 @@ from pathlib import Path
 
 import pytest
 
-from notesmcp.adapters.blob._store import _FakeBlobStore
 from notesmcp.adapters.blob.base import BlobAdapter
 from notesmcp.adapters.blob.dropbox_store import _DropboxStore
 from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
 from notesmcp.adapters.blob.s3_store import _S3Store
+from tests.adapters.blob.fake_store import FakeBlobStore
 
 pytestmark = pytest.mark.asyncio
 
 
 async def test_fake_store_backend_info(tmp_path: Path) -> None:
-    store = _FakeBlobStore()
+    store = FakeBlobStore()
     ad = BlobAdapter(store=store, cache_path=tmp_path / "blob.db")
     await ad.open()
     try:

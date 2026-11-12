@@ -13,7 +13,6 @@ from notesmcp.adapters.notion._row import (
     row_to_item,
     row_to_project,
     row_to_tag,
-    tag_to_cache_params,
 )
 from notesmcp.adapters.notion.cache import _Cache
 from notesmcp.core.ids import ItemId, ProjectId, TagId
@@ -176,7 +175,7 @@ async def test_tag_round_trip(tmp_path: Path) -> None:
     c = await _open(tmp_path)
     try:
         tag = Tag(id=TagId("tg1"), name="feature")
-        await c.upsert_tag(tag_to_cache_params(tag))
+        await c.upsert_tag({"id": tag.id, "name": tag.name})
         rows = await c.list_tag_rows()
         assert row_to_tag(rows[0]) == tag
     finally:
