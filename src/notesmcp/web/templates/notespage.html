@@ -18,7 +18,8 @@
 .note-body-in{width:100%;min-height:320px;height:auto;padding:12px;font:400 14px/22px var(--font-mono);resize:vertical}
 #note-pane .body code{font-family:var(--font-mono);font-size:13px;background:var(--selected);padding:1px 4px;border-radius:4px}
 #note-pane .body a.unresolved{color:var(--wait);text-decoration-style:dashed}
-@media (max-width:900px){.notes-wrap{grid-template-columns:minmax(0,1fr);height:auto}.notes-side{border-right:0;border-bottom:1px solid var(--line);max-height:46vh}#note-pane .doc{padding:16px}}
+.note-back{display:none}
+@media (max-width:900px){.notes-wrap{grid-template-columns:minmax(0,1fr);height:auto}.notes-side{border-right:0}#note-pane .doc{padding:16px}.notes-wrap:not(.reading) #note-pane{display:none}.notes-wrap.reading .notes-side{display:none}.note-back{display:inline-flex}.note-bar{padding:10px 16px}}
 </style>{% endblock %}
 {% block content %}
 <header class="page-head">
