@@ -1826,3 +1826,64 @@ async def test_map_can_filter_by_project_and_switch_to_a_list(seeded: Seeded) ->
     out = await asyncio.to_thread(_in_browser_thread, lambda: _map_controls(seeded))
     assert out["alpha_only"] is True and out["list_rows"] >= 2
     assert "Alpha two" in str(out["list_text"]) and "Alpha one" in str(out["list_text"])
+
+
+def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    now = datetime.now(UTC).isoformat()
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/agents")
+        page.get_by_label("Message every agent").wait_for()
+        out["empty_hint"] = page.locator("#thread").inner_text()
+        page.get_by_role("button", name="Send").click()
+        out["blank"] = page.locator("#thread-err").inner_text()
+        page.get_by_label("Message every agent").fill("hello agents")
+        page.get_by_role("button", name="Send").click()
+        page.locator("#thread-err", has_text="No agent has registered").wait_for()
+        out["kept_text"] = page.get_by_label("Message every agent").input_value()
+
+        msgs = [
+            {
+                "id": "02",
+                "from_prefix": "nmk_b",
+                "to_prefix": "nmk_a",
+                "reply_to": None,
+                "body": "Yes, I will tell you when finance signs off.",
+                "created_at": now,
+                "acked_at": None,
+            },
+            {
+                "id": "01",
+                "from_prefix": "nmk_a",
+                "to_prefix": "nmk_b",
+                "reply_to": None,
+                "body": "Can you watch Payments API contract?",
+                "created_at": now,
+                "acked_at": None,
+            },
+        ]
+        page.route(
+            "**/api/agents/thread*",
+            lambda route: route.fulfill(json={"messages": msgs, "next_cursor": "01"}),
+        )
+        page.reload()
+        page.locator("#thread .row").first.wait_for()
+        out["order"] = [t.split("\n")[0] for t in page.locator("#thread .row").all_inner_texts()]
+        out["bodies"] = page.locator("#thread").inner_text()
+        browser.close()
+    return out
+
+
+async def test_agents_page_shows_the_thread_and_reports_when_nobody_can_receive(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _agent_thread_ui(seeded))
+    assert "No messages yet" in str(out["empty_hint"])
+    assert "Type a message first" in str(out["blank"]) and out["kept_text"] == "hello agents"
+    assert len(out["order"]) == 2  # type: ignore[arg-type]
+    assert str(out["bodies"]).index("watch Payments") < str(out["bodies"]).index(
+        "finance signs off"
+    )

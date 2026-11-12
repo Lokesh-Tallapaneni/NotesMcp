@@ -533,6 +533,33 @@ async def list_messages(
     ]
 
 
+async def recent_messages(cache: UnifiedCache, *, limit: int = DEFAULT_LIST_LIMIT) -> list[Message]:
+    """The newest messages across every agent pair, newest first (for the human-facing thread)."""
+    if limit <= 0 or limit > MAX_LIST_LIMIT:
+        limit = DEFAULT_LIST_LIMIT
+    async with (
+        cache.connect() as conn,
+        conn.execute(
+            "SELECT id, from_prefix, to_prefix, reply_to, body, created_at, acked_at "
+            "FROM agent_messages ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ) as cur,
+    ):
+        rows = [dict(row) async for row in cur]
+    return [
+        Message(
+            id=str(r["id"]),
+            from_prefix=str(r["from_prefix"]),
+            to_prefix=str(r["to_prefix"]),
+            reply_to=str(r["reply_to"]) if r["reply_to"] else None,
+            body=str(r["body"]),
+            created_at=str(r["created_at"]),
+            acked_at=str(r["acked_at"]) if r["acked_at"] else None,
+        )
+        for r in rows
+    ]
+
+
 __all__ = [
     "AGENT_MESSAGE_EVENT_TYPE",
     "DEFAULT_LIST_LIMIT",
@@ -548,6 +575,7 @@ __all__ = [
     "drain_inbox",
     "list_agents",
     "list_messages",
+    "recent_messages",
     "recv",
     "register",
     "send",
