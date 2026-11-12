@@ -2394,3 +2394,49 @@ async def test_search_results_can_be_sorted_by_due_date(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _search_sort(seeded))
     assert out["by_due"] == ["Yak sortable", "Xerus sortable", "Zebra sortable"]
     assert out["mark_bg"] != "rgb(255, 255, 0)"
+
+
+def _luminance(rgb: str) -> float:
+    channels = [int(c) / 255 for c in rgb[rgb.index("(") + 1 : rgb.index(")")].split(",")[:3]]
+    lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _contrast(fg: str, bg: str) -> float:
+    a, b = sorted((_luminance(fg), _luminance(bg)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def _overdue_banner_contrast(seeded: Seeded) -> dict[str, float]:
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    out: dict[str, float] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        for scheme in ("light", "dark"):
+            page = browser.new_context(
+                viewport={"width": 1280, "height": 900}, color_scheme=scheme
+            ).new_page()
+            made = page.request.post(
+                f"{base}/api/items", data={"title": "Late item", "is_task": True}, headers=hdr
+            ).json()["id"]
+            page.request.patch(
+                f"{base}/api/items/{made}",
+                data={"due": (datetime.now(UTC) - timedelta(days=3)).isoformat()},
+                headers=hdr,
+            )
+            page.goto(f"{base}/upcoming")
+            banner = page.locator(".agent-note", has_text="Overdue")
+            banner.wait_for()
+            chip = banner.locator("a", has_text="Late item").first
+            chip.wait_for()
+            fg = chip.evaluate("e => getComputedStyle(e).color")
+            bg = banner.evaluate("e => getComputedStyle(e).backgroundColor")
+            out[scheme] = _contrast(fg, bg)
+        browser.close()
+    return out
+
+
+async def test_the_overdue_banner_is_readable_in_light_and_dark(seeded: Seeded) -> None:
+    ratios = await asyncio.to_thread(_in_browser_thread, lambda: _overdue_banner_contrast(seeded))
+    assert ratios["light"] >= 4.5 and ratios["dark"] >= 4.5, ratios

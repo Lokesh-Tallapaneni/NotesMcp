@@ -96,6 +96,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 - Bumps `veloceframework` 0.21.0 → 0.22.0. No code changes were needed; a tool hidden by the `core`/`search` toolset filter is now also refused when called by name.
 
 ### Fixed
+- The Overdue banner on Upcoming was unreadable in the dark theme (light text on a hard-coded light pink because `--signal-soft` was undefined). It now has theme tokens and shows overdue tasks as chips; a browser test checks 4.5:1 contrast in both themes.
 - **"Not synced" items explain themselves (states board 403):** `GET /api/items/{id}/view` now reports `placeholder` (previously a placeholder was shown as an ordinary open item), and the item page shows a panel for it: it belongs to something you do not sync or cannot access, how many linked items you can still see, an Open in <source> link and a Copy access request button, with the edit controls hidden.
 - **Archived items can be opened again:** `GET /api/items/{id}` (and the MCP `get_item`) and the item page returned 404 for an archived item, because archived items are not in the relationship graph. An item that exists but is not in the graph now has empty relationships. The item page shows an Archived banner with Restore.
 - **Offline banner and design-token test:** the shell shows "You're offline" with what is still shown and a Retry, hiding itself when the connection returns; `ds.css` gains the `--t-hold` (600 ms) token and a test pins the colour, radius, motion and type tokens to the foundations board.
