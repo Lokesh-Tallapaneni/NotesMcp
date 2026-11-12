@@ -241,6 +241,65 @@
     else if (e.key === "Enter" && state.focus && rows.length) { location.href = "/item/" + state.focus; }
   });
 
+  /* ---------------- row menu: right-click a task (or press H to snooze) ---------------- */
+  var ROW_ACTIONS = [
+    ["open", "Open", "↵"],
+    ["done", "Mark done", "X"],
+    ["snooze", "Snooze…", "H"],
+    ["link", "Copy link", "Ctrl C"],
+    ["archive", "Archive", "E"],
+  ];
+  function closeRowMenu() { var m = document.getElementById("row-menu"); if (m) m.remove(); }
+  function rowMenu(id, x, y, anchor) {
+    closeRowMenu();
+    var m = document.createElement("div");
+    m.id = "row-menu"; m.className = "menu"; m.setAttribute("role", "menu"); m.setAttribute("aria-label", "Task actions");
+    m.innerHTML = ROW_ACTIONS.map(function (a) {
+      return '<button type="button" role="menuitem" class="menu-item" data-row-act="' + a[0] + '"><span>' + a[1] + '</span><kbd>' + a[2] + "</kbd></button>";
+    }).join("");
+    document.body.appendChild(m);
+    m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, x)) + "px";
+    m.style.top = Math.max(8, Math.min(window.innerHeight - m.offsetHeight - 8, y)) + "px";
+    var items = Array.prototype.slice.call(m.querySelectorAll("button"));
+    items[0].focus();
+    function away(e) { if (!m.contains(e.target)) stop(); }
+    function keys(e) {
+      var k = items.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); stop(); if (anchor && anchor.focus) anchor.focus(); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); items[(k + 1) % items.length].focus(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); items[(k - 1 + items.length) % items.length].focus(); }
+    }
+    function stop() { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); m.remove(); }
+    document.addEventListener("mousedown", away, true);
+    document.addEventListener("keydown", keys, true);
+    m.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-row-act]");
+      if (!b) return;
+      var kind = b.getAttribute("data-row-act");
+      stop();
+      if (kind === "open") location.href = "/item/" + id;
+      else if (kind === "snooze") NM.pickSnooze(anchor || document.body).then(function (c) { if (c) act("snooze", [id], c.until); });
+      else if (kind === "link") {
+        (navigator.clipboard ? navigator.clipboard.writeText(location.origin + "/item/" + id) : Promise.reject(new Error("Clipboard is not available here"))).then(function () { NM.toast("Link copied"); }).catch(function (err) { NM.toast(err.message); });
+      } else act(kind, [id]);
+    });
+  }
+  document.addEventListener("contextmenu", function (e) {
+    var row = e.target.closest && e.target.closest(".task[data-id]");
+    if (!row) return;
+    e.preventDefault();
+    rowMenu(row.getAttribute("data-id"), e.clientX, e.clientY, row);
+  });
+  document.addEventListener("keydown", function (e) {
+    var t = e.target;
+    if (e.key.toLowerCase() !== "h" || e.metaKey || e.ctrlKey || e.altKey || !state.focus) return;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return;
+    var row = document.querySelector('.task[data-id="' + state.focus + '"]');
+    if (!row) return;
+    e.preventDefault();
+    NM.pickSnooze(row).then(function (c) { if (c) act("snooze", [state.focus], c.until); });
+  });
+
   load();
   var refresh = NM.live(load, 60000);
   document.addEventListener("nm:changed", refresh);
