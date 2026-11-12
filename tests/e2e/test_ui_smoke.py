@@ -578,3 +578,79 @@ async def test_phones_filter_and_group_tasks_from_a_bottom_sheet(seeded: Seeded)
     assert out["pressed"] == "true" and out["heads_before"] != out["heads_after"]
     assert out["after_source"] == 3 and out["closed"] is True
     assert out["desktop_button"] is False and out["desktop_group"] is True
+
+
+def _reschedule(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = page.request.post(
+            f"{seeded.base_url}/api/items", data={"title": "Mover", "is_task": True}, headers=hdr
+        ).json()["id"]
+        today = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+        page.request.patch(
+            f"{seeded.base_url}/api/items/{made}", data={"due": today.isoformat()}, headers=hdr
+        )
+        page.goto(f"{seeded.base_url}/upcoming")
+        chip = page.locator(f'.cal-chip[data-id="{made}"]')
+        chip.wait_for()
+        out["draggable"] = chip.get_attribute("draggable")
+        tomorrow = today + timedelta(days=1)
+        cell = page.locator(
+            f'.cal-cell[data-day="{tomorrow.year}-{tomorrow.month}-{tomorrow.day}"]'
+        )
+        chip.drag_to(cell)
+        page.locator(".toast.show").wait_for()
+        out["toast"] = page.locator(".toast.show").inner_text()
+        due = page.request.get(f"{seeded.base_url}/api/items/{made}", headers=hdr).json()["item"][
+            "due_at"
+        ]
+        out["moved_to"] = str(due)[:10]
+        out["expected"] = tomorrow.astimezone(UTC).strftime("%Y-%m-%d")
+        out["chip_in_new_cell"] = cell.locator(f'.cal-chip[data-id="{made}"]').count()
+        browser.close()
+    return out
+
+
+async def test_upcoming_tasks_can_be_dragged_to_another_day(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _reschedule(seeded))
+    assert out["draggable"] == "true"
+    assert out["moved_to"] == out["expected"] and out["chip_in_new_cell"] == 1
+    assert "Moved to" in str(out["toast"])
+
+
+def _reschedule_with_keyboard(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = page.request.post(
+            f"{seeded.base_url}/api/items", data={"title": "Keyed", "is_task": True}, headers=hdr
+        ).json()["id"]
+        today = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+        page.request.patch(
+            f"{seeded.base_url}/api/items/{made}", data={"due": today.isoformat()}, headers=hdr
+        )
+        page.goto(f"{seeded.base_url}/upcoming")
+        chip = page.locator(f'.cal-chip[data-id="{made}"]')
+        chip.wait_for()
+        chip.focus()
+        page.keyboard.press("d")
+        later = today + timedelta(days=2)
+        page.locator("#date-pick").fill(later.strftime("%Y-%m-%d"))
+        page.locator(".toast.show").wait_for()
+        due = page.request.get(f"{seeded.base_url}/api/items/{made}", headers=hdr).json()["item"][
+            "due_at"
+        ]
+        out["moved_to"] = str(due)[:10]
+        out["expected"] = later.astimezone(UTC).strftime("%Y-%m-%d")
+        browser.close()
+    return out
+
+
+async def test_upcoming_d_key_picks_a_new_date_for_the_focused_task(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _reschedule_with_keyboard(seeded))
+    assert out["moved_to"] == out["expected"]

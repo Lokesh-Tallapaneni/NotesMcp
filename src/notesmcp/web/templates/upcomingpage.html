@@ -11,6 +11,9 @@
 .cal-chip{display:block;font-size:12px;line-height:20px;padding:0 6px;border-radius:4px;background:var(--selected);color:var(--ink);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cal-chip.wait{background:var(--wait-soft,#f6ecd5)}
 .cal-chip:hover{background:var(--line-strong)}
+.cal-chip.locked{opacity:.75}
+.cal-chip[draggable=true]{cursor:grab}
+.cal-cell.over{outline:2px solid var(--ink);outline-offset:-2px;background:var(--selected)}
 @media (max-width:1000px){.cal-layout{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:640px){.cal-cell{min-height:64px;padding:3px}.cal-chip{font-size:11px;padding:0 3px}}
 </style>{% endblock %}
@@ -25,6 +28,8 @@
     <div id="cal-nav" style="display:flex;gap:8px;align-items:center"><button class="btn quiet" type="button" data-cal-step="-1" aria-label="Previous">‹</button><b id="cal-title" style="min-width:130px;text-align:center"></b><button class="btn quiet" type="button" data-cal-step="1" aria-label="Next">›</button><button class="btn" type="button" data-cal-today>Today</button></div>
   </div>
 </header>
+<input type="date" id="date-pick" aria-label="Pick a new due date" tabindex="-1" style="position:absolute;opacity:0;pointer-events:none;width:1px;height:1px">
+<p class="meta" style="margin:0 0 12px">Drag a task onto a day to move it, or focus it and press <kbd>D</kbd> to pick a date. Synced tasks change date at their source.</p>
 <div id="cal" aria-live="polite"><div class="skeleton" style="width:55%"></div></div>
 {% endblock %}
 {% block scripts %}<script src="/static/upcoming.js?v={{ asset_v }}"></script>{% endblock %}
