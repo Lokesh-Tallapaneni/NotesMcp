@@ -86,3 +86,31 @@ async def test_settings_keys_refresh_live_but_never_over_what_you_are_typing(
     out = await asyncio.to_thread(_in_browser_thread, lambda: _live_keys(locked))
     assert out["minted_elsewhere"] == 200 and out["appeared_without_reload"] is True
     assert out["typing_kept"] == "half-typed" and out["second_hidden_while_typing"] is True
+
+
+def _data_pane(server: Server) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.get_by_role("tab", name="Data").click()
+        link = page.locator("#export-link")
+        link.wait_for()
+        out["href"] = link.get_attribute("href")
+        out["retention_shown"] = page.get_by_role("heading", name="Retention").count() == 1
+        with page.expect_download() as dl:
+            link.click()
+        out["filename"] = dl.value.suggested_filename
+        browser.close()
+    return out
+
+
+async def test_the_data_tab_offers_a_json_export_download(locked: Server) -> None:  # noqa: F811
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _data_pane(locked))
+    assert out["href"] == "/api/export" and out["retention_shown"] is True
+    assert str(out["filename"]).startswith("notesmcp-export-") and str(out["filename"]).endswith(
+        ".json"
+    )

@@ -5,6 +5,7 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 ## [Unreleased]
 
 ### Added
+- **Settings Data tab (settings board):** `GET /api/export` (read scope, HTTP-only) downloads items (archived included), projects, tags, dependencies and pins as one JSON file with stored source payloads left out; the new Data tab links to it and shows the archive retention setting.
 - **Display popover on Tasks (tasks board):** a Display button beside Group by opens a popover with Order (Default, Due date, Title) and Source; choices apply at once, Escape or a click outside closes it and Escape returns focus to the button. Before, ordering and source were only reachable on phones through the filter sheet.
 - **Saved views on Tasks (tasks board):** Save view stores the current tab, filter text, source, Assigned to me, Show done, grouping and order under a name (migration 0020); saved views appear as tabs after the built-in ones and can be deleted with ×. `GET/POST /api/saved-views` and `DELETE /api/saved-views/{id}`: writing needs write scope, names are 1 to 60 characters and unique ignoring case, at most 30 views, and values the page does not understand are rejected. Not built: the Display popover.
 - **Palette groups and filters (palette board):** the command palette has a Top result group (the best item match), a Commands group (New item, Sync all sources now, Show keyboard shortcuts, Create an agent key, each really runs), `>` to show only commands and `@name` to search items assigned to someone; `#tag`, `project:` and `source:` work as before.
