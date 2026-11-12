@@ -14,8 +14,10 @@ import respx
 from notesmcp.adapters.azure import AzureDevOpsAdapter
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
-from notesmcp.web.routes.backends import azure_sync, azure_sync_status
+from notesmcp.web.routes.backends import HANDLERS
 from tests.core.fake_adapter import FakeAdapter
+
+azure_sync, azure_sync_status = HANDLERS["azure"]
 
 pytestmark = pytest.mark.asyncio
 
