@@ -7,6 +7,7 @@
     <h1 class="page-title">{{ view_title }}</h1>
     <p class="page-sub" id="sub">{% if nav == 'search' %}Search titles, notes, ids and tags. Try <span class="mono">is:open #q4 project:Checkout</span>.{% else %}Loading…{% endif %}</p>
   </div>
+  {% if nav == 'inbox' %}<button type="button" class="btn" id="mark-all-read" hidden>Mark all read</button>{% endif %}
 </header>
 {% if nav == 'search' %}
 <form id="search-form" role="search" style="display:flex;gap:8px;margin-bottom:16px">

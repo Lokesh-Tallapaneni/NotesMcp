@@ -96,7 +96,7 @@
   }
   var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged" };
 
-  var inboxTab = "all";
+  var inboxTab = "all", pendingChanges = [];
   function loadInbox() {
     return Promise.all([NM.api("/api/today-view"), NM.api("/api/nav-counts"), NM.api("/api/inbox/changes")]).then(function (r) {
       var t = r[0], n = r[1], entries = [];
@@ -124,8 +124,9 @@
       $("sub").textContent = entries.length ? entries.length + (entries.length === 1 ? " thing needs" : " things need") + " you · newest first" : "Nothing needs you right now.";
       host.innerHTML = shown.map(function (e) { return e.html; }).join("") || '<div class="empty">All clear.</div>';
       host.querySelectorAll(".row").forEach(function (row) { row.tabIndex = -1; });
-      if (shown.length && !$("inbox-keys")) host.insertAdjacentHTML("afterend", '<p class="meta" id="inbox-keys"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep an agent change · <kbd>R</kbd> revert it · <kbd>Enter</kbd> open</p>');
-      if ($("inbox-keys")) $("inbox-keys").hidden = !shown.length;
+      if (shown.length) $("tabs").insertAdjacentHTML("beforeend", '<span class="meta" id="inbox-keys" style="margin-left:auto;align-self:center"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep an agent change · <kbd>R</kbd> revert it · <kbd>Enter</kbd> open</span>');
+      pendingChanges = r[2].changes.map(function (x) { return x.id; });
+      if ($("mark-all-read")) $("mark-all-read").hidden = !pendingChanges.length;
     }).catch(fail);
   }
 
@@ -253,6 +254,12 @@
       var h = found.remote_hits[parseInt(imp.getAttribute("data-import"), 10)];
       imp.disabled = true;
       NM.api("/api/import-remote", { body: { source: h.source, external_id: h.external_id } }).then(function () { NM.toast("Imported " + h.title); return doSearch($("q").value); }).catch(function (err) { imp.disabled = false; NM.toast(err.message); });
+      return;
+    }
+    if (e.target.id === "mark-all-read") {
+      var ids = pendingChanges.slice(), markBtn = e.target;
+      markBtn.disabled = true;
+      Promise.all(ids.map(function (id) { return NM.api("/api/inbox/changes/" + id + "/accept", { body: {} }); })).then(function () { NM.toast("Marked " + ids.length + (ids.length === 1 ? " change" : " changes") + " as kept"); return loadInbox(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
       return;
     }
     var itab = e.target.closest("[data-inbox-tab]");
