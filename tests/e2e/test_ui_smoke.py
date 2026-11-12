@@ -2550,3 +2550,33 @@ async def test_mobile_today_has_a_compact_header_and_plain_rows(seeded: Seeded) 
         "desktop_capture": True,
         "desktop_buttons": True,
     }
+
+
+def _welcome_layout(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.request.post(f"{base}/api/items", data={"title": "First"}, headers=hdr)
+        page.goto(f"{base}/welcome")
+        page.locator(".welcome-steps").wait_for()
+        segments = page.locator(".welcome-steps i")
+        out["segments"] = segments.count()
+        out["filled"] = page.locator(".welcome-steps i.on").count()
+        out["preview"] = page.locator(".welcome-preview").inner_text()
+        steps_box, preview_box = (
+            page.locator(".welcome-grid > div").first.bounding_box(),
+            page.locator(".welcome-preview").bounding_box(),
+        )
+        assert steps_box and preview_box
+        out["side_by_side"] = preview_box["x"] > steps_box["x"] + steps_box["width"] - 2
+        browser.close()
+    return out
+
+
+async def test_welcome_shows_progress_segments_and_the_morning_preview(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _welcome_layout(seeded))
+    assert out["segments"] == 4 and int(out["filled"]) >= 1  # type: ignore[call-overload]
+    assert "Things that are late, first" in str(out["preview"]) and out["side_by_side"] is True
