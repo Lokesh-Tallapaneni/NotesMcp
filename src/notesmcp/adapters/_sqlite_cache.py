@@ -36,6 +36,7 @@ from typing import Any, ClassVar, TypeVar
 
 import aiosqlite
 
+from notesmcp.adapters._migrations import pending_migrations
 from notesmcp.core.errors import AdapterError, ConflictError, NotFoundError
 from notesmcp.core.ids import TagId
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Order, OrderBy
@@ -151,15 +152,10 @@ class SqliteCacheBase:
         )
         async with conn.execute("SELECT version FROM _schema_version") as cur:
             applied = {row[0] async for row in cur}
-        migrations = sorted(self._MIGRATIONS_DIR.glob("*.sql"))
-        pending = [int(m.stem.split("_", 1)[0]) for m in migrations]
-        pending = [v for v in pending if v not in applied]
+        pending = pending_migrations(self._MIGRATIONS_DIR, applied)
         if pending and applied:
-            await self._backup_before_migrate(max(pending))
-        for migration in migrations:
-            version = int(migration.stem.split("_", 1)[0])
-            if version in applied:
-                continue
+            await self._backup_before_migrate(pending[-1][0])
+        for version, migration in pending:
             sql = migration.read_text(encoding="utf-8")
             try:
                 await self._run_migration_sql(version, sql)
