@@ -39,16 +39,33 @@
     var bar = document.getElementById("bulk"), n = pickedIds().length;
     if (!bar) return;
     bar.hidden = !n; bar.style.display = n ? "flex" : "none";
-    bar.innerHTML = n ? '<b>' + n + ' selected</b><button class="btn" data-restore-picked style="color:var(--ink)">Restore</button><button class="btn quiet" data-clear-picked style="margin-left:auto;color:var(--surface)">Clear</button>' : "";
+    bar.innerHTML = n ? '<b>' + n + ' selected</b><button class="btn" data-restore-picked style="color:var(--ink)">Restore</button><button class="btn" data-delete-picked style="color:var(--signal)">Delete for good…</button><button class="btn quiet" data-clear-picked style="margin-left:auto;color:var(--surface)">Clear</button>' : "";
   }
   function renderArchive(list) {
-    host.innerHTML = '<table class="grid"><thead><tr><th style="width:36px"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th></th></tr></thead><tbody>' + list.map(function (i) {
-      return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.esc(i.title || "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + i.id + '">' + NM.esc(i.title || "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
+    host.innerHTML = '<table class="grid"><thead><tr><th style="width:36px"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th>Removed in</th><th></th></tr></thead><tbody>' + list.map(function (i) {
+      return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.esc(i.title || "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + i.id + '">' + NM.esc(i.title || "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + removedIn(i) + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
     }).join("") + "</tbody></table>";
     renderBar();
   }
 
-  var archivedBy = {};
+  var archivedBy = {}, retentionDays = 0;
+  function removedIn(i) {
+    if (!retentionDays || i.source !== "local") return '<span class="meta">—</span>';
+    var left = Math.ceil((new Date(i.updated_at).getTime() + retentionDays * 864e5 - Date.now()) / 864e5);
+    return '<span class="' + (left <= 7 ? "due-over" : "meta") + '">' + Math.max(left, 0) + (left === 1 ? " day" : " days") + "</span>";
+  }
+  var purge = { ids: null };
+  function askPurge(ids, emptyAll) {
+    purge = { ids: ids, emptyAll: emptyAll };
+    var d = document.getElementById("purge-dialog");
+    document.getElementById("pg-h").textContent = emptyAll ? "Empty the archive?" : "Delete " + ids.length + (ids.length === 1 ? " item" : " items") + " for good?";
+    document.getElementById("pg-body").textContent = emptyAll ? "Every archived local item is deleted with its attachments. Archived items synced from a source are kept; remove those at the source. This cannot be undone." : "They are deleted with their attachments and cannot be restored. Synced items are skipped; remove those at the source.";
+    document.getElementById("pg-label").textContent = emptyAll ? "Type EMPTY ARCHIVE to confirm" : "Type DELETE to confirm";
+    document.getElementById("pg-confirm").value = "";
+    document.getElementById("pg-err").textContent = "";
+    d.showModal();
+    document.getElementById("pg-confirm").focus();
+  }
   function who(id) {
     var a = archivedBy[id];
     if (!a) return '<span class="meta">—</span>';
@@ -56,9 +73,11 @@
   }
 
   function load() {
+    var rules = kind === "archive" ? NM.api("/api/sync-rules").catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
     var feed = kind === "archive" ? NM.api("/api/activity-feed?limit=200").catch(function () { return { events: [] }; }) : Promise.resolve({ events: [] });
-    return Promise.all([NM.api(QUERY[kind]), feed]).then(function (r) {
+    return Promise.all([NM.api(QUERY[kind]), feed, rules]).then(function (r) {
       archivedBy = {};
+      retentionDays = r[2].archive_retention_days;
       r[1].events.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
       state.items = r[0].items; render();
     }).catch(function (e) {
@@ -72,7 +91,24 @@
     var id = e.target.getAttribute && e.target.getAttribute("data-pick");
     if (id) { state.picked[id] = e.target.checked; renderBar(); }
   });
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "purge-form") return;
+    e.preventDefault();
+    var want = purge.emptyAll ? "EMPTY ARCHIVE" : "DELETE";
+    if (document.getElementById("pg-confirm").value !== want) { document.getElementById("pg-err").textContent = "Type " + want + " exactly to continue."; return; }
+    var call = purge.emptyAll ? NM.api("/api/archive/empty", { body: { confirm: want } }) : NM.api("/api/archive/delete", { body: { ids: purge.ids } });
+    document.getElementById("pg-go").disabled = true;
+    call.then(function (r) {
+      document.getElementById("purge-dialog").close();
+      state.picked = {};
+      NM.toast("Deleted " + r.deleted.length + (r.deleted.length === 1 ? " item" : " items") + (r.skipped.length ? ", skipped " + r.skipped.length : ""));
+      load(); NM.refreshNav();
+    }).catch(function (err) { document.getElementById("pg-err").textContent = err.message; }).then(function () { document.getElementById("pg-go").disabled = false; });
+  });
   document.addEventListener("click", function (e) {
+    if (e.target.id === "pg-cancel") { document.getElementById("purge-dialog").close(); return; }
+    if (e.target.id === "empty-archive") { askPurge([], true); return; }
+    if (e.target.closest("[data-delete-picked]")) { askPurge(pickedIds(), false); return; }
     if (e.target.closest("[data-clear-picked]")) { state.picked = {}; render(); return; }
     if (e.target.closest("[data-restore-picked]")) {
       var ids = pickedIds();

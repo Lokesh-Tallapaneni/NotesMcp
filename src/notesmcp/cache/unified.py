@@ -24,6 +24,7 @@ from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
+from notesmcp.cache._purge import PurgeMixin
 from notesmcp.cache._relationships import RelationshipsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, search_filters_sql
@@ -55,6 +56,7 @@ class UnifiedCache(
     AttachmentsMixin,
     PinsMixin,
     ProjectUpdatesMixin,
+    PurgeMixin,
     CatalogMixin,
     ChangesMixin,
     RelationshipsMixin,
