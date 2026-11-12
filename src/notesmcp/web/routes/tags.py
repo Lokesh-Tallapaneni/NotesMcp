@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.ids import as_item_id
 from notesmcp.operations.serialization import serialize_item
+from notesmcp.security.scope import require_scope
 from notesmcp.web.aggregates import tag_counts
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.pagination import clip_offset, paged_window
@@ -76,6 +77,18 @@ async def manage_tag(
     """Tag rename / merge / delete (multi-source deployments)."""
     out = await agg.manage_tag(action, name, new_name)
     return TagManageResponse(**out)
+
+
+# HTTP-only; tags are otherwise created by adding them to an item.
+@router.post("/api/create-tag")
+async def create_tag(
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    name: Annotated[str, Body(embed=True)],
+) -> dict[str, Any]:
+    """Create an unused local tag (the name is normalised like any other tag)."""
+    require_scope("write")
+    tag, created = await agg.create_tag(name)
+    return {"name": tag.name, "created": created}
 
 
 # HTTP-only (folded into update_item on the MCP surface).
