@@ -7,8 +7,8 @@ import logging
 from typing import TYPE_CHECKING
 
 from notesmcp.core.errors import ConfigError
-from notesmcp.security._flags import env_flag
 from notesmcp.security.api_keys import has_any_active_key
+from notesmcp.security.trust import TrustPolicy
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -38,7 +38,7 @@ async def check_bind_safety(host: str, cache: UnifiedCache) -> None:
     """
     if is_loopback_host(host):
         return
-    if env_flag(_ALLOW_UNAUTH_ENV):
+    if TrustPolicy.from_env().allow_unauthenticated:
         logger.warning("unauthenticated_api_on_public_bind", extra={"host": host})
         return
     if await has_any_active_key(cache):

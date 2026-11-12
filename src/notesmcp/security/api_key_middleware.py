@@ -38,10 +38,9 @@ from typing import TYPE_CHECKING, Final
 
 from veloce import JSONResponse, Request, Response
 
-from notesmcp.security._flags import env_flag
 from notesmcp.security.api_keys import has_any_active_key, verify
 from notesmcp.security.scope import Actor, acting_as
-from notesmcp.security.trust import LOOPBACK_HOSTS, peer_may_forward
+from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -75,10 +74,6 @@ _LOOPBACK_HOSTS: Final[frozenset[str]] = LOOPBACK_HOSTS
 _BEARER_HEADER: Final[str] = "authorization"
 _X_API_KEY_HEADER: Final[str] = "x-notesmcp-api-key"
 _XFF_HEADER: Final[str] = "x-forwarded-for"
-_DISABLE_ENV: Final[str] = "NOTESMCP_ALLOW_UNAUTHENTICATED_API"
-_TRUST_PROXY_ENV: Final[str] = "NOTESMCP_TRUST_PROXY_HEADERS"
-_TRUSTED_PROXIES_ENV: Final[str] = "NOTESMCP_TRUSTED_PROXIES"
-_REQUIRE_AUTH_ENV: Final[str] = "NOTESMCP_REQUIRE_AUTH"
 # Headers a reverse proxy adds. Direct loopback callers never send them, so their presence
 # without a configured proxy means the real peer is unknown and must be treated as remote.
 _FORWARDED_HEADERS: Final[tuple[str, ...]] = ("x-forwarded-for", "forwarded", "x-real-ip")
@@ -119,17 +114,6 @@ def _is_cross_origin_csrf(request: Request) -> bool:
     return xrw != _XRW_MARKER
 
 
-def _trust_proxy_headers() -> bool:
-    """Opt-in via env — behind nginx/Caddy on the same box the operator sets
-    NOTESMCP_TRUST_PROXY_HEADERS=1 so XFF is consulted for the loopback check."""
-    return env_flag(_TRUST_PROXY_ENV)
-
-
-def _require_auth() -> bool:
-    """Production mode: every /api and /mcp call needs a key, loopback included."""
-    return env_flag(_REQUIRE_AUTH_ENV)
-
-
 def _is_loopback_client(request: Request) -> bool:
     """Detect requests from the same host as the server."""
     return is_loopback_peer(request.client, request.headers)
@@ -163,7 +147,7 @@ def is_loopback_peer(client: object | None, headers: Mapping[str, str]) -> bool:
     host = getattr(client, "host", "") or ""
     forwarded = any(headers.get(name) for name in _FORWARDED_HEADERS)
     # Forwarded headers count only from a declared proxy peer, or (same-box flag) a loopback peer.
-    trusted = peer_may_forward(host, flag_enabled=_trust_proxy_headers())
+    trusted = TrustPolicy.from_env().may_forward(host)
     if forwarded and not trusted:
         # A proxy is in front of us but was not declared: the true client is unknown, so it
         # cannot be called local.
@@ -194,17 +178,13 @@ def _extract_token(request: Request) -> str | None:
     return None
 
 
-def _unauthenticated_allowed() -> bool:
-    """Honour the deploy-time escape hatch documented in CHANGELOG."""
-    return env_flag(_DISABLE_ENV)
-
-
 def build_api_key_gate(cache: UnifiedCache) -> Gate:
     """Construct middleware that gates ``/api/*`` and ``/mcp`` on a valid API key."""
 
     async def gate(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        policy = TrustPolicy.from_env()
         path = request.url.path
         # Only gate /api/* and the streamable-HTTP MCP transport. Webhooks
         # are HMAC-signed at the route; SSE, settings, /static, /health,
@@ -217,7 +197,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         # But: if the caller DID supply a token, bind it so downstream
         # identity-based features (agent_send, agent_recv) see the real
         # prefix instead of falling back to __local__.
-        if _is_loopback_client(request) and not _require_auth():
+        if _is_loopback_client(request) and not policy.require_auth:
             # CSRF gate: state-changing routes require the same-origin marker
             # or a JSON content-type. A cross-origin page in the browser can
             # POST form-encoded bodies without preflight — this closes that
@@ -250,7 +230,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
 
         any_active = await has_any_active_key(cache)
         if not any_active:
-            if _unauthenticated_allowed():
+            if policy.allow_unauthenticated:
                 with acting_as(Actor(prefix="anonymous", label="anonymous", scope="admin")):
                     return await call_next(request)
             return JSONResponse(
