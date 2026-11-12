@@ -49,6 +49,11 @@
 
   /* ---------------- tags ---------------- */
   state.tagFilter = "";
+  function confirmMerge(pair) {
+    var from = pair[0], into = pair[1], n = (state.tagCounts || {})[from] || 0, md = document.getElementById("merge-dialog");
+    md.innerHTML = '<h2 class="h2" style="font-size:18px">Merge #' + NM.esc(from) + " into #" + NM.esc(into) + '?</h2><p class="meta" style="margin:8px 0 16px">' + n + (n === 1 ? " item moves" : " items move") + " to #" + NM.esc(into) + ". #" + NM.esc(from) + ' is removed. This cannot be undone.</p><div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn quiet" data-merge-cancel>Cancel</button><button type="button" class="btn primary" data-merge-go data-from="' + NM.esc(from) + '" data-into="' + NM.esc(into) + '">Merge</button></div>';
+    md.showModal();
+  }
   function similar(a, b) {
     var n = function (x) { return x.toLowerCase().replace(/s$/, ""); };
     return a !== b && n(a) === n(b);
@@ -83,7 +88,7 @@
         return "<tr><td>" + name + '</td><td class="num">' + c.open + '</td><td class="num ' + (c.overdue ? "due-over" : "muted") + '">' + c.overdue + '</td><td class="num">' + c.done + '</td><td class="num">' + (notes[t.name] || 0) + '</td><td><div class="bar"><i class="pos" style="width:' + Math.round(t.item_count / max * 100) + '%"></i></div></td><td>' + from + '</td><td style="text-align:right;white-space:nowrap"><button class="btn quiet" data-tagedit="' + NM.esc(t.name) + '">Rename</button>' + del + "</td></tr>";
       }).join("") + "</tbody></table>" : '<div class="empty">' + (q ? "No tags match." : "No tags yet. Add #tags to items.") + "</div>";
       var tidy = [];
-      all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(a.name) + '|' + NM.esc(b.name) + '">Merge</button></div>'); }); });
+      all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; state.tagCounts = state.tagCounts || {}; state.tagCounts[drop.name] = drop.item_count; tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '">Merge</button></div>'); } }); });
       all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div><button class="btn quiet" data-tagdel="' + NM.esc(t.name) + '">Delete</button></div>'); });
       host.innerHTML = '<div class="cols" style="grid-template-columns:minmax(0,1fr) 260px;gap:20px;padding:0"><div style="overflow-x:auto">' + table + '</div><aside style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Tidy up</h2>' + (tidy.join("") || '<p class="muted">Nothing to tidy.</p>') + '<p class="meta" style="margin-top:12px">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>';
     });
@@ -158,7 +163,15 @@
     var a;
     if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); renderFeed(); return; }
     if ((a = t.closest("[data-act-revert]"))) { a.disabled = true; NM.api("/api/inbox/changes/" + a.getAttribute("data-act-revert") + "/revert", { body: {} }).then(function () { NM.toast("Reverted"); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
-    if ((a = t.closest("[data-merge]"))) { var pr = a.getAttribute("data-merge").split("|"); run(NM.api("/api/manage-tag", { body: { action: "merge", name: pr[1], new_name: pr[0] } }), "Tags merged"); return; }
+    if ((a = t.closest("[data-merge]"))) { confirmMerge(a.getAttribute("data-merge").split("|")); return; }
+    var md = document.getElementById("merge-dialog");
+    if (md && (t.closest("[data-merge-cancel]") || t === md)) { md.close(); return; }
+    if ((a = t.closest("[data-merge-go]"))) {
+      var from = a.getAttribute("data-from"), into = a.getAttribute("data-into");
+      a.disabled = true; md.close();
+      run(NM.api("/api/manage-tag", { body: { action: "merge", name: from, new_name: into } }), "Merged #" + from + " into #" + into);
+      return;
+    }
     if ((a = t.closest("[data-show]"))) { state.showArchived = a.getAttribute("data-show") === "archived"; load(); return; }
     if ((a = t.closest("[data-edit]"))) { state.editing = a.getAttribute("data-edit"); load(); return; }
     if (t.closest("[data-cancel-edit]")) { state.editing = null; load(); return; }
