@@ -155,6 +155,16 @@
     }
   });
 
+  /* Live: keys and sources refresh on a timer and when something changes, unless you are typing. */
+  function busy() {
+    if (document.querySelector("dialog[open]")) return true;
+    var a = document.activeElement;
+    if (a && pane.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+    return Array.prototype.some.call(pane.querySelectorAll("input:not([type=checkbox]):not([type=radio]), textarea"), function (el) { return el.value; });
+  }
+  var refresh = NM.live(function () { if ((tab === "keys" || tab === "sources") && !busy()) VIEWS[tab]().catch(fail); }, 30000);
+  document.addEventListener("nm:changed", refresh);
+
   var wanted = new URLSearchParams(location.search).get("tab");
   show(VIEWS[wanted] ? wanted : "mcp");
 })();
