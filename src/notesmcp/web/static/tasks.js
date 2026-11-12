@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   var NM = window.NM;
-  var state = { data: null, tab: "all", group: "project", q: "", sel: new Set(), focus: null };
+  var state = { data: null, tab: "all", group: "project", order: "default", source: "all", q: "", sel: new Set(), focus: null };
 
   var TABS = [
     ["all", "All open", function () { return true; }],
@@ -16,11 +16,31 @@
   function visible() {
     var tab = TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0];
     var q = state.q.toLowerCase();
-    return state.data.tasks.filter(function (t) {
+    var rows = state.data.tasks.filter(function (t) {
       if (!tab[2](t)) return false;
+      if (state.source !== "all" && t.source !== state.source) return false;
       if (!q) return true;
       return (t.title + " " + (t.project || "") + " " + t.tags.map(function (x) { return "#" + x; }).join(" ")).toLowerCase().indexOf(q) !== -1;
     });
+    if (state.order === "due") rows.sort(function (a, b) { return (a.due_at || "9999") < (b.due_at || "9999") ? -1 : (a.due_at || "9999") > (b.due_at || "9999") ? 1 : 0; });
+    else if (state.order === "title") rows.sort(function (a, b) { return a.title.localeCompare(b.title); });
+    return rows;
+  }
+
+  var ORDERS = [["default", "Default"], ["due", "Due date"], ["title", "Title"]];
+  var GROUPS = [["project", "Project"], ["status", "Status"], ["due", "Due"], ["none", "None"]];
+  function opts(attr, list, cur) {
+    return '<div class="sheet-opts">' + list.map(function (o) { return '<button type="button" class="chip" ' + attr + '="' + NM.esc(o[0]) + '" aria-pressed="' + (cur === o[0]) + '">' + NM.esc(o[1]) + "</button>"; }).join("") + "</div>";
+  }
+  function renderSheet() {
+    var sources = [["all", "All"]].concat(Array.from(new Set(state.data.tasks.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
+    document.getElementById("sheet-body").innerHTML =
+      '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", GROUPS, state.group) + "</div>" +
+      '<div class="sheet-sec"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
+      '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>";
+  }
+  function syncGroupSeg() {
+    document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-g") === state.group ? "true" : "false"); });
   }
 
   function renderTabs() {
@@ -169,6 +189,16 @@
   document.addEventListener("click", function (e) {
     var tab = e.target.closest("[data-tab]");
     if (tab) { state.tab = tab.getAttribute("data-tab"); paint(); return; }
+    var dlg = document.getElementById("sheet");
+    if (e.target.closest("#open-sheet")) { renderSheet(); dlg.showModal(); return; }
+    if (e.target.closest("#sheet-done") || e.target === dlg) { dlg.close(); return; }
+    var sg = e.target.closest("[data-sheet-g]"), so = e.target.closest("[data-sheet-o]"), ss = e.target.closest("[data-sheet-s]");
+    if (sg || so || ss) {
+      if (sg) state.group = sg.getAttribute("data-sheet-g");
+      if (so) state.order = so.getAttribute("data-sheet-o");
+      if (ss) state.source = ss.getAttribute("data-sheet-s");
+      syncGroupSeg(); renderSheet(); paint(); return;
+    }
     var g = e.target.closest("#group button");
     if (g) {
       state.group = g.getAttribute("data-g");
