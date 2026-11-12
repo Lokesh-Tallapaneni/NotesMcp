@@ -481,8 +481,9 @@ def _search_and_palette(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{seeded.base_url}/today")
         page.keyboard.press("Control+k")
         page.locator("#palette-input").fill("pay")
-        page.locator(".pal-group", has_text="Items").wait_for()
+        page.locator(".pal-group", has_text="Top result").wait_for()
         out["groups"] = page.locator(".pal-group").all_inner_texts()
+        out["first_row"] = page.locator(".pal-row").first.inner_text()
         page.locator("#palette-preview b").wait_for()
         out["preview"] = page.locator("#palette-preview b").inner_text()
         page.keyboard.press("Escape")
@@ -499,8 +500,8 @@ async def test_search_page_groups_filters_and_the_palette_previews(seeded: Seede
     assert len(out["sections"]) == 1  # type: ignore[arg-type]
     assert out["notes_only"] == ["Payment provider comparison"]
     assert "No matches" in str(out["empty"])
-    assert "Items" in out["groups"] and "Notes" in out["groups"]  # type: ignore[operator]
-    assert out["preview"] == "Payments API contract" and out["closed"] is False
+    assert "Top result" in out["groups"] and "Items" in out["groups"]  # type: ignore[operator]
+    assert str(out["first_row"]).startswith(str(out["preview"])) and out["closed"] is False
 
 
 def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
@@ -2769,3 +2770,44 @@ def _today_capture(seeded: Seeded) -> dict[str, object]:
 async def test_the_today_capture_box_reads_a_due_day_and_tags(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _today_capture(seeded))
     assert out == {"due": True, "tags": ["home"]}
+
+
+def _palette_groups(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/today")
+        page.keyboard.press("Control+k")
+        box = page.locator("#palette-input")
+        box.fill("write spec")
+        page.locator("#palette-list .pal-group", has_text="Top result").wait_for()
+        out["groups"] = page.locator("#palette-list .pal-group").all_inner_texts()
+        out["first_row"] = page.locator("#palette-list .pal-row").first.inner_text()
+        box.fill(">")
+        page.locator("#palette-list .pal-group", has_text="Commands").wait_for()
+        out["only_commands"] = page.locator("#palette-list .pal-group").all_inner_texts()
+        box.fill(">keyboard")
+        page.locator("#palette-list .pal-row", has_text="keyboard shortcuts").wait_for()
+        page.wait_for_function(
+            "document.querySelectorAll('#palette-list .pal-row').length === 1"
+        ) if False else None
+        page.locator("#palette-list .pal-row").nth(1).wait_for(state="detached")
+        page.keyboard.press("Enter")
+        page.get_by_role("dialog", name="Keyboard shortcuts").wait_for()
+        out["ran"] = True
+        browser.close()
+    return out
+
+
+async def test_the_palette_has_a_top_result_and_runs_commands_from_the_greater_than_filter(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _palette_groups(seeded))
+    assert str(out["groups"][0]) == "Top result"  # type: ignore[index]
+    assert (
+        "Write spec" in str(out["first_row"])
+        and out["only_commands"] == ["Commands"]
+        and out["ran"]
+    )

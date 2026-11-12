@@ -393,10 +393,10 @@
     var list = document.getElementById("palette-list");
     var preview = document.getElementById("palette-preview");
     var items = [], active = 0, timer = null, seq = 0, views = {};
-    var GROUPS = { item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources" };
+    var GROUPS = { top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
     function ordered(list) {
-      var order = ["run", "item", "note", "scope", "project", "tag", "source"];
-      return list.slice().sort(function (a, b) { return order.indexOf(a.kind) - order.indexOf(b.kind); });
+      var order = ["run", "top", "item", "note", "scope", "project", "tag", "source", "person", "command"];
+      return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
     }
     function showPreview(it) {
       var has = !!(it && it.id);
@@ -422,7 +422,8 @@
       var last = null;
       list.innerHTML = items.map(function (it, i) {
         var head = "";
-        if (it.kind !== last) { last = it.kind; head = '<li role="presentation" class="pal-group">' + (GROUPS[it.kind] || it.kind) + "</li>"; }
+        var grp = it.group || it.kind;
+        if (grp !== last) { last = grp; head = '<li role="presentation" class="pal-group">' + (GROUPS[grp] || grp) + "</li>"; }
         return head + '<li role="option" class="pal-row" data-i="' + i + '" aria-selected="' + (i === active) + '"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + NM.esc(it.label) + '</span><span class="meta">' + NM.esc(it.sub || "") + "</span></li>";
       }).join("");
       var cur = list.querySelector('[aria-selected="true"]');
@@ -433,12 +434,25 @@
       var mine = ++seq;
       NM.api("/api/cmdk?q=" + encodeURIComponent(input.value)).then(function (d) {
         if (mine !== seq) return;
-        items = ordered(d.items); active = 0; paint();
+        var found = d.items, firstHit = -1;
+        if (input.value.trim() && !/^[>@#]/.test(input.value.trim())) {
+          for (var k = 0; k < found.length; k++) { if (found[k].kind === "item" || found[k].kind === "note") { firstHit = k; break; } }
+          if (firstHit !== -1) found[firstHit] = Object.assign({}, found[firstHit], { top: true });
+        }
+        items = ordered(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; })); active = 0; paint();
       }).catch(function () { items = []; paint(); });
     }
     function open() { input.value = ""; dlg.showModal(); query(); input.focus(); }
+    function runCommand(id) {
+      dlg.close();
+      if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
+      else if (id === "shortcuts") { var km = document.getElementById("keymap"); if (km && km.showModal) km.showModal(); }
+      else if (id === "create-key") location.href = "/settings?tab=keys";
+      else if (id === "sync-all") NM.api("/api/sync-all", { body: {} }).then(function (r) { var n = Object.keys(r.results).length; NM.toast(n ? "Synced " + n + (n === 1 ? " source" : " sources") : "Nothing to sync"); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
+    }
     function go(i, newTab) {
       if (!items[i]) return;
+      if (items[i].action) { runCommand(items[i].action); return; }
       if (newTab) window.open(items[i].href, "_blank", "noopener");
       else location.href = items[i].href;
     }
