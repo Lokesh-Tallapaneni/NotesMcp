@@ -744,3 +744,36 @@ async def test_archived_items_and_offline_say_what_happened_and_offer_the_next_s
     assert "Archived." in str(out["archived_text"]) and out["restored"] is True
     assert out["offline_hidden"] is True and "You're offline." in str(out["offline_text"])
     assert out["back_online"] is True and out["retry_works"] is True
+
+
+def _keymap(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        page.keyboard.press("?")
+        page.get_by_role("dialog", name="Keyboard shortcuts").wait_for()
+        out["rows"] = page.locator("#keymap-table tbody tr").count()
+        out["has_search"] = page.locator("#keymap-table").get_by_text("Search or jump").count()
+        page.keyboard.press("Escape")
+        page.get_by_role("dialog", name="Keyboard shortcuts").wait_for(state="hidden")
+        page.locator("#filter").focus()
+        page.keyboard.type("?")
+        out["typing_ignored"] = not page.locator("#keymap").is_visible()
+        out["typed"] = page.locator("#filter").input_value()
+        page.locator("#filter").blur()
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").wait_for()
+        page.keyboard.press("?")
+        out["palette_wins"] = not page.locator("#keymap").is_visible()
+        browser.close()
+    return out
+
+
+async def test_question_mark_lists_shortcuts_but_not_while_typing(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _keymap(seeded))
+    assert out["rows"] == 10 and out["has_search"] == 1
+    assert out["typing_ignored"] is True and out["typed"] == "?"
+    assert out["palette_wins"] is True
