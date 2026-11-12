@@ -1,9 +1,20 @@
 {% extends "shell.html" %}
 {% block head %}<meta name="csrf" content="{{ csrf_token }}">{% endblock %}
 {% block content %}
+<style>
+.settings-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+@media (min-width:900px){
+  .settings-layout{grid-template-columns:220px minmax(0,1fr);gap:40px;align-items:start}
+  .settings-layout .tabs{flex-direction:column;border-bottom:0;gap:2px;position:sticky;top:16px}
+  .settings-layout .tab{justify-content:flex-start;text-align:left;border-radius:var(--r-ctl);border-bottom:0;padding:8px 12px;width:100%}
+  .settings-layout .tab::after{display:none}
+  .settings-layout .tab[aria-selected="true"]{background:var(--selected);box-shadow:none}
+}
+</style>
 <header class="page-head">
-  <div><h1 class="page-title">Settings</h1><p class="page-sub">Sources, access control, API keys and the master key.</p></div>
+  <div><h1 class="page-title">Settings</h1><p class="page-sub">Changes save as you make them.</p></div>
 </header>
+<div class="settings-layout">
 <div class="tabs" role="tablist" id="tabs" aria-label="Settings sections">
   <button type="button" class="tab" role="tab" data-tab="mcp" aria-selected="true">MCP server</button>
   <button type="button" class="tab" role="tab" data-tab="sources" aria-selected="false">Sources</button>
@@ -12,9 +23,12 @@
   <button type="button" class="tab" role="tab" data-tab="master" aria-selected="false">Master key</button>
   <button type="button" class="tab" role="tab" data-tab="appearance" aria-selected="false">Appearance</button>
 </div>
+<div class="settings-main">
 <dialog id="revoke-dialog" class="panel" aria-label="Revoke key" style="padding:20px;width:min(460px,94vw);color:var(--ink)"></dialog>
 <div id="err" class="due-over" role="alert" style="margin:12px 0 0"></div>
 <div id="ok" class="meta" role="status" style="margin:8px 0;color:var(--positive)"></div>
 <section id="pane" style="margin-top:16px;max-width:760px" aria-live="polite"></section>
+</div>
+</div>
 {% endblock %}
 {% block scripts %}<script src="/static/settings.js?v={{ asset_v }}"></script>{% endblock %}
