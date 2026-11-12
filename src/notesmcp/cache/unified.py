@@ -24,7 +24,8 @@ from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
 from notesmcp.cache._relationships import RelationshipsMixin
 from notesmcp.cache._search import SearchMixin
-from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, SearchFilters
+from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally
+from notesmcp.core.filtering import SearchFilters
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Order, OrderBy
 
 logger = logging.getLogger(__name__)

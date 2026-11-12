@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.filtering import SearchFilters
 
 __all__ = ["ParsedQuery", "parse_search_query"]
 
@@ -53,6 +55,36 @@ class ParsedQuery:
             or self.state
             or self.due
         )
+
+    def to_filters(self, now: datetime, *, stale_days: int = 14) -> SearchFilters:
+        """The structured part of the query as search filters, with dates relative to ``now``."""
+        flags = self.flags
+        due = self.due
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        window = due in {"today", "week"}
+        filters = SearchFilters(
+            project_name=self.project,
+            tags=(*self.tags, *(("doing",) if "doing" in flags else ())),
+            done=True if "done" in flags else False if "open" in flags else None,
+            is_task=True if "task" in flags else False if "note" in flags else None,
+            blocked="blocked" in flags,
+            assigned_to_me=True if (self.assignee or "").lower() == "me" else None,
+            assignee=None if (self.assignee or "me").lower() == "me" else self.assignee,
+            item_type=self.type,
+            state=self.state,
+            overdue_before=now if "overdue" in flags or due == "overdue" else None,
+            due_from=day if window else None,
+            due_until=day + timedelta(days=1 if due == "today" else 7) if window else None,
+            no_due=due == "none",
+            snoozed_after=now if "snoozed" in flags else None,
+        )
+        if "stale" in flags:
+            filters = filters.merge(
+                SearchFilters(
+                    is_task=True, done=False, updated_before=now - timedelta(days=stale_days)
+                )
+            )
+        return filters
 
 
 def _unquote(value: str) -> str:

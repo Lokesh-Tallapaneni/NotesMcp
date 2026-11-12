@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
-from notesmcp.cache._types import FtsStatus, SearchFilters
+from notesmcp.cache._types import FtsStatus, search_filters_sql
+from notesmcp.core.filtering import SearchFilters
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +171,7 @@ class SearchMixin:
             sql += " AND items.source = ?"
             params.append(source)
         if filters is not None:
-            extra, extra_params = filters.sql("items.")
+            extra, extra_params = search_filters_sql(filters, "items.")
             for clause in extra:
                 sql += f" AND {clause}"
             params.extend(extra_params)
@@ -231,7 +232,7 @@ class SearchMixin:
             sql += " AND source = ?"
             params.append(source)
         if filters is not None:
-            extra, extra_params = filters.sql()
+            extra, extra_params = search_filters_sql(filters)
             for clause in extra:
                 sql += f" AND {clause}"
             params.extend(extra_params)
