@@ -1271,3 +1271,21 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .chips[hidden] {
   display: none;
 }
+
+@media (max-width: 860px) {
+  #inbox-keys {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  #list .row:has(.inbox-actions) {
+    flex-wrap: wrap;
+  }
+  .inbox-actions {
+    flex: 1 1 100%;
+    flex-direction: row-reverse;
+  }
+  .inbox-actions .btn {
+    flex: 1;
+  }
+}

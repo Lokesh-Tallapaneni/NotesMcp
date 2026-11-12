@@ -168,3 +168,78 @@ async def test_inbox_keys_keep_and_revert_real_agent_changes(seeded: Seeded) -> 
     kept = [t for t in titles.values() if t in {"First edit", "Second edit"}]
     reverted = [t for t in titles.values() if t in {"Original one", "Original two"}]
     assert len(kept) == 1 and len(reverted) == 1
+
+
+def _mobile_inbox(seeded: Seeded) -> dict[str, object]:  # noqa: F811
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        phone.goto(f"{seeded.base_url}/inbox")
+        phone.locator("#list .row", has_text="claude-laptop").first.wait_for()
+        out["hints_hidden"] = phone.locator("#inbox-keys").is_hidden()
+        row = phone.locator("#list .row", has_text="claude-laptop").first
+        row_box = row.bounding_box()
+        accept = row.get_by_role("button", name="Accept").bounding_box()
+        revert = row.get_by_role("button", name="Revert").bounding_box()
+        assert row_box and accept and revert
+        out["buttons_below_text"] = accept["y"] > row_box["y"] + 40
+        out["revert_left_of_accept"] = revert["x"] < accept["x"]
+        out["buttons_wide"] = accept["width"] > 120 and revert["width"] > 120
+        out["no_overflow"] = bool(
+            phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        )
+        desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        desktop.goto(f"{seeded.base_url}/inbox")
+        desktop.locator("#list .row", has_text="claude-laptop").first.wait_for()
+        out["desktop_hints"] = desktop.locator("#inbox-keys").is_visible()
+        browser.close()
+    return out
+
+
+async def test_mobile_inbox_stacks_accept_and_revert_under_the_change(seeded: Seeded) -> None:  # noqa: F811
+    svc = seeded.svc
+    item = await svc.add_item(title="Original", is_task=True)
+    with acting_as(AGENT):
+        await svc.update_item(item.id, title="Edited on a phone test")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_inbox(seeded))
+    assert out == {
+        "hints_hidden": True,
+        "buttons_below_text": True,
+        "revert_left_of_accept": True,
+        "buttons_wide": True,
+        "no_overflow": True,
+        "desktop_hints": True,
+    }
+
+
+def _mobile_item(seeded: Seeded, item_id: str) -> dict[str, object]:  # noqa: F811
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        phone.goto(f"{seeded.base_url}/item/{item_id}")
+        phone.locator("#actions .btn").first.wait_for()
+        bar = phone.locator("#actions").bounding_box()
+        menu = phone.get_by_role("button", name="Menu").bounding_box()
+        tabbar = phone.locator(".tabbar").bounding_box()
+        assert bar and menu and tabbar
+        out["bar_above_tabbar"] = abs((bar["y"] + bar["height"]) - tabbar["y"]) < 2
+        out["bar_full_width"] = bar["width"] >= 388
+        out["menu_clear_of_bar"] = menu["y"] + menu["height"] < bar["y"]
+        out["fab_hidden"] = phone.locator(".fab").is_hidden()
+        out["no_overflow"] = bool(
+            phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        )
+        buttons = phone.locator("#actions .btn").all_inner_texts()
+        out["actions"] = [b.strip() for b in buttons]
+        browser.close()
+    return out
+
+
+async def test_mobile_item_has_a_bottom_action_bar_and_nothing_overlaps(seeded: Seeded) -> None:  # noqa: F811
+    item = await seeded.svc.add_item(title="Phone item", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_item(seeded, str(item.id)))
+    assert out["bar_above_tabbar"] and out["bar_full_width"] and out["menu_clear_of_bar"]
+    assert out["fab_hidden"] and out["no_overflow"]
+    assert "Complete" in out["actions"] and "Archive" in out["actions"]  # type: ignore[operator]
