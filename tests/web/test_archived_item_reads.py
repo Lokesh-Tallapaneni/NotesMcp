@@ -18,7 +18,7 @@ def _archived(client: TestClient) -> str:  # noqa: F811
 def test_get_item_works_for_an_archived_item(client: TestClient) -> None:  # noqa: F811
     item_id = _archived(client)
     r = client.get(f"/api/items/{item_id}", headers=H)
-    assert r.status_code == 200 and r.json()["title"] == "Old"
+    assert r.status_code == 200 and r.json()["item"]["title"] == "Old"
 
 
 def test_the_item_page_view_works_for_an_archived_item(client: TestClient) -> None:  # noqa: F811
@@ -48,3 +48,10 @@ def test_restoring_brings_the_relationships_back(client: TestClient) -> None:  #
     client.post(f"/api/items/{item_id}/restore", json={}, headers=H)
     r = client.get(f"/api/items/{item_id}/relationships", headers=H)
     assert r.status_code == 200 and "waits_on" in r.json()
+
+
+def test_item_detail_carries_the_item_only_once(client: TestClient) -> None:  # noqa: F811
+    made = client.post("/api/items", json={"title": "Once"}, headers=H).json()["id"]
+    data = client.get(f"/api/items/{made}", headers=H).json()
+    assert data["item"]["id"] == made and data["item"]["title"] == "Once"
+    assert "id" not in data and "title" not in data

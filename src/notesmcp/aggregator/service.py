@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Iterable, Mapping
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from notesmcp.aggregator._delegate import Delegate
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.bulk import BulkCollaborator, BulkResult, BulkSkip
 from notesmcp.aggregator.events import MAX_SSE_SUBSCRIBERS, EventBus
@@ -28,33 +29,18 @@ from notesmcp.aggregator.provider import (
     SourceCard,
     SourceProvider,
     SourceStatus,
-    SyncResult,
-    WebhookResult,
 )
 from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
-from notesmcp.cache.unified import SearchFilters
 from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import (
     DEFAULT_LINK_TYPE,
-    Item,
-    ItemQuery,
     LinkType,
-    Project,
-    Tag,
     is_local,
-)
-from notesmcp.core.relationships import Graph, ItemRelationships
-from notesmcp.core.views import (
-    ActivityEvent,
-    ItemView,
-    ReviewBuckets,
-    SearchHit,
-    TodayBuckets,
 )
 from notesmcp.security.scope import current_actor, current_request_id, require_scope
 
@@ -217,10 +203,7 @@ class AggregatorService:
 
     # --- webhook dispatch ----------------------------------------------
 
-    async def handle_webhook_for(
-        self, source: str, *, headers: Mapping[str, str], body: bytes
-    ) -> WebhookResult:
-        return await self._sync.handle_webhook_for(source, headers=headers, body=body)
+    handle_webhook_for = Delegate("_sync", SyncCollaborator.handle_webhook_for)
 
     # --- source health / status ----------------------------------------
 
@@ -278,11 +261,9 @@ class AggregatorService:
 
     # --- sync delegates -------------------------------------------------
 
-    async def sync_source(self, name: str) -> SyncResult:
-        return await self._sync.sync_source(name)
+    sync_source = Delegate("_sync", SyncCollaborator.sync_source)
 
-    async def sync_all(self) -> dict[str, SyncResult]:
-        return await self._sync.sync_all()
+    sync_all = Delegate("_sync", SyncCollaborator.sync_all)
 
     async def rebuild_source(self, name: str) -> None:
         require_scope("admin")
@@ -294,171 +275,66 @@ class AggregatorService:
     def is_stale_at(self, name: str, status: SourceStatus, *, now: datetime) -> bool:
         return self._sync.is_stale_at(name, status, now=now)
 
-    async def kick_stale_syncs(self) -> list[str]:
-        return await self._sync.kick_stale_syncs()
+    kick_stale_syncs = Delegate("_sync", SyncCollaborator.kick_stale_syncs)
 
     # --- view delegates -------------------------------------------------
 
-    async def find_items(
-        self, query: ItemQuery | None = None, *, source: str | None = None
-    ) -> list[Item]:
-        return await self._views.find_items(query, source=source)
+    find_items = Delegate("_views", ViewsCollaborator.find_items)
 
-    async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
-        return await self._views.find_assigned_to_me(source=source)
+    find_assigned_to_me = Delegate("_views", ViewsCollaborator.find_assigned_to_me)
 
-    async def today(self, *, source: str | None = None) -> TodayBuckets:
-        return await self._views.today(source=source)
+    today = Delegate("_views", ViewsCollaborator.today)
 
-    async def inbox(self, *, limit: int = 500, source: str | None = None) -> list[Item]:
-        return await self._views.inbox(limit=limit, source=source)
+    inbox = Delegate("_views", ViewsCollaborator.inbox)
 
-    async def ready_to_work(self, limit: int = 50, *, source: str | None = None) -> list[Item]:
-        return await self._views.ready_to_work(limit, source=source)
+    ready_to_work = Delegate("_views", ViewsCollaborator.ready_to_work)
 
-    async def stale_open_tasks(
-        self, min_age_days: int, limit: int = 50, *, source: str | None = None
-    ) -> list[Item]:
-        return await self._views.stale_open_tasks(min_age_days, limit, source=source)
+    stale_open_tasks = Delegate("_views", ViewsCollaborator.stale_open_tasks)
 
-    async def recent_activity(
-        self, limit: int = 10, *, source: str | None = None
-    ) -> list[ActivityEvent]:
-        return await self._views.recent_activity(limit, source=source)
+    recent_activity = Delegate("_views", ViewsCollaborator.recent_activity)
 
-    async def agent_context(self) -> AgentContext:
-        return await self._views.agent_context()
+    agent_context = Delegate("_views", ViewsCollaborator.agent_context)
 
-    async def get_item(self, item_id: ItemId) -> ItemView:
-        return await self._views.get_item(item_id)
+    get_item = Delegate("_views", ViewsCollaborator.get_item)
 
-    async def list_projects(
-        self, *, include_archived: bool = False, source: str | None = None
-    ) -> list[Project]:
-        return await self._views.list_projects(include_archived=include_archived, source=source)
+    list_projects = Delegate("_views", ViewsCollaborator.list_projects)
 
-    async def list_tags(self) -> list[Tag]:
-        return await self._views.list_tags()
+    list_tags = Delegate("_views", ViewsCollaborator.list_tags)
 
-    async def search(
-        self,
-        text: str,
-        limit: int = 50,
-        *,
-        offset: int = 0,
-        source: str | None = None,
-        filters: SearchFilters | None = None,
-    ) -> list[Item]:
-        return await self._views.search(text, limit, offset=offset, source=source, filters=filters)
+    search = Delegate("_views", ViewsCollaborator.search)
 
-    async def search_with_snippets(
-        self,
-        text: str,
-        limit: int = 50,
-        *,
-        offset: int = 0,
-        source: str | None = None,
-        filters: SearchFilters | None = None,
-    ) -> list[SearchHit]:
-        return await self._views.search_with_snippets(
-            text, limit, offset=offset, source=source, filters=filters
-        )
+    search_with_snippets = Delegate("_views", ViewsCollaborator.search_with_snippets)
 
-    async def review(self, since: datetime) -> ReviewBuckets:
-        return await self._views.review(since)
+    review = Delegate("_views", ViewsCollaborator.review)
 
     # --- bulk delegates -------------------------------------------------
 
-    async def bulk_snooze(
-        self, *, query: ItemQuery, until: datetime, source: str | None = None
-    ) -> BulkResult:
-        return await self._bulk.bulk_snooze(query=query, until=until, source=source)
+    bulk_snooze = Delegate("_bulk", BulkCollaborator.bulk_snooze)
 
-    async def bulk_archive(self, *, query: ItemQuery, source: str | None = None) -> BulkResult:
-        return await self._bulk.bulk_archive(query=query, source=source)
+    bulk_archive = Delegate("_bulk", BulkCollaborator.bulk_archive)
 
-    async def bulk_complete(
-        self, *, query: ItemQuery, force: bool = False, source: str | None = None
-    ) -> BulkResult:
-        return await self._bulk.bulk_complete(query=query, force=force, source=source)
+    bulk_complete = Delegate("_bulk", BulkCollaborator.bulk_complete)
 
-    async def bulk_move(
-        self, *, query: ItemQuery, project_id: ProjectId | None, source: str | None = None
-    ) -> BulkResult:
-        return await self._bulk.bulk_move(query=query, project_id=project_id, source=source)
+    bulk_move = Delegate("_bulk", BulkCollaborator.bulk_move)
 
-    async def bulk_set_due(
-        self, *, query: ItemQuery, due: datetime | None, source: str | None = None
-    ) -> BulkResult:
-        return await self._bulk.bulk_set_due(query=query, due=due, source=source)
+    bulk_set_due = Delegate("_bulk", BulkCollaborator.bulk_set_due)
 
-    async def bulk_tag(
-        self,
-        *,
-        query: ItemQuery,
-        add: tuple[str, ...] = (),
-        remove: tuple[str, ...] = (),
-        source: str | None = None,
-    ) -> BulkResult:
-        return await self._bulk.bulk_tag(query=query, add=add, remove=remove, source=source)
+    bulk_tag = Delegate("_bulk", BulkCollaborator.bulk_tag)
 
     # --- write delegates ------------------------------------------------
 
-    async def add_item(
-        self,
-        *,
-        title: str | None = None,
-        body: str | None = None,
-        project_id: ProjectId | None = None,
-        tags: Iterable[str] = (),
-        is_task: bool = False,
-        due_at: datetime | None = None,
-        snoozed_until: datetime | None = None,
-        idempotency_key: str | None = None,
-    ) -> Item:
-        return await self._writes.add_item(
-            title=title,
-            body=body,
-            project_id=project_id,
-            tags=tags,
-            is_task=is_task,
-            due_at=due_at,
-            snoozed_until=snoozed_until,
-            idempotency_key=idempotency_key,
-        )
+    add_item = Delegate("_writes", WritesCollaborator.add_item)
 
-    async def update_item(
-        self,
-        item_id: ItemId | str,
-        *,
-        title: str | None = None,
-        body: str | None = None,
-        is_task: bool | None = None,
-        expected_updated_at: datetime | None = None,
-    ) -> Item:
-        return await self._writes.update_item(
-            item_id,
-            title=title,
-            body=body,
-            is_task=is_task,
-            expected_updated_at=expected_updated_at,
-        )
+    update_item = Delegate("_writes", WritesCollaborator.update_item)
 
-    async def duplicate_item(self, item_id: ItemId, *, title_suffix: str = " (copy)") -> Item:
-        return await self._writes.duplicate_item(item_id, title_suffix=title_suffix)
+    duplicate_item = Delegate("_writes", WritesCollaborator.duplicate_item)
 
-    async def set_body(
-        self, item_id: ItemId, body: str, *, expected_updated_at: datetime | None = None
-    ) -> Item:
-        return await self._writes.set_body(item_id, body, expected_updated_at=expected_updated_at)
+    set_body = Delegate("_writes", WritesCollaborator.set_body)
 
     async def archive_item(self, item_id: ItemId) -> None:
         await self._writes.archive_item(item_id)
 
-    async def manage_tag(
-        self, action: str, name: str, new_name: str | None = None
-    ) -> dict[str, Any]:
-        return await self._writes.manage_tag(action, name, new_name)
+    manage_tag = Delegate("_writes", WritesCollaborator.manage_tag)
 
     async def revert_change(self, change_id: int) -> None:
         await self._writes.revert_change(change_id)
@@ -469,16 +345,11 @@ class AggregatorService:
     async def restore_item(self, item_id: ItemId) -> None:
         await self._writes.restore_item(item_id)
 
-    async def find_item_by_external(self, source: str, external_id: str) -> Item | None:
-        return await self._views.find_item_by_external(source, external_id)
+    find_item_by_external = Delegate("_views", ViewsCollaborator.find_item_by_external)
 
-    async def item_history(self, item_id: ItemId, *, limit: int = 50) -> list[dict[str, Any]]:
-        return await self._views.item_history(item_id, limit=limit)
+    item_history = Delegate("_views", ViewsCollaborator.item_history)
 
-    async def summarize(
-        self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
-    ) -> list[dict[str, Any]]:
-        return await self._views.summarize(dimensions, source=source, is_task=is_task)
+    summarize = Delegate("_views", ViewsCollaborator.summarize)
 
     async def comments(self, item_id: ItemId, *, limit: int = 50) -> list[Comment]:
         """The provider's comment thread for one item; local items have none."""
@@ -498,53 +369,40 @@ class AggregatorService:
         )
         return found
 
-    async def stats(self, *, source: str | None = None, days: int = 14) -> dict[str, Any]:
-        return await self._views.stats(source=source, days=days)
+    stats = Delegate("_views", ViewsCollaborator.stats)
 
-    async def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
-        return await self._writes.mark_done(item_id, force=force)
+    mark_done = Delegate("_writes", WritesCollaborator.mark_done)
 
-    async def mark_undone(self, item_id: ItemId) -> Item:
-        return await self._writes.mark_undone(item_id)
+    mark_undone = Delegate("_writes", WritesCollaborator.mark_undone)
 
-    async def snooze(self, item_id: ItemId, until: datetime) -> Item:
-        return await self._writes.snooze(item_id, until)
+    snooze = Delegate("_writes", WritesCollaborator.snooze)
 
-    async def unsnooze(self, item_id: ItemId) -> Item:
-        return await self._writes.unsnooze(item_id)
+    unsnooze = Delegate("_writes", WritesCollaborator.unsnooze)
 
-    async def set_due(self, item_id: ItemId, due: datetime | None) -> Item:
-        return await self._writes.set_due(item_id, due)
+    set_due = Delegate("_writes", WritesCollaborator.set_due)
 
     async def add_comment(self, item_id: ItemId, body: str) -> None:
         await self._writes.add_comment(item_id, body)
 
-    async def set_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
-        return await self._writes.set_assignee(item_id, assignee)
+    set_assignee = Delegate("_writes", WritesCollaborator.set_assignee)
 
     async def set_remote_status(self, item_id: ItemId, status: str) -> None:
         await self._writes.set_remote_status(item_id, status)
 
-    async def add_remote_label(self, item_id: ItemId, label: str) -> Item:
-        return await self._writes.add_remote_label(item_id, label)
+    add_remote_label = Delegate("_writes", WritesCollaborator.add_remote_label)
 
-    async def remove_remote_label(self, item_id: ItemId, label: str) -> Item:
-        return await self._writes.remove_remote_label(item_id, label)
+    remove_remote_label = Delegate("_writes", WritesCollaborator.remove_remote_label)
 
-    async def set_project(self, item_id: ItemId, project_id: ProjectId | None) -> Item:
-        return await self._writes.set_project(item_id, project_id)
+    set_project = Delegate("_writes", WritesCollaborator.set_project)
 
-    async def add_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
-        return await self._writes.add_tags(item_id, names)
+    add_tags = Delegate("_writes", WritesCollaborator.add_tags)
 
-    async def remove_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
-        return await self._writes.remove_tags(item_id, names)
+    remove_tags = Delegate("_writes", WritesCollaborator.remove_tags)
 
     async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._writes.add_dependency(blocker_id, blocked_id)
 
-    async def items_by_ids(self, ids: list[str]) -> list[Item]:
-        return await self._views.items_by_ids(ids)
+    items_by_ids = Delegate("_views", ViewsCollaborator.items_by_ids)
 
     async def remote_search(
         self,
@@ -584,20 +442,16 @@ class AggregatorService:
     def has_remote_search(self) -> bool:
         return any(isinstance(s, RemoteSearchableSource) for s in self._sources.values())
 
-    async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
-        return await self._views.resolve_titles(titles)
+    resolve_titles = Delegate("_views", ViewsCollaborator.resolve_titles)
 
     async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
         await self._writes.set_parent(item_id, parent_id)
 
-    async def relationship_graph(self) -> Graph:
-        return await self._views.relationship_graph()
+    relationship_graph = Delegate("_views", ViewsCollaborator.relationship_graph)
 
-    async def link_pairs(self) -> list[tuple[str, str]]:
-        return await self._views.link_pairs()
+    link_pairs = Delegate("_views", ViewsCollaborator.link_pairs)
 
-    async def item_relationships(self, item_id: ItemId) -> ItemRelationships:
-        return await self._views.item_relationships(item_id)
+    item_relationships = Delegate("_views", ViewsCollaborator.item_relationships)
 
     async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._writes.remove_dependency(blocker_id, blocked_id)
@@ -613,34 +467,20 @@ class AggregatorService:
             from_item_id=from_item_id, to_item_id=to_item_id, link_type=link_type
         )
 
-    async def unlink_items(
-        self,
-        *,
-        from_item_id: str,
-        to_item_id: str,
-        link_type: LinkType | str,
-    ) -> bool:
-        return await self._writes.unlink_items(
-            from_item_id=from_item_id, to_item_id=to_item_id, link_type=link_type
-        )
+    unlink_items = Delegate("_writes", WritesCollaborator.unlink_items)
 
-    async def list_links(self, item_id: str) -> dict[str, list[dict[str, Any]]]:
-        return await self._writes.list_links(item_id)
+    list_links = Delegate("_writes", WritesCollaborator.list_links)
 
-    async def create_project(self, name: str, parent_id: ProjectId | None = None) -> Project:
-        return await self._writes.create_project(name, parent_id)
+    create_project = Delegate("_writes", WritesCollaborator.create_project)
 
-    async def rename_project(self, project_id: ProjectId, name: str) -> Project:
-        return await self._writes.rename_project(project_id, name)
+    rename_project = Delegate("_writes", WritesCollaborator.rename_project)
 
-    async def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
-        return await self._writes.move_project(project_id, new_parent_id)
+    move_project = Delegate("_writes", WritesCollaborator.move_project)
 
     async def archive_project(self, project_id: ProjectId) -> None:
         await self._writes.archive_project(project_id)
 
-    async def get_project(self, project_id: ProjectId) -> Project:
-        return await self._writes.get_project(project_id)
+    get_project = Delegate("_writes", WritesCollaborator.get_project)
 
     # --- backwards-compat aggregate reads ------------------------------
 
