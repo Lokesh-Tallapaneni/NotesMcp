@@ -1387,3 +1387,32 @@ async def test_an_unsynced_item_explains_why_and_offers_the_way_in(seeded: Seede
     assert out["edit_hidden"] is True
     assert "Compliance 2026" in str(out["clipboard"]) and "Azure DevOps" in str(out["clipboard"])
     assert out["normal_panel"] is False and out["normal_edit"] is True
+
+
+def _show_done(seeded: Seeded) -> dict[str, object]:
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Wrapped up", "is_task": True}, headers=hdr
+        ).json()["id"]
+        page.request.post(f"{base}/api/items/{made}/done", data={}, headers=hdr)
+        page.goto(f"{base}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        out["hidden"] = page.locator(".task", has_text="Wrapped up").count()
+        page.get_by_label("Show done").check()
+        page.locator(".task", has_text="Wrapped up").wait_for()
+        out["shown"] = True
+        page.get_by_label("Show done").uncheck()
+        page.locator(".task", has_text="Wrapped up").wait_for(state="detached")
+        out["hidden_again"] = True
+        browser.close()
+    return out
+
+
+async def test_show_done_reveals_finished_tasks_and_hides_them_again(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _show_done(seeded))
+    assert out == {"hidden": 0, "shown": True, "hidden_again": True}
