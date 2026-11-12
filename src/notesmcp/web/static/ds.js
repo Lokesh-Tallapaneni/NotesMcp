@@ -291,6 +291,21 @@
     dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
   }
 
+  /* --- keyboard map: ? lists every shortcut ---------------------------------------------- */
+  function wireKeymap() {
+    var dlg = document.getElementById("keymap");
+    if (!dlg || typeof dlg.showModal !== "function") return;
+    document.addEventListener("keydown", function (e) {
+      var t = e.target;
+      var typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+      if (e.key === "?" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector("dialog[open]")) {
+        e.preventDefault();
+        dlg.showModal();
+      }
+    });
+    dlg.addEventListener("click", function (e) { if (e.target === dlg || e.target.closest("[data-close-keymap]")) dlg.close(); });
+  }
+
   /* --- offline banner: say what happened, what still works, and offer a retry ------------- */
   function wireOffline() {
     var bar = document.getElementById("offline");
@@ -345,6 +360,7 @@
   document.addEventListener("DOMContentLoaded", function () {
     wireChrome();
     wireOffline();
+    wireKeymap();
     wireNewItem();
     NM.refreshNav();
     NM.live(NM.refreshNav, 60000);
