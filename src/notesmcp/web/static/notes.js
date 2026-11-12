@@ -207,6 +207,14 @@
   document.addEventListener("submit", function (e) {
     if (e.target.id === "note-form") { e.preventDefault(); saveNote(e.target); }
   });
+  document.addEventListener("click", function (e) {
+    if (e.target.id !== "todays-note") return;
+    var today = new Date(), title = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+    var have = state.items.filter(function (i) { return i.title === title; })[0];
+    var go = function (id) { state.sel = id; state.view = null; history.replaceState(null, "", "/notes?note=" + id); return load(); };
+    if (have) { go(have.id); return; }
+    NM.api("/api/items", { body: { title: title, is_task: false, body: "Daily note.\n" } }).then(function (n) { NM.toast("Created today's note"); return go(n.id); }).catch(function (err) { NM.toast(err.message); });
+  });
   load();
   var refresh = NM.live(function () { return load().then(function () { if (state.sel && !state.editing) return open(state.sel); }); }, 60000);
   document.addEventListener("nm:changed", refresh);

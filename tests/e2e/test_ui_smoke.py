@@ -2053,3 +2053,33 @@ async def test_item_history_can_be_narrowed_to_people_or_agents(seeded: Seeded) 
     assert out["all"] == 2
     assert len(out["people"]) == 1 and "You" in out["people"][0]  # type: ignore[arg-type,index]
     assert len(out["agents"]) == 1 and "claude-desktop" in out["agents"][0]  # type: ignore[arg-type,index]
+
+
+def _todays_note(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        today = page.evaluate("new Date().toLocaleDateString('en-CA')")
+        page.goto(f"{base}/notes")
+        page.locator("#note-list").wait_for()
+        page.get_by_role("button", name="Today's note").click()
+        page.locator("#note-pane .note-title", has_text=today).wait_for()
+        out["opened"] = True
+        page.get_by_role("button", name="Today's note").click()
+        page.wait_for_timeout(500)
+        titles = page.request.post(
+            f"{base}/api/find-items?is_task=false&limit=100",
+            data={},
+            headers={"X-Requested-With": "NotesMCP"},
+        ).json()["items"]
+        out["count"] = sum(1 for i in titles if i["title"] == today)
+        browser.close()
+    return out
+
+
+async def test_todays_note_is_created_once_and_reopened(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _todays_note(seeded))
+    assert out["opened"] is True
+    assert out["count"] == 1
