@@ -23,7 +23,7 @@ from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
-from notesmcp.web import task_views
+from notesmcp.services.items import item_view
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.guards import require_aggregator
 from notesmcp.web.pagination import clip_limit
@@ -467,7 +467,7 @@ async def api_item_view(
     item_id: str, svc: Annotated[WriteService, Depends(get_service)]
 ) -> dict[str, Any]:
     """Item, rendered Markdown body, relationships, links and last change in one call."""
-    return await task_views.item_view(svc, item_id)
+    return await item_view(svc, item_id)
 
 
 __all__ = ["router"]

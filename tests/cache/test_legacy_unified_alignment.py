@@ -127,7 +127,8 @@ async def test_legacy_items_page_views_do_not_raise(tmp_path: Path) -> None:
     from notesmcp.aggregator.service import AggregatorService
     from notesmcp.config import Settings
     from notesmcp.credentials.store import CredentialStore
-    from notesmcp.web import task_views
+    from notesmcp.services import tasks as tasks_service
+    from notesmcp.services import today as today_service
 
     db_path = str(tmp_path / "legacy.db")
     await _seed_legacy_unified_tables(db_path)
@@ -143,8 +144,8 @@ async def test_legacy_items_page_views_do_not_raise(tmp_path: Path) -> None:
         svc = AggregatorService(
             cache=cache, sources=sources, settings=settings, credential_store=store
         )
-        today = await task_views.today_view(svc)  # must not raise TypeError on naive timestamps
-        tasks = await task_views.tasks_view(svc, include_done=True)
+        today = await today_service.today_view(svc)  # must not raise TypeError on naive timestamps
+        tasks = await tasks_service.tasks_view(svc, include_done=True)
         assert len(tasks["tasks"]) + tasks["done_total"] >= 0
         assert today["week"]["open"] >= 0
         assert len(today["recent"]) >= 1

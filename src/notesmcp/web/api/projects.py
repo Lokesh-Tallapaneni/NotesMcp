@@ -10,7 +10,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.operations.serialization import serialize_project
-from notesmcp.web import task_views
+from notesmcp.services import projects as projects_service
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.pagination import clip_limit, clip_offset, paged_window
 from notesmcp.web.schemas import OkResponse, ProjectResponse, ProjectsListResponse
@@ -161,7 +161,7 @@ async def api_project_view(
     agg: Annotated[AggregatorService, Depends(get_aggregator)], project_id: str
 ) -> dict[str, Any]:
     """One project's counts, blockers, next due items, open tasks and notes."""
-    return await task_views.project_view(agg, project_id)
+    return await projects_service.project_view(agg, project_id)
 
 
 __all__ = ["router"]
