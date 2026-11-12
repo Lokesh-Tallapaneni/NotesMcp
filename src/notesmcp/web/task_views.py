@@ -281,6 +281,7 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
     from notesmcp.core.ids import as_item_id
     from notesmcp.core.wikilinks import extract_wikilink_titles
     from notesmcp.operations.serialization import serialize_item, serialize_relationships
+    from notesmcp.sources._remote_attachments import remote_attachments
     from notesmcp.web.markdown import render_markdown
 
     view = await svc.get_item(as_item_id(item_id))
@@ -307,6 +308,7 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
         },
         "days_overdue": _days_overdue(row, now),
         "placeholder": False,
+        "remote_attachments": [],
     }
     waiting = len(view.blockers)
     out["rendered_body"] = render_markdown(item.body, None)
@@ -336,6 +338,7 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
         out["external_id"] = raw.get("external_id") or ""
         out["source"] = raw.get("source") or "local"
         out["placeholder"] = bool(raw.get("is_placeholder"))
+        out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
     out["status"] = "placeholder" if out["placeholder"] else _status(row, waiting, now)
     return out
 

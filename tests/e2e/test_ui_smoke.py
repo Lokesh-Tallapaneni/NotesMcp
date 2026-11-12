@@ -2307,3 +2307,54 @@ async def test_the_comment_box_posts_to_the_source_and_refuses_a_blank_comment(
     out = await asyncio.to_thread(_in_browser_thread, lambda: _comment_composer(seeded))
     assert "GitHub" in str(out["note"]) and "Write a comment first" in str(out["blank"])
     assert out["posted_blank"] == [] and out["posted"] == ["Looks good"] and out["cleared"] == ""
+
+
+def _remote_files(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    guid = "0b8c3d52-6f1e-4a47-9f0a-2b7c1d9e8f10"
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Wallets"}, headers=hdr
+        ).json()["id"]
+
+        def azure_files(route: Any) -> None:
+            body = route.fetch().json()
+            body["source"] = "azure"
+            body["remote_attachments"] = [
+                {
+                    "name": "wallet-flow-v3.png",
+                    "size": 860160,
+                    "href": f"/api/sources/azure/attachment/{guid}",
+                    "from": "azure",
+                }
+            ]
+            route.fulfill(json=body)
+
+        page.route(f"**/api/items/{made}/view", azure_files)
+        page.goto(f"{base}/item/{made}")
+        link = page.get_by_role("link", name="wallet-flow-v3.png")
+        link.wait_for()
+        out["href"] = link.get_attribute("href")
+        out["rel"] = link.get_attribute("rel")
+        out["text"] = page.locator("#remote-att").inner_text()
+        page.unroute(f"**/api/items/{made}/view")
+        page.reload()
+        page.locator("#att-list").wait_for()
+        out["local_hidden"] = page.locator("#remote-att").is_hidden()
+        browser.close()
+    return out
+
+
+async def test_synced_item_files_are_listed_with_their_source_and_open_through_the_proxy(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _remote_files(seeded))
+    assert str(out["href"]).startswith("/api/sources/azure/attachment/") and "noopener" in str(
+        out["rel"]
+    )
+    assert "840 KB" in str(out["text"]) and "from Azure DevOps" in str(out["text"])
+    assert out["local_hidden"] is True
