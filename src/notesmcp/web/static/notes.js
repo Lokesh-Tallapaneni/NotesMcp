@@ -54,13 +54,39 @@
       return load().then(function () { return open(v.item.id); });
     }).catch(function (e) {
       btn.disabled = false;
-      $("note-err").textContent = e.status === 409 ? "Someone changed this note while you were editing. Cancel to see their version." : e.message;
+      if (e.status === 409) return conflict(v, title, $("note-body").value);
+      $("note-err").textContent = e.message;
+    });
+  }
+
+  /* Someone else saved first: show both versions and let the person decide. */
+  function conflict(v, mineTitle, mineBody) {
+    return NM.api("/api/items/" + v.item.id + "/view").then(function (theirs) {
+      var t = theirs.item;
+      $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2" style="font-size:18px">' + NM.esc(t.title) + " changed while you were editing.</h2>" +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:12px 0"><div class="panel" style="padding:12px;border-color:var(--ink)"><div class="meta">Yours · unsaved</div><pre class="conf-text">' + NM.esc(mineBody) + '</pre></div><div class="panel" style="padding:12px"><div class="meta">Theirs · saved ' + NM.esc(NM.ago(t.updated_at)) + '</div><pre class="conf-text">' + NM.esc(t.body || "") + "</pre></div></div>" +
+        '<div id="note-err" class="due-over" role="alert"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn primary" data-keep="both">Keep both</button><button type="button" class="btn" data-keep="mine">Keep mine</button><button type="button" class="btn quiet" data-keep="theirs">Keep theirs</button></div></div>';
+      state.conflict = { id: t.id, updated_at: t.updated_at, theirBody: t.body || "", mineTitle: mineTitle, mineBody: mineBody };
+    }).catch(function (e) { $("note-err").textContent = e.message; });
+  }
+  function resolve(kind) {
+    var c = state.conflict;
+    if (kind === "theirs") { state.conflict = null; return open(c.id); }
+    var body = kind === "mine" ? c.mineBody : c.theirBody.trimEnd() + "\n\n---\n\n" + c.mineBody;
+    return NM.api("/api/items/" + c.id, { method: "PATCH", body: { title: c.mineTitle, body: body, expected_updated_at: c.updated_at } }).then(function () {
+      state.conflict = null; state.editing = false;
+      NM.toast(kind === "both" ? "Kept both versions" : "Kept yours");
+      return load().then(function () { return open(c.id); });
+    }).catch(function (e) {
+      if (e.status === 409) return conflict({ item: { id: c.id } }, c.mineTitle, c.mineBody);
+      $("note-err").textContent = e.message;
     });
   }
 
   function open(id) {
     state.sel = id;
     state.editing = false;
+    state.conflict = null;
     history.replaceState(null, "", "/notes?note=" + id);
     renderList();
     $("note-pane").innerHTML = '<div class="skeleton" style="width:50%;margin:24px"></div>';
@@ -90,6 +116,8 @@
 
   document.addEventListener("input", function (e) { if (e.target.id === "filter") { state.q = e.target.value; renderList(); } });
   document.addEventListener("click", function (e) {
+    var keep = e.target.closest("[data-keep]");
+    if (keep && state.conflict) { resolve(keep.getAttribute("data-keep")); return; }
     if (e.target.closest("[data-note-edit]") && state.view) { state.editing = true; editor(state.view); return; }
     if (e.target.closest("[data-note-cancel]") && state.view) { open(state.view.item.id); return; }
     var n = e.target.closest("[data-note]");

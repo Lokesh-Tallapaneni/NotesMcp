@@ -682,9 +682,9 @@ def _edit_note_in_place(seeded: Seeded) -> dict[str, object]:
         page.locator("#note-body").fill("my unsaved change")
         page.request.patch(f"{base}/api/items/{made}", data={"body": "someone else"}, headers=hdr)
         page.get_by_role("button", name="Save").click()
-        page.locator("#note-err", has_text="Someone changed").wait_for()
+        page.get_by_role("button", name="Keep both").wait_for()
         out["conflict"] = True
-        page.get_by_role("button", name="Cancel").click()
+        page.get_by_role("button", name="Keep theirs").click()
         page.locator("#note-pane .body", has_text="someone else").wait_for()
         out["after_cancel"] = page.locator("#note-pane .body").inner_text().strip()
         browser.close()
@@ -1019,3 +1019,52 @@ async def test_activity_shows_a_refused_agent_write_without_a_revert(seeded: See
     assert "ci-agent tried to complete PCI scan fixes" in " ".join(text.split())
     assert "Refused: this key does not have write access. Nothing changed." in text
     assert out["revert_buttons"] == 0 and out["link"] == "/item/01ABC"
+
+
+def _resolve_conflict(seeded: Seeded, choice: str) -> dict[str, object]:
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Spec", "body": "original"}, headers=hdr
+        ).json()["id"]
+        page.goto(f"{base}/notes?note={made}")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-body").fill("MINE")
+        page.request.patch(f"{base}/api/items/{made}", data={"body": "THEIRS"}, headers=hdr)
+        page.get_by_role("button", name="Save").click()
+        page.get_by_role("button", name="Keep both").wait_for()
+        out["panels"] = page.locator(".conf-text").all_inner_texts()
+        page.get_by_role("button", name=choice).click()
+        page.locator("#note-pane .note-bar").wait_for()
+        page.wait_for_timeout(500)
+        out["stored"] = page.request.get(f"{base}/api/items/{made}", headers=hdr).json()["item"][
+            "body"
+        ]
+        browser.close()
+    return out
+
+
+async def test_a_conflict_shows_both_versions_and_keep_both_joins_them(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _resolve_conflict(seeded, "Keep both")
+    )
+    assert out["panels"] == ["MINE", "THEIRS"]
+    assert out["stored"] == "THEIRS\n\n---\n\nMINE"
+
+
+async def test_keep_mine_overwrites_with_the_unsaved_text(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _resolve_conflict(seeded, "Keep mine")
+    )
+    assert out["stored"] == "MINE"
+
+
+async def test_keep_theirs_leaves_the_other_version_untouched(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _resolve_conflict(seeded, "Keep theirs")
+    )
+    assert out["stored"] == "THEIRS"
