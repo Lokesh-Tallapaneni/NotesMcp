@@ -28,8 +28,9 @@ async def _corpus():
     c = await svc.add_item(title="c", is_task=True, project_id=beta.id)
     d = await svc.add_item(title="d", is_task=True)
     await svc.add_item(title="note", is_task=False, project_id=beta.id)
-    await svc.set_due(a.id, now - timedelta(days=3))
-    await svc.set_due(b.id, now + timedelta(days=2))
+    # A fortnight apart so the two due dates fall in different calendar weeks on any weekday.
+    await svc.set_due(a.id, now - timedelta(days=8))
+    await svc.set_due(b.id, now + timedelta(days=8))
     await svc.add_dependency(a.id, c.id)
     await svc.mark_done(d.id)
     conn = svc.cache._require_conn()
