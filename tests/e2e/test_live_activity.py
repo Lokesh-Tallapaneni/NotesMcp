@@ -455,3 +455,94 @@ async def test_priority_from_quick_add_to_task_row_to_item_page(seeded: Seeded) 
         "persisted": "low",
         "cleared": True,
     }
+
+
+def _today_table_fit(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        for name, width in (("phone", 390), ("desktop", 1280)):
+            page = browser.new_context(viewport={"width": width, "height": 844}).new_page()
+            page.goto(f"{seeded.base_url}/today")
+            page.locator("#proj table").wait_for()
+            box = page.locator("#proj table").bounding_box()
+            assert box is not None
+            out[f"{name}_fits"] = box["x"] + box["width"] <= width + 1
+            out[f"{name}_columns"] = page.locator("#proj thead th:visible").count()
+        browser.close()
+    return out
+
+
+async def test_today_project_table_fits_a_phone_and_keeps_all_columns_on_desktop(
+    seeded: Seeded,
+) -> None:
+    await seeded.svc.add_item(title="A task", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _today_table_fit(seeded))
+    assert out == {
+        "phone_fits": True,
+        "phone_columns": 4,
+        "desktop_fits": True,
+        "desktop_columns": 7,
+    }
+
+
+def _insights_stack(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        for name, width in (("phone", 390), ("desktop", 1280)):
+            page = browser.new_context(viewport={"width": width, "height": 844}).new_page()
+            page.goto(f"{seeded.base_url}/insights")
+            page.locator("#h-flow").wait_for()
+            flow = page.locator("#h-flow").bounding_box()
+            who = page.get_by_role("heading", name="Who changed things this week").bounding_box()
+            assert flow is not None and who is not None
+            out[f"{name}_stacked"] = who["y"] > flow["y"] + 40
+            out[f"{name}_fits"] = bool(
+                page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            )
+        browser.close()
+    return out
+
+
+async def test_insights_cards_stack_on_a_phone_and_sit_side_by_side_on_desktop(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _insights_stack(seeded))
+    assert out == {
+        "phone_stacked": True,
+        "phone_fits": True,
+        "desktop_stacked": False,
+        "desktop_fits": True,
+    }
+
+
+def _archive_phone(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        for name, width in (("phone", 390), ("desktop", 1280)):
+            page = browser.new_context(viewport={"width": width, "height": 844}).new_page()
+            page.goto(f"{seeded.base_url}/archive")
+            restore = page.locator("[data-restore]").first
+            restore.wait_for()
+            box = restore.bounding_box()
+            assert box is not None
+            out[f"{name}_restore_on_screen"] = box["x"] + box["width"] <= width
+            out[f"{name}_columns"] = page.locator("#list thead th:visible").count()
+        browser.close()
+    return out
+
+
+async def test_archive_keeps_restore_reachable_on_a_phone_and_all_columns_on_desktop(
+    seeded: Seeded,
+) -> None:
+    gone = await seeded.svc.add_item(title="Archive me", is_task=True)
+    await seeded.svc.archive_item(gone.id)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_phone(seeded))
+    assert out == {
+        "phone_restore_on_screen": True,
+        "phone_columns": 5,
+        "desktop_restore_on_screen": True,
+        "desktop_columns": 7,
+    }
