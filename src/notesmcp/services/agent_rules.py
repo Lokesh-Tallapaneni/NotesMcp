@@ -1,0 +1,30 @@
+"""The owner's rules for what agents may change."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.agent_rules import RULES, rule_values
+from notesmcp.core.errors import ValidationError
+
+
+async def rule_listing(agg: AggregatorService) -> dict[str, Any]:
+    """Each rule with its label and whether it is on."""
+    values = await rule_values(agg.cache)
+    return {
+        "rules": [
+            {"rule": name, "label": label, "enabled": values[name]}
+            for name, (_, label) in RULES.items()
+        ]
+    }
+
+
+async def set_rule(agg: AggregatorService, rule: str, enabled: bool) -> dict[str, Any]:
+    """Switch one rule on or off and return the new listing."""
+    if rule not in RULES:
+        raise ValidationError(
+            field="rule", reason=f"unknown rule; choose one of {', '.join(RULES)}"
+        )
+    await agg.cache.set_agent_rule(rule, enabled)
+    return await rule_listing(agg)
