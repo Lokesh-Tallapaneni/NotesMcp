@@ -1310,3 +1310,26 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     display: none;
   }
 }
+
+@media (max-width: 600px) {
+  #proj th:nth-child(n + 5),
+  #proj td:nth-child(n + 5) {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 24px;
+  }
+}
+
+@media (max-width: 600px) {
+  #list table.grid th:nth-child(3),
+  #list table.grid td:nth-child(3),
+  #list table.grid th:nth-child(5),
+  #list table.grid td:nth-child(5) {
+    display: none;
+  }
+}
