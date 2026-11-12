@@ -2229,3 +2229,81 @@ async def test_agent_rules_toggle_persist_and_roll_back_on_failure(seeded: Seede
     out = await asyncio.to_thread(_in_browser_thread, lambda: _agent_rules_ui(seeded))
     assert out["defaults"] == [False, False, True]
     assert out["persisted"] is True and out["rolled_back"] is True
+
+
+def _new_tag_ui(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tags")
+        page.get_by_label("New tag", exact=True).wait_for()
+        page.get_by_role("button", name="New tag").click()
+        out["blank"] = page.locator("#err").inner_text()
+        page.get_by_label("New tag", exact=True).fill("Fresh Idea")
+        page.get_by_role("button", name="New tag").click()
+        page.locator("tbody tr", has_text="#fresh-idea").wait_for()
+        out["row"] = page.locator("tbody tr", has_text="#fresh-idea").inner_text()
+        page.get_by_label("New tag", exact=True).fill("fresh idea")
+        page.get_by_role("button", name="New tag").click()
+        page.locator(".toast.show", has_text="already exists").wait_for()
+        out["rows"] = page.locator("tbody tr", has_text="#fresh-idea").count()
+        browser.close()
+    return out
+
+
+async def test_new_tag_creates_an_unused_tag_once(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _new_tag_ui(seeded))
+    assert "Type a tag name first" in str(out["blank"])
+    assert "#fresh-idea" in str(out["row"]) and out["rows"] == 1
+
+
+def _comment_composer(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    posted: list[str] = []
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Remote-ish"}, headers=hdr
+        ).json()["id"]
+
+        def as_github(route: Any) -> None:
+            body = route.fetch().json()
+            body.update(source="github", external_id="501")
+            route.fulfill(json=body)
+
+        def comments(route: Any) -> None:
+            if route.request.method == "POST":
+                posted.append(route.request.post_data_json["body"])
+                route.fulfill(json={"ok": True})
+            else:
+                route.fulfill(
+                    json={"comments": [{"author": "Priya", "body": "Hello", "created_at": ""}]}
+                )
+
+        page.route(f"**/api/items/{made}/view", as_github)
+        page.route(f"**/api/items/{made}/comments", comments)
+        page.goto(f"{base}/item/{made}")
+        page.locator("#cm-note", has_text="as you").wait_for()
+        out["note"] = page.locator("#cm-note").inner_text()
+        page.get_by_role("button", name="Comment", exact=True).click()
+        out["blank"] = page.locator("#cm-err").inner_text()
+        out["posted_blank"] = list(posted)
+        page.get_by_label("Comment", exact=True).fill("Looks good")
+        page.get_by_role("button", name="Comment", exact=True).click()
+        page.locator(".toast.show", has_text="Comment posted").wait_for()
+        out["posted"] = list(posted)
+        out["cleared"] = page.get_by_label("Comment", exact=True).input_value()
+        browser.close()
+    return out
+
+
+async def test_the_comment_box_posts_to_the_source_and_refuses_a_blank_comment(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _comment_composer(seeded))
+    assert "GitHub" in str(out["note"]) and "Write a comment first" in str(out["blank"])
+    assert out["posted_blank"] == [] and out["posted"] == ["Looks good"] and out["cleared"] == ""

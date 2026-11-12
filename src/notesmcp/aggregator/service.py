@@ -335,6 +335,7 @@ class AggregatorService:
         await self._writes.archive_item(item_id)
 
     manage_tag = Delegate("_writes", WritesCollaborator.manage_tag)
+    create_tag = Delegate("_writes", WritesCollaborator.create_tag)
 
     async def revert_change(self, change_id: int) -> None:
         await self._writes.revert_change(change_id)

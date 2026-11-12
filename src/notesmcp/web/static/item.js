@@ -93,11 +93,22 @@
     if (v.source === "local") { $("comments").hidden = true; return; }
     NM.api("/api/items/" + id + "/comments").then(function (c) {
       $("comments").hidden = false;
+      $("cm-note").textContent = "Posts to " + (SRC_TITLE[v.source] || v.source) + " as you";
       $("cm-src").textContent = "synced with " + v.source; $("cm-list").innerHTML = c.comments.length ? c.comments.map(function (m) {
         return '<div class="row" style="align-items:flex-start;padding:10px 0"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div style="white-space:pre-wrap">' + NM.esc(m.body) + "</div></div></div>";
       }).join("") : '<p class="muted">No comments yet.</p>';
     }).catch(function (e) { $("comments").hidden = false; $("cm-list").innerHTML = '<p class="muted">Could not load comments: ' + NM.esc(e.message) + "</p>"; });
   }
+
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "cm-form") return;
+    e.preventDefault();
+    var box = $("cm-text"), text = box.value.trim();
+    if (!text) { $("cm-err").textContent = "Write a comment first."; return; }
+    $("cm-err").textContent = "";
+    $("cm-send").disabled = true;
+    NM.api("/api/items/" + id + "/comments", { body: { body: text } }).then(function () { box.value = ""; NM.toast("Comment posted"); loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
+  });
 
   function load() {
     return NM.api("/api/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); loadComments(); NM.api("/api/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });

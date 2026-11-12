@@ -1207,6 +1207,12 @@ class WritesCollaborator:
             raise ValidationError(field="action", reason="must be rename, merge or delete")
         return {"action": action, "name": name, "new_name": new_name}
 
+    async def create_tag(self, name: str) -> tuple[Tag, bool]:
+        """Create an unused local tag; returns (tag, created), created False if it existed."""
+        clean = normalize_tag_name(name)
+        existed = await self._cache.get_tag_by_name(clean) is not None
+        return await self._get_or_create_tag(clean), not existed
+
     # --- tag helpers ----------------------------------------------------
 
     async def _get_or_create_tag(self, name: str) -> Tag:

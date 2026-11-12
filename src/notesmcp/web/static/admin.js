@@ -243,6 +243,13 @@
   });
 
   document.addEventListener("submit", function (e) {
+    if (e.target.id !== "new-tag") return;
+    e.preventDefault();
+    var input = e.target.elements.name, name = input.value.trim();
+    if (!name) { fail(new Error("Type a tag name first.")); return; }
+    NM.api("/api/create-tag", { body: { name: name } }).then(function (r) { input.value = ""; NM.toast(r.created ? "Created #" + r.name : "#" + r.name + " already exists"); return loadTags(); }).catch(fail);
+  });
+  document.addEventListener("submit", function (e) {
     var f = e.target;
     e.preventDefault();
     if (f.id === "create") {
