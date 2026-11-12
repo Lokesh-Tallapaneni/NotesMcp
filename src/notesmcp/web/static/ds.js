@@ -188,6 +188,78 @@
     });
   };
 
+  /* --- date picker: type "next thu" or pick from the calendar ------------------------------ */
+  var LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  function ymd(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function fromYmd(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  /* opts: {value: "YYYY-MM-DD" | "", writesTo: "Azure DevOps" | ""}; resolves {date} | {clear: true} | null. */
+  NM.pickDate = function (anchor, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      var old = document.getElementById("date-menu");
+      if (old) old.remove();
+      var selected = opts.value || "";
+      var view = selected ? fromYmd(selected) : new Date();
+      view = new Date(view.getFullYear(), view.getMonth(), 1);
+      var typed = null, timer = null, seq = 0;
+      var box = document.createElement("div");
+      box.id = "date-menu"; box.className = "menu date-menu"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Due date");
+      document.body.appendChild(box);
+      function place() {
+        var r = anchor.getBoundingClientRect();
+        box.style.top = Math.max(8, Math.min(window.innerHeight - box.offsetHeight - 8, r.bottom + 6)) + "px";
+        box.style.left = Math.max(8, Math.min(window.innerWidth - box.offsetWidth - 8, r.left)) + "px";
+      }
+      function done(v) { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); box.remove(); if (anchor.focus) anchor.focus(); resolve(v); }
+      function away(e) { if (!box.contains(e.target)) done(null); }
+      function keys(e) { if (e.key === "Escape") { e.preventDefault(); done(null); } }
+      function calendar() {
+        var first = new Date(view.getFullYear(), view.getMonth(), 1);
+        var start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+        var today = ymd(new Date()), cells = "";
+        ["M", "T", "W", "T", "F", "S", "S"].forEach(function (d) { cells += '<span class="dp-dow" aria-hidden="true">' + d + "</span>"; });
+        for (var i = 0; i < 42; i++) {
+          var d = new Date(start); d.setDate(start.getDate() + i);
+          var key = ymd(d), out = d.getMonth() !== view.getMonth();
+          cells += '<button type="button" class="dp-day' + (out ? " out" : "") + (key === today ? " today" : "") + '" data-day="' + key + '" aria-pressed="' + (key === selected) + '" aria-label="' + d.getDate() + " " + LONG_MONTHS[d.getMonth()] + '">' + d.getDate() + "</button>";
+        }
+        return '<div class="dp-head"><b>' + LONG_MONTHS[view.getMonth()] + " " + view.getFullYear() + '</b><span><button type="button" class="btn quiet" data-dp-step="-1" aria-label="Previous month">\u2039</button><button type="button" class="btn quiet" data-dp-step="1" aria-label="Next month">\u203a</button></span></div><div class="dp-grid">' + cells + "</div>";
+      }
+      function paint(keepInput) {
+        var val = keepInput ? box.querySelector("#dp-text").value : "";
+        box.innerHTML = '<input class="field" id="dp-text" placeholder="Type a date, e.g. next thu" aria-label="Type a date" autocomplete="off"><div class="dp-preview meta" id="dp-preview" role="status"></div>' + calendar() +
+          '<div class="dp-foot"><button type="button" class="btn quiet" data-dp-clear>No date</button><span class="meta">' + (opts.writesTo ? "Writes to " + NM.esc(opts.writesTo) : "") + "</span></div>";
+        var input = box.querySelector("#dp-text");
+        input.value = val;
+        input.addEventListener("input", function () {
+          clearTimeout(timer);
+          var mine = ++seq, text = input.value;
+          timer = setTimeout(function () {
+            if (!text.trim()) { typed = null; box.querySelector("#dp-preview").textContent = ""; return; }
+            NM.api("/api/parse-date?text=" + encodeURIComponent(text)).then(function (r) {
+              if (mine !== seq) return;
+              typed = r.ok ? r : null;
+              box.querySelector("#dp-preview").innerHTML = r.ok ? NM.esc(NM.day(r.iso)) + ' <span class="meta">in ' + r.days_from_today + (r.days_from_today === 1 ? " day" : " days") + "</span>" : '<span class="due-over">' + NM.esc(r.reason) + "</span>";
+            });
+          }, 200);
+        });
+        input.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); if (typed) done({ date: typed.date }); } });
+        place();
+      }
+      box.addEventListener("click", function (e) {
+        var day = e.target.closest("[data-day]");
+        if (day) { done({ date: day.getAttribute("data-day") }); return; }
+        var step = e.target.closest("[data-dp-step]");
+        if (step) { view = new Date(view.getFullYear(), view.getMonth() + parseInt(step.getAttribute("data-dp-step"), 10), 1); paint(true); return; }
+        if (e.target.closest("[data-dp-clear]")) done({ clear: true });
+      });
+      document.addEventListener("mousedown", away, true);
+      document.addEventListener("keydown", keys, true);
+      paint(false);
+      box.querySelector("#dp-text").focus();
+    });
+  };
+
   /* --- sidebar: counts and source states ------------------------------------------------- */
   function setCount(key, n) {
     document.querySelectorAll('[data-count="' + key + '"]').forEach(function (el) {
