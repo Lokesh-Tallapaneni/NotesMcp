@@ -1416,3 +1416,26 @@ def _show_done(seeded: Seeded) -> dict[str, object]:
 async def test_show_done_reveals_finished_tasks_and_hides_them_again(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _show_done(seeded))
     assert out == {"hidden": 0, "shown": True, "hidden_again": True}
+
+
+def _assigned_filter(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        out["all"] = page.locator(".task[data-id]").count()
+        page.get_by_label("Assigned to me").check()
+        out["mine"] = page.locator(".task[data-id]").count()
+        page.get_by_label("Assigned to me").uncheck()
+        out["back"] = page.locator(".task[data-id]").count()
+        browser.close()
+    return out
+
+
+async def test_assigned_to_me_narrows_the_task_list(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _assigned_filter(seeded))
+    assert int(out["all"]) > int(out["mine"])  # type: ignore[call-overload]
+    assert out["back"] == out["all"]
