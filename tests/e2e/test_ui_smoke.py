@@ -1624,3 +1624,47 @@ async def test_insights_open_work_pivot_totals_match_the_task_list(seeded: Seede
     assert out["csv_head"] == "Source,Overdue,Waiting,Ready,Total"
     assert int(out["csv_rows"]) == int(out["source_rows"]) + 1  # type: ignore[call-overload]
     assert out["quarter_pressed"] == "true"
+
+
+def _project_page(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        proj = page.request.post(
+            f"{base}/api/create-project", data={"name": "Revamp"}, headers=hdr
+        ).json()["id"]
+        ids = {
+            t: page.request.post(
+                f"{base}/api/items",
+                data={"title": t, "is_task": True, "project_id": proj},
+                headers=hdr,
+            ).json()["id"]
+            for t in ("Contract", "Rollout")
+        }
+        page.request.post(
+            f"{base}/api/add-dependency",
+            data={"blocker_id": ids["Contract"], "blocked_id": ids["Rollout"]},
+            headers=hdr,
+        )
+        page.goto(f"{base}/projects")
+        page.get_by_role("link", name="Revamp").click()
+        page.locator("#title", has_text="Revamp").wait_for()
+        out["url"] = page.url.endswith(f"/projects/{proj}")
+        page.locator("#blocking a", has_text="Contract").wait_for()
+        out["tiles"] = page.locator("#tiles").inner_text()
+        out["tasks"] = page.locator("#tasks .row").count()
+        page.goto(f"{base}/projects/01NOSUCHPROJECT0000000000")
+        page.locator("#error").wait_for(state="visible")
+        out["error"] = page.locator("#error").inner_text()
+        browser.close()
+    return out
+
+
+async def test_a_project_page_opens_from_the_list_and_shows_its_work(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _project_page(seeded))
+    assert out["url"] is True and out["tasks"] == 2
+    assert "Waiting" in str(out["tiles"]) and "of 2" in str(out["tiles"])
+    assert "not found" in str(out["error"])

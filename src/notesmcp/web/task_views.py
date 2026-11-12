@@ -12,6 +12,7 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
+from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, longest_waiting_chain, open_blockers
 
 TASK_ROW_CAP = 2000
@@ -335,3 +336,45 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
         out["placeholder"] = bool(raw.get("is_placeholder"))
     out["status"] = "placeholder" if out["placeholder"] else _status(row, waiting, now)
     return out
+
+
+async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any]:
+    """One project's counts, the tasks holding it up, what is due next and its notes."""
+    project = await agg.cache.get_project_row(project_id)
+    if project is None:
+        raise NotFoundError(f"project not found: {project_id}")
+    now = datetime.now(UTC)
+    rows = await agg.cache.find_item_rows(
+        project_id=project_id, include_snoozed=True, limit=TASK_ROW_CAP, order_by="due", order="asc"
+    )
+    graph = await agg.relationship_graph()
+    names = {project_id: str(project["name"])}
+    tags = await _tag_names(agg, [str(r["id"]) for r in rows])
+    tasks = [
+        _task_row(r, graph=graph, projects=names, tags=tags, now=now) for r in rows if r["is_task"]
+    ]
+    open_tasks = [t for t in tasks if not t["done"]]
+    dated = sorted((t for t in open_tasks if t["due_at"]), key=lambda t: str(t["due_at"]))
+    return {
+        "project": {
+            "id": project_id,
+            "name": project["name"],
+            "archived": bool(project["archived"]),
+        },
+        "counts": {
+            "done": sum(1 for t in tasks if t["done"]),
+            "total": len(tasks),
+            "overdue": sum(1 for t in open_tasks if t["status"] == "overdue"),
+            "waiting": sum(1 for t in open_tasks if t["status"] == "waiting"),
+        },
+        "blocking": sorted(
+            (t for t in open_tasks if t["holds_up"]), key=lambda t: -int(t["holds_up"])
+        )[:5],
+        "next_due": dated[:5],
+        "tasks": open_tasks,
+        "notes": [
+            {"id": str(r["id"]), "title": r["title"], "updated_at": r["updated_at"]}
+            for r in rows
+            if not r["is_task"] and not r["archived"]
+        ],
+    }
