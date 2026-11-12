@@ -654,3 +654,45 @@ def _reschedule_with_keyboard(seeded: Seeded) -> dict[str, object]:
 async def test_upcoming_d_key_picks_a_new_date_for_the_focused_task(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _reschedule_with_keyboard(seeded))
     assert out["moved_to"] == out["expected"]
+
+
+def _edit_note_in_place(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Draft", "body": "first"}, headers=hdr
+        ).json()["id"]
+        page.goto(f"{base}/notes?note={made}")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-title").fill("")
+        page.get_by_role("button", name="Save").click()
+        out["empty_title"] = page.locator("#note-err").inner_text()
+        page.locator("#note-title").fill("Final")
+        page.locator("#note-body").fill("## Plan\n\nship it")
+        page.get_by_role("button", name="Save").click()
+        page.locator(".note-title", has_text="Final").wait_for()
+        out["heading"] = page.locator("#note-pane .body h2").inner_text()
+        stored = page.request.get(f"{base}/api/items/{made}", headers=hdr).json()["item"]
+        out["stored"] = (stored["title"], stored["body"])
+        page.get_by_role("button", name="Edit", exact=True).click()
+        page.locator("#note-body").fill("my unsaved change")
+        page.request.patch(f"{base}/api/items/{made}", data={"body": "someone else"}, headers=hdr)
+        page.get_by_role("button", name="Save").click()
+        page.locator("#note-err", has_text="Someone changed").wait_for()
+        out["conflict"] = True
+        page.get_by_role("button", name="Cancel").click()
+        page.locator("#note-pane .body", has_text="someone else").wait_for()
+        out["after_cancel"] = page.locator("#note-pane .body").inner_text().strip()
+        browser.close()
+    return out
+
+
+async def test_a_note_can_be_edited_in_place_with_conflict_protection(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _edit_note_in_place(seeded))
+    assert out["empty_title"] == "Title cannot be empty."
+    assert out["heading"] == "Plan" and out["stored"] == ("Final", "## Plan\n\nship it")
+    assert out["conflict"] is True and out["after_cancel"] == "someone else"
