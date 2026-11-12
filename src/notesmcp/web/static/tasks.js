@@ -24,11 +24,13 @@
       return (t.title + " " + (t.project || "") + " " + t.tags.map(function (x) { return "#" + x; }).join(" ")).toLowerCase().indexOf(q) !== -1;
     });
     if (state.order === "due") rows.sort(function (a, b) { return (a.due_at || "9999") < (b.due_at || "9999") ? -1 : (a.due_at || "9999") > (b.due_at || "9999") ? 1 : 0; });
+    else if (state.order === "priority") rows.sort(function (a, b) { return RANK[a.priority || "none"] - RANK[b.priority || "none"]; });
     else if (state.order === "title") rows.sort(function (a, b) { return a.title.localeCompare(b.title); });
     return rows;
   }
 
-  var ORDERS = [["default", "Default"], ["due", "Due date"], ["title", "Title"]];
+  var RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
+  var ORDERS = [["default", "Default"], ["due", "Due date"], ["priority", "Priority"], ["title", "Title"]];
   var GROUPS = [["project", "Project"], ["status", "Status"], ["due", "Due"], ["none", "None"]];
   function opts(attr, list, cur) {
     return '<div class="sheet-opts">' + list.map(function (o) { return '<button type="button" class="chip" ' + attr + '="' + NM.esc(o[0]) + '" aria-pressed="' + (cur === o[0]) + '">' + NM.esc(o[1]) + "</button>"; }).join("") + "</div>";
@@ -90,6 +92,7 @@
   }
   function subline(t) {
     var bits = [];
+    if (t.priority) bits.push(NM.priorityChip(t.priority));
     if (t.status === "overdue") bits.push('<span class="due-over">' + t.days_overdue + " day" + (t.days_overdue === 1 ? "" : "s") + " overdue</span>");
     if (t.status === "waiting") bits.push('<span class="due-wait">Waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) bits.push("holds up " + t.holds_up);

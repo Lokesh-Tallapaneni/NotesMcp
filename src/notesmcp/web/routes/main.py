@@ -29,6 +29,7 @@ from notesmcp.web.routes import (
     links,
     palette,
     pins,
+    priorities,
     project_updates,
     projects,
     queries,
@@ -65,6 +66,7 @@ router.include_router(agent_rules.router)
 router.include_router(archive.router)
 router.include_router(attachments.router)
 router.include_router(pins.router)
+router.include_router(priorities.router)
 router.include_router(saved_views.router)
 router.include_router(project_updates.router)
 router.include_router(dates.router)

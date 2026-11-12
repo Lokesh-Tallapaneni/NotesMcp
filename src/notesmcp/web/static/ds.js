@@ -298,17 +298,24 @@
 
   /* --- quick add: read dates and #tags as you type; click a highlight to undo it ---------------- */
   var DATE_WORD = /(?:^|\s)(today|tomorrow|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)(?=\s|$)/i;
+  var PRIORITY_WORD = /(?:^|\s)!(urgent|high|medium|low)(?=\s|$)/i;
+  NM.PRIORITIES = [["urgent", "Urgent"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]];
+  NM.priorityChip = function (level) {
+    return level ? '<span class="prio prio-' + level + '">' + level.charAt(0).toUpperCase() + level.slice(1) + "</span>" : "";
+  };
   NM.parseCapture = function (raw, ignored) {
     ignored = ignored || [];
-    var tags = [], title = raw, dateWord = null;
+    var tags = [], title = raw, dateWord = null, priority = null;
     (raw.match(/#[\w-]+/g) || []).forEach(function (t) {
       var name = t.slice(1).toLowerCase();
       if (ignored.indexOf("#" + name) === -1 && tags.indexOf(name) === -1) tags.push(name);
     });
     tags.forEach(function (t) { title = title.replace(new RegExp("\\s*#" + t + "(?![\\w-])", "i"), ""); });
+    var pm = title.match(PRIORITY_WORD);
+    if (pm && ignored.indexOf("!" + pm[1].toLowerCase()) === -1) { priority = pm[1].toLowerCase(); title = title.replace(PRIORITY_WORD, " "); }
     var m = title.match(DATE_WORD);
     if (m && ignored.indexOf(m[1].toLowerCase()) === -1) { dateWord = m[1].toLowerCase(); title = title.replace(DATE_WORD, " "); }
-    return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord };
+    return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord, priority: priority };
   };
   NM.dateFor = function (word) {
     return NM.api("/api/parse-date?text=" + encodeURIComponent(word)).then(function (r) { return r.ok ? r : null; });
@@ -324,7 +331,8 @@
     function paintChips() {
       var mine = ++seq, p = NM.parseCapture(form.elements.title.value, ignored);
       parsed = { title: p.title, tags: p.tags, due: null };
-      var chips = p.tags.map(function (t) { return '<button type="button" class="chip" data-ignore="#' + NM.esc(t) + '" aria-label="Undo tag ' + NM.esc(t) + '">Tag ' + NM.esc(t) + " ×</button>"; });
+      var chips = p.priority ? ['<button type="button" class="chip" data-ignore="!' + p.priority + '" aria-label="Undo priority ' + p.priority + '">Priority ' + p.priority + " ×</button>"] : [];
+      chips = chips.concat(p.tags.map(function (t) { return '<button type="button" class="chip" data-ignore="#' + NM.esc(t) + '" aria-label="Undo tag ' + NM.esc(t) + '">Tag ' + NM.esc(t) + " ×</button>"; }));
       if (!p.dateWord) { chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length; return; }
       NM.dateFor(p.dateWord).then(function (r) {
         if (mine !== seq) return;
@@ -361,8 +369,9 @@
       }
       var p = NM.parseCapture(title, ignored), body = { title: p.title || title, body: form.elements.body.value, is_task: form.elements.kind.value === "task" };
       if (p.tags.length) body.tags = p.tags;
+      var level = p.priority;
       var withDue = p.dateWord && parsed && parsed.due ? Promise.resolve(parsed.due) : Promise.resolve(null);
-      withDue.then(function (due) { return NM.api("/api/items", { body: body }).then(function (made) { return due ? NM.api("/api/items/" + made.id, { method: "PATCH", body: { due: due } }).then(function () { return made; }) : made; }); })
+      withDue.then(function (due) { return NM.api("/api/items", { body: body }).then(function (made) { return due ? NM.api("/api/items/" + made.id, { method: "PATCH", body: { due: due } }).then(function () { return made; }) : made; }).then(function (made) { return level ? NM.api("/api/items/" + made.id + "/priority", { body: { level: level } }).then(function () { return made; }) : made; }); })
         .then(function (item) {
           dlg.close();
           NM.toast('Created "' + item.title + '"', function () {

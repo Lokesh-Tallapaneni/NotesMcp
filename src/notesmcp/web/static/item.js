@@ -65,6 +65,7 @@
     $("meta").innerHTML = "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" +
       "<div><dt>Due</dt><dd>" + (local ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog" style="height:28px">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" +
       "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note") + "</dd></div>" +
+      "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="height:28px;width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" +
       (v.project_name ? "<div><dt>Project</dt><dd>" + NM.esc(v.project_name) + "</dd></div>" : "") +
       "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>";
     $("saved").textContent = v.last_changed ? "Last changed by " + v.last_changed.actor + " " + NM.ago(v.last_changed.at) : "";
@@ -175,6 +176,11 @@
       if (!c) return;
       save(c.clear ? { clear_due: true } : { due: new Date(c.date + "T12:00:00Z").toISOString() }, c.clear ? "Due date cleared" : "Due date saved");
     });
+  });
+  document.addEventListener("change", function (e) {
+    if (e.target.id !== "prio-sel") return;
+    var level = e.target.value;
+    NM.api("/api/items/" + v.item.id + "/priority", { body: { level: level } }).then(function (r) { v.priority = r.priority; NM.toast(r.priority ? "Priority " + r.priority : "Priority cleared"); }).catch(function (err) { NM.toast(err.message); e.target.value = v.priority || "none"; });
   });
   document.addEventListener("click", function (e) {
     var rm = e.target.closest("[data-rmtag]");

@@ -57,6 +57,7 @@ def _task_row(
     projects: dict[str, str],
     tags: dict[str, list[str]],
     now: datetime,
+    priorities: dict[str, str],
 ) -> dict[str, Any]:
     item_id = str(row["id"])
     waiting = len(open_blockers(graph, item_id))
@@ -76,6 +77,7 @@ def _task_row(
         "waiting_on": waiting,
         "holds_up": holds_up,
         "tags": tags.get(item_id, []),
+        "priority": priorities.get(item_id),
         "updated_at": row["updated_at"],
     }
 
@@ -94,7 +96,11 @@ async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> d
     graph = await agg.relationship_graph()
     projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
     tags = await _tag_names(agg, [str(r["id"]) for r in rows])
-    items = [_task_row(r, graph=graph, projects=projects, tags=tags, now=now) for r in rows]
+    priorities = await agg.cache.get_priorities([str(r["id"]) for r in rows])
+    items = [
+        _task_row(r, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities)
+        for r in rows
+    ]
     counts: dict[str, int] = defaultdict(int)
     for it in items:
         counts["all"] += 1
@@ -126,7 +132,11 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
         is_task=True, done=False, limit=NO_LIMIT, include_snoozed=True, order_by="due", order="asc"
     )
     tags = await _tag_names(agg, [str(r["id"]) for r in open_rows])
-    rows = [_task_row(r, graph=graph, projects=projects, tags=tags, now=now) for r in open_rows]
+    priorities = await agg.cache.get_priorities([str(r["id"]) for r in open_rows])
+    rows = [
+        _task_row(r, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities)
+        for r in open_rows
+    ]
 
     def due_between(row: dict[str, Any], lo: datetime, hi: datetime) -> bool:
         due = _parse(row["due_at"])
@@ -309,6 +319,7 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
         "days_overdue": _days_overdue(row, now),
         "placeholder": False,
         "remote_attachments": [],
+        "priority": None,
     }
     waiting = len(view.blockers)
     out["rendered_body"] = render_markdown(item.body, None)
@@ -338,6 +349,7 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
         out["external_id"] = raw.get("external_id") or ""
         out["source"] = raw.get("source") or "local"
         out["placeholder"] = bool(raw.get("is_placeholder"))
+        out["priority"] = (await svc.cache.get_priorities([item_id])).get(item_id)
         out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
     out["status"] = "placeholder" if out["placeholder"] else _status(row, waiting, now)
     return out
@@ -355,8 +367,11 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
     graph = await agg.relationship_graph()
     names = {project_id: str(project["name"])}
     tags = await _tag_names(agg, [str(r["id"]) for r in rows])
+    priorities = await agg.cache.get_priorities([str(r["id"]) for r in rows])
     tasks = [
-        _task_row(r, graph=graph, projects=names, tags=tags, now=now) for r in rows if r["is_task"]
+        _task_row(r, graph=graph, projects=names, tags=tags, now=now, priorities=priorities)
+        for r in rows
+        if r["is_task"]
     ]
     open_tasks = [t for t in tasks if not t["done"]]
     dated = sorted((t for t in open_tasks if t["due_at"]), key=lambda t: str(t["due_at"]))

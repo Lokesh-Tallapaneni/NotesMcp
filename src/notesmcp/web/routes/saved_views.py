@@ -18,7 +18,7 @@ MAX_VIEWS = 30
 MAX_NAME = 60
 TABS = {"all", "overdue", "today", "waiting", "nodue"}
 GROUPS = {"project", "status", "due", "none"}
-ORDERS = {"default", "due", "title"}
+ORDERS = {"default", "due", "priority", "title"}
 
 
 def _clean_state(raw: dict[str, Any]) -> dict[str, Any]:

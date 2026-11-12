@@ -494,6 +494,21 @@ kbd {
 .tag {
   color: var(--ink-3);
 }
+.prio {
+  font-weight: 600;
+}
+.prio-urgent {
+  color: var(--signal);
+}
+.prio-high {
+  color: var(--wait);
+}
+.prio-medium {
+  color: var(--ink);
+}
+.prio-low {
+  color: var(--ink-2);
+}
 .due-over {
   color: var(--signal);
   font-weight: 600;
