@@ -2440,3 +2440,30 @@ def _overdue_banner_contrast(seeded: Seeded) -> dict[str, float]:
 async def test_the_overdue_banner_is_readable_in_light_and_dark(seeded: Seeded) -> None:
     ratios = await asyncio.to_thread(_in_browser_thread, lambda: _overdue_banner_contrast(seeded))
     assert ratios["light"] >= 4.5 and ratios["dark"] >= 4.5, ratios
+
+
+def _dialog_backdrop(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        page.keyboard.press("Control+k")
+        page.locator("#palette").wait_for()
+        out["backdrop"] = page.evaluate(
+            "getComputedStyle(document.getElementById('palette'), '::backdrop').backgroundColor"
+        )
+        out["scope"] = page.locator("#palette-scope").inner_text()
+        box = page.locator("#palette").bounding_box()
+        assert box is not None
+        out["centred"] = abs((box["x"] + box["width"] / 2) - 640) < 4
+        page.keyboard.press("Escape")
+        page.locator("#palette").wait_for(state="hidden")
+        browser.close()
+    return out
+
+
+async def test_the_palette_is_a_centred_modal_with_a_dimmed_backdrop(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _dialog_backdrop(seeded))
+    assert str(out["backdrop"]).startswith("rgba(24, 22, 18") and out["scope"] == "Everything"
+    assert out["centred"] is True
