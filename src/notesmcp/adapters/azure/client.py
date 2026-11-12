@@ -169,17 +169,14 @@ class _AzureClient(HttpClientBase):
         Azure rejects queries that match more than 20,000 items, so callers bound the result with
         ``$top`` and walk the project in ChangedDate order instead.
         """
-        resp = await self.post_json(
+        body = await self._json(
+            "POST",
             "/wit/wiql",
+            what="the WIQL query",
             json={"query": query},
-            **({"params": {"$top": top}} if top is not None else {}),
+            content_type="application/json",
+            params={"$top": top} if top is not None else None,
         )
-        if resp.status_code != 200:
-            raise AdapterError(
-                backend=self._BACKEND,
-                message=f"WIQL query failed: {resp.status_code}",
-            )
-        body = resp.json()
         return [int(w["id"]) for w in body.get("workItems", [])]
 
     async def get_work_items(self, ids: list[int]) -> list[dict[str, Any]]:

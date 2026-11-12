@@ -113,13 +113,7 @@ class _TodoistClient(HttpClientBase):
             data["resource_types"] = json.dumps(resource_types)
         if commands is not None:
             data["commands"] = json.dumps(commands)
-        resp = await self._request("POST", _SYNC_PATH, data=data)
-        if resp.status_code != 200:
-            raise AdapterError(
-                backend=self._BACKEND,
-                message=f"unexpected sync status: {resp.status_code}",
-            )
-        body = resp.json()
+        body = await self._json("POST", _SYNC_PATH, what="the sync endpoint", data=data)
         if not isinstance(body, dict):
             raise AdapterError(
                 backend=self._BACKEND,

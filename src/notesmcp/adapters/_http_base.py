@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from collections.abc import Collection
 from typing import Any, ClassVar
 
 import httpx
 
+from notesmcp.adapters._http_errors import extract_error_message
 from notesmcp.core.errors import AdapterError
 
 logger = logging.getLogger(__name__)
@@ -198,6 +200,35 @@ class HttpClientBase:
                 ),
             )
         return resp
+
+    async def _json(
+        self,
+        method: str,
+        path: str,
+        *,
+        expect: Collection[int] = (200,),
+        what: str | None = None,
+        **request_kwargs: Any,
+    ) -> Any:
+        """Issue a request, require one of ``expect`` as the status, and return the parsed body.
+
+        An unexpected status or a body that is not JSON raises ``AdapterError`` naming ``what``
+        (default: the path) and the upstream message, so every client reports these the same way.
+        """
+        resp = await self._request(method, path, **request_kwargs)
+        label = what or path
+        if resp.status_code not in expect:
+            detail = extract_error_message(resp)
+            raise AdapterError(
+                backend=self._BACKEND,
+                message=f"unexpected status {resp.status_code} for {label}: {detail}",
+            )
+        try:
+            return resp.json()
+        except ValueError as exc:
+            raise AdapterError(
+                backend=self._BACKEND, message=f"{label} returned a body that is not JSON"
+            ) from exc
 
     def _upstream_label(self) -> str:
         return self._DISPLAY_NAME or self._BACKEND
