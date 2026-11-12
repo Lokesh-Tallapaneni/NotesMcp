@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.clock import start_of_day
 from notesmcp.security import api_keys as ak
 
 
@@ -13,9 +14,7 @@ async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
     """Active API keys with their scope, last use and last change (who is connected)."""
     changes = await agg.cache.last_change_by_actor()
     now = datetime.now(UTC)
-    today = await agg.cache.changes_by_actor_since(
-        now.replace(hour=0, minute=0, second=0, microsecond=0)
-    )
+    today = await agg.cache.changes_by_actor_since(start_of_day(now))
     week = await agg.cache.changes_by_actor_since(now - timedelta(days=7))
     keys = [
         {

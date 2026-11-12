@@ -5,32 +5,32 @@ import pytest
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import (
     _check,
-    _ip_allowed,
     _origin_allowed,
     _request_origin,
     build_gate,
+    ip_allowed,
 )
 
 
 def test_ip_allowed_empty_means_all() -> None:
-    assert _ip_allowed("8.8.8.8", ()) is True
+    assert ip_allowed("8.8.8.8", ()) is True
 
 
 def test_ip_allowed_cidr() -> None:
-    assert _ip_allowed("192.168.1.50", ("192.168.1.0/24",)) is True
-    assert _ip_allowed("10.0.0.5", ("192.168.1.0/24",)) is False
+    assert ip_allowed("192.168.1.50", ("192.168.1.0/24",)) is True
+    assert ip_allowed("10.0.0.5", ("192.168.1.0/24",)) is False
 
 
 def test_ip_allowed_invalid_input() -> None:
-    assert _ip_allowed("not-an-ip", ("10.0.0.0/8",)) is False
-    assert _ip_allowed("", ("10.0.0.0/8",)) is False
+    assert ip_allowed("not-an-ip", ("10.0.0.0/8",)) is False
+    assert ip_allowed("", ("10.0.0.0/8",)) is False
 
 
 def test_ip_allowed_multiple_cidrs() -> None:
     cidrs = ("10.0.0.0/8", "172.16.0.0/12")
-    assert _ip_allowed("10.5.5.5", cidrs) is True
-    assert _ip_allowed("172.20.1.1", cidrs) is True
-    assert _ip_allowed("192.168.1.1", cidrs) is False
+    assert ip_allowed("10.5.5.5", cidrs) is True
+    assert ip_allowed("172.20.1.1", cidrs) is True
+    assert ip_allowed("192.168.1.1", cidrs) is False
 
 
 def test_origin_allowed_empty_means_all() -> None:

@@ -34,9 +34,9 @@ async def build_export(agg: AggregatorService) -> dict[str, Any]:
     }
 
 
-def export_filename(now: datetime | None = None) -> str:
+def export_filename() -> str:
     """Timestamped download name."""
-    stamp = (now or datetime.now(UTC)).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     return f"notesmcp-export-{stamp}.json"
 
 

@@ -6,9 +6,27 @@ from datetime import UTC, datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.clock import start_of_day
+from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 
 TASK_ROW_CAP = 2000
+
+
+async def require_item(agg: AggregatorService, item_id: str) -> dict[str, Any]:
+    """The cached item row, or ``NotFoundError``."""
+    row = await agg.cache.get_item_row(item_id)
+    if row is None:
+        raise NotFoundError(f"item not found: {item_id}")
+    return row
+
+
+async def require_project(agg: AggregatorService, project_id: str) -> dict[str, Any]:
+    """The cached project row, or ``NotFoundError``."""
+    row = await agg.cache.get_project_row(project_id)
+    if row is None:
+        raise NotFoundError(f"project not found: {project_id}")
+    return row
 
 
 def parse_time(value: Any) -> datetime | None:
@@ -22,7 +40,7 @@ def task_status(row: dict[str, Any], waiting: int, now: datetime) -> str:
     if row["done"]:
         return "done"
     due = parse_time(row["due_at"])
-    if due is not None and due < now.replace(hour=0, minute=0, second=0, microsecond=0):
+    if due is not None and due < start_of_day(now):
         return "overdue"
     if waiting:
         return "waiting"
@@ -33,8 +51,8 @@ def days_overdue(row: dict[str, Any], now: datetime) -> int:
     due = parse_time(row["due_at"])
     if due is None:
         return 0
-    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    return max(0, (start - due.replace(hour=0, minute=0, second=0, microsecond=0)).days)
+    start = start_of_day(now)
+    return max(0, (start - start_of_day(due)).days)
 
 
 async def tag_names(agg: AggregatorService, ids: list[str]) -> dict[str, list[str]]:

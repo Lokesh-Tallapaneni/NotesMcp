@@ -5,11 +5,11 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import logging
-from collections.abc import Callable
 
 from notesmcp.core.errors import ValidationError
 from notesmcp.credentials.master_key import MasterKey, rotate_to
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.security.middleware import ip_allowed
 from notesmcp.security.settings_store import AppSettings
 
 logger = logging.getLogger(__name__)
@@ -18,35 +18,39 @@ logger = logging.getLogger(__name__)
 class RotationRefused(Exception):
     """A master-key rotation request that must not proceed; ``kind`` says why."""
 
-    def __init__(self, kind: str, field: str) -> None:
+    def __init__(self, kind: str) -> None:
         super().__init__(kind)
         self.kind = kind  # current_mismatch | empty_or_unconfirmed | identical
-        self.field = field
+
+    @property
+    def field(self) -> str:
+        """The form field the refusal is about."""
+        return "current" if self.kind == "current_mismatch" else "new_key"
 
 
 def check_rotation(existing: str | None, *, current: str, new_key: str, confirm: str) -> str:
     """Validate a rotation request and return the cleaned new key."""
     if not existing or not hmac.compare_digest(current.strip().encode(), existing.encode()):
-        raise RotationRefused("current_mismatch", "current")
+        raise RotationRefused("current_mismatch")
     new_key, confirm = new_key.strip(), confirm.strip()
     if not new_key or new_key != confirm:
-        raise RotationRefused("empty_or_unconfirmed", "new_key")
+        raise RotationRefused("empty_or_unconfirmed")
     if new_key == existing:
-        raise RotationRefused("identical", "new_key")
+        raise RotationRefused("identical")
     return new_key
 
 
 async def rotate_master_key(
     store: CredentialStore, *, existing: str | None, current: str, new_key: str, confirm: str
-) -> tuple[MasterKey, int]:
-    """Re-encrypt every credential under a new key, persist it, and return it with the count."""
+) -> MasterKey:
+    """Re-encrypt every credential under a new key, persist it, and return the new key."""
     cleaned = check_rotation(existing, current=current, new_key=new_key, confirm=confirm)
     rotated = await store.rotate_master_key(new_key=cleaned)
     path = rotate_to(new_key=cleaned)
     logger.info(
         "master_key_rotated", extra={"path": str(path), "credentials_re_encrypted": rotated}
     )
-    return MasterKey(value=cleaned, source="file", path=path), rotated
+    return MasterKey(value=cleaned, source="file", path=path)
 
 
 def build_security_settings(
@@ -55,8 +59,7 @@ def build_security_settings(
     allowed_ips: list[str],
     require_master_key_for_dashboard: bool,
     trust_proxy_headers: bool,
-    client_ip: Callable[[bool], str | None],
-    ip_allowed: Callable[[str, tuple[str, ...]], bool],
+    client_ip: str,
 ) -> AppSettings:
     """Validate the access-control form; refuse an IP list that would lock the caller out."""
     ips = tuple(i.strip() for i in allowed_ips if i.strip())
@@ -67,10 +70,10 @@ def build_security_settings(
             raise ValidationError(
                 field="allowed_ips", reason=f"not an IP or CIDR: {entry}"
             ) from exc
-    me = client_ip(trust_proxy_headers)
-    if ips and not ip_allowed(me or "", ips):
+    if ips and not ip_allowed(client_ip, ips):
         raise ValidationError(
-            field="allowed_ips", reason=f"this list would lock you out (you are {me or 'unknown'})"
+            field="allowed_ips",
+            reason=f"this list would lock you out (you are {client_ip or 'unknown'})",
         )
     return AppSettings(
         allowed_origins=tuple(o.strip() for o in allowed_origins if o.strip()),

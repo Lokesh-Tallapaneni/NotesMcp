@@ -22,8 +22,8 @@ from notesmcp.core.errors import (
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
 from notesmcp.security.scope import ScopeError
+from notesmcp.services.guards import NotAggregatorError, UnknownSourceError
 from notesmcp.web import state as app_state
-from notesmcp.web.guards import NotAggregatorError, UnknownSourceError
 
 logger = logging.getLogger(__name__)
 

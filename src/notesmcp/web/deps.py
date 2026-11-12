@@ -25,9 +25,9 @@ from veloce import Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError
+from notesmcp.services.guards import NotAggregatorError
 from notesmcp.services.types import WriteService
 from notesmcp.web import state as app_state
-from notesmcp.web.guards import NotAggregatorError
 
 if TYPE_CHECKING:
     from notesmcp.agents.messaging import EventPublisher

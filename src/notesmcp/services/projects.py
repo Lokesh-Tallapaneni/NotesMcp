@@ -6,10 +6,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import NotFoundError
 from notesmcp.services._shared import (
     TASK_ROW_CAP,
     parse_time,
+    require_project,
     tag_names,
     task_row,
 )
@@ -17,9 +17,7 @@ from notesmcp.services._shared import (
 
 async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any]:
     """One project's counts, the tasks holding it up, what is due next and its notes."""
-    project = await agg.cache.get_project_row(project_id)
-    if project is None:
-        raise NotFoundError(f"project not found: {project_id}")
+    project = await require_project(agg, project_id)
     now = datetime.now(UTC)
     rows = await agg.cache.find_item_rows(
         project_id=project_id, include_snoozed=True, limit=TASK_ROW_CAP, order_by="due", order="asc"

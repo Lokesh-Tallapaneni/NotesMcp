@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.errors import NotFoundError
+from notesmcp.services._shared import require_item
 
 
 async def pinned_ids(agg: AggregatorService) -> list[str]:
@@ -13,8 +13,7 @@ async def pinned_ids(agg: AggregatorService) -> list[str]:
 
 async def pin(agg: AggregatorService, item_id: str) -> None:
     """Pin an item (a no-op when already pinned)."""
-    if await agg.cache.get_item_row(item_id) is None:
-        raise NotFoundError(f"item not found: {item_id}")
+    await require_item(agg, item_id)
     await agg.cache.pin_item(item_id)
 
 

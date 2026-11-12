@@ -19,9 +19,13 @@ class ItemPage:
     """One page of items plus how to fetch the next."""
 
     items: list[Item]
-    has_more: bool
     next_offset: int | None
     next_cursor: str | None
+
+    @property
+    def has_more(self) -> bool:
+        """Whether another page exists."""
+        return self.next_offset is not None
 
 
 def validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
@@ -125,7 +129,6 @@ async def find_items_page(
     )
     return ItemPage(
         items=items,
-        has_more=has_more,
         next_offset=(offset + len(items)) if has_more else None,
         next_cursor=next_cursor,
     )

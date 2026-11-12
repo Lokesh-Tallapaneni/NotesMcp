@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.services.sources import source_state
 from notesmcp.services.types import WriteService
 
 _VOCABULARY_ROWS = 2000
@@ -49,7 +50,7 @@ async def searched_sources(svc: WriteService, only: str | None) -> list[Searched
     for card in await svc.list_sources():
         if card.unconfigured or (only is not None and card.name != only):
             continue
-        state = {"red": "failing", "amber": "stale"}.get(card.health, "ok")
+        state = source_state(card.health)
         out.append(
             SearchedSource(
                 name=str(card.name), state=state, last_sync_age_secs=card.last_sync_age_secs

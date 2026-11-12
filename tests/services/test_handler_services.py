@@ -223,8 +223,7 @@ def _security(**overrides: object):
         "allowed_ips": ["10.0.0.0/8", " "],
         "require_master_key_for_dashboard": True,
         "trust_proxy_headers": False,
-        "client_ip": lambda trust: "10.1.2.3",
-        "ip_allowed": lambda me, ips: me.startswith("10."),
+        "client_ip": "10.1.2.3",
     }
     args.update(overrides)
     return settings.build_security_settings(**args)  # type: ignore[arg-type]
@@ -242,11 +241,11 @@ def test_a_malformed_ip_is_rejected() -> None:
 
 def test_an_ip_list_that_locks_the_caller_out_is_rejected() -> None:
     with pytest.raises(ValidationError, match="lock you out"):
-        _security(client_ip=lambda trust: "192.168.0.9")
+        _security(client_ip="192.168.0.9")
 
 
 def test_an_empty_ip_list_never_locks_anyone_out() -> None:
-    assert _security(allowed_ips=[], client_ip=lambda trust: "192.168.0.9").allowed_ips == ()
+    assert _security(allowed_ips=[], client_ip="192.168.0.9").allowed_ips == ()
 
 
 def test_the_aggregator_guard_names_what_needs_it() -> None:
@@ -255,3 +254,61 @@ def test_the_aggregator_guard_names_what_needs_it() -> None:
 
     with pytest.raises(NotAggregatorError, match="cursor paging"):
         require_aggregator(object.__new__(ItemService), what="cursor paging")
+
+
+# ---------------------------------------------------------------- shared helpers
+
+
+@pytest.mark.parametrize(
+    ("health", "state"),
+    [("green", "ok"), ("amber", "stale"), ("red", "failing"), ("anything-else", "ok")],
+)
+def test_source_state_maps_every_health_light(health: str, state: str) -> None:
+    from notesmcp.services.sources import source_state
+
+    assert source_state(health) == state
+
+
+def test_start_of_day_keeps_the_timezone_and_drops_the_time() -> None:
+    from datetime import UTC, datetime
+
+    from notesmcp.core.clock import start_of_day
+
+    moment = datetime(2031, 5, 6, 17, 45, 12, 999, tzinfo=UTC)
+    assert start_of_day(moment) == datetime(2031, 5, 6, tzinfo=UTC)
+
+
+async def test_require_item_and_project_return_the_row_or_say_not_found(
+    agg: AggregatorService,
+) -> None:
+    from notesmcp.core.errors import NotFoundError
+    from notesmcp.services._shared import require_item, require_project
+
+    item = await agg.add_item(title="Row", is_task=True)
+    project = await agg.create_project("Proj")
+    assert (await require_item(agg, str(item.id)))["title"] == "Row"
+    assert (await require_project(agg, str(project.id)))["name"] == "Proj"
+    with pytest.raises(NotFoundError, match="item not found"):
+        await require_item(agg, "01JZZZZZZZZZZZZZZZZZZZZZZZ")
+    with pytest.raises(NotFoundError, match="project not found"):
+        await require_project(agg, "01JZZZZZZZZZZZZZZZZZZZZZZZ")
+
+
+@pytest.mark.parametrize(
+    ("kind", "field"),
+    [
+        ("current_mismatch", "current"),
+        ("empty_or_unconfirmed", "new_key"),
+        ("identical", "new_key"),
+    ],
+)
+def test_a_rotation_refusal_knows_which_field_it_is_about(kind: str, field: str) -> None:
+    assert settings.RotationRefused(kind).field == field
+
+
+async def test_a_paged_listing_knows_whether_another_page_exists(agg: AggregatorService) -> None:
+    for n in range(3):
+        await agg.add_item(title=f"P{n}", is_task=True)
+    first = await _find(agg, limit=2)
+    last = await _find(agg, limit=2, offset=2)
+    assert first.has_more is True and last.has_more is False

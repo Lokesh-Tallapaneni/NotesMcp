@@ -85,7 +85,7 @@ def _client_ip(request: Request, *, trust_proxy: bool) -> str:
     return host
 
 
-def _ip_allowed(ip: str, allowed_cidrs: tuple[str, ...]) -> bool:
+def ip_allowed(ip: str, allowed_cidrs: tuple[str, ...]) -> bool:
     if not allowed_cidrs:
         return True
     if not ip:
@@ -147,7 +147,7 @@ def _check(request: Request, cfg: AppSettings) -> None:
     """Raise Forbidden or SessionExpired if `request` fails any active check."""
     path = request.url.path
     ip = _client_ip(request, trust_proxy=cfg.trust_proxy_headers)
-    if not _ip_allowed(ip, cfg.allowed_ips):
+    if not ip_allowed(ip, cfg.allowed_ips):
         raise Forbidden(reason="ip_not_allowed")
     if not _origin_allowed(_request_origin(request), cfg.allowed_origins):
         raise Forbidden(reason="origin_not_allowed")

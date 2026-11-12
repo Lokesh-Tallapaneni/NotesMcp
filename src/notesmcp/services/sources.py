@@ -51,6 +51,11 @@ class HealthReport:
     not_configured: list[str]
 
 
+def source_state(health: str) -> str:
+    """Map a source card's health light to the state word the UI and API use."""
+    return {"red": "failing", "amber": "stale"}.get(health, "ok")
+
+
 def _age_label(secs: int | None) -> str | None:
     if secs is None:
         return None
@@ -98,7 +103,7 @@ async def health_report(agg: AggregatorService) -> HealthReport:
         if card.unconfigured:
             states[card.name] = "not_configured"
         else:
-            states[card.name] = {"red": "failing", "amber": "stale"}.get(card.health, "ok")
+            states[card.name] = source_state(card.health)
     bad = any(s in {"failing", "stale"} for s in states.values())
     return HealthReport(
         status="degraded" if bad else "ready",
