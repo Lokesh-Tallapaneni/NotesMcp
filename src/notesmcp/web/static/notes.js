@@ -43,10 +43,23 @@
   function editor(v) {
     var i = v.item;
     $("note-pane").innerHTML = bar(v, i.id).replace('<button type="button" class="btn" data-note-edit>Edit</button>', "") +
-      '<form class="doc" id="note-form"><label class="sr-only" for="note-title">Title</label><input class="field note-title-in" id="note-title" value="' + NM.esc(i.title) + '" autocomplete="off"><label class="sr-only" for="note-body">Note (Markdown)</label><textarea class="field note-body-in" id="note-body" spellcheck="true">' + NM.esc(i.body || "") + '</textarea><div id="note-err" class="due-over" role="alert"></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-note-cancel>Cancel</button></div></form>';
+      '<form class="doc" id="note-form"><label class="sr-only" for="note-title">Title</label><input class="field note-title-in" id="note-title" value="' + NM.esc(i.title) + '" autocomplete="off"><label class="sr-only" for="note-body">Note (Markdown)</label><textarea class="field note-body-in" id="note-body" spellcheck="true">' + NM.esc(i.body || "") + '</textarea><div class="note-tools" role="toolbar" aria-label="Insert"><button type="button" class="btn" data-insert="[[" aria-label="Link to an item or note">[[</button><button type="button" class="btn" data-insert="- [ ] " aria-label="Add a checkbox">&#9745;</button><button type="button" class="btn" data-insert="#" aria-label="Add a tag">#</button><button type="button" class="btn" data-insert="@" aria-label="Mention">@</button></div><div id="note-err" class="due-over" role="alert"></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-note-cancel>Cancel</button></div></form>';
     $("note-body").focus();
     wirePicker($("note-body"));
   }
+
+  function insertAtCursor(area, text) {
+    var start = area.selectionStart, end = area.selectionEnd, value = area.value;
+    var line = text === "- [ ] " && start > 0 && value.charAt(start - 1) !== "\n" ? "\n" : "";
+    area.value = value.slice(0, start) + line + text + value.slice(end);
+    area.selectionStart = area.selectionEnd = start + line.length + text.length;
+    area.focus();
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-insert]");
+    if (b && $("note-body")) { e.preventDefault(); insertAtCursor($("note-body"), b.getAttribute("data-insert")); }
+  });
 
   /* ---------------- link picker: typing [[ suggests items and offers to create a note ---------------- */
   var picker = { box: null, opts: [], at: 0, start: -1, timer: null, seq: 0 };

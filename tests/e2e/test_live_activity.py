@@ -1,3 +1,4 @@
+# ruff: noqa: F811
 """Activity, Archive and Item history against real recorded changes (nothing stubbed)."""
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ AGENT = Actor(prefix="nmk_laptop", label="claude-laptop", scope="write")
 H = {"X-Requested-With": "NotesMCP"}
 
 
-async def _make_history(seeded: Seeded) -> dict[str, str]:  # noqa: F811
+async def _make_history(seeded: Seeded) -> dict[str, str]:
     """An agent edit, an agent archive, a refused write from a read-only key and a human edit."""
     svc = seeded.svc
     edited = await svc.add_item(title="Edited by an agent", is_task=True)
@@ -45,7 +46,7 @@ async def _make_history(seeded: Seeded) -> dict[str, str]:  # noqa: F811
     }
 
 
-def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:  # noqa: F811
+def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
     out: dict[str, object] = {}
     base = seeded.base_url
     with sync_api.sync_playwright() as pw:
@@ -79,7 +80,7 @@ def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:  # noqa
     return out
 
 
-async def test_activity_filters_and_exports_real_changes(seeded: Seeded) -> None:  # noqa: F811
+async def test_activity_filters_and_exports_real_changes(seeded: Seeded) -> None:
     ids = await _make_history(seeded)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _activity(seeded, ids))
     assert out["refused_status"] == 403
@@ -94,7 +95,7 @@ async def test_activity_filters_and_exports_real_changes(seeded: Seeded) -> None
     assert len(csv_lines) == 2 and "Finished by you" in csv_lines[1]  # type: ignore[arg-type,index]
 
 
-def _archive_and_history(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:  # noqa: F811
+def _archive_and_history(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
     out: dict[str, object] = {}
     base = seeded.base_url
     with sync_api.sync_playwright() as pw:
@@ -117,7 +118,7 @@ def _archive_and_history(seeded: Seeded, ids: dict[str, str]) -> dict[str, objec
     return out
 
 
-async def test_archive_and_item_history_attribute_real_agent_changes(seeded: Seeded) -> None:  # noqa: F811
+async def test_archive_and_item_history_attribute_real_agent_changes(seeded: Seeded) -> None:
     ids = await _make_history(seeded)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_and_history(seeded, ids))
     assert str(out["archived_by"]).endswith("claude-laptop")
@@ -127,7 +128,7 @@ async def test_archive_and_item_history_attribute_real_agent_changes(seeded: See
     assert len(out["agents"]) == 1 and "claude-laptop" in out["agents"][0]  # type: ignore[arg-type,index]
 
 
-def _inbox_keys(seeded: Seeded, titles: dict[str, str]) -> dict[str, object]:  # noqa: F811
+def _inbox_keys(seeded: Seeded, titles: dict[str, str]) -> dict[str, object]:
     out: dict[str, object] = {}
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
@@ -152,7 +153,7 @@ def _inbox_keys(seeded: Seeded, titles: dict[str, str]) -> dict[str, object]:  #
     return out
 
 
-async def test_inbox_keys_keep_and_revert_real_agent_changes(seeded: Seeded) -> None:  # noqa: F811
+async def test_inbox_keys_keep_and_revert_real_agent_changes(seeded: Seeded) -> None:
     svc = seeded.svc
     first = await svc.add_item(title="Original one", is_task=True)
     second = await svc.add_item(title="Original two", is_task=True)
@@ -170,7 +171,7 @@ async def test_inbox_keys_keep_and_revert_real_agent_changes(seeded: Seeded) -> 
     assert len(kept) == 1 and len(reverted) == 1
 
 
-def _mobile_inbox(seeded: Seeded) -> dict[str, object]:  # noqa: F811
+def _mobile_inbox(seeded: Seeded) -> dict[str, object]:
     out: dict[str, object] = {}
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
@@ -197,7 +198,7 @@ def _mobile_inbox(seeded: Seeded) -> dict[str, object]:  # noqa: F811
     return out
 
 
-async def test_mobile_inbox_stacks_accept_and_revert_under_the_change(seeded: Seeded) -> None:  # noqa: F811
+async def test_mobile_inbox_stacks_accept_and_revert_under_the_change(seeded: Seeded) -> None:
     svc = seeded.svc
     item = await svc.add_item(title="Original", is_task=True)
     with acting_as(AGENT):
@@ -213,7 +214,7 @@ async def test_mobile_inbox_stacks_accept_and_revert_under_the_change(seeded: Se
     }
 
 
-def _mobile_item(seeded: Seeded, item_id: str) -> dict[str, object]:  # noqa: F811
+def _mobile_item(seeded: Seeded, item_id: str) -> dict[str, object]:
     out: dict[str, object] = {}
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
@@ -237,7 +238,7 @@ def _mobile_item(seeded: Seeded, item_id: str) -> dict[str, object]:  # noqa: F8
     return out
 
 
-async def test_mobile_item_has_a_bottom_action_bar_and_nothing_overlaps(seeded: Seeded) -> None:  # noqa: F811
+async def test_mobile_item_has_a_bottom_action_bar_and_nothing_overlaps(seeded: Seeded) -> None:
     item = await seeded.svc.add_item(title="Phone item", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_item(seeded, str(item.id)))
     assert out["bar_above_tabbar"] and out["bar_full_width"] and out["menu_clear_of_bar"]
@@ -245,7 +246,7 @@ async def test_mobile_item_has_a_bottom_action_bar_and_nothing_overlaps(seeded: 
     assert "Complete" in out["actions"] and "Archive" in out["actions"]  # type: ignore[operator]
 
 
-def _mobile_map(seeded: Seeded) -> dict[str, object]:  # noqa: F811
+def _mobile_map(seeded: Seeded) -> dict[str, object]:
     out: dict[str, object] = {}
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
@@ -269,7 +270,7 @@ def _mobile_map(seeded: Seeded) -> dict[str, object]:  # noqa: F811
 
 
 async def test_mobile_map_defaults_to_the_list_and_says_the_graph_needs_room(
-    seeded: Seeded,  # noqa: F811
+    seeded: Seeded,
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_map(seeded))
     assert out["list_default"] and out["note"] and out["graph_button_hidden"], out
@@ -277,7 +278,7 @@ async def test_mobile_map_defaults_to_the_list_and_says_the_graph_needs_room(
     assert out["no_overflow"] and out["desktop_graph"], out
 
 
-def _mobile_notes(seeded: Seeded, note_id: str) -> dict[str, object]:  # noqa: F811
+def _mobile_notes(seeded: Seeded, note_id: str) -> dict[str, object]:
     out: dict[str, object] = {}
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
@@ -313,9 +314,80 @@ def _mobile_notes(seeded: Seeded, note_id: str) -> dict[str, object]:  # noqa: F
     return out
 
 
-async def test_mobile_notes_show_the_list_then_a_full_screen_reader(seeded: Seeded) -> None:  # noqa: F811
+async def test_mobile_notes_show_the_list_then_a_full_screen_reader(seeded: Seeded) -> None:
     note = await seeded.svc.add_item(
         title="Meeting kickoff", body="Decisions go here.", is_task=False
     )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_notes(seeded, str(note.id)))
     assert all(out.values()), out
+
+
+def _editor_toolbar(seeded: Seeded, note_id: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes?note={note_id}")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        area = page.locator("#note-body")
+        area.wait_for()
+        area.fill("Plan")
+        area.evaluate("e => { e.focus(); e.setSelectionRange(e.value.length, e.value.length); }")
+        page.get_by_role("button", name="Add a checkbox").click()
+        page.keyboard.type("write the draft")
+        page.get_by_role("button", name="Add a tag").click()
+        page.keyboard.type("q4")
+        out["text"] = area.input_value()
+        page.get_by_role("button", name="Link to an item or note").click()
+        page.keyboard.type("Toolb")
+        page.get_by_role("listbox", name="Link to an item or note").wait_for()
+        out["picker_opened"] = True
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Save").click()
+        page.locator("#note-pane .body input[type=checkbox]").wait_for()
+        out["rendered_checkbox"] = page.locator("#note-pane .body input[type=checkbox]").count()
+        browser.close()
+    return out
+
+
+async def test_the_note_editor_toolbar_inserts_text_at_the_cursor(seeded: Seeded) -> None:
+    note = await seeded.svc.add_item(title="Toolbar note", body="start", is_task=False)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _editor_toolbar(seeded, str(note.id)))
+    assert out["text"] == "Plan\n- [ ] write the draft#q4", out
+    assert out["picker_opened"] is True and out["rendered_checkbox"] == 1
+
+
+def _viewer_frame(seeded: Seeded, item_id: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    png = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f"
+        b"\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x00\x05\xfe\x02\xfe\xa7\x9a\xb0\x06\x00\x00"
+        b"\x00\x00IEND\xaeB`\x82"
+    )
+    import base64
+
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.request.post(
+            f"{seeded.base_url}/api/items/{item_id}/attachments",
+            data={"file_name": "dot.png", "content_base64": base64.b64encode(png).decode()},
+            headers=H,
+        )
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        page.locator("[data-att-open]").first.click()
+        page.locator("#v-img").wait_for()
+        out["frame_border"] = page.locator("#v-img").evaluate(
+            "e => getComputedStyle(e).borderTopWidth"
+        )
+        out["chips"] = page.locator(".v-side kbd").all_inner_texts()
+        browser.close()
+    return out
+
+
+async def test_the_attachment_viewer_frames_the_image_and_shows_keys_as_chips(
+    seeded: Seeded,
+) -> None:
+    item = await seeded.svc.add_item(title="Viewer item", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _viewer_frame(seeded, str(item.id)))
+    assert out["frame_border"] == "1px" and out["chips"] == ["\u2190", "\u2192", "+", "-", "Esc"]
