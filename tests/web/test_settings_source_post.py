@@ -25,7 +25,7 @@ def patch_trial(
         # so replacing it on the package facade would not affect the bound
         # reference inside the handler.
         monkeypatch.setattr(
-            "notesmcp.web.routes.settings.sources.trial_health_check",
+            "notesmcp.web.pages.settings.sources.trial_health_check",
             fake,
             raising=True,
         )
@@ -70,7 +70,7 @@ def test_post_trial_raises_returns_error(
         raise RuntimeError("network down")
 
     monkeypatch.setattr(
-        "notesmcp.web.routes.settings.sources.trial_health_check", boom, raising=True
+        "notesmcp.web.pages.settings.sources.trial_health_check", boom, raising=True
     )
     r = authed_client_unlocked.post("/settings/local", data={}, follow_redirects=False)
     assert r.status_code == 400

@@ -12,7 +12,7 @@ import pytest_asyncio
 from notesmcp.adapters.blob.base import BlobAdapter
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
-from notesmcp.web.routes.backends import HANDLERS
+from notesmcp.web.api.backends import HANDLERS
 from tests.adapters.blob.fake_store import FakeBlobStore
 from tests.core.fake_adapter import FakeAdapter
 

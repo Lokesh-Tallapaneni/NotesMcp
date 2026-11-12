@@ -8,7 +8,7 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.web.app import create_app
-from notesmcp.web.routes.settings import _safe_next_path
+from notesmcp.web.pages.settings import _safe_next_path
 from tests.web.conftest import _TEST_PASSPHRASE, _build_aggregator
 
 

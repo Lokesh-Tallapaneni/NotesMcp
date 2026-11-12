@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import pytest
 
 from notesmcp.core.errors import ToolError
-from notesmcp.web.routes.state import set_due
+from notesmcp.web.api.state import set_due
 from tests.mcp_server._helpers import (
     McpToolError,
     add_item_via_service,

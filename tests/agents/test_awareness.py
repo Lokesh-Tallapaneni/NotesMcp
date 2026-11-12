@@ -48,7 +48,7 @@ def test_tool_descriptions_are_self_introducing(tool_name: str, must_contain: st
     import ast
     import inspect
 
-    from notesmcp.web.routes import agent_messaging
+    from notesmcp.web.api import agents as agent_messaging
 
     tree = ast.parse(inspect.getsource(agent_messaging))
     description: str | None = None

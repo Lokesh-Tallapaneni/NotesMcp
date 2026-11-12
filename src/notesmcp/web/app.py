@@ -35,13 +35,15 @@ from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.api_key_middleware import build_api_key_gate, rate_limit_key
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
+from notesmcp.web.api import API_PREFIX
+from notesmcp.web.api import agents_ws as routes_agents_ws
+from notesmcp.web.api import settings as routes_settings_api
+from notesmcp.web.api.events import BG_CONCURRENCY
 from notesmcp.web.errors import register_error_handlers
 from notesmcp.web.guards import WriteService
-from notesmcp.web.routes import agents_ws as routes_agents_ws
-from notesmcp.web.routes import main as routes_main
-from notesmcp.web.routes import settings as routes_settings
-from notesmcp.web.routes.events import BG_CONCURRENCY
+from notesmcp.web.pages import settings as routes_settings
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +176,7 @@ class _AppStateTemplates(Jinja2Templates):
         if request is None and has_request_context():
             request = current_request
         if request is not None and "csrf_token" not in context:
-            from notesmcp.web.routes.settings import current_csrf_token
+            from notesmcp.web.pages.settings import current_csrf_token
 
             context["csrf_token"] = current_csrf_token(request)
         return super().TemplateResponse(
@@ -415,7 +417,7 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
 def _mount_routers(app: Veloce, service: WriteService) -> None:
     """Register error handlers + include the router tree.
 
-    Every ``@router`` handler in ``web/routes/*`` is mounted via the
+    Every ``@router`` handler in ``web/pages`` and ``web/api`` is mounted via the
     composite in ``routes_main.router`` — HTML pages, JSON APIs, and
     ``expose_as_mcp_tool=True`` handlers all in one tree. MCP-tagged
     routes are exposed as MCP tools when ``app.mount_mcp()`` is called
@@ -423,13 +425,14 @@ def _mount_routers(app: Veloce, service: WriteService) -> None:
 
     Settings + agents-ws routers depend on aggregator-only state
     (``_sources``, ``_credential_store``). ItemService deployments leave
-    ``/settings`` and ``/api/agents/ws`` unmounted (404).
+    ``/settings``, ``/api/settings`` and ``/api/agents/ws`` unmounted (404).
     """
     register_error_handlers(app)
     app.include_router(routes_main.router)
     if isinstance(service, AggregatorService):
         app.include_router(routes_settings.router)
-        app.include_router(routes_agents_ws.router)
+        app.include_router(routes_settings_api.router, prefix=API_PREFIX)
+        app.include_router(routes_agents_ws.router, prefix=API_PREFIX)
 
 
 def create_app(

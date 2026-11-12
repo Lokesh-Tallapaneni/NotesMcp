@@ -2,7 +2,7 @@
 
 The router modules that used to live here (agent_messaging, backends,
 bulk, dependencies, items, links, projects, queries, remote, sources,
-state, tags) moved to ``notesmcp.web.routes.*`` — one place for every
+state, tags) moved to ``notesmcp.web.api.*`` — one place for every
 HTTP + MCP handler. What stays is ``serialization.py``: item / project /
 source / bulk / sync payload shapers imported by the moved routes.
 """

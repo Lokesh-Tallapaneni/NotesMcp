@@ -1,0 +1,24 @@
+"""Graph read model for the Tree and Map pages."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from veloce import APIRouter, Depends
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.web import task_views
+from notesmcp.web.deps import get_aggregator
+
+router = APIRouter(tags=["graph"])
+
+_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
+
+
+@router.get("/graph-view")
+async def api_graph_view(agg: _Agg) -> dict[str, Any]:
+    """Items, parents and dependency edges for the Tree and Map pages."""
+    return await task_views.graph_view(agg)
+
+
+__all__ = ["router"]
