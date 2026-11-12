@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any
 
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
@@ -35,6 +34,8 @@ from notesmcp.core.models import ALL_SOURCE_NAMES, SourceName
 from notesmcp.core.ports import StorageAdapter
 from notesmcp.credentials.master_key import MasterKey, load_or_generate
 from notesmcp.credentials.store import CredentialStore
+from notesmcp.sources._adapters import require_setting
+from notesmcp.sources._registry import get_source
 
 logger = logging.getLogger(__name__)
 
@@ -92,103 +93,23 @@ def _resolve_source_names(settings: Settings) -> list[str]:
     return [backend]
 
 
-def _require(settings: Settings, field: str, backend: str) -> Any:
-    """Return a required Settings field or raise ConfigError explaining why.
-
-    The error names the field and the backend (``postgres_url is required for
-    storage_backend='postgres'``) and, unlike an assert, survives ``python -O``.
-    """
-    value = getattr(settings, field)
-    if value is None:
-        raise ConfigError(f"{field} is required for storage_backend={backend!r}")
-    return value
-
-
 async def build_adapter(settings: Settings) -> StorageAdapter:
     backend = settings.storage_backend
-    # Dispatch keyed by the SourceName enum so a rename of "github" → "gh"
-    # would surface as one central diff, not eight scattered string edits.
-    # sqlite/postgres are local-storage backends (no SourceName member).
+    # sqlite/postgres are local-storage backends; every other value names a source whose
+    # registry entry knows how to build its single-backend adapter.
     if backend == "sqlite":
         adapter: StorageAdapter = SQLiteAdapter(path=settings.sqlite_path)
     elif backend == "postgres":
         adapter = PostgresAdapter(
-            url=_require(settings, "postgres_url", backend),
+            url=require_setting(settings, "postgres_url", backend),
             pool_min=settings.postgres_pool_min,
             pool_max=settings.postgres_pool_max,
         )
-    elif backend == SourceName.GITHUB.value:
-        from notesmcp.adapters.github import GitHubAdapter
-
-        adapter = GitHubAdapter(
-            token=_require(settings, "github_token", backend),
-            owner=_require(settings, "github_owner", backend),
-            repo=_require(settings, "github_repo", backend),
-            cache_path=settings.github_cache_path,
-            request_timeout=settings.github_request_timeout,
-        )
-    elif backend == SourceName.TODOIST.value:
-        from notesmcp.adapters.todoist import TodoistAdapter
-
-        adapter = TodoistAdapter(
-            token=_require(settings, "todoist_token", backend),
-            cache_path=settings.todoist_cache_path,
-            request_timeout=settings.todoist_request_timeout,
-        )
-    elif backend == SourceName.AZURE.value:
-        from notesmcp.adapters.azure import AzureDevOpsAdapter
-
-        adapter = AzureDevOpsAdapter(
-            org=_require(settings, "azure_org", backend),
-            project=_require(settings, "azure_project", backend),
-            token=_require(settings, "azure_token", backend),
-            cache_path=settings.azure_cache_path,
-            request_timeout=settings.azure_request_timeout,
-        )
-    elif backend == SourceName.NOTION.value:
-        from notesmcp.adapters.notion import NotionAdapter
-
-        adapter = NotionAdapter(
-            token=_require(settings, "notion_token", backend),
-            database_id=_require(settings, "notion_database_id", backend),
-            cache_path=settings.notion_cache_path,
-            request_timeout=settings.notion_request_timeout,
-        )
-    elif backend == SourceName.DROPBOX.value:
-        from notesmcp.adapters.blob import BlobAdapter
-
-        adapter = BlobAdapter.for_store(
-            SourceName.DROPBOX.value,
-            cache_path=settings.blob_cache_path,
-            token=_require(settings, "dropbox_token", backend),
-            path=settings.dropbox_path,
-            request_timeout=settings.blob_request_timeout,
-        )
-    elif backend == SourceName.S3.value:
-        from notesmcp.adapters.blob import BlobAdapter
-
-        adapter = BlobAdapter.for_store(
-            SourceName.S3.value,
-            cache_path=settings.blob_cache_path,
-            bucket=_require(settings, "s3_bucket", backend),
-            key=settings.s3_key,
-            region=_require(settings, "s3_region", backend),
-            access_key_id=_require(settings, "s3_access_key_id", backend),
-            secret_access_key=_require(settings, "s3_secret_access_key", backend),
-            request_timeout=settings.blob_request_timeout,
-        )
-    elif backend == SourceName.GDRIVE.value:
-        from notesmcp.adapters.blob import BlobAdapter
-
-        adapter = BlobAdapter.for_store(
-            SourceName.GDRIVE.value,
-            cache_path=settings.blob_cache_path,
-            token=_require(settings, "gdrive_token", backend),
-            file_id=_require(settings, "gdrive_file_id", backend),
-            request_timeout=settings.blob_request_timeout,
-        )
     else:
-        raise ConfigError(f"unknown storage_backend: {backend!r}")
+        entry = get_source(backend)
+        if entry is None or entry.adapter_factory is None:
+            raise ConfigError(f"unknown storage_backend: {backend!r}")
+        adapter = entry.adapter_factory(settings)
     await adapter.open()
     await adapter.migrate()
     logger.info("opened adapter", extra={"backend": backend})

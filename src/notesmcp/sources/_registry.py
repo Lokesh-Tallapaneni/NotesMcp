@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from notesmcp.core.models import SourceName
+from notesmcp.sources._adapters import ADAPTER_FACTORIES, AdapterFactory
 from notesmcp.sources.azure import AzureSource
 from notesmcp.sources.blob import DropboxSource, GDriveSource, S3Source
 from notesmcp.sources.github import GitHubSource
@@ -37,33 +38,26 @@ class SourceProviderEntry:
     name: str
     cls: type[Any]
     title: str
+    # Builds the single-backend adapter for ``storage_backend=<name>``; None for local storage.
+    adapter_factory: AdapterFactory | None = None
 
+
+_ENTRIES: tuple[tuple[str, type[Any], str], ...] = (
+    (SourceName.LOCAL.value, LocalSource, "Local"),
+    (SourceName.GITHUB.value, GitHubSource, "GitHub"),
+    (SourceName.NOTION.value, NotionSource, "Notion"),
+    (SourceName.AZURE.value, AzureSource, "Azure DevOps"),
+    (SourceName.TODOIST.value, TodoistSource, "Todoist"),
+    (SourceName.DROPBOX.value, DropboxSource, "Dropbox"),
+    (SourceName.S3.value, S3Source, "Amazon S3"),
+    (SourceName.GDRIVE.value, GDriveSource, "Google Drive"),
+)
 
 _SOURCES: dict[str, SourceProviderEntry] = {
-    SourceName.LOCAL.value: SourceProviderEntry(
-        name=SourceName.LOCAL.value, cls=LocalSource, title="Local"
-    ),
-    SourceName.GITHUB.value: SourceProviderEntry(
-        name=SourceName.GITHUB.value, cls=GitHubSource, title="GitHub"
-    ),
-    SourceName.NOTION.value: SourceProviderEntry(
-        name=SourceName.NOTION.value, cls=NotionSource, title="Notion"
-    ),
-    SourceName.AZURE.value: SourceProviderEntry(
-        name=SourceName.AZURE.value, cls=AzureSource, title="Azure DevOps"
-    ),
-    SourceName.TODOIST.value: SourceProviderEntry(
-        name=SourceName.TODOIST.value, cls=TodoistSource, title="Todoist"
-    ),
-    SourceName.DROPBOX.value: SourceProviderEntry(
-        name=SourceName.DROPBOX.value, cls=DropboxSource, title="Dropbox"
-    ),
-    SourceName.S3.value: SourceProviderEntry(
-        name=SourceName.S3.value, cls=S3Source, title="Amazon S3"
-    ),
-    SourceName.GDRIVE.value: SourceProviderEntry(
-        name=SourceName.GDRIVE.value, cls=GDriveSource, title="Google Drive"
-    ),
+    name: SourceProviderEntry(
+        name=name, cls=cls, title=title, adapter_factory=ADAPTER_FACTORIES.get(name)
+    )
+    for name, cls, title in _ENTRIES
 }
 
 
