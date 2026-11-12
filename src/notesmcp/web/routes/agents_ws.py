@@ -36,6 +36,7 @@ from notesmcp.agents.messaging import (
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
 from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.api_keys import has_any_active_key, verify
+from notesmcp.web import state as app_state
 from notesmcp.web.guards import WriteService, require_aggregator
 
 logger = logging.getLogger(__name__)
@@ -70,7 +71,7 @@ router = APIRouter(tags=["agents", "ws"])
 @router.websocket("/api/agents/ws")
 async def agents_ws(ws: WebSocket) -> None:
     # Veloce 0.13+ stamps ``ws.app`` on connection, mirroring ``request.app``.
-    svc: WriteService = ws.app.state.service
+    svc: WriteService = app_state.service(ws.app)
     agg = require_aggregator(svc, what="agents_ws")
     cache = agg.cache
 

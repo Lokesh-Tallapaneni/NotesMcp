@@ -25,6 +25,7 @@ from veloce import Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError
+from notesmcp.web import state as app_state
 from notesmcp.web.guards import NotAggregatorError, WriteService
 
 if TYPE_CHECKING:
@@ -35,8 +36,7 @@ if TYPE_CHECKING:
 
 def get_service(request: Request) -> WriteService:
     """Return the app-scoped write service (ItemService or AggregatorService)."""
-    svc: WriteService = request.app.state.service
-    return svc
+    return app_state.service(request.app)
 
 
 def get_aggregator(request: Request) -> AggregatorService:
@@ -48,7 +48,7 @@ def get_aggregator(request: Request) -> AggregatorService:
     time. The error handler still turns this into the same
     ``code=not_aggregator`` 400 the boilerplate produced.
     """
-    svc: WriteService = request.app.state.service
+    svc = app_state.service(request.app)
     if not isinstance(svc, AggregatorService):
         raise NotAggregatorError("endpoint requires multi-source aggregator")
     return svc
@@ -77,7 +77,7 @@ def get_cache_and_wake(request: Request) -> tuple[UnifiedCache, WakeRegistry]:
     it).
     """
     agg = get_aggregator(request)
-    wake = request.app.state.get("wake_registry")
+    wake = app_state.wake_registry(request.app)
     if wake is None:
         raise AdapterError(
             backend="agents",

@@ -35,6 +35,7 @@ from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.api_key_middleware import build_api_key_gate, rate_limit_key
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.web import state as app_state
 from notesmcp.web.errors import register_error_handlers
 from notesmcp.web.guards import WriteService
 from notesmcp.web.routes import agents_ws as routes_agents_ws
@@ -293,7 +294,7 @@ def _runtime_gauges(app: Veloce, registry: CollectorRegistry) -> dict[str, Gauge
 async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> None:
     """Scrape-time snapshot of sync lag, cache size and SSE load (aggregator mode only)."""
     gauges = _runtime_gauges(app, registry)
-    service = app.state.service
+    service = app_state.service(app)
     if not isinstance(service, AggregatorService):
         return
     gauges["sse"].set(service.event_subscriber_count())
@@ -308,7 +309,7 @@ async def _refresh_runtime_gauges(app: Veloce, registry: CollectorRegistry) -> N
 
 async def _readiness(app: Veloce) -> Response:
     """Ready when the database answers; stale or failing sources degrade but do not fail."""
-    service = app.state.service
+    service = app_state.service(app)
     counts = {"ok": 0, "stale": 0, "failing": 0, "not_configured": 0}
     try:
         if isinstance(service, AggregatorService):
