@@ -1090,3 +1090,10 @@ table.grid th.num {
   border-color: var(--positive);
   color: var(--surface);
 }
+
+mark {
+  background: color-mix(in srgb, var(--wait) 24%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}

@@ -2358,3 +2358,39 @@ async def test_synced_item_files_are_listed_with_their_source_and_open_through_t
     )
     assert "840 KB" in str(out["text"]) and "from Azure DevOps" in str(out["text"])
     assert out["local_hidden"] is True
+
+
+def _search_sort(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    now = datetime.now(UTC)
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        for title, days in (("Zebra sortable", 9), ("Yak sortable", 2), ("Xerus sortable", 5)):
+            made = page.request.post(
+                f"{base}/api/items", data={"title": title, "is_task": True}, headers=hdr
+            ).json()["id"]
+            page.request.patch(
+                f"{base}/api/items/{made}",
+                data={"due": (now + timedelta(days=days)).isoformat()},
+                headers=hdr,
+            )
+        page.goto(f"{base}/search?q=sortable")
+        page.get_by_label("Sort", exact=True).wait_for()
+        page.get_by_label("Sort", exact=True).select_option("due")
+        page.wait_for_timeout(200)
+        titles = page.locator("#list .title").all_inner_texts()
+        out["by_due"] = [t.strip() for t in titles if "sortable" in t]
+        out["mark_bg"] = page.locator("mark").first.evaluate(
+            "e => getComputedStyle(e).backgroundColor"
+        )
+        browser.close()
+    return out
+
+
+async def test_search_results_can_be_sorted_by_due_date(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _search_sort(seeded))
+    assert out["by_due"] == ["Yak sortable", "Xerus sortable", "Zebra sortable"]
+    assert out["mark_bg"] != "rgb(255, 255, 0)"
