@@ -1,0 +1,151 @@
+"""The one filtered, ordered, paged read over the items table."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+import aiosqlite
+
+from notesmcp.cache._types import search_filters_sql
+from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
+
+
+class ItemRowsMixin:
+    """``find_item_rows``: every item list in the app goes through this one query."""
+
+    if TYPE_CHECKING:
+
+        def _require_conn(self) -> aiosqlite.Connection: ...
+
+    async def find_item_rows(
+        self,
+        *,
+        source: str | None = None,
+        assigned_to_me: bool | None = None,
+        is_task: bool | None = None,
+        done: bool | None = None,
+        due_before: datetime | None = None,
+        due_after: datetime | None = None,
+        include_snoozed: bool = False,
+        include_archived: bool = False,
+        project_id: str | None = None,
+        tag_ids: frozenset[str] | None = None,
+        no_project: bool = False,
+        snoozed_between: tuple[datetime, datetime] | None = None,
+        has_due: bool | None = None,
+        after: tuple[str, str] | None = None,
+        created_after: datetime | None = None,
+        done_after: datetime | None = None,
+        updated_before: datetime | None = None,
+        ready_only: bool = False,
+        project_name: str | None = None,
+        tags: tuple[str, ...] = (),
+        blocked: bool = False,
+        assignee: str | None = None,
+        item_type: str | None = None,
+        state: str | None = None,
+        overdue_before: datetime | None = None,
+        due_from: datetime | None = None,
+        due_until: datetime | None = None,
+        no_due: bool = False,
+        snoozed_after: datetime | None = None,
+        order_by: OrderBy = "updated",
+        order: Order = "desc",
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        conn = self._require_conn()
+        sql: list[str] = ["SELECT * FROM items"]
+        params: list[Any] = []
+        wheres: list[str] = ["is_placeholder = 0"]
+        if source is not None:
+            wheres.append("source = ?")
+            params.append(source)
+        if assigned_to_me is not None:
+            wheres.append("assigned_to_me = ?")
+            params.append(int(assigned_to_me))
+        if not include_archived:
+            wheres.append("archived = 0")
+            wheres.append(
+                "(project_id IS NULL OR project_id NOT IN "
+                "(SELECT id FROM projects WHERE archived = 1))"
+            )
+        if not include_snoozed:
+            wheres.append("(snoozed_until IS NULL OR snoozed_until <= ?)")
+            params.append(datetime.now(UTC).isoformat())
+        if project_id is not None:
+            wheres.append("project_id = ?")
+            params.append(project_id)
+        if no_project:
+            wheres.append("project_id IS NULL")
+        if snoozed_between is not None:
+            wheres.append("snoozed_until >= ? AND snoozed_until < ?")
+            params.extend(t.isoformat() for t in snoozed_between)
+        if created_after is not None:
+            wheres.append("created_at >= ?")
+            params.append(created_after.isoformat())
+        if done_after is not None:
+            wheres.append("done_at >= ?")
+            params.append(done_after.isoformat())
+        if updated_before is not None:
+            wheres.append("updated_at < ?")
+            params.append(updated_before.isoformat())
+        if is_task is not None:
+            wheres.append("is_task = ?")
+            params.append(int(is_task))
+        if done is not None:
+            wheres.append("done = ?")
+            params.append(int(done))
+        if due_before is not None:
+            wheres.append("due_at < ?")
+            params.append(due_before.isoformat())
+        if due_after is not None:
+            wheres.append("due_at >= ?")
+            params.append(due_after.isoformat())
+        if has_due is not None:
+            wheres.append("due_at IS NOT NULL" if has_due else "due_at IS NULL")
+        if tag_ids:
+            placeholders = ",".join("?" * len(tag_ids))
+            wheres.append(
+                f"id IN (SELECT item_id FROM item_tags WHERE tag_id IN ({placeholders}) "
+                f"GROUP BY item_id HAVING COUNT(DISTINCT tag_id) = ?)"
+            )
+            params.extend(list(tag_ids))
+            params.append(len(tag_ids))
+        if ready_only:
+            wheres.append(
+                "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
+                "WHERE d.blocked_id = items.id AND (b.done = 0 OR b.archived = 1))"
+            )
+        named = ItemQuery(
+            project_name=project_name,
+            tags=tags,
+            blocked=blocked,
+            assignee=assignee,
+            item_type=item_type,
+            state=state,
+            overdue_before=overdue_before,
+            due_from=due_from,
+            due_until=due_until,
+            no_due=no_due,
+            snoozed_after=snoozed_after,
+        )
+        named_clauses, named_params = search_filters_sql(named)
+        wheres.extend(named_clauses)
+        params.extend(named_params)
+        sort_expr = f"COALESCE({ORDER_BY_COLUMN[order_by]}, '')"
+        direction = ORDER_DIRECTION[order]
+        if after is not None:
+            # Keyset paging: continue strictly after the last row seen, in sort order.
+            comparison = ">" if order == "asc" else "<"
+            wheres.append(f"({sort_expr}, id) {comparison} (?, ?)")
+            params.extend(after)
+        if wheres:
+            sql.append("WHERE " + " AND ".join(wheres))
+        # id is the tie-breaker: a stable total order, so a cursor never skips or repeats rows.
+        sql.append(f"ORDER BY {sort_expr} {direction}, id {direction}")
+        sql.append("LIMIT ? OFFSET ?")
+        params.extend([limit, offset])
+        async with conn.execute(" ".join(sql), params) as cur:
+            return [dict(row) async for row in cur]

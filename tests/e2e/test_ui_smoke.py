@@ -2811,3 +2811,57 @@ async def test_the_palette_has_a_top_result_and_runs_commands_from_the_greater_t
         and out["only_commands"] == ["Commands"]
         and out["ran"]
     )
+
+
+def _saved_view_ui(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        for title in ("Alpha view task", "Beta view task"):
+            page.request.post(
+                f"{base}/api/items", data={"title": title, "is_task": True}, headers=hdr
+            )
+        page.goto(f"{base}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        page.get_by_label("Filter tasks").fill("alpha")
+        page.get_by_role("button", name="Save view", exact=True).first.click()
+        dialog = page.get_by_role("dialog", name="Save this view")
+        dialog.wait_for()
+        dialog.get_by_role("button", name="Save view").click()
+        out["blank"] = dialog.locator("#vd-err").inner_text()
+        dialog.get_by_label("Name").fill("Alpha only")
+        dialog.get_by_role("button", name="Save view").click()
+        page.get_by_role("tab", name="Alpha only").wait_for()
+        out["created"] = True
+        page.get_by_role("button", name="Save view", exact=True).first.click()
+        dialog.get_by_label("Name").fill("alpha only")
+        dialog.get_by_role("button", name="Save view").click()
+        dialog.locator("#vd-err", has_text="already exists").wait_for()
+        out["dup"] = dialog.locator("#vd-err").inner_text()
+        out["dialog_stayed_open"] = dialog.is_visible()
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        page.get_by_label("Filter tasks").fill("")
+        page.get_by_role("tab", name="All open").click()
+        out["all_rows"] = page.locator(".task[data-id]").count()
+        page.get_by_role("tab", name="Alpha only").click()
+        out["view_rows"] = page.locator(".task[data-id]").count()
+        out["filter_restored"] = page.get_by_label("Filter tasks").input_value()
+        page.reload()
+        page.get_by_role("tab", name="Alpha only").wait_for()
+        out["persisted"] = True
+        page.get_by_role("button", name="Delete view Alpha only").click()
+        page.get_by_role("tab", name="Alpha only").wait_for(state="detached")
+        out["deleted"] = True
+        browser.close()
+    return out
+
+
+async def test_a_tasks_view_can_be_saved_reopened_and_deleted(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _saved_view_ui(seeded))
+    assert "Give the view a name" in str(out["blank"]) and "already exists" in str(out["dup"])
+    assert out["view_rows"] == 1 and int(out["all_rows"]) > 1  # type: ignore[call-overload]
+    assert out["filter_restored"] == "alpha" and out["persisted"] and out["deleted"]

@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   var NM = window.NM;
-  var state = { data: null, tab: "all", group: "project", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null };
+  var state = { views: [], activeView: null, data: null, tab: "all", group: "project", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null };
 
   var TABS = [
     ["all", "All open", function () { return true; }],
@@ -48,7 +48,10 @@
     var host = document.getElementById("tabs");
     host.innerHTML = TABS.map(function (t) {
       var n = state.data.tasks.filter(t[2]).length;
-      return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
+      return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
+    }).join("");
+    host.innerHTML += state.views.map(function (v) {
+      return '<span class="tab-wrap" style="display:inline-flex;align-items:center"><button type="button" role="tab" class="tab" data-view="' + v.id + '" aria-selected="' + (state.activeView === v.id) + '" title="Saved view">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet" data-view-del="' + v.id + '" aria-label="Delete view ' + NM.esc(v.name) + '" style="min-width:0;padding:0 6px">×</button></span>';
     }).join("");
     document.getElementById("sub").textContent =
       state.data.tasks.length + " open · " + state.data.done_total + " done" + (state.data.truncated ? " · showing the first " + state.data.tasks.length : "");
@@ -159,6 +162,22 @@
 
   function paint() { renderTabs(); renderList(); renderBulk(); }
 
+  function currentState() {
+    return { tab: state.tab, group: state.group, order: state.order, mine: state.mine, showDone: state.showDone, q: state.q, source: state.source };
+  }
+  function applyState(st) {
+    var keep = state.showDone;
+    state.tab = st.tab || "all"; state.group = st.group || "project"; state.order = st.order || "default";
+    state.mine = !!st.mine; state.showDone = !!st.showDone; state.q = st.q || ""; state.source = st.source || "all";
+    document.getElementById("filter").value = state.q;
+    document.getElementById("assigned-me").checked = state.mine;
+    document.getElementById("show-done").checked = state.showDone;
+    document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-g") === state.group)); });
+    return keep !== state.showDone ? load() : (paint(), Promise.resolve());
+  }
+  function loadViews() {
+    return NM.api("/api/saved-views").then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
+  }
   function load() {
     return NM.api("/api/tasks-view" + (state.showDone ? "?include_done=true" : "")).then(function (d) {
       state.data = d;
@@ -200,7 +219,7 @@
       return;
     }
     var tab = e.target.closest("[data-tab]");
-    if (tab) { state.tab = tab.getAttribute("data-tab"); paint(); return; }
+    if (tab) { state.tab = tab.getAttribute("data-tab"); state.activeView = null; paint(); return; }
     var dlg = document.getElementById("sheet");
     if (e.target.closest("#open-sheet")) { renderSheet(); dlg.showModal(); return; }
     if (e.target.closest("#sheet-done") || e.target === dlg) { dlg.close(); return; }
@@ -316,6 +335,31 @@
     NM.pickSnooze(row).then(function (c) { if (c) act("snooze", [state.focus], c.until); });
   });
 
+  var vdlg = document.getElementById("view-dialog");
+  document.addEventListener("click", function (e) {
+    if (e.target.id === "save-view") { document.getElementById("vd-err").textContent = ""; document.getElementById("vd-name").value = ""; vdlg.showModal(); document.getElementById("vd-name").focus(); return; }
+    if (e.target.id === "vd-cancel") { vdlg.close(); return; }
+    var pick = e.target.closest("[data-view]");
+    if (pick) {
+      var v = state.views.filter(function (x) { return x.id === pick.getAttribute("data-view"); })[0];
+      if (v) { state.activeView = v.id; applyState(v.state); }
+      return;
+    }
+    var del = e.target.closest("[data-view-del]");
+    if (del) {
+      NM.api("/api/saved-views/" + del.getAttribute("data-view-del"), { method: "DELETE" }).then(function () { if (state.activeView === del.getAttribute("data-view-del")) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
+      return;
+    }
+  });
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "view-form") return;
+    e.preventDefault();
+    var name = document.getElementById("vd-name").value.trim();
+    if (!name) { document.getElementById("vd-err").textContent = "Give the view a name."; return; }
+    document.getElementById("vd-save").disabled = true;
+    NM.api("/api/saved-views", { body: { name: name, state: currentState() } }).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
+  });
+  loadViews();
   load();
   var refresh = NM.live(load, 60000);
   document.addEventListener("nm:changed", refresh);

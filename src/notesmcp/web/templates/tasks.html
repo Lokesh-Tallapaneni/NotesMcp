@@ -23,7 +23,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
     <h1 class="page-title">Tasks</h1>
     <p class="page-sub" id="sub">Loading…</p>
   </div>
-  <div style="display:flex;gap:8px"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn primary" data-new-item>New task</button></div>
+  <div style="display:flex;gap:8px"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn" id="save-view">Save view</button><button type="button" class="btn primary" data-new-item>New task</button></div>
 </header>
 
 <div class="tabs" role="tablist" aria-label="Task views" id="tabs"></div>
@@ -59,6 +59,16 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   <aside class="panel peek" id="peek" aria-label="Peek"><p class="muted">Select a task to peek. <kbd>Space</kbd></p></aside>
 </div>
 
+<dialog id="view-dialog" class="panel" aria-labelledby="vd-h" style="padding:20px;width:min(420px,94vw);color:var(--ink)">
+  <form id="view-form" method="dialog">
+    <h2 class="h2" id="vd-h" style="font-size:18px">Save this view</h2>
+    <p class="meta" style="margin:6px 0 12px">Keeps the current tab, filters, grouping and order under a name.</p>
+    <label class="meta" for="vd-name" style="display:block;margin-bottom:4px">Name</label>
+    <input class="field" id="vd-name" maxlength="60" autocomplete="off" style="width:100%" placeholder="Checkout this sprint">
+    <p id="vd-err" class="due-over" role="alert"></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="vd-cancel">Cancel</button><button type="submit" class="btn primary" id="vd-save">Save view</button></div>
+  </form>
+</dialog>
 <dialog id="sheet" class="sheet" aria-label="Filter and display">
   <div class="grab" aria-hidden="true"></div>
   <div class="sheet-head"><b>Filter and display</b><button type="button" class="btn quiet" id="sheet-done">Done</button></div>
