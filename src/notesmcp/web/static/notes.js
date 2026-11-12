@@ -119,7 +119,7 @@
       else if (e.key === "ArrowUp") { e.preventDefault(); picker.at = (picker.at - 1 + picker.opts.length) % picker.opts.length; paintPicker(area); }
       else if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); choose(area, picker.at); }
     });
-    area.addEventListener("blur", function () { setTimeout(closePicker, 150); });
+    area.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== area) closePicker(); }, 150); });
     document.addEventListener("mousedown", function (e) {
       var b = e.target.closest && e.target.closest("[data-pick-i]");
       if (b && picker.box) { e.preventDefault(); choose(area, parseInt(b.getAttribute("data-pick-i"), 10)); }
