@@ -1038,7 +1038,7 @@ table.grid th.num {
     max-width: none;
   }
   .task {
-    grid-template-columns: 28px 22px minmax(0, 1fr) 84px;
+    grid-template-columns: 22px minmax(0, 1fr) 84px;
   }
   .task .t-proj,
   .task .t-src {

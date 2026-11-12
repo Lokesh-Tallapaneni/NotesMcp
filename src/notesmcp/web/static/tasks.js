@@ -38,7 +38,10 @@
     document.getElementById("sheet-body").innerHTML =
       '<div class="sheet-sec"><h3>Group by</h3>' + opts("data-sheet-g", GROUPS, state.group) + "</div>" +
       '<div class="sheet-sec"><h3>Order</h3>' + opts("data-sheet-o", ORDERS, state.order) + "</div>" +
-      '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>";
+      '<div class="sheet-sec"><h3>Source</h3>' + opts("data-sheet-s", sources, state.source) + "</div>" +
+      '<div class="sheet-sec"><label style="display:flex;justify-content:space-between;align-items:center"><span>Assigned to me</span><input type="checkbox" role="switch" data-sheet-mine' + (state.mine ? " checked" : "") + '></label></div>' +
+      '<div class="sheet-sec"><label style="display:flex;justify-content:space-between;align-items:center"><span>Show done</span><input type="checkbox" role="switch" data-sheet-done' + (state.showDone ? " checked" : "") + '></label></div>' +
+      '<div class="sheet-sec"><button type="button" class="btn" id="sheet-save-view" style="width:100%">Save as view</button></div>';
   }
   function renderDisplay() {
     var sources = [["all", "All"]].concat(Array.from(new Set(state.data.tasks.map(function (t) { return t.source; }))).sort().map(function (s) { return [s, s]; }));
@@ -241,6 +244,7 @@
     if (!e.target.closest("#display-pop")) closeDisplay();
     if (e.target.closest("#open-sheet")) { renderSheet(); dlg.showModal(); return; }
     if (e.target.closest("#sheet-done") || e.target === dlg) { dlg.close(); return; }
+    if (e.target.id === "sheet-save-view") { dlg.close(); document.getElementById("save-view").click(); return; }
     var sg = e.target.closest("[data-sheet-g]"), so = e.target.closest("[data-sheet-o]"), ss = e.target.closest("[data-sheet-s]");
     if (sg || so || ss) {
       if (sg) state.group = sg.getAttribute("data-sheet-g");
@@ -272,6 +276,8 @@
     }
   });
   document.addEventListener("input", function (e) {
+    if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-mine")) { state.mine = e.target.checked; document.getElementById("assigned-me").checked = state.mine; paint(); return; }
+    if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-done")) { state.showDone = e.target.checked; document.getElementById("show-done").checked = state.showDone; load(); return; }
     if (e.target.id === "assigned-me") { state.mine = e.target.checked; renderList(); return; }
     if (e.target.id === "show-done") { state.showDone = e.target.checked; load(); return; }
     if (e.target.id === "filter") { state.q = e.target.value; renderList(); }
