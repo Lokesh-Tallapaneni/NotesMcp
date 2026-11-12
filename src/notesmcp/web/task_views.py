@@ -291,6 +291,7 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
             "holds_up": [],
         },
         "days_overdue": _days_overdue(row, now),
+        "placeholder": False,
     }
     waiting = len(view.blockers)
     out["rendered_body"] = render_markdown(item.body, None)
@@ -319,5 +320,6 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
         out["external_url"] = raw.get("external_url") or ""
         out["external_id"] = raw.get("external_id") or ""
         out["source"] = raw.get("source") or "local"
-    out["status"] = _status(row, waiting, now)
+        out["placeholder"] = bool(raw.get("is_placeholder"))
+    out["status"] = "placeholder" if out["placeholder"] else _status(row, waiting, now)
     return out
