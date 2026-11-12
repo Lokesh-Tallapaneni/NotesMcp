@@ -24,7 +24,7 @@ from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
-from notesmcp.web.deps import WriteService, get_service
+from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.guards import require_aggregator
 from notesmcp.web.pagination import clip_limit
 from notesmcp.web.schemas import (
@@ -125,12 +125,11 @@ async def get_item(
     ),
 )
 async def item_history(
-    svc: Annotated[WriteService, Depends(get_service)],
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     limit: int = 50,
 ) -> ItemHistoryResponse:
     """The change log of one item."""
-    agg = require_aggregator(svc, what="item history")
     rows = await agg.item_history(as_item_id(item_id), limit=clip_limit(limit))
     return ItemHistoryResponse(
         item_id=item_id,
@@ -156,12 +155,11 @@ async def item_history(
     ),
 )
 async def get_comments(
-    svc: Annotated[WriteService, Depends(get_service)],
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     limit: int = 50,
 ) -> CommentsResponse:
     """The remote comment thread for one item."""
-    agg = require_aggregator(svc, what="comments")
     found = await agg.comments(as_item_id(item_id), limit=clip_limit(limit))
     view = await agg.get_item(as_item_id(item_id))
     return CommentsResponse(
@@ -179,11 +177,11 @@ async def get_comments(
     mcp_description="Undo archive_item: make an archived item visible in default reads again.",
 )
 async def restore_item(
-    svc: Annotated[WriteService, Depends(get_service)],
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
 ) -> OkResponse:
     """Un-archive a local item."""
-    await require_aggregator(svc, what="restore").restore_item(as_item_id(item_id))
+    await agg.restore_item(as_item_id(item_id))
     return OkResponse()
 
 
@@ -198,11 +196,10 @@ async def restore_item(
     ),
 )
 async def get_item_relationships(
-    svc: Annotated[WriteService, Depends(get_service)],
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
 ) -> RelationshipsResponse:
     """Hierarchy and dependency explanation for one item."""
-    agg = require_aggregator(svc, what="item relationships")
     return serialize_relationships(await agg.item_relationships(as_item_id(item_id)))
 
 
