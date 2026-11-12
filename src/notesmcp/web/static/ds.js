@@ -291,6 +291,23 @@
     dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
   }
 
+  /* --- offline banner: say what happened, what still works, and offer a retry ------------- */
+  function wireOffline() {
+    var bar = document.getElementById("offline");
+    if (!bar) return;
+    var loaded = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    function show(offline) {
+      bar.hidden = !offline;
+      document.getElementById("offline-since").textContent = offline ? "Showing what was loaded at " + loaded + ". " : "";
+    }
+    window.addEventListener("offline", function () { show(true); });
+    window.addEventListener("online", function () { show(false); document.dispatchEvent(new CustomEvent("nm:changed")); });
+    document.getElementById("offline-retry").addEventListener("click", function () {
+      if (navigator.onLine) { show(false); document.dispatchEvent(new CustomEvent("nm:changed")); }
+    });
+    if (!navigator.onLine) show(true);
+  }
+
   /* --- theme + mobile menu ---------------------------------------------------------------- */
   function wireChrome() {
     var side = document.getElementById("side");
@@ -327,6 +344,7 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     wireChrome();
+    wireOffline();
     wireNewItem();
     NM.refreshNav();
     NM.live(NM.refreshNav, 60000);

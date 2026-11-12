@@ -22,7 +22,13 @@ from notesmcp.core.clock import Clock
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
-from notesmcp.core.relationships import Graph, ItemRelationships, Node, item_relationships
+from notesmcp.core.relationships import (
+    Graph,
+    ItemRelationships,
+    Node,
+    Progress,
+    item_relationships,
+)
 from notesmcp.core.search_query import parse_search_query
 from notesmcp.core.views import (
     ActivityEvent,
@@ -185,7 +191,24 @@ class ViewsCollaborator:
     async def item_relationships(self, item_id: ItemId) -> ItemRelationships:
         graph = await self.relationship_graph()
         if str(item_id) not in graph.nodes:
-            raise NotFoundError(f"item not found: {item_id}")
+            # Archived items are left out of the graph but still exist: they have no relationships.
+            row = await self._cache.get_item_row(str(item_id))
+            if row is None:
+                raise NotFoundError(f"item not found: {item_id}")
+            return ItemRelationships(
+                item=Node(
+                    id=str(row["id"]),
+                    title=str(row["title"]),
+                    done=bool(row["done"]),
+                    source=str(row["source"]),
+                ),
+                ancestors=(),
+                children=(),
+                progress=Progress(done=0, total=0, overdue=0),
+                waits_on=(),
+                holds_up=(),
+                root_blockers=(),
+            )
         return item_relationships(graph, str(item_id), now=self._clock())
 
     async def find_assigned_to_me(self, *, source: str | None = None) -> list[Item]:
