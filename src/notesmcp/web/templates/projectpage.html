@@ -6,15 +6,34 @@
     <h1 class="page-title" id="title">Project</h1>
     <p class="page-sub" id="sub">Loading…</p>
   </div>
-  <div style="display:flex;gap:8px"><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
+  <div style="display:flex;gap:8px"><button type="button" class="btn" id="set-target" aria-haspopup="dialog">Set target</button><button type="button" class="btn primary" id="post-update">Post update</button><a class="btn" href="/tree">Open tree</a><a class="btn" href="/map">Open map</a></div>
 </header>
 <div id="error" class="due-over" role="alert" hidden></div>
 <div class="panel" id="tiles" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));overflow:hidden;margin:0 0 24px"></div>
+<dialog id="update-dialog" class="panel" aria-labelledby="ud-h" style="padding:20px;width:min(520px,94vw);color:var(--ink)">
+  <form id="update-form" method="dialog">
+    <h2 class="h2" id="ud-h" style="font-size:18px">Post an update</h2>
+    <label class="meta" for="ud-body" style="display:block;margin:12px 0 4px">What changed</label>
+    <textarea class="field" id="ud-body" rows="4" maxlength="2000" style="width:100%" placeholder="Contract review slipped; wallets are queued behind it."></textarea>
+    <label class="meta" for="ud-health" style="display:block;margin:12px 0 4px">Mark the project</label>
+    <select class="field" id="ud-health"><option value="">Leave as is</option><option value="on_track">On track</option><option value="at_risk">At risk</option><option value="off_track">Off track</option></select>
+    <p id="ud-err" class="due-over" role="alert"></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="ud-cancel">Cancel</button><button type="submit" class="btn primary" id="ud-send">Post update</button></div>
+  </form>
+</dialog>
 <div class="cols">
   <div>
-    <section aria-labelledby="h-tasks">
+    <section aria-labelledby="h-burn">
+      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-burn">Burn-up</h2><span class="meta">Weekly · last 4 weeks</span></div>
+      <div id="burn"></div>
+    </section>
+    <section class="section" aria-labelledby="h-tasks">
       <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-tasks">Open tasks</h2><span class="meta" id="tasks-n"></span></div>
       <div id="tasks"></div>
+    </section>
+    <section class="section" aria-labelledby="h-updates">
+      <div class="section-head"><h2 class="h2" id="h-updates">Updates</h2></div>
+      <div id="updates"></div>
     </section>
   </div>
   <aside>

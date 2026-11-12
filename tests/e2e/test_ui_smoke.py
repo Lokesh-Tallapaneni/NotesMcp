@@ -2083,3 +2083,48 @@ async def test_todays_note_is_created_once_and_reopened(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _todays_note(seeded))
     assert out["opened"] is True
     assert out["count"] == 1
+
+
+def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        proj = page.request.post(
+            f"{base}/api/create-project", data={"name": "Targeted"}, headers=hdr
+        ).json()["id"]
+        page.goto(f"{base}/projects/{proj}")
+        page.locator("#title", has_text="Targeted").wait_for()
+        out["no_updates"] = page.locator("#updates").inner_text()
+        out["burn"] = page.locator("#burn svg").get_attribute("aria-label")
+        page.get_by_role("button", name="Post update").first.click()
+        dialog = page.get_by_role("dialog", name="Post an update")
+        dialog.wait_for()
+        dialog.get_by_role("button", name="Post update").click()
+        out["blank_error"] = dialog.locator("#ud-err").inner_text()
+        dialog.get_by_label("What changed").fill("Contract slipped")
+        dialog.get_by_label("Mark the project").select_option("off_track")
+        dialog.get_by_role("button", name="Post update").click()
+        page.locator("#updates", has_text="Contract slipped").wait_for()
+        out["badge"] = page.locator("#title .pill").inner_text()
+        page.get_by_role("button", name="Set target").click()
+        picker = page.get_by_role("dialog", name="Due date")
+        picker.wait_for()
+        picker.get_by_label("Type a date").fill("2032-01-15")
+        picker.locator("#dp-preview", has_text="in").wait_for()
+        page.keyboard.press("Enter")
+        page.locator("#sub", has_text="target").wait_for()
+        out["sub"] = page.locator("#sub").inner_text()
+        out["tiles"] = page.locator("#tiles").inner_text()
+        browser.close()
+    return out
+
+
+async def test_a_project_takes_updates_and_a_target(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _project_updates_ui(seeded))
+    assert "No updates yet" in str(out["no_updates"]) and "Burn-up" in str(out["burn"])
+    assert "Write what changed first" in str(out["blank_error"])
+    assert out["badge"] == "Off track"
+    assert "target" in str(out["sub"]) and "Days to target" in str(out["tiles"])
