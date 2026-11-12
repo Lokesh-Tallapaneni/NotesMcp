@@ -1068,3 +1068,63 @@ async def test_keep_theirs_leaves_the_other_version_untouched(seeded: Seeded) ->
         _in_browser_thread, lambda: _resolve_conflict(seeded, "Keep theirs")
     )
     assert out["stored"] == "THEIRS"
+
+
+def _link_picker(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.request.post(
+            f"{base}/api/items", data={"title": "Wallets", "is_task": True}, headers=hdr
+        )
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Kickoff", "body": ""}, headers=hdr
+        ).json()["id"]
+        page.goto(f"{base}/notes?note={made}")
+        page.get_by_role("button", name="Edit", exact=True).click()
+        area = page.locator("#note-body")
+        area.press_sequentially("See [[Wall")
+        menu = page.get_by_role("listbox", name="Link to an item or note")
+        menu.wait_for()
+        out["options"] = [t.split("\n")[0] for t in menu.locator("button").all_inner_texts()]
+        page.keyboard.press("Enter")
+        out["inserted"] = area.input_value()
+        menu.wait_for(state="detached")
+        area.press_sequentially(" and [[Wallet copy deck")
+        menu.wait_for()
+        out["create_option"] = menu.locator("button").last.inner_text().split("\n")[0]
+        page.keyboard.press("Escape")
+        menu.wait_for(state="detached")
+        out["after_escape"] = area.input_value()
+        area.press_sequentially(" plain words")
+        out["no_menu_for_plain"] = page.get_by_role("listbox").count() == 0
+        area.press_sequentially(" and [[Wallet copy deck")
+        menu.wait_for()
+        menu.locator("button").last.click()
+        page.locator(".toast.show", has_text="Created note").wait_for()
+        out["with_created"] = area.input_value()
+        titles = [
+            i["title"]
+            for i in page.request.get(
+                f"{base}/api/find-items?is_task=false&limit=50", headers=hdr
+            ).json()["items"]
+        ]
+        out["created_exists"] = "Wallet copy deck" in titles
+        browser.close()
+    return out
+
+
+async def test_typing_double_brackets_suggests_items_and_offers_to_create_a_note(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _link_picker(seeded))
+    assert out["options"][0] == "Wallets"  # type: ignore[index]
+    assert out["inserted"] == "See [[Wallets]]"
+    assert str(out["create_option"]).startswith("Create note")
+    assert out["after_escape"] == "See [[Wallets]] and [[Wallet copy deck"
+    assert out["no_menu_for_plain"] is True
+    assert str(out["with_created"]).endswith("[[Wallet copy deck]]")
+    assert out["created_exists"] is True
