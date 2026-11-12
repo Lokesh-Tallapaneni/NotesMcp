@@ -39,8 +39,19 @@
     });
   }
 
+  function movable(i) { return i.source === "local"; }
   function chip(i) {
-    return '<a class="cal-chip' + (i.status === "waiting" ? " wait" : "") + '" href="/item/' + i.id + '" title="' + NM.esc(i.title) + '">' + NM.esc(i.title) + "</a>";
+    var drag = movable(i) ? ' draggable="true"' : "";
+    var tip = movable(i) ? i.title : i.title + " (synced: change its date at the source)";
+    return '<a class="cal-chip' + (i.status === "waiting" ? " wait" : "") + (movable(i) ? "" : " locked") + '" href="/item/' + i.id + '" data-id="' + i.id + '"' + drag + ' title="' + NM.esc(tip) + '">' + NM.esc(i.title) + "</a>";
+  }
+
+  function reschedule(id, day) {
+    var due = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).toISOString();
+    return NM.api("/api/items/" + id, { method: "PATCH", body: { due: due } }).then(function () {
+      NM.toast("Moved to " + NM.day(due));
+      return load();
+    }).catch(function (e) { NM.toast(e.message); return load(); });
   }
 
   function byDay() {
@@ -55,7 +66,7 @@
     for (var i = 0; i < n; i++) {
       var d = addDays(r[0], i), inMonth = state.mode === "week" || d.getMonth() === state.anchor.getMonth();
       var items = days[key(d)] || [];
-      out += '<div class="cal-cell' + (inMonth ? "" : " out") + '"><span class="cal-num' + (key(d) === today ? " today" : "") + '">' + d.getDate() + "</span>" + items.slice(0, 3).map(chip).join("") + (items.length > 3 ? '<span class="meta">+' + (items.length - 3) + " more</span>" : "") + "</div>";
+      out += '<div class="cal-cell' + (inMonth ? "" : " out") + '" data-day="' + d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + '"><span class="cal-num' + (key(d) === today ? " today" : "") + '">' + d.getDate() + "</span>" + items.slice(0, 3).map(chip).join("") + (items.length > 3 ? '<span class="meta">+' + (items.length - 3) + " more</span>" : "") + "</div>";
     }
     return '<div class="cal-grid" role="grid" aria-label="Due dates">' + out + "</div>";
   }
@@ -109,6 +120,41 @@
     var s = e.target.closest("[data-cal-step]");
     if (s) { step(parseInt(s.getAttribute("data-cal-step"), 10)); return; }
     if (e.target.closest("[data-cal-today]")) { state.anchor = startOfDay(new Date()); load(); }
+  });
+
+  var dragging = null;
+  function dayOf(cell) { var p = cell.getAttribute("data-day").split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  document.addEventListener("dragstart", function (e) {
+    var c = e.target.closest && e.target.closest(".cal-chip[draggable=true]");
+    if (!c) return;
+    dragging = c.getAttribute("data-id");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", dragging);
+  });
+  document.addEventListener("dragend", function () { dragging = null; document.querySelectorAll(".cal-cell.over").forEach(function (c) { c.classList.remove("over"); }); });
+  document.addEventListener("dragover", function (e) {
+    var cell = e.target.closest && e.target.closest(".cal-cell");
+    if (!cell || !dragging) return;
+    e.preventDefault();
+    document.querySelectorAll(".cal-cell.over").forEach(function (c) { if (c !== cell) c.classList.remove("over"); });
+    cell.classList.add("over");
+  });
+  document.addEventListener("drop", function (e) {
+    var cell = e.target.closest && e.target.closest(".cal-cell");
+    if (!cell || !dragging) return;
+    e.preventDefault();
+    var id = dragging;
+    dragging = null;
+    reschedule(id, dayOf(cell));
+  });
+  document.addEventListener("keydown", function (e) {
+    var c = document.activeElement;
+    if (e.key.toLowerCase() !== "d" || e.metaKey || e.ctrlKey || e.altKey || !c || !c.classList || !c.classList.contains("cal-chip")) return;
+    if (c.getAttribute("draggable") !== "true") { NM.toast("Synced tasks change date at their source"); return; }
+    e.preventDefault();
+    var input = $("date-pick");
+    input.onchange = function () { if (input.value) { var p = input.value.split("-"); reschedule(c.getAttribute("data-id"), new Date(+p[0], +p[1] - 1, +p[2])); } input.value = ""; };
+    if (input.showPicker) input.showPicker(); else input.focus();
   });
 
   load();
