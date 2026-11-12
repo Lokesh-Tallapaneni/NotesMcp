@@ -125,3 +125,35 @@ def test_graph_view_nodes_carry_their_project(client: TestClient) -> None:  # no
     nodes = {n["title"]: n for n in client.get("/api/graph-view").json()["nodes"]}
     assert nodes["In"]["project_id"] == proj and nodes["In"]["id"] == inside
     assert nodes["Out"]["project_id"] is None
+
+
+def test_item_view_lists_remote_attachments_from_the_stored_payload(client: TestClient) -> None:  # noqa: F811
+    import asyncio
+    import json
+
+    guid = "0b8c3d52-6f1e-4a47-9f0a-2b7c1d9e8f10"
+    cache = client.app.state.service.cache
+    asyncio.run(
+        cache.upsert_item(
+            id="01AZURE00000000000000000A",
+            source="azure",
+            external_id="1117",
+            title="Wallets",
+            is_task=True,
+            raw_payload=json.dumps(
+                {
+                    "relations": [
+                        {
+                            "rel": "AttachedFile",
+                            "url": f"https://dev.azure.com/o/p/_apis/wit/attachments/{guid}",
+                            "attributes": {"name": "flow.png", "resourceSize": 10},
+                        }
+                    ]
+                }
+            ),
+        )
+    )
+    view = client.get("/api/items/01AZURE00000000000000000A/view").json()
+    assert [a["name"] for a in view["remote_attachments"]] == ["flow.png"]
+    plain = client.post("/api/items", json={"title": "Local"}).json()["id"]
+    assert client.get(f"/api/items/{plain}/view").json()["remote_attachments"] == []

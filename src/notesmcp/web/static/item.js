@@ -26,6 +26,15 @@
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + (view.external_url ? '<a class="btn" href="' + NM.esc(view.external_url) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(name) + '</a>' : "") + '<button type="button" class="btn quiet" data-copy-request>Copy access request</button></div>';
     box.setAttribute("data-request", "Please give me access to " + view.item.title + " (" + name + (view.external_id ? " " + view.external_id : "") + ").");
   }
+  function remoteFiles(view) {
+    var box = $("remote-att"), files = view.remote_attachments || [];
+    box.hidden = !files.length;
+    if (!files.length) { box.innerHTML = ""; return; }
+    var kb = function (n) { return n == null ? "" : n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB"; };
+    box.innerHTML = '<h3 class="meta" style="margin:16px 0 6px">From ' + NM.esc(SRC_TITLE[view.source] || view.source) + " · " + files.length + (files.length === 1 ? " file" : " files") + "</h3>" + files.map(function (f) {
+      return '<div class="row" style="padding:8px 0"><div class="grow"><a class="title" href="' + NM.esc(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(kb(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(SRC_TITLE[f.from] || f.from) + "</div></div></div>";
+    }).join("") + '<p class="meta">Files open through NotesMCP so your ' + NM.esc(SRC_TITLE[view.source] || view.source) + " sign-in never reaches the browser.</p>";
+  }
   function syncNote(view) {
     var box = $("sync-note");
     if (view.source === "local") { box.hidden = true; return; }
@@ -45,6 +54,7 @@
     $("title").value = it.title; $("title").disabled = !local;
     $("title-h").textContent = it.title;
     syncNote(v);
+    remoteFiles(v);
     noAccess(v);
     var an = $("archived-note");
     an.hidden = !it.archived;
