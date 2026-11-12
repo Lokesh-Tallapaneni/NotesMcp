@@ -408,6 +408,13 @@ async def archive_item(
     return OkResponse()
 
 
+def _parse_due(due: str | None) -> datetime | None:
+    try:
+        return parse_when(due)
+    except ValueError as exc:
+        raise ValidationError(field="due", reason=str(exc)) from exc
+
+
 # update_item registers on both PATCH (canonical) and POST (deprecation alias).
 # The MCP tool rides only the FIRST decorator (PATCH) — otherwise Veloce would
 # try to register the same tool name twice.
@@ -462,40 +469,31 @@ async def update_item(
     # Only call svc.update_item when a core field actually changed. Otherwise
     # a tag-only edit against a remote item raises ReadOnlyError, and on
     # ItemService it bumps updated_at spuriously (breaks order_by=updated).
-    item = None
+    # Parse before changing anything so a bad date cannot leave an edit half applied.
+    parsed_due = None if clear_due else _parse_due(due)
     expected = _parse_expected(expected_updated_at)
     if expected is not None:
         # Verify against the current row up front so a stale caller changes nothing at all.
         agg = require_aggregator(svc, what="expected_updated_at")
-        item = await agg.update_item(
+        await agg.update_item(
             iid, title=title, body=body, is_task=is_task, expected_updated_at=expected
         )
     elif title is not None or body is not None or is_task is not None:
-        item = await svc.update_item(iid, title=title, body=body, is_task=is_task)
+        await svc.update_item(iid, title=title, body=body, is_task=is_task)
     if due is not None or clear_due:
-        if clear_due:
-            parsed_due = None
-        else:
-            try:
-                parsed_due = parse_when(due)
-            except ValueError as exc:
-                raise ValidationError(field="due", reason=str(exc)) from exc
-        item = await svc.set_due(iid, parsed_due)
+        await svc.set_due(iid, parsed_due)
     if project_id is not None or clear_project:
-        item = await svc.set_project(iid, None if clear_project else as_project_id(project_id))
+        await svc.set_project(iid, None if clear_project else as_project_id(project_id))
     if parent_id is not None:
         await require_aggregator(svc, what="parent_id").set_parent(
             iid, as_item_id(parent_id) if parent_id else None
         )
-        item = None
     if add_tags:
-        item = await svc.add_tags(iid, list(add_tags))
+        await svc.add_tags(iid, list(add_tags))
     if remove_tags:
-        item = await svc.remove_tags(iid, list(remove_tags))
-    if item is None:
-        # Caller passed nothing that actually changes the row — return the
-        # current state so serialize_item always has an Item to work with.
-        item = (await svc.get_item(iid)).item
+        await svc.remove_tags(iid, list(remove_tags))
+    # Every change above is already persisted; return the item as it now stands.
+    item = (await svc.get_item(iid)).item
     return serialize_item(item)
 
 
