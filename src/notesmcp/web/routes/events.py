@@ -24,6 +24,7 @@ from veloce import (
 
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS, AggregatorService
 from notesmcp.aggregator.events import SHUTDOWN_EVENT
+from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import ErrorResponse
 
@@ -65,11 +66,11 @@ def _spawn_bg(app: Veloce, coro: Awaitable[Any]) -> asyncio.Task[Any]:
     """
 
     async def _gated() -> Any:
-        async with app.state.bg_semaphore:
+        async with app_state.bg_semaphore(app):
             return await coro
 
     task = asyncio.create_task(_gated())
-    bg: set[asyncio.Task[Any]] = app.state.bg_tasks
+    bg = app_state.bg_tasks(app)
     bg.add(task)
     task.add_done_callback(bg.discard)
     task.add_done_callback(_log_task_exception)

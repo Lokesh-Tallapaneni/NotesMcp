@@ -7,12 +7,18 @@ these functions, so the keys and their types live in one place and handlers neve
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+from typing import TYPE_CHECKING, Any
 
 from veloce import Request
 
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.settings_store import AppSettingsStore
+
+if TYPE_CHECKING:
+    from notesmcp.agents.wake_registry import WakeRegistry
+    from notesmcp.config import Settings
+    from notesmcp.web.guards import WriteService
 
 
 def _state(request: Any) -> Any:
@@ -40,4 +46,47 @@ def settings_store(request: Request) -> AppSettingsStore | None:
     return value
 
 
-__all__ = ["master_key", "set_master_key", "settings_store", "templates"]
+# --- accessors that take the Veloce app itself (background tasks and websockets have no Request)
+
+
+def service(app: Any) -> WriteService:
+    """The write service (``ItemService`` or ``AggregatorService``) the app was built with."""
+    value: WriteService = app.state.service
+    return value
+
+
+def app_settings(app: Any) -> Settings:
+    """The runtime ``Settings`` the app was built with."""
+    value: Settings = app.state.settings
+    return value
+
+
+def wake_registry(app: Any) -> WakeRegistry | None:
+    """The agent long-poll registry, or None before ``create_app`` installs it."""
+    value: WakeRegistry | None = app.state.get("wake_registry")
+    return value
+
+
+def bg_tasks(app: Any) -> set[asyncio.Task[Any]]:
+    """Strong references to in-flight background tasks (so they are not garbage collected)."""
+    value: set[asyncio.Task[Any]] = app.state.bg_tasks
+    return value
+
+
+def bg_semaphore(app: Any) -> asyncio.Semaphore:
+    """The semaphore bounding concurrent background work."""
+    value: asyncio.Semaphore = app.state.bg_semaphore
+    return value
+
+
+__all__ = [
+    "app_settings",
+    "bg_semaphore",
+    "bg_tasks",
+    "master_key",
+    "service",
+    "set_master_key",
+    "settings_store",
+    "templates",
+    "wake_registry",
+]
