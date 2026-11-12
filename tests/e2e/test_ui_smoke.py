@@ -1439,3 +1439,58 @@ async def test_assigned_to_me_narrows_the_task_list(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _assigned_filter(seeded))
     assert int(out["all"]) > int(out["mine"])  # type: ignore[call-overload]
     assert out["back"] == out["all"]
+
+
+def _activity_kind_filter(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    now = datetime.now(UTC).isoformat()
+
+    def make(
+        i: int, title: str, *, refused: bool, review: str | None, diff: object
+    ) -> dict[str, object]:
+        return {
+            "id": i,
+            "item_id": f"01X{i}",
+            "item_title": title,
+            "source": "local",
+            "op": "refused:mark_done:write" if refused else "update_item",
+            "actor": "ci-agent",
+            "is_agent": True,
+            "at": now,
+            "diff": diff,
+            "review": review,
+            "refused": refused,
+            "needed": "write" if refused else None,
+            "revertable": not refused,
+        }
+
+    events = [
+        make(1, "Refused one", refused=True, review=None, diff=None),
+        make(2, "Pending one", refused=False, review=None, diff={"title": ["a", "b"]}),
+        make(3, "Accepted one", refused=False, review="accepted", diff={"title": ["a", "b"]}),
+    ]
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.route(
+            "**/api/activity-feed*",
+            lambda route: route.fulfill(json={"has_more": False, "events": events}),
+        )
+        page.goto(f"{seeded.base_url}/activity")
+        page.locator("#list .row").first.wait_for()
+        out["all"] = page.locator("#list .row").count()
+        page.get_by_label("Kind of change").select_option("review")
+        out["review"] = page.locator("#list .row").all_inner_texts()
+        page.get_by_label("Kind of change").select_option("refused")
+        out["refused"] = page.locator("#list .row").all_inner_texts()
+        page.get_by_label("Kind of change").select_option("all")
+        out["back"] = page.locator("#list .row").count()
+        browser.close()
+    return out
+
+
+async def test_activity_kind_filter_narrows_to_review_or_refused(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _activity_kind_filter(seeded))
+    assert out["all"] == 3 and out["back"] == 3
+    assert len(out["review"]) == 1 and "Pending one" in out["review"][0]  # type: ignore[arg-type,index]
+    assert len(out["refused"]) == 1 and "Refused one" in out["refused"][0]  # type: ignore[arg-type,index]
