@@ -36,6 +36,7 @@
   function section(label, list) {
     return list.length ? '<h2 class="h2" style="margin:24px 0 4px">' + label + ' <span class="meta">' + list.length + "</span></h2>" + list.map(hitRow).join("") : "";
   }
+  var searchSort = "best";
   function renderSearch() {
     var d = found, tasks = d.items.filter(function (i) { return i.is_task; }), notes = d.items.filter(function (i) { return !i.is_task; });
     var chips = [["all", "Everything", d.items.length], ["tasks", "Tasks", tasks.length], ["notes", "Notes", notes.length]];
@@ -44,8 +45,10 @@
     $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return x.name + " is " + x.state; }).join(", ") + ", so results may be incomplete" : "");
     var head = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><span class="meta">In</span>' + chips.map(function (ch) {
       return '<button type="button" class="chip" data-search-in="' + ch[0] + '" aria-pressed="' + (searchIn === ch[0]) + '">' + ch[1] + " " + ch[2] + "</button>";
-    }).join("") + '</div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px">' + freshness(d.searched_sources) + "</div>";
-    var shown = searchIn === "tasks" ? tasks : searchIn === "notes" ? notes : d.items;
+    }).join("") + '<label class="meta" style="margin-left:auto;display:flex;gap:8px;align-items:center">Sort <select class="field" id="search-sort" aria-label="Sort" style="height:32px"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="edited"' + (searchSort === "edited" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px">' + freshness(d.searched_sources) + "</div>";
+    var shown = (searchIn === "tasks" ? tasks : searchIn === "notes" ? notes : d.items).slice();
+    if (searchSort === "edited") shown.sort(function (a, b) { return String(b.updated_at || "") < String(a.updated_at || "") ? -1 : 1; });
+    else if (searchSort === "due") shown.sort(function (a, b) { return String(a.due_at || "9999") < String(b.due_at || "9999") ? -1 : 1; });
     var body = "";
     if (searchIn !== "remote" && shown.length) {
       var top = shown[0], rest = shown.slice(1);
@@ -288,6 +291,7 @@
     }
   });
   document.addEventListener("change", function (e) {
+    if (e.target.id === "search-sort") { searchSort = e.target.value; renderSearch(); return; }
     var rule = e.target.getAttribute && e.target.getAttribute("data-rule");
     if (!rule) return;
     var box = e.target, want = box.checked;
