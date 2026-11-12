@@ -275,3 +275,47 @@ async def test_mobile_map_defaults_to_the_list_and_says_the_graph_needs_room(
     assert out["list_default"] and out["note"] and out["graph_button_hidden"], out
     assert out["list_pressed"] == "true" and int(out["rows"]) >= 1  # type: ignore[call-overload]
     assert out["no_overflow"] and out["desktop_graph"], out
+
+
+def _mobile_notes(seeded: Seeded, note_id: str) -> dict[str, object]:  # noqa: F811
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        phone.goto(f"{seeded.base_url}/notes")
+        phone.locator(".note-row").first.wait_for()
+        out["list_only"] = (
+            phone.locator("#note-pane").is_hidden() and phone.locator(".notes-side").is_visible()
+        )
+        phone.locator(".note-row", has_text="Meeting kickoff").click()
+        phone.locator("#note-pane .note-title", has_text="Meeting kickoff").wait_for()
+        out["reader_only"] = (
+            phone.locator(".notes-side").is_hidden() and phone.locator("#note-pane").is_visible()
+        )
+        out["url_has_note"] = "note=" in phone.url
+        phone.get_by_role("button", name="Back to notes").click()
+        out["back_to_list"] = (
+            phone.locator(".notes-side").is_visible() and phone.locator("#note-pane").is_hidden()
+        )
+        out["url_cleared"] = phone.url.endswith("/notes")
+        phone.goto(f"{seeded.base_url}/notes?note={note_id}")
+        phone.locator("#note-pane .note-title").wait_for()
+        out["deep_link_reads"] = phone.locator("#note-pane").is_visible()
+        desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        desktop.goto(f"{seeded.base_url}/notes")
+        desktop.locator("#note-pane .note-title").wait_for()
+        out["desktop_two_pane"] = (
+            desktop.locator(".notes-side").is_visible()
+            and desktop.locator("#note-pane").is_visible()
+        )
+        out["desktop_no_back"] = desktop.get_by_role("button", name="Back to notes").is_hidden()
+        browser.close()
+    return out
+
+
+async def test_mobile_notes_show_the_list_then_a_full_screen_reader(seeded: Seeded) -> None:  # noqa: F811
+    note = await seeded.svc.add_item(
+        title="Meeting kickoff", body="Decisions go here.", is_task=False
+    )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_notes(seeded, str(note.id)))
+    assert all(out.values()), out

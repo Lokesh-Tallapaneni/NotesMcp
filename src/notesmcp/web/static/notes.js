@@ -35,7 +35,7 @@
   function bar(v, id) {
     var i = v.item, tags = v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ");
     var local = v.source === "local";
-    return '<div class="note-bar"><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span style="display:flex;gap:8px">' +
+    return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span style="display:flex;gap:8px">' +
       '<button type="button" class="btn quiet" data-note-pin="' + id + '" aria-pressed="' + (state.pinned.indexOf(id) !== -1) + '">' + (state.pinned.indexOf(id) !== -1 ? "Unpin" : "Pin") + "</button>" +
       (local ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + id + '">Open page</a></span></div>';
@@ -158,6 +158,7 @@
     state.editing = false;
     state.conflict = null;
     history.replaceState(null, "", "/notes?note=" + id);
+    document.querySelector(".notes-wrap").classList.add("reading");
     renderList();
     $("note-pane").innerHTML = '<div class="skeleton" style="width:50%;margin:24px"></div>';
     return NM.api("/api/items/" + id + "/view").then(function (v) {
@@ -188,6 +189,13 @@
 
   document.addEventListener("input", function (e) { if (e.target.id === "filter") { state.q = e.target.value; renderList(); } });
   document.addEventListener("click", function (e) {
+    if (e.target.closest("[data-note-back]")) {
+      state.sel = null; state.view = null; state.editing = false;
+      history.replaceState(null, "", "/notes");
+      document.querySelector(".notes-wrap").classList.remove("reading");
+      renderList();
+      return;
+    }
     var pin = e.target.closest("[data-note-pin]");
     if (pin) {
       var pid = pin.getAttribute("data-note-pin"), was = state.pinned.indexOf(pid) !== -1;
