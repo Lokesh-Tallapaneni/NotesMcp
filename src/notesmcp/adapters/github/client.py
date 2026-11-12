@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from datetime import UTC, datetime
 from typing import Any, ClassVar, Final
@@ -16,6 +17,27 @@ _BASE_URL = "https://api.github.com"
 _API_VERSION = "2022-11-28"
 _RATE_LIMIT_WARN_LO: Final[int] = 100
 _RATE_LIMIT_WARN_HI: Final[int] = 200
+
+
+def github_auth_headers(token: str) -> dict[str, str]:
+    """The headers every GitHub REST call carries (shared by the adapter client and the source)."""
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": _API_VERSION,
+        "User-Agent": "notesmcp/0.x",
+    }
+
+
+def parse_github_rate_limit(headers: httpx.Headers) -> tuple[int | None, datetime | None]:
+    """Remaining requests and reset time from a response; each is None when absent or malformed."""
+    remaining: int | None = None
+    resets_at: datetime | None = None
+    with contextlib.suppress(KeyError, ValueError):
+        remaining = int(headers["X-RateLimit-Remaining"])
+    with contextlib.suppress(KeyError, ValueError, OverflowError, OSError):
+        resets_at = datetime.fromtimestamp(int(headers["X-RateLimit-Reset"]), tz=UTC)
+    return remaining, resets_at
 
 
 class _GitHubClient(HttpClientBase):
@@ -59,12 +81,7 @@ class _GitHubClient(HttpClientBase):
     # HttpClientBase hooks ------------------------------------------------
 
     def _build_auth_headers(self) -> dict[str, str]:
-        return {
-            "Authorization": f"Bearer {self._token}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": _API_VERSION,
-            "User-Agent": "notesmcp/0.x",
-        }
+        return github_auth_headers(self._token)
 
     def _probe_path(self) -> str:
         return f"/repos/{self._owner}/{self._repo}"

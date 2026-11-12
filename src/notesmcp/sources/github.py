@@ -7,7 +7,6 @@ than the per-backend `gh_items` row shape.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import hmac
 import json
@@ -19,6 +18,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
+from notesmcp.adapters.github.client import github_auth_headers, parse_github_rate_limit
 from notesmcp.aggregator.provider import (
     Comment,
     HealthCheck,
@@ -45,7 +45,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _BASE_URL = "https://api.github.com"
-_API_VERSION = "2022-11-28"
 
 
 class GitHubSource(BaseSource):
@@ -420,16 +419,11 @@ class GitHubSource(BaseSource):
         return [o.strip() for o in self._owners_raw.split(",") if o.strip()]
 
     def _http(self) -> httpx.AsyncClient:
-        # Not the per-backend _GitHubClient: it is single-(owner, repo) and does an auth probe
-        # on open(), neither of which fits multi-repo aggregation. Keep the token, User-Agent and
-        # Accept headers and rate-limit parsing in step with adapters/github/client.py.
-        headers = {
-            "Authorization": f"Bearer {self._token}",
-            "Accept": "application/vnd.github+json",
-            "X-GitHub-Api-Version": _API_VERSION,
-            "User-Agent": "notesmcp/0.x",
-        }
-        return httpx.AsyncClient(base_url=_BASE_URL, headers=headers, timeout=self._timeout)
+        # Not the per-backend _GitHubClient: it is single-(owner, repo) and probes auth on open(),
+        # neither of which fits multi-repo aggregation. Headers and rate-limit parsing are shared.
+        return httpx.AsyncClient(
+            base_url=_BASE_URL, headers=github_auth_headers(self._token), timeout=self._timeout
+        )
 
     async def _get(
         self,
@@ -481,28 +475,10 @@ class GitHubSource(BaseSource):
         *,
         params: dict[str, Any] | None = None,
     ) -> list[Any]:
-        # Follow Link: rel="next" until exhausted; GitHub paginates lists at
-        # 30 by default, capped at 100/page, so any owner/repo over one page
-        # would silently truncate without this loop.
+        """Every page of a list endpoint (GitHub paginates at 30 by default, 100 at most)."""
         results: list[Any] = []
-        next_url: str | None = path
-        next_params: dict[str, Any] | None = params
-        while next_url is not None:
-            resp = await self._get(http, next_url, params=next_params)
-            if resp.status_code != 200:
-                raise AdapterError(
-                    backend="github",
-                    message=f"unexpected status {resp.status_code} for {next_url}",
-                )
-            body = resp.json()
-            if not isinstance(body, list):
-                raise AdapterError(
-                    backend="github",
-                    message=f"expected list response from {next_url}",
-                )
-            results.extend(body)
-            next_url = _parse_next_link(resp.headers.get("Link"))
-            next_params = None  # follow-up URL already carries query
+        async for page in self._iter_pages(http, path, params=params):
+            results.extend(page)
         return results
 
     async def _resolve_repos(self, http: httpx.AsyncClient, owner_or_repo: str) -> list[str]:
@@ -736,13 +712,11 @@ class GitHubSource(BaseSource):
         await sync_tags(self._cache, item_id, names)
 
     def _record_rate_limit(self, resp: httpx.Response) -> None:
-        if "X-RateLimit-Remaining" in resp.headers:
-            with contextlib.suppress(ValueError):
-                self._ratelimit_remaining = int(resp.headers["X-RateLimit-Remaining"])
-        if "X-RateLimit-Reset" in resp.headers:
-            with contextlib.suppress(ValueError):
-                ts = int(resp.headers["X-RateLimit-Reset"])
-                self._ratelimit_resets_at = datetime.fromtimestamp(ts, tz=UTC)
+        remaining, resets_at = parse_github_rate_limit(resp.headers)
+        if remaining is not None:
+            self._ratelimit_remaining = remaining
+        if resets_at is not None:
+            self._ratelimit_resets_at = resets_at
 
 
 def _extract_issue_metadata(issue: dict[str, Any]) -> dict[str, Any]:
