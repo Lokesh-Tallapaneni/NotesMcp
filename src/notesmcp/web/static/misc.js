@@ -120,6 +120,9 @@
       var shown = entries.filter(function (e) { return inboxTab === "all" || e.cat === inboxTab; });
       $("sub").textContent = entries.length ? entries.length + (entries.length === 1 ? " thing needs" : " things need") + " you · newest first" : "Nothing needs you right now.";
       host.innerHTML = shown.map(function (e) { return e.html; }).join("") || '<div class="empty">All clear.</div>';
+      host.querySelectorAll(".row").forEach(function (row) { row.tabIndex = -1; });
+      if (shown.length && !$("inbox-keys")) host.insertAdjacentHTML("afterend", '<p class="meta" id="inbox-keys"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep an agent change · <kbd>R</kbd> revert it · <kbd>Enter</kbd> open</p>');
+      if ($("inbox-keys")) $("inbox-keys").hidden = !shown.length;
     }).catch(fail);
   }
 
@@ -256,6 +259,25 @@
     if (!b) return;
     b.disabled = true;
     NM.api("/api/items/" + b.getAttribute("data-done") + "/done", { body: {} }).then(function () { NM.toast("Completed"); loadInbox(); NM.refreshNav(); }).catch(function (err) { b.disabled = false; fail(err); });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!document.querySelector('[aria-label="Inbox filters"]') || e.metaKey || e.ctrlKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    var rows = Array.prototype.slice.call(host.querySelectorAll(".row"));
+    var at = rows.indexOf(document.activeElement.closest ? document.activeElement.closest(".row") : null);
+    var k = e.key.toLowerCase();
+    if (k === "j" || k === "k") {
+      if (!rows.length) return;
+      e.preventDefault();
+      rows[Math.max(0, Math.min(rows.length - 1, at === -1 ? 0 : at + (k === "j" ? 1 : -1)))].focus();
+    } else if ((k === "a" || k === "r") && at !== -1) {
+      var btn = rows[at].querySelector(k === "a" ? "[data-accept]" : "[data-revert]");
+      if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
+    } else if (k === "enter" && at !== -1 && t === rows[at]) {
+      var link = rows[at].querySelector("a[href]");
+      if (link) location.href = link.getAttribute("href");
+    }
   });
   document.addEventListener("submit", function (e) {
     if (e.target.id !== "connect-form") return;

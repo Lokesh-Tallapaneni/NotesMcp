@@ -1494,3 +1494,57 @@ async def test_activity_kind_filter_narrows_to_review_or_refused(seeded: Seeded)
     assert out["all"] == 3 and out["back"] == 3
     assert len(out["review"]) == 1 and "Pending one" in out["review"][0]  # type: ignore[arg-type,index]
     assert len(out["refused"]) == 1 and "Refused one" in out["refused"][0]  # type: ignore[arg-type,index]
+
+
+def _inbox_keys(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    now = datetime.now(UTC).isoformat()
+    changes = [
+        {
+            "id": i,
+            "item_id": f"01K{i}",
+            "item_title": f"Change {i}",
+            "actor": "ci-agent",
+            "op": "update_item",
+            "at": now,
+            "diff": {"title": ["a", "b"]},
+        }
+        for i in (11, 12)
+    ]
+    calls: list[str] = []
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.route(
+            "**/api/inbox/changes",
+            lambda route: route.fulfill(json={"changes": changes}),
+        )
+
+        def record(route: Any) -> None:
+            calls.append(route.request.url.rsplit("/api/inbox/changes/", 1)[1])
+            route.fulfill(json={})
+
+        page.route("**/api/inbox/changes/*/*", record)
+        page.goto(f"{seeded.base_url}/inbox")
+        page.locator("#list .row").first.wait_for()
+        out["hint"] = page.locator("#inbox-keys").inner_text()
+        page.keyboard.press("a")
+        out["a_without_focus"] = list(calls)
+        page.keyboard.press("j")
+        page.keyboard.press("j")
+        page.keyboard.press("a")
+        page.wait_for_timeout(300)
+        out["after_a"] = list(calls)
+        page.keyboard.press("k")
+        page.keyboard.press("r")
+        page.wait_for_timeout(300)
+        out["after_r"] = list(calls)
+        browser.close()
+    return out
+
+
+async def test_inbox_keys_move_between_rows_and_keep_or_revert_a_change(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_keys(seeded))
+    assert "move" in str(out["hint"]) and out["a_without_focus"] == []
+    assert out["after_a"] == ["12/accept"]
+    assert out["after_r"] == ["12/accept", "11/revert"]
