@@ -478,17 +478,18 @@ class AzureSource(BaseSource):
             f"/wit/workItems/{external_id}/comments",
             params={"api-version": "7.1-preview.4", "$top": limit, "order": "asc"},
         )
-        if resp.status_code == 404:
-            raise NotFoundError(f"azure work item not found: {external_id}")
-        if resp.status_code != 200:
-            raise AdapterError(backend=_BACKEND, message=f"comments failed: {resp.status_code}")
+        body = self._client.parse_json(
+            resp,
+            what="comments",
+            status_map={404: NotFoundError(f"azure work item not found: {external_id}")},
+        )
         return [
             Comment(
                 author=str((c.get("createdBy") or {}).get("displayName") or "unknown"),
                 body=re.sub(r"<[^>]+>", "", str(c.get("text") or "")).strip(),
                 created_at=str(c.get("createdDate") or ""),
             )
-            for c in resp.json().get("comments", [])[:limit]
+            for c in body.get("comments", [])[:limit]
         ]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:

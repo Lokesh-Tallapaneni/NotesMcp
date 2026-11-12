@@ -490,15 +490,17 @@ class NotionSource(BaseSource):
         resp = await self._client.get(
             f"/v1/comments?block_id={external_id}&page_size={min(limit, 100)}"
         )
-        if resp.status_code == 404:
-            raise NotFoundError(f"notion page not found: {external_id}")
-        if resp.status_code == 403:
-            raise AdapterError(
-                backend=self.name,
-                message="the integration lacks the 'read comments' capability",
-            )
-        if resp.status_code != 200:
-            raise AdapterError(backend=self.name, message=f"comments failed: {resp.status_code}")
+        body = self._client.parse_json(
+            resp,
+            what="comments",
+            status_map={
+                404: NotFoundError(f"notion page not found: {external_id}"),
+                403: AdapterError(
+                    backend=self.name,
+                    message="the integration lacks the 'read comments' capability",
+                ),
+            },
+        )
         return [
             Comment(
                 author=str(
@@ -509,7 +511,7 @@ class NotionSource(BaseSource):
                 body="".join(str(t.get("plain_text") or "") for t in c.get("rich_text", [])),
                 created_at=str(c.get("created_time") or ""),
             )
-            for c in resp.json().get("results", [])[:limit]
+            for c in body.get("results", [])[:limit]
         ]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
@@ -523,11 +525,10 @@ class NotionSource(BaseSource):
                 "page_size": min(100, max(limit * 4, 25)),  # search is workspace-wide: overfetch
             },
         )
-        if resp.status_code != 200:
-            raise AdapterError(backend=self.name, message=f"search failed: {resp.status_code}")
+        body = self._client.parse_json(resp, what="search")
         wanted = self._database_id.replace("-", "")
         hits: list[RemoteHit] = []
-        for page in resp.json().get("results", []):
+        for page in body.get("results", []):
             parent = page.get("parent") or {}
             if str(parent.get("database_id") or "").replace("-", "") != wanted:
                 continue
@@ -548,11 +549,12 @@ class NotionSource(BaseSource):
         """Fetch one page and store it like a synced item; returns its id."""
         await self._ensure_open()
         resp = await self._client.get(f"/v1/pages/{external_id}")
-        if resp.status_code == 404:
-            raise NotFoundError(f"notion page not found: {external_id}")
-        if resp.status_code != 200:
-            raise AdapterError(backend=self.name, message=f"fetch failed: {resp.status_code}")
-        await self._upsert_page(resp.json(), None)
+        page = self._client.parse_json(
+            resp,
+            what="page fetch",
+            status_map={404: NotFoundError(f"notion page not found: {external_id}")},
+        )
+        await self._upsert_page(page, None)
         row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
         assert row is not None
         return str(row["id"])
