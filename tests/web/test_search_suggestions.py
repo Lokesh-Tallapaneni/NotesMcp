@@ -1,0 +1,72 @@
+"""Search explains itself: a closer spelling when nothing matches, a hint on a bad query."""
+
+from __future__ import annotations
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.core.errors import ValidationError
+from notesmcp.core.search_query import parse_search_query
+from tests.web.conftest import client  # noqa: F401
+
+H = {"X-Requested-With": "NotesMCP"}
+
+
+def _seed(client: TestClient) -> None:  # noqa: F811
+    for title in ("Wallets", "Wallets spec", "Payments API contract"):
+        client.post("/api/items", json={"title": title}, headers=H)
+
+
+def _search(client: TestClient, text: str) -> dict:  # noqa: F811
+    return client.post(f"/api/search?text={text}&limit=20&remote=off", headers=H).json()
+
+
+def test_a_misspelled_word_suggests_the_spelling_that_has_results(client: TestClient) -> None:  # noqa: F811
+    _seed(client)
+    data = _search(client, "walets")
+    assert data["items"] == []
+    assert data["did_you_mean"] == "wallets" and data["did_you_mean_count"] == 2
+
+
+def test_a_search_with_results_makes_no_suggestion(client: TestClient) -> None:  # noqa: F811
+    _seed(client)
+    data = _search(client, "wallets")
+    assert data["items"] and data["did_you_mean"] is None
+
+
+def test_gibberish_has_no_close_match(client: TestClient) -> None:  # noqa: F811
+    _seed(client)
+    data = _search(client, "qqqzzzxx")
+    assert data["items"] == [] and data["did_you_mean"] is None
+
+
+@pytest.mark.parametrize("text", ["#walets", "tag:walets", "two words"])
+def test_only_a_single_plain_word_is_corrected(client: TestClient, text: str) -> None:  # noqa: F811
+    _seed(client)
+    assert _search(client, text.replace(" ", "%20").replace("#", "%23"))["did_you_mean"] is None
+
+
+def test_a_later_page_does_not_suggest(client: TestClient) -> None:  # noqa: F811
+    _seed(client)
+    r = client.post("/api/search?text=walets&limit=5&offset=5&remote=off", headers=H).json()
+    assert r["did_you_mean"] is None
+
+
+@pytest.mark.parametrize(
+    ("query", "hint"),
+    [("is:opn", "open"), ("is:overdu", "overdue"), ("due:tody", "today")],
+)
+def test_a_mistyped_value_names_the_closest_valid_one(query: str, hint: str) -> None:
+    with pytest.raises(ValidationError, match=f"did you mean '{hint}'"):
+        parse_search_query(query)
+
+
+def test_a_value_with_no_close_match_gets_no_hint() -> None:
+    with pytest.raises(ValidationError) as err:
+        parse_search_query("is:zzzzzzzz")
+    assert "did you mean" not in str(err.value)
+
+
+def test_the_api_reports_the_bad_query_as_a_validation_error(client: TestClient) -> None:  # noqa: F811
+    r = client.post("/api/search?text=is:overdu&remote=off", headers=H)
+    assert r.status_code == 422 and "did you mean 'overdue'" in r.json()["message"]

@@ -636,6 +636,9 @@ kbd {
   margin: 4px 6px;
   background: var(--line);
 }
+body.v3 .field[aria-invalid="true"] {
+  border-color: var(--signal);
+}
 body.v3 .btn.danger {
   color: var(--signal);
   border-color: var(--signal);

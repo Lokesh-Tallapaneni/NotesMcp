@@ -885,3 +885,39 @@ async def test_snooze_menu_offers_when_and_applies_the_choice(seeded: Seeded) ->
     assert out["untouched"] is None
     assert out["stored"] == out["expected"] and "until" in str(out["toast"])
     assert out["picked"] == out["picked_expected"]
+
+
+def _search_help(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        for title in ("Wallets", "Wallets spec"):
+            page.request.post(f"{base}/api/items", data={"title": title}, headers=hdr)
+        page.goto(f"{base}/search?q=walets")
+        page.get_by_text("Did you mean").wait_for()
+        out["empty"] = page.locator("#list .empty").inner_text()
+        page.get_by_role("link", name="wallets").click()
+        page.locator("[data-search-in]").first.wait_for()
+        out["after_click"] = page.locator("#q").input_value()
+        page.fill("#q", "is:overdu")
+        page.keyboard.press("Enter")
+        page.locator("#q-hint", has_text="did you mean").wait_for()
+        out["invalid"] = page.locator("#q").get_attribute("aria-invalid")
+        out["hint"] = page.locator("#q-hint").inner_text()
+        page.fill("#q", "wallets")
+        page.keyboard.press("Enter")
+        page.locator("[data-search-in]").first.wait_for()
+        out["cleared"] = page.locator("#q").get_attribute("aria-invalid")
+        browser.close()
+    return out
+
+
+async def test_search_suggests_a_spelling_and_explains_a_bad_query(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _search_help(seeded))
+    assert "No matches for" in str(out["empty"]) and "walets" in str(out["empty"])
+    assert out["after_click"] == "wallets"
+    assert out["invalid"] == "true" and "overdue" in str(out["hint"])
+    assert out["cleared"] is None

@@ -58,15 +58,22 @@
         return '<div class="row" style="padding:10px 0;align-items:center"><div class="grow"><a class="title" href="' + NM.esc(h.url || "#") + '" target="_blank" rel="noopener noreferrer">' + NM.esc(h.title) + '</a><div class="meta">' + NM.esc(h.source) + " · " + NM.esc(h.external_id || "") + '</div></div><button type="button" class="btn" data-import="' + k + '">Import</button></div>';
       }).join("") + "</div>";
     }
-    host.innerHTML = head + (body || '<div class="panel"><div class="empty">No matches. Check the spelling or sync a source.</div></div>');
+    var none = "No matches for “" + NM.esc(found.query) + "”.";
+    if (found.did_you_mean) none += ' <p style="margin-top:8px">Did you mean <a class="link" href="/search?q=' + encodeURIComponent(found.did_you_mean) + '" data-suggest="' + NM.esc(found.did_you_mean) + '">' + NM.esc(found.did_you_mean) + "</a>? " + found.did_you_mean_count + " result" + (found.did_you_mean_count === 1 ? "" : "s") + ".</p>";
+    host.innerHTML = head + (body || '<div class="panel"><div class="empty" style="text-align:left">' + none + "</div></div>");
   }
   function doSearch(q) {
     $("err").textContent = "";
+    $("q").removeAttribute("aria-invalid"); $("q-hint").textContent = "";
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     host.innerHTML = '<div style="padding:16px"><div class="skeleton" style="width:45%"></div></div>';
     return NM.api("/api/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto", { method: "POST", body: {} }).then(function (d) {
-      found = d; searchIn = "all"; renderSearch();
-    }).catch(fail);
+      d.query = q; found = d; searchIn = "all"; renderSearch();
+    }).catch(function (e) {
+      host.innerHTML = "";
+      if (e.status === 422) { var box = $("q"); box.setAttribute("aria-invalid", "true"); $("q-hint").textContent = e.message; $("sub").textContent = ""; }
+      else fail(e);
+    });
   }
 
   /* ---------------- inbox ---------------- */
@@ -215,6 +222,8 @@
     });
   }
   document.addEventListener("click", function (e) {
+    var sug = e.target.closest("[data-suggest]");
+    if (sug) { e.preventDefault(); $("q").value = sug.getAttribute("data-suggest"); history.replaceState(null, "", "/search?q=" + encodeURIComponent($("q").value)); doSearch($("q").value); return; }
     var sin = e.target.closest("[data-search-in]");
     if (sin && found) { searchIn = sin.getAttribute("data-search-in"); renderSearch(); return; }
     var imp = e.target.closest("[data-import]");
