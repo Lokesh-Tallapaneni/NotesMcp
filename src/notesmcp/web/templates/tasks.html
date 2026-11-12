@@ -11,6 +11,10 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 @media (max-width:860px){
   .filter-btn{display:inline-flex}
   .group-ctl{display:none}
+  label.filter-row{display:none!important}
+  .t-chk{display:none}
+  #save-view{display:none}
+  body.v3 .task input[type="checkbox"]{display:none}
   dialog.sheet[open]{display:block;position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:100%;border-radius:16px 16px 0 0;animation:sheet-in 200ms cubic-bezier(.32,.72,0,1)}
 }
 @media (min-width:861px){dialog.sheet{display:none!important}}
@@ -30,8 +34,8 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 
 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0">
   <input class="field" id="filter" type="search" placeholder="Filter by title, #tag or project" style="width:min(320px,100%)" aria-label="Filter tasks">
-  <label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="assigned-me"> Assigned to me</label>
-  <label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="show-done"> Show done</label>
+  <label class="muted filter-row" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="assigned-me"> Assigned to me</label>
+  <label class="muted filter-row" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="show-done"> Show done</label>
   <span class="muted group-ctl" style="margin-left:auto">Group by</span>
   <div class="seg group-ctl" id="group" role="group" aria-label="Group by">
     <button type="button" data-g="project" aria-pressed="true">Project</button>
@@ -53,7 +57,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
 <div class="cols">
   <section class="panel" aria-label="Task list" style="overflow:hidden">
     <div class="task" style="cursor:default;min-height:34px;color:var(--ink-2);font-size:12px;font-weight:500" aria-hidden="true">
-      <span></span><span></span><span>Task</span><span class="t-proj">Project</span><span>Due</span><span class="t-src">Source</span>
+      <span class="t-chk"></span><span></span><span>Task</span><span class="t-proj">Project</span><span>Due</span><span class="t-src">Source</span>
     </div>
     <div id="list" aria-live="polite"><div style="padding:16px"><div class="skeleton" style="width:60%"></div></div></div>
   </section>

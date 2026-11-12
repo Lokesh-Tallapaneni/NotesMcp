@@ -2618,3 +2618,55 @@ async def test_the_display_popover_orders_tasks_and_closes_like_a_popover(seeded
     assert (
         out["escape_closed"] is True and out["focus_back"] is True and out["outside_closed"] is True
     )
+
+
+def _mobile_tasks_sheet(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        made = phone.request.post(
+            f"{base}/api/items", data={"title": "Phone done", "is_task": True}, headers=hdr
+        ).json()["id"]
+        phone.request.post(f"{base}/api/items/{made}/done", data={}, headers=hdr)
+        phone.goto(f"{base}/tasks")
+        phone.wait_for_selector(".task[data-id]")
+        out["inline_hidden"] = (
+            phone.get_by_label("Show done").is_hidden()
+            and phone.get_by_label("Assigned to me").is_hidden()
+        )
+        out["row_checkbox_hidden"] = phone.locator(".task input[type=checkbox]").first.is_hidden()
+        phone.get_by_role("button", name="Filter and display").click()
+        sheet = phone.get_by_role("dialog", name="Filter and display")
+        sheet.wait_for()
+        out["has_done"] = sheet.locator("[data-sheet-done]").count() == 1
+        sheet.locator("[data-sheet-done]").check()
+        phone.wait_for_timeout(400)
+        out["shows_done_task"] = phone.locator(".task", has_text="Phone done").count() == 1
+        out["save_button"] = sheet.get_by_role("button", name="Save as view").is_visible()
+        sheet.get_by_role("button", name="Save as view").click()
+        phone.get_by_role("dialog", name="Save this view").wait_for()
+        out["save_dialog"] = True
+        desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        desktop.goto(f"{base}/tasks")
+        desktop.wait_for_selector(".task[data-id]")
+        out["desktop_inline"] = desktop.get_by_label("Show done").is_visible()
+        out["desktop_checkbox"] = desktop.locator(".task input[type=checkbox]").first.is_visible()
+        browser.close()
+    return out
+
+
+async def test_mobile_tasks_moves_the_extra_controls_into_the_sheet(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_tasks_sheet(seeded))
+    assert out == {
+        "inline_hidden": True,
+        "row_checkbox_hidden": True,
+        "has_done": True,
+        "shows_done_task": True,
+        "save_button": True,
+        "save_dialog": True,
+        "desktop_inline": True,
+        "desktop_checkbox": True,
+    }
