@@ -16,6 +16,7 @@ from notesmcp.aggregator._row import (
     row_to_project,
     row_to_tag,
 )
+from notesmcp.aggregator.agent_rules import guard
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
 from notesmcp.core.clock import Clock
@@ -364,6 +365,7 @@ class WritesCollaborator:
         snoozed_until: datetime | None = None,
         idempotency_key: str | None = None,
     ) -> Item:
+        await guard(self._cache, "add_item", item_id="new", synced=False, is_note=not is_task)
         if idempotency_key is None:
             return await self._add_item(
                 title=title,
@@ -537,7 +539,15 @@ class WritesCollaborator:
         and the cache write so an in-flight sync cannot clobber the new row
         with stale upstream data.
         """
-        source = str((await self._require_item(str(item_id)))["source"])
+        first = await self._require_item(str(item_id))
+        source = str(first["source"])
+        await guard(
+            self._cache,
+            op,
+            item_id=str(item_id),
+            synced=not is_local(source),
+            is_note=not first["is_task"],
+        )
         async with self._lock(source):
             # Re-read inside the lock: the row we merge into must be the latest committed one.
             row = await self._require_item(str(item_id))
@@ -571,6 +581,13 @@ class WritesCollaborator:
 
     async def archive_item(self, item_id: ItemId) -> None:
         row = await self._require_local(str(item_id))
+        await guard(
+            self._cache,
+            "archive_item",
+            item_id=str(item_id),
+            synced=False,
+            is_note=not row["is_task"],
+        )
         merged = {**row, "archived": True, "updated_at": self._clock().isoformat()}
         await self._write_local_row(merged)
 

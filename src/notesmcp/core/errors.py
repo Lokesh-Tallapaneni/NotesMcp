@@ -83,6 +83,17 @@ class AdapterError(NotesMCPError):
         super().__init__(f"[{backend}] {message}")
 
 
+class HeldByRuleError(NotesMCPError):
+    """An agent's change was stopped by one of the owner's agent rules."""
+
+    code = "held_by_rule"
+    status = 403
+
+    def __init__(self, rule: str, message: str) -> None:
+        self.rule = rule
+        super().__init__(message)
+
+
 class ConfigError(NotesMCPError):
     """Required configuration is missing or invalid at startup."""
 
