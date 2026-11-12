@@ -296,15 +296,53 @@
       .catch(function () {});
   };
 
+  /* --- quick add: read dates and #tags as you type; click a highlight to undo it ---------------- */
+  var DATE_WORD = /(?:^|\s)(today|tomorrow|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)(?=\s|$)/i;
+  NM.parseCapture = function (raw, ignored) {
+    ignored = ignored || [];
+    var tags = [], title = raw, dateWord = null;
+    (raw.match(/#[\w-]+/g) || []).forEach(function (t) {
+      var name = t.slice(1).toLowerCase();
+      if (ignored.indexOf("#" + name) === -1 && tags.indexOf(name) === -1) tags.push(name);
+    });
+    tags.forEach(function (t) { title = title.replace(new RegExp("\\s*#" + t + "(?![\\w-])", "i"), ""); });
+    var m = title.match(DATE_WORD);
+    if (m && ignored.indexOf(m[1].toLowerCase()) === -1) { dateWord = m[1].toLowerCase(); title = title.replace(DATE_WORD, " "); }
+    return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord };
+  };
+  NM.dateFor = function (word) {
+    return NM.api("/api/parse-date?text=" + encodeURIComponent(word)).then(function (r) { return r.ok ? r : null; });
+  };
+
   /* --- new item dialog -------------------------------------------------------------------- */
   function wireNewItem() {
     var dlg = document.getElementById("new-item");
     if (!dlg || typeof dlg.showModal !== "function") return;
     var form = dlg.querySelector("form");
     var err = dlg.querySelector("[data-err]");
+    var chipsEl = document.getElementById("ni-chips"), ignored = [], parsed = null, seq = 0;
+    function paintChips() {
+      var mine = ++seq, p = NM.parseCapture(form.elements.title.value, ignored);
+      parsed = { title: p.title, tags: p.tags, due: null };
+      var chips = p.tags.map(function (t) { return '<button type="button" class="chip" data-ignore="#' + NM.esc(t) + '" aria-label="Undo tag ' + NM.esc(t) + '">Tag ' + NM.esc(t) + " ×</button>"; });
+      if (!p.dateWord) { chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length; return; }
+      NM.dateFor(p.dateWord).then(function (r) {
+        if (mine !== seq) return;
+        if (r) { parsed.due = r.iso; chips.unshift('<button type="button" class="chip" data-ignore="' + NM.esc(p.dateWord) + '" aria-label="Undo date ' + NM.esc(p.dateWord) + '">Due ' + NM.esc(NM.day(r.iso)) + " ×</button>"); }
+        chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length;
+      });
+    }
+    form.elements.title.addEventListener("input", function () { paintChips(); });
+    chipsEl.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-ignore]");
+      if (!b) return;
+      ignored.push(b.getAttribute("data-ignore"));
+      paintChips();
+    });
     function open() {
       err.textContent = "";
       form.reset();
+      ignored = []; parsed = null; chipsEl.innerHTML = ""; chipsEl.hidden = true;
       dlg.showModal();
       form.elements.title.focus();
     }
@@ -321,7 +359,10 @@
         err.textContent = "Give it a title.";
         return;
       }
-      NM.api("/api/items", { body: { title: title, body: form.elements.body.value, is_task: form.elements.kind.value === "task" } })
+      var p = NM.parseCapture(title, ignored), body = { title: p.title || title, body: form.elements.body.value, is_task: form.elements.kind.value === "task" };
+      if (p.tags.length) body.tags = p.tags;
+      var withDue = p.dateWord && parsed && parsed.due ? Promise.resolve(parsed.due) : Promise.resolve(null);
+      withDue.then(function (due) { return NM.api("/api/items", { body: body }).then(function (made) { return due ? NM.api("/api/items/" + made.id, { method: "PATCH", body: { due: due } }).then(function () { return made; }) : made; }); })
         .then(function (item) {
           dlg.close();
           NM.toast('Created "' + item.title + '"', function () {

@@ -1261,3 +1261,13 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     transform: translateX(20px);
   }
 }
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 0;
+}
+.chips[hidden] {
+  display: none;
+}
