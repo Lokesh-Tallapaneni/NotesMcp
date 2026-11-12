@@ -1013,10 +1013,23 @@ table.grid th.num {
   }
   .btn.menu-btn {
     display: inline-flex;
+    position: absolute;
+    top: 14px;
+    right: 16px;
+    height: 36px;
+    margin: 0 !important;
   }
   .main {
+    position: relative;
     padding: 16px 16px 140px;
   }
+  .page-head {
+    padding-right: 72px;
+  }
+  #capture {
+    display: none;
+  }
+
   .page-head {
     flex-wrap: wrap;
   }
@@ -1119,5 +1132,11 @@ dialog[open] {
 @media (prefers-reduced-motion: reduce) {
   dialog[open] {
     animation: none;
+  }
+}
+
+@media (max-width: 600px) {
+  #act [data-act] {
+    display: none;
   }
 }
