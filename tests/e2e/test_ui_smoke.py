@@ -13,6 +13,7 @@ import sys
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, TypeVar
 
 import pytest
@@ -1577,3 +1578,49 @@ async def test_today_shows_pinned_notes_and_an_empty_hint(seeded: Seeded) -> Non
     out = await asyncio.to_thread(_in_browser_thread, lambda: _today_pinned(seeded))
     assert "Pin a note" in str(out["empty"])
     assert out["href"] == f"/notes?note={out['id']}"
+
+
+def _insights_pivot(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        past = (datetime.now(UTC) - timedelta(days=3)).isoformat()
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Late one", "is_task": True}, headers=hdr
+        ).json()["id"]
+        page.request.patch(f"{base}/api/items/{made}", data={"due": past}, headers=hdr)
+        open_tasks = len(page.request.get(f"{base}/api/tasks-view", headers=hdr).json()["tasks"])
+        page.goto(f"{base}/insights")
+        page.locator("#pivot tfoot").wait_for()
+        out["open_tasks"] = open_tasks
+        out["total"] = int(page.locator("#pivot tfoot td").last.inner_text())
+        out["overdue_total"] = int(page.locator("#pivot tfoot td").nth(1).inner_text())
+        page.get_by_label("Rows").select_option("source")
+        page.locator("#pivot th", has_text="Source").wait_for()
+        out["source_rows"] = page.locator("#pivot tbody tr").count()
+        with page.expect_download() as dl:
+            page.get_by_role("button", name="Export CSV").click()
+        out["csv_name"] = dl.value.suggested_filename
+        csv_text = Path(str(dl.value.path())).read_text(encoding="utf-8")
+        out["csv_head"] = csv_text.splitlines()[0]
+        out["csv_rows"] = len(csv_text.splitlines())
+        out["workload"] = page.locator("#load").inner_text()
+        page.get_by_role("button", name="Quarter").click()
+        out["quarter_pressed"] = page.get_by_role("button", name="Quarter").get_attribute(
+            "aria-pressed"
+        )
+        browser.close()
+    return out
+
+
+async def test_insights_open_work_pivot_totals_match_the_task_list(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _insights_pivot(seeded))
+    assert out["total"] == out["open_tasks"] and int(out["overdue_total"]) >= 1  # type: ignore[call-overload]
+    assert int(out["source_rows"]) >= 1  # type: ignore[call-overload]
+    assert out["csv_name"] == "open-work-by-source.csv"
+    assert out["csv_head"] == "Source,Overdue,Waiting,Ready,Total"
+    assert int(out["csv_rows"]) == int(out["source_rows"]) + 1  # type: ignore[call-overload]
+    assert out["quarter_pressed"] == "true"
