@@ -2467,3 +2467,86 @@ async def test_the_palette_is_a_centred_modal_with_a_dimmed_backdrop(seeded: See
     out = await asyncio.to_thread(_in_browser_thread, lambda: _dialog_backdrop(seeded))
     assert str(out["backdrop"]).startswith("rgba(24, 22, 18") and out["scope"] == "Everything"
     assert out["centred"] is True
+
+
+MOBILE_PAGES = (
+    "/today",
+    "/inbox",
+    "/tasks",
+    "/upcoming",
+    "/notes",
+    "/projects",
+    "/tags",
+    "/insights",
+    "/map",
+    "/tree",
+    "/activity",
+    "/agents",
+    "/sources",
+    "/archive",
+    "/search?q=task",
+)
+
+
+def _mobile_overflow(seeded: Seeded) -> dict[str, int]:
+    over: dict[str, int] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        for path in MOBILE_PAGES:
+            page.goto(f"{seeded.base_url}{path}")
+            page.wait_for_timeout(700)
+            extra = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+            if extra > 1:
+                over[path] = int(extra)
+        browser.close()
+    return over
+
+
+async def test_no_page_scrolls_sideways_on_a_phone(seeded: Seeded) -> None:
+    assert await asyncio.to_thread(_in_browser_thread, lambda: _mobile_overflow(seeded)) == {}
+
+
+def _mobile_today(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        made = phone.request.post(
+            f"{base}/api/items", data={"title": "Phone late", "is_task": True}, headers=hdr
+        ).json()["id"]
+        phone.request.patch(
+            f"{base}/api/items/{made}",
+            data={"due": (datetime.now(UTC) - timedelta(days=2)).isoformat()},
+            headers=hdr,
+        )
+        phone.goto(f"{base}/today")
+        phone.locator("#act .row").first.wait_for()
+        menu = phone.get_by_role("button", name="Menu").bounding_box()
+        title = phone.locator("h1").bounding_box()
+        assert menu and title
+        out["menu_beside_title"] = menu["y"] < title["y"] + title["height"]
+        out["capture_hidden"] = phone.locator("#capture").is_hidden()
+        out["row_buttons_hidden"] = phone.locator("#act [data-act]").first.is_hidden()
+        out["tabbar"] = phone.locator(".tabbar").is_visible()
+        desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        desktop.goto(f"{base}/today")
+        desktop.locator("#act .row").first.wait_for()
+        out["desktop_capture"] = desktop.locator("#capture").is_visible()
+        out["desktop_buttons"] = desktop.locator("#act [data-act]").first.is_visible()
+        browser.close()
+    return out
+
+
+async def test_mobile_today_has_a_compact_header_and_plain_rows(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_today(seeded))
+    assert out == {
+        "menu_beside_title": True,
+        "capture_hidden": True,
+        "row_buttons_hidden": True,
+        "tabbar": True,
+        "desktop_capture": True,
+        "desktop_buttons": True,
+    }
