@@ -1548,3 +1548,32 @@ async def test_inbox_keys_move_between_rows_and_keep_or_revert_a_change(seeded: 
     assert "move" in str(out["hint"]) and out["a_without_focus"] == []
     assert out["after_a"] == ["12/accept"]
     assert out["after_r"] == ["12/accept", "11/revert"]
+
+
+def _today_pinned(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/today")
+        page.locator("#pin .empty").wait_for()
+        out["empty"] = page.locator("#pin").inner_text()
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Kickoff notes"}, headers=hdr
+        ).json()["id"]
+        page.request.post(f"{base}/api/items/{made}/pin", data={}, headers=hdr)
+        page.reload()
+        link = page.locator("#pin a", has_text="Kickoff notes")
+        link.wait_for()
+        out["href"] = link.get_attribute("href")
+        out["id"] = made
+        browser.close()
+    return out
+
+
+async def test_today_shows_pinned_notes_and_an_empty_hint(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _today_pinned(seeded))
+    assert "Pin a note" in str(out["empty"])
+    assert out["href"] == f"/notes?note={out['id']}"
