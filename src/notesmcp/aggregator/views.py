@@ -242,33 +242,7 @@ class ViewsCollaborator:
         parsed = parse_search_query(text)
         if not parsed.has_filters:
             return text, source, filters
-        now = self._clock()
-        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        due = parsed.due
-        syntax = SearchFilters(
-            project_name=parsed.project,
-            tags=(*parsed.tags, *(("doing",) if "doing" in parsed.flags else ())),
-            done=True if "done" in parsed.flags else False if "open" in parsed.flags else None,
-            is_task=True if "task" in parsed.flags else False if "note" in parsed.flags else None,
-            blocked="blocked" in parsed.flags,
-            assigned_to_me=True if (parsed.assignee or "").lower() == "me" else None,
-            assignee=None if (parsed.assignee or "me").lower() == "me" else parsed.assignee,
-            item_type=parsed.type,
-            state=parsed.state,
-            overdue_before=now if "overdue" in parsed.flags or due == "overdue" else None,
-            due_from=day if due in {"today", "week"} else None,
-            due_until=day + timedelta(days=1 if due == "today" else 7)
-            if due in {"today", "week"}
-            else None,
-            no_due=due == "none",
-            snoozed_after=now if "snoozed" in parsed.flags else None,
-        )
-        if "stale" in parsed.flags:
-            syntax = syntax.merge(
-                SearchFilters(
-                    is_task=True, done=False, updated_before=now - timedelta(days=_STALE_DAYS)
-                )
-            )
+        syntax = parsed.to_filters(self._clock(), stale_days=_STALE_DAYS)
         merged = syntax.merge(filters) if filters is not None else syntax
         return parsed.text, source or parsed.source, merged
 
