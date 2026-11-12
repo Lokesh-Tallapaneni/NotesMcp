@@ -7,12 +7,23 @@
   </div>
   <div style="display:flex;gap:8px">
     {% if nav == 'notes' %}<button type="button" class="btn primary" data-new-item>New note</button>{% endif %}
+    {% if nav == 'archive' %}<button type="button" class="btn" id="empty-archive" style="color:var(--signal)">Empty archive…</button>{% endif %}
   </div>
 </header>
 <div style="display:flex;gap:12px;margin-bottom:14px">
   <input class="field" id="filter" type="search" placeholder="{{ 'Search archive' if nav == 'archive' else 'Filter by title or #tag' }}" style="width:min(320px,100%)" aria-label="Filter">
 </div>
 {% if nav == 'archive' %}<div id="bulk" class="panel" hidden role="status" style="gap:10px;align-items:center;padding:10px 14px;margin-bottom:14px;background:var(--ink);color:var(--surface)"></div>{% endif %}
+{% if nav == 'archive' %}<dialog id="purge-dialog" class="panel" aria-labelledby="pg-h" style="padding:20px;width:min(460px,94vw);color:var(--ink)">
+  <form id="purge-form" method="dialog">
+    <h2 class="h2" id="pg-h" style="font-size:18px"></h2>
+    <p class="meta" id="pg-body" style="margin:8px 0 12px"></p>
+    <label class="meta" for="pg-confirm" id="pg-label" style="display:block;margin-bottom:4px"></label>
+    <input class="field" id="pg-confirm" autocomplete="off" style="width:100%">
+    <p id="pg-err" class="due-over" role="alert"></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button type="button" class="btn" id="pg-cancel">Cancel</button><button type="submit" class="btn primary" id="pg-go" style="background:var(--signal);border-color:var(--signal)">Delete for good</button></div>
+  </form>
+</dialog>{% endif %}
 <section class="panel" aria-live="polite" style="overflow:hidden">
   <div id="list" data-kind="{{ nav }}"><div style="padding:16px"><div class="skeleton" style="width:55%"></div></div></div>
 </section>

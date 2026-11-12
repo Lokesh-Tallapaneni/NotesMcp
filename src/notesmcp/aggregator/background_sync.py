@@ -14,6 +14,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from notesmcp.aggregator.archive_purge import purge_expired
 from notesmcp.core.errors import RateLimitFloorReached
 from notesmcp.core.models import is_local
 
@@ -65,6 +66,7 @@ class BackgroundSync:
 
     async def _tick(self) -> None:
         now = datetime.now(UTC)
+        await purge_expired(self._service, now=now)
         for name, source in list(self._service.sources.items()):
             if is_local(name):
                 continue

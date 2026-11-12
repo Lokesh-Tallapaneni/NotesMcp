@@ -321,7 +321,7 @@ def _archive_bulk_restore(seeded: Seeded) -> dict[str, object]:
 async def test_archive_selects_and_restores_in_bulk(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_bulk_restore(seeded))
     assert out["bar_hidden_initially"] is True
-    assert out["headers"] == ["", "Item", "Archived by", "When", "Source", ""]
+    assert out["headers"] == ["", "Item", "Archived by", "When", "Source", "Removed in", ""]
     assert "2 selected" in str(out["bar_text"])
     assert out["after"] == "Nothing archived."
 
@@ -2128,3 +2128,62 @@ async def test_a_project_takes_updates_and_a_target(seeded: Seeded) -> None:
     assert "Write what changed first" in str(out["blank_error"])
     assert out["badge"] == "Off track"
     assert "target" in str(out["sub"]) and "Days to target" in str(out["tiles"])
+
+
+def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        ids = {}
+        for title in ("Purge me", "Keep me", "Empty me"):
+            made = page.request.post(
+                f"{base}/api/items", data={"title": title, "is_task": True}, headers=hdr
+            ).json()["id"]
+            page.request.post(f"{base}/api/items/{made}/archive", data={}, headers=hdr)
+            ids[title] = made
+
+        def exists(title: str) -> bool:
+            return page.request.get(f"{base}/api/items/{ids[title]}", headers=hdr).status == 200
+
+        page.goto(f"{base}/archive")
+        page.locator("tbody tr", has_text="Purge me").wait_for()
+        out["removed_in"] = (
+            page.locator("tbody tr", has_text="Purge me").locator("td").nth(5).inner_text()
+        )
+        page.get_by_label("Select Purge me").check()
+        page.get_by_role("button", name="Delete for good…").click()
+        dialog = page.get_by_role("dialog", name="Delete 1 item for good?")
+        dialog.wait_for()
+        dialog.get_by_role("button", name="Delete for good").click()
+        out["wrong_phrase"] = dialog.locator("#pg-err").inner_text()
+        out["still_there"] = exists("Purge me")
+        dialog.get_by_role("button", name="Cancel").click()
+        out["cancel_kept"] = exists("Purge me")
+        page.get_by_role("button", name="Delete for good…").click()
+        dialog.get_by_label("Type DELETE to confirm").fill("DELETE")
+        dialog.get_by_role("button", name="Delete for good").click()
+        page.locator("tbody tr", has_text="Purge me").wait_for(state="detached")
+        out["purged"] = not exists("Purge me") and exists("Keep me")
+        page.get_by_role("button", name="Empty archive…").click()
+        empty = page.get_by_role("dialog", name="Empty the archive?")
+        empty.wait_for()
+        empty.get_by_label("Type EMPTY ARCHIVE to confirm").fill("empty archive")
+        empty.get_by_role("button", name="Delete for good").click()
+        out["case_sensitive"] = empty.locator("#pg-err").inner_text()
+        empty.get_by_label("Type EMPTY ARCHIVE to confirm").fill("EMPTY ARCHIVE")
+        empty.get_by_role("button", name="Delete for good").click()
+        page.locator("#list .empty").wait_for()
+        out["emptied"] = not exists("Keep me") and not exists("Empty me")
+        browser.close()
+    return out
+
+
+async def test_archive_deletes_for_good_only_after_the_typed_confirmation(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_delete_ui(seeded))
+    assert "days" in str(out["removed_in"])
+    assert "Type DELETE exactly" in str(out["wrong_phrase"]) and out["still_there"] is True
+    assert out["cancel_kept"] is True and out["purged"] is True
+    assert "Type EMPTY ARCHIVE exactly" in str(out["case_sensitive"]) and out["emptied"] is True

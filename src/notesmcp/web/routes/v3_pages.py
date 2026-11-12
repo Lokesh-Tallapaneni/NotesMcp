@@ -216,6 +216,7 @@ async def api_sync_rules(agg: _Agg) -> dict[str, Any]:
     return {
         "interval_secs": settings.background_sync_interval_secs,
         "background_sync": settings.stdio_background_sync,
+        "archive_retention_days": settings.archive_retention_days,
         "env_var": "NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS",
     }
 

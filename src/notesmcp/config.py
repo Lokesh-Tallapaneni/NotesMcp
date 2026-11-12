@@ -177,6 +177,8 @@ class Settings(BaseSettings):
     todoist_ratelimit_floor: int = 50
 
     background_sync_interval_secs: int = 30
+    # Archived local items older than this many days are deleted for good; 0 keeps them forever.
+    archive_retention_days: int = 90
 
     @field_validator("web_port")
     @classmethod
