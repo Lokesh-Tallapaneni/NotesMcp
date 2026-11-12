@@ -77,7 +77,7 @@ def _spawn_bg(app: Veloce, coro: Awaitable[Any]) -> asyncio.Task[Any]:
     return task
 
 
-router = APIRouter(tags=["events"])
+router = APIRouter(prefix="/events", tags=["events"])
 
 
 # SSE stream is one long-lived connection per subscriber; counting it
@@ -85,7 +85,7 @@ router = APIRouter(tags=["events"])
 # refresh. Subscription cap lives in ``subscribe_events`` inside
 # AggregatorService (MAX_SSE_SUBSCRIBERS).
 @router.get(
-    "/events",
+    "",
     exclude_middleware=["ratelimit"],
     responses={
         503: {"model": ErrorResponse, "description": "SSE subscriber cap reached"},

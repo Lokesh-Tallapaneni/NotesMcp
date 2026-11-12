@@ -27,9 +27,9 @@
     var r = range(), today = startOfDay(new Date());
     var q = "&limit=500&order_by=due&order=asc";
     return Promise.all([
-      NM.api("/api/find-items?is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(r[0].toISOString()) + "&due_before=" + encodeURIComponent(r[1].toISOString()) + q),
-      NM.api("/api/find-items?is_task=true&done=false&has_due=true&due_before=" + encodeURIComponent(today.toISOString()) + q),
-      NM.api("/api/find-items?is_task=true&done=false&has_due=false&limit=500&compact=true"),
+      NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(r[0].toISOString()) + "&due_before=" + encodeURIComponent(r[1].toISOString()) + q),
+      NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=true&due_before=" + encodeURIComponent(today.toISOString()) + q),
+      NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=false&limit=500&compact=true"),
     ]).then(function (res) {
       state.tasks = res[0].items; state.overdue = res[1].items; state.undated = res[2].items.length;
       render();
@@ -48,7 +48,7 @@
 
   function reschedule(id, day) {
     var due = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12).toISOString();
-    return NM.api("/api/items/" + id, { method: "PATCH", body: { due: due } }).then(function () {
+    return NM.api("/api/v1/items/" + id, { method: "PATCH", body: { due: due } }).then(function () {
       NM.toast("Moved to " + NM.day(due));
       return load();
     }).catch(function (e) { NM.toast(e.message); return load(); });

@@ -7,7 +7,7 @@
   var state = { items: [], q: "", picked: {} };
 
   var QUERY = {
-    archive: "/api/find-items?include_archived=true&limit=500&compact=true&order_by=updated",
+    archive: "/api/v1/queries/find-items?include_archived=true&limit=500&compact=true&order_by=updated",
   };
   var EMPTY = {
     archive: "Nothing archived.",
@@ -73,8 +73,8 @@
   }
 
   function load() {
-    var rules = kind === "archive" ? NM.api("/api/sync-rules").catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
-    var feed = kind === "archive" ? NM.api("/api/activity-feed?limit=200").catch(function () { return { events: [] }; }) : Promise.resolve({ events: [] });
+    var rules = kind === "archive" ? NM.api("/api/v1/sources/sync-rules").catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
+    var feed = kind === "archive" ? NM.api("/api/v1/activity/feed?limit=200").catch(function () { return { events: [] }; }) : Promise.resolve({ events: [] });
     return Promise.all([NM.api(QUERY[kind]), feed, rules]).then(function (r) {
       archivedBy = {};
       retentionDays = r[2].archive_retention_days;
@@ -96,7 +96,7 @@
     e.preventDefault();
     var want = purge.emptyAll ? "EMPTY ARCHIVE" : "DELETE";
     if (document.getElementById("pg-confirm").value !== want) { document.getElementById("pg-err").textContent = "Type " + want + " exactly to continue."; return; }
-    var call = purge.emptyAll ? NM.api("/api/archive/empty", { body: { confirm: want } }) : NM.api("/api/archive/delete", { body: { ids: purge.ids } });
+    var call = purge.emptyAll ? NM.api("/api/v1/archive/empty", { body: { confirm: want } }) : NM.api("/api/v1/archive/delete", { body: { ids: purge.ids } });
     document.getElementById("pg-go").disabled = true;
     call.then(function (r) {
       document.getElementById("purge-dialog").close();
@@ -112,7 +112,7 @@
     if (e.target.closest("[data-clear-picked]")) { state.picked = {}; render(); return; }
     if (e.target.closest("[data-restore-picked]")) {
       var ids = pickedIds();
-      Promise.all(ids.map(function (id) { return NM.api("/api/items/" + id + "/restore", { body: {} }); })).then(function () {
+      Promise.all(ids.map(function (id) { return NM.api("/api/v1/items/" + id + "/restore", { body: {} }); })).then(function () {
         state.picked = {}; NM.toast("Restored " + ids.length + (ids.length === 1 ? " item" : " items")); load(); NM.refreshNav();
       }).catch(function (err) { NM.toast(err.message); load(); });
       return;
@@ -120,7 +120,7 @@
     var b = e.target.closest("[data-restore]");
     if (!b) return;
     b.disabled = true;
-    NM.api("/api/items/" + b.getAttribute("data-restore") + "/restore", { body: {} }).then(function () {
+    NM.api("/api/v1/items/" + b.getAttribute("data-restore") + "/restore", { body: {} }).then(function () {
       NM.toast("Restored"); load(); NM.refreshNav();
     }).catch(function (err) { b.disabled = false; NM.toast(err.message); });
   });

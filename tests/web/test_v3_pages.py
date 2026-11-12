@@ -12,11 +12,11 @@ from tests.web.conftest import client  # noqa: F401
 
 def _make(client: TestClient, title: str, **body: object) -> str:  # noqa: F811
     due = body.pop("due", None)
-    r = client.post("/api/items", json={"title": title, "is_task": True, **body})
+    r = client.post("/api/v1/items", json={"title": title, "is_task": True, **body})
     assert r.status_code == 200, r.text
     item_id = str(r.json()["id"])
     if due is not None:
-        assert client.patch(f"/api/items/{item_id}", json={"due": due}).status_code == 200
+        assert client.patch(f"/api/v1/items/{item_id}", json={"due": due}).status_code == 200
     return item_id
 
 
@@ -40,7 +40,7 @@ def test_root_redirects_to_today(client) -> None:  # noqa: F811
     assert r.status_code == 307 and r.headers["location"] == "/today"
 
 
-# --- /api/tasks-view ------------------------------------------------------------------------
+# --- /api/v1/tasks/view ------------------------------------------------------------------------
 
 
 def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa: F811
@@ -48,9 +48,9 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
     blocker = _make(client, "Blocker", due=past)
     blocked = _make(client, "Blocked")
     _make(client, "Plain", tags=["errand"])
-    client.post("/api/add-dependency", json={"blocker_id": blocker, "blocked_id": blocked})
+    client.post("/api/v1/dependencies/add", json={"blocker_id": blocker, "blocked_id": blocked})
 
-    data = client.get("/api/tasks-view").json()
+    data = client.get("/api/v1/tasks/view").json()
     by_title = {t["title"]: t for t in data["tasks"]}
     assert by_title["Blocker"]["status"] == "overdue"
     assert by_title["Blocker"]["days_overdue"] == 3
@@ -64,21 +64,21 @@ def test_tasks_view_classifies_overdue_waiting_and_open(client) -> None:  # noqa
 
 def test_tasks_view_excludes_done_and_archived_and_notes(client) -> None:  # noqa: F811
     done = _make(client, "Finished")
-    client.post(f"/api/items/{done}/done", json={})
+    client.post(f"/api/v1/items/{done}/done", json={})
     gone = _make(client, "Archived")
-    client.post(f"/api/items/{gone}/archive", json={})
-    client.post("/api/items", json={"title": "A note", "is_task": False})
-    data = client.get("/api/tasks-view").json()
+    client.post(f"/api/v1/items/{gone}/archive", json={})
+    client.post("/api/v1/items", json={"title": "A note", "is_task": False})
+    data = client.get("/api/v1/tasks/view").json()
     assert data["tasks"] == []
     assert data["done_total"] == 1
 
 
 def test_tasks_view_is_empty_for_a_fresh_workspace(client) -> None:  # noqa: F811
-    data = client.get("/api/tasks-view").json()
+    data = client.get("/api/v1/tasks/view").json()
     assert data["tasks"] == [] and data["counts"] == {} and data["truncated"] is False
 
 
-# --- /api/today-view ------------------------------------------------------------------------
+# --- /api/v1/today/view ------------------------------------------------------------------------
 
 
 def test_today_view_buckets(client) -> None:  # noqa: F811
@@ -86,7 +86,7 @@ def test_today_view_buckets(client) -> None:  # noqa: F811
     _make(client, "Late", due=(now - timedelta(days=2)).isoformat())
     _make(client, "Soon", due=(now + timedelta(days=3)).isoformat())
     _make(client, "Undated")
-    data = client.get("/api/today-view").json()
+    data = client.get("/api/v1/today/view").json()
     assert [t["title"] for t in data["act_now"]] == ["Late"]
     assert [t["title"] for t in data["rest_of_week"]] == ["Soon"]
     assert data["week"]["overdue"] == 1 and data["week"]["open"] == 3
@@ -96,20 +96,20 @@ def test_today_view_buckets(client) -> None:  # noqa: F811
 
 def test_today_view_reports_the_longest_waiting_chain(client) -> None:  # noqa: F811
     a, b, c = _make(client, "A"), _make(client, "B"), _make(client, "C")
-    client.post("/api/add-dependency", json={"blocker_id": a, "blocked_id": b})
-    client.post("/api/add-dependency", json={"blocker_id": b, "blocked_id": c})
-    chain = client.get("/api/today-view").json()["holding_up"]
+    client.post("/api/v1/dependencies/add", json={"blocker_id": a, "blocked_id": b})
+    client.post("/api/v1/dependencies/add", json={"blocker_id": b, "blocked_id": c})
+    chain = client.get("/api/v1/today/view").json()["holding_up"]
     assert [n["title"] for n in chain] == ["A", "B", "C"]
 
 
-# --- /api/nav-counts ------------------------------------------------------------------------
+# --- /api/v1/nav/counts ------------------------------------------------------------------------
 
 
 def test_nav_counts_match_the_data(client) -> None:  # noqa: F811
     _make(client, "t1")
     _make(client, "t2")
-    client.post("/api/items", json={"title": "n1", "is_task": False})
-    data = client.get("/api/nav-counts").json()
+    client.post("/api/v1/items", json={"title": "n1", "is_task": False})
+    data = client.get("/api/v1/nav/counts").json()
     assert (data["tasks"], data["notes"]) == (2, 1)
     assert data["sources"][0]["name"] == "local"
     assert data["sources_attention"] == 0
@@ -140,10 +140,10 @@ def test_upcoming_query_returns_only_dated_open_tasks_in_order(client) -> None: 
     _make(client, "Sooner", due=(now + timedelta(days=1)).isoformat())
     _make(client, "No date")
     done = _make(client, "Done", due=(now + timedelta(days=2)).isoformat())
-    client.post(f"/api/items/{done}/done", json={})
+    client.post(f"/api/v1/items/{done}/done", json={})
     start = now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
     r = client.get(
-        "/api/find-items",
+        "/api/v1/queries/find-items",
         params={
             "is_task": "true",
             "done": "false",
@@ -158,16 +158,18 @@ def test_upcoming_query_returns_only_dated_open_tasks_in_order(client) -> None: 
 
 def test_archive_and_restore_round_trip_through_the_api(client) -> None:  # noqa: F811
     item = _make(client, "Shelved")
-    client.post(f"/api/items/{item}/archive", json={})
-    archived = client.get("/api/find-items?include_archived=true").json()["items"]
+    client.post(f"/api/v1/items/{item}/archive", json={})
+    archived = client.get("/api/v1/queries/find-items?include_archived=true").json()["items"]
     assert [i["title"] for i in archived if i["archived"]] == ["Shelved"]
-    assert client.get("/api/find-items").json()["items"] == []
-    assert client.post(f"/api/items/{item}/restore", json={}).status_code == 200
-    assert [i["title"] for i in client.get("/api/find-items").json()["items"]] == ["Shelved"]
+    assert client.get("/api/v1/queries/find-items").json()["items"] == []
+    assert client.post(f"/api/v1/items/{item}/restore", json={}).status_code == 200
+    assert [i["title"] for i in client.get("/api/v1/queries/find-items").json()["items"]] == [
+        "Shelved"
+    ]
 
 
 def test_restore_of_an_unknown_item_is_404(client) -> None:  # noqa: F811
-    assert client.post("/api/items/01NOSUCHITEM000000000000/restore", json={}).status_code == 404
+    assert client.post("/api/v1/items/01NOSUCHITEM000000000000/restore", json={}).status_code == 404
 
 
 # --- Projects, Tags, Activity, Sources -------------------------------------------------------
@@ -181,44 +183,47 @@ def test_management_pages_render_the_shell(client, path) -> None:  # noqa: F811
 
 
 def test_project_create_rename_archive_cycle_via_api(client) -> None:  # noqa: F811
-    created = client.post("/api/create-project", json={"name": "Alpha"}).json()
-    client.post("/api/rename-project", json={"project_id": created["id"], "name": "Beta"})
-    names = [p["name"] for p in client.post("/api/list-projects", json={}).json()["projects"]]
+    created = client.post("/api/v1/projects/create", json={"name": "Alpha"}).json()
+    client.post("/api/v1/projects/rename", json={"project_id": created["id"], "name": "Beta"})
+    names = [p["name"] for p in client.post("/api/v1/projects/list", json={}).json()["projects"]]
     assert names == ["Beta"]
-    client.post("/api/archive-project", json={"project_id": created["id"]})
-    assert client.post("/api/list-projects", json={}).json()["projects"] == []
-    everything = client.post("/api/list-projects", json={"include_archived": True}).json()
+    client.post("/api/v1/projects/archive", json={"project_id": created["id"]})
+    assert client.post("/api/v1/projects/list", json={}).json()["projects"] == []
+    everything = client.post("/api/v1/projects/list", json={"include_archived": True}).json()
     assert everything["projects"][0]["archived"] is True
 
 
 def test_project_create_rejects_an_empty_name(client) -> None:  # noqa: F811
-    r = client.post("/api/create-project", json={"name": "   "})
+    r = client.post("/api/v1/projects/create", json={"name": "   "})
     assert r.status_code in (400, 422)
 
 
 def test_tag_manage_cycle_and_refusals_via_api(client) -> None:  # noqa: F811
-    client.post("/api/items", json={"title": "a", "tags": ["one", "two"]})
-    ok = client.post("/api/manage-tag", json={"action": "rename", "name": "one", "new_name": "uno"})
+    client.post("/api/v1/items", json={"title": "a", "tags": ["one", "two"]})
+    ok = client.post(
+        "/api/v1/tags/manage", json={"action": "rename", "name": "one", "new_name": "uno"}
+    )
     assert ok.status_code == 200
     clash = client.post(
-        "/api/manage-tag", json={"action": "rename", "name": "uno", "new_name": "two"}
+        "/api/v1/tags/manage", json={"action": "rename", "name": "uno", "new_name": "two"}
     )
     assert clash.status_code == 409
-    missing = client.post("/api/manage-tag", json={"action": "delete", "name": "ghost"})
+    missing = client.post("/api/v1/tags/manage", json={"action": "delete", "name": "ghost"})
     assert missing.status_code == 404
     assert (
-        client.post("/api/manage-tag", json={"action": "delete", "name": "uno"}).status_code == 200
+        client.post("/api/v1/tags/manage", json={"action": "delete", "name": "uno"}).status_code
+        == 200
     )
-    names = {t["name"] for t in client.post("/api/list-tags", json={}).json()["tags"]}
+    names = {t["name"] for t in client.post("/api/v1/tags/list", json={}).json()["tags"]}
     assert names == {"two"}
 
 
 def test_recent_activity_pages_and_reports_truncation(client) -> None:  # noqa: F811
     for n in range(7):
-        client.post("/api/items", json={"title": f"item {n}"})
-    first = client.get("/api/recent-activity?limit=5").json()
+        client.post("/api/v1/items", json={"title": f"item {n}"})
+    first = client.get("/api/v1/queries/recent-activity?limit=5").json()
     assert len(first["events"]) == 5 and first["truncated"] is True
-    rest = client.get("/api/recent-activity?limit=5&offset=5").json()
+    rest = client.get("/api/v1/queries/recent-activity?limit=5&offset=5").json()
     assert len(rest["events"]) == 2 and rest["truncated"] is False
 
 
@@ -235,10 +240,10 @@ def test_search_inbox_agents_render_the_shell(client, path, heading) -> None:  #
 
 
 def test_search_api_finds_items_with_marked_snippets_and_empty_query_is_handled(client) -> None:  # noqa: F811
-    client.post("/api/items", json={"title": "Quarterly roadmap", "body": "plan the roadmap"})
-    hits = client.post("/api/search?text=roadmap&limit=10", json={}).json()["items"]
+    client.post("/api/v1/items", json={"title": "Quarterly roadmap", "body": "plan the roadmap"})
+    hits = client.post("/api/v1/queries/search?text=roadmap&limit=10", json={}).json()["items"]
     assert hits and "[roadmap]" in hits[0]["snippet"].lower()
-    miss = client.post("/api/search?text=zzzzqqq&limit=10", json={}).json()
+    miss = client.post("/api/v1/queries/search?text=zzzzqqq&limit=10", json={}).json()
     assert miss["items"] == []
 
 
@@ -248,17 +253,17 @@ def test_connected_keys_reports_never_used_keys(client) -> None:  # noqa: F811
     from notesmcp.security import api_keys as ak
 
     asyncio.run(ak.mint(client.app.state.service.cache, label="idle", scope="read"))
-    keys = client.get("/api/connected-keys").json()["keys"]
+    keys = client.get("/api/v1/agents/connected-keys").json()["keys"]
     assert [(k["label"], k["scope"], k["last_used_at"]) for k in keys] == [("idle", "read", None)]
 
 
 def test_welcome_page_renders_and_tracks_progress_inputs(client) -> None:  # noqa: F811
     r = client.get("/welcome")
     assert r.status_code == 200 and '<h1 class="page-title">Welcome</h1>' in r.text
-    before = client.get("/api/nav-counts").json()
+    before = client.get("/api/v1/nav/counts").json()
     assert before["tasks"] + before["notes"] == 0
-    client.post("/api/items", json={"title": "first note"})
-    after = client.get("/api/nav-counts").json()
+    client.post("/api/v1/items", json={"title": "first note"})
+    after = client.get("/api/v1/nav/counts").json()
     assert after["tasks"] + after["notes"] == 1
 
 

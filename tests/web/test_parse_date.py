@@ -1,4 +1,4 @@
-"""GET /api/parse-date: the date picker's plain-words preview."""
+"""GET /api/v1/dates/parse: the date picker's plain-words preview."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from tests.web.conftest import client  # noqa: F401
 
 
 def _parse(client: TestClient, text: str) -> dict:  # noqa: F811
-    return client.get("/api/parse-date", params={"text": text}).json()
+    return client.get("/api/v1/dates/parse", params={"text": text}).json()
 
 
 def test_an_iso_date_is_read_exactly(client: TestClient) -> None:  # noqa: F811

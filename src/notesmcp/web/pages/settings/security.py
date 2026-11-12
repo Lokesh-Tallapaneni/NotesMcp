@@ -175,7 +175,7 @@ class SettingsAuthMiddleware(Middleware):
 
     async def process_request(self, request: Request) -> Response | None:
         path = request.url.path
-        if not path.startswith(("/settings", "/api/settings")):
+        if not path.startswith(("/settings", "/api/v1/settings")):
             return None
         if path in self._EXEMPT_PATHS:
             return None

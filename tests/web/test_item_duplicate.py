@@ -1,4 +1,4 @@
-"""Feature: /api/items/{id}/duplicate — clone an item into a fresh local copy.
+"""Feature: /api/v1/items/{id}/duplicate — clone an item into a fresh local copy.
 
 Missing before: users had to hand-recreate a similar item every time — no
 template pattern, no "make another one of these" shortcut.
@@ -32,7 +32,7 @@ def test_duplicate_copies_editable_fields() -> None:
     original_id = asyncio.run(_setup())
 
     client = TestClient(create_app(service=svc))
-    r = client.post(f"/api/items/{original_id}/duplicate")
+    r = client.post(f"/api/v1/items/{original_id}/duplicate")
     assert r.status_code == 200, r.text
     new_item = r.json()
 
@@ -54,7 +54,7 @@ def test_duplicate_respects_custom_title_suffix() -> None:
     original = asyncio.run(svc.add_item(title="Weekly review", body="", is_task=True))
     client = TestClient(create_app(service=svc))
     r = client.post(
-        f"/api/items/{original.id}/duplicate",
+        f"/api/v1/items/{original.id}/duplicate",
         json={"title_suffix": " · 2026-08-23"},
     )
     assert r.status_code == 200
@@ -64,7 +64,7 @@ def test_duplicate_respects_custom_title_suffix() -> None:
 def test_duplicate_of_missing_item_404s() -> None:
     svc = ItemService(adapter=FakeAdapter())
     client = TestClient(create_app(service=svc))
-    r = client.post("/api/items/01ZZZZZZZZZZZZZZZZZZZZZZZZ/duplicate")
+    r = client.post("/api/v1/items/01ZZZZZZZZZZZZZZZZZZZZZZZZ/duplicate")
     assert r.status_code == 404
 
 
@@ -80,7 +80,7 @@ def test_duplicate_does_not_share_dependencies() -> None:
 
     target_id, blocker_id = asyncio.run(_setup())
     client = TestClient(create_app(service=svc))
-    r = client.post(f"/api/items/{target_id}/duplicate")
+    r = client.post(f"/api/v1/items/{target_id}/duplicate")
     assert r.status_code == 200
     new_id = r.json()["id"]
 

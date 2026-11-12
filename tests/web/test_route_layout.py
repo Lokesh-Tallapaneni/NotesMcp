@@ -67,5 +67,5 @@ def test_no_module_is_named_after_a_page_version() -> None:
 
 def test_the_scanner_catches_a_prefixed_route(tmp_path: Path) -> None:
     bad = tmp_path / "bad.py"
-    bad.write_text('@router.get("/api/x")\nasync def x(): ...\n', encoding="utf-8")
-    assert _route_paths(bad) == ["/api/x"]
+    bad.write_text('@router.get("/api/v1/x")\nasync def x(): ...\n', encoding="utf-8")
+    assert _route_paths(bad) == ["/api/v1/x"]

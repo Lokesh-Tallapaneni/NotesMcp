@@ -21,6 +21,6 @@ def test_request_id_header() -> None:
 def test_not_found_error_maps_to_404() -> None:
     app = create_app(service=ItemService(adapter=FakeAdapter()))
     client = TestClient(app)
-    r = client.get("/api/items/01ZZZZZZZZZZZZZZZZZZZZZZZZ")
+    r = client.get("/api/v1/items/01ZZZZZZZZZZZZZZZZZZZZZZZZ")
     assert r.status_code == 404
     assert r.json()["code"] == "not_found"

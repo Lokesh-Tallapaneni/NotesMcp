@@ -1,4 +1,4 @@
-"""End-to-end coverage for the /api/agents/ws WebSocket push channel.
+"""End-to-end coverage for the /api/v1/agents/ws WebSocket push channel.
 
 Two-key setup mirrors ``test_agents_route_e2e.py``. The middleware bypass
 via ``_is_loopback_client`` doesn't apply — WebSocket upgrades never run
@@ -36,14 +36,16 @@ def test_ws_receives_frame_for_this_recipient_only() -> None:
         return {"Authorization": f"Bearer {t}"}
 
     client.post(
-        "/api/agents/register", json={"display_name": "Claude"}, headers=_auth(claude_token)
+        "/api/v1/agents/register", json={"display_name": "Claude"}, headers=_auth(claude_token)
     )
-    client.post("/api/agents/register", json={"display_name": "Codex"}, headers=_auth(codex_token))
+    client.post(
+        "/api/v1/agents/register", json={"display_name": "Codex"}, headers=_auth(codex_token)
+    )
 
-    with client.websocket_connect(f"/api/agents/ws?token={claude_token}") as ws:
+    with client.websocket_connect(f"/api/v1/agents/ws?token={claude_token}") as ws:
         # A send addressed to Codex must NOT reach Claude's WS.
         client.post(
-            "/api/agents/send",
+            "/api/v1/agents/send",
             json={"to_prefix": claude_prefix, "body": "hi claude"},
             headers=_auth(codex_token),
         )
@@ -53,14 +55,14 @@ def test_ws_receives_frame_for_this_recipient_only() -> None:
 
         # A send addressed to Codex should NOT show up on Claude's socket.
         client.post(
-            "/api/agents/send",
+            "/api/v1/agents/send",
             json={"to_prefix": codex_prefix, "body": "hi codex"},
             headers=_auth(claude_token),
         )
         # Send another one to Claude — if the codex frame had leaked, we'd
         # see it first here. Instead we should immediately get the claude one.
         client.post(
-            "/api/agents/send",
+            "/api/v1/agents/send",
             json={"to_prefix": claude_prefix, "body": "second"},
             headers=_auth(codex_token),
         )
@@ -81,7 +83,7 @@ def test_ws_rejects_bad_token_with_close_4001() -> None:
     svc, _claude_token, _cp, _codex_token, _xp = _mint_two_keys()
     client = TestClient(create_app(service=svc))
 
-    with client.websocket_connect("/api/agents/ws?token=nmcp_bogus.token") as ws:
+    with client.websocket_connect("/api/v1/agents/ws?token=nmcp_bogus.token") as ws:
         with pytest.raises(Exception) as ei:
             ws.receive_json()
         assert "4001" in str(ei.value)
@@ -95,16 +97,16 @@ def test_ws_loopback_no_token_uses_local_identity() -> None:
     client = TestClient(create_app(service=svc))
 
     # Register both identities so the send validator accepts them.
-    client.post("/api/agents/register", json={"display_name": "Local"})
+    client.post("/api/v1/agents/register", json={"display_name": "Local"})
     client.post(
-        "/api/agents/register",
+        "/api/v1/agents/register",
         json={"display_name": "Other"},
         headers={"Authorization": f"Bearer {other.token}"},
     )
 
-    with client.websocket_connect("/api/agents/ws") as ws:
+    with client.websocket_connect("/api/v1/agents/ws") as ws:
         client.post(
-            "/api/agents/send",
+            "/api/v1/agents/send",
             json={"to_prefix": "__local__", "body": "loopback pings me"},
             headers={"Authorization": f"Bearer {other.token}"},
         )
@@ -120,12 +122,12 @@ def test_ws_accepts_authorization_header() -> None:
     def _auth(t: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {t}"}
 
-    client.post("/api/agents/register", json={"display_name": "C"}, headers=_auth(claude_token))
-    client.post("/api/agents/register", json={"display_name": "X"}, headers=_auth(codex_token))
+    client.post("/api/v1/agents/register", json={"display_name": "C"}, headers=_auth(claude_token))
+    client.post("/api/v1/agents/register", json={"display_name": "X"}, headers=_auth(codex_token))
 
-    with client.websocket_connect("/api/agents/ws", headers=_auth(claude_token)) as ws:
+    with client.websocket_connect("/api/v1/agents/ws", headers=_auth(claude_token)) as ws:
         client.post(
-            "/api/agents/send",
+            "/api/v1/agents/send",
             json={"to_prefix": claude_prefix, "body": "via-header"},
             headers=_auth(codex_token),
         )
@@ -140,21 +142,21 @@ def test_ws_x_notesmcp_api_key_header_also_accepted() -> None:
     client = TestClient(create_app(service=svc))
 
     client.post(
-        "/api/agents/register",
+        "/api/v1/agents/register",
         json={"display_name": "C"},
         headers={"Authorization": f"Bearer {claude_token}"},
     )
     client.post(
-        "/api/agents/register",
+        "/api/v1/agents/register",
         json={"display_name": "X"},
         headers={"Authorization": f"Bearer {codex_token}"},
     )
 
     with client.websocket_connect(
-        "/api/agents/ws", headers={"X-NotesMCP-API-Key": claude_token}
+        "/api/v1/agents/ws", headers={"X-NotesMCP-API-Key": claude_token}
     ) as ws:
         client.post(
-            "/api/agents/send",
+            "/api/v1/agents/send",
             json={"to_prefix": claude_prefix, "body": "via-x-header"},
             headers={"Authorization": f"Bearer {codex_token}"},
         )

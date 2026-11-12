@@ -87,7 +87,7 @@ def _rewrite_attachment_url(src: str, alt: str) -> tuple[str, str]:
         (k, v) for k, v in parse_qsl(raw_qs, keep_blank_values=False) if k in _ATTACHMENT_QS_ALLOWED
     ]
     qs = f"?{urlencode(allowed)}" if allowed else ""
-    return f"/api/sources/azure/attachment/{guid}{qs}", alt
+    return f"/api/v1/sources/azure/attachment/{guid}{qs}", alt
 
 
 class AzureSource(BaseSource):
@@ -365,7 +365,7 @@ class AzureSource(BaseSource):
         """Download an Azure DevOps work-item attachment with the configured PAT.
 
         Returns ``(content, content_type)``. Used by the web layer's
-        ``/api/sources/azure/attachment/{id}`` proxy so embedded images in
+        ``/api/v1/sources/azure/attachment/{id}`` proxy so embedded images in
         work-item descriptions render in the browser despite requiring auth.
         """
         await self._ensure_open()

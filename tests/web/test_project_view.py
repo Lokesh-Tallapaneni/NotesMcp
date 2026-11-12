@@ -1,4 +1,4 @@
-"""GET /api/project-view/{id}: one project's counts, blockers, next due items and notes."""
+"""GET /api/v1/projects/{id}/view: one project's counts, blockers, next due items and notes."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _project(client: TestClient, name: str = "Checkout") -> str:  # noqa: F811
-    return str(client.post("/api/create-project", json={"name": name}, headers=H).json()["id"])
+    return str(client.post("/api/v1/projects/create", json={"name": name}, headers=H).json()["id"])
 
 
 def _item(
@@ -24,16 +24,16 @@ def _item(
     days: int | None = None,
 ) -> str:
     made = client.post(
-        "/api/items", json={"title": title, "is_task": task, "project_id": project}, headers=H
+        "/api/v1/items", json={"title": title, "is_task": task, "project_id": project}, headers=H
     ).json()["id"]
     if days is not None:
         due = (datetime.now(UTC) + timedelta(days=days)).isoformat()
-        client.patch(f"/api/items/{made}", json={"due": due}, headers=H)
+        client.patch(f"/api/v1/items/{made}", json={"due": due}, headers=H)
     return str(made)
 
 
 def _view(client: TestClient, project: str) -> dict:  # noqa: F811
-    return client.get(f"/api/project-view/{project}", headers=H).json()
+    return client.get(f"/api/v1/projects/{project}/view", headers=H).json()
 
 
 def test_counts_cover_done_overdue_and_waiting(client: TestClient) -> None:  # noqa: F811
@@ -42,9 +42,9 @@ def test_counts_cover_done_overdue_and_waiting(client: TestClient) -> None:  # n
     blocker = _item(client, "Blocker", proj, days=5)
     blocked = _item(client, "Blocked", proj)
     finished = _item(client, "Finished", proj)
-    client.post(f"/api/items/{finished}/done", json={}, headers=H)
+    client.post(f"/api/v1/items/{finished}/done", json={}, headers=H)
     client.post(
-        "/api/add-dependency", json={"blocker_id": blocker, "blocked_id": blocked}, headers=H
+        "/api/v1/dependencies/add", json={"blocker_id": blocker, "blocked_id": blocked}, headers=H
     )
     data = _view(client, proj)
     assert data["project"]["name"] == "Checkout"
@@ -60,9 +60,11 @@ def test_blocking_lists_the_task_holding_up_most_and_next_due_is_date_ordered(
     small = _item(client, "Small blocker", proj, days=2)
     waiting = [_item(client, f"Waits {i}", proj) for i in range(3)]
     for w in waiting:
-        client.post("/api/add-dependency", json={"blocker_id": big, "blocked_id": w}, headers=H)
+        client.post(
+            "/api/v1/dependencies/add", json={"blocker_id": big, "blocked_id": w}, headers=H
+        )
     client.post(
-        "/api/add-dependency", json={"blocker_id": small, "blocked_id": waiting[0]}, headers=H
+        "/api/v1/dependencies/add", json={"blocker_id": small, "blocked_id": waiting[0]}, headers=H
     )
     data = _view(client, proj)
     assert [t["title"] for t in data["blocking"]] == ["Big blocker", "Small blocker"]
@@ -86,7 +88,7 @@ def test_an_empty_project_has_zero_counts(client: TestClient) -> None:  # noqa: 
 
 
 def test_an_unknown_project_is_404(client: TestClient) -> None:  # noqa: F811
-    r = client.get("/api/project-view/01NOSUCHPROJECT0000000000", headers=H)
+    r = client.get("/api/v1/project-view/01NOSUCHPROJECT0000000000", headers=H)
     assert r.status_code == 404
 
 

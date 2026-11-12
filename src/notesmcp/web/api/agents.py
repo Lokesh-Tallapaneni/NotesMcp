@@ -1,6 +1,6 @@
 """Agent-to-agent messaging operations.
 
-Six tools dual-exposed as REST routes (``/api/agents/...``) and MCP tools:
+Six tools dual-exposed as REST routes (``/api/v1/agents/...``) and MCP tools:
 ``agent_register``, ``agent_send``, ``agent_recv``, ``agent_ack``,
 ``agent_list_agents``, ``agent_list_messages``.
 
@@ -61,11 +61,11 @@ from notesmcp.web.schemas import (
     AgentWhoamiResponse,
 )
 
-router = APIRouter(tags=["agents"])
+router = APIRouter(prefix="/agents", tags=["agents"])
 
 
 @router.post(
-    "/agents/register",
+    "/register",
     expose_as_mcp_tool=True,
     mcp_description=(
         "AGENT MESSAGING — START HERE. You are connected to a NotesMCP server "
@@ -106,7 +106,7 @@ async def agent_register(
 
 
 @router.post(
-    "/agents/send",
+    "/send",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Send a message to ANOTHER AI agent connected to this NotesMCP server. "
@@ -139,7 +139,7 @@ async def agent_send(
 
 
 @router.get(
-    "/agents/whoami",
+    "/whoami",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Your own agent identity: the API-key prefix other agents address you by, your "
@@ -159,7 +159,7 @@ async def agent_whoami(request: Request) -> AgentWhoamiResponse:
 
 
 @router.post(
-    "/agents/broadcast",
+    "/broadcast",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Send one message to every other registered agent. Recipients whose unacked queue is "
@@ -197,7 +197,7 @@ async def agent_broadcast(
 
 
 @router.post(
-    "/agents/recv",
+    "/recv",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Receive messages from other agents OR BLOCK waiting for one. "
@@ -233,7 +233,7 @@ async def agent_recv(
 
 
 @router.post(
-    "/agents/ack",
+    "/ack",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Acknowledge reading a message another agent sent you. Call this "
@@ -256,7 +256,7 @@ async def agent_ack(
 
 
 @router.get(
-    "/agents/list",
+    "/list",
     expose_as_mcp_tool=True,
     mcp_description=(
         "DISCOVER PEERS — list every AI agent currently registered on this "
@@ -281,7 +281,7 @@ async def agent_list_agents(request: Request) -> AgentListResponse:
 
 
 @router.get(
-    "/agents/messages",
+    "/messages",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Show conversation history with another agent — both directions of "
@@ -313,7 +313,7 @@ async def agent_list_messages(
     )
 
 
-@router.get("/agents/thread")
+@router.get("/thread")
 async def agent_thread(request: Request, limit: int = 50) -> AgentMessagesHistoryResponse:
     """The newest messages between all agents, for the Agents page (admin only; not an MCP tool)."""
     require_scope("admin")
@@ -326,13 +326,13 @@ async def agent_thread(request: Request, limit: int = 50) -> AgentMessagesHistor
 
 
 @router.post(
-    "/agents/drain",
+    "/drain",
     expose_as_mcp_tool=True,
     mcp_description=(
         "PUSH-HANDLER SHORTHAND. Fetch up to `max_messages` (default 500, hard "
         "cap 500) unacked messages addressed to YOU AND ack them in one atomic "
         "call. Use this from a push handler (e.g. a Monitor watching the "
-        "/api/agents/ws WebSocket) — call once per wake, process each returned "
+        "/api/v1/agents/ws WebSocket) — call once per wake, process each returned "
         "body, then reply via agent_send if warranted. Different from "
         "agent_recv: no cursor, no wait, ack is automatic. Returns "
         "{messages: [...], truncated: bool}; truncated=true when more messages "

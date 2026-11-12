@@ -31,19 +31,19 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_p1_proxied_request_without_trust_setting_is_not_treated_as_loopback(
     client: TestClient,
 ) -> None:
-    r = client.get("/api/sources", headers=REMOTE)
+    r = client.get("/api/v1/sources", headers=REMOTE)
     assert r.status_code == 401, r.text
 
 
 def test_p1_direct_loopback_still_works_without_a_token(client: TestClient) -> None:
-    assert client.get("/api/sources").status_code == 200
+    assert client.get("/api/v1/sources").status_code == 200
 
 
 def test_p1_require_auth_mode_demands_a_token_even_from_loopback(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
-    r = client.get("/api/sources")
+    r = client.get("/api/v1/sources")
     assert r.status_code == 401
     assert r.json()["code"] in {"no_api_keys", "missing_api_key"}
 
@@ -60,7 +60,7 @@ def test_p1_require_auth_mode_accepts_a_valid_token(
 
     token = asyncio.run(_mint(client))
     monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
-    r = client.get("/api/sources", headers={"Authorization": f"Bearer {token}"})
+    r = client.get("/api/v1/sources", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200, r.text
 
 
@@ -70,7 +70,7 @@ def test_p1_xff_is_ignored_unless_the_peer_is_a_configured_proxy(
     # Trust is limited to listed proxy peers: the in-process peer is not listed, so the
     # claimed client address cannot make a request look local.
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", "10.9.8.7")
-    r = client.get("/api/sources", headers={"X-Forwarded-For": "127.0.0.1"})
+    r = client.get("/api/v1/sources", headers={"X-Forwarded-For": "127.0.0.1"})
     assert r.status_code == 401
 
 

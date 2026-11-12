@@ -1,5 +1,5 @@
 /* NotesMCP v3 shared client: API helper, status shapes, toast with undo, sidebar counts, new-item
-   dialog, theme and mobile menu. Pages fetch their own data from /api/* and re-render in place. */
+   dialog, theme and mobile menu. Pages fetch their own data from /api/v1/* and re-render in place. */
 (function () {
   "use strict";
   var NM = (window.NM = window.NM || {});
@@ -236,7 +236,7 @@
           var mine = ++seq, text = input.value;
           timer = setTimeout(function () {
             if (!text.trim()) { typed = null; box.querySelector("#dp-preview").textContent = ""; return; }
-            NM.api("/api/parse-date?text=" + encodeURIComponent(text)).then(function (r) {
+            NM.api("/api/v1/dates/parse?text=" + encodeURIComponent(text)).then(function (r) {
               if (mine !== seq) return;
               typed = r.ok ? r : null;
               box.querySelector("#dp-preview").innerHTML = r.ok ? NM.esc(NM.day(r.iso)) + ' <span class="meta">in ' + r.days_from_today + (r.days_from_today === 1 ? " day" : " days") + "</span>" : '<span class="due-over">' + NM.esc(r.reason) + "</span>";
@@ -283,7 +283,7 @@
       .join("");
   }
   NM.refreshNav = function () {
-    return NM.api("/api/nav-counts")
+    return NM.api("/api/v1/nav/counts")
       .then(function (d) {
         setCount("inbox", d.inbox);
         setCount("tasks", d.tasks);
@@ -318,7 +318,7 @@
     return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord, priority: priority };
   };
   NM.dateFor = function (word) {
-    return NM.api("/api/parse-date?text=" + encodeURIComponent(word)).then(function (r) { return r.ok ? r : null; });
+    return NM.api("/api/v1/dates/parse?text=" + encodeURIComponent(word)).then(function (r) { return r.ok ? r : null; });
   };
 
   /* --- new item dialog -------------------------------------------------------------------- */
@@ -371,11 +371,11 @@
       if (p.tags.length) body.tags = p.tags;
       var level = p.priority;
       var withDue = p.dateWord && parsed && parsed.due ? Promise.resolve(parsed.due) : Promise.resolve(null);
-      withDue.then(function (due) { return NM.api("/api/items", { body: body }).then(function (made) { return due ? NM.api("/api/items/" + made.id, { method: "PATCH", body: { due: due } }).then(function () { return made; }) : made; }).then(function (made) { return level ? NM.api("/api/items/" + made.id + "/priority", { body: { level: level } }).then(function () { return made; }) : made; }); })
+      withDue.then(function (due) { return NM.api("/api/v1/items", { body: body }).then(function (made) { return due ? NM.api("/api/v1/items/" + made.id, { method: "PATCH", body: { due: due } }).then(function () { return made; }) : made; }).then(function (made) { return level ? NM.api("/api/v1/items/" + made.id + "/priority", { body: { level: level } }).then(function () { return made; }) : made; }); })
         .then(function (item) {
           dlg.close();
           NM.toast('Created "' + item.title + '"', function () {
-            NM.api("/api/items/" + item.id + "/archive", { method: "POST", body: {} }).then(NM.refreshNav);
+            NM.api("/api/v1/items/" + item.id + "/archive", { method: "POST", body: {} }).then(NM.refreshNav);
           });
           NM.refreshNav();
           document.dispatchEvent(new CustomEvent("nm:changed"));
@@ -415,7 +415,7 @@
       var v = views[it.id];
       if (!v) {
         preview.innerHTML = '<div class="skeleton" style="width:60%"></div>';
-        NM.api("/api/items/" + it.id + "/view").then(function (d) {
+        NM.api("/api/v1/items/" + it.id + "/view").then(function (d) {
           views[it.id] = d;
           if (items[active] && items[active].id === it.id) showPreview(it);
         }).catch(function () { preview.innerHTML = '<p class="muted">No preview.</p>'; });
@@ -441,7 +441,7 @@
     }
     function query() {
       var mine = ++seq;
-      NM.api("/api/cmdk?q=" + encodeURIComponent(input.value)).then(function (d) {
+      NM.api("/api/v1/palette?q=" + encodeURIComponent(input.value)).then(function (d) {
         if (mine !== seq) return;
         var found = d.items, firstHit = -1;
         if (input.value.trim() && !/^[>@#]/.test(input.value.trim())) {
@@ -457,7 +457,7 @@
       if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
       else if (id === "shortcuts") { var km = document.getElementById("keymap"); if (km && km.showModal) km.showModal(); }
       else if (id === "create-key") location.href = "/settings?tab=keys";
-      else if (id === "sync-all") NM.api("/api/sync-all", { body: {} }).then(function (r) { var n = Object.keys(r.results).length; NM.toast(n ? "Synced " + n + (n === 1 ? " source" : " sources") : "Nothing to sync"); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
+      else if (id === "sync-all") NM.api("/api/v1/sources/sync-all/wait", { body: {} }).then(function (r) { var n = Object.keys(r.results).length; NM.toast(n ? "Synced " + n + (n === 1 ? " source" : " sources") : "Nothing to sync"); NM.refreshNav(); }).catch(function (err) { NM.toast(err.message); });
     }
     function go(i, newTab) {
       if (!items[i]) return;
@@ -502,7 +502,7 @@
       current = a;
       var id = a.getAttribute("href").split("/")[2];
       if (cache[id]) { render(a, cache[id]); return; }
-      NM.api("/api/items/" + id + "/view").then(function (v) { cache[id] = v; render(a, v); }).catch(function () { hide(); });
+      NM.api("/api/v1/items/" + id + "/view").then(function (v) { cache[id] = v; render(a, v); }).catch(function () { hide(); });
     }
     document.addEventListener("mouseover", function (e) {
       var a = linkOf(e.target);

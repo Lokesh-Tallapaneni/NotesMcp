@@ -53,7 +53,7 @@ def _activity(seeded: Seeded, ids: dict[str, str]) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         refused = page.request.post(
-            f"{base}/api/items/{ids['human']}/archive",
+            f"{base}/api/v1/items/{ids['human']}/archive",
             data={},
             headers={**H, "Authorization": f"Bearer {ids['read_token']}"},
         )
@@ -370,7 +370,7 @@ def _viewer_frame(seeded: Seeded, item_id: str) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.request.post(
-            f"{seeded.base_url}/api/items/{item_id}/attachments",
+            f"{seeded.base_url}/api/v1/items/{item_id}/attachments",
             data={"file_name": "dot.png", "content_base64": base64.b64encode(png).decode()},
             headers=H,
         )
@@ -423,9 +423,9 @@ def _priority_flow(seeded: Seeded) -> dict[str, object]:
         out["row_chip"] = (
             page.locator(".task", has_text="Ship report").locator(".prio").inner_text()
         )
-        found = page.request.post(f"{base}/api/find-items?limit=200", data={}, headers=hdr).json()[
-            "items"
-        ]
+        found = page.request.post(
+            f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
+        ).json()["items"]
         made = next(i for i in found if i["title"] == "Ship report")
         page.goto(f"{base}/item/{made['id']}")
         sel = page.locator("#prio-sel")
@@ -439,7 +439,7 @@ def _priority_flow(seeded: Seeded) -> dict[str, object]:
         page.locator("#prio-sel").select_option("none")
         page.locator(".toast.show", has_text="Priority cleared").wait_for()
         out["cleared"] = (
-            page.request.get(f"{base}/api/priorities", headers=hdr).json()["priorities"] == {}
+            page.request.get(f"{base}/api/v1/priorities", headers=hdr).json()["priorities"] == {}
         )
         browser.close()
     return out

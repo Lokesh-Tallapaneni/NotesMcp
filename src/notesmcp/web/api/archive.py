@@ -11,14 +11,14 @@ from notesmcp.aggregator.archive_purge import empty_archive, purge_items
 from notesmcp.core.errors import ValidationError
 from notesmcp.web.deps import get_aggregator
 
-router = APIRouter(tags=["archive"])
+router = APIRouter(prefix="/archive", tags=["archive"])
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 MAX_PURGE_IDS = 500
 CONFIRM_EMPTY = "EMPTY ARCHIVE"
 
 
-@router.post("/archive/delete")
+@router.post("/delete")
 async def delete_for_good(agg: _Agg, ids: Annotated[list[str], Body(embed=True)]) -> dict[str, Any]:
     """Delete archived local items for good. Synced, unarchived and unknown ids are skipped."""
     if not ids:
@@ -29,7 +29,7 @@ async def delete_for_good(agg: _Agg, ids: Annotated[list[str], Body(embed=True)]
     return {"deleted": result.deleted, "skipped": result.skipped}
 
 
-@router.post("/archive/empty")
+@router.post("/empty")
 async def empty(agg: _Agg, confirm: Annotated[str, Body(embed=True)]) -> dict[str, Any]:
     """Delete every archived local item; the body must confirm with the exact phrase."""
     if confirm != CONFIRM_EMPTY:

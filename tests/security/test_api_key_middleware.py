@@ -1,4 +1,4 @@
-"""End-to-end coverage for the /api/* API-key gate.
+"""End-to-end coverage for the /api/v1/* API-key gate.
 
 Builds a Veloce TestClient backed by a real UnifiedCache so the middleware,
 the api_keys table, and the verify() round-trip are all exercised together.
@@ -16,7 +16,7 @@ from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
 _HEALTH_PATH = "/health"
-_API_LIST_SOURCES = "/api/sources"
+_API_LIST_SOURCES = "/api/v1/sources"
 
 
 def _client_with_aggregator() -> tuple[TestClient, object]:
@@ -34,7 +34,7 @@ def test_loopback_client_bypasses_gate() -> None:
 
 
 def test_health_is_not_gated() -> None:
-    """/health is outside /api/* and stays open regardless of API key state."""
+    """/health is outside /api/v1/* and stays open regardless of API key state."""
     client, _ = _client_with_aggregator()
     r = client.get(_HEALTH_PATH)
     assert r.status_code == 200
@@ -68,14 +68,14 @@ def test_authenticated_request_state_carries_prefix_through_to_route(
 
     captured: dict[str, str | None] = {}
 
-    @app.get("/api/_state_probe")  # type: ignore[no-untyped-def]
+    @app.get("/api/v1/_state_probe")  # type: ignore[no-untyped-def]
     async def _probe(request: object) -> dict[str, bool]:
         captured["prefix"] = getattr(getattr(request, "state", None), "api_key_prefix", None)
         return {"ok": True}
 
     client = TestClient(app)
     r = client.get(
-        "/api/_state_probe",
+        "/api/v1/_state_probe",
         headers={"Authorization": f"Bearer {minted.token}"},
     )
     assert r.status_code == 200
@@ -83,9 +83,9 @@ def test_authenticated_request_state_carries_prefix_through_to_route(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", ["/mcp", "/mcp/some/sub", "/api/sources"])
+@pytest.mark.parametrize("path", ["/mcp", "/mcp/some/sub", "/api/v1/sources"])
 async def test_mcp_and_api_paths_are_both_gated(tmp_path, path: str) -> None:  # type: ignore[no-untyped-def]
-    """The streamable-HTTP MCP endpoint is gated under the same posture as /api/*."""
+    """The streamable-HTTP MCP endpoint is gated under the same posture as /api/v1/*."""
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.security.api_key_middleware import build_api_key_gate
 
@@ -132,10 +132,10 @@ def test_unrelated_paths_are_not_gated_even_when_keys_exist() -> None:
         "/static/main.css",
         "/webhooks/github",
         "/mcpfake",  # not /mcp or /mcp/
-        "/api",  # no trailing slash → not /api/
+        "/api",  # no trailing slash → not /api/v1/
     ):
         assert not _is_gated_path(p), f"{p} should NOT be gated"
-    for p in ("/api/", "/api/sources", "/mcp", "/mcp/", "/mcp/something"):
+    for p in ("/api/v1/", "/api/v1/sources", "/mcp", "/mcp/", "/mcp/something"):
         assert _is_gated_path(p), f"{p} SHOULD be gated"
 
 
@@ -156,7 +156,7 @@ async def test_non_loopback_request_with_no_keys_blocks(tmp_path) -> None:  # ty
             host = "10.0.0.5"
 
         class _FakeURL:
-            path = "/api/sources"
+            path = "/api/v1/sources"
 
         class _FakeRequest:
             client = _FakeClient()
@@ -192,7 +192,7 @@ async def test_non_loopback_with_valid_token_allowed(tmp_path) -> None:  # type:
             host = "10.0.0.5"
 
         class _FakeURL:
-            path = "/api/sources"
+            path = "/api/v1/sources"
 
         class _FakeRequest:
             client = _FakeClient()
@@ -235,7 +235,7 @@ async def test_non_loopback_with_invalid_token_blocks(tmp_path) -> None:  # type
             host = "10.0.0.5"
 
         class _FakeURL:
-            path = "/api/sources"
+            path = "/api/v1/sources"
 
         class _FakeRequest:
             client = _FakeClient()
@@ -273,7 +273,7 @@ async def test_unauthenticated_api_env_disables_gate(
             host = "10.0.0.5"
 
         class _FakeURL:
-            path = "/api/sources"
+            path = "/api/v1/sources"
 
         class _FakeRequest:
             client = _FakeClient()

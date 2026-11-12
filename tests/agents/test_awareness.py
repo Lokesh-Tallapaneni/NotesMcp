@@ -78,7 +78,7 @@ def test_register_response_includes_peers_and_welcome_protocol() -> None:
     from its own tool-call output (covers clients that drop `instructions`)."""
     svc = asyncio.run(_build_aggregator())
     client = TestClient(create_app(service=svc))
-    r = client.post("/api/agents/register", json={"display_name": "Solo"})
+    r = client.post("/api/v1/agents/register", json={"display_name": "Solo"})
     assert r.status_code == 200, r.text
     body: dict[str, Any] = r.json()
     assert "peers" in body
@@ -94,8 +94,8 @@ def test_list_agents_response_includes_you_field() -> None:
     own identity without an extra round-trip."""
     svc = asyncio.run(_build_aggregator())
     client = TestClient(create_app(service=svc))
-    client.post("/api/agents/register", json={"display_name": "Solo"})
-    r = client.get("/api/agents/list")
+    client.post("/api/v1/agents/register", json={"display_name": "Solo"})
+    r = client.get("/api/v1/agents/list")
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["you"] == "__local__"

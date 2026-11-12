@@ -157,7 +157,7 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
       <span>/</span><span>API keys</span>
     </div>
     <h1>API keys</h1>
-    <p class="sub">header-authenticated <b>/api/*</b> for Claude / AI agents</p>
+    <p class="sub">header-authenticated <b>/api/v1/*</b> for Claude / AI agents</p>
   </div>
 </div>
 
@@ -175,7 +175,7 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
       <span class="warn">Label <b>{{ minted.label }}</b> · prefix <code>{{ minted.prefix }}</code></span>
     </div>
     <p class="warn">
-      Pass it as <code>Authorization: Bearer {{ minted.token }}</code> or <code>X-NotesMCP-API-Key: {{ minted.token }}</code> on every request to <code>/api/*</code>.
+      Pass it as <code>Authorization: Bearer {{ minted.token }}</code> or <code>X-NotesMCP-API-Key: {{ minted.token }}</code> on every request to <code>/api/v1/*</code>.
     </p>
   </div>
 </div>

@@ -5,7 +5,7 @@ The HTML block (``/today``, ``/inbox``, ``/project/{id}``, ``/tag/{name}``,
 users only ever see one triage view. ``/item/{id}`` renders a single item
 with its links, tags, and rendered markdown.
 
-The JSON/MCP block (``/api/items``, ``/api/items/{id}`` and friends) is the
+The JSON/MCP block (``/api/v1/items``, ``/api/v1/items/{id}`` and friends) is the
 programmatic surface; most handlers carry ``expose_as_mcp_tool=True`` so the
 same code answers browsers, curl, and MCP tool calls.
 """
@@ -41,14 +41,14 @@ from notesmcp.web.schemas import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["items"])
+router = APIRouter(prefix="/items", tags=["items"])
 
 
 # --- JSON / MCP CRUD surface -----------------------------------------------
 
 
 @router.get(
-    "/items/{item_id}",
+    "/{item_id}",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Read a single item with expanded relations: project name, tag "
@@ -85,7 +85,7 @@ async def get_item(
 
 
 @router.get(
-    "/items/{item_id}/history",
+    "/{item_id}/history",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Who changed an item, when, and how (newest first): operation, actor label and "
@@ -114,7 +114,7 @@ async def item_history(
 
 
 @router.get(
-    "/items/{item_id}/comments",
+    "/{item_id}/comments",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Read an item's comment thread from its provider (GitHub issue comments, Azure DevOps "
@@ -140,7 +140,7 @@ async def get_comments(
 
 
 @router.post(
-    "/items/{item_id}/restore",
+    "/{item_id}/restore",
     expose_as_mcp_tool=True,
     mcp_description="Undo archive_item: make an archived item visible in default reads again.",
 )
@@ -154,7 +154,7 @@ async def restore_item(
 
 
 @router.get(
-    "/items/{item_id}/relationships",
+    "/{item_id}/relationships",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Explain where an item sits and why it may be stuck: its parent chain, children with "
@@ -183,7 +183,7 @@ def _parse_expected(value: str | None) -> datetime | None:
 
 
 @router.post(
-    "/items",
+    "",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Capture a new item (note or task). If 'title' is omitted, it is "
@@ -224,7 +224,7 @@ async def add_item(
 
 
 # HTTP-only (folded into complete_item on the MCP surface).
-@router.post("/items/{item_id}/done")
+@router.post("/{item_id}/done")
 async def mark_done(
     svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
@@ -235,7 +235,7 @@ async def mark_done(
 
 
 # HTTP-only (folded into complete_item on the MCP surface).
-@router.post("/items/{item_id}/undone")
+@router.post("/{item_id}/undone")
 async def mark_undone(
     svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
@@ -245,7 +245,7 @@ async def mark_undone(
 
 
 @router.post(
-    "/items/{item_id}/complete",
+    "/{item_id}/complete",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Toggle a task's completion. Default marks it done; pass undo=true to "
@@ -268,7 +268,7 @@ async def complete_item(
 
 
 @router.post(
-    "/items/{item_id}/snooze",
+    "/{item_id}/snooze",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Hide item from default reads until a future time. 'until' accepts "
@@ -287,7 +287,7 @@ async def snooze(
 
 
 @router.post(
-    "/items/{item_id}/unsnooze",
+    "/{item_id}/unsnooze",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Clear an item's snooze so it surfaces in default reads again. "
@@ -303,7 +303,7 @@ async def unsnooze(
 
 
 @router.post(
-    "/items/{item_id}/duplicate",
+    "/{item_id}/duplicate",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Clone an item into a fresh copy. Copies title (with a ' (copy)' "
@@ -323,7 +323,7 @@ async def duplicate(
 
 
 # HTTP-only PATCH (folded into update_item on the MCP surface).
-@router.patch("/items/{item_id}/body")
+@router.patch("/{item_id}/body")
 async def set_body(
     svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
@@ -341,7 +341,7 @@ async def set_body(
 
 
 # HTTP-only: lets the item page flip one Markdown checkbox without resending the body.
-@router.post("/items/{item_id}/body/task")
+@router.post("/{item_id}/body/task")
 async def toggle_body_task(
     svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
@@ -357,7 +357,7 @@ async def toggle_body_task(
 
 
 @router.post(
-    "/items/{item_id}/archive",
+    "/{item_id}/archive",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Soft-delete (archive) an item. Hidden from default reads; visible "
@@ -384,7 +384,7 @@ def _parse_due(due: str | None) -> datetime | None:
 # The MCP tool rides only the FIRST decorator (PATCH) — otherwise Veloce would
 # try to register the same tool name twice.
 @router.patch(
-    "/items/{item_id}",
+    "/{item_id}",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Edit an existing item. Pass only the fields to change:\n"
@@ -399,7 +399,7 @@ def _parse_due(due: str | None) -> datetime | None:
         "{item_id, body: '...', add_tags: ['urgent']}."
     ),
 )
-@router.post("/items/{item_id}")
+@router.post("/{item_id}")
 async def update_item(
     svc: Annotated[WriteService, Depends(get_service)],
     item_id: str,
@@ -462,7 +462,7 @@ async def update_item(
     return serialize_item(item)
 
 
-@router.get("/items/{item_id}/view")
+@router.get("/{item_id}/view")
 async def api_item_view(
     item_id: str, svc: Annotated[WriteService, Depends(get_service)]
 ) -> dict[str, Any]:

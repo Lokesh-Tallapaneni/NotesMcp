@@ -11,7 +11,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 
 MAX_TITLE_LEN: Final[int] = 200
-# Item body length ceiling — bounds a single POST /api/items or set_body call
+# Item body length ceiling — bounds a single POST /api/v1/items or set_body call
 # so an unbounded string can't be pushed into a SQLite TEXT field. 256 KiB
 # is generous (fits a longer note, pasted stack trace, or a small screenshot
 # data-URI); ceiling exists to close the "one POST per MAX_CONTENT_LENGTH"

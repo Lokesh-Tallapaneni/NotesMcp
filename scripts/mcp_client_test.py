@@ -1396,10 +1396,10 @@ def main() -> int:
         except Exception as exc:
             _print(f"OK ii: SKIP web server not running ({exc})")
 
-        # ---- Step jj: web /api/sources probe -------------------------------
+        # ---- Step jj: web /api/v1/sources probe -------------------------------
         try:
-            with urllib.request.urlopen("http://127.0.0.1:8000/api/sources", timeout=5) as r:
-                ok("jj", f"GET /api/sources -> {r.status}")
+            with urllib.request.urlopen("http://127.0.0.1:8000/api/v1/sources", timeout=5) as r:
+                ok("jj", f"GET /api/v1/sources -> {r.status}")
         except Exception as exc:
             _print(f"OK jj: SKIP web server not running ({exc})")
 
@@ -1456,7 +1456,7 @@ def main() -> int:
 
     tools_ok = _tool_count == 45
     # Steps a-v (22) + w-aa (5) + bb-hh (7 aggregator) = 34 lettered steps.
-    # ii (dashboard) and jj (/api/sources) are optional web probes.
+    # ii (dashboard) and jj (/api/v1/sources) are optional web probes.
     excluded = ("b-project", "ii", "jj")
     lettered_steps = [s for s, _, _ in _results if s not in excluded]
     lettered_pass = sum(1 for s, ok_flag, _ in _results if s not in excluded and ok_flag)

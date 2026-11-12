@@ -25,7 +25,9 @@ from notesmcp.security.scope import current_actor, require_scope
 from notesmcp.web.api.sources import _sniff_image_type
 from notesmcp.web.deps import get_aggregator
 
-router = APIRouter(tags=["attachments"])
+router = APIRouter(prefix="/attachments", tags=["attachments"])
+items_router = APIRouter(prefix="/items", tags=["attachments"])
+routers = (router, items_router)
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
@@ -71,7 +73,7 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
         "added_by": row["added_by"],
         "created_at": row["created_at"],
         "inline": row["mime_type"] in _INLINE_TYPES,
-        "url": f"/api/attachments/{row['id']}/file",
+        "url": f"/api/v1/attachments/{row['id']}/file",
     }
 
 
@@ -80,14 +82,14 @@ async def _require_item(agg: AggregatorService, item_id: str) -> None:
         raise NotFoundError(f"item not found: {item_id}")
 
 
-@router.get("/items/{item_id}/attachments")
+@items_router.get("/{item_id}/attachments")
 async def list_item_attachments(agg: _Agg, item_id: str) -> dict[str, Any]:
     """The files attached to an item, with the URL each is served from."""
     await _require_item(agg, item_id)
     return {"attachments": [_public(r) for r in await agg.cache.list_attachments(item_id)]}
 
 
-@router.post("/items/{item_id}/attachments")
+@items_router.post("/{item_id}/attachments")
 async def upload_attachment(
     agg: _Agg,
     item_id: str,
@@ -129,7 +131,7 @@ async def upload_attachment(
     return _public(row)
 
 
-@router.get("/attachments/{attachment_id}/file")
+@router.get("/{attachment_id}/file")
 async def serve_attachment(agg: _Agg, attachment_id: str) -> Response:
     """The attachment's bytes: inline for images and PDFs, a download for everything else."""
     row = await agg.cache.get_attachment(attachment_id)
@@ -154,7 +156,7 @@ async def serve_attachment(agg: _Agg, attachment_id: str) -> Response:
     )
 
 
-@router.delete("/attachments/{attachment_id}")
+@router.delete("/{attachment_id}")
 async def delete_attachment(agg: _Agg, attachment_id: str) -> dict[str, bool]:
     """Remove an attachment and its stored file."""
     require_scope("write")

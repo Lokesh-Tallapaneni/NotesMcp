@@ -10,12 +10,12 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.web import task_views
 from notesmcp.web.deps import get_aggregator
 
-router = APIRouter(tags=["graph"])
+router = APIRouter(prefix="/graph", tags=["graph"])
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
-@router.get("/graph-view")
+@router.get("")
 async def api_graph_view(agg: _Agg) -> dict[str, Any]:
     """Items, parents and dependency edges for the Tree and Map pages."""
     return await task_views.graph_view(agg)

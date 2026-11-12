@@ -19,12 +19,12 @@ AGENT = Actor(prefix="nmk_agent", label="claude-desktop", scope="write")
 
 
 def _rules(client: TestClient) -> dict[str, bool]:  # noqa: F811
-    body = client.get("/api/agent-rules", headers=H).json()
+    body = client.get("/api/v1/agents/rules", headers=H).json()
     return {r["rule"]: r["enabled"] for r in body["rules"]}
 
 
 def _set(client: TestClient, rule: str, enabled: bool) -> None:  # noqa: F811
-    r = client.post("/api/agent-rules", json={"rule": rule, "enabled": enabled}, headers=H)
+    r = client.post("/api/v1/agents/rules", json={"rule": rule, "enabled": enabled}, headers=H)
     assert r.status_code == 200
 
 
@@ -47,7 +47,7 @@ def test_the_rules_have_defaults_and_can_be_switched(client: TestClient) -> None
 
 
 def test_an_unknown_rule_is_rejected(client: TestClient) -> None:  # noqa: F811
-    r = client.post("/api/agent-rules", json={"rule": "nonsense", "enabled": True}, headers=H)
+    r = client.post("/api/v1/agents/rules", json={"rule": "nonsense", "enabled": True}, headers=H)
     assert r.status_code in {400, 422} and "unknown rule" in r.text
 
 
@@ -56,7 +56,7 @@ def test_only_an_admin_can_change_the_rules(client: TestClient) -> None:  # noqa
         ak.mint(client.app.state.service.cache, label="writer", scope="write")
     ).token
     r = client.post(
-        "/api/agent-rules",
+        "/api/v1/agents/rules",
         json={"rule": "hold_deletes", "enabled": True},
         headers={**H, "Authorization": f"Bearer {token}"},
     )
@@ -65,7 +65,7 @@ def test_only_an_admin_can_change_the_rules(client: TestClient) -> None:  # noqa
 
 def test_with_hold_deletes_on_an_agent_cannot_archive_but_you_can(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
-    item = client.post("/api/items", json={"title": "Keep", "is_task": True}, headers=H).json()[
+    item = client.post("/api/v1/items", json={"title": "Keep", "is_task": True}, headers=H).json()[
         "id"
     ]
     _set(client, "hold_deletes", True)
@@ -75,18 +75,18 @@ def test_with_hold_deletes_on_an_agent_cannot_archive_but_you_can(client: TestCl
         assert exc.rule == "hold_deletes"
     else:
         raise AssertionError("the agent's archive should have been held")
-    assert client.post(f"/api/items/{item}/archive", json={}, headers=H).status_code == 200
+    assert client.post(f"/api/v1/items/{item}/archive", json={}, headers=H).status_code == 200
 
 
 def test_a_held_change_is_logged_in_activity(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
-    item = client.post("/api/items", json={"title": "Keep", "is_task": True}, headers=H).json()[
+    item = client.post("/api/v1/items", json={"title": "Keep", "is_task": True}, headers=H).json()[
         "id"
     ]
     _set(client, "hold_deletes", True)
     with contextlib.suppress(HeldByRuleError):
         _as_agent(client, svc.archive_item(ItemId(item)))
-    events = client.get("/api/activity-feed?limit=20", headers=H).json()["events"]
+    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["events"]
     assert any(
         e["op"] == "refused:archive_item:rule" and e["actor"] == "claude-desktop" for e in events
     )
@@ -94,11 +94,11 @@ def test_a_held_change_is_logged_in_activity(client: TestClient) -> None:  # noq
 
 def test_with_the_rule_off_the_agent_can_archive(client: TestClient) -> None:  # noqa: F811
     svc = client.app.state.service
-    item = client.post("/api/items", json={"title": "Fine", "is_task": True}, headers=H).json()[
+    item = client.post("/api/v1/items", json={"title": "Fine", "is_task": True}, headers=H).json()[
         "id"
     ]
     _as_agent(client, svc.archive_item(ItemId(item)))
-    assert client.get(f"/api/items/{item}", headers=H).json()["item"]["archived"] is True
+    assert client.get(f"/api/v1/items/{item}", headers=H).json()["item"]["archived"] is True
 
 
 def test_agents_can_create_notes_until_the_rule_is_turned_off(client: TestClient) -> None:  # noqa: F811
@@ -113,7 +113,8 @@ def test_agents_can_create_notes_until_the_rule_is_turned_off(client: TestClient
         raise AssertionError("the note should have been held")
     _as_agent(client, svc.add_item(title="A task", is_task=True))
     titles = {
-        i["title"] for i in client.post("/api/find-items", json={}, headers=H).json()["items"]
+        i["title"]
+        for i in client.post("/api/v1/queries/find-items", json={}, headers=H).json()["items"]
     }
     assert "Note two" not in titles and "A task" in titles
 

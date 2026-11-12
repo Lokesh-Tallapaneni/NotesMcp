@@ -20,14 +20,14 @@ from notesmcp.web.schemas import (
     TagsListResponse,
 )
 
-router = APIRouter(tags=["tags"])
+router = APIRouter(prefix="/tags", tags=["tags"])
 
 
 _LIST_TAGS_PAGE_SIZE = 200
 
 
 @router.post(
-    "/list-tags",
+    "/list",
     expose_as_mcp_tool=True,
     mcp_description=(
         "List tags with their item counts. Returns "
@@ -59,7 +59,7 @@ async def list_tags(
 
 
 @router.post(
-    "/manage-tag",
+    "/manage",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Rename, merge or delete a tag. action=rename needs new_name (must not exist); "
@@ -80,7 +80,7 @@ async def manage_tag(
 
 
 # HTTP-only; tags are otherwise created by adding them to an item.
-@router.post("/create-tag")
+@router.post("/create")
 async def create_tag(
     agg: Annotated[AggregatorService, Depends(get_aggregator)],
     name: Annotated[str, Body(embed=True)],
@@ -92,7 +92,7 @@ async def create_tag(
 
 
 # HTTP-only (folded into update_item on the MCP surface).
-@router.post("/add-tags")
+@router.post("/add")
 async def add_tags(
     item_id: Annotated[str, Body(embed=True)],
     tags: Annotated[list[str], Body(embed=True)],
@@ -103,7 +103,7 @@ async def add_tags(
 
 
 # HTTP-only (folded into update_item on the MCP surface).
-@router.post("/remove-tags")
+@router.post("/remove")
 async def remove_tags(
     item_id: Annotated[str, Body(embed=True)],
     tags: Annotated[list[str], Body(embed=True)],

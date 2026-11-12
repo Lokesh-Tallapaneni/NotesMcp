@@ -18,7 +18,9 @@ from notesmcp.web.schemas import (
     UnlinkResponse,
 )
 
-router = APIRouter(tags=["links"])
+router = APIRouter(prefix="/links", tags=["links"])
+items_router = APIRouter(prefix="/items", tags=["links"])
+routers = (router, items_router)
 
 
 def _parse_link_type(raw: str | None) -> LinkType:
@@ -32,7 +34,7 @@ def _parse_link_type(raw: str | None) -> LinkType:
 
 
 @router.post(
-    "/links",
+    "",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Link two items together so they show up as related on each other's pages. "
@@ -63,7 +65,7 @@ async def link_items(
 
 
 @router.post(
-    "/links/remove",
+    "/remove",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Remove a previously-recorded link between two items. Returns "
@@ -89,8 +91,8 @@ async def unlink_items(
 _LINKS_PAGE_SIZE = 500
 
 
-@router.get(
-    "/items/{item_id}/links",
+@items_router.get(
+    "/{item_id}/links",
     expose_as_mcp_tool=True,
     mcp_description=(
         "List all links touching this item. Returns "

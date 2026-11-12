@@ -33,34 +33,34 @@ def _build_app_client() -> TestClient:
 
 def test_get_api_sources_returns_card_list() -> None:
     c = _build_app_client()
-    r = c.get("/api/sources")
+    r = c.get("/api/v1/sources")
     assert r.status_code == 200
     body = r.json()
     assert "sources" in body
     assert any(card["name"] == "local" for card in body["sources"])
 
 
-# NOTE: the parametric ``POST /api/sources/{name}/sync`` route was retired
-# in the C2 dedup — per-backend routes live in web/api/backends.py now
-# (``/api/sources/github/sync`` etc.). ``/api/sources/nope/sync`` returns
+# NOTE: the parametric ``POST /api/v1/sources/{name}/sync`` route was retired
+# in the C2 dedup — per-backend routes live in web/api/v1/backends.py now
+# (``/api/v1/sources/github/sync`` etc.). ``/api/v1/sources/nope/sync`` returns
 # 404 because the path itself is no longer registered, not because of the
 # old adapter-mismatch branch.
 def test_post_api_sources_sync_unknown_returns_404() -> None:
     c = _build_app_client()
-    r = c.post("/api/sources/nope/sync")
+    r = c.post("/api/v1/sources/nope/sync")
     assert r.status_code == 404
 
 
 def test_post_api_sources_sync_all_returns_202() -> None:
     c = _build_app_client()
-    r = c.post("/api/sources/sync-all")
+    r = c.post("/api/v1/sources/sync-all")
     assert r.status_code == 202
 
 
 def test_dashboard_sync_endpoint_is_gone() -> None:
-    """The old dashboard's sync route was replaced by /api/sync-all."""
+    """The old dashboard's sync route was replaced by /api/v1/sources/sync-all/wait."""
     c = _build_app_client()
-    assert c.post("/api/dashboard/sync").status_code == 404
+    assert c.post("/api/v1/dashboard/sync").status_code == 404
 
 
 def test_every_backend_has_its_own_sync_and_status_route() -> None:
@@ -68,9 +68,9 @@ def test_every_backend_has_its_own_sync_and_status_route() -> None:
 
     client = _build_app_client()
     for name in HANDLERS:
-        assert client.post(f"/api/sources/{name}/sync").status_code != 404
-        assert client.get(f"/api/sources/{name}/sync-status").status_code != 404
+        assert client.post(f"/api/v1/sources/{name}/sync").status_code != 404
+        assert client.get(f"/api/v1/sources/{name}/sync-status").status_code != 404
 
 
 def test_an_unknown_backend_has_no_status_route() -> None:
-    assert _build_app_client().get("/api/sources/nope/sync-status").status_code == 404
+    assert _build_app_client().get("/api/v1/sources/nope/sync-status").status_code == 404

@@ -23,7 +23,7 @@ def test_an_azure_attached_file_becomes_a_proxied_link_with_name_and_size() -> N
     assert one == {
         "name": "wallet-flow-v3.png",
         "size": 860160,
-        "href": f"/api/sources/azure/attachment/{GUID}",
+        "href": f"/api/v1/sources/azure/attachment/{GUID}",
         "from": "azure",
     }
 
@@ -60,7 +60,7 @@ def test_a_hostile_azure_url_never_leaks_into_the_link() -> None:
         }
     )
     [one] = remote_attachments("azure", payload)
-    assert one["href"] == f"/api/sources/azure/attachment/{GUID}" and "evil" not in one["href"]
+    assert one["href"] == f"/api/v1/sources/azure/attachment/{GUID}" and "evil" not in one["href"]
 
 
 def test_notion_file_properties_list_their_https_urls() -> None:

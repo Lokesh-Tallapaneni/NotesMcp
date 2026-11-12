@@ -3,20 +3,21 @@
 Two coexisting shapes:
 
 * GET/POST convenience routes for the browser and legacy scripts
-  (``/api/sources``, ``/api/list-sources``, ``/api/source-status``,
-  ``/api/sync-source``, ``/api/sync-all``, ``/api/source-health-check``,
-  ``/api/find-assigned-to-me``, plus ``/api/backend/status`` for the header
-  icon and ``/api/sources/azure/attachment/{id}`` for embedded images).
+  (``/api/v1/sources``, ``/api/v1/sources/list``, ``/api/v1/sources/status``,
+  ``/api/v1/sources/sync-source``, ``/api/v1/sources/sync-all/wait``,
+  ``/api/v1/sources/health-check``,
+  ``/api/v1/sources/assigned-to-me``, plus ``/api/v1/sources/backend-status`` for the header
+  icon and ``/api/v1/sources/azure/attachment/{id}`` for embedded images).
 * Two MCP-exposed tools (``sources`` and ``sync``) that fold the read/health
   helpers and the sync fan-out into single tools the LLM can call.
 
-Per-backend synchronous ``/api/sources/{name}/sync`` + ``/sync-status`` live
-in ``web/api/backends.py`` — one place per concrete backend so a grep for
-``/api/sources/github/sync`` finds the code that answers it. The old
-parametric ``/api/sources/{name}/sync`` (fire-and-forget 202) was retired to
+Per-backend synchronous ``/api/v1/sources/{name}/sync`` + ``/sync-status`` live
+in ``web/api/v1/backends.py`` — one place per concrete backend so a grep for
+``/api/v1/sources/github/sync`` finds the code that answers it. The old
+parametric ``/api/v1/sources/{name}/sync`` (fire-and-forget 202) was retired to
 resolve the duplicate-route registration (audit C2).
 
-``/api/sources/sync-all`` stays here — it fan-outs via the background
+``/api/v1/sources/sync-all`` stays here — it fan-outs via the background
 semaphore and there is no per-backend equivalent.
 """
 
@@ -81,7 +82,9 @@ def _sniff_image_type(data: bytes) -> str | None:
     return None
 
 
-router = APIRouter(tags=["sources"])
+router = APIRouter(prefix="/sources", tags=["sources"])
+health_router = APIRouter(prefix="/health", tags=["sources"])
+routers = (router, health_router)
 
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
@@ -126,8 +129,8 @@ async def backend_status(service: Any) -> BackendStatusResponse:
     return BackendStatusResponse(state=state, label=label, detail=detail, last_sync_age=age)
 
 
-@router.get(
-    "/health",
+@health_router.get(
+    "",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Server health in one call: database reachable, each source's state (ok, stale, "
@@ -155,13 +158,13 @@ async def health(agg: _Agg) -> HealthResponse:
     )
 
 
-@router.get("/backend/status")
+@router.get("/backend-status")
 async def api_backend_status(request: Request) -> BackendStatusResponse:
     """Compact sync-status feed for the header icon on every page."""
     return await backend_status(request.app.state.service)
 
 
-@router.get("/sources")
+@router.get("")
 async def api_list_sources(agg: _Agg) -> SourcesListResponse:
     """Return per-source dashboard cards (aggregator-only; HTTP-only)."""
     cards = await agg.list_sources()
@@ -169,7 +172,7 @@ async def api_list_sources(agg: _Agg) -> SourcesListResponse:
 
 
 @router.get(
-    "/sources/azure/attachment/{attachment_id}",
+    "/azure/attachment/{attachment_id}",
     responses={
         400: {"model": ErrorResponse, "description": "attachment_id not a UUID"},
         502: {"model": ErrorResponse, "description": "upstream Azure fetch failed"},
@@ -231,7 +234,7 @@ async def azure_attachment(agg: _Agg, attachment_id: str) -> Response:
     )
 
 
-@router.post("/sources/sync-all")
+@router.post("/sync-all")
 async def api_sync_all(request: Request, agg: _Agg) -> Response:
     """Fan-out sync across every source, fire-and-forget (returns 202).
 
@@ -246,7 +249,7 @@ async def api_sync_all(request: Request, agg: _Agg) -> Response:
 
 
 # HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/list-sources")
+@router.post("/list")
 async def list_sources(agg: _Agg) -> SourcesListResponse:
     """List configured sources with identity, item totals, last sync, and health."""
     cards = await agg.list_sources()
@@ -254,7 +257,7 @@ async def list_sources(agg: _Agg) -> SourcesListResponse:
 
 
 # HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/source-status")
+@router.post("/status")
 async def source_status(
     agg: _Agg,
     name: Annotated[str, Body(embed=True)],
@@ -296,7 +299,7 @@ async def sync_source(
 
 
 # HTTP-only (folded into `sync` on the MCP surface).
-@router.post("/sync-all")
+@router.post("/sync-all/wait")
 async def sync_all(request: Request, agg: _Agg) -> SyncResultsMapResponse:
     """Fan-out sync across every configured remote source; slow syncs finish in the background."""
     require_scope("admin")
@@ -310,7 +313,7 @@ async def sync_all(request: Request, agg: _Agg) -> SyncResultsMapResponse:
 
 
 # HTTP-only (folded into `sources` on the MCP surface).
-@router.post("/source-health-check")
+@router.post("/health-check")
 async def source_health_check(
     agg: _Agg,
     name: Annotated[str, Body(embed=True)],
@@ -322,7 +325,7 @@ async def source_health_check(
 
 
 # HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
-@router.post("/find-assigned-to-me")
+@router.post("/assigned-to-me")
 async def find_assigned_to_me(
     agg: _Agg,
     source: Annotated[str | None, Body(None, embed=True)] = None,
@@ -348,7 +351,7 @@ async def find_assigned_to_me(
 # but the ACTUAL values returned are always typed pydantic models, so the
 # wire shape is still model-controlled.
 @router.post(
-    "/sources",
+    "",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Inspect configured sources at three detail levels via one tool.\n"

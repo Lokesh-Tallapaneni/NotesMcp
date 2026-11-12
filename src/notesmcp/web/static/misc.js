@@ -1,4 +1,4 @@
-/* Search, Inbox and Agents pages, all fetched from /api/* and rendered in place. */
+/* Search, Inbox and Agents pages, all fetched from /api/v1/* and rendered in place. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -70,7 +70,7 @@
     $("q").removeAttribute("aria-invalid"); $("q-hint").textContent = "";
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     host.innerHTML = '<div style="padding:16px"><div class="skeleton" style="width:45%"></div></div>';
-    return NM.api("/api/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto", { method: "POST", body: {} }).then(function (d) {
+    return NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto", { method: "POST", body: {} }).then(function (d) {
       d.query = q; found = d; searchIn = "all"; renderSearch();
     }).catch(function (e) {
       host.innerHTML = "";
@@ -98,7 +98,7 @@
 
   var inboxTab = "all", pendingChanges = [];
   function loadInbox() {
-    return Promise.all([NM.api("/api/today-view"), NM.api("/api/nav-counts"), NM.api("/api/inbox/changes")]).then(function (r) {
+    return Promise.all([NM.api("/api/v1/today/view"), NM.api("/api/v1/nav/counts"), NM.api("/api/v1/inbox/changes")]).then(function (r) {
       var t = r[0], n = r[1], entries = [];
       function add(cat, html) { entries.push({ cat: cat, html: html }); }
       r[2].changes.forEach(function (c) {
@@ -136,7 +136,7 @@
     return '<div style="padding:14px 18px;border-right:1px solid var(--line)"><div class="meta">' + label + '</div><div class="n nums" style="font-size:28px;line-height:36px;font-weight:600">' + value + '</div><div class="meta">' + sub + "</div></div>";
   }
   function loadAgents() {
-    return Promise.all([NM.api("/api/agents/list"), NM.api("/api/connected-keys"), NM.api("/api/agents/thread?limit=30"), NM.api("/api/agent-rules")]).then(function (r) {
+    return Promise.all([NM.api("/api/v1/agents/list"), NM.api("/api/v1/agents/connected-keys"), NM.api("/api/v1/agents/thread?limit=30"), NM.api("/api/v1/agents/rules")]).then(function (r) {
       var d = r[0], k = r[1], now = Date.now(), thread = r[2].messages.slice().reverse(), rules = r[3].rules;
       var live = d.agents.filter(function (a) { return now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000; }).length;
       var today = k.keys.reduce(function (n, x) { return n + x.changes_today; }, 0);
@@ -166,7 +166,7 @@
 
   /* ---------------- welcome ---------------- */
   function loadWelcome() {
-    return Promise.all([NM.api("/api/nav-counts"), NM.api("/api/connected-keys")]).then(function (r) {
+    return Promise.all([NM.api("/api/v1/nav/counts"), NM.api("/api/v1/agents/connected-keys")]).then(function (r) {
       var n = r[0], keys = r[1].keys;
       var items = n.tasks + n.notes;
       var remote = n.sources.filter(function (s) { return s.remote && s.state !== "setup"; }).length;
@@ -204,7 +204,7 @@
     }).join("") + "</ol>";
   }
   function loadConnect() {
-    return NM.api("/api/settings/sources").then(function (d) {
+    return NM.api("/api/v1/settings/sources").then(function (d) {
       var cards = d.sources.filter(function (s) { return s.fields.length; });
       var s = chosen && cards.filter(function (c) { return c.name === chosen; })[0];
       if (!s) { chosen = null; stage = "choose"; }
@@ -253,13 +253,13 @@
     if (imp && found) {
       var h = found.remote_hits[parseInt(imp.getAttribute("data-import"), 10)];
       imp.disabled = true;
-      NM.api("/api/import-remote", { body: { source: h.source, external_id: h.external_id } }).then(function () { NM.toast("Imported " + h.title); return doSearch($("q").value); }).catch(function (err) { imp.disabled = false; NM.toast(err.message); });
+      NM.api("/api/v1/queries/import-remote", { body: { source: h.source, external_id: h.external_id } }).then(function () { NM.toast("Imported " + h.title); return doSearch($("q").value); }).catch(function (err) { imp.disabled = false; NM.toast(err.message); });
       return;
     }
     if (e.target.id === "mark-all-read") {
       var ids = pendingChanges.slice(), markBtn = e.target;
       markBtn.disabled = true;
-      Promise.all(ids.map(function (id) { return NM.api("/api/inbox/changes/" + id + "/accept", { body: {} }); })).then(function () { NM.toast("Marked " + ids.length + (ids.length === 1 ? " change" : " changes") + " as kept"); return loadInbox(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
+      Promise.all(ids.map(function (id) { return NM.api("/api/v1/inbox/changes/" + id + "/accept", { body: {} }); })).then(function () { NM.toast("Marked " + ids.length + (ids.length === 1 ? " change" : " changes") + " as kept"); return loadInbox(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
       return;
     }
     var itab = e.target.closest("[data-inbox-tab]");
@@ -270,7 +270,7 @@
     var go = e.target.closest("[data-run-sync]");
     if (go) {
       go.disabled = true; go.textContent = "Syncing…";
-      NM.api("/api/sync-source", { body: { name: chosen } }).then(function (r) { synced = r; stage = "sync"; NM.refreshNav(); return loadConnect(); }).catch(function (err) { go.disabled = false; go.textContent = "Run first sync"; fail(err); });
+      NM.api("/api/v1/sources/sync-source", { body: { name: chosen } }).then(function (r) { synced = r; stage = "sync"; NM.refreshNav(); return loadConnect(); }).catch(function (err) { go.disabled = false; go.textContent = "Run first sync"; fail(err); });
       return;
     }
     var rv = e.target.closest("[data-accept],[data-revert]");
@@ -278,13 +278,13 @@
       var accept = rv.hasAttribute("data-accept");
       var cid = rv.getAttribute(accept ? "data-accept" : "data-revert");
       rv.disabled = true;
-      NM.api("/api/inbox/changes/" + cid + "/" + (accept ? "accept" : "revert"), { body: {} }).then(function () { NM.toast(accept ? "Kept" : "Reverted"); return loadInbox(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
+      NM.api("/api/v1/inbox/changes/" + cid + "/" + (accept ? "accept" : "revert"), { body: {} }).then(function () { NM.toast(accept ? "Kept" : "Reverted"); return loadInbox(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
       return;
     }
     var b = e.target.closest("[data-done]");
     if (!b) return;
     b.disabled = true;
-    NM.api("/api/items/" + b.getAttribute("data-done") + "/done", { body: {} }).then(function () { NM.toast("Completed"); loadInbox(); NM.refreshNav(); }).catch(function (err) { b.disabled = false; fail(err); });
+    NM.api("/api/v1/items/" + b.getAttribute("data-done") + "/done", { body: {} }).then(function () { NM.toast("Completed"); loadInbox(); NM.refreshNav(); }).catch(function (err) { b.disabled = false; fail(err); });
   });
   document.addEventListener("keydown", function (e) {
     if (!document.querySelector('[aria-label="Inbox filters"]') || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -310,7 +310,7 @@
     var rule = e.target.getAttribute && e.target.getAttribute("data-rule");
     if (!rule) return;
     var box = e.target, want = box.checked;
-    NM.api("/api/agent-rules", { body: { rule: rule, enabled: want } }).then(function () { $("rules-err").textContent = ""; NM.toast(want ? "Rule on" : "Rule off"); }).catch(function (err) { box.checked = !want; $("rules-err").textContent = err.message; });
+    NM.api("/api/v1/agents/rules", { body: { rule: rule, enabled: want } }).then(function () { $("rules-err").textContent = ""; NM.toast(want ? "Rule on" : "Rule off"); }).catch(function (err) { box.checked = !want; $("rules-err").textContent = err.message; });
   });
   document.addEventListener("submit", function (e) {
     if (e.target.id !== "thread-form") return;
@@ -318,7 +318,7 @@
     var input = $("thread-text"), text = input.value.trim();
     if (!text) { $("thread-err").textContent = "Type a message first."; return; }
     $("thread-err").textContent = "";
-    NM.api("/api/agents/broadcast", { body: { body: text } }).then(function (r) {
+    NM.api("/api/v1/agents/broadcast", { body: { body: text } }).then(function (r) {
       if (!r.sent_to.length) { $("thread-err").textContent = "No agent has registered yet, so nobody received it."; return; }
       input.value = "";
       return loadAgents();
@@ -332,7 +332,7 @@
     $("err").textContent = "";
     var goBtn = $("connect-go");
     goBtn.disabled = true; goBtn.textContent = "Testing…";
-    NM.api("/api/settings/sources/" + chosen, { body: { values: values } }).then(function (r) {
+    NM.api("/api/v1/settings/sources/" + chosen, { body: { values: values } }).then(function (r) {
       checked = r; stage = "check"; NM.refreshNav(); return loadConnect();
     }).catch(function (err) { goBtn.disabled = false; goBtn.textContent = "Test connection"; fail(err); });
   });

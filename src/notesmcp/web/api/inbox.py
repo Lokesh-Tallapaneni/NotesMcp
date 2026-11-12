@@ -10,12 +10,14 @@ from veloce import APIRouter, Depends
 from notesmcp.aggregator import AggregatorService
 from notesmcp.web.deps import get_aggregator
 
-router = APIRouter(tags=["inbox"])
+router = APIRouter(prefix="/inbox", tags=["inbox"])
+activity_router = APIRouter(prefix="/activity", tags=["inbox"])
+routers = (router, activity_router)
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
-@router.get("/inbox/changes")
+@router.get("/changes")
 async def list_changes(agg: _Agg, limit: int = 100) -> dict[str, Any]:
     """Unreviewed changes by API keys, newest first, each with the field-by-field diff."""
     rows = await agg.cache.list_unreviewed_changes(limit=max(1, min(limit, 500)))
@@ -43,7 +45,7 @@ def _refused_scope(op: str) -> str | None:
     return parts[2] if parts[0] == "refused" and len(parts) == 3 else None
 
 
-@router.get("/activity-feed")
+@activity_router.get("/feed")
 async def activity_feed(
     agg: _Agg, limit: int = 50, offset: int = 0, days: int = 30
 ) -> dict[str, Any]:
@@ -79,20 +81,20 @@ async def activity_feed(
     }
 
 
-@router.post("/inbox/changes/{change_id}/accept")
+@router.post("/changes/{change_id}/accept")
 async def accept_change(agg: _Agg, change_id: int) -> dict[str, bool]:
     await agg.accept_change(change_id)
     return {"ok": True}
 
 
-@router.post("/inbox/changes/{change_id}/revert")
+@router.post("/changes/{change_id}/revert")
 async def revert_change(agg: _Agg, change_id: int) -> dict[str, bool]:
     """Restore the values the change replaced (refused if the item changed again since)."""
     await agg.revert_change(change_id)
     return {"ok": True}
 
 
-@router.post("/inbox/changes/accept-all")
+@router.post("/changes/accept-all")
 async def accept_all(agg: _Agg) -> dict[str, int]:
     accepted = 0
     for row in await agg.cache.list_unreviewed_changes(limit=500):

@@ -24,11 +24,11 @@ def test_settings_page_is_a_shell_with_a_csrf_meta(authed_client: TestClient) ->
 
 
 def test_settings_sources_api_lists_cards_and_the_locked_flag(authed_client: TestClient) -> None:
-    data = authed_client.get("/api/settings/sources").json()
+    data = authed_client.get("/api/v1/settings/sources").json()
     assert data["locked"] is True
     assert [s["name"] for s in data["sources"]] == ["local"]
 
 
 def test_settings_api_requires_a_session(client: TestClient) -> None:
-    r = client.get("/api/settings/sources", follow_redirects=False)
+    r = client.get("/api/v1/settings/sources", follow_redirects=False)
     assert r.status_code == 303 and "/settings/login" in r.headers["location"]

@@ -8,10 +8,10 @@ from veloce import APIRouter
 
 from notesmcp.core.dates import parse_when
 
-router = APIRouter(tags=["dates"])
+router = APIRouter(prefix="/dates", tags=["dates"])
 
 
-@router.get("/parse-date")
+@router.get("/parse")
 async def parse_date(text: str = "") -> dict[str, object]:
     """Read a date typed in plain words ("next thu", "2026-12-01") for the date picker preview."""
     text = text.strip()

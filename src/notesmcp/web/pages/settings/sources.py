@@ -44,7 +44,7 @@ def _schema_for(name: str, src: Any) -> CredentialSchema | None:
 
 @router.get("/settings")
 async def settings_index(request: Request) -> Any:
-    """Settings shell; every section loads from ``/api/settings/*``."""
+    """Settings shell; every section loads from ``/api/v1/settings/*``."""
     from notesmcp.web.pages._render import render_page as _page
 
     return _page(request, "settingspage.html", "Settings", "settings")
@@ -52,7 +52,7 @@ async def settings_index(request: Request) -> Any:
 
 @router.get("/settings/connect")
 async def settings_connect(request: Request) -> Any:
-    """Connect-a-source wizard shell; it uses ``/api/settings/sources``."""
+    """Connect-a-source wizard shell; it uses ``/api/v1/settings/sources``."""
     from notesmcp.web.pages._render import render_page as _page
 
     return _page(request, "miscpage.html", "Connect a source", "sources")

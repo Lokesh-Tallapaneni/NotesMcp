@@ -64,11 +64,11 @@ def _timed(client: TestClient, path: str) -> tuple[float, int, str]:
 @pytest.mark.parametrize(
     "path",
     [
-        "/api/stats",
-        "/api/tasks-view",
-        "/api/today-view",
-        "/api/graph-view",
-        "/api/nav-counts",
+        "/api/v1/queries/stats",
+        "/api/v1/tasks/view",
+        "/api/v1/today/view",
+        "/api/v1/graph",
+        "/api/v1/nav/counts",
     ],
 )
 def test_pages_render_quickly_with_thousands_of_items(loaded: TestClient, path: str) -> None:
@@ -78,12 +78,12 @@ def test_pages_render_quickly_with_thousands_of_items(loaded: TestClient, path: 
 
 
 def test_counts_stay_exact_past_the_old_scan_caps(loaded: TestClient) -> None:
-    stats = loaded.get("/api/stats").json()
+    stats = loaded.get("/api/v1/queries/stats").json()
     assert stats["total"] == ITEMS
     assert ITEMS // 2 in {p["total"] for p in stats["by_project"].values()}
     assert (
-        loaded.get("/api/nav-counts").json()["tasks"]
-        + loaded.get("/api/nav-counts").json()["notes"]
+        loaded.get("/api/v1/nav/counts").json()["tasks"]
+        + loaded.get("/api/v1/nav/counts").json()["notes"]
         == ITEMS
     )
 
@@ -91,10 +91,12 @@ def test_counts_stay_exact_past_the_old_scan_caps(loaded: TestClient) -> None:
 def test_deep_search_pages_cost_the_same_as_the_first(loaded: TestClient) -> None:
     headers = {"X-Requested-With": "NotesMCP"}
     first = time.monotonic()
-    loaded.post("/api/search?text=needle&limit=10&offset=0", headers=headers)
+    loaded.post("/api/v1/queries/search?text=needle&limit=10&offset=0", headers=headers)
     first = time.monotonic() - first
     deep = time.monotonic()
-    body = loaded.post("/api/search?text=needle&limit=10&offset=100", headers=headers).json()
+    body = loaded.post(
+        "/api/v1/queries/search?text=needle&limit=10&offset=100", headers=headers
+    ).json()
     deep = time.monotonic() - deep
     assert len(body["items"]) == 10 and body["truncated"] is True
     assert deep < max(first * 5, 0.5)
@@ -117,10 +119,10 @@ async def test_concurrent_requests_against_a_live_server_all_succeed() -> None:
     )
     await conn.execute("COMMIT")
     paths = [
-        "/api/stats",
-        "/api/tasks-view",
-        "/api/today-view",
-        "/api/nav-counts",
+        "/api/v1/queries/stats",
+        "/api/v1/tasks/view",
+        "/api/v1/today/view",
+        "/api/v1/nav/counts",
         "/healthz",
         "/readyz",
     ] * 5

@@ -1,4 +1,4 @@
-"""GET /api/events — SSE content-type, connect frame, event passthrough."""
+"""GET /api/v1/events — SSE content-type, connect frame, event passthrough."""
 
 from __future__ import annotations
 
@@ -31,12 +31,12 @@ async def _build_service() -> AggregatorService:
 
 
 def test_sse_endpoint_registered() -> None:
-    """The /api/events route is mounted and visible to the router."""
+    """The /api/v1/events route is mounted and visible to the router."""
     svc = asyncio.run(_build_service())
     app = create_app(service=svc)
     # url_map is the source of truth for what Veloce will resolve at request time.
     rules = "\n".join(str(r) for r in app.url_map)
-    assert "/api/events" in rules
+    assert "/api/v1/events" in rules
     assert "/webhooks/" in rules
 
 
@@ -47,7 +47,7 @@ def test_sse_endpoint_rejects_non_aggregator() -> None:
 
     svc = ItemService(adapter=FakeAdapter())
     c = TestClient(create_app(service=svc))
-    r = c.get("/api/events")
+    r = c.get("/api/v1/events")
     assert r.status_code == 400
     assert r.json()["code"] == "not_aggregator"
 
@@ -90,7 +90,7 @@ def test_sse_route_returns_503_when_subscriber_ceiling_reached() -> None:
     for _ in range(MAX_SSE_SUBSCRIBERS):
         svc._events._subscribers.add(asyncio.Queue(maxsize=1))
     c = TestClient(create_app(service=svc))
-    r = c.get("/api/events")
+    r = c.get("/api/v1/events")
     assert r.status_code == 503
     body = r.json()
     assert body["code"] == "too_many_subscribers"

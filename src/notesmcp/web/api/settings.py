@@ -1,7 +1,7 @@
 """JSON API behind the v3 Settings page.
 
 Same session + CSRF gate as the old ``/settings/*`` routes (``SettingsAuthMiddleware`` also covers
-``/api/settings/*``), same underlying stores and checks; only the transport is JSON.
+``/api/v1/settings/*``), same underlying stores and checks; only the transport is JSON.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from notesmcp.web.pages.settings.sources import _schema_for
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["settings"])
+router = APIRouter(prefix="/settings", tags=["settings"])
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
@@ -34,7 +34,7 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 # --- sources ----------------------------------------------------------------------------------
 
 
-@router.get("/settings/sources")
+@router.get("/sources")
 async def settings_sources(svc: _Agg) -> dict[str, Any]:
     """One card per enabled source: its credential fields and whether each is set."""
     store = svc.credential_store
@@ -63,7 +63,7 @@ async def settings_sources(svc: _Agg) -> dict[str, Any]:
     return {"locked": locked, "sources": cards}
 
 
-@router.post("/settings/sources/{name}")
+@router.post("/sources/{name}")
 async def settings_save_source(
     svc: _Agg,
     name: str,
@@ -101,7 +101,7 @@ async def settings_save_source(
 # --- MCP server -------------------------------------------------------------------------------
 
 
-@router.get("/settings/mcp")
+@router.get("/mcp")
 async def settings_mcp(request: Request, svc: _Agg) -> dict[str, Any]:
     """The published tool profile and ready-to-paste client configs (read-only: set at startup)."""
     from notesmcp.mcp_surface import CORE_TOOLS
@@ -144,12 +144,12 @@ def _store(request: Request) -> Any:
     return store
 
 
-@router.get("/settings/security")
+@router.get("/security")
 async def settings_security_get(request: Request) -> dict[str, Any]:
     return _security_payload(await _store(request).snapshot())
 
 
-@router.put("/settings/security")
+@router.put("/security")
 async def settings_security_put(
     request: Request,
     allowed_origins: Annotated[list[str], Body(embed=True)],
@@ -187,7 +187,7 @@ async def settings_security_put(
 # --- API keys ---------------------------------------------------------------------------------
 
 
-@router.get("/settings/api-keys")
+@router.get("/api-keys")
 async def settings_keys_list(svc: _Agg) -> dict[str, Any]:
     return {
         "keys": [
@@ -206,7 +206,7 @@ async def settings_keys_list(svc: _Agg) -> dict[str, Any]:
     }
 
 
-@router.post("/settings/api-keys")
+@router.post("/api-keys")
 async def settings_keys_mint(
     svc: _Agg,
     label: Annotated[str, Body(embed=True)],
@@ -226,7 +226,7 @@ async def settings_keys_mint(
     return {"prefix": minted.prefix, "label": minted.label, "token": minted.token}
 
 
-@router.post("/settings/api-keys/{prefix}/revoke")
+@router.post("/api-keys/{prefix}/revoke")
 async def settings_keys_revoke(svc: _Agg, prefix: str) -> dict[str, Any]:
     if not await ak.revoke(svc.cache, prefix=prefix):
         from notesmcp.core.errors import NotFoundError
@@ -238,7 +238,7 @@ async def settings_keys_revoke(svc: _Agg, prefix: str) -> dict[str, Any]:
 # --- master key -------------------------------------------------------------------------------
 
 
-@router.get("/settings/master-key")
+@router.get("/master-key")
 async def settings_master_key_get(request: Request) -> dict[str, Any]:
     mk = app_state.master_key(request)
     return {
@@ -247,7 +247,7 @@ async def settings_master_key_get(request: Request) -> dict[str, Any]:
     }
 
 
-@router.post("/settings/master-key")
+@router.post("/master-key")
 async def settings_master_key_rotate(
     request: Request,
     svc: _Agg,

@@ -1,4 +1,4 @@
-"""End-to-end coverage for /api/agents/* over the Veloce HTTP surface.
+"""End-to-end coverage for /api/v1/agents/* over the Veloce HTTP surface.
 
 Exercises the full path: API-key gate → operation handler → messaging.py →
 SQLite. Two distinct API keys are minted to simulate Claude and Codex
@@ -44,7 +44,7 @@ def _client_with_minted_keys(
 
 @pytest.fixture
 def two_keys_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, str, str]]:
-    """Two-API-key fixture with the loopback bypass disabled so /api/agents/*
+    """Two-API-key fixture with the loopback bypass disabled so /api/v1/agents/*
     actually exercises the API-key middleware."""
     client, _svc, claude_token, codex_token = _client_with_minted_keys(
         monkeypatch, defeat_loopback=True
@@ -56,7 +56,7 @@ def test_loopback_register_uses_local_identity() -> None:
     """Loopback client without a key gets the reserved __local__ identity."""
     svc = asyncio.run(_build_aggregator())
     client = TestClient(create_app(service=svc))
-    r = client.post("/api/agents/register", json={"display_name": "Local"})
+    r = client.post("/api/v1/agents/register", json={"display_name": "Local"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["prefix"] == "__local__"
@@ -74,13 +74,13 @@ def test_two_keys_mutual_messaging(
 
     # Both agents register their display names.
     r = client.post(
-        "/api/agents/register", json={"display_name": "Claude"}, headers=_auth(claude_token)
+        "/api/v1/agents/register", json={"display_name": "Claude"}, headers=_auth(claude_token)
     )
     assert r.status_code == 200, r.text
     claude_prefix = r.json()["prefix"]
 
     r = client.post(
-        "/api/agents/register", json={"display_name": "Codex"}, headers=_auth(codex_token)
+        "/api/v1/agents/register", json={"display_name": "Codex"}, headers=_auth(codex_token)
     )
     assert r.status_code == 200, r.text
     codex_prefix = r.json()["prefix"]
@@ -88,7 +88,7 @@ def test_two_keys_mutual_messaging(
 
     # Claude sends a message to Codex.
     r = client.post(
-        "/api/agents/send",
+        "/api/v1/agents/send",
         json={"to_prefix": codex_prefix, "body": "hi codex"},
         headers=_auth(claude_token),
     )
@@ -96,7 +96,7 @@ def test_two_keys_mutual_messaging(
     first_id = r.json()["id"]
 
     # Codex polls and sees the message.
-    r = client.post("/api/agents/recv", json={"wait_secs": 0}, headers=_auth(codex_token))
+    r = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(codex_token))
     assert r.status_code == 200, r.text
     inbox = r.json()["messages"]
     assert len(inbox) == 1
@@ -104,11 +104,11 @@ def test_two_keys_mutual_messaging(
     assert inbox[0]["body"] == "hi codex"
 
     # Codex acks AND sends a threaded reply.
-    r = client.post("/api/agents/ack", json={"message_id": first_id}, headers=_auth(codex_token))
+    r = client.post("/api/v1/agents/ack", json={"message_id": first_id}, headers=_auth(codex_token))
     assert r.status_code == 200, r.text
 
     r = client.post(
-        "/api/agents/send",
+        "/api/v1/agents/send",
         json={
             "to_prefix": claude_prefix,
             "body": "hi back claude",
@@ -119,7 +119,7 @@ def test_two_keys_mutual_messaging(
     assert r.status_code == 200, r.text
 
     # Claude polls and sees the threaded reply.
-    r = client.post("/api/agents/recv", json={"wait_secs": 0}, headers=_auth(claude_token))
+    r = client.post("/api/v1/agents/recv", json={"wait_secs": 0}, headers=_auth(claude_token))
     assert r.status_code == 200, r.text
     inbox = r.json()["messages"]
     assert len(inbox) == 1
@@ -128,10 +128,10 @@ def test_two_keys_mutual_messaging(
 
 
 def test_non_loopback_no_token_returns_401(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The /api/agents/* surface is gated by the existing API-key middleware."""
+    """The /api/v1/agents/* surface is gated by the existing API-key middleware."""
     svc = asyncio.run(_build_aggregator())
     asyncio.run(ak.mint(svc.cache, label="seed"))  # has_any_active_key() must be True
     monkeypatch.setattr(akmw, "_is_loopback_client", lambda _req: False)
     client = TestClient(create_app(service=svc))
-    r = client.post("/api/agents/register", json={"display_name": "anon"})
+    r = client.post("/api/v1/agents/register", json={"display_name": "anon"})
     assert r.status_code == 401, r.text

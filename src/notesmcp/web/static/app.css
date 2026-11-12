@@ -292,7 +292,7 @@ a:hover{color:var(--signal);border-bottom-color:var(--signal)}
 :root[data-theme="light"] .tb-theme .glyph-dark{display:none}
 
 /* Compact sync-status pill (used by pages that opt into it via topbar_right).
-   State drives the dot color; click POSTs /api/dashboard/sync. */
+   State drives the dot color; click POSTs /api/v1/dashboard/sync. */
 .sync-pill{
   display:inline-flex; align-items:center; gap:6px;
   padding:0 10px;

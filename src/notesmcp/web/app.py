@@ -82,7 +82,7 @@ def request_id(request: Request) -> str:
 #
 # The name="ratelimit" tag lets specific routes opt out via
 # ``exclude_middleware=["ratelimit"]`` (used for /health, /metrics, and the
-# SSE stream at /api/events — long-lived monitoring or streaming, where a
+# SSE stream at /api/v1/events — long-lived monitoring or streaming, where a
 # 429 would break the observed contract).
 _RATE_LIMIT_DEFAULT: SlidingWindow = SlidingWindow(limit=600, window=60)
 _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
@@ -106,23 +106,22 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # Sync fan-out — each call kicks a background task that can hit external
     # APIs and burn rate-limit budget. 30/min per client is generous for a
     # human clicking "sync now" and tight enough to stop a scripted loop.
-    "/api/dashboard/sync": FixedWindow(limit=30, window=60),
     # Per-backend concrete sync routes (backends.py) — one entry per
-    # backend since the parametric /api/sources/{name}/sync route was
+    # backend since the parametric /api/v1/sources/{name}/sync route was
     # retired in the C2 dedup.
-    "/api/sources/github/sync": FixedWindow(limit=30, window=60),
-    "/api/sources/todoist/sync": FixedWindow(limit=30, window=60),
-    "/api/sources/azure/sync": FixedWindow(limit=30, window=60),
-    "/api/sources/notion/sync": FixedWindow(limit=30, window=60),
-    "/api/sources/blob/sync": FixedWindow(limit=30, window=60),
-    "/api/sources/sync-all": FixedWindow(limit=10, window=60),
+    "/api/v1/sources/github/sync": FixedWindow(limit=30, window=60),
+    "/api/v1/sources/todoist/sync": FixedWindow(limit=30, window=60),
+    "/api/v1/sources/azure/sync": FixedWindow(limit=30, window=60),
+    "/api/v1/sources/notion/sync": FixedWindow(limit=30, window=60),
+    "/api/v1/sources/blob/sync": FixedWindow(limit=30, window=60),
+    "/api/v1/sources/sync-all": FixedWindow(limit=10, window=60),
     # Agent messaging — sender-side budget layered on top of the per-pair
     # backpressure gate (1000 unacked in messaging.send). This caps how fast
     # one identity can mint new messages regardless of recipient.
-    "/api/agents/send": SlidingWindow(limit=120, window=60),
-    "/api/agents/register": FixedWindow(limit=20, window=60),
-    "/api/agents/drain": SlidingWindow(limit=300, window=60),
-    "/api/agents/recv": SlidingWindow(limit=300, window=60),
+    "/api/v1/agents/send": SlidingWindow(limit=120, window=60),
+    "/api/v1/agents/register": FixedWindow(limit=20, window=60),
+    "/api/v1/agents/drain": SlidingWindow(limit=300, window=60),
+    "/api/v1/agents/recv": SlidingWindow(limit=300, window=60),
 }
 
 
@@ -208,11 +207,11 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     # gzip skips small payloads and text/event-stream (SSE would buffer).
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     # Per-client rate limit — see _RATE_LIMIT_DEFAULT / _RATE_LIMIT_OVERRIDES.
-    # Named so /health, /metrics, and /api/events can opt out via the route
+    # Named so /health, /metrics, and /api/v1/events can opt out via the route
     # decorator's exclude_middleware kwarg. Default backend is the async
     # InMemoryRateLimitBackend that ships with the strategy.
     #
-    # Aggregator-only routers (/settings/*, /api/agents/*) are mounted only in
+    # Aggregator-only routers (/settings/*, /api/v1/agents/*) are mounted only in
     # AggregatorService deployments; strict_overrides=False downgrades the
     # matching overrides to a warning in single-backend mode instead of
     # failing startup, so both deployments share one static override map.
@@ -236,7 +235,7 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
         app.state.app_settings_store = AppSettingsStore(cache=service.cache)
         app.add_http_middleware(build_gate(app.state.app_settings_store))
         # API key gate runs after the IP/origin gate so a banned IP can't
-        # mint or test tokens even on /api/*.
+        # mint or test tokens even on /api/v1/*.
         app.add_http_middleware(build_api_key_gate(service.cache))
 
     # Exception logger — preserves the traceback and correlation id that
@@ -425,7 +424,7 @@ def _mount_routers(app: Veloce, service: WriteService) -> None:
 
     Settings + agents-ws routers depend on aggregator-only state
     (``_sources``, ``_credential_store``). ItemService deployments leave
-    ``/settings``, ``/api/settings`` and ``/api/agents/ws`` unmounted (404).
+    ``/settings``, ``/api/v1/settings`` and ``/api/v1/agents/ws`` unmounted (404).
     """
     register_error_handlers(app)
     app.include_router(routes_main.router)
@@ -472,7 +471,7 @@ def create_app(
     app = Veloce(title="NotesMCP", description=_MCP_INSTRUCTIONS, lifespan=_lifespan)
     # Cap request body size at the wire before dispatch — Veloce buffers the
     # whole body during dispatch, so per-handler size checks fire too late.
-    # 8 MiB is generous for /api/items (screenshot data-URIs in note bodies)
+    # 8 MiB is generous for /api/v1/items (screenshot data-URIs in note bodies)
     # while still bounding attacker-controlled webhook payloads. Webhooks
     # additionally cap themselves at WEBHOOK_MAX_BODY_BYTES (1 MiB) inside
     # the handler to keep HMAC verification work bounded.

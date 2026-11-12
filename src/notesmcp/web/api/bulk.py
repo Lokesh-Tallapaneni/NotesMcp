@@ -20,9 +20,9 @@ from notesmcp.web.schemas import (
     ItemQueryRequest,
 )
 
-router = APIRouter(tags=["bulk"])
+router = APIRouter(prefix="/bulk", tags=["bulk"])
 
-# The three /api/bulk-{snooze,archive,tag} routes are HTTP-only; switching
+# The three /api/v1/bulk-{snooze,archive,tag} routes are HTTP-only; switching
 # from `dict[str, Any]` to a typed BaseModel body breaks no MCP wire
 # contract because MCP tools don't hit them. bulk_apply IS MCP-exposed,
 # so it stays on individual `Body(embed=True)` params — flat JSON is what
@@ -34,7 +34,7 @@ router = APIRouter(tags=["bulk"])
 
 
 # HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/bulk-snooze")
+@router.post("/snooze")
 async def bulk_snooze(
     body: BulkSnoozeRequest,
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
@@ -47,7 +47,7 @@ async def bulk_snooze(
 
 
 # HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/bulk-archive")
+@router.post("/archive")
 async def bulk_archive(
     body: BulkArchiveRequest,
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
@@ -59,7 +59,7 @@ async def bulk_archive(
 
 
 # HTTP-only (folded into bulk_apply on the MCP surface).
-@router.post("/bulk-tag")
+@router.post("/tag")
 async def bulk_tag(
     body: BulkTagRequest,
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
@@ -76,7 +76,7 @@ async def bulk_tag(
 
 
 @router.post(
-    "/bulk-apply",
+    "/apply",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Apply one action to every item matching a query (same fields as "

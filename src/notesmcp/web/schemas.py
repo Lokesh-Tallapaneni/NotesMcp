@@ -1,6 +1,6 @@
 """Pydantic request + response models — one per wire shape across the HTTP/MCP boundary.
 
-Response models: every JSON handler in ``web/api/*`` declares one as its
+Response models: every JSON handler in ``web/api/v1/*`` declares one as its
 return type. Veloce serializes ``BaseModel`` returns natively (verified:
 datetime → ISO 8601 with offset, StrEnum → value, ``None`` kept, frozenset
 → list).
@@ -454,7 +454,7 @@ class LastChangeResponse(BaseModel):
 
 
 class ItemDetailResponse(BaseModel):
-    """GET /api/items/{id} — item plus project name, tag names, dependency edges."""
+    """GET /api/v1/items/{id} — item plus project name, tag names, dependency edges."""
 
     item: ItemResponse
     project_name: str | None
@@ -518,7 +518,7 @@ class BackendSyncResponse(BaseModel):
 
 
 class BackendStatusResponse(BaseModel):
-    """Header-icon feed on every page (/api/backend/status)."""
+    """Header-icon feed on every page (/api/v1/sources/backend-status)."""
 
     state: str
     label: str
@@ -632,7 +632,7 @@ class UnlinkResponse(BaseModel):
 
 
 class BackendInfoResponse(BaseModel):
-    """Minimum shape for /api/backend-info; adapters may return additional fields.
+    """Minimum shape for /api/v1/queries/backend-info; adapters may return additional fields.
 
     ``model_config = ConfigDict(extra="allow")`` lets per-adapter identity
     fields (github: repo/owner; azure: org/project; blob: store/path; etc.)
@@ -708,20 +708,20 @@ class ItemQueryRequest(BaseModel):
 
 
 class BulkSnoozeRequest(BaseModel):
-    """POST /api/bulk-snooze."""
+    """POST /api/v1/bulk/snooze."""
 
     query: ItemQueryRequest
     until: str
 
 
 class BulkArchiveRequest(BaseModel):
-    """POST /api/bulk-archive."""
+    """POST /api/v1/bulk/archive."""
 
     query: ItemQueryRequest
 
 
 class BulkTagRequest(BaseModel):
-    """POST /api/bulk-tag."""
+    """POST /api/v1/bulk/tag."""
 
     query: ItemQueryRequest
     add: list[str] | None = None

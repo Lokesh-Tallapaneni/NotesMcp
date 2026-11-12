@@ -40,7 +40,7 @@ _REFUSED_VERBS = {
     "snooze": "snooze",
     "attachments": "add_attachment",
 }
-_ITEM_PATH = re.compile(r"^/api/items/([^/]+)(?:/([^/]+))?/?$")
+_ITEM_PATH = re.compile(r"^/api/v1/items/([^/]+)(?:/([^/]+))?/?$")
 
 
 async def _log_refusal(request: Request, exc: ScopeError) -> None:

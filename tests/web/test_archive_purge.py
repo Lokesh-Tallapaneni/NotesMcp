@@ -15,43 +15,47 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _archived(client: TestClient, title: str = "Old") -> str:  # noqa: F811
-    made = client.post("/api/items", json={"title": title, "is_task": True}, headers=H).json()["id"]
-    client.post(f"/api/items/{made}/archive", json={}, headers=H)
+    made = client.post("/api/v1/items", json={"title": title, "is_task": True}, headers=H).json()[
+        "id"
+    ]
+    client.post(f"/api/v1/items/{made}/archive", json={}, headers=H)
     return str(made)
 
 
 def _gone(client: TestClient, item: str) -> bool:  # noqa: F811
-    return client.get(f"/api/items/{item}", headers=H).status_code == 404
+    return client.get(f"/api/v1/items/{item}", headers=H).status_code == 404
 
 
 def test_deleting_an_archived_local_item_removes_it_and_what_hangs_off_it(
     client: TestClient,  # noqa: F811
 ) -> None:
     item = _archived(client)
-    other = client.post("/api/items", json={"title": "Keeper", "is_task": True}, headers=H).json()[
-        "id"
-    ]
-    client.post("/api/add-dependency", json={"blocker_id": other, "blocked_id": item}, headers=H)
-    client.post(f"/api/items/{item}/pin", json={}, headers=H)
-    r = client.post("/api/archive/delete", json={"ids": [item]}, headers=H)
+    other = client.post(
+        "/api/v1/items", json={"title": "Keeper", "is_task": True}, headers=H
+    ).json()["id"]
+    client.post(
+        "/api/v1/dependencies/add", json={"blocker_id": other, "blocked_id": item}, headers=H
+    )
+    client.post(f"/api/v1/items/{item}/pin", json={}, headers=H)
+    r = client.post("/api/v1/archive/delete", json={"ids": [item]}, headers=H)
     assert r.status_code == 200 and r.json() == {"deleted": [item], "skipped": []}
     assert _gone(client, item)
-    assert client.get("/api/pinned", headers=H).json()["ids"] == []
-    assert client.get(f"/api/items/{other}", headers=H).status_code == 200
+    assert client.get("/api/v1/pins", headers=H).json()["ids"] == []
+    assert client.get(f"/api/v1/items/{other}", headers=H).status_code == 200
 
 
 def test_an_item_that_is_not_archived_is_never_deleted(client: TestClient) -> None:  # noqa: F811
-    live = client.post("/api/items", json={"title": "Live", "is_task": True}, headers=H).json()[
+    live = client.post("/api/v1/items", json={"title": "Live", "is_task": True}, headers=H).json()[
         "id"
     ]
-    r = client.post("/api/archive/delete", json={"ids": [live]}, headers=H).json()
+    r = client.post("/api/v1/archive/delete", json={"ids": [live]}, headers=H).json()
     assert r["deleted"] == [] and r["skipped"] == [{"id": live, "reason": "not archived"}]
     assert not _gone(client, live)
 
 
 def test_unknown_ids_are_skipped_not_errors(client: TestClient) -> None:  # noqa: F811
     r = client.post(
-        "/api/archive/delete", json={"ids": ["01NOSUCHITEM000000000000"]}, headers=H
+        "/api/v1/archive/delete", json={"ids": ["01NOSUCHITEM000000000000"]}, headers=H
     ).json()
     assert r["deleted"] == [] and r["skipped"][0]["reason"] == "not found"
 
@@ -69,15 +73,18 @@ def test_a_synced_archived_item_is_skipped_with_a_reason(client: TestClient) -> 
         )
     )
     r = client.post(
-        "/api/archive/delete", json={"ids": ["01SYNCED0000000000000000A"]}, headers=H
+        "/api/v1/archive/delete", json={"ids": ["01SYNCED0000000000000000A"]}, headers=H
     ).json()
     assert r["deleted"] == [] and "delete it at the source" in r["skipped"][0]["reason"]
 
 
 def test_an_empty_or_oversized_id_list_is_rejected(client: TestClient) -> None:  # noqa: F811
-    assert client.post("/api/archive/delete", json={"ids": []}, headers=H).status_code in {400, 422}
+    assert client.post("/api/v1/archive/delete", json={"ids": []}, headers=H).status_code in {
+        400,
+        422,
+    }
     too_many = [f"id{i}" for i in range(501)]
-    assert client.post("/api/archive/delete", json={"ids": too_many}, headers=H).status_code in {
+    assert client.post("/api/v1/archive/delete", json={"ids": too_many}, headers=H).status_code in {
         400,
         422,
     }
@@ -85,9 +92,9 @@ def test_an_empty_or_oversized_id_list_is_rejected(client: TestClient) -> None: 
 
 def test_emptying_the_archive_needs_the_exact_phrase(client: TestClient) -> None:  # noqa: F811
     item = _archived(client)
-    wrong = client.post("/api/archive/empty", json={"confirm": "yes"}, headers=H)
+    wrong = client.post("/api/v1/archive/empty", json={"confirm": "yes"}, headers=H)
     assert wrong.status_code in {400, 422} and not _gone(client, item)
-    ok = client.post("/api/archive/empty", json={"confirm": "EMPTY ARCHIVE"}, headers=H)
+    ok = client.post("/api/v1/archive/empty", json={"confirm": "EMPTY ARCHIVE"}, headers=H)
     assert ok.status_code == 200 and ok.json()["deleted"] == [item] and _gone(client, item)
 
 
@@ -97,7 +104,7 @@ def test_a_write_scoped_key_cannot_delete_for_good(client: TestClient) -> None: 
         ak.mint(client.app.state.service.cache, label="writer", scope="write")
     ).token
     r = client.post(
-        "/api/archive/delete",
+        "/api/v1/archive/delete",
         json={"ids": [item]},
         headers={**H, "Authorization": f"Bearer {token}"},
     )
@@ -106,8 +113,8 @@ def test_a_write_scoped_key_cannot_delete_for_good(client: TestClient) -> None: 
 
 def test_deleting_leaves_a_purge_entry_in_the_activity_log(client: TestClient) -> None:  # noqa: F811
     item = _archived(client)
-    client.post("/api/archive/delete", json={"ids": [item]}, headers=H)
-    events = client.get("/api/activity-feed?limit=20", headers=H).json()["events"]
+    client.post("/api/v1/archive/delete", json={"ids": [item]}, headers=H)
+    events = client.get("/api/v1/activity/feed?limit=20", headers=H).json()["events"]
     assert any(e["op"] == "purge_item" and e["item_id"] == item for e in events)
 
 
@@ -116,7 +123,7 @@ def test_retention_removes_only_archived_items_older_than_the_window(
 ) -> None:
     svc = client.app.state.service
     old, fresh = _archived(client, "Old"), _archived(client, "Fresh")
-    live = client.post("/api/items", json={"title": "Live", "is_task": True}, headers=H).json()[
+    live = client.post("/api/v1/items", json={"title": "Live", "is_task": True}, headers=H).json()[
         "id"
     ]
 
