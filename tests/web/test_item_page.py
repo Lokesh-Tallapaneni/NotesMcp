@@ -107,3 +107,10 @@ def test_relationship_nodes_carry_a_status_for_the_status_shapes(client: TestCli
     waits = client.get(f"/api/items/{target}/view").json()["relationships"]["waits_on"]
     assert {n["title"]: n["status"] for n in waits} == {"Late": "overdue", "Fine": "open"}
     assert client.get(f"/api/items/{done}/view").json()["relationships"]["waits_on"] == []
+
+
+def test_graph_view_nodes_say_whether_they_are_tasks(client: TestClient) -> None:  # noqa: F811
+    client.post("/api/items", json={"title": "Do it", "is_task": True})
+    client.post("/api/items", json={"title": "Write it", "is_task": False})
+    nodes = {n["title"]: n for n in client.get("/api/graph-view").json()["nodes"]}
+    assert nodes["Do it"]["is_task"] is True and nodes["Write it"]["is_task"] is False

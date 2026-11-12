@@ -1740,3 +1740,30 @@ async def test_tags_page_marks_look_alike_tags_and_uses_separate_cards(seeded: S
     out = await asyncio.to_thread(_in_browser_thread, lambda: _tags_layout(seeded))
     assert out["chips"] == ["Looks like #invoices"] and out["chip_rows"] == ["#invoice"]
     assert out["panels"] == 2
+
+
+def _tree_kinds(seeded: Seeded) -> dict[str, str]:
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.request.post(
+            f"{base}/api/items", data={"title": "Kind task", "is_task": True}, headers=hdr
+        )
+        page.request.post(
+            f"{base}/api/items", data={"title": "Kind note", "is_task": False}, headers=hdr
+        )
+        page.goto(f"{base}/tree")
+        out = {}
+        for title in ("Kind task", "Kind note"):
+            row = page.locator("tbody tr", has_text=title)
+            row.wait_for()
+            out[title] = row.locator("td").first.locator(".meta").inner_text()
+        browser.close()
+    return out
+
+
+async def test_tree_rows_label_tasks_and_notes(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tree_kinds(seeded))
+    assert out == {"Kind task": "Task", "Kind note": "Note"}
