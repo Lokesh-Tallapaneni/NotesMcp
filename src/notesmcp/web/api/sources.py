@@ -40,9 +40,9 @@ from notesmcp.operations.serialization import (
 )
 from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
+from notesmcp.services.pagination import clip_limit, clip_offset
 from notesmcp.web.api.events import _spawn_bg
 from notesmcp.web.deps import get_aggregator
-from notesmcp.web.pagination import clip_limit, clip_offset
 from notesmcp.web.schemas import (
     BackendStatusResponse,
     ErrorResponse,

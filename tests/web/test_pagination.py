@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from notesmcp.web.pagination import paged_window
+from notesmcp.services.pagination import paged_window
 
 
 def test_a_window_inside_the_list_is_truncated_with_a_next_offset() -> None:

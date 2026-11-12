@@ -230,7 +230,7 @@ def test_webhook_valid_triggers_sync_and_publishes_event(
 
 def test_webhook_rejects_oversized_body() -> None:
     """Content-Length above the cap is rejected at the ASGI layer (Veloce MAX_CONTENT_LENGTH)."""
-    from notesmcp.web.api.webhooks import WEBHOOK_MAX_BODY_BYTES
+    from notesmcp.services.webhooks import WEBHOOK_MAX_BODY_BYTES
 
     c, _ = _make_client()
     too_big_body = b"x" * (WEBHOOK_MAX_BODY_BYTES + 1)
@@ -248,7 +248,7 @@ def test_webhook_rejects_oversized_body() -> None:
 
 def test_webhook_underreported_content_length_still_rejected() -> None:
     """Bodies that under-report Content-Length still get rejected by Veloce's buffered check."""
-    from notesmcp.web.api.webhooks import WEBHOOK_MAX_BODY_BYTES
+    from notesmcp.services.webhooks import WEBHOOK_MAX_BODY_BYTES
 
     c, _ = _make_client()
     too_big_body = b"x" * (WEBHOOK_MAX_BODY_BYTES + 1)

@@ -1,0 +1,39 @@
+"""Narrow a service to the aggregator or fail with a typed error the web layer maps to a status."""
+
+from __future__ import annotations
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.services.types import WriteService
+
+
+class NotAggregatorError(Exception):
+    """Raised when an endpoint requires AggregatorService but got ItemService."""
+
+
+class UnknownSourceError(Exception):
+    """Raised when a route references a source name that is not registered."""
+
+
+def require_aggregator(svc: WriteService, *, what: str = "endpoint") -> AggregatorService:
+    """Return ``svc`` narrowed to ``AggregatorService`` or raise ``NotAggregatorError``.
+
+    ``what`` shapes the error message ("events require aggregator", "webhooks require
+    aggregator", etc.) so the surfaced message stays close to the call site's intent.
+    """
+    if not isinstance(svc, AggregatorService):
+        raise NotAggregatorError(f"{what} requires multi-source aggregator")
+    return svc
+
+
+def require_source(agg: AggregatorService, name: str) -> None:
+    """Raise ``UnknownSourceError`` if ``name`` is not a registered source."""
+    if not agg.has_source(name):
+        raise UnknownSourceError(f"no source named {name!r}")
+
+
+__all__ = [
+    "NotAggregatorError",
+    "UnknownSourceError",
+    "require_aggregator",
+    "require_source",
+]

@@ -6,7 +6,6 @@ Same session + CSRF gate as the old ``/settings/*`` routes (``SettingsAuthMiddle
 
 from __future__ import annotations
 
-import hmac
 import logging
 import os
 from datetime import UTC, datetime, timedelta
@@ -18,6 +17,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, ValidationError
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
+from notesmcp.services.settings import RotationRefused, build_security_settings, rotate_master_key
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pages.settings.security import _current_master_key
@@ -26,6 +26,12 @@ from notesmcp.web.pages.settings.sources import _schema_for
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/settings", tags=["settings"])
+
+_ROTATION_REASONS = {
+    "current_mismatch": "current master key did not match",
+    "empty_or_unconfirmed": "empty or does not match the confirmation",
+    "identical": "identical to the current key",
+}
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
@@ -156,28 +162,15 @@ async def settings_security_put(
     require_master_key_for_dashboard: Annotated[bool, Body(embed=True)],
     trust_proxy_headers: Annotated[bool, Body(embed=True)],
 ) -> dict[str, Any]:
-    import ipaddress
-
-    ips = tuple(i.strip() for i in allowed_ips if i.strip())
-    for entry in ips:
-        try:
-            ipaddress.ip_network(entry, strict=False)
-        except ValueError as exc:
-            raise ValidationError(
-                field="allowed_ips", reason=f"not an IP or CIDR: {entry}"
-            ) from exc
     from notesmcp.security.middleware import _client_ip, _ip_allowed
 
-    me = _client_ip(request, trust_proxy=trust_proxy_headers)
-    if ips and not _ip_allowed(me, ips):
-        raise ValidationError(
-            field="allowed_ips", reason=f"this list would lock you out (you are {me or 'unknown'})"
-        )
-    cfg = AppSettings(
-        allowed_origins=tuple(o.strip() for o in allowed_origins if o.strip()),
-        allowed_ips=ips,
+    cfg = build_security_settings(
+        allowed_origins=allowed_origins,
+        allowed_ips=allowed_ips,
         require_master_key_for_dashboard=require_master_key_for_dashboard,
         trust_proxy_headers=trust_proxy_headers,
+        client_ip=lambda trust: _client_ip(request, trust_proxy=trust),
+        ip_allowed=_ip_allowed,
     )
     await _store(request).save(cfg)
     return _security_payload(cfg)
@@ -254,22 +247,22 @@ async def settings_master_key_rotate(
     new_key: Annotated[str, Body(embed=True)],
     confirm: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
-    from notesmcp.credentials.master_key import MasterKey, rotate_to
-
     store = svc.credential_store
     if store.is_locked:
         raise ConfigError("Credential store is locked: cannot rotate the master key.")
-    existing = _current_master_key(request)
-    if not existing or not hmac.compare_digest(current.strip().encode(), existing.encode()):
-        raise ValidationError(field="current", reason="current master key did not match")
-    new_key, confirm = new_key.strip(), confirm.strip()
-    if not new_key or new_key != confirm:
-        raise ValidationError(field="new_key", reason="empty or does not match the confirmation")
-    if new_key == existing:
-        raise ValidationError(field="new_key", reason="identical to the current key")
-    await store.rotate_master_key(new_key=new_key)
-    path = rotate_to(new_key=new_key)
-    app_state.set_master_key(request, MasterKey(value=new_key, source="file", path=path))
+    try:
+        master_key, _ = await rotate_master_key(
+            store,
+            existing=_current_master_key(request),
+            current=current,
+            new_key=new_key,
+            confirm=confirm,
+        )
+    except RotationRefused as refused:
+        raise ValidationError(
+            field=refused.field, reason=_ROTATION_REASONS[refused.kind]
+        ) from refused
+    app_state.set_master_key(request, master_key)
     return {"ok": True, "relogin": True}
 
 

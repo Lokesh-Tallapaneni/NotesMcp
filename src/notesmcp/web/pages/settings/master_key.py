@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hmac
 import logging
 from typing import Annotated, Any
 
@@ -10,11 +9,18 @@ from veloce import APIRouter, Depends, RedirectResponse, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.security.session import COOKIE_NAME
+from notesmcp.services.settings import RotationRefused, rotate_master_key
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pages.settings.security import _current_master_key, settings_error
 
 logger = logging.getLogger(__name__)
+
+_PAGE_REFUSALS = {
+    "current_mismatch": ("Current master key did not match.", 401),
+    "empty_or_unconfirmed": ("New master key empty or does not match confirmation.", 400),
+    "identical": ("New master key is identical to the current one.", 400),
+}
 
 router = APIRouter(tags=["settings", "master-key"])
 
@@ -38,8 +44,6 @@ async def master_key_post(
     request: Request,
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
 ) -> Any:
-    from notesmcp.credentials.master_key import MasterKey, rotate_to
-
     templates = app_state.templates(request)
     store = svc.credential_store
     if store.is_locked:
@@ -60,29 +64,19 @@ async def master_key_post(
         "master_key_path": str(getattr(mk_obj, "path", "") or ""),
         "error": None,
     }
-    if not existing or not hmac.compare_digest(current.encode(), existing.encode()):
-        ctx["error"] = "Current master key did not match."
-        return templates.TemplateResponse("settings/master_key.html", ctx, status_code=401)
-    if not new_key or new_key != confirm:
-        ctx["error"] = "New master key empty or does not match confirmation."
-        return templates.TemplateResponse("settings/master_key.html", ctx, status_code=400)
-    if new_key == existing:
-        ctx["error"] = "New master key is identical to the current one."
-        return templates.TemplateResponse("settings/master_key.html", ctx, status_code=400)
     try:
-        rotated = await store.rotate_master_key(new_key=new_key)
+        master_key, _ = await rotate_master_key(
+            store, existing=existing, current=current, new_key=new_key, confirm=confirm
+        )
+    except RotationRefused as refused:
+        ctx["error"], status = _PAGE_REFUSALS[refused.kind]
+        return templates.TemplateResponse("settings/master_key.html", ctx, status_code=status)
     except Exception as exc:
         logger.exception("master_key_rotation_failed")
         ctx["error"] = f"Rotation failed: {type(exc).__name__}: {exc}"
         return templates.TemplateResponse("settings/master_key.html", ctx, status_code=500)
-    path = rotate_to(new_key=new_key)
-    # Replace the in-memory MasterKey so subsequent logins use the new key and
-    # downgrade the source to "file" (no longer the auto-generated banner).
-    app_state.set_master_key(request, MasterKey(value=new_key, source="file", path=path))
-    logger.info(
-        "master_key_rotated_via_ui",
-        extra={"path": str(path), "credentials_re_encrypted": rotated},
-    )
+    # The in-memory key changes so later logins use it, and its source stops being the banner's.
+    app_state.set_master_key(request, master_key)
     # Invalidate every existing session: HMAC keying off the new value makes
     # the cookies fail verify(); also drop ours so we redirect to
     # /settings/login.

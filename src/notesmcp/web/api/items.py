@@ -13,21 +13,20 @@ same code answers browsers, curl, and MCP tool calls.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.dates import parse_when, require_when
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.dates import require_when
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
 from notesmcp.services.changes import latest_changes
+from notesmcp.services.item_updates import parse_expected, update_item_fields
 from notesmcp.services.items import item_view
+from notesmcp.services.pagination import clip_limit
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.guards import require_aggregator
-from notesmcp.web.pagination import clip_limit
 from notesmcp.web.schemas import (
     CommentResponse,
     CommentsResponse,
@@ -169,17 +168,6 @@ async def get_item_relationships(
 ) -> RelationshipsResponse:
     """Hierarchy and dependency explanation for one item."""
     return serialize_relationships(await agg.item_relationships(as_item_id(item_id)))
-
-
-def _parse_expected(value: str | None) -> datetime | None:
-    """Parse the caller's ``expected_updated_at`` (ISO 8601); bad input is a validation error."""
-    if value is None or value == "":
-        return None
-    try:
-        parsed = datetime.fromisoformat(value)
-    except ValueError as exc:
-        raise ValidationError(field="expected_updated_at", reason="must be ISO 8601") from exc
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 @router.post(
@@ -331,7 +319,7 @@ async def set_body(
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
     """Replace an item's body in one call."""
-    expected = _parse_expected(expected_updated_at)
+    expected = parse_expected(expected_updated_at)
     if expected is not None:
         agg = require_aggregator(svc, what="expected_updated_at")
         return serialize_item(
@@ -371,13 +359,6 @@ async def archive_item(
     """Archive an item; safe-delete that hides it from default reads."""
     await svc.archive_item(as_item_id(item_id))
     return OkResponse()
-
-
-def _parse_due(due: str | None) -> datetime | None:
-    try:
-        return parse_when(due)
-    except ValueError as exc:
-        raise ValidationError(field="due", reason=str(exc)) from exc
 
 
 # update_item registers on both PATCH (canonical) and POST (deprecation alias).
@@ -422,43 +403,21 @@ async def update_item(
     order so the returned item reflects every mutation; each delegates to the
     existing service method, so there is no duplicated business logic.
     """
-    iid = as_item_id(item_id)
-    # Empty string on due / project_id = "clear this field", per the tool
-    # description. Sugar for the explicit clear_due / clear_project booleans.
-    if due == "":
-        clear_due = True
-        due = None
-    if project_id == "":
-        clear_project = True
-        project_id = None
-    # Only call svc.update_item when a core field actually changed. Otherwise
-    # a tag-only edit against a remote item raises ReadOnlyError, and on
-    # ItemService it bumps updated_at spuriously (breaks order_by=updated).
-    # Parse before changing anything so a bad date cannot leave an edit half applied.
-    parsed_due = None if clear_due else _parse_due(due)
-    expected = _parse_expected(expected_updated_at)
-    if expected is not None:
-        # Verify against the current row up front so a stale caller changes nothing at all.
-        agg = require_aggregator(svc, what="expected_updated_at")
-        await agg.update_item(
-            iid, title=title, body=body, is_task=is_task, expected_updated_at=expected
-        )
-    elif title is not None or body is not None or is_task is not None:
-        await svc.update_item(iid, title=title, body=body, is_task=is_task)
-    if due is not None or clear_due:
-        await svc.set_due(iid, parsed_due)
-    if project_id is not None or clear_project:
-        await svc.set_project(iid, None if clear_project else as_project_id(project_id))
-    if parent_id is not None:
-        await require_aggregator(svc, what="parent_id").set_parent(
-            iid, as_item_id(parent_id) if parent_id else None
-        )
-    if add_tags:
-        await svc.add_tags(iid, list(add_tags))
-    if remove_tags:
-        await svc.remove_tags(iid, list(remove_tags))
-    # Every change above is already persisted; return the item as it now stands.
-    item = (await svc.get_item(iid)).item
+    item = await update_item_fields(
+        svc,
+        item_id,
+        title=title,
+        body=body,
+        is_task=is_task,
+        due=due,
+        project_id=project_id,
+        parent_id=parent_id,
+        add_tags=add_tags,
+        remove_tags=remove_tags,
+        clear_due=clear_due,
+        clear_project=clear_project,
+        expected_updated_at=expected_updated_at,
+    )
     return serialize_item(item)
 
 
