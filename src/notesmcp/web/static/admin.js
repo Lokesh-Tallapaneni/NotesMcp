@@ -109,7 +109,7 @@
 
   /* ---------------- activity ---------------- */
   var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on" };
-  state.actTab = "all"; state.actKind = "all"; state.feed = [];
+  state.actTab = "all"; state.actKind = "all"; state.actOp = "all"; state.feed = [];
   function show(v) { if (v === null || v === undefined || v === "") return "none"; if (Array.isArray(v)) return v.join(", ") || "none"; var t = String(v); return t.length > 60 ? t.slice(0, 59) + "…" : t; }
   function diffLine(d) {
     if (!d) return "";
@@ -122,8 +122,10 @@
     var counts = { all: ev.length, people: ev.filter(function (e) { return !e.is_agent; }).length, agents: ev.filter(function (e) { return e.is_agent; }).length };
     $("tabs").innerHTML = [["all", "Everyone"], ["people", "People"], ["agents", "Agents"]].map(function (t) { return '<button type="button" role="tab" class="tab" data-act-tab="' + t[0] + '" aria-selected="' + (state.actTab === t[0]) + '">' + t[1] + '<span class="count">' + counts[t[0]] + "</span></button>"; }).join("");
     var KINDS = { all: function () { return true; }, review: function (e) { return !e.refused && e.is_agent && e.diff && !e.review; }, refused: function (e) { return !!e.refused; } };
-    var shown = ev.filter(function (e) { return (state.actTab === "all" || (state.actTab === "agents") === e.is_agent) && KINDS[state.actKind](e); });
-    $("tabs").insertAdjacentHTML("beforeend", '<select class="field" id="act-kind" aria-label="Kind of change" style="margin-left:auto;height:32px">' + [["all", "All changes"], ["review", "Waiting for review"], ["refused", "Refused writes"]].map(function (k) { return '<option value="' + k[0] + '"' + (state.actKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select>");
+    var shown = ev.filter(function (e) { return (state.actTab === "all" || (state.actTab === "agents") === e.is_agent) && KINDS[state.actKind](e) && (state.actOp === "all" || e.op === state.actOp); });
+    state.shownFeed = shown;
+    var ops = Object.keys(ev.reduce(function (m, e) { m[e.op] = 1; return m; }, {})).sort();
+    $("tabs").insertAdjacentHTML("beforeend", '<select class="field" id="act-op" aria-label="Action" style="margin-left:auto;height:32px"><option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(o.indexOf("refused:") === 0 ? "refused write" : (VERB[o] || o)) + "</option>"; }).join("") + '</select><button type="button" class="btn" id="act-export" style="height:32px">Export CSV</button><select class="field" id="act-kind" aria-label="Kind of change" style="height:32px">' + [["all", "All changes"], ["review", "Waiting for review"], ["refused", "Refused writes"]].map(function (k) { return '<option value="' + k[0] + '"' + (state.actKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select>");
     $("sub").textContent = "Every change, who made it and where it came from. Agent changes can be reverted from here until you review them.";
     if (!shown.length) { host.innerHTML = '<div class="empty">No activity in this range.</div>'; return; }
     var last = null;
@@ -180,6 +182,13 @@
   }
 
   document.addEventListener("click", function (e) {
+    if (e.target.id === "act-export") {
+      var q = function (v) { return /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v); };
+      var rows = [["time", "actor", "action", "item", "review"]].concat((state.shownFeed || []).map(function (x) { return [x.at, x.actor, x.op, x.item_title || x.item_id, x.refused ? "refused" : x.review || ""]; }));
+      var blob = new Blob([rows.map(function (r) { return r.map(q).join(","); }).join("\n") + "\n"], { type: "text/csv" }), a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = "activity.csv"; a.click(); URL.revokeObjectURL(a.href);
+      return;
+    }
     var t = e.target;
     var a;
     if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); renderFeed(); return; }
@@ -225,6 +234,7 @@
   });
 
   document.addEventListener("change", function (e) {
+    if (e.target.id === "act-op") { state.actOp = e.target.value; renderFeed(); return; }
     if (e.target.id === "act-kind") { state.actKind = e.target.value; renderFeed(); }
   });
 
