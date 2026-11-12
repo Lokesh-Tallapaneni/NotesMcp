@@ -23,6 +23,7 @@ from notesmcp.web.routes import (
     dates,
     dependencies,
     events,
+    export,
     inbox,
     items,
     links,
@@ -67,6 +68,7 @@ router.include_router(pins.router)
 router.include_router(saved_views.router)
 router.include_router(project_updates.router)
 router.include_router(dates.router)
+router.include_router(export.router)
 router.include_router(sources.router)
 router.include_router(backends.router)
 router.include_router(agent_messaging.router)

@@ -103,7 +103,14 @@
     pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>';
   }
 
-  var VIEWS = { mcp: mcp, sources: sources, access: access, keys: keys, master: master, appearance: appearance };
+  function data() {
+    return NM.api("/api/sync-rules").then(function (r) {
+      var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
+      pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Export</h2><p class="muted" style="margin:0 0 12px">Everything in one JSON file: items, projects, tags, dependencies and pins. Source payloads are left out.</p><a class="btn primary" id="export-link" href="/api/export" download>Download JSON</a></div>' +
+        '<div class="panel" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:8px">Retention</h2><p class="muted" style="margin:0">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>';
+    });
+  }
+  var VIEWS = { mcp: mcp, sources: sources, access: access, keys: keys, master: master, data: data, appearance: appearance };
   function show(t) {
     tab = t; say("");
     document.querySelectorAll("#tabs .tab").forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-tab") === t ? "true" : "false"); });
