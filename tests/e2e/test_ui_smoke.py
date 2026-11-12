@@ -1271,3 +1271,63 @@ async def test_right_clicking_a_task_offers_its_actions(seeded: Seeded) -> None:
     assert out["still_open"] is False and out["no_menu_off_row"] == 0
     assert "/item/" in str(out["clipboard"]) and out["done"] is True
     assert out["snooze_menu"] is True
+
+
+def _date_picker(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Dated", "is_task": True}, headers=hdr
+        ).json()["id"]
+
+        def due() -> str | None:
+            item = page.request.get(f"{base}/api/items/{made}", headers=hdr).json()["item"]
+            return None if item["due_at"] is None else str(item["due_at"])[:10]
+
+        page.goto(f"{base}/item/{made}")
+        page.get_by_role("button", name="Set date").click()
+        dialog = page.get_by_role("dialog", name="Due date")
+        dialog.wait_for()
+        dialog.get_by_label("Type a date").fill("zzzzzz qqq")
+        dialog.locator("#dp-preview", has_text="not a date I can read").wait_for()
+        page.keyboard.press("Enter")
+        out["unreadable_saved"] = due()
+        dialog.get_by_label("Type a date").fill("2031-03-14")
+        dialog.locator("#dp-preview", has_text="in").wait_for()
+        out["preview"] = dialog.locator("#dp-preview").inner_text()
+        page.keyboard.press("Enter")
+        page.locator("#due-btn", has_text="Mar").wait_for()
+        out["typed"] = due()
+        page.locator("#due-btn").click()
+        dialog.wait_for()
+        out["month"] = dialog.locator(".dp-head b").inner_text()
+        dialog.get_by_label("Next month").click()
+        out["next_month"] = dialog.locator(".dp-head b").inner_text()
+        dialog.get_by_role("button", name="20 April").click()
+        page.locator("#due-btn", has_text="Apr").wait_for()
+        out["picked"] = due()
+        page.locator("#due-btn").click()
+        dialog.wait_for()
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="detached")
+        out["after_escape"] = due()
+        page.locator("#due-btn").click()
+        dialog.get_by_role("button", name="No date").click()
+        page.locator("#due-btn", has_text="Set date").wait_for()
+        out["cleared"] = due()
+        browser.close()
+    return out
+
+
+async def test_the_date_picker_reads_plain_dates_and_offers_a_calendar(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _date_picker(seeded))
+    assert out["unreadable_saved"] is None
+    assert "in" in str(out["preview"])
+    assert out["typed"] == "2031-03-14"
+    assert out["month"] == "March 2031" and out["next_month"] == "April 2031"
+    assert out["picked"] == "2031-04-20" and out["after_escape"] == "2031-04-20"
+    assert out["cleared"] is None

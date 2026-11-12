@@ -41,7 +41,7 @@
     $("crumbs").innerHTML = (v.project_name ? NM.esc(v.project_name) + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + a.id + '">' + NM.esc(a.title) + "</a> › "; }).join("") + "<b>" + NM.esc(it.title) + "</b>";
     var statusText = { overdue: v.days_overdue + " days overdue", waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
     $("meta").innerHTML = "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" +
-      "<div><dt>Due</dt><dd>" + (local ? '<input type="date" class="field" id="due" value="' + (it.due_at ? it.due_at.slice(0, 10) : "") + '" aria-label="Due date" style="height:28px">' : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" +
+      "<div><dt>Due</dt><dd>" + (local ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog" style="height:28px">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" +
       "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note") + "</dd></div>" +
       (v.project_name ? "<div><dt>Project</dt><dd>" + NM.esc(v.project_name) + "</dd></div>" : "") +
       "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>";
@@ -118,8 +118,13 @@
     this.reset();
     save({ add_tags: [t] });
   });
-  document.addEventListener("change", function (e) {
-    if (e.target.id === "due") save(e.target.value ? { due: new Date(e.target.value + "T12:00:00Z").toISOString() } : { clear_due: true }, "Due date saved");
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("#due-btn");
+    if (!btn) return;
+    NM.pickDate(btn, { value: v.item.due_at ? v.item.due_at.slice(0, 10) : "", writesTo: v.source === "local" ? "" : v.source }).then(function (c) {
+      if (!c) return;
+      save(c.clear ? { clear_due: true } : { due: new Date(c.date + "T12:00:00Z").toISOString() }, c.clear ? "Due date cleared" : "Due date saved");
+    });
   });
   document.addEventListener("click", function (e) {
     var rm = e.target.closest("[data-rmtag]");

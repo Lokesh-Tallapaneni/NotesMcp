@@ -1,0 +1,43 @@
+"""GET /api/parse-date: the date picker's plain-words preview."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from veloce import TestClient
+
+from tests.web.conftest import client  # noqa: F401
+
+
+def _parse(client: TestClient, text: str) -> dict:  # noqa: F811
+    return client.get("/api/parse-date", params={"text": text}).json()
+
+
+def test_an_iso_date_is_read_exactly(client: TestClient) -> None:  # noqa: F811
+    data = _parse(client, "2030-05-17")
+    assert data["ok"] is True and data["date"] == "2030-05-17"
+
+
+def test_plain_words_resolve_to_a_future_date(client: TestClient) -> None:  # noqa: F811
+    data = _parse(client, "tomorrow")
+    assert data["ok"] is True
+    assert data["days_from_today"] in {0, 1, 2}
+    assert data["date"] >= datetime.now(UTC).date().isoformat()
+
+
+def test_days_from_today_counts_forward(client: TestClient) -> None:  # noqa: F811
+    target = (datetime.now(UTC) + timedelta(days=9)).date().isoformat()
+    assert _parse(client, target)["days_from_today"] == 9
+
+
+@pytest.mark.parametrize("text", ["", "   "])
+def test_empty_text_asks_for_a_date(client: TestClient, text: str) -> None:  # noqa: F811
+    data = _parse(client, text)
+    assert data == {"ok": False, "reason": "type a date"}
+
+
+@pytest.mark.parametrize("text", ["not a date at all", "zzzzzz qqq"])
+def test_unreadable_text_is_reported_not_raised(client: TestClient, text: str) -> None:  # noqa: F811
+    data = _parse(client, text)
+    assert data["ok"] is False and "not a date I can read" in str(data["reason"])
