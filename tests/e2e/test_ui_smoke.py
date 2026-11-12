@@ -2566,3 +2566,55 @@ async def test_a_tasks_view_can_be_saved_reopened_and_deleted(seeded: Seeded) ->
     assert "Give the view a name" in str(out["blank"]) and "already exists" in str(out["dup"])
     assert out["view_rows"] == 1 and int(out["all_rows"]) > 1  # type: ignore[call-overload]
     assert out["filter_restored"] == "alpha" and out["persisted"] and out["deleted"]
+
+
+def _display_popover(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    now = datetime.now(UTC)
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        for title, days in (("Zeta display", 9), ("Alpha display", 20), ("Mid display", 4)):
+            made = page.request.post(
+                f"{base}/api/items", data={"title": title, "is_task": True}, headers=hdr
+            ).json()["id"]
+            page.request.patch(
+                f"{base}/api/items/{made}",
+                data={"due": (now + timedelta(days=days)).isoformat()},
+                headers=hdr,
+            )
+        page.goto(f"{base}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        page.get_by_label("Filter tasks").fill("display")
+        page.get_by_role("button", name="None", exact=True).click()
+        pop = page.locator("#display-pop")
+        out["closed_first"] = pop.is_hidden()
+        page.get_by_role("button", name="Display").click()
+        pop.wait_for()
+        out["sections"] = pop.locator("h3").all_inner_texts()
+        pop.get_by_role("button", name="Title").click()
+        page.wait_for_timeout(200)
+        out["by_title"] = [t.strip() for t in page.locator(".task .t-title").all_inner_texts()]
+        pop.get_by_role("button", name="Due date").click()
+        page.wait_for_timeout(200)
+        out["by_due"] = [t.strip() for t in page.locator(".task .t-title").all_inner_texts()]
+        page.keyboard.press("Escape")
+        out["escape_closed"] = pop.is_hidden()
+        out["focus_back"] = page.evaluate("document.activeElement.id") == "open-display"
+        page.get_by_role("button", name="Display").click()
+        page.locator("h1").click()
+        out["outside_closed"] = pop.is_hidden()
+        browser.close()
+    return out
+
+
+async def test_the_display_popover_orders_tasks_and_closes_like_a_popover(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _display_popover(seeded))
+    assert out["closed_first"] is True and out["sections"] == ["Order", "Source"]
+    assert out["by_title"] == ["Alpha display", "Mid display", "Zeta display"]
+    assert out["by_due"] == ["Mid display", "Zeta display", "Alpha display"]
+    assert (
+        out["escape_closed"] is True and out["focus_back"] is True and out["outside_closed"] is True
+    )
