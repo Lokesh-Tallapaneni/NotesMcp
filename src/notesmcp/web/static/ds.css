@@ -1233,3 +1233,31 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
+
+@media (pointer: coarse) {
+  body.v3 .btn,
+  body.v3 .field,
+  body.v3 .tab,
+  body.v3 .seg button {
+    min-height: 44px;
+  }
+  body.v3 input[type="checkbox"]:not([role="switch"]) {
+    width: 24px;
+    height: 24px;
+  }
+  body.v3 input[type="checkbox"]:not([role="switch"]):checked::after {
+    width: 12px;
+    height: 7px;
+  }
+  body.v3 input[type="checkbox"][role="switch"] {
+    width: 48px;
+    height: 28px;
+  }
+  body.v3 input[type="checkbox"][role="switch"]::after {
+    width: 24px;
+    height: 24px;
+  }
+  body.v3 input[type="checkbox"][role="switch"]:checked::after {
+    transform: translateX(20px);
+  }
+}
