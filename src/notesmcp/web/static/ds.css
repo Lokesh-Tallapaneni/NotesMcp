@@ -596,6 +596,13 @@ kbd {
   background: var(--surface);
   text-decoration: none;
 }
+body.v3 .btn.danger {
+  color: var(--signal);
+  border-color: var(--signal);
+}
+body.v3 .btn.danger:disabled {
+  opacity: 0.5;
+}
 body.v3 .chip[aria-pressed="true"] {
   background: var(--ink);
   border-color: var(--ink);
