@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from veloce import JSONResponse, Request, Response, Veloce
@@ -27,64 +28,40 @@ def _payload(code: str, message: str, details: dict[str, Any] | None = None) -> 
     return {"code": code, "message": message, "details": details or {}}
 
 
-def register_error_handlers(app: Veloce) -> None:
-    @app.exception_handler(NotFoundError)
-    async def _nf(request: Request, exc: NotFoundError) -> JSONResponse:
-        return JSONResponse(_payload("not_found", str(exc)), status_code=404)
+def _adapter_details(exc: AdapterError) -> dict[str, Any]:
+    logger.error("adapter error", extra={"backend": exc.backend})
+    return {"backend": exc.backend}
 
-    @app.exception_handler(ValidationError)
-    async def _ve(request: Request, exc: ValidationError) -> JSONResponse:
-        return JSONResponse(
-            _payload("validation", str(exc), {"field": exc.field, "reason": exc.reason}),
-            status_code=422,
-        )
+
+# Every domain error served over HTTP: its code and status live on the class, only the optional
+# ``details`` payload differs.
+_DOMAIN_ERRORS: tuple[tuple[type[Any], Callable[[Any], dict[str, Any]]], ...] = (
+    (NotFoundError, lambda exc: {}),
+    (ValidationError, lambda exc: {"field": exc.field, "reason": exc.reason}),
+    (ConflictError, lambda exc: {}),
+    (CycleError, lambda exc: {}),
+    (BlockedByDependenciesError, lambda exc: {"blocker_ids": list(exc.blocker_ids)}),
+    (AdapterError, _adapter_details),
+    (ReadOnlyError, lambda exc: {"source": exc.source, "item_id": exc.item_id}),
+    (NotConfiguredError, lambda exc: {"source": exc.source}),
+)
+
+
+def register_error_handlers(app: Veloce) -> None:
+    def register(cls: type[Any], details: Callable[[Any], dict[str, Any]] = lambda exc: {}) -> None:
+        async def handler(request: Request, exc: Any) -> JSONResponse:
+            return JSONResponse(_payload(cls.code, str(exc), details(exc)), status_code=cls.status)
+
+        app.exception_handler(cls)(handler)
+
+    for cls, details in _DOMAIN_ERRORS:
+        register(cls, details)
 
     @app.exception_handler(ScopeError)
     async def _scope_denied(request: Request, exc: ScopeError) -> JSONResponse:
         return JSONResponse(
             _payload("insufficient_scope", str(exc), {"needed": exc.needed, "actual": exc.actual}),
             status_code=403,
-        )
-
-    @app.exception_handler(ConflictError)
-    async def _ce(request: Request, exc: ConflictError) -> JSONResponse:
-        return JSONResponse(_payload("conflict", str(exc)), status_code=409)
-
-    @app.exception_handler(CycleError)
-    async def _cy(request: Request, exc: CycleError) -> JSONResponse:
-        return JSONResponse(_payload("cycle_detected", str(exc)), status_code=409)
-
-    @app.exception_handler(BlockedByDependenciesError)
-    async def _bd(request: Request, exc: BlockedByDependenciesError) -> JSONResponse:
-        return JSONResponse(
-            _payload(
-                "blocked_by_dependencies",
-                str(exc),
-                {"blocker_ids": list(exc.blocker_ids)},
-            ),
-            status_code=409,
-        )
-
-    @app.exception_handler(AdapterError)
-    async def _ae(request: Request, exc: AdapterError) -> JSONResponse:
-        logger.error("adapter error", extra={"backend": exc.backend})
-        return JSONResponse(
-            _payload("adapter_error", str(exc), {"backend": exc.backend}),
-            status_code=503,
-        )
-
-    @app.exception_handler(ReadOnlyError)
-    async def _ro(request: Request, exc: ReadOnlyError) -> JSONResponse:
-        return JSONResponse(
-            _payload("read_only", str(exc), {"source": exc.source, "item_id": exc.item_id}),
-            status_code=400,
-        )
-
-    @app.exception_handler(NotConfiguredError)
-    async def _nc(request: Request, exc: NotConfiguredError) -> JSONResponse:
-        return JSONResponse(
-            _payload("source_not_configured", str(exc), {"source": exc.source}),
-            status_code=400,
         )
 
     @app.exception_handler(Forbidden)
