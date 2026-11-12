@@ -2580,3 +2580,35 @@ async def test_welcome_shows_progress_segments_and_the_morning_preview(seeded: S
     out = await asyncio.to_thread(_in_browser_thread, lambda: _welcome_layout(seeded))
     assert out["segments"] == 4 and int(out["filled"]) >= 1  # type: ignore[call-overload]
     assert "Things that are late, first" in str(out["preview"]) and out["side_by_side"] is True
+
+
+def _checkbox_style(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(
+            viewport={"width": 1280, "height": 900}, color_scheme="dark"
+        ).new_page()
+        page.request.post(
+            f"{base}/api/items", data={"title": "Box me", "is_task": True}, headers=hdr
+        )
+        page.goto(f"{base}/tasks")
+        box = page.get_by_label("Show done")
+        box.wait_for()
+        out["appearance"] = box.evaluate("e => getComputedStyle(e).appearance")
+        out["unchecked_bg"] = box.evaluate("e => getComputedStyle(e).backgroundColor")
+        box.check()
+        page.wait_for_timeout(300)
+        out["checked_bg"] = box.evaluate("e => getComputedStyle(e).backgroundColor")
+        out["hints"] = page.locator(".key-hints").inner_text()
+        browser.close()
+    return out
+
+
+async def test_checkboxes_are_themed_not_native_white(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _checkbox_style(seeded))
+    assert out["appearance"] == "none"
+    assert out["unchecked_bg"] != "rgb(255, 255, 255)" and out["checked_bg"] != out["unchecked_bg"]
+    assert "move" in str(out["hints"]) and "snooze" in str(out["hints"])
