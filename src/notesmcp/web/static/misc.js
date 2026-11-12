@@ -177,9 +177,17 @@
       ];
       var finished = steps.filter(function (s) { return s.done; }).length;
       $("sub").textContent = finished + " of " + steps.length + " done";
-      host.innerHTML = steps.map(function (s, i) {
-        return '<div class="row" style="padding:14px">' + NM.status(s.done ? "done" : "open") + '<div class="grow"><div class="title">' + (i + 1) + ". " + NM.esc(s.title) + '</div><div class="meta">' + NM.esc(s.body) + "</div></div>" + (s.done ? '<span class="meta">Done</span>' : s.cta) + "</div>";
+      var segments = '<div class="welcome-steps" role="img" aria-label="' + finished + " of " + steps.length + ' steps done">' + steps.map(function (s) { return '<i class="' + (s.done ? "on" : "") + '"></i>'; }).join("") + "</div>";
+      var list = steps.map(function (s, i) {
+        return '<div class="row" style="padding:14px 0">' + NM.status(s.done ? "done" : "open") + '<div class="grow"><div class="title">' + (i + 1) + ". " + NM.esc(s.title) + '</div><div class="meta">' + NM.esc(s.body) + "</div></div>" + (s.done ? '<span class="meta">Done</span>' : s.cta) + "</div>";
       }).join("");
+      var preview = '<aside class="welcome-preview" aria-label="Preview"><div class="meta" style="font-weight:500;margin-bottom:12px">What you will see each morning</div><div class="panel" style="padding:16px 20px"><h2 class="h2" style="margin-bottom:10px">Today</h2>' +
+        '<div class="row" style="min-height:32px">' + NM.status("overdue") + '<span>Things that are late, first</span></div>' +
+        '<div class="row" style="min-height:32px">' + NM.status("waiting") + "<span>What is waiting and on what</span></div>" +
+        '<div class="row" style="min-height:32px"><span class="who agent" aria-hidden="true">AI</span><span>What your agents changed, to review</span></div>' +
+        '<div class="row" style="min-height:32px"><span class="src-tag">AZ</span><span>Which sources are fresh and which are not</span></div></div>' +
+        '<p class="meta" style="margin-top:16px">One list across every tool, with links between tasks and notes. Your agents use the same data through MCP.</p></aside>';
+      host.innerHTML = '<div class="welcome-grid"><div>' + segments + '<div class="panel" style="padding:4px 16px">' + list + "</div></div>" + preview + "</div>";
     }).catch(fail);
   }
 

@@ -1140,3 +1140,33 @@ dialog[open] {
     display: none;
   }
 }
+
+.welcome-grid {
+  display: grid;
+  gap: 32px;
+}
+@media (min-width: 1000px) {
+  .welcome-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+    align-items: start;
+  }
+}
+.welcome-steps {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.welcome-steps i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+.welcome-steps i.on {
+  background: var(--ink);
+}
+.welcome-preview {
+  padding: 24px;
+  border-radius: var(--r-panel);
+  background: var(--sidebar);
+}
