@@ -777,3 +777,47 @@ async def test_question_mark_lists_shortcuts_but_not_while_typing(seeded: Seeded
     assert out["rows"] == 10 and out["has_search"] == 1
     assert out["typing_ignored"] is True and out["typed"] == "?"
     assert out["palette_wins"] is True
+
+
+def _merge_tags(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        for title, tag in (("a", "payment"), ("b", "payments"), ("c", "payments")):
+            page.request.post(
+                f"{base}/api/items", data={"title": title, "tags": [tag]}, headers=hdr
+            )
+        page.goto(f"{base}/tags")
+        page.get_by_role("button", name="Merge", exact=True).wait_for()
+        page.get_by_role("button", name="Merge", exact=True).click()
+        dialog = page.get_by_role("dialog", name="Merge tags")
+        out["heading"] = dialog.locator("h2").inner_text()
+        out["consequence"] = dialog.locator("p").inner_text()
+        dialog.get_by_role("button", name="Cancel").click()
+        dialog.wait_for(state="hidden")
+        out["after_cancel"] = sorted(
+            t["name"]
+            for t in page.request.post(f"{base}/api/list-tags", data={}, headers=hdr).json()["tags"]
+        )
+        page.get_by_role("button", name="Merge", exact=True).click()
+        dialog.get_by_role("button", name="Merge", exact=True).click()
+        page.locator("#ok, .toast.show", has_text="Merged").first.wait_for()
+        out["after_merge"] = sorted(
+            t["name"]
+            for t in page.request.post(f"{base}/api/list-tags", data={}, headers=hdr).json()["tags"]
+        )
+        browser.close()
+    return out
+
+
+async def test_merging_similar_tags_says_what_moves_and_waits_for_confirmation(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _merge_tags(seeded))
+    assert out["heading"] == "Merge #payment into #payments?"
+    assert "1 item moves" in str(out["consequence"])
+    assert out["after_cancel"] == ["payment", "payments"]
+    assert out["after_merge"] == ["payments"]
