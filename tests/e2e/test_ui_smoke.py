@@ -248,7 +248,7 @@ async def test_tasks_page_selects_completes_and_undoes_without_reloading(seeded:
     assert out["bulk_hidden"] is True and out["bulk_visible"] is True
     assert out["rows_after_complete"] == 2
     assert out["rows_after_undo"] == 3
-    assert "Nothing here" in str(out["empty"])
+    assert "Nothing matches" in str(out["empty"])
 
 
 def _admin_pages(seeded: Seeded) -> dict[str, object]:
@@ -2603,7 +2603,7 @@ def _checkbox_style(seeded: Seeded) -> dict[str, object]:
         box.check()
         page.wait_for_timeout(300)
         out["checked_bg"] = box.evaluate("e => getComputedStyle(e).backgroundColor")
-        out["hints"] = page.locator(".key-hints").inner_text()
+        out["hints"] = page.locator(".hints").inner_text()
         browser.close()
     return out
 
@@ -2643,3 +2643,55 @@ async def test_mark_all_read_keeps_every_pending_agent_change(seeded: Seeded) ->
     out = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_mark_all(seeded))
     assert f"{pending}" in str(out["agent_tab"]) and str(out["after"]).strip().endswith("0")
     assert await seeded.svc.cache.count_unreviewed_changes() == 0
+
+
+def _empty_states(base_url: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base_url}/tasks")
+        page.locator("#list .empty", has_text="No tasks yet").wait_for()
+        out["first_use"] = page.locator("#list .empty").inner_text()
+        out["connect_href"] = page.get_by_role("link", name="Connect a source").get_attribute(
+            "href"
+        )
+        browser.close()
+    return out
+
+
+async def test_an_empty_workspace_says_what_to_do_next() -> None:
+    svc = await _build_aggregator()
+    async with LiveServer(create_app(service=svc)) as server:
+        out = await asyncio.to_thread(
+            _in_browser_thread, lambda: _empty_states(f"http://{server.authority}")
+        )
+    assert "No tasks yet" in str(out["first_use"]) and "New task" in str(out["first_use"])
+    assert out["connect_href"] == "/settings/connect"
+
+
+def _filter_empty(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        total = page.locator(".task[data-id]").count()
+        page.get_by_label("Filter tasks").fill("zzzqqq")
+        page.locator("#list .empty", has_text="Nothing matches").wait_for()
+        out["text"] = page.locator("#list .empty").inner_text()
+        page.get_by_role("button", name="Clear filters").click()
+        page.wait_for_selector(".task[data-id]")
+        out["restored"] = page.locator(".task[data-id]").count() == total
+        out["input_cleared"] = page.get_by_label("Filter tasks").input_value() == ""
+        browser.close()
+    return out
+
+
+async def test_a_filter_that_matches_nothing_says_which_filters_and_clears_them(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _filter_empty(seeded))
+    assert "Filters: “zzzqqq”" in str(out["text"])
+    assert out["restored"] is True and out["input_cleared"] is True

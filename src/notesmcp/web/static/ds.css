@@ -1233,11 +1233,3 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   }
 }
 
-.key-hints {
-  margin-top: 14px;
-}
-@media (max-width: 860px) {
-  .key-hints {
-    display: none;
-  }
-}

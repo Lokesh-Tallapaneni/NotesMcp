@@ -95,7 +95,14 @@
     var rows = visible();
     var host = document.getElementById("list");
     if (!rows.length) {
-      host.innerHTML = '<div class="empty">Nothing here. ' + (state.q ? "Try a different filter." : "You are clear.") + "</div>";
+      var total = state.data.tasks.length, filters = [];
+      if (state.q) filters.push("“" + state.q + "”");
+      if (state.tab !== "all") filters.push((TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0])[1]);
+      if (state.mine) filters.push("Assigned to me");
+      if (state.source !== "all") filters.push(state.source);
+      host.innerHTML = !total
+        ? '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">No tasks yet</b><p style="margin:8px 0 12px">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item>New task</button></div>'
+        : '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Nothing matches</b><p class="meta" style="margin:8px 0 12px">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>";
       return;
     }
     var order = [];
@@ -186,6 +193,12 @@
   }
 
   document.addEventListener("click", function (e) {
+    if (e.target.id === "clear-filters") {
+      state.q = ""; state.tab = "all"; state.mine = false; state.source = "all";
+      document.getElementById("filter").value = ""; document.getElementById("assigned-me").checked = false;
+      paint();
+      return;
+    }
     var tab = e.target.closest("[data-tab]");
     if (tab) { state.tab = tab.getAttribute("data-tab"); paint(); return; }
     var dlg = document.getElementById("sheet");
