@@ -14,8 +14,10 @@ import respx
 from notesmcp.adapters.todoist import TodoistAdapter
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
-from notesmcp.web.routes.backends import todoist_sync, todoist_sync_status
+from notesmcp.web.routes.backends import HANDLERS
 from tests.core.fake_adapter import FakeAdapter
+
+todoist_sync, todoist_sync_status = HANDLERS["todoist"]
 
 pytestmark = pytest.mark.asyncio
 

@@ -14,8 +14,10 @@ import respx
 from notesmcp.adapters.notion import NotionAdapter
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
-from notesmcp.web.routes.backends import notion_sync, notion_sync_status
+from notesmcp.web.routes.backends import HANDLERS
 from tests.core.fake_adapter import FakeAdapter
+
+notion_sync, notion_sync_status = HANDLERS["notion"]
 
 pytestmark = pytest.mark.asyncio
 

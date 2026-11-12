@@ -14,8 +14,10 @@ import respx
 from notesmcp.adapters.github import GitHubAdapter
 from notesmcp.core.errors import AdapterError
 from notesmcp.core.services import ItemService
-from notesmcp.web.routes.backends import github_sync, github_sync_status
+from notesmcp.web.routes.backends import HANDLERS
 from tests.core.fake_adapter import FakeAdapter
+
+github_sync, github_sync_status = HANDLERS["github"]
 
 pytestmark = pytest.mark.asyncio
 

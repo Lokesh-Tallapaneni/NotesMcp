@@ -61,3 +61,16 @@ def test_dashboard_sync_endpoint_is_gone() -> None:
     """The old dashboard's sync route was replaced by /api/sync-all."""
     c = _build_app_client()
     assert c.post("/api/dashboard/sync").status_code == 404
+
+
+def test_every_backend_has_its_own_sync_and_status_route() -> None:
+    from notesmcp.web.routes.backends import HANDLERS
+
+    client = _build_app_client()
+    for name in HANDLERS:
+        assert client.post(f"/api/sources/{name}/sync").status_code != 404
+        assert client.get(f"/api/sources/{name}/sync-status").status_code != 404
+
+
+def test_an_unknown_backend_has_no_status_route() -> None:
+    assert _build_app_client().get("/api/sources/nope/sync-status").status_code == 404

@@ -21,18 +21,13 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.web.routes.backends import (
-    azure_sync,
-    azure_sync_status,
-    blob_sync,
-    blob_sync_status,
-    github_sync,
-    github_sync_status,
-    notion_sync,
-    notion_sync_status,
-    todoist_sync,
-    todoist_sync_status,
-)
+from notesmcp.web.routes.backends import HANDLERS
+
+azure_sync, azure_sync_status = HANDLERS["azure"]
+blob_sync, blob_sync_status = HANDLERS["blob"]
+github_sync, github_sync_status = HANDLERS["github"]
+notion_sync, notion_sync_status = HANDLERS["notion"]
+todoist_sync, todoist_sync_status = HANDLERS["todoist"]
 
 pytestmark = pytest.mark.asyncio
 

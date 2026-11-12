@@ -1,20 +1,19 @@
 """Per-backend incremental sync operations — HTTP-only.
 
-Ten routes, two per backend (github/todoist/azure/notion/blob):
-    POST /api/sources/{name}/sync         → trigger sync
-    GET  /api/sources/{name}/sync-status  → cache counts + last sync
+Two routes per backend in ``_BACKENDS`` (github/todoist/azure/notion/blob):
+    POST /api/sources/<backend>/sync         → trigger sync
+    GET  /api/sources/<backend>/sync-status  → cache counts + last sync
 
-MCP-side callers use the generic ``sync(source=...)`` /
-``sources(detail="status")`` tools in ``operations/sources.py`` — these
-routes stay HTTP-only so nothing on the MCP surface collides on tool names.
-
-Every backend has its own explicit handler pair so a grep for
-``/api/sources/github/sync`` finds the code that answers it.
+Each backend gets its own literal path (not ``{name}``), so an unknown backend is a plain 404.
+MCP-side callers use the generic ``sync(source=...)`` / ``sources(detail="status")`` tools in
+``operations/sources.py``; these routes stay HTTP-only so nothing on the MCP surface collides.
 """
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from importlib import import_module
 from typing import Annotated, Any
 
 from veloce import APIRouter, Depends
@@ -22,7 +21,6 @@ from veloce import APIRouter, Depends
 from notesmcp.aggregator import AggregatorService
 from notesmcp.aggregator.provider import SyncResult
 from notesmcp.core.errors import AdapterError
-from notesmcp.core.models import SourceName
 from notesmcp.core.ports import SyncService
 from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_source_status
@@ -135,130 +133,65 @@ async def _sync_status(
     return AdapterSyncStatusResponse.model_validate(adapter_payload)
 
 
-# --- GitHub --------------------------------------------------------------
-
-
 _Svc = Annotated[WriteService, Depends(get_service)]
 
-
-@router.post("/api/sources/github/sync")
-async def github_sync(svc: _Svc) -> BackendSyncResponse:
-    from notesmcp.adapters.github import GitHubAdapter
-
-    return await _sync(
-        svc, SourceName.GITHUB.value, GitHubAdapter, "this tool requires storage_backend=github"
-    )
-
-
-@router.get("/api/sources/github/sync-status")
-async def github_sync_status(svc: _Svc) -> SourceStatusResponse | AdapterSyncStatusResponse:
-    from notesmcp.adapters.github import GitHubAdapter
-
-    return await _sync_status(
-        svc, SourceName.GITHUB.value, GitHubAdapter, "this tool requires storage_backend=github"
-    )
-
-
-# --- Todoist -------------------------------------------------------------
-
-
-@router.post("/api/sources/todoist/sync")
-async def todoist_sync(svc: _Svc) -> BackendSyncResponse:
-    from notesmcp.adapters.todoist import TodoistAdapter
-
-    return await _sync(
-        svc,
-        SourceName.TODOIST.value,
-        TodoistAdapter,
+# backend -> (adapter module, adapter class, error when the deployment is bound to another backend)
+_BACKENDS: dict[str, tuple[str, str, str]] = {
+    "github": (
+        "notesmcp.adapters.github",
+        "GitHubAdapter",
+        "this tool requires storage_backend=github",
+    ),
+    "todoist": (
+        "notesmcp.adapters.todoist",
+        "TodoistAdapter",
         "this tool requires storage_backend=todoist",
-    )
-
-
-@router.get("/api/sources/todoist/sync-status")
-async def todoist_sync_status(svc: _Svc) -> SourceStatusResponse | AdapterSyncStatusResponse:
-    from notesmcp.adapters.todoist import TodoistAdapter
-
-    return await _sync_status(
-        svc,
-        SourceName.TODOIST.value,
-        TodoistAdapter,
-        "this tool requires storage_backend=todoist",
-    )
-
-
-# --- Azure DevOps --------------------------------------------------------
-
-
-@router.post("/api/sources/azure/sync")
-async def azure_sync(svc: _Svc) -> BackendSyncResponse:
-    from notesmcp.adapters.azure import AzureDevOpsAdapter
-
-    return await _sync(
-        svc,
-        SourceName.AZURE.value,
-        AzureDevOpsAdapter,
+    ),
+    "azure": (
+        "notesmcp.adapters.azure",
+        "AzureDevOpsAdapter",
         "this tool requires storage_backend=azure",
-    )
-
-
-@router.get("/api/sources/azure/sync-status")
-async def azure_sync_status(svc: _Svc) -> SourceStatusResponse | AdapterSyncStatusResponse:
-    from notesmcp.adapters.azure import AzureDevOpsAdapter
-
-    return await _sync_status(
-        svc,
-        SourceName.AZURE.value,
-        AzureDevOpsAdapter,
-        "this tool requires storage_backend=azure",
-    )
-
-
-# --- Notion --------------------------------------------------------------
-
-
-@router.post("/api/sources/notion/sync")
-async def notion_sync(svc: _Svc) -> BackendSyncResponse:
-    from notesmcp.adapters.notion import NotionAdapter
-
-    return await _sync(
-        svc, SourceName.NOTION.value, NotionAdapter, "this tool requires storage_backend=notion"
-    )
-
-
-@router.get("/api/sources/notion/sync-status")
-async def notion_sync_status(svc: _Svc) -> SourceStatusResponse | AdapterSyncStatusResponse:
-    from notesmcp.adapters.notion import NotionAdapter
-
-    return await _sync_status(
-        svc, SourceName.NOTION.value, NotionAdapter, "this tool requires storage_backend=notion"
-    )
-
-
-# --- Blob (dropbox/s3/gdrive) --------------------------------------------
-
-
-@router.post("/api/sources/blob/sync")
-async def blob_sync(svc: _Svc) -> BackendSyncResponse:
-    from notesmcp.adapters.blob.base import BlobAdapter
-
-    return await _sync(
-        svc,
-        "blob",
-        BlobAdapter,
+    ),
+    "notion": (
+        "notesmcp.adapters.notion",
+        "NotionAdapter",
+        "this tool requires storage_backend=notion",
+    ),
+    "blob": (
+        "notesmcp.adapters.blob.base",
+        "BlobAdapter",
         "this tool requires a blob storage backend (dropbox, s3, or gdrive)",
-    )
+    ),
+}
 
 
-@router.get("/api/sources/blob/sync-status")
-async def blob_sync_status(svc: _Svc) -> SourceStatusResponse | AdapterSyncStatusResponse:
-    from notesmcp.adapters.blob.base import BlobAdapter
-
-    return await _sync_status(
-        svc,
-        "blob",
-        BlobAdapter,
-        "this tool requires a blob storage backend (dropbox, s3, or gdrive)",
-    )
+def _adapter_class(module: str, cls: str) -> type:
+    """Import the adapter class lazily so every backend's dependencies are not loaded at import."""
+    loaded: type = getattr(import_module(module), cls)
+    return loaded
 
 
-__all__ = ["router"]
+HANDLERS: dict[str, tuple[Callable[..., Awaitable[Any]], Callable[..., Awaitable[Any]]]] = {}
+
+
+def _register(name: str, module: str, cls: str, error_msg: str) -> None:
+    async def sync(svc: _Svc) -> BackendSyncResponse:
+        return await _sync(svc, name, _adapter_class(module, cls), error_msg)
+
+    async def sync_status(svc: _Svc) -> SourceStatusResponse | AdapterSyncStatusResponse:
+        return await _sync_status(svc, name, _adapter_class(module, cls), error_msg)
+
+    HANDLERS[name] = (sync, sync_status)
+    handlers: list[tuple[str, Callable[..., Awaitable[Any]], str]] = [
+        ("post", sync, f"/api/sources/{name}/sync"),
+        ("get", sync_status, f"/api/sources/{name}/sync-status"),
+    ]
+    for method, handler, path in handlers:
+        handler.__name__ = f"{name}_{handler.__name__}"
+        getattr(router, method)(path)(handler)
+
+
+for _name, (_module, _cls, _msg) in _BACKENDS.items():
+    _register(_name, _module, _cls, _msg)
+
+__all__ = ["HANDLERS", "router"]
