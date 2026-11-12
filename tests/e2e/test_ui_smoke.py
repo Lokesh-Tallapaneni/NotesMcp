@@ -321,7 +321,7 @@ def _archive_bulk_restore(seeded: Seeded) -> dict[str, object]:
 async def test_archive_selects_and_restores_in_bulk(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_bulk_restore(seeded))
     assert out["bar_hidden_initially"] is True
-    assert out["headers"] == ["", "Item", "When", "Source", ""]
+    assert out["headers"] == ["", "Item", "Archived by", "When", "Source", ""]
     assert "2 selected" in str(out["bar_text"])
     assert out["after"] == "Nothing archived."
 
@@ -1904,3 +1904,60 @@ def _sync_rules_card(seeded: Seeded) -> str:
 async def test_sources_page_shows_the_sync_rules_card(seeded: Seeded) -> None:
     text = await asyncio.to_thread(_in_browser_thread, lambda: _sync_rules_card(seeded))
     assert "Sync every" in text and "NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS" in text
+
+
+def _archived_by(seeded: Seeded) -> dict[str, str]:
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    out: dict[str, str] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        ids = {}
+        for title in ("By me", "By agent", "Unknown"):
+            made = page.request.post(
+                f"{base}/api/items", data={"title": title, "is_task": True}, headers=hdr
+            ).json()["id"]
+            page.request.post(f"{base}/api/items/{made}/archive", data={}, headers=hdr)
+            ids[title] = made
+        now = datetime.now(UTC).isoformat()
+
+        def event(item: str, actor: str, *, agent: bool) -> dict[str, object]:
+            return {
+                "id": 1,
+                "item_id": item,
+                "item_title": "x",
+                "source": "local",
+                "op": "archive_item",
+                "actor": actor,
+                "is_agent": agent,
+                "at": now,
+                "diff": None,
+                "review": None,
+                "refused": False,
+                "needed": None,
+                "revertable": False,
+            }
+
+        events = [
+            event(ids["By me"], "web", agent=False),
+            event(ids["By agent"], "claude-desktop", agent=True),
+        ]
+        page.route(
+            "**/api/activity-feed*",
+            lambda route: route.fulfill(json={"has_more": False, "events": events}),
+        )
+        page.goto(f"{base}/archive")
+        for title in ids:
+            row = page.locator("tbody tr", has_text=title)
+            row.wait_for()
+            out[title] = row.locator("td").nth(2).inner_text().strip()
+        out["note"] = page.get_by_text("does not close it in the source").inner_text()
+        browser.close()
+    return out
+
+
+async def test_archive_shows_who_archived_each_item(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _archived_by(seeded))
+    assert out["By me"].endswith("You") and out["By agent"].endswith("claude-desktop")
+    assert out["Unknown"] == "—" and "stay restorable" in out["note"]
