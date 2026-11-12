@@ -13,11 +13,27 @@
   }
   function group(idBase, nodes) { $("sg-" + idBase).hidden = !nodes.length; }
 
+  var SRC_TITLE = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
+  var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", setup: "is not connected" };
+  function syncNote(view) {
+    var box = $("sync-note");
+    if (view.source === "local") { box.hidden = true; return; }
+    NM.api("/api/nav-counts").then(function (d) {
+      var s = d.sources.filter(function (x) { return x.name === view.source; })[0];
+      if (!s || !SRC_WHY[s.state]) { box.hidden = true; return; }
+      var name = SRC_TITLE[s.name] || s.name;
+      var age = s.age_secs == null ? "never synced" : "last synced " + NM.ago(new Date(Date.now() - s.age_secs * 1000).toISOString());
+      box.hidden = false;
+      box.innerHTML = "<span><b>" + NM.esc(name) + " " + SRC_WHY[s.state] + ".</b> You are seeing data that was " + NM.esc(age) + ". Changes to synced items are made at " + NM.esc(name) + ".</span>" + '<a class="btn" href="/settings/connect">' + (s.state === "setup" ? "Connect " : "Reconnect ") + NM.esc(name) + "</a>";
+    }).catch(function () { box.hidden = true; });
+  }
+
   function render() {
     var it = v.item, r = v.relationships, local = v.source === "local";
     document.title = it.title + " · NotesMCP";
     $("title").value = it.title; $("title").disabled = !local;
     $("title-h").textContent = it.title;
+    syncNote(v);
     var an = $("archived-note");
     an.hidden = !it.archived;
     an.innerHTML = it.archived ? '<span><b>Archived.</b> Hidden from views and search; this page is read only until you restore it.</span><button type="button" class="btn" data-do="restore">Restore</button>' : "";
