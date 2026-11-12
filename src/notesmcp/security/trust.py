@@ -6,10 +6,48 @@ One definition used by the API-key gate and the dashboard IP allowlist, so the t
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from typing import Final
+
+from notesmcp.security._flags import env_flag
 
 LOOPBACK_HOSTS: Final[frozenset[str]] = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
 _TRUSTED_PROXIES_ENV: Final = "NOTESMCP_TRUSTED_PROXIES"
+_TRUST_PROXY_ENV: Final = "NOTESMCP_TRUST_PROXY_HEADERS"
+_REQUIRE_AUTH_ENV: Final = "NOTESMCP_REQUIRE_AUTH"
+_ALLOW_UNAUTH_ENV: Final = "NOTESMCP_ALLOW_UNAUTHENTICATED_API"
+
+
+@dataclass(frozen=True, slots=True)
+class TrustPolicy:
+    """Every environment switch that decides who is trusted, read together at one point.
+
+    ``NOTESMCP_TRUST_PROXY_HEADERS`` believes ``X-Forwarded-For`` from a loopback peer,
+    ``NOTESMCP_TRUSTED_PROXIES`` names the proxy peers whose header is believed,
+    ``NOTESMCP_REQUIRE_AUTH`` demands a key even from loopback, and
+    ``NOTESMCP_ALLOW_UNAUTHENTICATED_API`` is the explicit open-API escape hatch.
+    """
+
+    trust_proxy_headers: bool = False
+    trusted_proxies: frozenset[str] = frozenset()
+    require_auth: bool = False
+    allow_unauthenticated: bool = False
+
+    @classmethod
+    def from_env(cls) -> TrustPolicy:
+        """The policy the process environment describes right now."""
+        return cls(
+            trust_proxy_headers=env_flag(_TRUST_PROXY_ENV),
+            trusted_proxies=trusted_proxy_peers(),
+            require_auth=env_flag(_REQUIRE_AUTH_ENV),
+            allow_unauthenticated=env_flag(_ALLOW_UNAUTH_ENV),
+        )
+
+    def may_forward(self, peer_host: str) -> bool:
+        """True when ``X-Forwarded-For`` from this socket peer can be believed."""
+        if self.trusted_proxies:
+            return peer_host in self.trusted_proxies
+        return self.trust_proxy_headers and peer_host in LOOPBACK_HOSTS
 
 
 def trusted_proxy_peers() -> frozenset[str]:
@@ -24,7 +62,6 @@ def peer_may_forward(peer_host: str, *, flag_enabled: bool) -> bool:
     With a declared proxy list only those peers count. With only the same-box flag, the socket
     peer itself must be loopback: a remote host connecting directly can send any header it likes.
     """
-    proxies = trusted_proxy_peers()
-    if proxies:
-        return peer_host in proxies
-    return flag_enabled and peer_host in LOOPBACK_HOSTS
+    return TrustPolicy(
+        trust_proxy_headers=flag_enabled, trusted_proxies=trusted_proxy_peers()
+    ).may_forward(peer_host)
