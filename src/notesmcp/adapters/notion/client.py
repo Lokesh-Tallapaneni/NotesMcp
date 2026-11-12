@@ -108,13 +108,9 @@ class _NotionClient(HttpClientBase):
                 body["sorts"] = sorts
             if cursor is not None:
                 body["start_cursor"] = cursor
-            resp = await self.post(f"/v1/databases/{database_id}/query", json=body)
-            if resp.status_code != 200:
-                raise AdapterError(
-                    backend=self._BACKEND,
-                    message=f"database query failed: {resp.status_code}",
-                )
-            payload = resp.json()
+            payload = await self._json(
+                "POST", f"/v1/databases/{database_id}/query", what="the database query", json=body
+            )
             yield list(payload.get("results", []))
             if not payload.get("has_more"):
                 return
