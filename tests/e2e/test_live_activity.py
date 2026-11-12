@@ -125,3 +125,46 @@ async def test_archive_and_item_history_attribute_real_agent_changes(seeded: See
     assert len(out["syncs"]) == 1 and "NotesMCP" in out["syncs"][0]  # type: ignore[arg-type,index]
     assert len(out["people"]) == 1 and "You" in out["people"][0]  # type: ignore[arg-type,index]
     assert len(out["agents"]) == 1 and "claude-laptop" in out["agents"][0]  # type: ignore[arg-type,index]
+
+
+def _inbox_keys(seeded: Seeded, titles: dict[str, str]) -> dict[str, object]:  # noqa: F811
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/inbox")
+        page.locator("#list .row", has_text="claude-laptop").first.wait_for()
+        out["hint"] = page.locator("#inbox-keys").inner_text()
+        before = page.locator("#list .row").count()
+        page.keyboard.press("a")
+        page.wait_for_timeout(300)
+        out["a_without_focus"] = page.locator("#list .row").count() == before
+        page.keyboard.press("j")
+        first = page.locator("#list .row").first.inner_text()
+        out["focused"] = "Second edit" in first or "First edit" in first
+        page.keyboard.press("a")
+        page.locator(".toast.show", has_text="Kept").wait_for()
+        page.wait_for_timeout(300)
+        page.keyboard.press("j")
+        page.keyboard.press("r")
+        page.locator(".toast.show", has_text="Reverted").wait_for()
+        browser.close()
+    return out
+
+
+async def test_inbox_keys_keep_and_revert_real_agent_changes(seeded: Seeded) -> None:  # noqa: F811
+    svc = seeded.svc
+    first = await svc.add_item(title="Original one", is_task=True)
+    second = await svc.add_item(title="Original two", is_task=True)
+    with acting_as(AGENT):
+        await svc.update_item(first.id, title="First edit")
+        await svc.update_item(second.id, title="Second edit")
+    pending = await svc.cache.count_unreviewed_changes()
+    assert pending >= 2
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_keys(seeded, {}))
+    assert "move" in str(out["hint"]) and out["a_without_focus"] is True and out["focused"] is True
+    assert await svc.cache.count_unreviewed_changes() == pending - 2
+    titles = {str(i.id): i.title for i in await svc.find_items()}
+    kept = [t for t in titles.values() if t in {"First edit", "Second edit"}]
+    reverted = [t for t in titles.values() if t in {"Original one", "Original two"}]
+    assert len(kept) == 1 and len(reverted) == 1
