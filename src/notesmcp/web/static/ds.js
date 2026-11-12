@@ -344,6 +344,50 @@
     dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
   }
 
+  /* --- hover card: preview a linked item without leaving the page ------------------------------ */
+  function wireHoverCard() {
+    var cache = {}, timer = null, card = null, over = false, current = null;
+    function hide() { clearTimeout(timer); if (card) { card.remove(); card = null; } current = null; }
+    function linkOf(t) { return t.closest && t.closest('.body a[href^="/item/"]:not(.unresolved)'); }
+    function render(a, v) {
+      if (current !== a) return;
+      var i = v.item, r = v.relationships || {}, bits = [];
+      if (v.project_name) bits.push(NM.esc(v.project_name));
+      bits.push(NM.srcTag(v.source, v.external_id || ""));
+      var due = v.status === "overdue" ? '<span class="due-over">' + v.days_overdue + " days overdue</span>" : i.due_at ? "Due " + NM.esc(NM.day(i.due_at)) : "";
+      var waits = (r.waits_on || []).length ? '<div style="color:var(--wait)">Waits on ' + r.waits_on.slice(0, 3).map(function (n) { return NM.esc(n.title); }).join(", ") + "</div>" : "";
+      if (!card) { card = document.createElement("div"); card.className = "menu hover-card"; card.setAttribute("role", "tooltip"); card.id = "hover-card"; document.body.appendChild(card); card.addEventListener("mouseenter", function () { over = true; }); card.addEventListener("mouseleave", function () { over = false; hide(); }); }
+      card.innerHTML = '<div style="display:flex;gap:8px;align-items:center">' + (i.is_task ? NM.status(v.status) : "") + "<b>" + NM.esc(i.title) + '</b></div><div class="meta" style="margin:4px 0">' + bits.join(" · ") + "</div>" + waits + (due ? '<div class="meta">' + due + "</div>" : "");
+      var rect = a.getBoundingClientRect();
+      card.style.left = Math.max(8, Math.min(window.innerWidth - card.offsetWidth - 8, rect.left)) + "px";
+      card.style.top = Math.min(window.innerHeight - card.offsetHeight - 8, rect.bottom + 6) + "px";
+    }
+    function show(a) {
+      current = a;
+      var id = a.getAttribute("href").split("/")[2];
+      if (cache[id]) { render(a, cache[id]); return; }
+      NM.api("/api/items/" + id + "/view").then(function (v) { cache[id] = v; render(a, v); }).catch(function () { hide(); });
+    }
+    document.addEventListener("mouseover", function (e) {
+      var a = linkOf(e.target);
+      if (!a || a === current) return;
+      hide(); current = a;
+      timer = setTimeout(function () { show(a); }, 400);
+    });
+    document.addEventListener("mouseout", function (e) {
+      var a = linkOf(e.target);
+      if (!a) return;
+      clearTimeout(timer);
+      setTimeout(function () { if (!over) hide(); }, 120);
+    });
+    document.addEventListener("keydown", function (e) {
+      var a = linkOf(document.activeElement);
+      if (e.key === " " && a) { e.preventDefault(); show(a); }
+      else if (e.key === "Escape" && card) hide();
+    });
+    document.addEventListener("focusout", function () { if (!over) hide(); });
+  }
+
   /* --- keyboard map: ? lists every shortcut ---------------------------------------------- */
   function wireKeymap() {
     var dlg = document.getElementById("keymap");
@@ -414,6 +458,7 @@
     wireChrome();
     wireOffline();
     wireKeymap();
+    wireHoverCard();
     wireNewItem();
     NM.refreshNav();
     NM.live(NM.refreshNav, 60000);

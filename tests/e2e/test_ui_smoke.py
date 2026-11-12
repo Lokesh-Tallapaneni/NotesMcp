@@ -1162,3 +1162,57 @@ async def test_pinned_notes_sit_at_the_top_and_stay_pinned(seeded: Seeded) -> No
     assert out["heads"][0] == "Pinned" and out["first_row"] == "Older note"  # type: ignore[index]
     assert out["after_reload"] == "Pinned" and out["first_after_reload"] == "Older note"
     assert "Pinned" not in out["heads_after_unpin"]  # type: ignore[operator]
+
+
+def _hover_card(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        target = page.request.post(
+            f"{base}/api/items",
+            data={"title": "Feature flag rollout", "is_task": True},
+            headers=hdr,
+        ).json()["id"]
+        due = (datetime.now(UTC) + timedelta(days=3)).isoformat()
+        page.request.patch(f"{base}/api/items/{target}", data={"due": due}, headers=hdr)
+        note = page.request.post(
+            f"{base}/api/items",
+            data={
+                "title": "Plan",
+                "body": "Ship behind [[Feature flag rollout]] and [[Missing note]].",
+            },
+            headers=hdr,
+        ).json()["id"]
+        page.goto(f"{base}/notes?note={note}")
+        link = page.locator("#note-pane .body a", has_text="Feature flag rollout")
+        link.wait_for()
+        link.hover()
+        page.wait_for_timeout(150)
+        out["too_early"] = page.locator("#hover-card").count()
+        card = page.locator("#hover-card")
+        card.wait_for()
+        out["card"] = card.inner_text()
+        page.mouse.move(5, 5)
+        card.wait_for(state="detached")
+        out["gone"] = True
+        page.locator("#note-pane .body .unresolved", has_text="Missing note").hover()
+        page.wait_for_timeout(700)
+        out["unresolved_card"] = page.locator("#hover-card").count()
+        link.focus()
+        page.keyboard.press("Space")
+        card.wait_for()
+        out["via_keyboard"] = True
+        page.keyboard.press("Escape")
+        card.wait_for(state="detached")
+        browser.close()
+    return out
+
+
+async def test_hovering_a_linked_item_previews_it_after_a_short_delay(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _hover_card(seeded))
+    assert out["too_early"] == 0
+    assert "Feature flag rollout" in str(out["card"]) and "Due" in str(out["card"])
+    assert out["gone"] is True and out["unresolved_card"] == 0 and out["via_keyboard"] is True

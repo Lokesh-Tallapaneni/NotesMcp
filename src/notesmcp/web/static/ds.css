@@ -606,6 +606,12 @@ kbd {
   border-radius: var(--r-panel);
   box-shadow: var(--shadow);
 }
+.hover-card {
+  min-width: 220px;
+  max-width: 320px;
+  padding: 12px;
+  pointer-events: auto;
+}
 .menu-head {
   padding: 6px 10px;
   font-size: 12px;
