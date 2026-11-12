@@ -110,8 +110,6 @@ async def get_item(
         tag_names=list(view.tag_names),
         blockers=[str(b) for b in view.blockers],
         blocked_by=[str(b) for b in view.blocked_by],
-        id=str(view.item.id),
-        title=view.item.title,
         relationships=relationships,
     )
 

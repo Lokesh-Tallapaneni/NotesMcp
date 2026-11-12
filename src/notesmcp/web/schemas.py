@@ -461,8 +461,6 @@ class ItemDetailResponse(BaseModel):
     tag_names: list[str]
     blockers: list[str]
     blocked_by: list[str]
-    id: str
-    title: str
     relationships: RelationshipsResponse | None = None
     last_changed: LastChangeResponse | None = None
 
