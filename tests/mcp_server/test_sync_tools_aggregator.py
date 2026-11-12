@@ -21,7 +21,7 @@ from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import AdapterError
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.web.routes.backends import HANDLERS
+from notesmcp.web.api.backends import HANDLERS
 
 azure_sync, azure_sync_status = HANDLERS["azure"]
 blob_sync, blob_sync_status = HANDLERS["blob"]

@@ -41,7 +41,7 @@ def test_get_api_sources_returns_card_list() -> None:
 
 
 # NOTE: the parametric ``POST /api/sources/{name}/sync`` route was retired
-# in the C2 dedup — per-backend routes live in web/routes/backends.py now
+# in the C2 dedup — per-backend routes live in web/api/backends.py now
 # (``/api/sources/github/sync`` etc.). ``/api/sources/nope/sync`` returns
 # 404 because the path itself is no longer registered, not because of the
 # old adapter-mismatch branch.
@@ -64,7 +64,7 @@ def test_dashboard_sync_endpoint_is_gone() -> None:
 
 
 def test_every_backend_has_its_own_sync_and_status_route() -> None:
-    from notesmcp.web.routes.backends import HANDLERS
+    from notesmcp.web.api.backends import HANDLERS
 
     client = _build_app_client()
     for name in HANDLERS:

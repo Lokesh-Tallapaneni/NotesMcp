@@ -1,6 +1,6 @@
 """Pydantic request + response models — one per wire shape across the HTTP/MCP boundary.
 
-Response models: every JSON handler in ``web/routes/*`` declares one as its
+Response models: every JSON handler in ``web/api/*`` declares one as its
 return type. Veloce serializes ``BaseModel`` returns natively (verified:
 datetime → ISO 8601 with offset, StrEnum → value, ``None`` kept, frozenset
 → list).

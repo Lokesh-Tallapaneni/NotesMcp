@@ -1,0 +1,116 @@
+"""Tag CRUD and listing operations."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal
+
+from veloce import APIRouter, Body, Depends
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.core.ids import as_item_id
+from notesmcp.operations.serialization import serialize_item
+from notesmcp.security.scope import require_scope
+from notesmcp.web.aggregates import tag_counts
+from notesmcp.web.deps import WriteService, get_aggregator, get_service
+from notesmcp.web.pagination import clip_offset, paged_window
+from notesmcp.web.schemas import (
+    ItemResponse,
+    TagCountResponse,
+    TagManageResponse,
+    TagsListResponse,
+)
+
+router = APIRouter(tags=["tags"])
+
+
+_LIST_TAGS_PAGE_SIZE = 200
+
+
+@router.post(
+    "/list-tags",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "List tags with their item counts. Returns "
+        "{tags: [{name, item_count}, ...], truncated, total, next_offset} "
+        "sorted by count desc. `total` is the pre-slice tag count; "
+        "`next_offset` is the offset to pass on the next call when truncated "
+        "(null when there are no more pages). Page size 200. Example: pick the "
+        "top 3 tags to feature on a dashboard → call list_tags with default "
+        "offset, take the first three entries in the response."
+    ),
+)
+async def list_tags(
+    svc: Annotated[WriteService, Depends(get_service)],
+    offset: Annotated[int, Body(0, embed=True)] = 0,
+) -> TagsListResponse:
+    """List tags with item counts, paginated in windows of 200."""
+    tags = await svc.list_tags()
+    offset = clip_offset(offset)
+    page = paged_window(tags, offset, _LIST_TAGS_PAGE_SIZE)
+    counts = await tag_counts(svc, include_archived=True)
+    out = [TagCountResponse(name=t.name, item_count=counts.get(str(t.id), 0)) for t in page.window]
+    out.sort(key=lambda x: x.item_count, reverse=True)
+    return TagsListResponse(
+        tags=out,
+        truncated=page.truncated,
+        total=page.total,
+        next_offset=page.next_offset,
+    )
+
+
+@router.post(
+    "/manage-tag",
+    expose_as_mcp_tool=True,
+    mcp_description=(
+        "Rename, merge or delete a tag. action=rename needs new_name (must not exist); "
+        "action=merge folds `name` into the existing tag new_name and removes `name`; "
+        "action=delete removes the tag from every item. Tags used by synced provider items "
+        "are refused: change those at the source."
+    ),
+)
+async def manage_tag(
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    action: Annotated[Literal["rename", "merge", "delete"], Body(embed=True)],
+    name: Annotated[str, Body(embed=True)],
+    new_name: Annotated[str | None, Body(None, embed=True)] = None,
+) -> TagManageResponse:
+    """Tag rename / merge / delete (multi-source deployments)."""
+    out = await agg.manage_tag(action, name, new_name)
+    return TagManageResponse(**out)
+
+
+# HTTP-only; tags are otherwise created by adding them to an item.
+@router.post("/create-tag")
+async def create_tag(
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+    name: Annotated[str, Body(embed=True)],
+) -> dict[str, Any]:
+    """Create an unused local tag (the name is normalised like any other tag)."""
+    require_scope("write")
+    tag, created = await agg.create_tag(name)
+    return {"name": tag.name, "created": created}
+
+
+# HTTP-only (folded into update_item on the MCP surface).
+@router.post("/add-tags")
+async def add_tags(
+    item_id: Annotated[str, Body(embed=True)],
+    tags: Annotated[list[str], Body(embed=True)],
+    svc: Annotated[WriteService, Depends(get_service)],
+) -> ItemResponse:
+    """Add tags to ``item_id``."""
+    return serialize_item(await svc.add_tags(as_item_id(item_id), list(tags)))
+
+
+# HTTP-only (folded into update_item on the MCP surface).
+@router.post("/remove-tags")
+async def remove_tags(
+    item_id: Annotated[str, Body(embed=True)],
+    tags: Annotated[list[str], Body(embed=True)],
+    svc: Annotated[WriteService, Depends(get_service)],
+) -> ItemResponse:
+    """Remove tags from ``item_id``."""
+    return serialize_item(await svc.remove_tags(as_item_id(item_id), list(tags)))
+
+
+__all__ = ["router"]

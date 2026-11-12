@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import asyncio
 
-from notesmcp.web.routes import events as routes_events
-from notesmcp.web.routes import webhooks as routes_webhooks
+from notesmcp.web.api import events as routes_events
+from notesmcp.web.api import webhooks as routes_webhooks
 
 
 def test_webhook_delivery_seen_lru_trim_keeps_newest_half() -> None:

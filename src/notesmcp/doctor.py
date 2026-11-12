@@ -26,7 +26,7 @@ def secret_fields() -> frozenset[str]:
     new source's token is redacted without anyone remembering to list it here.
     """
     from notesmcp.sources._registry import all_sources
-    from notesmcp.web.routes.settings.sources import _schema_for
+    from notesmcp.web.pages.settings.sources import _schema_for
 
     found = set(_GENERIC_SECRET_FIELDS)
     for entry in all_sources():

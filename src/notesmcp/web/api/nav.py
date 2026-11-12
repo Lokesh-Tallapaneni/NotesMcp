@@ -1,0 +1,24 @@
+"""Navigation read model: sidebar badges and per-source status."""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from veloce import APIRouter, Depends
+
+from notesmcp.aggregator import AggregatorService
+from notesmcp.web import task_views
+from notesmcp.web.deps import get_aggregator
+
+router = APIRouter(tags=["nav"])
+
+_Agg = Annotated[AggregatorService, Depends(get_aggregator)]
+
+
+@router.get("/nav-counts")
+async def api_nav_counts(agg: _Agg) -> dict[str, Any]:
+    """Sidebar badges and the per-source status list."""
+    return await task_views.nav_counts(agg)
+
+
+__all__ = ["router"]

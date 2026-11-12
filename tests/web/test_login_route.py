@@ -72,7 +72,7 @@ def test_logout_clears_cookie() -> None:
 
 
 def test_login_backoff_math() -> None:
-    from notesmcp.web.routes import settings as sroutes
+    from notesmcp.web.pages import settings as sroutes
 
     sroutes._LOGIN_FAILURES.clear()
     now = 100.0
@@ -89,7 +89,7 @@ def test_login_backoff_math() -> None:
 
 
 def test_login_loopback_never_throttled() -> None:
-    from notesmcp.web.routes import settings as sroutes
+    from notesmcp.web.pages import settings as sroutes
 
     # Empty IP is deliberately NOT loopback — a client with no peer info
     # shouldn't get a blank check on the login backoff.

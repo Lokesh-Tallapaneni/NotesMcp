@@ -18,7 +18,7 @@ from notesmcp.config import Settings
 from notesmcp.core.errors import NotConfiguredError, ReadOnlyError
 from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.credentials.store import CredentialStore
-from notesmcp.web.routes.state import set_due
+from notesmcp.web.api.state import set_due
 from tests.mcp_server._helpers import McpToolError, make_server, mcp_call
 
 

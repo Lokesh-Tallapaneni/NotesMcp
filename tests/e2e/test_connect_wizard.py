@@ -73,7 +73,7 @@ async def unlocked(
     async def fake_rebuild(name: str) -> None:
         return None
 
-    monkeypatch.setattr("notesmcp.web.routes.settings.api.trial_health_check", fake_trial)
+    monkeypatch.setattr("notesmcp.web.api.settings.trial_health_check", fake_trial)
     monkeypatch.setattr(svc, "sync_source", fake_sync)
     monkeypatch.setattr(svc, "rebuild_source", fake_rebuild)
     monkeypatch.setenv("NOTESMCP_MASTER_KEY", PASSPHRASE)

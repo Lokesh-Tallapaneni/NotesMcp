@@ -100,7 +100,7 @@ def test_source_save_runs_the_provider_check(
     async def unhealthy(name: str, creds: dict, *, cache: object) -> HealthCheck:
         return HealthCheck(healthy=False, latency_ms=3, exc_class="AuthError")
 
-    monkeypatch.setattr("notesmcp.web.routes.settings.api.trial_health_check", unhealthy)
+    monkeypatch.setattr("notesmcp.web.api.settings.trial_health_check", unhealthy)
     r = authed_client_unlocked.post("/api/settings/sources/local", json={"values": {}})
     assert r.status_code == 422 and "AuthError" in r.text
 
