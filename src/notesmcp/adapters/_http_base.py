@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Any, ClassVar
 
 import httpx
@@ -208,26 +208,40 @@ class HttpClientBase:
         *,
         expect: Collection[int] = (200,),
         what: str | None = None,
+        status_map: Mapping[int, Exception] | None = None,
         **request_kwargs: Any,
     ) -> Any:
-        """Issue a request, require one of ``expect`` as the status, and return the parsed body.
-
-        An unexpected status or a body that is not JSON raises ``AdapterError`` naming ``what``
-        (default: the path) and the upstream message, so every client reports these the same way.
-        """
+        """Issue a request and return its parsed body (see ``parse_json``)."""
         resp = await self._request(method, path, **request_kwargs)
-        label = what or path
+        return self.parse_json(resp, expect=expect, what=what or path, status_map=status_map)
+
+    def parse_json(
+        self,
+        resp: httpx.Response,
+        *,
+        expect: Collection[int] = (200,),
+        what: str,
+        status_map: Mapping[int, Exception] | None = None,
+    ) -> Any:
+        """Require one of ``expect`` as the status and return the parsed body.
+
+        ``status_map`` turns specific statuses into the caller's own exception (a 404 into
+        ``NotFoundError``). Any other unexpected status, or a body that is not JSON, raises
+        ``AdapterError`` naming ``what`` and the upstream message, so every client reports alike.
+        """
+        if status_map and resp.status_code in status_map:
+            raise status_map[resp.status_code]
         if resp.status_code not in expect:
             detail = extract_error_message(resp)
             raise AdapterError(
                 backend=self._BACKEND,
-                message=f"unexpected status {resp.status_code} for {label}: {detail}",
+                message=f"unexpected status {resp.status_code} for {what}: {detail}",
             )
         try:
             return resp.json()
         except ValueError as exc:
             raise AdapterError(
-                backend=self._BACKEND, message=f"{label} returned a body that is not JSON"
+                backend=self._BACKEND, message=f"{what} returned a body that is not JSON"
             ) from exc
 
     def _upstream_label(self) -> str:

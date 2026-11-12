@@ -339,17 +339,18 @@ class TodoistSource(BaseSource):
         resp = await self._client.request(
             "GET", "/api/v1/comments", params={"task_id": external_id, "limit": limit}
         )
-        if resp.status_code == 404:
-            raise NotFoundError(f"todoist task not found: {external_id}")
-        if resp.status_code != 200:
-            raise AdapterError(backend=self.name, message=f"comments failed: {resp.status_code}")
+        body = self._client.parse_json(
+            resp,
+            what="comments",
+            status_map={404: NotFoundError(f"todoist task not found: {external_id}")},
+        )
         return [
             Comment(
                 author=str(c.get("posted_by_id") or c.get("user_id") or "unknown"),
                 body=str(c.get("content") or ""),
                 created_at=str(c.get("posted_at") or ""),
             )
-            for c in resp.json().get("results", [])[:limit]
+            for c in body.get("results", [])[:limit]
         ]
 
     async def search_remote(self, text: str, limit: int) -> list[RemoteHit]:
@@ -363,8 +364,7 @@ class TodoistSource(BaseSource):
         resp = await self._client.request(
             "GET", "/api/v1/tasks/filter", params={"query": f"search: {text}", "limit": limit}
         )
-        if resp.status_code != 200:
-            raise AdapterError(backend=self.name, message=f"task search failed: {resp.status_code}")
+        body = self._client.parse_json(resp, what="task search")
         return [
             RemoteHit(
                 source=self.name,
@@ -372,18 +372,19 @@ class TodoistSource(BaseSource):
                 title=str(task.get("content") or ""),
                 url=f"https://todoist.com/showTask?id={task['id']}",
             )
-            for task in resp.json().get("results", [])[:limit]
+            for task in body.get("results", [])[:limit]
         ]
 
     async def import_remote(self, external_id: str) -> str:
         """Fetch one task and store it like a synced one; returns its id."""
         await self._ensure_open()
         resp = await self._client.request("GET", f"/api/v1/tasks/{external_id}")
-        if resp.status_code == 404:
-            raise NotFoundError(f"todoist task not found: {external_id}")
-        if resp.status_code != 200:
-            raise AdapterError(backend=self.name, message=f"fetch failed: {resp.status_code}")
-        await self._upsert_task(resp.json(), None)
+        task = self._client.parse_json(
+            resp,
+            what="task fetch",
+            status_map={404: NotFoundError(f"todoist task not found: {external_id}")},
+        )
+        await self._upsert_task(task, None)
         row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
         assert row is not None
         return str(row["id"])
