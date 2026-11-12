@@ -1,0 +1,86 @@
+"""Editing an item: parse and validate every supplied field, then apply the changes in order."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from notesmcp.core.dates import parse_when
+from notesmcp.core.errors import ValidationError
+from notesmcp.core.ids import as_item_id, as_project_id
+from notesmcp.core.models import Item
+from notesmcp.services.guards import require_aggregator
+from notesmcp.services.types import WriteService
+
+
+def parse_expected(value: str | None) -> datetime | None:
+    """Parse the caller's ``expected_updated_at`` (ISO 8601); bad input is a validation error."""
+    if value is None or value == "":
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValidationError(field="expected_updated_at", reason="must be ISO 8601") from exc
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _parse_due(due: str | None) -> datetime | None:
+    try:
+        return parse_when(due)
+    except ValueError as exc:
+        raise ValidationError(field="due", reason=str(exc)) from exc
+
+
+async def update_item_fields(
+    svc: WriteService,
+    item_id: str,
+    *,
+    title: str | None,
+    body: str | None,
+    is_task: bool | None,
+    due: str | None,
+    project_id: str | None,
+    parent_id: str | None,
+    add_tags: list[str] | None,
+    remove_tags: list[str] | None,
+    clear_due: bool,
+    clear_project: bool,
+    expected_updated_at: str | None,
+) -> Item:
+    """Change only the supplied fields of ``item_id`` and return the item as it now stands."""
+    iid = as_item_id(item_id)
+    # Empty string on due / project_id = "clear this field", per the tool
+    # description. Sugar for the explicit clear_due / clear_project booleans.
+    if due == "":
+        clear_due = True
+        due = None
+    if project_id == "":
+        clear_project = True
+        project_id = None
+    # Only call svc.update_item when a core field actually changed. Otherwise
+    # a tag-only edit against a remote item raises ReadOnlyError, and on
+    # ItemService it bumps updated_at spuriously (breaks order_by=updated).
+    # Parse before changing anything so a bad date cannot leave an edit half applied.
+    parsed_due = None if clear_due else _parse_due(due)
+    expected = parse_expected(expected_updated_at)
+    if expected is not None:
+        # Verify against the current row up front so a stale caller changes nothing at all.
+        agg = require_aggregator(svc, what="expected_updated_at")
+        await agg.update_item(
+            iid, title=title, body=body, is_task=is_task, expected_updated_at=expected
+        )
+    elif title is not None or body is not None or is_task is not None:
+        await svc.update_item(iid, title=title, body=body, is_task=is_task)
+    if due is not None or clear_due:
+        await svc.set_due(iid, parsed_due)
+    if project_id is not None or clear_project:
+        await svc.set_project(iid, None if clear_project else as_project_id(project_id))
+    if parent_id is not None:
+        await require_aggregator(svc, what="parent_id").set_parent(
+            iid, as_item_id(parent_id) if parent_id else None
+        )
+    if add_tags:
+        await svc.add_tags(iid, list(add_tags))
+    if remove_tags:
+        await svc.remove_tags(iid, list(remove_tags))
+    # Every change above is already persisted; return the item as it now stands.
+    return (await svc.get_item(iid)).item

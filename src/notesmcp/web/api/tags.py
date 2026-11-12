@@ -11,8 +11,8 @@ from notesmcp.core.ids import as_item_id
 from notesmcp.operations.serialization import serialize_item
 from notesmcp.security.scope import require_scope
 from notesmcp.services.insights import tag_counts
+from notesmcp.services.pagination import clip_offset, paged_window
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
-from notesmcp.web.pagination import clip_offset, paged_window
 from notesmcp.web.schemas import (
     ItemResponse,
     TagCountResponse,

@@ -9,8 +9,8 @@ from veloce import APIRouter, Body, Depends
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
+from notesmcp.services.pagination import clip_offset
 from notesmcp.web.deps import get_aggregator
-from notesmcp.web.pagination import clip_offset
 from notesmcp.web.schemas import (
     LinkedItemResponse,
     LinkOkResponse,

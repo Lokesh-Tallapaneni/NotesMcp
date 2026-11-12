@@ -1,0 +1,131 @@
+"""Filtered, cursor-paged item listing."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import cast
+
+from notesmcp.core.dates import parse_when
+from notesmcp.core.errors import ValidationError
+from notesmcp.core.ids import TagId, as_project_id
+from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Order, OrderBy
+from notesmcp.services.guards import require_aggregator
+from notesmcp.services.pagination import clip_limit, clip_offset, decode_cursor, encode_cursor
+from notesmcp.services.types import WriteService
+
+
+@dataclass(frozen=True, slots=True)
+class ItemPage:
+    """One page of items plus how to fetch the next."""
+
+    items: list[Item]
+    has_more: bool
+    next_offset: int | None
+    next_cursor: str | None
+
+
+def validate_order(order_by: str, order: str) -> tuple[OrderBy, Order]:
+    """Validate wire order params against the allowed literals (422 on bad input)."""
+    if order_by not in ORDER_BY_COLUMN:
+        raise ValidationError(field="order_by", reason=f"must be one of {sorted(ORDER_BY_COLUMN)}")
+    if order not in ORDER_DIRECTION:
+        raise ValidationError(field="order", reason=f"must be one of {sorted(ORDER_DIRECTION)}")
+    return cast(OrderBy, order_by), cast(Order, order)
+
+
+def sort_value(item: Item, order_by: str) -> str:
+    """The stored sort key of ``item`` for the given ordering (empty for a missing due date)."""
+    value = {
+        "created": item.created_at,
+        "updated": item.updated_at,
+        "due": item.due_at,
+        "title": item.title,
+    }[order_by]
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else value.isoformat()
+
+
+async def find_items_page(
+    svc: WriteService,
+    *,
+    project_id: str | None,
+    tag_ids: list[str] | None,
+    is_task: bool | None,
+    done: bool | None,
+    due_before: str | None,
+    due_after: str | None,
+    include_snoozed: bool,
+    include_archived: bool,
+    ready_only: bool,
+    limit: int,
+    offset: int,
+    order_by: str,
+    order: str,
+    source: str | None,
+    cursor: str | None,
+    no_project: bool,
+    assigned_to_me: bool | None,
+    updated_before: str | None,
+    created_after: str | None,
+    done_after: str | None,
+    has_due: bool | None,
+) -> ItemPage:
+    """Validate the filters, run the query and work out the next page."""
+    multi_source_only = {
+        "assigned_to_me": assigned_to_me,
+        "updated_before": updated_before,
+        "created_after": created_after,
+        "done_after": done_after,
+        "has_due": has_due,
+    }
+    for name, value in multi_source_only.items():
+        if value is not None:
+            require_aggregator(svc, what=f"the {name} filter")
+    offset = clip_offset(offset)
+    limit = clip_limit(limit)
+    validated_order_by, validated_order = validate_order(order_by, order)
+    after = decode_cursor(cursor, validated_order_by, validated_order) if cursor else None
+    query = ItemQuery(
+        project_id=as_project_id(project_id),
+        tag_ids=frozenset(TagId(t) for t in (tag_ids or ())),
+        is_task=is_task,
+        done=done,
+        due_before=parse_when(due_before) if due_before else None,
+        due_after=parse_when(due_after) if due_after else None,
+        include_snoozed=include_snoozed,
+        include_archived=include_archived,
+        ready_only=ready_only,
+        no_project=no_project,
+        assigned_to_me=assigned_to_me,
+        updated_before=parse_when(updated_before) if updated_before else None,
+        created_after=parse_when(created_after) if created_after else None,
+        done_after=parse_when(done_after) if done_after else None,
+        has_due=has_due,
+        limit=limit + 1,  # one extra row tells us whether another page exists
+        offset=0 if after else offset,
+        order_by=validated_order_by,
+        order=validated_order,
+        after=after,
+    )
+    if after is not None:
+        require_aggregator(svc, what="cursor paging")
+    fetched = await svc.find_items(query, source=source)
+    has_more = len(fetched) > limit
+    items = fetched[:limit]
+    next_cursor = (
+        encode_cursor(
+            validated_order_by,
+            validated_order,
+            sort_value(items[-1], validated_order_by),
+            str(items[-1].id),
+        )
+        if has_more
+        else None
+    )
+    return ItemPage(
+        items=items,
+        has_more=has_more,
+        next_offset=(offset + len(items)) if has_more else None,
+        next_cursor=next_cursor,
+    )

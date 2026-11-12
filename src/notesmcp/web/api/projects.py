@@ -11,8 +11,8 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.operations.serialization import serialize_project
 from notesmcp.services import projects as projects_service
+from notesmcp.services.pagination import clip_limit, clip_offset, paged_window
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
-from notesmcp.web.pagination import clip_limit, clip_offset, paged_window
 from notesmcp.web.schemas import OkResponse, ProjectResponse, ProjectsListResponse
 
 router = APIRouter(prefix="/projects", tags=["projects"])
