@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.filtering import SearchFilters
+from notesmcp.core.models import ItemQuery
 
 __all__ = ["ParsedQuery", "parse_search_query"]
 
@@ -57,13 +57,13 @@ class ParsedQuery:
             or self.due
         )
 
-    def to_filters(self, now: datetime, *, stale_days: int = 14) -> SearchFilters:
+    def to_filters(self, now: datetime, *, stale_days: int = 14) -> ItemQuery:
         """The structured part of the query as search filters, with dates relative to ``now``."""
         flags = self.flags
         due = self.due
         day = now.replace(hour=0, minute=0, second=0, microsecond=0)
         window = due in {"today", "week"}
-        filters = SearchFilters(
+        filters = ItemQuery(
             project_name=self.project,
             tags=(*self.tags, *(("doing",) if "doing" in flags else ())),
             done=True if "done" in flags else False if "open" in flags else None,
@@ -81,9 +81,7 @@ class ParsedQuery:
         )
         if "stale" in flags:
             filters = filters.merge(
-                SearchFilters(
-                    is_task=True, done=False, updated_before=now - timedelta(days=stale_days)
-                )
+                ItemQuery(is_task=True, done=False, updated_before=now - timedelta(days=stale_days))
             )
         return filters
 

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import aiosqlite
 
 from notesmcp.cache._types import FtsStatus, search_filters_sql
-from notesmcp.core.filtering import SearchFilters
+from notesmcp.core.models import ItemQuery
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +96,7 @@ class SearchMixin:
         limit: int = 50,
         offset: int = 0,
         source: str | None = None,
-        filters: SearchFilters | None = None,
+        filters: ItemQuery | None = None,
     ) -> list[dict[str, Any]]:
         """Relevance-ranked search over title, body, ids, tags, project and provider metadata.
 
@@ -118,7 +118,7 @@ class SearchMixin:
         limit: int = 50,
         offset: int = 0,
         source: str | None = None,
-        filters: SearchFilters | None = None,
+        filters: ItemQuery | None = None,
     ) -> list[tuple[dict[str, Any], str]]:
         """Like :meth:`search_item_rows` but also returns a highlighted snippet.
 
@@ -152,7 +152,7 @@ class SearchMixin:
         limit: int,
         offset: int,
         source: str | None,
-        filters: SearchFilters | None,
+        filters: ItemQuery | None,
     ) -> list[tuple[dict[str, Any], str]]:
         sanitized = _fts_query(text)
         if not sanitized:
@@ -208,7 +208,7 @@ class SearchMixin:
         limit: int,
         source: str | None,
         offset: int = 0,
-        filters: SearchFilters | None = None,
+        filters: ItemQuery | None = None,
         title_only: bool = False,
         exclude_ids: Collection[str] = (),
     ) -> list[dict[str, Any]]:

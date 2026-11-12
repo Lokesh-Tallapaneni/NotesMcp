@@ -17,7 +17,7 @@ from notesmcp.aggregator._row import (
     row_to_tag,
 )
 from notesmcp.aggregator.provider import SourceCard
-from notesmcp.cache.unified import NO_LIMIT, SearchFilters
+from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, TagId
@@ -255,8 +255,8 @@ class ViewsCollaborator:
         return [row_to_tag(r) for r in rows]
 
     def _resolve_search(
-        self, text: str, source: str | None, filters: SearchFilters | None
-    ) -> tuple[str, str | None, SearchFilters | None]:
+        self, text: str, source: str | None, filters: ItemQuery | None
+    ) -> tuple[str, str | None, ItemQuery | None]:
         """Apply the shared query syntax: ``is:open #tag project:X`` become SQL filters.
 
         Every entry point (MCP search, console, command palette) goes through here, so the same
@@ -276,7 +276,7 @@ class ViewsCollaborator:
         *,
         offset: int = 0,
         source: str | None = None,
-        filters: SearchFilters | None = None,
+        filters: ItemQuery | None = None,
     ) -> list[Item]:
         text, source, filters = self._resolve_search(text, source, filters)
         rows = await self._cache.search_item_rows(
@@ -291,7 +291,7 @@ class ViewsCollaborator:
         *,
         offset: int = 0,
         source: str | None = None,
-        filters: SearchFilters | None = None,
+        filters: ItemQuery | None = None,
     ) -> list[SearchHit]:
         text, source, filters = self._resolve_search(text, source, filters)
         pairs = await self._cache.search_items_with_snippets(

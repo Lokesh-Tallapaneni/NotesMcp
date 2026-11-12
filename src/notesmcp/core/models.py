@@ -1,7 +1,7 @@
 """Frozen domain value objects and query parameter container."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
@@ -194,6 +194,27 @@ class ItemLink:
     created_at: datetime
 
 
+_FILTER_FIELDS = (
+    "is_task",
+    "done",
+    "no_project",
+    "assigned_to_me",
+    "ready_only",
+    "updated_before",
+    "project_name",
+    "tags",
+    "blocked",
+    "assignee",
+    "item_type",
+    "state",
+    "overdue_before",
+    "due_from",
+    "due_until",
+    "no_due",
+    "snoozed_after",
+)
+
+
 @dataclass(slots=True, frozen=True)
 class ItemQuery:
     """Parameters for filtering and paginating items."""
@@ -217,12 +238,39 @@ class ItemQuery:
     updated_before: datetime | None = None
     created_after: datetime | None = None
     has_due: bool | None = None
+    # Search-language filters (named, not id-based); only the unified cache evaluates them.
+    project_name: str | None = None
+    tags: tuple[str, ...] = ()
+    blocked: bool = False
+    assignee: str | None = None
+    item_type: str | None = None
+    state: str | None = None
+    overdue_before: datetime | None = None
+    due_from: datetime | None = None
+    due_until: datetime | None = None
+    no_due: bool = False
+    snoozed_after: datetime | None = None
     # Keyset cursor: (sort value, id) of the last row already seen, in the query ordering.
     after: tuple[str, str] | None = None
     limit: int = 100
     offset: int = 0
     order_by: OrderBy = "updated"
     order: Order = "desc"
+
+    def merge(self, other: "ItemQuery | None") -> "ItemQuery":
+        """Combine filters (``other`` wins where both are set); paging stays from ``self``."""
+        if other is None:
+            return self
+        merged: dict[str, Any] = {}
+        for name in _FILTER_FIELDS:
+            mine, theirs = getattr(self, name), getattr(other, name)
+            if name == "tags":
+                merged[name] = tuple(dict.fromkeys((*mine, *theirs)))
+            elif isinstance(mine, bool):
+                merged[name] = mine or theirs
+            else:
+                merged[name] = theirs if theirs is not None else mine
+        return replace(self, **merged)
 
     def row_filters(self) -> dict[str, Any]:
         """Keyword arguments for ``UnifiedCache.find_item_rows``: the one place fields map."""
@@ -243,6 +291,17 @@ class ItemQuery:
             "updated_before": self.updated_before,
             "created_after": self.created_after,
             "has_due": self.has_due,
+            "project_name": self.project_name,
+            "tags": self.tags,
+            "blocked": self.blocked,
+            "assignee": self.assignee,
+            "item_type": self.item_type,
+            "state": self.state,
+            "overdue_before": self.overdue_before,
+            "due_from": self.due_from,
+            "due_until": self.due_until,
+            "no_due": self.no_due,
+            "snoozed_after": self.snoozed_after,
             "after": self.after,
             "limit": self.limit,
             "offset": self.offset,
