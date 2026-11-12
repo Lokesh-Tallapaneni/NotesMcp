@@ -209,6 +209,17 @@ async def api_project_view(agg: _Agg, project_id: str) -> dict[str, Any]:
     return await task_views.project_view(agg, project_id)
 
 
+@router.get("/api/sync-rules")
+async def api_sync_rules(agg: _Agg) -> dict[str, Any]:
+    """How syncing is configured (read-only; changed with NOTESMCP_* settings)."""
+    settings = agg.settings
+    return {
+        "interval_secs": settings.background_sync_interval_secs,
+        "background_sync": settings.stdio_background_sync,
+        "env_var": "NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS",
+    }
+
+
 @router.get("/api/today-view")
 async def api_today_view(agg: _Agg) -> dict[str, Any]:
     """Everything the Today page renders."""

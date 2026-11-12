@@ -151,8 +151,8 @@
   /* ---------------- sources ---------------- */
   var NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", local: "Local notes" };
   function loadSources() {
-    return NM.api("/api/sources").then(function (d) {
-      var rows = d.sources;
+    return Promise.all([NM.api("/api/sources"), NM.api("/api/sync-rules")]).then(function (r) {
+      var d = r[0], rules = r[1], rows = d.sources;
       var need = rows.filter(function (s) { return s.is_remote && (s.unconfigured || s.health !== "green"); });
       $("sub").textContent = "Where your work comes from. A source only counts as synced after a successful sync, not just an attempt.";
       var banner = need.length ? '<div class="agent-note" style="background:color-mix(in srgb,var(--wait) 14%,var(--surface));margin-bottom:16px" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + need.map(function (s) { return NM.esc(NAMES[s.name] || s.name) + (s.unconfigured ? " was added but never set up." : s.health === "red" ? " stopped syncing." : " data is old."); }).join(" ") + "</div></div>" : "";
@@ -165,7 +165,9 @@
         var act = !s.is_remote ? "" : s.unconfigured ? '<a class="btn" href="/settings/connect">Finish setup</a>' : s.health === "red" ? '<a class="btn primary" href="/settings/connect">Reconnect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>';
         return "<tr><td><div style='display:flex;gap:12px;align-items:center'><span class='src-tag' style='min-width:36px;padding:8px 6px;font-size:12px;border-style:" + (s.unconfigured ? "dashed" : "solid") + "'>" + NM.srcCode(s.name) + "</span><div><div style='font-weight:500'>" + NM.esc(NAMES[s.name] || s.name) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + s.items_total + " items</div></div></div></td><td><span class='" + color + "' style='display:inline-flex;gap:6px;align-items:center;font-weight:500'>" + NM.status(shape) + state + "</span></td><td>" + good + "</td><td>" + attempt + '</td><td style="text-align:right">' + act + "</td></tr>";
       }).join("") + "</tbody></table>";
-      host.innerHTML = banner + table;
+      var every = rules.interval_secs % 60 === 0 ? rules.interval_secs / 60 + " minute" + (rules.interval_secs === 60 ? "" : "s") : rules.interval_secs + " seconds";
+      var card = '<section class="panel" style="padding:16px 20px;margin-top:20px;max-width:520px" aria-labelledby="h-rules"><h2 class="h2" id="h-rules">Sync rules</h2><dl style="margin:12px 0 0"><dt class="meta">Sync every</dt><dd style="margin:0 0 12px"><b>' + NM.esc(every) + '</b></dd><dt class="meta">Background sync</dt><dd style="margin:0"><b>' + (rules.background_sync ? "On" : "Off") + '</b></dd></dl><p class="meta" style="margin-top:12px">Set with <span class="mono">' + NM.esc(rules.env_var) + "</span>; restart to apply.</p></section>";
+      host.innerHTML = banner + table + card;
     });
   }
 

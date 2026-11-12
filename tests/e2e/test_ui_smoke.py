@@ -1887,3 +1887,20 @@ async def test_agents_page_shows_the_thread_and_reports_when_nobody_can_receive(
     assert str(out["bodies"]).index("watch Payments") < str(out["bodies"]).index(
         "finance signs off"
     )
+
+
+def _sync_rules_card(seeded: Seeded) -> str:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/sources")
+        card = page.locator("section[aria-labelledby='h-rules']")
+        card.wait_for()
+        text = card.inner_text()
+        browser.close()
+    return text
+
+
+async def test_sources_page_shows_the_sync_rules_card(seeded: Seeded) -> None:
+    text = await asyncio.to_thread(_in_browser_thread, lambda: _sync_rules_card(seeded))
+    assert "Sync every" in text and "NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS" in text
