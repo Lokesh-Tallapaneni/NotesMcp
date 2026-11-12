@@ -595,6 +595,11 @@ kbd {
   background: var(--surface);
   text-decoration: none;
 }
+body.v3 .chip[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
 table.grid {
   width: 100%;
   border-collapse: collapse;

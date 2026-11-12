@@ -534,3 +534,47 @@ async def test_phones_get_a_tab_bar_and_add_button_desktops_do_not(seeded: Seede
     assert out["current"] == "Tasks" and out["fab"] is True and out["quick_add"] is True
     assert out["after_nav"] == "map"
     assert out["desktop_tabbar"] is False and out["desktop_fab"] is False
+
+
+def _filter_sheet(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        phone = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
+        phone.goto(f"{seeded.base_url}/tasks")
+        phone.wait_for_selector(".task[data-id]")
+        out["button"] = phone.locator("#open-sheet").is_visible()
+        out["inline_group"] = phone.locator("#group").is_visible()
+        out["sheet_closed"] = phone.locator("#sheet").is_visible()
+        phone.locator("#open-sheet").click()
+        phone.locator("#sheet[open]").wait_for()
+        out["sections"] = phone.locator(".sheet-sec h3").all_inner_texts()
+        out["heads_before"] = phone.locator(".group-head").all_inner_texts()
+        phone.locator("[data-sheet-g=status]").click()
+        out["pressed"] = phone.locator("[data-sheet-g=status]").get_attribute("aria-pressed")
+        out["heads_after"] = phone.locator(".group-head").all_inner_texts()
+        phone.locator("[data-sheet-o=title]").click()
+        out["titles"] = phone.locator(
+            ".task[data-id] a.title, .task[data-id] .t-title"
+        ).all_inner_texts()
+        phone.locator("[data-sheet-s=local]").click()
+        out["after_source"] = phone.locator(".task[data-id]").count()
+        phone.locator("#sheet-done").click()
+        phone.locator("#sheet").wait_for(state="hidden")
+        out["closed"] = not phone.locator("#sheet").is_visible()
+        desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        desktop.goto(f"{seeded.base_url}/tasks")
+        desktop.wait_for_selector(".task[data-id]")
+        out["desktop_button"] = desktop.locator("#open-sheet").is_visible()
+        out["desktop_group"] = desktop.locator("#group").is_visible()
+        browser.close()
+    return out
+
+
+async def test_phones_filter_and_group_tasks_from_a_bottom_sheet(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _filter_sheet(seeded))
+    assert out["button"] is True and out["inline_group"] is False and out["sheet_closed"] is False
+    assert out["sections"] == ["Group by", "Order", "Source"]
+    assert out["pressed"] == "true" and out["heads_before"] != out["heads_after"]
+    assert out["after_source"] == 3 and out["closed"] is True
+    assert out["desktop_button"] is False and out["desktop_group"] is True
