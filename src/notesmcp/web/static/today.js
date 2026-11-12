@@ -81,6 +81,10 @@
     $("snz").innerHTML = d.back_from_snooze.length ? d.back_from_snooze.map(function (t) {
       return '<div class="row" style="min-height:44px">' + NM.status("open") + '<a class="title grow" href="/item/' + t.id + '">' + NM.esc(t.title) + "</a></div>";
     }).join("") : empty("Nothing woke up today.");
+
+    $("pin").innerHTML = d.pinned_notes.length ? d.pinned_notes.map(function (n) {
+      return '<div class="row" style="min-height:44px"><div class="grow"><a class="title" href="/notes?note=' + n.id + '">' + NM.esc(n.title || "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
+    }).join("") : empty("Pin a note to keep it here.");
   }
 
   function load() {

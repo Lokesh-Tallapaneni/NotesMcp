@@ -193,7 +193,18 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
         "back_from_snooze": [
             {"id": str(r["id"]), "title": r["title"], "source": r["source"]} for r in snoozed_back
         ],
+        "pinned_notes": await _pinned_notes(agg),
     }
+
+
+async def _pinned_notes(agg: AggregatorService) -> list[dict[str, Any]]:
+    ids = await agg.cache.list_pinned_ids()
+    rows = {str(r["id"]): r for r in await agg.cache.get_item_rows_by_ids(ids)}
+    return [
+        {"id": i, "title": rows[i]["title"], "updated_at": rows[i]["updated_at"]}
+        for i in ids
+        if i in rows and not rows[i]["archived"]
+    ]
 
 
 async def nav_counts(agg: AggregatorService) -> dict[str, Any]:

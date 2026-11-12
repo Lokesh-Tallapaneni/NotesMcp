@@ -62,3 +62,22 @@ def test_a_read_only_key_can_list_but_not_change_pins(client: TestClient) -> Non
     assert client.post(f"/api/items/{note}/pin", json={}, headers=reader).status_code == 403
     assert client.get("/api/pinned", headers=reader).status_code == 200
     assert _pinned(client) == []
+
+
+def _today_pinned(client: TestClient) -> list[str]:  # noqa: F811
+    return [n["title"] for n in client.get("/api/today-view", headers=H).json()["pinned_notes"]]
+
+
+def test_today_lists_pinned_notes_most_recent_first(client: TestClient) -> None:  # noqa: F811
+    assert _today_pinned(client) == []
+    first, second = _note(client, "First"), _note(client, "Second")
+    client.post(f"/api/items/{first}/pin", json={}, headers=H)
+    client.post(f"/api/items/{second}/pin", json={}, headers=H)
+    assert _today_pinned(client) == ["Second", "First"]
+
+
+def test_today_leaves_out_pinned_notes_that_were_archived(client: TestClient) -> None:  # noqa: F811
+    note = _note(client, "Gone")
+    client.post(f"/api/items/{note}/pin", json={}, headers=H)
+    client.post(f"/api/items/{note}/archive", json={}, headers=H)
+    assert _today_pinned(client) == []
