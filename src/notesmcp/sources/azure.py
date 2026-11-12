@@ -300,11 +300,7 @@ class AzureSource(BaseSource):
             json={"text": body},
             params={"api-version": "7.1-preview.4"},
         )
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"azure comment failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "azure comment")
 
     async def set_assignee(
         self, *, external_id: str, external_url: str | None, assignee: str | None
@@ -357,11 +353,7 @@ class AzureSource(BaseSource):
     async def _read_tags(self, external_id: str) -> list[str]:
         await self._ensure_open()
         resp = await self._client.get(f"/wit/workitems/{external_id}?fields=System.Tags")
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"azure work item fetch failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "azure work item fetch")
         raw = ((resp.json() or {}).get("fields") or {}).get("System.Tags") or ""
         return [t.strip() for t in str(raw).split(";") if t.strip()]
 
@@ -388,11 +380,7 @@ class AzureSource(BaseSource):
     async def _patch_workitem(self, external_id: str, ops: list[dict[str, Any]]) -> None:
         await self._ensure_open()
         resp = await self._client.patch_json_patch(f"/wit/workitems/{external_id}", ops=ops)
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"azure work item update failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "azure work item update")
 
     # Internal helpers ---------------------------------------------------
 

@@ -171,21 +171,13 @@ class TodoistSource(BaseSource):
         """Close (complete) the Todoist task."""
         await self._ensure_open()
         resp = await self._client.request("POST", f"/api/v1/tasks/{external_id}/close")
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"todoist task close failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "todoist task close")
 
     async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
         """Reopen the Todoist task."""
         await self._ensure_open()
         resp = await self._client.request("POST", f"/api/v1/tasks/{external_id}/reopen")
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"todoist task reopen failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "todoist task reopen")
 
     async def set_due(
         self, *, external_id: str, external_url: str | None, due_at: datetime | None
@@ -202,11 +194,7 @@ class TodoistSource(BaseSource):
         else:
             payload = {"due_date": None, "due_datetime": None, "due_string": None}
         resp = await self._client.request("POST", f"/api/v1/tasks/{external_id}", json=payload)
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"todoist task update failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "todoist task update")
 
     async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
         """Add a comment to the Todoist task."""
@@ -218,11 +206,7 @@ class TodoistSource(BaseSource):
             "/api/v1/comments",
             json={"task_id": external_id, "content": body},
         )
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"todoist comment failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "todoist comment")
 
     async def set_assignee(
         self, *, external_id: str, external_url: str | None, assignee: str | None
@@ -240,11 +224,7 @@ class TodoistSource(BaseSource):
             f"/api/v1/tasks/{external_id}",
             json={"responsible_uid": uid},
         )
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"todoist assignee update failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "todoist assignee update")
 
     async def set_remote_status(
         self, *, external_id: str, external_url: str | None, status: str
@@ -274,11 +254,7 @@ class TodoistSource(BaseSource):
 
     async def _read_task_labels(self, task_id: str) -> list[str]:
         resp = await self._client.request("GET", f"/api/v1/tasks/{task_id}")
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"todoist task fetch failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "todoist task fetch")
         labels = resp.json().get("labels") or []
         return [str(x) for x in labels]
 
@@ -286,11 +262,7 @@ class TodoistSource(BaseSource):
         resp = await self._client.request(
             "POST", f"/api/v1/tasks/{task_id}", json={"labels": labels}
         )
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend=_BACKEND,
-                message=f"todoist label update failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "todoist label update")
 
     async def close(self) -> None:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""
