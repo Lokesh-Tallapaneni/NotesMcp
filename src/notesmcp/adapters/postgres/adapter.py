@@ -10,6 +10,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
+from notesmcp.adapters._migrations import pending_migrations
 from notesmcp.adapters.postgres._row import item_to_params, row_to_item, row_to_project, row_to_tag
 from notesmcp.core.errors import AdapterError, ConflictError, CycleError, NotFoundError
 from notesmcp.core.ids import ItemId, ProjectId, TagId, new_tag_id
@@ -72,10 +73,7 @@ class PostgresAdapter:
                 await cur.execute("SELECT version FROM _schema_version")
                 rows = await cur.fetchall()
                 applied = {row["version"] for row in rows}  # type: ignore[call-overload]
-            for migration in sorted(_MIGRATIONS_DIR.glob("*.sql")):
-                version = int(migration.stem.split("_", 1)[0])
-                if version in applied:
-                    continue
+            for version, migration in pending_migrations(_MIGRATIONS_DIR, applied):
                 sql = migration.read_text(encoding="utf-8")
                 try:
                     async with conn.transaction():
