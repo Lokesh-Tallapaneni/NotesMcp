@@ -100,10 +100,21 @@
   }
 
   function load() {
-    return NM.api("/api/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); loadComments(); NM.api("/api/items/" + id + "/history?limit=20").then(function (h) {
-      $("hist").innerHTML = h.changes.length ? h.changes.map(function (c) { return '<div class="hist">' + who(c.actor) + "<div><b>" + NM.esc(c.actor === "local" ? "You" : c.actor) + "</b> " + NM.esc(OPS[c.op] || c.op) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">No changes recorded.</p>';
-    }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });
+    return NM.api("/api/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); loadComments(); NM.api("/api/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });
   }
+
+  var changes = [], histFilter = "all";
+  function paintHistory() {
+    var shown = changes.filter(function (c) { var mine = c.actor === "local" || c.actor === "web"; return histFilter === "all" || (histFilter === "people") === mine; });
+    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c.actor) + "<div><b>" + NM.esc(c.actor === "local" ? "You" : c.actor) + "</b> " + NM.esc(OPS[c.op] || c.op) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-hist]");
+    if (!t) return;
+    histFilter = t.getAttribute("data-hist");
+    document.querySelectorAll("[data-hist]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === t)); });
+    paintHistory();
+  });
 
   function save(body, ok) {
     $("err").textContent = "";
