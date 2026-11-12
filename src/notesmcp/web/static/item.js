@@ -18,6 +18,9 @@
     document.title = it.title + " · NotesMCP";
     $("title").value = it.title; $("title").disabled = !local;
     $("title-h").textContent = it.title;
+    var an = $("archived-note");
+    an.hidden = !it.archived;
+    an.innerHTML = it.archived ? '<span><b>Archived.</b> Hidden from views and search; this page is read only until you restore it.</span><button type="button" class="btn" data-do="restore">Restore</button>' : "";
     $("title-st").innerHTML = NM.status(v.status);
     $("crumbs").innerHTML = (v.project_name ? NM.esc(v.project_name) + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + a.id + '">' + NM.esc(a.title) + "</a> › "; }).join("") + "<b>" + NM.esc(it.title) + "</b>";
     var statusText = { overdue: v.days_overdue + " days overdue", waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];

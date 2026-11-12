@@ -696,3 +696,51 @@ async def test_a_note_can_be_edited_in_place_with_conflict_protection(seeded: Se
     assert out["empty_title"] == "Title cannot be empty."
     assert out["heading"] == "Plan" and out["stored"] == ("Final", "## Plan\n\nship it")
     assert out["conflict"] is True and out["after_cancel"] == "someone else"
+
+
+def _states(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        made = page.request.post(f"{base}/api/items", data={"title": "Old"}, headers=hdr).json()[
+            "id"
+        ]
+        page.request.post(f"{base}/api/items/{made}/archive", data={}, headers=hdr)
+        page.goto(f"{base}/item/{made}")
+        page.locator("#archived-note").wait_for()
+        out["archived_text"] = page.locator("#archived-note").inner_text()
+        page.locator("#archived-note").get_by_role("button", name="Restore").click()
+        page.locator("#archived-note").wait_for(state="hidden")
+        archived = page.request.get(f"{base}/api/items/{made}", headers=hdr).json()["item"][
+            "archived"
+        ]
+        out["restored"] = archived is False
+        page.goto(f"{base}/today")
+        out["offline_hidden"] = not page.locator("#offline").is_visible()
+        ctx.set_offline(True)
+        page.evaluate("window.dispatchEvent(new Event('offline'))")
+        page.locator("#offline").wait_for()
+        out["offline_text"] = page.locator("#offline").inner_text()
+        ctx.set_offline(False)
+        page.locator("#offline").wait_for(state="hidden")
+        out["back_online"] = True
+        page.evaluate("window.dispatchEvent(new Event('offline'))")
+        page.locator("#offline").wait_for()
+        page.get_by_role("button", name="Retry").click()
+        page.locator("#offline").wait_for(state="hidden")
+        out["retry_works"] = True
+        browser.close()
+    return out
+
+
+async def test_archived_items_and_offline_say_what_happened_and_offer_the_next_step(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _states(seeded))
+    assert "Archived." in str(out["archived_text"]) and out["restored"] is True
+    assert out["offline_hidden"] is True and "You're offline." in str(out["offline_text"])
+    assert out["back_online"] is True and out["retry_works"] is True

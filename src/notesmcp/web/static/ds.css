@@ -28,6 +28,7 @@
   --t-fast: 120ms;
   --t-base: 180ms;
   --t-slow: 240ms;
+  --t-hold: 600ms;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --sidebar-w: 248px;
 }
