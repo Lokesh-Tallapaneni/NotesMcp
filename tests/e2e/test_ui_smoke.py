@@ -2695,3 +2695,77 @@ async def test_a_filter_that_matches_nothing_says_which_filters_and_clears_them(
     out = await asyncio.to_thread(_in_browser_thread, lambda: _filter_empty(seeded))
     assert "Filters: “zzzqqq”" in str(out["text"])
     assert out["restored"] is True and out["input_cleared"] is True
+
+
+def _quick_add(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/today")
+        page.locator("#act").wait_for()
+        page.keyboard.press("c")
+        dialog = page.get_by_role("dialog", name="New item")
+        dialog.wait_for()
+        title = dialog.get_by_label("Title")
+        title.fill("Call Sam fri #payments")
+        dialog.locator("#ni-chips .chip", has_text="Due").wait_for()
+        out["chips"] = dialog.locator("#ni-chips").inner_text()
+        dialog.get_by_role("button", name="Undo tag payments").click()
+        page.wait_for_timeout(300)
+        out["after_undo"] = dialog.locator("#ni-chips").inner_text()
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        page.keyboard.press("c")
+        dialog.wait_for()
+        dialog.get_by_label("Title").fill("Call Sam fri #payments")
+        dialog.locator("#ni-chips .chip", has_text="Tag").wait_for()
+        dialog.get_by_role("button", name="Create").click()
+        page.locator(".toast.show", has_text="Created").wait_for()
+        found = page.request.post(f"{base}/api/find-items?limit=200", data={}, headers=hdr).json()[
+            "items"
+        ]
+        made = next(i for i in found if i["title"] == "Call Sam")
+        out["due_set"] = made["due_at"] is not None
+        out["tag"] = page.request.get(f"{base}/api/items/{made['id']}", headers=hdr).json()[
+            "tag_names"
+        ]
+        page.keyboard.press("c")
+        dialog.wait_for()
+        dialog.get_by_label("Title").fill("Plain thing with no hints")
+        out["no_chips"] = dialog.locator("#ni-chips").is_hidden()
+        browser.close()
+    return out
+
+
+async def test_quick_add_reads_dates_and_tags_and_each_can_be_undone(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _quick_add(seeded))
+    assert "Due" in str(out["chips"]) and "Tag payments" in str(out["chips"])
+    assert "Tag" not in str(out["after_undo"]) and "Due" in str(out["after_undo"])
+    assert out["due_set"] is True and out["tag"] == ["payments"] and out["no_chips"] is True, out
+
+
+def _today_capture(seeded: Seeded) -> dict[str, object]:
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/today")
+        page.get_by_label("Quick capture").locator("input").fill("Pay rent tomorrow #home")
+        page.keyboard.press("Enter")
+        page.locator(".toast.show", has_text="Captured").wait_for()
+        items = page.request.post(f"{base}/api/find-items?limit=200", data={}, headers=hdr).json()[
+            "items"
+        ]
+        made = next(i for i in items if i["title"] == "Pay rent")
+        tags = page.request.get(f"{base}/api/items/{made['id']}", headers=hdr).json()["tag_names"]
+        browser.close()
+    return {"due": made["due_at"] is not None, "tags": tags}
+
+
+async def test_the_today_capture_box_reads_a_due_day_and_tags(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _today_capture(seeded))
+    assert out == {"due": True, "tags": ["home"]}

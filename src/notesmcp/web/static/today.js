@@ -123,9 +123,12 @@
     e.preventDefault();
     var raw = $("capture-input").value.trim();
     if (!raw) return;
-    var tags = (raw.match(/#[\w-]+/g) || []).map(function (t) { return t.slice(1); });
-    var title = raw.replace(/#[\w-]+/g, "").replace(/\s+/g, " ").trim() || raw;
-    NM.api("/api/items", { body: { title: title, tags: tags, is_task: true } }).then(function (it) {
+    var p = NM.parseCapture(raw), title = p.title || raw;
+    (p.dateWord ? NM.dateFor(p.dateWord) : Promise.resolve(null)).then(function (d) {
+      return NM.api("/api/items", { body: { title: title, tags: p.tags, is_task: true } }).then(function (made) {
+        return d ? NM.api("/api/items/" + made.id, { method: "PATCH", body: { due: d.iso } }) : made;
+      });
+    }).then(function (it) {
       $("capture-input").value = "";
       NM.toast('Captured "' + it.title + '"', function () { NM.api("/api/items/" + it.id + "/archive", { body: {} }).then(load); });
       load(); NM.refreshNav();
