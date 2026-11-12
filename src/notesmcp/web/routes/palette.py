@@ -12,6 +12,23 @@ from notesmcp.web.deps import WriteService, get_service
 
 router = APIRouter(tags=["palette"])
 
+# Commands the palette can run: id, label, hint. The client knows how to perform each id.
+COMMANDS: tuple[tuple[str, str, str], ...] = (
+    ("new-item", "New item", "C"),
+    ("sync-all", "Sync all sources now", "Admin"),
+    ("shortcuts", "Show keyboard shortcuts", "?"),
+    ("create-key", "Create an agent key", "Settings"),
+)
+
+
+def _commands(fragment: str) -> list[dict[str, str]]:
+    frag = fragment.strip().lower()
+    return [
+        {"kind": "command", "label": label, "sub": hint, "href": f"#cmd-{cid}", "action": cid}
+        for cid, label, hint in COMMANDS
+        if not frag or frag in label.lower()
+    ]
+
 
 @router.get("/api/cmdk")
 async def api_cmdk(
@@ -31,6 +48,25 @@ async def api_cmdk(
     """
     q = (q or "").strip()
     items: list[dict[str, str]] = []
+
+    if q.startswith(">"):
+        return JSONResponse({"items": _commands(q[1:])})
+    if q.startswith("@"):
+        who = q[1:].strip()
+        if not who:
+            return JSONResponse({"items": []})
+        return JSONResponse(
+            {
+                "items": [
+                    {
+                        "kind": "person",
+                        "label": f"Assigned to {who}",
+                        "sub": "",
+                        "href": "/search?" + urlencode({"q": f"assignee:{who}"}),
+                    }
+                ]
+            }
+        )
 
     # Query-syntax power-ups — recognise `due:X`, `done:yes|no`, `is:doing|snoozed`,
     # `updated:<=Nd` and offer a synthetic "run in console" entry at the top.
@@ -161,6 +197,8 @@ async def api_cmdk(
                             "href": "/search?" + urlencode({"q": "#" + t.name}),
                         }
                     )
+
+    items.extend(_commands(q))
 
     # De-dupe by (kind, href), preserving order; cap
     seen: set[tuple[str, str]] = set()
