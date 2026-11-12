@@ -46,3 +46,27 @@ async def test_find_items_uses_the_mapping_end_to_end() -> None:
     tasks = await svc.find_items(ItemQuery(is_task=True))
     assert [i.title for i in tasks] == ["task"]
     assert [i.title for i in await svc.find_items(ItemQuery(has_due=True))] == []
+
+
+async def test_find_items_applies_the_named_search_filters() -> None:
+    from tests.mcp_server._helpers import add_item_via_service, make_service
+
+    svc = await make_service()
+    await add_item_via_service(svc, title="alpha", is_task=True)
+    await add_item_via_service(svc, title="beta", is_task=True)
+    assert len(await svc.find_items(ItemQuery(no_due=True))) == 2
+    assert await svc.find_items(ItemQuery(project_name="Nope")) == []
+    assert await svc.find_items(ItemQuery(blocked=True)) == []
+
+
+def test_merge_combines_filters_and_keeps_paging_from_self() -> None:
+    a = ItemQuery(is_task=True, tags=("x",), limit=7)
+    b = ItemQuery(done=False, tags=("y", "x"), limit=99)
+    merged = a.merge(b)
+    assert merged.is_task is True and merged.done is False
+    assert merged.tags == ("x", "y") and merged.limit == 7
+
+
+def test_merge_with_nothing_returns_the_same_query() -> None:
+    q = ItemQuery(is_task=True)
+    assert q.merge(None) is q

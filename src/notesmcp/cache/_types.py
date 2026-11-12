@@ -5,14 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from notesmcp.core.filtering import SearchFilters
-from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION  # noqa: F401
+from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery  # noqa: F401
 
 # SQLite treats a negative LIMIT as "no limit": for sets that must be exact (assigned-to-me).
 NO_LIMIT = -1
 
 
-def search_filters_sql(filters: SearchFilters, prefix: str = "") -> tuple[list[str], list[Any]]:
+def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str], list[Any]]:
     """``AND`` clauses and parameters; ``prefix`` qualifies columns (``"items."``)."""
     p = prefix
     clauses: list[str] = []

@@ -9,7 +9,8 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.aggregator.provider import SourceStatus
-from notesmcp.cache.unified import SearchFilters, UnifiedCache
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.core.models import ItemQuery
 from tests.aggregator.test_service import _NoopSource
 
 HEADERS = {"X-Requested-With": "NotesMCP"}
@@ -71,7 +72,7 @@ async def test_p28_search_filters_respect_scope(cache: UnifiedCache) -> None:
         id="done", source="local", external_id=None, title="needle done", is_task=True, done=True
     )
     await cache.upsert_item(id="note", source="local", external_id=None, title="needle note")
-    only_open_tasks = SearchFilters(is_task=True, done=False)
+    only_open_tasks = ItemQuery(is_task=True, done=False)
     rows = await cache.search_item_rows("needle", limit=10, filters=only_open_tasks)
     assert [r["id"] for r in rows] == ["open"]
     assert {r["id"] for r in await cache.search_item_rows("needle", limit=10)} == {

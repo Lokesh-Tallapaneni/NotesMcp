@@ -1,4 +1,4 @@
-"""ParsedQuery.to_filters, SearchFilters.merge and the storage-side SQL for them."""
+"""ParsedQuery.to_filters, ItemQuery.merge and the storage-side SQL for them."""
 
 from __future__ import annotations
 
@@ -7,19 +7,19 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from notesmcp.cache._types import search_filters_sql
-from notesmcp.core.filtering import SearchFilters
+from notesmcp.core.models import ItemQuery
 from notesmcp.core.search_query import parse_search_query
 
 NOW = datetime(2026, 11, 12, 15, 30, tzinfo=UTC)
 MIDNIGHT = NOW.replace(hour=0, minute=0)
 
 
-def _f(text: str) -> SearchFilters:
+def _f(text: str) -> ItemQuery:
     return parse_search_query(text).to_filters(NOW)
 
 
 def test_a_plain_query_has_no_filters() -> None:
-    assert _f("just words") == SearchFilters()
+    assert _f("just words") == ItemQuery()
 
 
 def test_open_and_done_flags_set_done() -> None:
@@ -65,8 +65,8 @@ def test_type_and_state_pass_through() -> None:
 
 
 def test_merge_ors_booleans_dedups_tags_and_lets_the_other_side_win() -> None:
-    a = SearchFilters(tags=("x", "y"), blocked=True, done=False, state="A")
-    b = SearchFilters(tags=("y", "z"), done=True)
+    a = ItemQuery(tags=("x", "y"), blocked=True, done=False, state="A")
+    b = ItemQuery(tags=("y", "z"), done=True)
     m = a.merge(b)
     assert m.tags == ("x", "y", "z") and m.blocked is True
     assert m.done is True and m.state == "A"
@@ -74,21 +74,21 @@ def test_merge_ors_booleans_dedups_tags_and_lets_the_other_side_win() -> None:
 
 
 def test_no_filters_produce_no_sql() -> None:
-    assert search_filters_sql(SearchFilters()) == ([], [])
+    assert search_filters_sql(ItemQuery()) == ([], [])
 
 
 @pytest.mark.parametrize(
     ("filters", "fragment", "param"),
     [
-        (SearchFilters(done=True), "done = ?", 1),
-        (SearchFilters(is_task=False), "is_task = ?", 0),
-        (SearchFilters(no_due=True), "due_at IS NULL", None),
-        (SearchFilters(updated_before=NOW), "updated_at < ?", NOW.isoformat()),
-        (SearchFilters(item_type="Bug"), "work_item_type", "bug"),
+        (ItemQuery(done=True), "done = ?", 1),
+        (ItemQuery(is_task=False), "is_task = ?", 0),
+        (ItemQuery(no_due=True), "due_at IS NULL", None),
+        (ItemQuery(updated_before=NOW), "updated_at < ?", NOW.isoformat()),
+        (ItemQuery(item_type="Bug"), "work_item_type", "bug"),
     ],
 )
 def test_each_filter_becomes_a_parameterised_clause(
-    filters: SearchFilters, fragment: str, param: object
+    filters: ItemQuery, fragment: str, param: object
 ) -> None:
     clauses, params = search_filters_sql(filters)
     assert len(clauses) == 1 and fragment in clauses[0]
@@ -97,6 +97,6 @@ def test_each_filter_becomes_a_parameterised_clause(
 
 def test_a_prefix_qualifies_every_column_and_text_never_enters_the_sql() -> None:
     hostile = "x'; DROP TABLE items; --"
-    clauses, params = search_filters_sql(SearchFilters(done=False, project_name=hostile), "items.")
+    clauses, params = search_filters_sql(ItemQuery(done=False, project_name=hostile), "items.")
     assert clauses[0].startswith("items.done") and "items.project_id" in clauses[1]
     assert hostile not in " ".join(clauses) and params == [0, hostile]

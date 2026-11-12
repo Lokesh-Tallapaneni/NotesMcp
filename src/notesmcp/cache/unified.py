@@ -25,9 +25,8 @@ from notesmcp.cache._changes import ChangesMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._relationships import RelationshipsMixin
 from notesmcp.cache._search import SearchMixin
-from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally
-from notesmcp.core.filtering import SearchFilters
-from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Order, OrderBy
+from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, search_filters_sql
+from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 
 logger = logging.getLogger(__name__)
 
@@ -286,6 +285,17 @@ class UnifiedCache(
         done_after: datetime | None = None,
         updated_before: datetime | None = None,
         ready_only: bool = False,
+        project_name: str | None = None,
+        tags: tuple[str, ...] = (),
+        blocked: bool = False,
+        assignee: str | None = None,
+        item_type: str | None = None,
+        state: str | None = None,
+        overdue_before: datetime | None = None,
+        due_from: datetime | None = None,
+        due_until: datetime | None = None,
+        no_due: bool = False,
+        snoozed_after: datetime | None = None,
         order_by: OrderBy = "updated",
         order: Order = "desc",
         limit: int = 100,
@@ -354,6 +364,22 @@ class UnifiedCache(
                 "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
                 "WHERE d.blocked_id = items.id AND (b.done = 0 OR b.archived = 1))"
             )
+        named = ItemQuery(
+            project_name=project_name,
+            tags=tags,
+            blocked=blocked,
+            assignee=assignee,
+            item_type=item_type,
+            state=state,
+            overdue_before=overdue_before,
+            due_from=due_from,
+            due_until=due_until,
+            no_due=no_due,
+            snoozed_after=snoozed_after,
+        )
+        named_clauses, named_params = search_filters_sql(named)
+        wheres.extend(named_clauses)
+        params.extend(named_params)
         sort_expr = f"COALESCE({ORDER_BY_COLUMN[order_by]}, '')"
         direction = ORDER_DIRECTION[order]
         if after is not None:
@@ -414,4 +440,4 @@ class UnifiedCache(
         yield self._require_conn()
 
 
-__all__ = ["NO_LIMIT", "FtsStatus", "ItemTally", "SearchFilters", "UnifiedCache"]
+__all__ = ["NO_LIMIT", "FtsStatus", "ItemTally", "UnifiedCache"]
