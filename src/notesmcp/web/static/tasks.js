@@ -164,23 +164,21 @@
     });
   }
 
-  function tomorrow9() {
-    var d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString();
-  }
-  function act(kind, ids) {
+  function act(kind, ids, until) {
     var calls = ids.map(function (id) {
       if (kind === "done") return NM.api("/api/items/" + id + "/done", { body: {} });
-      if (kind === "snooze") return NM.api("/api/items/" + id + "/snooze", { body: { until: tomorrow9() } });
+      if (kind === "snooze") return NM.api("/api/items/" + id + "/snooze", { body: { until: until.toISOString() } });
       return NM.api("/api/items/" + id + "/archive", { body: {} });
     });
     return Promise.allSettled(calls).then(function (res) {
       var failed = res.filter(function (r) { return r.status === "rejected"; });
       var ok = res.length - failed.length;
       var verb = { done: "Completed", snooze: "Snoozed", archive: "Archived" }[kind];
+      var when = kind === "snooze" ? " until " + NM.snoozeLabel(until) : "";
       var undo = null;
       if (ok && kind === "done") undo = function () { Promise.all(ids.map(function (id) { return NM.api("/api/items/" + id + "/undone", { body: {} }).catch(function () {}); })).then(load); };
       if (ok && kind === "archive") undo = function () { Promise.all(ids.map(function (id) { return NM.api("/api/items/" + id + "/restore", { body: {} }).catch(function () {}); })).then(load); };
-      NM.toast(verb + " " + ok + " task" + (ok === 1 ? "" : "s") + (failed.length ? "; " + failed.length + " failed: " + failed[0].reason.message : ""), undo);
+      NM.toast(verb + " " + ok + " task" + (ok === 1 ? "" : "s") + when + (failed.length ? "; " + failed.length + " failed: " + failed[0].reason.message : ""), undo);
       state.sel.clear();
       return load().then(NM.refreshNav);
     });
@@ -208,11 +206,11 @@
     var b = e.target.closest("[data-bulk]");
     if (b) {
       var k = b.getAttribute("data-bulk");
-      if (k === "clear") { state.sel.clear(); renderList(); renderBulk(); } else act(k, Array.from(state.sel));
+      if (k === "clear") { state.sel.clear(); renderList(); renderBulk(); } else if (k === "snooze") { var ids = Array.from(state.sel); NM.pickSnooze(b).then(function (ch) { if (ch) act("snooze", ids, ch.until); }); } else act(k, Array.from(state.sel));
       return;
     }
     var a = e.target.closest("[data-act]");
-    if (a) { act(a.getAttribute("data-act"), [a.getAttribute("data-id")]); return; }
+    if (a) { var kind2 = a.getAttribute("data-act"), one = [a.getAttribute("data-id")]; if (kind2 === "snooze") { NM.pickSnooze(a).then(function (ch) { if (ch) act("snooze", one, ch.until); }); } else act(kind2, one); return; }
     var r = e.target.closest(".task[data-id]");
     if (r) {
       var id = r.getAttribute("data-id");

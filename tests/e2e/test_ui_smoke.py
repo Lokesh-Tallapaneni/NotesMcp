@@ -821,3 +821,67 @@ async def test_merging_similar_tags_says_what_moves_and_waits_for_confirmation(
     assert "1 item moves" in str(out["consequence"])
     assert out["after_cancel"] == ["payment", "payments"]
     assert out["after_merge"] == ["payments"]
+
+
+def _snooze(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        ids = [
+            page.request.post(
+                f"{base}/api/items", data={"title": f"Snooze {n}", "is_task": True}, headers=hdr
+            ).json()["id"]
+            for n in range(3)
+        ]
+        page.goto(f"{base}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        box = page.locator(f'.task[data-id="{ids[0]}"] input[type=checkbox]')
+        box.check()
+        page.locator("[data-bulk=snooze]").click()
+        menu = page.get_by_role("menu", name="Snooze until")
+        menu.wait_for()
+        out["choices"] = [
+            t.split("\n")[0] for t in menu.locator("button.menu-item").all_inner_texts()
+        ]
+        page.keyboard.press("Escape")
+        menu.wait_for(state="hidden")
+        out["untouched"] = page.request.get(f"{base}/api/items/{ids[0]}", headers=hdr).json()[
+            "item"
+        ]["snoozed_until"]
+        page.locator("[data-bulk=snooze]").click()
+        menu.wait_for()
+        menu.get_by_role("menuitem", name="Tomorrow").click()
+        page.locator(".toast.show", has_text="Snoozed 1 task until").wait_for()
+        out["toast"] = page.locator(".toast.show").inner_text()
+        snoozed = page.request.get(f"{base}/api/items/{ids[0]}", headers=hdr).json()["item"][
+            "snoozed_until"
+        ]
+        tomorrow = (datetime.now().astimezone() + timedelta(days=1)).replace(hour=8, minute=30)
+        out["stored"] = str(snoozed)[:16]
+        out["expected"] = tomorrow.astimezone(UTC).strftime("%Y-%m-%dT%H:%M")
+        page.goto(f"{base}/item/{ids[1]}")
+        page.get_by_role("button", name="Snooze", exact=True).click()
+        menu.wait_for()
+        later = datetime.now().astimezone() + timedelta(days=5)
+        page.locator("#snooze-date").fill(later.strftime("%Y-%m-%d"))
+        page.locator(".toast.show", has_text="Snoozed until").wait_for()
+        picked = page.request.get(f"{base}/api/items/{ids[1]}", headers=hdr).json()["item"][
+            "snoozed_until"
+        ]
+        out["picked"] = str(picked)[:10]
+        out["picked_expected"] = (
+            later.replace(hour=8, minute=30).astimezone(UTC).strftime("%Y-%m-%d")
+        )
+        browser.close()
+    return out
+
+
+async def test_snooze_menu_offers_when_and_applies_the_choice(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _snooze(seeded))
+    assert out["choices"][-2:] == ["Tomorrow", "Next week"]  # type: ignore[index]
+    assert out["untouched"] is None
+    assert out["stored"] == out["expected"] and "until" in str(out["toast"])
+    assert out["picked"] == out["picked_expected"]
