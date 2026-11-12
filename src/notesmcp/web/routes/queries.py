@@ -346,14 +346,13 @@ async def find_items(
     ),
 )
 async def get_items(
-    svc: Annotated[WriteService, Depends(get_service)],
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     ids: Annotated[list[str], Body(embed=True)],
     compact: Annotated[bool, Body(False, embed=True)] = False,
 ) -> ItemsListResponse:
     """Batch read by id."""
     if len(ids) > MAX_BATCH_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_BATCH_IDS} ids per call")
-    agg = require_aggregator(svc, what="batch reads")
     items = await agg.items_by_ids([str(as_item_id(i)) for i in ids])
     return ItemsListResponse(
         items=[serialize_item(i, compact=compact) for i in items],
@@ -372,12 +371,11 @@ async def get_items(
     ),
 )
 async def find_by_external(
-    svc: Annotated[WriteService, Depends(get_service)],
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     source: Annotated[str, Body(embed=True)],
     external_id: Annotated[str, Body(embed=True)],
 ) -> ItemLookupResponse:
     """Local item for a ``(source, external_id)`` pair."""
-    agg = require_aggregator(svc, what="external lookups")
     agg.require_source(source)
     item = await agg.find_item_by_external(source, external_id)
     return ItemLookupResponse(item=None if item is None else serialize_item(item))
@@ -396,13 +394,12 @@ async def find_by_external(
     ),
 )
 async def summarize(
-    svc: Annotated[WriteService, Depends(get_service)],
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     group_by: Annotated[list[str], Body(embed=True)],
     source: Annotated[str | None, Body(None, embed=True)] = None,
     is_task: Annotated[bool | None, Body(None, embed=True)] = None,
 ) -> SummaryResponse:
     """Counts grouped by one or two dimensions."""
-    agg = require_aggregator(svc, what="summaries")
     rows = await agg.summarize(group_by, source=source, is_task=is_task)
     return SummaryResponse(group_by=group_by, rows=[SummaryRowResponse(**r) for r in rows])
 
@@ -417,14 +414,14 @@ async def summarize(
     ),
 )
 async def stats(
-    svc: Annotated[WriteService, Depends(get_service)],
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     source: str | None = None,
     days: int = 14,
 ) -> StatsResponse:
     """Aggregated counts, computed in SQL."""
     if not 1 <= days <= 365:
         raise ValidationError(field="days", reason="must be between 1 and 365")
-    data = await require_aggregator(svc, what="stats").stats(source=source, days=days)
+    data = await agg.stats(source=source, days=days)
     return StatsResponse(**data)
 
 

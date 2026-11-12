@@ -6,11 +6,11 @@ from typing import Annotated, Literal
 
 from veloce import APIRouter, Body, Depends
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.ids import as_item_id
 from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.aggregates import tag_counts
-from notesmcp.web.deps import WriteService, get_service
-from notesmcp.web.guards import require_aggregator
+from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.pagination import clip_offset, paged_window
 from notesmcp.web.schemas import (
     ItemResponse,
@@ -68,13 +68,13 @@ async def list_tags(
     ),
 )
 async def manage_tag(
-    svc: Annotated[WriteService, Depends(get_service)],
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
     action: Annotated[Literal["rename", "merge", "delete"], Body(embed=True)],
     name: Annotated[str, Body(embed=True)],
     new_name: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> TagManageResponse:
     """Tag rename / merge / delete (multi-source deployments)."""
-    out = await require_aggregator(svc, what="tag management").manage_tag(action, name, new_name)
+    out = await agg.manage_tag(action, name, new_name)
     return TagManageResponse(**out)
 
 
