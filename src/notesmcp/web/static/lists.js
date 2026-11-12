@@ -42,14 +42,26 @@
     bar.innerHTML = n ? '<b>' + n + ' selected</b><button class="btn" data-restore-picked style="color:var(--ink)">Restore</button><button class="btn quiet" data-clear-picked style="margin-left:auto;color:var(--surface)">Clear</button>' : "";
   }
   function renderArchive(list) {
-    host.innerHTML = '<table class="grid"><thead><tr><th style="width:36px"></th><th>Item</th><th>When</th><th>Source</th><th></th></tr></thead><tbody>' + list.map(function (i) {
-      return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.esc(i.title || "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + i.id + '">' + NM.esc(i.title || "(untitled)") + '</a></td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
+    host.innerHTML = '<table class="grid"><thead><tr><th style="width:36px"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th></th></tr></thead><tbody>' + list.map(function (i) {
+      return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.esc(i.title || "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + i.id + '">' + NM.esc(i.title || "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
     }).join("") + "</tbody></table>";
     renderBar();
   }
 
+  var archivedBy = {};
+  function who(id) {
+    var a = archivedBy[id];
+    if (!a) return '<span class="meta">—</span>';
+    return '<span style="display:inline-flex;gap:8px;align-items:center"><span class="who' + (a.is_agent ? " agent" : "") + '" aria-hidden="true">' + (a.is_agent ? "AI" : "YO") + "</span>" + NM.esc(a.is_agent ? a.actor : "You") + "</span>";
+  }
+
   function load() {
-    return NM.api(QUERY[kind]).then(function (d) { state.items = d.items; render(); }).catch(function (e) {
+    var feed = kind === "archive" ? NM.api("/api/activity-feed?limit=200").catch(function () { return { events: [] }; }) : Promise.resolve({ events: [] });
+    return Promise.all([NM.api(QUERY[kind]), feed]).then(function (r) {
+      archivedBy = {};
+      r[1].events.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
+      state.items = r[0].items; render();
+    }).catch(function (e) {
       host.innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
       var r = document.getElementById("retry"); if (r) r.addEventListener("click", load);
     });
