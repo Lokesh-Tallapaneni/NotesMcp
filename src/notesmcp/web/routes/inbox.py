@@ -37,6 +37,12 @@ async def list_changes(agg: _Agg, limit: int = 100) -> dict[str, Any]:
     }
 
 
+def _refused_scope(op: str) -> str | None:
+    """The scope a refused write needed (ops look like ``refused:mark_done:write``)."""
+    parts = op.split(":")
+    return parts[2] if parts[0] == "refused" and len(parts) == 3 else None
+
+
 @router.get("/api/activity-feed")
 async def activity_feed(
     agg: _Agg, limit: int = 50, offset: int = 0, days: int = 30
@@ -62,6 +68,8 @@ async def activity_feed(
                 "at": r["at"],
                 "diff": json.loads(r["diff"]) if r["diff"] else None,
                 "review": r["review_state"],
+                "refused": str(r["op"]).startswith("refused:"),
+                "needed": _refused_scope(str(r["op"])),
                 "revertable": bool(r["diff"])
                 and r["reviewed_at"] is None
                 and r["actor_prefix"] not in human,

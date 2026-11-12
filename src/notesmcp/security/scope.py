@@ -38,9 +38,10 @@ _RANK: Final[dict[str, int]] = {name: i for i, name in enumerate(SCOPES)}
 class ScopeError(NotesMCPError):
     """The API key in use is not allowed to do this."""
 
-    def __init__(self, *, needed: str, actual: str) -> None:
+    def __init__(self, *, needed: str, actual: str, actor: Actor | None = None) -> None:
         self.needed = needed
         self.actual = actual
+        self.actor = actor
         super().__init__(f"this key has scope '{actual}' but the operation needs '{needed}'")
 
 
@@ -86,7 +87,7 @@ def require_scope(needed: str) -> None:
     """Raise ``ScopeError`` if the current actor's scope is below ``needed``."""
     actor = _ACTOR.get()
     if actor is not None and _RANK.get(actor.scope, 0) < _RANK[needed]:
-        raise ScopeError(needed=needed, actual=actor.scope)
+        raise ScopeError(needed=needed, actual=actor.scope, actor=actor)
 
 
 F = TypeVar("F", bound=Callable[..., Awaitable[Any]])

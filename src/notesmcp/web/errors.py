@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from typing import Any
 
 from veloce import JSONResponse, Request, Response, Veloce
 
+from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import (
     AdapterError,
     BlockedByDependenciesError,
@@ -19,6 +21,7 @@ from notesmcp.core.errors import (
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
 from notesmcp.security.scope import ScopeError
+from notesmcp.web import state as app_state
 from notesmcp.web.guards import NotAggregatorError, UnknownSourceError
 
 logger = logging.getLogger(__name__)
@@ -26,6 +29,40 @@ logger = logging.getLogger(__name__)
 
 def _payload(code: str, message: str, details: dict[str, Any] | None = None) -> dict[str, Any]:
     return {"code": code, "message": message, "details": details or {}}
+
+
+_REFUSED_VERBS = {
+    "done": "mark_done",
+    "undone": "mark_undone",
+    "archive": "archive_item",
+    "restore": "restore_item",
+    "snooze": "snooze",
+    "attachments": "add_attachment",
+}
+_ITEM_PATH = re.compile(r"^/api/items/([^/]+)(?:/([^/]+))?/?$")
+
+
+async def _log_refusal(request: Request, exc: ScopeError) -> None:
+    """Record that a key was refused a write to an item, so the Activity page can show it."""
+    actor = exc.actor
+    match = _ITEM_PATH.match(request.url.path)
+    if actor is None or match is None or request.method == "GET":
+        return
+    item_id, verb = match.group(1), match.group(2)
+    op = _REFUSED_VERBS.get(verb or "", "update_item" if verb is None else verb)
+    service = app_state.service(request.app)
+    if not isinstance(service, AggregatorService):
+        return
+    try:
+        await service.cache.record_item_change(
+            item_id=item_id,
+            op=f"refused:{op}:{exc.needed}",
+            actor_prefix=actor.prefix,
+            actor_label=actor.label,
+            request_id=None,
+        )
+    except Exception:
+        logger.exception("refusal_log_failed", extra={"item_id": item_id})
 
 
 def _adapter_details(exc: AdapterError) -> dict[str, Any]:
@@ -59,6 +96,7 @@ def register_error_handlers(app: Veloce) -> None:
 
     @app.exception_handler(ScopeError)
     async def _scope_denied(request: Request, exc: ScopeError) -> JSONResponse:
+        await _log_refusal(request, exc)
         return JSONResponse(
             _payload("insufficient_scope", str(exc), {"needed": exc.needed, "actual": exc.actual}),
             status_code=403,
