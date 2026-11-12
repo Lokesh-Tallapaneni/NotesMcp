@@ -92,6 +92,17 @@
     </section>
   </aside>
   <div class="scrim" id="scrim"></div>
+  <nav class="tabbar" aria-label="Quick navigation">
+    {%- macro tab(href, key, label, count_key=none) %}
+    <a href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if count_key %}<span class="count" data-count="{{ count_key }}"></span>{% endif %}</a>
+    {%- endmacro %}
+    {{ tab('/today', 'today', 'Today') }}
+    {{ tab('/inbox', 'inbox', 'Inbox', 'inbox') }}
+    {{ tab('/tasks', 'tasks', 'Tasks') }}
+    {{ tab('/notes', 'notes', 'Notes') }}
+    {{ tab('/map', 'map', 'Map') }}
+  </nav>
+  <button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>
   <main class="main" id="main" tabindex="-1">
     <button type="button" class="btn menu-btn" id="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="side" style="margin-bottom:12px">Menu</button>
     {% include "_auto_key_banner.html" %}

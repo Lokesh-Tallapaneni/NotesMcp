@@ -499,3 +499,38 @@ async def test_search_page_groups_filters_and_the_palette_previews(seeded: Seede
     assert "No matches" in str(out["empty"])
     assert "Items" in out["groups"] and "Notes" in out["groups"]  # type: ignore[operator]
     assert out["preview"] == "Payments API contract" and out["closed"] is False
+
+
+def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        phone = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
+        phone.goto(f"{seeded.base_url}/tasks")
+        phone.locator(".tabbar").wait_for()
+        out["tabs"] = phone.locator(".tabbar a span:not(.count)").all_inner_texts()
+        out["current"] = phone.locator(".tabbar a[aria-current=page]").inner_text().split("\n")[0]
+        out["fab"] = phone.locator(".fab").is_visible()
+        phone.locator(".fab").click()
+        out["quick_add"] = phone.get_by_role("dialog").first.is_visible()
+        phone.keyboard.press("Escape")
+        phone.get_by_role("navigation", name="Quick navigation").get_by_role(
+            "link", name="Map"
+        ).click()
+        phone.wait_for_url("**/map")
+        out["after_nav"] = phone.url.rsplit("/", 1)[-1]
+        desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        desktop.goto(f"{seeded.base_url}/tasks")
+        desktop.locator(".side").wait_for()
+        out["desktop_tabbar"] = desktop.locator(".tabbar").is_visible()
+        out["desktop_fab"] = desktop.locator(".fab").is_visible()
+        browser.close()
+    return out
+
+
+async def test_phones_get_a_tab_bar_and_add_button_desktops_do_not(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_chrome(seeded))
+    assert out["tabs"] == ["Today", "Inbox", "Tasks", "Notes", "Map"]
+    assert out["current"] == "Tasks" and out["fab"] is True and out["quick_add"] is True
+    assert out["after_nav"] == "map"
+    assert out["desktop_tabbar"] is False and out["desktop_fab"] is False
