@@ -58,6 +58,13 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
 .v-thumb[aria-current="true"]{border-color:var(--v-fg)}
 @media (max-width:760px){.v-body{grid-template-columns:minmax(0,1fr)}.v-side{display:none}.v-bar{padding:10px 12px}}
 @media (prefers-reduced-motion:reduce){.viewer,.v-stage img{animation:none;transition:none}}
+@media (max-width:600px){
+  .topbar{padding-right:72px;flex-wrap:wrap;gap:8px}
+  #actions{position:fixed;inset:auto 0 56px 0;z-index:19;padding:8px 16px;background:var(--surface);border-top:1px solid var(--line);gap:8px}
+  #actions .btn{flex:1}
+  .fab{display:none!important}
+  .main{padding-bottom:200px}
+}
 </style>{% endblock %}
 {% block content %}
 <div class="topbar">
