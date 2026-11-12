@@ -114,3 +114,14 @@ def test_graph_view_nodes_say_whether_they_are_tasks(client: TestClient) -> None
     client.post("/api/items", json={"title": "Write it", "is_task": False})
     nodes = {n["title"]: n for n in client.get("/api/graph-view").json()["nodes"]}
     assert nodes["Do it"]["is_task"] is True and nodes["Write it"]["is_task"] is False
+
+
+def test_graph_view_nodes_carry_their_project(client: TestClient) -> None:  # noqa: F811
+    proj = client.post("/api/create-project", json={"name": "P"}).json()["id"]
+    inside = client.post(
+        "/api/items", json={"title": "In", "is_task": True, "project_id": proj}
+    ).json()["id"]
+    client.post("/api/items", json={"title": "Out", "is_task": True})
+    nodes = {n["title"]: n for n in client.get("/api/graph-view").json()["nodes"]}
+    assert nodes["In"]["project_id"] == proj and nodes["In"]["id"] == inside
+    assert nodes["Out"]["project_id"] is None
