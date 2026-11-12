@@ -15,6 +15,16 @@ from __future__ import annotations
 from typing import Any, Final
 
 from notesmcp.config import Settings
+from notesmcp.core.errors import (
+    AdapterError,
+    BlockedByDependenciesError,
+    ConflictError,
+    CycleError,
+    NotConfiguredError,
+    NotFoundError,
+    ReadOnlyError,
+    ValidationError,
+)
 
 __all__ = ["CORE_TOOLS", "ERROR_CODES", "mcp_mount_options"]
 
@@ -43,15 +53,22 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
 )
 
 # One error shape everywhere: {"code", "message", "details"}. These are the codes and statuses.
+# Domain errors carry their own code and status; the rest come from the web guards and the
+# API-key gate.
 ERROR_CODES: Final[dict[str, int]] = {
-    "not_found": 404,
-    "validation": 422,
-    "conflict": 409,
-    "cycle_detected": 409,
-    "blocked_by_dependencies": 409,
-    "adapter_error": 503,
-    "read_only": 400,
-    "source_not_configured": 400,
+    **{
+        cls.code: cls.status
+        for cls in (
+            NotFoundError,
+            ValidationError,
+            ConflictError,
+            CycleError,
+            BlockedByDependenciesError,
+            AdapterError,
+            ReadOnlyError,
+            NotConfiguredError,
+        )
+    },
     "not_aggregator": 400,
     "unknown_source": 404,
     "insufficient_scope": 403,

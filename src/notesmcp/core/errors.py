@@ -11,7 +11,7 @@ outward and the PEP 562 ``__getattr__`` circular-import workaround could be
 retired.
 """
 
-from typing import Any
+from typing import Any, ClassVar
 
 
 class NotesMCPError(Exception):
@@ -31,13 +31,22 @@ class ToolError(Exception):
 class NotFoundError(NotesMCPError):
     """Requested entity does not exist."""
 
+    code: ClassVar[str] = "not_found"
+    status: ClassVar[int] = 404
+
 
 class ConflictError(NotesMCPError):
     """Operation would violate uniqueness or ambiguity constraint."""
 
+    code: ClassVar[str] = "conflict"
+    status: ClassVar[int] = 409
+
 
 class ValidationError(NotesMCPError):
     """Boundary validation failed for a specific field."""
+
+    code: ClassVar[str] = "validation"
+    status: ClassVar[int] = 422
 
     def __init__(self, *, field: str, reason: str) -> None:
         self.field = field
@@ -48,9 +57,15 @@ class ValidationError(NotesMCPError):
 class CycleError(NotesMCPError):
     """Operation would create a cycle in project tree or dependency graph."""
 
+    code: ClassVar[str] = "cycle_detected"
+    status: ClassVar[int] = 409
+
 
 class BlockedByDependenciesError(NotesMCPError):
     """Task cannot be marked done because blockers are unresolved."""
+
+    code: ClassVar[str] = "blocked_by_dependencies"
+    status: ClassVar[int] = 409
 
     def __init__(self, *, blocker_ids: tuple[str, ...]) -> None:
         self.blocker_ids = blocker_ids
@@ -59,6 +74,9 @@ class BlockedByDependenciesError(NotesMCPError):
 
 class AdapterError(NotesMCPError):
     """Storage backend failed."""
+
+    code: ClassVar[str] = "adapter_error"
+    status: ClassVar[int] = 503
 
     def __init__(self, *, backend: str, message: str) -> None:
         self.backend = backend
@@ -82,7 +100,8 @@ class ReadOnlyError(NotesMCPError):
     responses, and the web error handler maps it to 400.
     """
 
-    code = "read_only"
+    code: ClassVar[str] = "read_only"
+    status: ClassVar[int] = 400
 
     def __init__(self, *, source: str, item_id: str) -> None:
         self.source = source
@@ -99,7 +118,7 @@ class RateLimitFloorReached(NotesMCPError):
     the operator sees why the sync was skipped.
     """
 
-    code = "ratelimit_floor"
+    code: ClassVar[str] = "ratelimit_floor"
 
     def __init__(self, *, source: str, remaining: int, floor: int) -> None:
         self.source = source
@@ -118,13 +137,13 @@ class RateLimitFloorReached(NotesMCPError):
 class CredentialsLockedError(NotesMCPError):
     """Master key unavailable; credential store cannot be read or written."""
 
-    code = "credentials_locked"
+    code: ClassVar[str] = "credentials_locked"
 
 
 class CredentialValidationError(NotesMCPError):
     """A credential failed schema validation (missing required, wrong shape)."""
 
-    code = "credential_validation"
+    code: ClassVar[str] = "credential_validation"
 
     def __init__(self, message: str, *, source: str, field: str) -> None:
         super().__init__(message)
@@ -135,7 +154,8 @@ class CredentialValidationError(NotesMCPError):
 class NotConfiguredError(NotesMCPError):
     """Operation attempted on a source whose required credentials are not set."""
 
-    code = "source_not_configured"
+    code: ClassVar[str] = "source_not_configured"
+    status: ClassVar[int] = 400
 
     def __init__(self, source: str) -> None:
         super().__init__(f"source {source!r} has no credentials configured")
