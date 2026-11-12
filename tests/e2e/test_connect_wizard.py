@@ -142,7 +142,7 @@ def _locked_view(server: Server) -> str:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server)
-        page.locator(".empty").wait_for()
+        page.get_by_text("Credential store locked").wait_for()
         text = page.locator(".empty").inner_text()
         has_connect = page.locator("[data-pick]").count()
         browser.close()
