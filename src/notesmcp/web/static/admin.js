@@ -14,6 +14,7 @@
 
   /* ---------------- projects ---------------- */
   state.showArchived = false;
+  state.projGroup = "none";
   function loadProjects() {
     return Promise.all([
       NM.api("/api/list-projects", { body: { include_archived: true, limit: 500 } }),
@@ -28,6 +29,16 @@
         seg.innerHTML = '<button type="button" data-show="active" aria-pressed="' + !state.showArchived + '">Active</button><button type="button" data-show="archived" aria-pressed="' + state.showArchived + '">Archived ' + archived.length + "</button>";
       }
       var rows = state.showArchived ? archived : active;
+      var srcOf = function (p) {
+        var counts = {};
+        tasks.filter(function (t) { return t.project_id === p.id; }).forEach(function (t) { counts[t.source] = (counts[t.source] || 0) + 1; });
+        var top = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })[0];
+        return top || "local";
+      };
+      rows.forEach(function (p) { p.source = srcOf(p); });
+      if (state.projGroup === "source") rows = rows.slice().sort(function (a, b) { return a.source.localeCompare(b.source) || a.name.localeCompare(b.name); });
+      var lastSource = null;
+      document.querySelectorAll("#proj-group button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-group") === state.projGroup)); });
       if (!rows.length) return emptyMsg(state.showArchived ? "Nothing archived." : "No projects yet. Create one above.");
       host.innerHTML = '<table class="grid"><thead><tr><th>Project</th><th>Health</th><th>Progress</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th>Next due</th><th></th></tr></thead><tbody>' +
         rows.map(function (p) {
@@ -40,9 +51,11 @@
           var total = c.done + mine.length, pct = total ? Math.round(c.done / total * 100) : 0;
           var name = state.editing === p.id
             ? '<form data-rename="' + p.id + '" style="display:flex;gap:6px"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
-            : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + (p.archived ? '<div class="meta">archived</div>' : '<div class="meta">' + c.total + " items</div>");
+            : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + NM.srcTag(p.source, "") + " · " + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + "</div>";
           var actions = p.archived ? "" : '<button class="btn quiet" data-edit="' + p.id + '">Rename</button><button class="btn quiet" data-archive="' + p.id + '">Archive</button>';
-          return "<tr><td>" + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div style="display:flex;gap:8px;align-items:center"><div class="bar" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + mine.length + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (dated.length ? NM.esc(dated[0].title) + ' <span class="meta">· ' + NM.esc(NM.day(dated[0].due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
+          var groupRow = "";
+          if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(p.source) + "</b></td></tr>"; }
+          return groupRow + "<tr><td>" + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div style="display:flex;gap:8px;align-items:center"><div class="bar" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + mine.length + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (dated.length ? NM.esc(dated[0].title) + ' <span class="meta">· ' + NM.esc(NM.day(dated[0].due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
         }).join("") + "</tbody></table>";
     });
   }
@@ -178,6 +191,7 @@
       run(NM.api("/api/manage-tag", { body: { action: "merge", name: from, new_name: into } }), "Merged #" + from + " into #" + into);
       return;
     }
+    if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); load(); return; }
     if ((a = t.closest("[data-show]"))) { state.showArchived = a.getAttribute("data-show") === "archived"; load(); return; }
     if ((a = t.closest("[data-edit]"))) { state.editing = a.getAttribute("data-edit"); load(); return; }
     if (t.closest("[data-cancel-edit]")) { state.editing = null; load(); return; }

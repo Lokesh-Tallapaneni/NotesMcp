@@ -1668,3 +1668,39 @@ async def test_a_project_page_opens_from_the_list_and_shows_its_work(seeded: See
     assert out["url"] is True and out["tasks"] == 2
     assert "Waiting" in str(out["tiles"]) and "of 2" in str(out["tiles"])
     assert "not found" in str(out["error"])
+
+
+def _projects_grouping(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        proj = page.request.post(
+            f"{base}/api/create-project", data={"name": "Grouped"}, headers=hdr
+        ).json()["id"]
+        page.request.post(
+            f"{base}/api/items",
+            data={"title": "T", "is_task": True, "project_id": proj},
+            headers=hdr,
+        )
+        page.goto(f"{base}/projects")
+        page.locator("tbody tr").first.wait_for()
+        out["intro"] = page.get_by_text("A project is an Azure DevOps epic").count()
+        out["tag"] = page.locator("tbody tr", has_text="Grouped").locator(".src-tag").count()
+        out["group_rows_before"] = page.locator("tr.group-row").count()
+        page.get_by_role("button", name="By source").click()
+        page.locator("tr.group-row").first.wait_for()
+        out["group_label"] = page.locator("tr.group-row").first.inner_text()
+        page.get_by_role("button", name="No grouping").click()
+        page.locator("tr.group-row").first.wait_for(state="detached")
+        out["group_rows_after"] = page.locator("tr.group-row").count()
+        browser.close()
+    return out
+
+
+async def test_projects_page_shows_source_tags_and_groups_by_source(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _projects_grouping(seeded))
+    assert out["intro"] == 1 and out["tag"] == 1 and out["group_rows_before"] == 0
+    assert "local" in str(out["group_label"]) and out["group_rows_after"] == 0
