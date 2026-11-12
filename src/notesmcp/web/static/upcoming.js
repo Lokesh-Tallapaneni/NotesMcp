@@ -91,7 +91,7 @@
 
   function banner() {
     if (!state.overdue.length) return "";
-    return '<div class="agent-note" style="margin:0 0 16px;background:var(--signal-soft,#fbe9e7)" role="status"><b style="color:var(--signal)">Overdue · ' + state.overdue.length + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="link" href="/item/' + i.id + '">' + NM.esc(i.title) + "</a>"; }).join(" · ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + " more" : "") + "</div>";
+    return '<div class="agent-note" style="margin:0 0 16px;background:var(--signal-soft);flex-wrap:wrap;align-items:center" role="status"><b style="color:var(--signal)">Overdue · ' + state.overdue.length + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip" style="color:var(--ink);text-decoration:none" href="/item/' + i.id + '">' + NM.esc(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + " more" : "") + "</div>";
   }
 
   function title() {

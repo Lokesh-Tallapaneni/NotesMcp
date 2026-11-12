@@ -15,6 +15,7 @@
   --line-ctl: #8c877e;
   --line-strong: #8f8a80;
   --signal: #a62b22;
+  --signal-soft: #f8e3e0;
   --wait: #7d540a;
   --positive: #356a40;
   --agent: #3c5a80;
@@ -45,6 +46,7 @@
   --line-ctl: #6d685d;
   --line-strong: #7a7569;
   --signal: #f26b5d;
+  --signal-soft: #3a2220;
   --wait: #d6a447;
   --positive: #7fb08a;
   --agent: #8da8ce;
