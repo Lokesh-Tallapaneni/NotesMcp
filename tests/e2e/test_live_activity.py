@@ -391,3 +391,67 @@ async def test_the_attachment_viewer_frames_the_image_and_shows_keys_as_chips(
     item = await seeded.svc.add_item(title="Viewer item", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _viewer_frame(seeded, str(item.id)))
     assert out["frame_border"] == "1px" and out["chips"] == ["\u2190", "\u2192", "+", "-", "Esc"]
+
+
+def _priority_flow(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/tasks")
+        page.locator("#list").wait_for()
+        page.keyboard.press("c")
+        dialog = page.get_by_role("dialog", name="New item")
+        dialog.wait_for()
+        dialog.get_by_label("Title").fill("Ship report !urgent")
+        dialog.locator("#ni-chips .chip", has_text="Priority urgent").wait_for()
+        dialog.get_by_role("button", name="Undo priority urgent").click()
+        out["undo_keeps_word"] = dialog.locator("#ni-chips").is_hidden()
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        page.keyboard.press("c")
+        dialog.wait_for()
+        dialog.get_by_label("Title").fill("Plan offsite !soon")
+        out["unknown_word_is_not_a_priority"] = dialog.locator("#ni-chips").is_hidden()
+        dialog.get_by_label("Title").fill("Ship report !urgent")
+        dialog.locator("#ni-chips .chip", has_text="Priority urgent").wait_for()
+        dialog.get_by_role("button", name="Create").click()
+        page.locator(".toast.show", has_text="Created").wait_for()
+        page.locator(".task", has_text="Ship report").locator(".prio-urgent").wait_for()
+        out["row_chip"] = (
+            page.locator(".task", has_text="Ship report").locator(".prio").inner_text()
+        )
+        found = page.request.post(f"{base}/api/find-items?limit=200", data={}, headers=hdr).json()[
+            "items"
+        ]
+        made = next(i for i in found if i["title"] == "Ship report")
+        page.goto(f"{base}/item/{made['id']}")
+        sel = page.locator("#prio-sel")
+        sel.wait_for()
+        out["item_shows"] = sel.input_value()
+        sel.select_option("low")
+        page.locator(".toast.show", has_text="Priority low").wait_for()
+        page.reload()
+        page.locator("#prio-sel").wait_for()
+        out["persisted"] = page.locator("#prio-sel").input_value()
+        page.locator("#prio-sel").select_option("none")
+        page.locator(".toast.show", has_text="Priority cleared").wait_for()
+        out["cleared"] = (
+            page.request.get(f"{base}/api/priorities", headers=hdr).json()["priorities"] == {}
+        )
+        browser.close()
+    return out
+
+
+async def test_priority_from_quick_add_to_task_row_to_item_page(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _priority_flow(seeded))
+    assert out == {
+        "undo_keeps_word": True,
+        "unknown_word_is_not_a_priority": True,
+        "row_chip": "Urgent",
+        "item_shows": "urgent",
+        "persisted": "low",
+        "cleared": True,
+    }

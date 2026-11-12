@@ -39,6 +39,7 @@ async def export_everything(agg: _Agg) -> Response:
         "tags": [_clean(t) for t in await agg.cache.list_tag_rows()],
         "dependencies": [list(edge) for edge in edges],
         "pinned": await agg.cache.list_pinned_ids(),
+        "priorities": await agg.cache.get_priorities(),
     }
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     return Response(
