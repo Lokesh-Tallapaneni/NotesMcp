@@ -47,3 +47,42 @@ async def test_settings_nav_is_vertical_when_wide_and_horizontal_when_narrow(
     assert out["wide"] == {"stacked": True, "pane_right": True, "no_overflow": True}
     assert out["narrow"]["stacked"] is False and out["narrow"]["pane_right"] is False
     assert out["narrow"]["no_overflow"] is True
+
+
+def _live_keys(server: Server) -> dict[str, object]:
+    out: dict[str, object] = {}
+    mint = """async (label) => {
+      const csrf = document.querySelector('meta[name="csrf"]').content;
+      const r = await fetch('/api/settings/api-keys', { method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': csrf,
+                   'X-Requested-With': 'NotesMCP' },
+        body: JSON.stringify({ label, scope: 'read', expires_days: null }) });
+      return r.status;
+    }"""
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings?tab=keys")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.locator("#mint-form").wait_for()
+        out["minted_elsewhere"] = page.evaluate(mint, "made-elsewhere")
+        page.evaluate("document.dispatchEvent(new CustomEvent('nm:changed'))")
+        page.locator("tr", has_text="made-elsewhere").wait_for()
+        out["appeared_without_reload"] = True
+        page.fill("#mint-form input[name=label]", "half-typed")
+        out["second"] = page.evaluate(mint, "second-key")
+        page.evaluate("document.dispatchEvent(new CustomEvent('nm:changed'))")
+        page.wait_for_timeout(800)
+        out["typing_kept"] = page.input_value("#mint-form input[name=label]")
+        out["second_hidden_while_typing"] = page.locator("tr", has_text="second-key").count() == 0
+        browser.close()
+    return out
+
+
+async def test_settings_keys_refresh_live_but_never_over_what_you_are_typing(
+    locked: Server,  # noqa: F811
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _live_keys(locked))
+    assert out["minted_elsewhere"] == 200 and out["appeared_without_reload"] is True
+    assert out["typing_kept"] == "half-typed" and out["second_hidden_while_typing"] is True
