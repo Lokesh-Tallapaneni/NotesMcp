@@ -90,16 +90,25 @@
     });
   }
 
-  function tomorrow9() { var d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.toISOString(); }
 
   document.addEventListener("click", function (e) {
     var b = e.target.closest("[data-act]");
     if (!b) return;
     var id = b.getAttribute("data-id"), kind = b.getAttribute("data-act");
+    if (kind === "snooze") {
+      NM.pickSnooze(b).then(function (c) {
+        if (!c) return;
+        NM.api("/api/items/" + id + "/snooze", { body: { until: c.until.toISOString() } }).then(function () {
+          NM.toast("Snoozed until " + NM.snoozeLabel(c.until), function () { NM.api("/api/items/" + id + "/snooze", { body: { until: new Date(Date.now() + 60000).toISOString() } }).then(load); });
+          load(); NM.refreshNav();
+        }).catch(function (err) { NM.toast(err.message); });
+      });
+      return;
+    }
     b.disabled = true;
-    var call = kind === "done" ? NM.api("/api/items/" + id + "/done", { body: {} }) : NM.api("/api/items/" + id + "/snooze", { body: { until: tomorrow9() } });
+    var call = NM.api("/api/items/" + id + "/done", { body: {} });
     call.then(function () {
-      NM.toast(kind === "done" ? "Completed" : "Snoozed to tomorrow 9:00", function () {
+      NM.toast("Completed", function () {
         (kind === "done" ? NM.api("/api/items/" + id + "/undone", { body: {} }) : NM.api("/api/items/" + id + "/snooze", { body: { until: new Date(Date.now() + 60000).toISOString() } })).then(load);
       });
       load(); NM.refreshNav();

@@ -135,6 +135,59 @@
     };
   };
 
+  /* --- snooze menu: one place that decides when "later" is ----------------------------------- */
+  function at(d, h, m) { var x = new Date(d); x.setHours(h, m || 0, 0, 0); return x; }
+  NM.snoozeChoices = function (now) {
+    now = now || new Date();
+    var out = [];
+    var later = at(now, 17, 0);
+    if (later - now > 30 * 60000) out.push({ label: "Later today", detail: "17:00", until: later });
+    var tomorrow = new Date(now); tomorrow.setDate(tomorrow.getDate() + 1);
+    out.push({ label: "Tomorrow", detail: DAYS[tomorrow.getDay()] + " 08:30", until: at(tomorrow, 8, 30) });
+    var monday = new Date(now); monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));
+    out.push({ label: "Next week", detail: DAYS[monday.getDay()] + " " + monday.getDate() + " " + MONTHS[monday.getMonth()], until: at(monday, 8, 30) });
+    return out;
+  };
+  NM.snoozeLabel = function (until) { return NM.day(until.toISOString()) + " " + String(until.getHours()).padStart(2, "0") + ":" + String(until.getMinutes()).padStart(2, "0"); };
+  /* Open the menu under ``anchor``; resolves with {until: Date} or null when dismissed. */
+  NM.pickSnooze = function (anchor) {
+    return new Promise(function (resolve) {
+      var old = document.getElementById("snooze-menu");
+      if (old) old.remove();
+      var menu = document.createElement("div");
+      menu.id = "snooze-menu"; menu.className = "menu"; menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Snooze until");
+      menu.innerHTML = '<div class="menu-head">Snooze until</div>' + NM.snoozeChoices().map(function (c, i) {
+        return '<button type="button" role="menuitem" class="menu-item" data-i="' + i + '"><span>' + c.label + '</span><span class="meta">' + c.detail + "</span></button>";
+      }).join("") + '<div class="menu-sep"></div><label class="menu-item"><span>Pick a date…</span><input type="date" id="snooze-date" aria-label="Pick a date" min="' + new Date().toISOString().slice(0, 10) + '"></label>';
+      document.body.appendChild(menu);
+      var r = anchor.getBoundingClientRect();
+      menu.style.top = Math.min(window.innerHeight - menu.offsetHeight - 8, r.bottom + 6) + "px";
+      menu.style.left = Math.max(8, Math.min(window.innerWidth - menu.offsetWidth - 8, r.left)) + "px";
+      var choices = NM.snoozeChoices();
+      function done(v) { document.removeEventListener("mousedown", away, true); document.removeEventListener("keydown", keys, true); menu.remove(); if (anchor.focus) anchor.focus(); resolve(v); }
+      function away(e) { if (!menu.contains(e.target)) done(null); }
+      function keys(e) {
+        var items = Array.prototype.slice.call(menu.querySelectorAll("button.menu-item"));
+        var i = items.indexOf(document.activeElement);
+        if (e.key === "Escape") { e.preventDefault(); done(null); }
+        else if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+      }
+      menu.addEventListener("click", function (e) {
+        var b = e.target.closest("button.menu-item");
+        if (b) done({ until: choices[parseInt(b.getAttribute("data-i"), 10)].until });
+      });
+      menu.querySelector("#snooze-date").addEventListener("change", function () {
+        if (!this.value) return;
+        var p = this.value.split("-");
+        done({ until: new Date(+p[0], +p[1] - 1, +p[2], 8, 30) });
+      });
+      document.addEventListener("mousedown", away, true);
+      document.addEventListener("keydown", keys, true);
+      menu.querySelector("button.menu-item").focus();
+    });
+  };
+
   /* --- sidebar: counts and source states ------------------------------------------------- */
   function setCount(key, n) {
     document.querySelectorAll('[data-count="' + key + '"]').forEach(function (el) {

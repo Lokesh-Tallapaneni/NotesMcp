@@ -111,8 +111,14 @@
     var a = e.target.closest("[data-do]");
     if (a) {
       var kind = a.getAttribute("data-do");
-      var until = new Date(); until.setDate(until.getDate() + 1); until.setHours(9, 0, 0, 0);
-      var call = kind === "snooze" ? NM.api("/api/items/" + id + "/snooze", { body: { until: until.toISOString() } }) : NM.api("/api/items/" + id + "/" + kind, { body: {} });
+      if (kind === "snooze") {
+        NM.pickSnooze(a).then(function (c) {
+          if (!c) return;
+          NM.api("/api/items/" + id + "/snooze", { body: { until: c.until.toISOString() } }).then(function () { NM.toast("Snoozed until " + NM.snoozeLabel(c.until)); load(); NM.refreshNav(); }).catch(function (err) { $("err").textContent = err.message; });
+        });
+        return;
+      }
+      var call = NM.api("/api/items/" + id + "/" + kind, { body: {} });
       call.then(function () {
         var undo = kind === "done" ? function () { NM.api("/api/items/" + id + "/undone", { body: {} }).then(load); } : kind === "archive" ? function () { NM.api("/api/items/" + id + "/restore", { body: {} }).then(load); } : null;
         NM.toast({ done: "Completed", undone: "Reopened", snooze: "Snoozed to tomorrow 9:00", archive: "Archived", restore: "Restored" }[kind], undo);
