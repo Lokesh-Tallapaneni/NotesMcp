@@ -1961,3 +1961,58 @@ async def test_archive_shows_who_archived_each_item(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _archived_by(seeded))
     assert out["By me"].endswith("You") and out["By agent"].endswith("claude-desktop")
     assert out["Unknown"] == "—" and "stay restorable" in out["note"]
+
+
+def _activity_action_and_export(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    now = datetime.now(UTC).isoformat()
+
+    def ev(i: int, op: str, title: str) -> dict[str, object]:
+        return {
+            "id": i,
+            "item_id": f"01Q{i}",
+            "item_title": title,
+            "source": "local",
+            "op": op,
+            "actor": "web",
+            "is_agent": False,
+            "at": now,
+            "diff": None,
+            "review": None,
+            "refused": False,
+            "needed": None,
+            "revertable": False,
+        }
+
+    events = [
+        ev(1, "mark_done", "Finish, report"),
+        ev(2, "archive_item", "Old one"),
+        ev(3, "mark_done", "Other"),
+    ]
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.route(
+            "**/api/activity-feed*",
+            lambda route: route.fulfill(json={"has_more": False, "events": events}),
+        )
+        page.goto(f"{seeded.base_url}/activity")
+        page.locator("#list .row").first.wait_for()
+        out["all"] = page.locator("#list .row").count()
+        page.get_by_label("Action").select_option("archive_item")
+        out["archived_only"] = page.locator("#list .row").count()
+        page.get_by_label("Action").select_option("mark_done")
+        with page.expect_download() as dl:
+            page.get_by_role("button", name="Export CSV").click()
+        out["name"] = dl.value.suggested_filename
+        out["csv"] = Path(str(dl.value.path())).read_text(encoding="utf-8").splitlines()
+        browser.close()
+    return out
+
+
+async def test_activity_filters_by_action_and_exports_what_is_shown(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _activity_action_and_export(seeded))
+    assert out["all"] == 3 and out["archived_only"] == 1 and out["name"] == "activity.csv"
+    csv_lines = out["csv"]
+    assert csv_lines[0] == "time,actor,action,item,review"  # type: ignore[index]
+    assert len(csv_lines) == 3 and '"Finish, report"' in csv_lines[1]  # type: ignore[arg-type,index]
