@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import difflib
+import re
 from dataclasses import asdict
 from typing import Annotated, cast
 
@@ -486,7 +488,12 @@ async def search(
         )
         remote_hits = [RemoteHitResponse(**asdict(h)) for h in found.hits]
         remote_status = found.sources
+    suggestion, suggestion_count = (
+        await _did_you_mean(svc, text, source) if not window and offset == 0 else (None, None)
+    )
     return SearchResponse(
+        did_you_mean=suggestion,
+        did_you_mean_count=suggestion_count,
         items=[
             ItemWithSnippetResponse(
                 **serialize_item(h.item, compact=compact).model_dump(), snippet=h.snippet
@@ -518,6 +525,26 @@ async def import_remote(
     """Store a provider item in the cache and return it."""
     item_id = await svc.import_remote(source, external_id)
     return serialize_item((await svc.get_item(as_item_id(item_id))).item)
+
+
+async def _did_you_mean(
+    svc: WriteService, text: str, source: str | None
+) -> tuple[str | None, int | None]:
+    """A close spelling of a single misspelled word, if it finds results; else (None, None)."""
+    words = [w for w in text.split() if ":" not in w and not w.startswith("#") and len(w) >= 4]
+    if len(words) != 1 or not isinstance(svc, AggregatorService):
+        return None, None
+    rows = await svc.cache.find_item_rows(limit=2000)
+    vocabulary = {w.lower() for r in rows for w in re.findall(r"[^\W_]{4,}", str(r["title"]))}
+    for candidate in difflib.get_close_matches(
+        words[0].lower(), sorted(vocabulary), n=3, cutoff=0.75
+    ):
+        if candidate == words[0].lower():
+            continue
+        hits = await svc.search(candidate, limit=50, source=source)
+        if hits:
+            return candidate, len(hits)
+    return None, None
 
 
 async def _searched_sources(svc: WriteService, only: str | None) -> list[SearchedSourceResponse]:

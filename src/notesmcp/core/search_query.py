@@ -7,6 +7,7 @@ prefixes with an invalid value raise ``ValidationError`` so a typo is reported, 
 
 from __future__ import annotations
 
+import difflib
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -87,6 +88,12 @@ class ParsedQuery:
         return filters
 
 
+def _hint(value: str, allowed: frozenset[str]) -> str:
+    """``is:waitng`` -> "; did you mean 'waiting'?" when one allowed value is close enough."""
+    close = difflib.get_close_matches(value.lower(), sorted(allowed), n=1, cutoff=0.6)
+    return f"; did you mean '{close[0]}'?" if close else ""
+
+
 def _unquote(value: str) -> str:
     return value[1:-1] if len(value) >= 2 and value[0] == value[-1] == '"' else value
 
@@ -108,13 +115,15 @@ def parse_search_query(raw: str) -> ParsedQuery:
             if key == "is":
                 if value.lower() not in _FLAGS:
                     raise ValidationError(
-                        field="query", reason=f"is:{value} is not one of {sorted(_FLAGS)}"
+                        field="query",
+                        reason=f"is:{value} is not one of {sorted(_FLAGS)}{_hint(value, _FLAGS)}",
                     )
                 flags.add(value.lower())
             elif key == "due":
                 if value.lower() not in _DUE:
                     raise ValidationError(
-                        field="query", reason=f"due:{value} is not one of {sorted(_DUE)}"
+                        field="query",
+                        reason=f"due:{value} is not one of {sorted(_DUE)}{_hint(value, _DUE)}",
                     )
                 values["due"] = value.lower()
             elif key == "tag":

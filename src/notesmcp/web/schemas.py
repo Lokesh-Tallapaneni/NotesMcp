@@ -279,6 +279,9 @@ class SearchResponse(BaseModel):
     # Live provider results when the local index had nothing (see the `remote` parameter).
     remote_hits: list[RemoteHitResponse] = []
     remote_status: dict[str, str] = {}
+    # When nothing matched: a close spelling that does match, and how many results it has.
+    did_you_mean: str | None = None
+    did_you_mean_count: int | None = None
 
 
 # ---------------------------------------------------------------------------
