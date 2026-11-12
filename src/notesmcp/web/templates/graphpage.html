@@ -6,7 +6,7 @@
     <p class="page-sub" id="sub">Loading…</p>
   </div>
   <div style="display:flex;gap:8px">
-    {% if nav == 'map' %}<div class="seg" role="group" aria-label="View"><button type="button" data-view="graph" aria-pressed="true">Graph</button><button type="button" data-view="list" aria-pressed="false">List</button></div><label class="meta" style="display:flex;gap:8px;align-items:center">Project <select class="field" id="map-project" aria-label="Project" style="height:32px"><option value="">All projects</option></select></label>{% endif %}
+    {% if nav == 'map' %}<div class="seg" role="group" aria-label="View"><button type="button" class="graph-only" data-view="graph" aria-pressed="true">Graph</button><button type="button" data-view="list" aria-pressed="false">List</button></div><label class="meta" style="display:flex;gap:8px;align-items:center">Project <select class="field" id="map-project" aria-label="Project" style="height:32px"><option value="">All projects</option></select></label>{% endif %}
     {% if nav == 'tree' %}<div class="seg" role="group" aria-label="Show"><button type="button" data-filter="all" aria-pressed="true">Everything</button><button type="button" data-filter="attention" aria-pressed="false">Needs attention</button></div><button class="btn" id="expand" type="button">Expand all</button><button class="btn" id="collapse" type="button">Collapse all</button>{% endif %}
   </div>
 </header>
