@@ -2016,3 +2016,40 @@ async def test_activity_filters_by_action_and_exports_what_is_shown(seeded: Seed
     csv_lines = out["csv"]
     assert csv_lines[0] == "time,actor,action,item,review"  # type: ignore[index]
     assert len(csv_lines) == 3 and '"Finish, report"' in csv_lines[1]  # type: ignore[arg-type,index]
+
+
+def _history_tabs(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    now = datetime.now(UTC).isoformat()
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = page.request.post(f"{base}/api/items", data={"title": "Hist"}, headers=hdr).json()[
+            "id"
+        ]
+        changes = [
+            {"op": "add_item", "actor": "local", "at": now, "request_id": "a"},
+            {"op": "update_item", "actor": "claude-desktop", "at": now, "request_id": "b"},
+        ]
+        page.route(
+            f"**/api/items/{made}/history*",
+            lambda route: route.fulfill(json={"item_id": made, "changes": changes}),
+        )
+        page.goto(f"{base}/item/{made}")
+        page.locator("#hist .hist").first.wait_for()
+        out["all"] = page.locator("#hist .hist").count()
+        page.get_by_role("button", name="People").click()
+        out["people"] = page.locator("#hist .hist").all_inner_texts()
+        page.get_by_role("button", name="Agents").click()
+        out["agents"] = page.locator("#hist .hist").all_inner_texts()
+        browser.close()
+    return out
+
+
+async def test_item_history_can_be_narrowed_to_people_or_agents(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _history_tabs(seeded))
+    assert out["all"] == 2
+    assert len(out["people"]) == 1 and "You" in out["people"][0]  # type: ignore[arg-type,index]
+    assert len(out["agents"]) == 1 and "claude-desktop" in out["agents"][0]  # type: ignore[arg-type,index]
