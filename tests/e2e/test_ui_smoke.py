@@ -1704,3 +1704,39 @@ async def test_projects_page_shows_source_tags_and_groups_by_source(seeded: Seed
     out = await asyncio.to_thread(_in_browser_thread, lambda: _projects_grouping(seeded))
     assert out["intro"] == 1 and out["tag"] == 1 and out["group_rows_before"] == 0
     assert "local" in str(out["group_label"]) and out["group_rows_after"] == 0
+
+
+def _tags_layout(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        for title, tag in (
+            ("a", "invoices"),
+            ("b", "invoices"),
+            ("c", "invoice"),
+            ("d", "unrelated"),
+        ):
+            page.request.post(
+                f"{base}/api/items", data={"title": title, "tags": [tag]}, headers=hdr
+            )
+        page.goto(f"{base}/tags")
+        page.locator("tbody tr").first.wait_for()
+        out["chips"] = page.locator("tbody tr .pill", has_text="Looks like").all_inner_texts()
+        out["chip_rows"] = [
+            r.inner_text().split("\n")[0]
+            for r in page.locator("tbody tr")
+            .filter(has=page.locator(".pill", has_text="Looks like"))
+            .all()
+        ]
+        out["panels"] = page.locator("#list .panel").count()
+        browser.close()
+    return out
+
+
+async def test_tags_page_marks_look_alike_tags_and_uses_separate_cards(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tags_layout(seeded))
+    assert out["chips"] == ["Looks like #invoices"] and out["chip_rows"] == ["#invoice"]
+    assert out["panels"] == 2
