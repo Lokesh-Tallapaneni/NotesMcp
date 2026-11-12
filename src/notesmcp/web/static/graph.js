@@ -7,7 +7,7 @@
   var open = {};
   var data = null;
 
-  function byId() { var m = {}; data.nodes.forEach(function (n) { m[n.id] = n; }); return m; }
+  function byId(d) { var m = {}; (d || data).nodes.forEach(function (n) { m[n.id] = n; }); return m; }
   function due(n) {
     if (n.status === "overdue") return '<span class="due-over">' + n.days_overdue + " day" + (n.days_overdue === 1 ? "" : "s") + " overdue</span>";
     return n.due_at ? "<span>" + NM.esc(NM.day(n.due_at)) + "</span>" : "";
@@ -16,9 +16,10 @@
   var filter = "all";
   var LEGEND = [["done", "Done"], ["overdue", "Overdue"], ["waiting", "Waiting"], ["open", "Open"], ["placeholder", "Not synced"]];
 
-  function links() {
-    var map = byId(), blockers = {}, holds = {};
-    data.blocks.forEach(function (e) {
+  function links(d) {
+    d = d || data;
+    var map = byId(d), blockers = {}, holds = {};
+    d.blocks.forEach(function (e) {
       if (!map[e[0]] || !map[e[1]]) return;
       (blockers[e[1]] = blockers[e[1]] || []).push(map[e[0]]);
       (holds[e[0]] = holds[e[0]] || []).push(map[e[1]]);
@@ -74,17 +75,33 @@
 
   /* ---------------- map ---------------- */
   var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
+  /* ---------------- map controls: Graph / List and a project filter ---------------- */
+  var view = "graph", project = "";
+  function scoped() {
+    if (!project) return data;
+    var keep = {};
+    data.nodes.forEach(function (n) { if (n.project_id === project) keep[n.id] = true; });
+    return { nodes: data.nodes.filter(function (n) { return keep[n.id]; }), blocks: data.blocks.filter(function (e) { return keep[e[0]] && keep[e[1]]; }) };
+  }
+  function listView(related, blockers, L) {
+    var rows = related.filter(function (n) { return (blockers[n.id] || []).length; }).map(function (n) {
+      return "<tr><td>" + NM.status(n.status) + ' <a class="title" href="/item/' + n.id + '">' + NM.esc(n.title) + '</a></td><td class="meta">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + b + '">' + NM.esc(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
+    }).join("");
+    return '<div class="panel"><table class="grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+  }
+
   function renderMap() {
-    var L = links(), blockers = {}, hasEdge = {};
-    data.blocks.forEach(function (e) {
+    var D = scoped(), L = links(D), blockers = {}, hasEdge = {};
+    D.blocks.forEach(function (e) {
       if (!L.map[e[0]] || !L.map[e[1]]) return;
       (blockers[e[1]] = blockers[e[1]] || []).push(e[0]);
       hasEdge[e[0]] = hasEdge[e[1]] = true;
     });
-    var related = data.nodes.filter(function (n) { return hasEdge[n.id]; });
-    var unrelated = data.nodes.length - related.length;
+    var related = D.nodes.filter(function (n) { return hasEdge[n.id]; });
+    var unrelated = D.nodes.length - related.length;
     document.getElementById("sub").textContent = "What must finish before what. Read left to right.";
-    if (!related.length) { host.innerHTML = '<div class="panel"><div class="empty">No dependencies yet. Mark one item as blocking another to see the map.</div></div>'; return; }
+    if (!related.length) { host.innerHTML = '<div class="panel"><div class="empty">No dependencies' + (project ? " in this project" : " yet") + '. Mark one item as blocking another to see the map.</div></div>'; return; }
+    if (view === "list") { host.innerHTML = listView(related, blockers, L); return; }
     var depth = {};
     function d(id, seen) {
       if (depth[id] != null) return depth[id];
@@ -135,7 +152,7 @@
       });
     }
     var arrows = "";
-    data.blocks.forEach(function (e) {
+    D.blocks.forEach(function (e) {
       var a = pos[e[0]], b = pos[e[1]];
       if (!a || !b) return;
       var isHot = hot[e[0] + ">" + e[1]];
@@ -158,9 +175,18 @@
     if (t) { var id = t.getAttribute("data-toggle"); open[id] = !open[id]; render(); return; }
     var f = e.target.closest("[data-filter]");
     if (f) { filter = f.getAttribute("data-filter"); render(); return; }
+    var v = e.target.closest("[data-view]");
+    if (v) { view = v.getAttribute("data-view"); document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === v)); }); render(); return; }
     if (e.target.id === "expand" && data) { data.nodes.forEach(function (n) { open[n.id] = true; }); open.__loose = true; render(); }
     if (e.target.id === "collapse") { open = {}; render(); }
   });
+  document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; render(); } });
+  if (kind === "map") {
+    NM.api("/api/list-projects", { body: { include_archived: false, limit: 500 } }).then(function (r) {
+      var sel = document.getElementById("map-project");
+      if (sel) sel.innerHTML = '<option value="">All projects</option>' + r.projects.map(function (p) { return '<option value="' + p.id + '">' + NM.esc(p.name) + "</option>"; }).join("");
+    }).catch(function () {});
+  }
   load();
   var refresh = NM.live(load, 60000);
   document.addEventListener("nm:changed", refresh);

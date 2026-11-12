@@ -1767,3 +1767,62 @@ def _tree_kinds(seeded: Seeded) -> dict[str, str]:
 async def test_tree_rows_label_tasks_and_notes(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _tree_kinds(seeded))
     assert out == {"Kind task": "Task", "Kind note": "Note"}
+
+
+def _map_controls(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        pa = page.request.post(
+            f"{base}/api/create-project", data={"name": "Alpha"}, headers=hdr
+        ).json()["id"]
+        pb = page.request.post(
+            f"{base}/api/create-project", data={"name": "Beta"}, headers=hdr
+        ).json()["id"]
+
+        def make(title: str, proj: str) -> str:
+            return str(
+                page.request.post(
+                    f"{base}/api/items",
+                    data={"title": title, "is_task": True, "project_id": proj},
+                    headers=hdr,
+                ).json()["id"]
+            )
+
+        a1, a2, b1, b2 = (
+            make("Alpha one", pa),
+            make("Alpha two", pa),
+            make("Beta one", pb),
+            make("Beta two", pb),
+        )
+        for blocker, blocked in ((a1, a2), (b1, b2)):
+            page.request.post(
+                f"{base}/api/add-dependency",
+                data={"blocker_id": blocker, "blocked_id": blocked},
+                headers=hdr,
+            )
+        page.goto(f"{base}/map")
+        page.locator("svg[aria-label='Dependency map']").wait_for()
+        page.get_by_label("Project").select_option(label="Alpha")
+        page.wait_for_timeout(200)
+        svg = page.locator("svg[aria-label='Dependency map']").text_content() or ""
+        out["alpha_only"] = "Alpha one" in svg and "Beta one" not in svg
+        page.get_by_label("Project").select_option(value="")
+        page.get_by_role("button", name="List").click()
+        page.locator("#view table.grid").wait_for()
+        rows = page.locator("#view table.grid tbody tr").all_inner_texts()
+        out["list_rows"] = len(rows)
+        out["list_text"] = " ".join(rows)
+        page.get_by_role("button", name="Graph").click()
+        page.locator("svg[aria-label='Dependency map']").wait_for()
+        browser.close()
+    return out
+
+
+async def test_map_can_filter_by_project_and_switch_to_a_list(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _map_controls(seeded))
+    assert out["alpha_only"] is True and out["list_rows"] >= 2
+    assert "Alpha two" in str(out["list_text"]) and "Alpha one" in str(out["list_text"])

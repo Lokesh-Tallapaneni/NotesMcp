@@ -259,7 +259,7 @@ class RelationshipsMixin:
         conn = self._require_conn()
         async with conn.execute(
             "SELECT id, source, external_id, external_url, title, done, due_at, archived, "
-            "parent_item_id, is_placeholder, is_task FROM items WHERE archived = 0"
+            "parent_item_id, is_placeholder, is_task, project_id FROM items WHERE archived = 0"
         ) as cur:
             items = [dict(row) async for row in cur]
         async with conn.execute("SELECT blocker_id, blocked_id FROM dependencies") as cur:
