@@ -28,7 +28,6 @@ from notesmcp.web.pages.settings.security import (
     current_csrf_token,
     settings_error,
 )
-from notesmcp.web.pages.settings.sources import trial_health_check
 
 router = APIRouter(tags=["settings"])
 router.include_router(security.router)
@@ -50,5 +49,4 @@ __all__ = [
     "current_csrf_token",
     "router",
     "settings_error",
-    "trial_health_check",
 ]

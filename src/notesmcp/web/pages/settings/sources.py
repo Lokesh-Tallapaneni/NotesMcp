@@ -9,7 +9,7 @@ from veloce import APIRouter, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.credentials.schema import CredentialSchema
-from notesmcp.credentials.trial import trial_health_check
+from notesmcp.services import api_keys as key_service
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pages.settings.security import settings_error
@@ -67,7 +67,6 @@ async def settings_source_post(
     templates = app_state.templates(request)
     sources = dict(svc.iter_sources())
     store = svc.credential_store
-    cache = svc.cache
 
     if source_name not in sources:
         return settings_error(request, f"Unknown source: {source_name}", status_code=404)
@@ -96,7 +95,7 @@ async def settings_source_post(
         merged[f.key] = v if v else stored.get(f.key)
 
     try:
-        health = await trial_health_check(source_name, merged, cache=cache)
+        health = await key_service.trial_check(svc, source_name, merged)
     except Exception as exc:
         logger.warning(
             "settings_trial_failed",
@@ -119,4 +118,4 @@ async def settings_source_post(
     )
 
 
-__all__ = ["router", "trial_health_check"]
+__all__ = ["router"]

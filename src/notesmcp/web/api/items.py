@@ -23,6 +23,7 @@ from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
+from notesmcp.services.changes import latest_changes
 from notesmcp.services.items import item_view
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.guards import require_aggregator
@@ -67,12 +68,11 @@ async def get_item(
         else None
     )
     last_changed = None
-    if isinstance(svc, AggregatorService):
-        latest = (await svc.cache.latest_changes([str(view.item.id)])).get(str(view.item.id))
-        if latest is not None:
-            last_changed = LastChangeResponse(
-                actor=str(latest["actor_label"]), op=str(latest["op"]), at=str(latest["at"])
-            )
+    latest = (await latest_changes(svc, [str(view.item.id)])).get(str(view.item.id))
+    if latest is not None:
+        last_changed = LastChangeResponse(
+            actor=str(latest["actor_label"]), op=str(latest["op"]), at=str(latest["at"])
+        )
     return ItemDetailResponse(
         last_changed=last_changed,
         item=serialize_item(view.item),
