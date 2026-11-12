@@ -1,4 +1,4 @@
-/* Tree (parent/child hierarchy) and Map (dependency columns with arrows), both from /api/graph-view. */
+/* Tree (parent/child hierarchy) and Map (dependency columns with arrows), both from /api/v1/graph. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -167,7 +167,7 @@
 
   function render() { if (kind === "tree") renderTree(); else renderMap(); }
   function load() {
-    return NM.api("/api/graph-view").then(function (d) { var first = !data; data = d; document.getElementById("err").textContent = ""; if (first && kind === "tree") { d.nodes.forEach(function (n) { open[n.id] = true; }); open.__loose = true; } render(); }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; });
+    return NM.api("/api/v1/graph").then(function (d) { var first = !data; data = d; document.getElementById("err").textContent = ""; if (first && kind === "tree") { d.nodes.forEach(function (n) { open[n.id] = true; }); open.__loose = true; } render(); }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; });
   }
 
   document.addEventListener("click", function (e) {
@@ -183,7 +183,7 @@
   document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; render(); } });
   if (kind === "map") {
     document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
-    NM.api("/api/list-projects", { body: { include_archived: false, limit: 500 } }).then(function (r) {
+    NM.api("/api/v1/projects/list", { body: { include_archived: false, limit: 500 } }).then(function (r) {
       var sel = document.getElementById("map-project");
       if (sel) sel.innerHTML = '<option value="">All projects</option>' + r.projects.map(function (p) { return '<option value="' + p.id + '">' + NM.esc(p.name) + "</option>"; }).join("");
     }).catch(function () {});

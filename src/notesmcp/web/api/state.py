@@ -12,11 +12,11 @@ from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.schemas import ItemResponse
 
-router = APIRouter(tags=["state"])
+router = APIRouter(prefix="/items", tags=["state"])
 
 
 # Auto-derived path from the retired @operation decorator:
-#   name="set_due" → /api/set-due
+#   name="set_due" → /api/v1/items/set-due
 # HTTP-only (was expose_as_mcp_tool=False, folded into update_item on the MCP surface).
 @router.post("/set-due")
 async def set_due(

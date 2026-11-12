@@ -40,7 +40,7 @@ from notesmcp.web.api import (
     today,
 )
 
-API_PREFIX = "/api"
+API_PREFIX = "/api/v1"
 
 DOMAINS = (
     agent_rules,
@@ -75,6 +75,7 @@ DOMAINS = (
 
 router = APIRouter()
 for _module in DOMAINS:
-    router.include_router(_module.router, prefix=API_PREFIX)
+    for _router in getattr(_module, "routers", (_module.router,)):
+        router.include_router(_router, prefix=API_PREFIX)
 
 __all__ = ["API_PREFIX", "DOMAINS", "router"]

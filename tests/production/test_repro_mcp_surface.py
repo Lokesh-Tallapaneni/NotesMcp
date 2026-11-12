@@ -72,12 +72,16 @@ def test_p7_search_toolset_publishes_only_the_discovery_tools() -> None:
 
 def test_p7_compact_lists_trim_bodies_and_say_so(client: TestClient) -> None:
     long_body = "x" * 5000
-    client.post("/api/items", json={"title": "big note", "body": long_body}, headers=HEADERS)
-    full = client.post("/api/find-items", headers=HEADERS).json()["items"][0]
-    compact = client.post("/api/find-items?compact=true", headers=HEADERS).json()["items"][0]
+    client.post("/api/v1/items", json={"title": "big note", "body": long_body}, headers=HEADERS)
+    full = client.post("/api/v1/queries/find-items", headers=HEADERS).json()["items"][0]
+    compact = client.post("/api/v1/queries/find-items?compact=true", headers=HEADERS).json()[
+        "items"
+    ][0]
     assert len(full["body"]) == 5000 and full["body_truncated"] is False
     assert len(compact["body"]) <= 300 and compact["body_truncated"] is True
-    found = client.post("/api/search?text=big&compact=true", headers=HEADERS).json()["items"][0]
+    found = client.post("/api/v1/queries/search?text=big&compact=true", headers=HEADERS).json()[
+        "items"
+    ][0]
     assert found["body_truncated"] is True and "snippet" in found
 
 
@@ -89,10 +93,10 @@ def test_p7_every_error_code_is_documented() -> None:
 
 def test_p7_error_codes_in_the_table_are_the_ones_the_server_emits(client: TestClient) -> None:
     emitted = set()
-    emitted.add(client.get("/api/items/missing").json()["code"])
+    emitted.add(client.get("/api/v1/items/missing").json()["code"])
     emitted.add(
         client.post(
-            "/api/items", json={"title": ""}, headers={"X-Requested-With": "NotesMCP"}
+            "/api/v1/items", json={"title": ""}, headers={"X-Requested-With": "NotesMCP"}
         ).json()["code"]
     )
     assert emitted <= set(ERROR_CODES), emitted - set(ERROR_CODES)

@@ -31,13 +31,13 @@ async def _open_clients(port: int) -> tuple[httpx.AsyncClient, list[asyncio.Task
     client = httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=None)
 
     async def hold_sse() -> None:
-        async with client.stream("GET", "/api/events") as resp:
+        async with client.stream("GET", "/api/v1/events") as resp:
             async for _ in resp.aiter_bytes():
                 pass
 
     async def hold_long_poll() -> None:
         await client.post(
-            "/api/agents/recv",
+            "/api/v1/agents/recv",
             json={"wait_secs": 60},
             headers={"X-Requested-With": "NotesMCP"},
         )

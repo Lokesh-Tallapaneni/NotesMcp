@@ -302,9 +302,11 @@ def _archive_bulk_restore(seeded: Seeded) -> dict[str, object]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         for title in ("Old A", "Old B"):
             made = page.request.post(
-                f"{seeded.base_url}/api/items", data={"title": title}, headers=hdr
+                f"{seeded.base_url}/api/v1/items", data={"title": title}, headers=hdr
             ).json()["id"]
-            page.request.post(f"{seeded.base_url}/api/items/{made}/archive", data={}, headers=hdr)
+            page.request.post(
+                f"{seeded.base_url}/api/v1/items/{made}/archive", data={}, headers=hdr
+            )
         page.goto(f"{seeded.base_url}/archive")
         page.locator("#list table").wait_for()
         out["bar_hidden_initially"] = not page.locator("#bulk").is_visible()
@@ -340,10 +342,12 @@ def _calendar(seeded: Seeded) -> dict[str, object]:
         out["empty_banner"] = page.locator(".agent-note").count()
         for title, due in (("Due soon", soon), ("Way late", late)):
             made = page.request.post(
-                f"{seeded.base_url}/api/items", data={"title": title, "is_task": True}, headers=hdr
+                f"{seeded.base_url}/api/v1/items",
+                data={"title": title, "is_task": True},
+                headers=hdr,
             ).json()["id"]
             page.request.patch(
-                f"{seeded.base_url}/api/items/{made}", data={"due": due}, headers=hdr
+                f"{seeded.base_url}/api/v1/items/{made}", data={"due": due}, headers=hdr
             )
         page.reload()
         page.locator(".agent-note").wait_for()
@@ -379,7 +383,7 @@ def _notes_pane(seeded: Seeded) -> dict[str, object]:
         out["empty_list"] = page.locator("#note-list .empty").inner_text()
         for title, body in (("Kickoff", "## Decisions\n\nShip it"), ("Reading list", "Deep Work")):
             page.request.post(
-                f"{seeded.base_url}/api/items", data={"title": title, "body": body}, headers=hdr
+                f"{seeded.base_url}/api/v1/items", data={"title": title, "body": body}, headers=hdr
             )
         page.reload()
         page.locator(".note-title").wait_for()
@@ -465,7 +469,9 @@ def _search_and_palette(seeded: Seeded) -> dict[str, object]:
             ("Payment provider comparison", False),
         ):
             page.request.post(
-                f"{seeded.base_url}/api/items", data={"title": title, "is_task": task}, headers=hdr
+                f"{seeded.base_url}/api/v1/items",
+                data={"title": title, "is_task": task},
+                headers=hdr,
             )
         page.goto(f"{seeded.base_url}/search?q=payment")
         page.locator(".panel .meta", has_text="Top result").wait_for()
@@ -590,11 +596,11 @@ def _reschedule(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         made = page.request.post(
-            f"{seeded.base_url}/api/items", data={"title": "Mover", "is_task": True}, headers=hdr
+            f"{seeded.base_url}/api/v1/items", data={"title": "Mover", "is_task": True}, headers=hdr
         ).json()["id"]
         today = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
         page.request.patch(
-            f"{seeded.base_url}/api/items/{made}", data={"due": today.isoformat()}, headers=hdr
+            f"{seeded.base_url}/api/v1/items/{made}", data={"due": today.isoformat()}, headers=hdr
         )
         page.goto(f"{seeded.base_url}/upcoming")
         chip = page.locator(f'.cal-chip[data-id="{made}"]')
@@ -607,9 +613,9 @@ def _reschedule(seeded: Seeded) -> dict[str, object]:
         chip.drag_to(cell)
         page.locator(".toast.show").wait_for()
         out["toast"] = page.locator(".toast.show").inner_text()
-        due = page.request.get(f"{seeded.base_url}/api/items/{made}", headers=hdr).json()["item"][
-            "due_at"
-        ]
+        due = page.request.get(f"{seeded.base_url}/api/v1/items/{made}", headers=hdr).json()[
+            "item"
+        ]["due_at"]
         out["moved_to"] = str(due)[:10]
         out["expected"] = tomorrow.astimezone(UTC).strftime("%Y-%m-%d")
         out["chip_in_new_cell"] = cell.locator(f'.cal-chip[data-id="{made}"]').count()
@@ -631,11 +637,11 @@ def _reschedule_with_keyboard(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         made = page.request.post(
-            f"{seeded.base_url}/api/items", data={"title": "Keyed", "is_task": True}, headers=hdr
+            f"{seeded.base_url}/api/v1/items", data={"title": "Keyed", "is_task": True}, headers=hdr
         ).json()["id"]
         today = datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
         page.request.patch(
-            f"{seeded.base_url}/api/items/{made}", data={"due": today.isoformat()}, headers=hdr
+            f"{seeded.base_url}/api/v1/items/{made}", data={"due": today.isoformat()}, headers=hdr
         )
         page.goto(f"{seeded.base_url}/upcoming")
         chip = page.locator(f'.cal-chip[data-id="{made}"]')
@@ -645,9 +651,9 @@ def _reschedule_with_keyboard(seeded: Seeded) -> dict[str, object]:
         later = today + timedelta(days=2)
         page.locator("#date-pick").fill(later.strftime("%Y-%m-%d"))
         page.locator(".toast.show").wait_for()
-        due = page.request.get(f"{seeded.base_url}/api/items/{made}", headers=hdr).json()["item"][
-            "due_at"
-        ]
+        due = page.request.get(f"{seeded.base_url}/api/v1/items/{made}", headers=hdr).json()[
+            "item"
+        ]["due_at"]
         out["moved_to"] = str(due)[:10]
         out["expected"] = later.astimezone(UTC).strftime("%Y-%m-%d")
         browser.close()
@@ -667,7 +673,7 @@ def _edit_note_in_place(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Draft", "body": "first"}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Draft", "body": "first"}, headers=hdr
         ).json()["id"]
         page.goto(f"{base}/notes?note={made}")
         page.get_by_role("button", name="Edit", exact=True).click()
@@ -679,11 +685,13 @@ def _edit_note_in_place(seeded: Seeded) -> dict[str, object]:
         page.get_by_role("button", name="Save").click()
         page.locator(".note-title", has_text="Final").wait_for()
         out["heading"] = page.locator("#note-pane .body h2").inner_text()
-        stored = page.request.get(f"{base}/api/items/{made}", headers=hdr).json()["item"]
+        stored = page.request.get(f"{base}/api/v1/items/{made}", headers=hdr).json()["item"]
         out["stored"] = (stored["title"], stored["body"])
         page.get_by_role("button", name="Edit", exact=True).click()
         page.locator("#note-body").fill("my unsaved change")
-        page.request.patch(f"{base}/api/items/{made}", data={"body": "someone else"}, headers=hdr)
+        page.request.patch(
+            f"{base}/api/v1/items/{made}", data={"body": "someone else"}, headers=hdr
+        )
         page.get_by_role("button", name="Save").click()
         page.get_by_role("button", name="Keep both").wait_for()
         out["conflict"] = True
@@ -709,16 +717,16 @@ def _states(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         ctx = browser.new_context(viewport={"width": 1280, "height": 900})
         page = ctx.new_page()
-        made = page.request.post(f"{base}/api/items", data={"title": "Old"}, headers=hdr).json()[
+        made = page.request.post(f"{base}/api/v1/items", data={"title": "Old"}, headers=hdr).json()[
             "id"
         ]
-        page.request.post(f"{base}/api/items/{made}/archive", data={}, headers=hdr)
+        page.request.post(f"{base}/api/v1/items/{made}/archive", data={}, headers=hdr)
         page.goto(f"{base}/item/{made}")
         page.locator("#archived-note").wait_for()
         out["archived_text"] = page.locator("#archived-note").inner_text()
         page.locator("#archived-note").get_by_role("button", name="Restore").click()
         page.locator("#archived-note").wait_for(state="hidden")
-        archived = page.request.get(f"{base}/api/items/{made}", headers=hdr).json()["item"][
+        archived = page.request.get(f"{base}/api/v1/items/{made}", headers=hdr).json()["item"][
             "archived"
         ]
         out["restored"] = archived is False
@@ -791,7 +799,7 @@ def _merge_tags(seeded: Seeded) -> dict[str, object]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         for title, tag in (("a", "payment"), ("b", "payments"), ("c", "payments")):
             page.request.post(
-                f"{base}/api/items", data={"title": title, "tags": [tag]}, headers=hdr
+                f"{base}/api/v1/items", data={"title": title, "tags": [tag]}, headers=hdr
             )
         page.goto(f"{base}/tags")
         page.get_by_role("button", name="Merge", exact=True).wait_for()
@@ -803,14 +811,18 @@ def _merge_tags(seeded: Seeded) -> dict[str, object]:
         dialog.wait_for(state="hidden")
         out["after_cancel"] = sorted(
             t["name"]
-            for t in page.request.post(f"{base}/api/list-tags", data={}, headers=hdr).json()["tags"]
+            for t in page.request.post(f"{base}/api/v1/tags/list", data={}, headers=hdr).json()[
+                "tags"
+            ]
         )
         page.get_by_role("button", name="Merge", exact=True).click()
         dialog.get_by_role("button", name="Merge", exact=True).click()
         page.locator("#ok, .toast.show", has_text="Merged").first.wait_for()
         out["after_merge"] = sorted(
             t["name"]
-            for t in page.request.post(f"{base}/api/list-tags", data={}, headers=hdr).json()["tags"]
+            for t in page.request.post(f"{base}/api/v1/tags/list", data={}, headers=hdr).json()[
+                "tags"
+            ]
         )
         browser.close()
     return out
@@ -835,7 +847,7 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         ids = [
             page.request.post(
-                f"{base}/api/items", data={"title": f"Snooze {n}", "is_task": True}, headers=hdr
+                f"{base}/api/v1/items", data={"title": f"Snooze {n}", "is_task": True}, headers=hdr
             ).json()["id"]
             for n in range(3)
         ]
@@ -851,7 +863,7 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
         ]
         page.keyboard.press("Escape")
         menu.wait_for(state="hidden")
-        out["untouched"] = page.request.get(f"{base}/api/items/{ids[0]}", headers=hdr).json()[
+        out["untouched"] = page.request.get(f"{base}/api/v1/items/{ids[0]}", headers=hdr).json()[
             "item"
         ]["snoozed_until"]
         page.locator("[data-bulk=snooze]").click()
@@ -859,7 +871,7 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
         menu.get_by_role("menuitem", name="Tomorrow").click()
         page.locator(".toast.show", has_text="Snoozed 1 task until").wait_for()
         out["toast"] = page.locator(".toast.show").inner_text()
-        snoozed = page.request.get(f"{base}/api/items/{ids[0]}", headers=hdr).json()["item"][
+        snoozed = page.request.get(f"{base}/api/v1/items/{ids[0]}", headers=hdr).json()["item"][
             "snoozed_until"
         ]
         tomorrow = (datetime.now().astimezone() + timedelta(days=1)).replace(hour=8, minute=30)
@@ -871,7 +883,7 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
         later = datetime.now().astimezone() + timedelta(days=5)
         page.locator("#snooze-date").fill(later.strftime("%Y-%m-%d"))
         page.locator(".toast.show", has_text="Snoozed until").wait_for()
-        picked = page.request.get(f"{base}/api/items/{ids[1]}", headers=hdr).json()["item"][
+        picked = page.request.get(f"{base}/api/v1/items/{ids[1]}", headers=hdr).json()["item"][
             "snoozed_until"
         ]
         out["picked"] = str(picked)[:10]
@@ -898,7 +910,7 @@ def _search_help(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         for title in ("Wallets", "Wallets spec"):
-            page.request.post(f"{base}/api/items", data={"title": title}, headers=hdr)
+            page.request.post(f"{base}/api/v1/items", data={"title": title}, headers=hdr)
         page.goto(f"{base}/search?q=walets")
         page.get_by_text("Did you mean").wait_for()
         out["empty"] = page.locator("#list .empty").inner_text()
@@ -934,7 +946,7 @@ def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Book dentist"}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Book dentist"}, headers=hdr
         ).json()["id"]
 
         def as_synced(route: Any) -> None:
@@ -949,8 +961,8 @@ def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
             ]
             route.fulfill(json=body)
 
-        page.route(f"**/api/items/{made}/view", as_synced)
-        page.route("**/api/nav-counts", counts)
+        page.route(f"**/api/v1/items/{made}/view", as_synced)
+        page.route("**/api/v1/nav/counts", counts)
         page.goto(f"{base}/item/{made}")
         if state == "ok":
             page.locator("#title").wait_for()
@@ -960,10 +972,10 @@ def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
             page.locator("#sync-note").wait_for()
             out["text"] = page.locator("#sync-note").inner_text()
             out["link"] = page.get_by_role("link", name="Reconnect Todoist").get_attribute("href")
-        local = page.request.post(f"{base}/api/items", data={"title": "Mine"}, headers=hdr).json()[
-            "id"
-        ]
-        page.unroute(f"**/api/items/{made}/view")
+        local = page.request.post(
+            f"{base}/api/v1/items", data={"title": "Mine"}, headers=hdr
+        ).json()["id"]
+        page.unroute(f"**/api/v1/items/{made}/view")
         page.goto(f"{base}/item/{local}")
         page.wait_for_timeout(600)
         out["local_visible"] = page.locator("#sync-note").is_visible()
@@ -991,19 +1003,19 @@ def _resolve_conflict(seeded: Seeded, choice: str) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Spec", "body": "original"}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Spec", "body": "original"}, headers=hdr
         ).json()["id"]
         page.goto(f"{base}/notes?note={made}")
         page.get_by_role("button", name="Edit", exact=True).click()
         page.locator("#note-body").fill("MINE")
-        page.request.patch(f"{base}/api/items/{made}", data={"body": "THEIRS"}, headers=hdr)
+        page.request.patch(f"{base}/api/v1/items/{made}", data={"body": "THEIRS"}, headers=hdr)
         page.get_by_role("button", name="Save").click()
         page.get_by_role("button", name="Keep both").wait_for()
         out["panels"] = page.locator(".conf-text").all_inner_texts()
         page.get_by_role("button", name=choice).click()
         page.locator("#note-pane .note-bar").wait_for()
         page.wait_for_timeout(500)
-        out["stored"] = page.request.get(f"{base}/api/items/{made}", headers=hdr).json()["item"][
+        out["stored"] = page.request.get(f"{base}/api/v1/items/{made}", headers=hdr).json()["item"][
             "body"
         ]
         browser.close()
@@ -1040,10 +1052,10 @@ def _link_picker(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.request.post(
-            f"{base}/api/items", data={"title": "Wallets", "is_task": True}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Wallets", "is_task": True}, headers=hdr
         )
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Kickoff", "body": ""}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Kickoff", "body": ""}, headers=hdr
         ).json()["id"]
         page.goto(f"{base}/notes?note={made}")
         page.get_by_role("button", name="Edit", exact=True).click()
@@ -1071,7 +1083,7 @@ def _link_picker(seeded: Seeded) -> dict[str, object]:
         titles = [
             i["title"]
             for i in page.request.get(
-                f"{base}/api/find-items?is_task=false&limit=50", headers=hdr
+                f"{base}/api/v1/queries/find-items?is_task=false&limit=50", headers=hdr
             ).json()["items"]
         ]
         out["created_exists"] = "Wallet copy deck" in titles
@@ -1100,7 +1112,9 @@ def _pin_notes(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         ids = {
-            t: page.request.post(f"{base}/api/items", data={"title": t}, headers=hdr).json()["id"]
+            t: page.request.post(f"{base}/api/v1/items", data={"title": t}, headers=hdr).json()[
+                "id"
+            ]
             for t in ("Older note", "Newest note")
         }
         page.goto(f"{base}/notes?note={ids['Older note']}")
@@ -1134,14 +1148,14 @@ def _hover_card(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         target = page.request.post(
-            f"{base}/api/items",
+            f"{base}/api/v1/items",
             data={"title": "Feature flag rollout", "is_task": True},
             headers=hdr,
         ).json()["id"]
         due = (datetime.now(UTC) + timedelta(days=3)).isoformat()
-        page.request.patch(f"{base}/api/items/{target}", data={"due": due}, headers=hdr)
+        page.request.patch(f"{base}/api/v1/items/{target}", data={"due": due}, headers=hdr)
         note = page.request.post(
-            f"{base}/api/items",
+            f"{base}/api/v1/items",
             data={
                 "title": "Plan",
                 "body": "Ship behind [[Feature flag rollout]] and [[Missing note]].",
@@ -1191,7 +1205,7 @@ def _row_menu(seeded: Seeded) -> dict[str, object]:
         page = ctx.new_page()
         ids = {
             n: page.request.post(
-                f"{base}/api/items", data={"title": n, "is_task": True}, headers=hdr
+                f"{base}/api/v1/items", data={"title": n, "is_task": True}, headers=hdr
             ).json()["id"]
             for n in ("Alpha", "Beta", "Gamma")
         }
@@ -1205,7 +1219,7 @@ def _row_menu(seeded: Seeded) -> dict[str, object]:
         page.keyboard.press("Escape")
         menu.wait_for(state="detached")
         out["still_open"] = page.request.get(
-            f"{base}/api/items/{ids['Alpha']}", headers=hdr
+            f"{base}/api/v1/items/{ids['Alpha']}", headers=hdr
         ).json()["item"]["done"]
         page.locator("h1").click(button="right")
         out["no_menu_off_row"] = page.get_by_role("menu").count()
@@ -1216,7 +1230,7 @@ def _row_menu(seeded: Seeded) -> dict[str, object]:
         page.locator(f'.task[data-id="{ids["Beta"]}"]').click(button="right")
         menu.get_by_role("menuitem", name="Mark done").click()
         page.locator(".toast.show", has_text="Completed").wait_for()
-        out["done"] = page.request.get(f"{base}/api/items/{ids['Beta']}", headers=hdr).json()[
+        out["done"] = page.request.get(f"{base}/api/v1/items/{ids['Beta']}", headers=hdr).json()[
             "item"
         ]["done"]
         page.locator(f'.task[data-id="{ids["Gamma"]}"]').click(button="right")
@@ -1243,11 +1257,11 @@ def _date_picker(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Dated", "is_task": True}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Dated", "is_task": True}, headers=hdr
         ).json()["id"]
 
         def due() -> str | None:
-            item = page.request.get(f"{base}/api/items/{made}", headers=hdr).json()["item"]
+            item = page.request.get(f"{base}/api/v1/items/{made}", headers=hdr).json()["item"]
             return None if item["due_at"] is None else str(item["due_at"])[:10]
 
         page.goto(f"{base}/item/{made}")
@@ -1305,7 +1319,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
         ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
         page = ctx.new_page()
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Compliance 2026"}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Compliance 2026"}, headers=hdr
         ).json()["id"]
 
         def as_placeholder(route: Any) -> None:
@@ -1319,7 +1333,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
             )
             route.fulfill(json=body)
 
-        page.route(f"**/api/items/{made}/view", as_placeholder)
+        page.route(f"**/api/v1/items/{made}/view", as_placeholder)
         page.goto(f"{base}/item/{made}")
         panel = page.locator("#no-access")
         panel.wait_for()
@@ -1331,7 +1345,7 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
         page.get_by_role("button", name="Copy access request").click()
         page.locator(".toast.show", has_text="Access request copied").wait_for()
         out["clipboard"] = page.evaluate("navigator.clipboard.readText()")
-        page.unroute(f"**/api/items/{made}/view")
+        page.unroute(f"**/api/v1/items/{made}/view")
         page.goto(f"{base}/item/{made}")
         page.locator("#title").wait_for()
         page.wait_for_timeout(400)
@@ -1359,9 +1373,9 @@ def _show_done(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Wrapped up", "is_task": True}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Wrapped up", "is_task": True}, headers=hdr
         ).json()["id"]
-        page.request.post(f"{base}/api/items/{made}/done", data={}, headers=hdr)
+        page.request.post(f"{base}/api/v1/items/{made}/done", data={}, headers=hdr)
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["hidden"] = page.locator(".task", has_text="Wrapped up").count()
@@ -1414,9 +1428,9 @@ def _today_pinned(seeded: Seeded) -> dict[str, object]:
         page.locator("#pin .empty").wait_for()
         out["empty"] = page.locator("#pin").inner_text()
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Kickoff notes"}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Kickoff notes"}, headers=hdr
         ).json()["id"]
-        page.request.post(f"{base}/api/items/{made}/pin", data={}, headers=hdr)
+        page.request.post(f"{base}/api/v1/items/{made}/pin", data={}, headers=hdr)
         page.reload()
         link = page.locator("#pin a", has_text="Kickoff notes")
         link.wait_for()
@@ -1441,10 +1455,10 @@ def _insights_pivot(seeded: Seeded) -> dict[str, object]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         past = (datetime.now(UTC) - timedelta(days=3)).isoformat()
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Late one", "is_task": True}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Late one", "is_task": True}, headers=hdr
         ).json()["id"]
-        page.request.patch(f"{base}/api/items/{made}", data={"due": past}, headers=hdr)
-        open_tasks = len(page.request.get(f"{base}/api/tasks-view", headers=hdr).json()["tasks"])
+        page.request.patch(f"{base}/api/v1/items/{made}", data={"due": past}, headers=hdr)
+        open_tasks = len(page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["tasks"])
         page.goto(f"{base}/insights")
         page.locator("#pivot tfoot").wait_for()
         out["open_tasks"] = open_tasks
@@ -1486,18 +1500,18 @@ def _project_page(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/create-project", data={"name": "Revamp"}, headers=hdr
+            f"{base}/api/v1/projects/create", data={"name": "Revamp"}, headers=hdr
         ).json()["id"]
         ids = {
             t: page.request.post(
-                f"{base}/api/items",
+                f"{base}/api/v1/items",
                 data={"title": t, "is_task": True, "project_id": proj},
                 headers=hdr,
             ).json()["id"]
             for t in ("Contract", "Rollout")
         }
         page.request.post(
-            f"{base}/api/add-dependency",
+            f"{base}/api/v1/dependencies/add",
             data={"blocker_id": ids["Contract"], "blocked_id": ids["Rollout"]},
             headers=hdr,
         )
@@ -1530,10 +1544,10 @@ def _projects_grouping(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/create-project", data={"name": "Grouped"}, headers=hdr
+            f"{base}/api/v1/projects/create", data={"name": "Grouped"}, headers=hdr
         ).json()["id"]
         page.request.post(
-            f"{base}/api/items",
+            f"{base}/api/v1/items",
             data={"title": "T", "is_task": True, "project_id": proj},
             headers=hdr,
         )
@@ -1572,7 +1586,7 @@ def _tags_layout(seeded: Seeded) -> dict[str, object]:
             ("d", "unrelated"),
         ):
             page.request.post(
-                f"{base}/api/items", data={"title": title, "tags": [tag]}, headers=hdr
+                f"{base}/api/v1/items", data={"title": title, "tags": [tag]}, headers=hdr
             )
         page.goto(f"{base}/tags")
         page.locator("tbody tr").first.wait_for()
@@ -1601,10 +1615,10 @@ def _tree_kinds(seeded: Seeded) -> dict[str, str]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.request.post(
-            f"{base}/api/items", data={"title": "Kind task", "is_task": True}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Kind task", "is_task": True}, headers=hdr
         )
         page.request.post(
-            f"{base}/api/items", data={"title": "Kind note", "is_task": False}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Kind note", "is_task": False}, headers=hdr
         )
         page.goto(f"{base}/tree")
         out = {}
@@ -1629,16 +1643,16 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         pa = page.request.post(
-            f"{base}/api/create-project", data={"name": "Alpha"}, headers=hdr
+            f"{base}/api/v1/projects/create", data={"name": "Alpha"}, headers=hdr
         ).json()["id"]
         pb = page.request.post(
-            f"{base}/api/create-project", data={"name": "Beta"}, headers=hdr
+            f"{base}/api/v1/projects/create", data={"name": "Beta"}, headers=hdr
         ).json()["id"]
 
         def make(title: str, proj: str) -> str:
             return str(
                 page.request.post(
-                    f"{base}/api/items",
+                    f"{base}/api/v1/items",
                     data={"title": title, "is_task": True, "project_id": proj},
                     headers=hdr,
                 ).json()["id"]
@@ -1652,7 +1666,7 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
         )
         for blocker, blocked in ((a1, a2), (b1, b2)):
             page.request.post(
-                f"{base}/api/add-dependency",
+                f"{base}/api/v1/dependencies/add",
                 data={"blocker_id": blocker, "blocked_id": blocked},
                 headers=hdr,
             )
@@ -1718,7 +1732,7 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
             },
         ]
         page.route(
-            "**/api/agents/thread*",
+            "**/api/v1/agents/thread*",
             lambda route: route.fulfill(json={"messages": msgs, "next_cursor": "01"}),
         )
         page.reload()
@@ -1773,7 +1787,7 @@ def _todays_note(seeded: Seeded) -> dict[str, object]:
         page.get_by_role("button", name="Today's note").click()
         page.wait_for_timeout(500)
         titles = page.request.post(
-            f"{base}/api/find-items?is_task=false&limit=100",
+            f"{base}/api/v1/queries/find-items?is_task=false&limit=100",
             data={},
             headers={"X-Requested-With": "NotesMCP"},
         ).json()["items"]
@@ -1796,7 +1810,7 @@ def _project_updates_ui(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         proj = page.request.post(
-            f"{base}/api/create-project", data={"name": "Targeted"}, headers=hdr
+            f"{base}/api/v1/projects/create", data={"name": "Targeted"}, headers=hdr
         ).json()["id"]
         page.goto(f"{base}/projects/{proj}")
         page.locator("#title", has_text="Targeted").wait_for()
@@ -1843,13 +1857,13 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
         ids = {}
         for title in ("Purge me", "Keep me", "Empty me"):
             made = page.request.post(
-                f"{base}/api/items", data={"title": title, "is_task": True}, headers=hdr
+                f"{base}/api/v1/items", data={"title": title, "is_task": True}, headers=hdr
             ).json()["id"]
-            page.request.post(f"{base}/api/items/{made}/archive", data={}, headers=hdr)
+            page.request.post(f"{base}/api/v1/items/{made}/archive", data={}, headers=hdr)
             ids[title] = made
 
         def exists(title: str) -> bool:
-            return page.request.get(f"{base}/api/items/{ids[title]}", headers=hdr).status == 200
+            return page.request.get(f"{base}/api/v1/items/{ids[title]}", headers=hdr).status == 200
 
         page.goto(f"{base}/archive")
         page.locator("tbody tr", has_text="Purge me").wait_for()
@@ -1912,7 +1926,7 @@ def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
         page.get_by_label("Hold deletes and archives by agents").wait_for()
         out["persisted"] = page.get_by_label("Hold deletes and archives by agents").is_checked()
         page.route(
-            "**/api/agent-rules",
+            "**/api/v1/agents/rules",
             lambda route: (
                 route.fulfill(
                     status=403, json={"code": "insufficient_scope", "message": "needs admin"}
@@ -1970,7 +1984,7 @@ def _comment_composer(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Remote-ish"}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Remote-ish"}, headers=hdr
         ).json()["id"]
 
         def as_github(route: Any) -> None:
@@ -1987,8 +2001,8 @@ def _comment_composer(seeded: Seeded) -> dict[str, object]:
                     json={"comments": [{"author": "Priya", "body": "Hello", "created_at": ""}]}
                 )
 
-        page.route(f"**/api/items/{made}/view", as_github)
-        page.route(f"**/api/items/{made}/comments", comments)
+        page.route(f"**/api/v1/items/{made}/view", as_github)
+        page.route(f"**/api/v1/items/{made}/comments", comments)
         page.goto(f"{base}/item/{made}")
         page.locator("#cm-note", has_text="as you").wait_for()
         out["note"] = page.locator("#cm-note").inner_text()
@@ -2021,7 +2035,7 @@ def _remote_files(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         made = page.request.post(
-            f"{base}/api/items", data={"title": "Wallets"}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Wallets"}, headers=hdr
         ).json()["id"]
 
         def azure_files(route: Any) -> None:
@@ -2031,20 +2045,20 @@ def _remote_files(seeded: Seeded) -> dict[str, object]:
                 {
                     "name": "wallet-flow-v3.png",
                     "size": 860160,
-                    "href": f"/api/sources/azure/attachment/{guid}",
+                    "href": f"/api/v1/sources/azure/attachment/{guid}",
                     "from": "azure",
                 }
             ]
             route.fulfill(json=body)
 
-        page.route(f"**/api/items/{made}/view", azure_files)
+        page.route(f"**/api/v1/items/{made}/view", azure_files)
         page.goto(f"{base}/item/{made}")
         link = page.get_by_role("link", name="wallet-flow-v3.png")
         link.wait_for()
         out["href"] = link.get_attribute("href")
         out["rel"] = link.get_attribute("rel")
         out["text"] = page.locator("#remote-att").inner_text()
-        page.unroute(f"**/api/items/{made}/view")
+        page.unroute(f"**/api/v1/items/{made}/view")
         page.reload()
         page.locator("#att-list").wait_for()
         out["local_hidden"] = page.locator("#remote-att").is_hidden()
@@ -2056,7 +2070,7 @@ async def test_synced_item_files_are_listed_with_their_source_and_open_through_t
     seeded: Seeded,
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _remote_files(seeded))
-    assert str(out["href"]).startswith("/api/sources/azure/attachment/") and "noopener" in str(
+    assert str(out["href"]).startswith("/api/v1/sources/azure/attachment/") and "noopener" in str(
         out["rel"]
     )
     assert "840 KB" in str(out["text"]) and "from Azure DevOps" in str(out["text"])
@@ -2073,10 +2087,10 @@ def _search_sort(seeded: Seeded) -> dict[str, object]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         for title, days in (("Zebra sortable", 9), ("Yak sortable", 2), ("Xerus sortable", 5)):
             made = page.request.post(
-                f"{base}/api/items", data={"title": title, "is_task": True}, headers=hdr
+                f"{base}/api/v1/items", data={"title": title, "is_task": True}, headers=hdr
             ).json()["id"]
             page.request.patch(
-                f"{base}/api/items/{made}",
+                f"{base}/api/v1/items/{made}",
                 data={"due": (now + timedelta(days=days)).isoformat()},
                 headers=hdr,
             )
@@ -2121,10 +2135,10 @@ def _overdue_banner_contrast(seeded: Seeded) -> dict[str, float]:
                 viewport={"width": 1280, "height": 900}, color_scheme=scheme
             ).new_page()
             made = page.request.post(
-                f"{base}/api/items", data={"title": "Late item", "is_task": True}, headers=hdr
+                f"{base}/api/v1/items", data={"title": "Late item", "is_task": True}, headers=hdr
             ).json()["id"]
             page.request.patch(
-                f"{base}/api/items/{made}",
+                f"{base}/api/v1/items/{made}",
                 data={"due": (datetime.now(UTC) - timedelta(days=3)).isoformat()},
                 headers=hdr,
             )
@@ -2218,10 +2232,10 @@ def _mobile_today(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         made = phone.request.post(
-            f"{base}/api/items", data={"title": "Phone late", "is_task": True}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Phone late", "is_task": True}, headers=hdr
         ).json()["id"]
         phone.request.patch(
-            f"{base}/api/items/{made}",
+            f"{base}/api/v1/items/{made}",
             data={"due": (datetime.now(UTC) - timedelta(days=2)).isoformat()},
             headers=hdr,
         )
@@ -2262,7 +2276,7 @@ def _welcome_layout(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.request.post(f"{base}/api/items", data={"title": "First"}, headers=hdr)
+        page.request.post(f"{base}/api/v1/items", data={"title": "First"}, headers=hdr)
         page.goto(f"{base}/welcome")
         page.locator(".welcome-steps").wait_for()
         segments = page.locator(".welcome-steps i")
@@ -2295,7 +2309,7 @@ def _checkbox_style(seeded: Seeded) -> dict[str, object]:
             viewport={"width": 1280, "height": 900}, color_scheme="dark"
         ).new_page()
         page.request.post(
-            f"{base}/api/items", data={"title": "Box me", "is_task": True}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Box me", "is_task": True}, headers=hdr
         )
         page.goto(f"{base}/tasks")
         box = page.get_by_label("Show done")
@@ -2426,12 +2440,12 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         dialog.locator("#ni-chips .chip", has_text="Tag").wait_for()
         dialog.get_by_role("button", name="Create").click()
         page.locator(".toast.show", has_text="Created").wait_for()
-        found = page.request.post(f"{base}/api/find-items?limit=200", data={}, headers=hdr).json()[
-            "items"
-        ]
+        found = page.request.post(
+            f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
+        ).json()["items"]
         made = next(i for i in found if i["title"] == "Call Sam")
         out["due_set"] = made["due_at"] is not None
-        out["tag"] = page.request.get(f"{base}/api/items/{made['id']}", headers=hdr).json()[
+        out["tag"] = page.request.get(f"{base}/api/v1/items/{made['id']}", headers=hdr).json()[
             "tag_names"
         ]
         page.keyboard.press("c")
@@ -2459,11 +2473,13 @@ def _today_capture(seeded: Seeded) -> dict[str, object]:
         page.get_by_label("Quick capture").locator("input").fill("Pay rent tomorrow #home")
         page.keyboard.press("Enter")
         page.locator(".toast.show", has_text="Captured").wait_for()
-        items = page.request.post(f"{base}/api/find-items?limit=200", data={}, headers=hdr).json()[
-            "items"
-        ]
+        items = page.request.post(
+            f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
+        ).json()["items"]
         made = next(i for i in items if i["title"] == "Pay rent")
-        tags = page.request.get(f"{base}/api/items/{made['id']}", headers=hdr).json()["tag_names"]
+        tags = page.request.get(f"{base}/api/v1/items/{made['id']}", headers=hdr).json()[
+            "tag_names"
+        ]
         browser.close()
     return {"due": made["due_at"] is not None, "tags": tags}
 
@@ -2523,7 +2539,7 @@ def _saved_view_ui(seeded: Seeded) -> dict[str, object]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         for title in ("Alpha view task", "Beta view task"):
             page.request.post(
-                f"{base}/api/items", data={"title": title, "is_task": True}, headers=hdr
+                f"{base}/api/v1/items", data={"title": title, "is_task": True}, headers=hdr
             )
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
@@ -2578,10 +2594,10 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         for title, days in (("Zeta display", 9), ("Alpha display", 20), ("Mid display", 4)):
             made = page.request.post(
-                f"{base}/api/items", data={"title": title, "is_task": True}, headers=hdr
+                f"{base}/api/v1/items", data={"title": title, "is_task": True}, headers=hdr
             ).json()["id"]
             page.request.patch(
-                f"{base}/api/items/{made}",
+                f"{base}/api/v1/items/{made}",
                 data={"due": (now + timedelta(days=days)).isoformat()},
                 headers=hdr,
             )
@@ -2628,9 +2644,9 @@ def _mobile_tasks_sheet(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         made = phone.request.post(
-            f"{base}/api/items", data={"title": "Phone done", "is_task": True}, headers=hdr
+            f"{base}/api/v1/items", data={"title": "Phone done", "is_task": True}, headers=hdr
         ).json()["id"]
-        phone.request.post(f"{base}/api/items/{made}/done", data={}, headers=hdr)
+        phone.request.post(f"{base}/api/v1/items/{made}/done", data={}, headers=hdr)
         phone.goto(f"{base}/tasks")
         phone.wait_for_selector(".task[data-id]")
         out["inline_hidden"] = (

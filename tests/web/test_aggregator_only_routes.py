@@ -14,15 +14,15 @@ H = {"X-Requested-With": "NotesMCP"}
 ID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
 CALLS: list[tuple[str, str, dict[str, object] | None]] = [
-    ("GET", f"/api/items/{ID}/history", None),
-    ("GET", f"/api/items/{ID}/comments", None),
-    ("POST", f"/api/items/{ID}/restore", {}),
-    ("GET", f"/api/items/{ID}/relationships", None),
-    ("POST", "/api/get-items", {"ids": [ID]}),
-    ("POST", "/api/find-by-external", {"source": "github", "external_id": "a/b#1"}),
-    ("POST", "/api/summarize", {"group_by": ["source"]}),
-    ("GET", "/api/stats", None),
-    ("POST", "/api/manage-tag", {"action": "delete", "name": "x"}),
+    ("GET", f"/api/v1/items/{ID}/history", None),
+    ("GET", f"/api/v1/items/{ID}/comments", None),
+    ("POST", f"/api/v1/items/{ID}/restore", {}),
+    ("GET", f"/api/v1/items/{ID}/relationships", None),
+    ("POST", "/api/v1/queries/get-items", {"ids": [ID]}),
+    ("POST", "/api/v1/queries/find-by-external", {"source": "github", "external_id": "a/b#1"}),
+    ("POST", "/api/v1/queries/summarize", {"group_by": ["source"]}),
+    ("GET", "/api/v1/queries/stats", None),
+    ("POST", "/api/v1/tags/manage", {"action": "delete", "name": "x"}),
 ]
 
 

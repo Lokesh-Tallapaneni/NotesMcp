@@ -15,11 +15,13 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _project(client: TestClient) -> str:  # noqa: F811
-    return str(client.post("/api/create-project", json={"name": "Revamp"}, headers=H).json()["id"])
+    return str(
+        client.post("/api/v1/projects/create", json={"name": "Revamp"}, headers=H).json()["id"]
+    )
 
 
 def _view(client: TestClient, project: str) -> dict:  # noqa: F811
-    return client.get(f"/api/project-view/{project}", headers=H).json()
+    return client.get(f"/api/v1/projects/{project}/view", headers=H).json()
 
 
 def test_a_new_project_has_no_target_updates_or_reported_health(client: TestClient) -> None:  # noqa: F811
@@ -34,16 +36,16 @@ def test_posting_an_update_lists_it_newest_first_and_sets_reported_health(
     client: TestClient,  # noqa: F811
 ) -> None:
     proj = _project(client)
-    client.post(f"/api/projects/{proj}/updates", json={"body": "Kickoff done"}, headers=H)
+    client.post(f"/api/v1/projects/{proj}/updates", json={"body": "Kickoff done"}, headers=H)
     client.post(
-        f"/api/projects/{proj}/updates",
+        f"/api/v1/projects/{proj}/updates",
         json={"body": "Contract slipped", "health": "off_track"},
         headers=H,
     )
     view = _view(client, proj)
     assert [u["body"] for u in view["updates"]] == ["Contract slipped", "Kickoff done"]
     assert view["health"] == "off_track" and view["health_reported"] is True
-    listed = client.get(f"/api/projects/{proj}/updates", headers=H).json()["updates"]
+    listed = client.get(f"/api/v1/projects/{proj}/updates", headers=H).json()["updates"]
     assert len(listed) == 2
 
 
@@ -52,10 +54,10 @@ def test_health_falls_back_to_overdue_work_when_no_update_reports_one(
 ) -> None:
     proj = _project(client)
     made = client.post(
-        "/api/items", json={"title": "Late", "is_task": True, "project_id": proj}, headers=H
+        "/api/v1/items", json={"title": "Late", "is_task": True, "project_id": proj}, headers=H
     ).json()["id"]
     client.patch(
-        f"/api/items/{made}",
+        f"/api/v1/items/{made}",
         json={"due": (datetime.now(UTC) - timedelta(days=2)).isoformat()},
         headers=H,
     )
@@ -76,7 +78,7 @@ def test_invalid_updates_are_rejected_and_not_stored(
     field: str,
 ) -> None:
     proj = _project(client)
-    r = client.post(f"/api/projects/{proj}/updates", json=payload, headers=H)
+    r = client.post(f"/api/v1/projects/{proj}/updates", json=payload, headers=H)
     assert r.status_code in {400, 422} and field in r.text
     assert _view(client, proj)["updates"] == []
 
@@ -84,13 +86,15 @@ def test_invalid_updates_are_rejected_and_not_stored(
 def test_updates_on_an_unknown_project_are_404(client: TestClient) -> None:  # noqa: F811
     missing = "01NOSUCHPROJECT0000000000"
     assert (
-        client.post(f"/api/projects/{missing}/updates", json={"body": "hi"}, headers=H).status_code
+        client.post(
+            f"/api/v1/projects/{missing}/updates", json={"body": "hi"}, headers=H
+        ).status_code
         == 404
     )
-    assert client.get(f"/api/projects/{missing}/updates", headers=H).status_code == 404
+    assert client.get(f"/api/v1/projects/{missing}/updates", headers=H).status_code == 404
     assert (
         client.post(
-            f"/api/projects/{missing}/target", json={"target": "2030-01-01"}, headers=H
+            f"/api/v1/projects/{missing}/target", json={"target": "2030-01-01"}, headers=H
         ).status_code
         == 404
     )
@@ -100,18 +104,18 @@ def test_a_target_reports_days_remaining_and_can_be_cleared(client: TestClient) 
     proj = _project(client)
     day = (datetime.now(UTC) + timedelta(days=17)).date().isoformat()
     assert (
-        client.post(f"/api/projects/{proj}/target", json={"target": day}, headers=H).status_code
+        client.post(f"/api/v1/projects/{proj}/target", json={"target": day}, headers=H).status_code
         == 200
     )
     assert _view(client, proj)["days_to_target"] == 17
-    client.post(f"/api/projects/{proj}/target", json={"target": None}, headers=H)
+    client.post(f"/api/v1/projects/{proj}/target", json={"target": None}, headers=H)
     assert _view(client, proj)["target_at"] is None
 
 
 def test_an_unreadable_target_is_rejected(client: TestClient) -> None:  # noqa: F811
     proj = _project(client)
     r = client.post(
-        f"/api/projects/{proj}/target", json={"target": "whenever it is done"}, headers=H
+        f"/api/v1/projects/{proj}/target", json={"target": "whenever it is done"}, headers=H
     )
     assert r.status_code in {400, 422} and _view(client, proj)["target_at"] is None
 
@@ -122,26 +126,28 @@ def test_a_read_only_key_cannot_post_updates_or_set_targets(client: TestClient) 
     reader = {**H, "Authorization": f"Bearer {token}"}
     assert (
         client.post(
-            f"/api/projects/{proj}/updates", json={"body": "hi"}, headers=reader
+            f"/api/v1/projects/{proj}/updates", json={"body": "hi"}, headers=reader
         ).status_code
         == 403
     )
     assert (
         client.post(
-            f"/api/projects/{proj}/target", json={"target": "2030-01-01"}, headers=reader
+            f"/api/v1/projects/{proj}/target", json={"target": "2030-01-01"}, headers=reader
         ).status_code
         == 403
     )
-    assert client.get(f"/api/projects/{proj}/updates", headers=reader).status_code == 200
+    assert client.get(f"/api/v1/projects/{proj}/updates", headers=reader).status_code == 200
 
 
 def test_the_burnup_counts_scope_and_done_per_week(client: TestClient) -> None:  # noqa: F811
     proj = _project(client)
     a = client.post(
-        "/api/items", json={"title": "A", "is_task": True, "project_id": proj}, headers=H
+        "/api/v1/items", json={"title": "A", "is_task": True, "project_id": proj}, headers=H
     ).json()["id"]
-    client.post("/api/items", json={"title": "B", "is_task": True, "project_id": proj}, headers=H)
-    client.post(f"/api/items/{a}/done", json={}, headers=H)
+    client.post(
+        "/api/v1/items", json={"title": "B", "is_task": True, "project_id": proj}, headers=H
+    )
+    client.post(f"/api/v1/items/{a}/done", json={}, headers=H)
     burn = _view(client, proj)["burnup"]
     assert len(burn) == 4
     assert burn[-1]["scope"] == 2 and burn[-1]["done"] == 1

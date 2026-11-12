@@ -1,4 +1,4 @@
-/* Item page: /api/items/{id}/view plus PATCH/POST item APIs. Edits save in place and re-fetch the view. */
+/* Item page: /api/v1/items/{id}/view plus PATCH/POST item APIs. Edits save in place and re-fetch the view. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -38,7 +38,7 @@
   function syncNote(view) {
     var box = $("sync-note");
     if (view.source === "local") { box.hidden = true; return; }
-    NM.api("/api/nav-counts").then(function (d) {
+    NM.api("/api/v1/nav/counts").then(function (d) {
       var s = d.sources.filter(function (x) { return x.name === view.source; })[0];
       if (!s || !SRC_WHY[s.state]) { box.hidden = true; return; }
       var name = SRC_TITLE[s.name] || s.name;
@@ -102,7 +102,7 @@
 
   function loadComments() {
     if (v.source === "local") { $("comments").hidden = true; return; }
-    NM.api("/api/items/" + id + "/comments").then(function (c) {
+    NM.api("/api/v1/items/" + id + "/comments").then(function (c) {
       $("comments").hidden = false;
       $("cm-note").textContent = "Posts to " + (SRC_TITLE[v.source] || v.source) + " as you";
       $("cm-src").textContent = "synced with " + v.source; $("cm-list").innerHTML = c.comments.length ? c.comments.map(function (m) {
@@ -118,11 +118,11 @@
     if (!text) { $("cm-err").textContent = "Write a comment first."; return; }
     $("cm-err").textContent = "";
     $("cm-send").disabled = true;
-    NM.api("/api/items/" + id + "/comments", { body: { body: text } }).then(function () { box.value = ""; NM.toast("Comment posted"); loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
+    NM.api("/api/v1/items/" + id + "/comments", { body: { body: text } }).then(function () { box.value = ""; NM.toast("Comment posted"); loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
   });
 
   function load() {
-    return NM.api("/api/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); loadComments(); NM.api("/api/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });
+    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); loadComments(); NM.api("/api/v1/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });
   }
 
   var changes = [], histFilter = "all";
@@ -142,7 +142,7 @@
   function save(body, ok) {
     $("err").textContent = "";
     body.expected_updated_at = v.item.updated_at;
-    return NM.api("/api/items/" + id, { method: "PATCH", body: body }).then(function () { if (ok) NM.toast(ok); return load(); }).then(NM.refreshNav).catch(function (e) {
+    return NM.api("/api/v1/items/" + id, { method: "PATCH", body: body }).then(function () { if (ok) NM.toast(ok); return load(); }).then(NM.refreshNav).catch(function (e) {
       $("err").textContent = e.status === 409 ? "Someone changed this item while you were editing. Reload to see their version." : e.message;
     });
   }
@@ -180,7 +180,7 @@
   document.addEventListener("change", function (e) {
     if (e.target.id !== "prio-sel") return;
     var level = e.target.value;
-    NM.api("/api/items/" + v.item.id + "/priority", { body: { level: level } }).then(function (r) { v.priority = r.priority; NM.toast(r.priority ? "Priority " + r.priority : "Priority cleared"); }).catch(function (err) { NM.toast(err.message); e.target.value = v.priority || "none"; });
+    NM.api("/api/v1/items/" + v.item.id + "/priority", { body: { level: level } }).then(function (r) { v.priority = r.priority; NM.toast(r.priority ? "Priority " + r.priority : "Priority cleared"); }).catch(function (err) { NM.toast(err.message); e.target.value = v.priority || "none"; });
   });
   document.addEventListener("click", function (e) {
     var rm = e.target.closest("[data-rmtag]");
@@ -191,13 +191,13 @@
       if (kind === "snooze") {
         NM.pickSnooze(a).then(function (c) {
           if (!c) return;
-          NM.api("/api/items/" + id + "/snooze", { body: { until: c.until.toISOString() } }).then(function () { NM.toast("Snoozed until " + NM.snoozeLabel(c.until)); load(); NM.refreshNav(); }).catch(function (err) { $("err").textContent = err.message; });
+          NM.api("/api/v1/items/" + id + "/snooze", { body: { until: c.until.toISOString() } }).then(function () { NM.toast("Snoozed until " + NM.snoozeLabel(c.until)); load(); NM.refreshNav(); }).catch(function (err) { $("err").textContent = err.message; });
         });
         return;
       }
-      var call = NM.api("/api/items/" + id + "/" + kind, { body: {} });
+      var call = NM.api("/api/v1/items/" + id + "/" + kind, { body: {} });
       call.then(function () {
-        var undo = kind === "done" ? function () { NM.api("/api/items/" + id + "/undone", { body: {} }).then(load); } : kind === "archive" ? function () { NM.api("/api/items/" + id + "/restore", { body: {} }).then(load); } : null;
+        var undo = kind === "done" ? function () { NM.api("/api/v1/items/" + id + "/undone", { body: {} }).then(load); } : kind === "archive" ? function () { NM.api("/api/v1/items/" + id + "/restore", { body: {} }).then(load); } : null;
         NM.toast({ done: "Completed", undone: "Reopened", snooze: "Snoozed to tomorrow 9:00", archive: "Archived", restore: "Restored" }[kind], undo);
         load(); NM.refreshNav();
       }).catch(function (err) { $("err").textContent = err.message; });
@@ -206,14 +206,14 @@
     var mk = e.target.closest("[data-create-title]");
     if (mk) {
       e.preventDefault();
-      NM.api("/api/items", { body: { title: mk.getAttribute("data-create-title"), is_task: false } }).then(function (n) { location.href = "/item/" + n.id; }).catch(function (err) { $("err").textContent = err.message; });
+      NM.api("/api/v1/items", { body: { title: mk.getAttribute("data-create-title"), is_task: false } }).then(function (n) { location.href = "/item/" + n.id; }).catch(function (err) { $("err").textContent = err.message; });
       return;
     }
     var cb = e.target.closest(".body input[type=checkbox]");
     if (cb) {
       var line = parseInt(cb.getAttribute("data-task-line"), 10);
       if (isNaN(line)) line = -1;
-      if (line >= 0) { e.preventDefault(); NM.api("/api/items/" + id + "/body/task", { body: { line: line, checked: !cb.checked } }).then(load).catch(function (err) { $("err").textContent = err.message; }); }
+      if (line >= 0) { e.preventDefault(); NM.api("/api/v1/items/" + id + "/body/task", { body: { line: line, checked: !cb.checked } }).then(load).catch(function (err) { $("err").textContent = err.message; }); }
     }
   });
   load();

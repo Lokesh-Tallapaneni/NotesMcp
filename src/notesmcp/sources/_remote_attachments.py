@@ -41,7 +41,7 @@ def _azure(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
             {
                 "name": name,
                 "size": _int(attrs.get("resourceSize")),
-                "href": f"/api/sources/azure/attachment/{match.group(0).lower()}",
+                "href": f"/api/v1/sources/azure/attachment/{match.group(0).lower()}",
                 "from": "azure",
             }
         )

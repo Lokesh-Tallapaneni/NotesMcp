@@ -12,7 +12,7 @@ from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.security.scope import current_actor, require_scope
 from notesmcp.web.deps import get_aggregator
 
-router = APIRouter(tags=["projects"])
+router = APIRouter(prefix="/projects", tags=["projects"])
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 HEALTHS = ("on_track", "at_risk", "off_track")
@@ -24,7 +24,7 @@ async def _require_project(agg: AggregatorService, project_id: str) -> None:
         raise NotFoundError(f"project not found: {project_id}")
 
 
-@router.get("/projects/{project_id}/updates")
+@router.get("/{project_id}/updates")
 async def list_updates(
     agg: _Agg, project_id: str, limit: int = 50
 ) -> dict[str, list[dict[str, Any]]]:
@@ -35,7 +35,7 @@ async def list_updates(
     }
 
 
-@router.post("/projects/{project_id}/updates")
+@router.post("/{project_id}/updates")
 async def post_update(
     agg: _Agg,
     project_id: str,
@@ -60,7 +60,7 @@ async def post_update(
     )
 
 
-@router.post("/projects/{project_id}/target")
+@router.post("/{project_id}/target")
 async def set_target(
     agg: _Agg, project_id: str, target: Annotated[str | None, Body(None, embed=True)] = None
 ) -> dict[str, str | None]:

@@ -17,11 +17,11 @@ from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import ItemResponse, OkResponse
 
-router = APIRouter(tags=["remote"])
+router = APIRouter(prefix="/items", tags=["remote"])
 
 
 @router.post(
-    "/items/{item_id}/comments",
+    "/{item_id}/comments",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Append a comment to a remote item (github / todoist / azure / notion). "
@@ -40,7 +40,7 @@ async def add_comment(
 
 
 @router.post(
-    "/items/{item_id}/assignee",
+    "/{item_id}/assignee",
     expose_as_mcp_tool=True,
     mcp_description=(
         "REPLACE the assignee on a remote item with a single user, or clear "
@@ -62,7 +62,7 @@ async def set_assignee(
 
 
 @router.post(
-    "/items/{item_id}/status",
+    "/{item_id}/status",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Set the native status on a remote item. Accepted values per source: "
@@ -85,7 +85,7 @@ async def set_remote_status(
 
 
 # HTTP-only (folded into manage_label on the MCP surface).
-@router.post("/items/{item_id}/labels")
+@router.post("/{item_id}/labels")
 async def add_remote_label(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
@@ -97,7 +97,7 @@ async def add_remote_label(
 
 
 # HTTP-only (folded into manage_label on the MCP surface).
-@router.post("/items/{item_id}/labels/remove")
+@router.post("/{item_id}/labels/remove")
 async def remove_remote_label(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
@@ -109,7 +109,7 @@ async def remove_remote_label(
 
 
 @router.post(
-    "/items/{item_id}/label",
+    "/{item_id}/label",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Add or remove a remote label/tag on an item, mirrored as a local tag.\n"

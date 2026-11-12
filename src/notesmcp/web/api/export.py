@@ -13,7 +13,7 @@ from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.security.scope import require_scope
 from notesmcp.web.deps import get_aggregator
 
-router = APIRouter(tags=["data"])
+router = APIRouter(prefix="/export", tags=["data"])
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 _SECRET_FIELDS = {"raw_payload"}
@@ -24,7 +24,7 @@ def _clean(row: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in row.items() if k not in _SECRET_FIELDS}
 
 
-@router.get("/export")
+@router.get("")
 async def export_everything(agg: _Agg) -> Response:
     """Items, projects, tags, dependencies and links as one JSON download (read scope)."""
     require_scope("read")

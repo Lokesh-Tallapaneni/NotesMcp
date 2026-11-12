@@ -1,4 +1,4 @@
-"""Real-socket coverage for /api/agents/ws trust decisions.
+"""Real-socket coverage for /api/v1/agents/ws trust decisions.
 
 Companion to ``test_agents_ws.py``, which runs through the in-process
 ``testclient`` shim. ``LiveServer`` binds 127.0.0.1, so a non-loopback caller
@@ -22,7 +22,7 @@ from notesmcp.security import api_keys as ak
 from notesmcp.web.app import create_app
 from tests.web.conftest import _build_aggregator
 
-_WS_PATH = "/api/agents/ws"
+_WS_PATH = "/api/v1/agents/ws"
 _REMOTE_XFF = {"X-Forwarded-For": "127.0.0.1, 203.0.113.9"}
 _RECV_TIMEOUT = 5.0
 _OP_CLOSE = 0x8
@@ -88,7 +88,7 @@ async def _server_close_frame(
 
 async def _send_to(server: LiveServer, *, sender_token: str, to_prefix: str) -> None:
     r = await server.post(
-        "/api/agents/send",
+        "/api/v1/agents/send",
         json={"to_prefix": to_prefix, "body": "ping"},
         headers={"Authorization": f"Bearer {sender_token}"},
     )
@@ -130,7 +130,7 @@ async def test_remote_with_valid_token_receives_frames(
     other = await ak.mint(svc.cache, label="other")
     for minted in (me, other):
         r = await server.post(
-            "/api/agents/register",
+            "/api/v1/agents/register",
             json={"display_name": minted.label},
             headers={"Authorization": f"Bearer {minted.token}"},
         )
@@ -159,10 +159,10 @@ async def test_loopback_without_token_is_local_identity(
     server, svc = live
     other = await ak.mint(svc.cache, label="other")
     assert (
-        await server.post("/api/agents/register", json={"display_name": "Local"})
+        await server.post("/api/v1/agents/register", json={"display_name": "Local"})
     ).status_code == 200
     r = await server.post(
-        "/api/agents/register",
+        "/api/v1/agents/register",
         json={"display_name": "Other"},
         headers={"Authorization": f"Bearer {other.token}"},
     )

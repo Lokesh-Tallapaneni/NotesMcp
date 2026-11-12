@@ -14,18 +14,20 @@ PAGE = 10
 def _seed(client: TestClient) -> list[str]:
     ids = []
     for i in range(TOTAL):
-        r = client.post("/api/items", json={"title": f"item {i:02d}"}, headers=HEADERS)
+        r = client.post("/api/v1/items", json={"title": f"item {i:02d}"}, headers=HEADERS)
         ids.append(r.json()["id"])
     return ids
 
 
 def _find(client: TestClient, **params: object) -> dict:
     query = "&".join(f"{k}={v}" for k, v in params.items())
-    return client.post(f"/api/find-items?{query}", headers=HEADERS).json()
+    return client.post(f"/api/v1/queries/find-items?{query}", headers=HEADERS).json()
 
 
 def _touch(client: TestClient, item_id: str) -> None:
-    client.patch(f"/api/items/{item_id}", json={"body": "edited by another agent"}, headers=HEADERS)
+    client.patch(
+        f"/api/v1/items/{item_id}", json={"body": "edited by another agent"}, headers=HEADERS
+    )
 
 
 def test_p16_offset_paging_repeats_rows_when_items_change_between_pages(
@@ -35,7 +37,7 @@ def test_p16_offset_paging_repeats_rows_when_items_change_between_pages(
     _seed(client)
     first = _find(client, limit=PAGE, offset=0)
     for i in range(3):  # other sessions add notes while we are between pages
-        client.post("/api/items", json={"title": f"late {i}"}, headers=HEADERS)
+        client.post("/api/v1/items", json={"title": f"late {i}"}, headers=HEADERS)
     second = _find(client, limit=PAGE, offset=first["next_offset"])
     repeated = {i["id"] for i in first["items"]} & {i["id"] for i in second["items"]}
     assert repeated, "expected the shifted window to repeat rows with offset paging"
@@ -55,7 +57,7 @@ def test_p16_cursor_paging_returns_each_item_exactly_once_despite_concurrent_edi
             for item in page["items"][:3]:
                 _touch(client, item["id"])
             for i in range(3):
-                client.post("/api/items", json={"title": f"late {i}"}, headers=HEADERS)
+                client.post("/api/v1/items", json={"title": f"late {i}"}, headers=HEADERS)
             edited = True
         if not page["has_more"]:
             break
@@ -85,7 +87,7 @@ def test_p16_cursor_works_for_every_ordering(client: TestClient, order_by: str, 
 
 def test_p16_has_more_is_exact_when_the_last_page_is_full(client: TestClient) -> None:
     for i in range(PAGE):
-        client.post("/api/items", json={"title": f"x{i}"}, headers=HEADERS)
+        client.post("/api/v1/items", json={"title": f"x{i}"}, headers=HEADERS)
     page = _find(client, limit=PAGE)
     assert len(page["items"]) == PAGE
     assert page["has_more"] is False and page["next_cursor"] is None
@@ -95,8 +97,11 @@ def test_p16_cursor_for_a_different_ordering_is_rejected(client: TestClient) -> 
     _seed(client)
     page = _find(client, limit=5, order_by="created", order="asc")
     r = client.post(
-        f"/api/find-items?limit=5&order_by=title&order=asc&cursor={page['next_cursor']}",
+        f"/api/v1/queries/find-items?limit=5&order_by=title&order=asc&cursor={page['next_cursor']}",
         headers=HEADERS,
     )
     assert r.status_code == 422
-    assert client.post("/api/find-items?cursor=not-a-cursor", headers=HEADERS).status_code == 422
+    assert (
+        client.post("/api/v1/queries/find-items?cursor=not-a-cursor", headers=HEADERS).status_code
+        == 422
+    )

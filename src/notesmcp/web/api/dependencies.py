@@ -10,11 +10,11 @@ from notesmcp.core.ids import as_item_id
 from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.schemas import OkResponse
 
-router = APIRouter(tags=["dependencies"])
+router = APIRouter(prefix="/dependencies", tags=["dependencies"])
 
 
 # HTTP-only (folded into manage_dependency on the MCP surface).
-@router.post("/add-dependency")
+@router.post("/add")
 async def add_dependency(
     svc: Annotated[WriteService, Depends(get_service)],
     blocker_id: Annotated[str, Body(embed=True)],
@@ -26,7 +26,7 @@ async def add_dependency(
 
 
 # HTTP-only (folded into manage_dependency on the MCP surface).
-@router.post("/remove-dependency")
+@router.post("/remove")
 async def remove_dependency(
     svc: Annotated[WriteService, Depends(get_service)],
     blocker_id: Annotated[str, Body(embed=True)],
@@ -38,7 +38,7 @@ async def remove_dependency(
 
 
 @router.post(
-    "/manage-dependency",
+    "/manage",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Add or remove a blocker→blocked dependency edge.\n"

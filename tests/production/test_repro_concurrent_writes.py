@@ -86,15 +86,15 @@ async def test_p6_concurrent_retries_with_one_key_create_one_item(svc: Aggregato
 
 def test_p6_http_conflict_is_409_and_idempotent_create_is_stable(client: TestClient) -> None:
     created = client.post(
-        "/api/items", json={"title": "x", "idempotency_key": "k1"}, headers=HEADERS
+        "/api/v1/items", json={"title": "x", "idempotency_key": "k1"}, headers=HEADERS
     ).json()
     again = client.post(
-        "/api/items", json={"title": "x", "idempotency_key": "k1"}, headers=HEADERS
+        "/api/v1/items", json={"title": "x", "idempotency_key": "k1"}, headers=HEADERS
     ).json()
     assert created["id"] == again["id"]
     stale = "2000-01-01T00:00:00+00:00"
     r = client.patch(
-        f"/api/items/{created['id']}",
+        f"/api/v1/items/{created['id']}",
         json={"body": "late", "expected_updated_at": stale},
         headers=HEADERS,
     )

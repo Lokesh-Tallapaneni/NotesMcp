@@ -53,7 +53,7 @@ def _live_keys(server: Server) -> dict[str, object]:
     out: dict[str, object] = {}
     mint = """async (label) => {
       const csrf = document.querySelector('meta[name="csrf"]').content;
-      const r = await fetch('/api/settings/api-keys', { method: 'POST',
+      const r = await fetch('/api/v1/settings/api-keys', { method: 'POST',
         headers: { 'content-type': 'application/json', 'x-csrf-token': csrf,
                    'X-Requested-With': 'NotesMCP' },
         body: JSON.stringify({ label, scope: 'read', expires_days: null }) });
@@ -110,7 +110,7 @@ def _data_pane(server: Server) -> dict[str, object]:
 
 async def test_the_data_tab_offers_a_json_export_download(locked: Server) -> None:  # noqa: F811
     out = await asyncio.to_thread(_in_browser_thread, lambda: _data_pane(locked))
-    assert out["href"] == "/api/export" and out["retention_shown"] is True
+    assert out["href"] == "/api/v1/export" and out["retention_shown"] is True
     assert str(out["filename"]).startswith("notesmcp-export-") and str(out["filename"]).endswith(
         ".json"
     )

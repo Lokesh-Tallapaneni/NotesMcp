@@ -1,4 +1,4 @@
-/* Insights: /api/stats rendered as bar tables and a created-vs-done chart; the range buttons re-fetch. */
+/* Insights: /api/v1/queries/stats rendered as bar tables and a created-vs-done chart; the range buttons re-fetch. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -36,7 +36,7 @@
   }
   var STATUS_COLOR = { overdue: "var(--signal)", waiting: "var(--wait)", open: "var(--line-strong)" };
   function loadWorkload() {
-    return NM.api("/api/summarize", { body: { group_by: ["source", "status"], is_task: true } }).then(function (d) {
+    return NM.api("/api/v1/queries/summarize", { body: { group_by: ["source", "status"], is_task: true } }).then(function (d) {
       var list = pivot(d.rows);
       var max = list.length ? list[0].total : 1;
       $("load").innerHTML = list.length ? list.map(function (m) {
@@ -45,7 +45,7 @@
     }).catch(function (e) { $("load").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</div>"; });
   }
   function loadWho() {
-    return NM.api("/api/activity-feed?limit=200").then(function (d) {
+    return NM.api("/api/v1/activity/feed?limit=200").then(function (d) {
       var since = Date.now() - 7 * 864e5, a = 0, y = 0, accepted = 0, waiting = 0, reverted = 0;
       d.events.forEach(function (e) {
         if (e.refused || new Date(e.at).getTime() < since) return;
@@ -83,7 +83,7 @@
   }
 
   function load(days) {
-    return Promise.all([NM.api("/api/stats?days=" + days), NM.api("/api/list-projects", { body: { include_archived: true, limit: 500 } })]).then(function (r) {
+    return Promise.all([NM.api("/api/v1/queries/stats?days=" + days), NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } })]).then(function (r) {
       var s = r[0];
       r[1].projects.forEach(function (p) { projects[p.id] = p.name; });
       var cs = 0, ds = 0;
@@ -99,7 +99,7 @@
   function group() {
     var dim = $("g1").value;
     $("group-err").textContent = "";
-    return NM.api("/api/summarize", { body: { group_by: [dim, "status"], is_task: true } }).then(function (d) {
+    return NM.api("/api/v1/queries/summarize", { body: { group_by: [dim, "status"], is_task: true } }).then(function (d) {
       pivotRows = pivot(d.rows);
       $("pivot").innerHTML = pivotHtml(pivotRows, LABELS[dim]);
       var total = pivotRows.reduce(function (n, m) { return n + m.total; }, 0);

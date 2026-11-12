@@ -53,7 +53,10 @@ def _post_with_deadline(client: TestClient, path: str, json: dict, deadline: flo
 
 @pytest.mark.parametrize(
     ("path", "payload"),
-    [("/api/sync", {"source": "slow"}), ("/api/sync-source", {"name": "slow"})],
+    [
+        ("/api/v1/sources/sync", {"source": "slow"}),
+        ("/api/v1/sources/sync-source", {"name": "slow"}),
+    ],
 )
 def test_p19_single_source_sync_returns_while_the_sync_is_still_running(
     path: str, payload: dict[str, str]
@@ -71,7 +74,7 @@ def test_p19_single_source_sync_returns_while_the_sync_is_still_running(
 
 def test_p19_sync_all_also_returns_promptly() -> None:
     client, _ = _client_with_stuck_source()
-    box, hung = _post_with_deadline(client, "/api/sync", {}, deadline=5.0)
+    box, hung = _post_with_deadline(client, "/api/v1/sources/sync", {}, deadline=5.0)
     assert not hung
     assert box["response"].status_code == 200  # type: ignore[attr-defined]
 
@@ -82,5 +85,5 @@ def test_p19_fast_syncs_still_return_their_result_inline() -> None:
     fast = _NoopSource("fast")
     client.app.state.service._sources["fast"] = fast
     client.app.state.service._locks["fast"] = asyncio.Lock()
-    body = client.post("/api/sync", json={"source": "fast"}, headers=HEADERS).json()
+    body = client.post("/api/v1/sources/sync", json={"source": "fast"}, headers=HEADERS).json()
     assert body["results"]["fast"]["outcome"] == "ok"

@@ -116,17 +116,19 @@ async def test_p4_internal_calls_without_an_actor_are_trusted(svc: AggregatorSer
 
 def test_p4_read_key_over_http_gets_403_on_writes_and_200_on_reads(client: TestClient) -> None:
     token = _mint(client, "reader", scope="read")
-    ok = client.post("/api/find-items", headers=_bearer(token))
+    ok = client.post("/api/v1/queries/find-items", headers=_bearer(token))
     assert ok.status_code == 200, ok.text
-    denied = client.post("/api/items", json={"title": "x"}, headers=_bearer(token))
+    denied = client.post("/api/v1/items", json={"title": "x"}, headers=_bearer(token))
     assert denied.status_code == 403
     assert denied.json()["code"] == "insufficient_scope"
 
 
 def test_p4_write_key_can_write_but_not_trigger_admin_sync(client: TestClient) -> None:
     token = _mint(client, "writer", scope="write")
-    assert client.post("/api/items", json={"title": "x"}, headers=_bearer(token)).status_code == 200
-    r = client.post("/api/sync", json={"source": "local"}, headers=_bearer(token))
+    assert (
+        client.post("/api/v1/items", json={"title": "x"}, headers=_bearer(token)).status_code == 200
+    )
+    r = client.post("/api/v1/sources/sync", json={"source": "local"}, headers=_bearer(token))
     assert r.status_code == 403
 
 
@@ -144,7 +146,7 @@ def test_p4_expired_key_over_http_is_401(
     asyncio.run(expire())
     ak.clear_verify_cache()
     monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
-    r = client.get("/api/sources", headers={"Authorization": f"Bearer {token}"})
+    r = client.get("/api/v1/sources", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 401
 
 
@@ -154,13 +156,13 @@ def test_p4_expired_key_over_http_is_401(
 def test_p5_every_change_records_which_key_made_it(client: TestClient) -> None:
     laptop = _mint(client, "claude-laptop", scope="write")
     desktop = _mint(client, "codex-desktop", scope="write")
-    created = client.post("/api/items", json={"title": "shared"}, headers=_bearer(laptop)).json()
+    created = client.post("/api/v1/items", json={"title": "shared"}, headers=_bearer(laptop)).json()
     iid = created["id"]
-    client.patch(f"/api/items/{iid}", json={"body": "edited"}, headers=_bearer(desktop))
-    detail = client.get(f"/api/items/{iid}", headers=_bearer(laptop)).json()
+    client.patch(f"/api/v1/items/{iid}", json={"body": "edited"}, headers=_bearer(desktop))
+    detail = client.get(f"/api/v1/items/{iid}", headers=_bearer(laptop)).json()
     assert detail["last_changed"]["actor"] == "codex-desktop"
     assert detail["last_changed"]["op"] == "update_item"
-    view = client.get(f"/api/items/{iid}/view").json()
+    view = client.get(f"/api/v1/items/{iid}/view").json()
     assert view["last_changed"]["actor"] == "codex-desktop"
 
 
@@ -168,10 +170,10 @@ def test_p5_history_lists_every_change_newest_first(client: TestClient) -> None:
     laptop = _mint(client, "claude-laptop", scope="write")
     desktop = _mint(client, "codex-desktop", scope="write")
     iid = client.post(
-        "/api/items", json={"title": "t", "is_task": True}, headers=_bearer(laptop)
+        "/api/v1/items", json={"title": "t", "is_task": True}, headers=_bearer(laptop)
     ).json()["id"]
-    client.patch(f"/api/items/{iid}", json={"title": "t2"}, headers=_bearer(desktop))
-    client.post(f"/api/items/{iid}/done", json={}, headers=_bearer(laptop))
+    client.patch(f"/api/v1/items/{iid}", json={"title": "t2"}, headers=_bearer(desktop))
+    client.post(f"/api/v1/items/{iid}/done", json={}, headers=_bearer(laptop))
     changes = asyncio.run(client.app.state.service.cache.list_item_changes(iid))
     assert [c["actor_label"] for c in changes] == [
         "claude-laptop",
@@ -184,15 +186,15 @@ def test_p5_history_lists_every_change_newest_first(client: TestClient) -> None:
 
 def test_p5_activity_page_names_the_actor(client: TestClient) -> None:
     token = _mint(client, "claude-laptop", scope="write")
-    client.post("/api/items", json={"title": "from the laptop"}, headers=_bearer(token))
-    events = client.get("/api/recent-activity").json()["events"]
+    client.post("/api/v1/items", json={"title": "from the laptop"}, headers=_bearer(token))
+    events = client.get("/api/v1/queries/recent-activity").json()["events"]
     mine = [e for e in events if e["title"] == "from the laptop"]
     assert mine and mine[0]["actor"] == "claude-laptop"
 
 
 def test_p5_browser_and_loopback_edits_are_attributed_too(client: TestClient) -> None:
-    iid = client.post("/api/items", json={"title": "local"}, headers=HEADERS).json()["id"]
-    detail = client.get(f"/api/items/{iid}").json()
+    iid = client.post("/api/v1/items", json={"title": "local"}, headers=HEADERS).json()["id"]
+    detail = client.get(f"/api/v1/items/{iid}").json()
     assert detail["last_changed"]["actor"] == "local"
 
 
@@ -251,9 +253,9 @@ def test_scopes_and_attribution_hold_over_mcp_http(client: TestClient) -> None:
 def test_p12_agents_page_lists_connected_keys_with_their_last_activity(client: TestClient) -> None:
     writer = _mint(client, "claude-laptop", scope="write")
     _mint(client, "idle-phone", scope="read")
-    client.post("/api/items", json={"title": "shared note"}, headers=_bearer(writer))
+    client.post("/api/v1/items", json={"title": "shared note"}, headers=_bearer(writer))
     assert client.get("/agents").status_code == 200
-    keys = {k["label"]: k for k in client.get("/api/connected-keys").json()["keys"]}
+    keys = {k["label"]: k for k in client.get("/api/v1/agents/connected-keys").json()["keys"]}
     assert keys["claude-laptop"]["scope"] == "write"
     assert keys["claude-laptop"]["last_change"]["op"] == "add_item"
     assert keys["idle-phone"]["scope"] == "read" and keys["idle-phone"]["last_used_at"] is None

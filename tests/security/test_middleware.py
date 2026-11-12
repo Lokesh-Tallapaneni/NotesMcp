@@ -258,7 +258,7 @@ def test_session_check_skips_api_and_mcp_paths(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.delenv("NOTESMCP_MASTER_KEY", raising=False)
     cfg = AppSettings(require_master_key_for_dashboard=True)
-    for path in ("/api/items", "/mcp", "/mcp/sub"):
+    for path in ("/api/v1/items", "/mcp", "/mcp/sub"):
         _check(_req(path, app=_FakeApp(_FakeMasterKey("k"))), cfg)  # no raise
 
 

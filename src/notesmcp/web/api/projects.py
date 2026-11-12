@@ -15,11 +15,11 @@ from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.pagination import clip_limit, clip_offset, paged_window
 from notesmcp.web.schemas import OkResponse, ProjectResponse, ProjectsListResponse
 
-router = APIRouter(tags=["projects"])
+router = APIRouter(prefix="/projects", tags=["projects"])
 
 
 @router.post(
-    "/list-projects",
+    "/list",
     expose_as_mcp_tool=True,
     mcp_description=(
         "List all projects. Pass include_archived=true to also list archived "
@@ -50,7 +50,7 @@ async def list_projects(
 
 
 @router.get(
-    "/projects/{project_id}",
+    "/{project_id}",
     expose_as_mcp_tool=True,
     mcp_description="Read one project's metadata (name, parent, archived flag, timestamps).",
 )
@@ -63,7 +63,7 @@ async def get_project(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/create-project")
+@router.post("/create")
 async def create_project(
     svc: Annotated[WriteService, Depends(get_service)],
     name: Annotated[str, Body(embed=True)],
@@ -74,7 +74,7 @@ async def create_project(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/rename-project")
+@router.post("/rename")
 async def rename_project(
     svc: Annotated[WriteService, Depends(get_service)],
     project_id: Annotated[str, Body(embed=True)],
@@ -85,7 +85,7 @@ async def rename_project(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/move-project")
+@router.post("/move")
 async def move_project(
     svc: Annotated[WriteService, Depends(get_service)],
     project_id: Annotated[str, Body(embed=True)],
@@ -98,7 +98,7 @@ async def move_project(
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
-@router.post("/archive-project")
+@router.post("/archive")
 async def archive_project(
     svc: Annotated[WriteService, Depends(get_service)],
     project_id: Annotated[str, Body(embed=True)],
@@ -109,7 +109,7 @@ async def archive_project(
 
 
 @router.post(
-    "/manage-project",
+    "/manage",
     expose_as_mcp_tool=True,
     mcp_description=(
         "Create, rename, move, or archive a project via one tool.\n"
@@ -156,7 +156,7 @@ async def manage_project(
     return OkResponse()
 
 
-@router.get("/project-view/{project_id}")
+@router.get("/{project_id}/view")
 async def api_project_view(
     agg: Annotated[AggregatorService, Depends(get_aggregator)], project_id: str
 ) -> dict[str, Any]:

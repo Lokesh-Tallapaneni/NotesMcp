@@ -1,4 +1,4 @@
-/* Today page: one fetch to /api/today-view, rendered in place; actions re-fetch instead of reloading. */
+/* Today page: one fetch to /api/v1/today/view, rendered in place; actions re-fetch instead of reloading. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -88,7 +88,7 @@
   }
 
   function load() {
-    return NM.api("/api/today-view").then(render).catch(function (e) {
+    return NM.api("/api/v1/today/view").then(render).catch(function (e) {
       $("act").innerHTML = '<div class="empty due-over" role="alert">Could not load Today: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
       var r = $("retry"); if (r) r.addEventListener("click", load);
     });
@@ -102,18 +102,18 @@
     if (kind === "snooze") {
       NM.pickSnooze(b).then(function (c) {
         if (!c) return;
-        NM.api("/api/items/" + id + "/snooze", { body: { until: c.until.toISOString() } }).then(function () {
-          NM.toast("Snoozed until " + NM.snoozeLabel(c.until), function () { NM.api("/api/items/" + id + "/snooze", { body: { until: new Date(Date.now() + 60000).toISOString() } }).then(load); });
+        NM.api("/api/v1/items/" + id + "/snooze", { body: { until: c.until.toISOString() } }).then(function () {
+          NM.toast("Snoozed until " + NM.snoozeLabel(c.until), function () { NM.api("/api/v1/items/" + id + "/snooze", { body: { until: new Date(Date.now() + 60000).toISOString() } }).then(load); });
           load(); NM.refreshNav();
         }).catch(function (err) { NM.toast(err.message); });
       });
       return;
     }
     b.disabled = true;
-    var call = NM.api("/api/items/" + id + "/done", { body: {} });
+    var call = NM.api("/api/v1/items/" + id + "/done", { body: {} });
     call.then(function () {
       NM.toast("Completed", function () {
-        (kind === "done" ? NM.api("/api/items/" + id + "/undone", { body: {} }) : NM.api("/api/items/" + id + "/snooze", { body: { until: new Date(Date.now() + 60000).toISOString() } })).then(load);
+        (kind === "done" ? NM.api("/api/v1/items/" + id + "/undone", { body: {} }) : NM.api("/api/v1/items/" + id + "/snooze", { body: { until: new Date(Date.now() + 60000).toISOString() } })).then(load);
       });
       load(); NM.refreshNav();
     }).catch(function (err) { b.disabled = false; NM.toast(err.message); });
@@ -125,12 +125,12 @@
     if (!raw) return;
     var p = NM.parseCapture(raw), title = p.title || raw;
     (p.dateWord ? NM.dateFor(p.dateWord) : Promise.resolve(null)).then(function (d) {
-      return NM.api("/api/items", { body: { title: title, tags: p.tags, is_task: true } }).then(function (made) {
-        return d ? NM.api("/api/items/" + made.id, { method: "PATCH", body: { due: d.iso } }) : made;
+      return NM.api("/api/v1/items", { body: { title: title, tags: p.tags, is_task: true } }).then(function (made) {
+        return d ? NM.api("/api/v1/items/" + made.id, { method: "PATCH", body: { due: d.iso } }) : made;
       });
     }).then(function (it) {
       $("capture-input").value = "";
-      NM.toast('Captured "' + it.title + '"', function () { NM.api("/api/items/" + it.id + "/archive", { body: {} }).then(load); });
+      NM.toast('Captured "' + it.title + '"', function () { NM.api("/api/v1/items/" + it.id + "/archive", { body: {} }).then(load); });
       load(); NM.refreshNav();
     }).catch(function (err) { NM.toast(err.message); });
   });

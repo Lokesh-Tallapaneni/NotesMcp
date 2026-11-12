@@ -25,12 +25,14 @@ def _attachments_in_tmp(client: TestClient, tmp_path: Path) -> Path:  # noqa: F8
 
 
 def _item(client: TestClient) -> str:  # noqa: F811
-    return str(client.post("/api/items", json={"title": "Wallets"}, headers=HEADERS).json()["id"])
+    return str(
+        client.post("/api/v1/items", json={"title": "Wallets"}, headers=HEADERS).json()["id"]
+    )
 
 
 def _upload(client: TestClient, item: str, name: str, data: bytes, **kw):  # noqa: F811
     body = {"file_name": name, "content_base64": base64.b64encode(data).decode()}
-    return client.post(f"/api/items/{item}/attachments", json=body, headers=HEADERS, **kw)
+    return client.post(f"/api/v1/items/{item}/attachments", json=body, headers=HEADERS, **kw)
 
 
 def test_upload_lists_and_serves_an_image_inline(client: TestClient) -> None:  # noqa: F811
@@ -41,7 +43,7 @@ def test_upload_lists_and_serves_an_image_inline(client: TestClient) -> None:  #
     assert (
         att["mime_type"] == "image/png" and att["inline"] is True and att["size_bytes"] == len(PNG)
     )
-    listed = client.get(f"/api/items/{item}/attachments", headers=HEADERS).json()["attachments"]
+    listed = client.get(f"/api/v1/items/{item}/attachments", headers=HEADERS).json()["attachments"]
     assert [a["id"] for a in listed] == [att["id"]]
     served = client.get(att["url"], headers=HEADERS)
     assert served.status_code == 200 and served.body == PNG
@@ -79,7 +81,7 @@ def test_active_or_unknown_content_is_only_ever_a_download(
 def test_the_client_cannot_choose_the_content_type(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     body = {"file_name": "x.png", "content_base64": base64.b64encode(b"not a png").decode()}
-    att = client.post(f"/api/items/{item}/attachments", json=body, headers=HEADERS).json()
+    att = client.post(f"/api/v1/items/{item}/attachments", json=body, headers=HEADERS).json()
     assert att["mime_type"] == "application/octet-stream"
 
 
@@ -114,7 +116,7 @@ def test_a_blank_file_name_is_rejected(client: TestClient, name: str) -> None:  
 def test_invalid_base64_and_empty_files_are_rejected(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     bad = client.post(
-        f"/api/items/{item}/attachments",
+        f"/api/v1/items/{item}/attachments",
         json={"file_name": "a.png", "content_base64": "***not base64***"},
         headers=HEADERS,
     )
@@ -131,9 +133,9 @@ def test_the_size_cap_is_enforced_at_the_limit(client: TestClient) -> None:  # n
 
 def test_unknown_item_and_attachment_are_404(client: TestClient) -> None:  # noqa: F811
     assert _upload(client, "01NOSUCHITEM000000000000", "a.png", PNG).status_code == 404
-    assert client.get("/api/items/01NOSUCHITEM000000000000/attachments").status_code == 404
-    assert client.get("/api/attachments/01NOSUCH/file", headers=HEADERS).status_code == 404
-    assert client.delete("/api/attachments/01NOSUCH", headers=HEADERS).status_code == 404
+    assert client.get("/api/v1/items/01NOSUCHITEM000000000000/attachments").status_code == 404
+    assert client.get("/api/v1/attachments/01NOSUCH/file", headers=HEADERS).status_code == 404
+    assert client.delete("/api/v1/attachments/01NOSUCH", headers=HEADERS).status_code == 404
 
 
 def test_delete_removes_the_row_and_the_stored_file(
@@ -142,8 +144,8 @@ def test_delete_removes_the_row_and_the_stored_file(
 ) -> None:
     item = _item(client)
     att = _upload(client, item, "a.png", PNG).json()
-    assert client.delete(f"/api/attachments/{att['id']}", headers=HEADERS).status_code == 200
-    assert client.get(f"/api/items/{item}/attachments").json()["attachments"] == []
+    assert client.delete(f"/api/v1/attachments/{att['id']}", headers=HEADERS).status_code == 200
+    assert client.get(f"/api/v1/items/{item}/attachments").json()["attachments"] == []
     assert list(_attachments_in_tmp.iterdir()) == []
     assert client.get(att["url"], headers=HEADERS).status_code == 404
 
@@ -165,7 +167,8 @@ def test_a_read_only_key_cannot_upload_or_delete(client: TestClient) -> None:  #
     reader = {**HEADERS, "Authorization": f"Bearer {token}"}
     body = {"file_name": "b.png", "content_base64": base64.b64encode(PNG).decode()}
     assert (
-        client.post(f"/api/items/{item}/attachments", json=body, headers=reader).status_code == 403
+        client.post(f"/api/v1/items/{item}/attachments", json=body, headers=reader).status_code
+        == 403
     )
-    assert client.delete(f"/api/attachments/{att['id']}", headers=reader).status_code == 403
-    assert client.get(f"/api/items/{item}/attachments", headers=reader).status_code == 200
+    assert client.delete(f"/api/v1/attachments/{att['id']}", headers=reader).status_code == 403
+    assert client.get(f"/api/v1/items/{item}/attachments", headers=reader).status_code == 200

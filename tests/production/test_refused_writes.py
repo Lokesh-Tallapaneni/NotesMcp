@@ -20,19 +20,19 @@ def _reader(client: TestClient, label: str = "ci-agent") -> dict[str, str]:  # n
 def _item(client: TestClient) -> str:  # noqa: F811
     return str(
         client.post(
-            "/api/items", json={"title": "PCI scan fixes", "is_task": True}, headers=H
+            "/api/v1/items", json={"title": "PCI scan fixes", "is_task": True}, headers=H
         ).json()["id"]
     )
 
 
 def _refusals(client: TestClient) -> list[dict]:  # noqa: F811
-    events = client.get("/api/activity-feed", headers=H).json()["events"]
+    events = client.get("/api/v1/activity/feed", headers=H).json()["events"]
     return [e for e in events if e["refused"]]
 
 
 def test_a_read_only_key_closing_an_item_is_refused_and_recorded(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    r = client.post(f"/api/items/{item}/done", json={}, headers=_reader(client))
+    r = client.post(f"/api/v1/items/{item}/done", json={}, headers=_reader(client))
     assert r.status_code == 403
     (event,) = _refusals(client)
     assert event["actor"] == "ci-agent" and event["op"] == "refused:mark_done:write"
@@ -42,29 +42,29 @@ def test_a_read_only_key_closing_an_item_is_refused_and_recorded(client: TestCli
 
 def test_nothing_changed_on_the_item(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    client.post(f"/api/items/{item}/done", json={}, headers=_reader(client))
-    assert client.get(f"/api/items/{item}", headers=H).json()["item"]["done"] is False
+    client.post(f"/api/v1/items/{item}/done", json={}, headers=_reader(client))
+    assert client.get(f"/api/v1/items/{item}", headers=H).json()["item"]["done"] is False
 
 
 def test_an_edit_and_an_archive_are_named_by_what_was_attempted(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
     reader = _reader(client)
-    client.patch(f"/api/items/{item}", json={"title": "x"}, headers=reader)
-    client.post(f"/api/items/{item}/archive", json={}, headers=reader)
+    client.patch(f"/api/v1/items/{item}", json={"title": "x"}, headers=reader)
+    client.post(f"/api/v1/items/{item}/archive", json={}, headers=reader)
     ops = sorted(e["op"] for e in _refusals(client))
     assert ops == ["refused:archive_item:write", "refused:update_item:write"]
 
 
 def test_a_refusal_is_not_a_pending_review(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    client.post(f"/api/items/{item}/done", json={}, headers=_reader(client))
-    assert client.get("/api/inbox/changes", headers=H).json()["changes"] == []
-    assert client.get("/api/nav-counts", headers=H).json()["inbox"] == 0
+    client.post(f"/api/v1/items/{item}/done", json={}, headers=_reader(client))
+    assert client.get("/api/v1/inbox/changes", headers=H).json()["changes"] == []
+    assert client.get("/api/v1/nav/counts", headers=H).json()["inbox"] == 0
 
 
 def test_reads_by_the_same_key_leave_no_refusal(client: TestClient) -> None:  # noqa: F811
     item = _item(client)
-    assert client.get(f"/api/items/{item}", headers=_reader(client)).status_code == 200
+    assert client.get(f"/api/v1/items/{item}", headers=_reader(client)).status_code == 200
     assert _refusals(client) == []
 
 
@@ -74,7 +74,7 @@ def test_a_key_that_may_write_is_not_recorded_as_refused(client: TestClient) -> 
         ak.mint(client.app.state.service.cache, label="writer", scope="write")
     ).token
     r = client.post(
-        f"/api/items/{item}/done", json={}, headers={**H, "Authorization": f"Bearer {token}"}
+        f"/api/v1/items/{item}/done", json={}, headers={**H, "Authorization": f"Bearer {token}"}
     )
     assert r.status_code == 200 and _refusals(client) == []
 
@@ -82,5 +82,5 @@ def test_a_key_that_may_write_is_not_recorded_as_refused(client: TestClient) -> 
 def test_a_refused_write_to_a_path_without_an_item_is_still_a_403_and_unlogged(
     client: TestClient,  # noqa: F811
 ) -> None:
-    r = client.post("/api/items", json={"title": "x"}, headers=_reader(client))
+    r = client.post("/api/v1/items", json={"title": "x"}, headers=_reader(client))
     assert r.status_code == 403 and _refusals(client) == []

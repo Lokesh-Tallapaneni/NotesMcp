@@ -11,7 +11,7 @@ from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
 from notesmcp.security.scope import require_scope
 from notesmcp.web.deps import get_aggregator
 
-router = APIRouter(tags=["views"])
+router = APIRouter(prefix="/saved-views", tags=["views"])
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 MAX_VIEWS = 30
@@ -44,13 +44,13 @@ def _clean_state(raw: dict[str, Any]) -> dict[str, Any]:
     return state
 
 
-@router.get("/saved-views")
+@router.get("")
 async def list_views(agg: _Agg) -> dict[str, list[dict[str, Any]]]:
     """Saved Tasks views, oldest first."""
     return {"views": await agg.cache.list_saved_views()}
 
 
-@router.post("/saved-views")
+@router.post("")
 async def create_view(
     agg: _Agg,
     name: Annotated[str, Body(embed=True)],
@@ -71,7 +71,7 @@ async def create_view(
     return saved
 
 
-@router.delete("/saved-views/{view_id}")
+@router.delete("/{view_id}")
 async def delete_view(agg: _Agg, view_id: str) -> dict[str, bool]:
     """Remove a saved view."""
     require_scope("write")

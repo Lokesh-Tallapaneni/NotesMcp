@@ -188,7 +188,7 @@ async def test_unconfigured_source_sync_is_not_reported_ok(tmp_path: Path) -> No
 
 def test_header_status_says_setup_needed_for_unconfigured_sources(client) -> None:
     client.app.state.service  # noqa: B018  (aggregator-backed app)
-    body = client.get("/api/backend/status").json()
+    body = client.get("/api/v1/sources/backend-status").json()
     assert body["state"] in {"local", "setup", "ok", "stale", "error"}
     assert "synced" not in body["label"].lower() or body["state"] == "ok"
 
@@ -199,7 +199,7 @@ def test_header_status_says_setup_needed_for_unconfigured_sources(client) -> Non
 @pytest.mark.parametrize(
     ("path", "session_checked"),
     [
-        ("/api/items", False),
+        ("/api/v1/items", False),
         ("/mcp", False),
         ("/mcp/", False),
         ("/mcp/sse", False),

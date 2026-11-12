@@ -19,7 +19,7 @@
   if (best) best.classList.add('active');
 })();
 
-// Global sync-status pill — polls /api/backend/status every 30s so the
+// Global sync-status pill — polls /api/v1/sources/backend-status every 30s so the
 // header dot always reflects reality without a page reload. Any page can
 // mint its own `<button class="sync-pill">` (the console has one in its
 // own topbar) and it'll pick up the shared state + click handler.
@@ -43,7 +43,7 @@
 
   async function poll(){
     try {
-      var r = await fetch('/api/backend/status', {headers: {Accept: 'application/json'}});
+      var r = await fetch('/api/v1/sources/backend-status', {headers: {Accept: 'application/json'}});
       if (!r.ok) return;
       paintAll(await r.json());
     } catch (e) { /* silent — offline is fine */ }
@@ -57,7 +57,7 @@
         var l = p.querySelector('.lbl'); if (l) l.textContent = 'syncing';
       });
       try {
-        await fetch('/api/dashboard/sync', {
+        await fetch('/api/v1/dashboard/sync', {
           method: 'POST',
           headers: {'X-Requested-With': 'NotesMCP'},
         });
@@ -73,7 +73,7 @@
 })();
 
 // ⌘K / Ctrl+K / "/" — global command palette
-// Fetches /api/cmdk?q=... and shows items + scopes + projects + tags.
+// Fetches /api/v1/palette?q=... and shows items + scopes + projects + tags.
 (function(){
   var veil = document.getElementById('cmdk');
   var input = document.getElementById('cmdk-input');
@@ -137,7 +137,7 @@
   async function load(q){
     var mySeq = ++seq;
     try {
-      var res = await fetch('/api/cmdk?q=' + encodeURIComponent(q), {headers:{'Accept':'application/json'}});
+      var res = await fetch('/api/v1/palette?q=' + encodeURIComponent(q), {headers:{'Accept':'application/json'}});
       if (!res.ok) return;
       var data = await res.json();
       if (mySeq !== seq) return; // stale — a newer query fired
@@ -244,12 +244,12 @@
     else if (e.key === "x") {
       e.preventDefault();
       const id = currentId(); if (!id) return;
-      await post(`/api/items/${id}/done`); location.reload();
+      await post(`/api/v1/items/${id}/done`); location.reload();
     } else if (e.key === "e") {
       e.preventDefault();
       const id = currentId(); if (!id) return;
       const until = prompt("snooze until (e.g. 'tomorrow 9am'):");
-      if (until) { await post(`/api/items/${id}/snooze`, {until}); location.reload(); }
+      if (until) { await post(`/api/v1/items/${id}/snooze`, {until}); location.reload(); }
     } else if (e.key === "/") {
       e.preventDefault();
       const input = document.querySelector("input[name=q]");
@@ -379,7 +379,7 @@
     }
     async function search(q){
       var mine = ++seq;
-      var res = await fetch('/api/cmdk?q=' + encodeURIComponent(q), {headers: {'Accept': 'application/json'}});
+      var res = await fetch('/api/v1/palette?q=' + encodeURIComponent(q), {headers: {'Accept': 'application/json'}});
       if (!res.ok || mine !== seq) return;
       var data = await res.json();
       show((data.items || []).filter(function(it){ return it.kind === 'item' && /^\/item\//.test(it.href || ''); })
@@ -414,7 +414,7 @@
   if (!body) return;
   async function create(el){
     var title = el.dataset.createTitle;
-    var r = await fetch('/api/items', {
+    var r = await fetch('/api/v1/items', {
       method: 'POST',
       headers: {'Content-Type': 'application/json', 'X-Requested-With': 'NotesMCP'},
       body: JSON.stringify({title: title}),

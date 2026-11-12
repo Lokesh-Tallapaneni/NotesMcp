@@ -10,7 +10,7 @@ from veloce import APIRouter, Depends, JSONResponse, Response
 from notesmcp.aggregator import AggregatorService
 from notesmcp.web.deps import WriteService, get_service
 
-router = APIRouter(tags=["palette"])
+router = APIRouter(prefix="/palette", tags=["palette"])
 
 # Commands the palette can run: id, label, hint. The client knows how to perform each id.
 COMMANDS: tuple[tuple[str, str, str], ...] = (
@@ -30,7 +30,7 @@ def _commands(fragment: str) -> list[dict[str, str]]:
     ]
 
 
-@router.get("/cmdk")
+@router.get("")
 async def api_cmdk(
     svc: Annotated[WriteService, Depends(get_service)],
     q: str = "",

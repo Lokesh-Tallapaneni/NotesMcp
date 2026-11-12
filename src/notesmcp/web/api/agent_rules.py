@@ -12,7 +12,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.security.scope import require_scope
 from notesmcp.web.deps import get_aggregator
 
-router = APIRouter(tags=["agents"])
+router = APIRouter(prefix="/agents", tags=["agents"])
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
@@ -27,13 +27,13 @@ async def _listing(agg: AggregatorService) -> dict[str, Any]:
     }
 
 
-@router.get("/agent-rules")
+@router.get("/rules")
 async def list_rules(agg: _Agg) -> dict[str, Any]:
     """Each rule with its label and whether it is on."""
     return await _listing(agg)
 
 
-@router.post("/agent-rules")
+@router.post("/rules")
 async def set_rule(
     agg: _Agg,
     rule: Annotated[str, Body(embed=True)],

@@ -1,7 +1,7 @@
 """WebSocket push channel for agent-to-agent messages.
 
 Companion to the REST/MCP surface in ``notesmcp.web.api.agents``. A caller
-subscribes to ``/api/agents/ws?token=nmcp_<prefix>.<secret>`` and receives one
+subscribes to ``/api/v1/agents/ws?token=nmcp_<prefix>.<secret>`` and receives one
 JSON frame per incoming ``agent_message`` addressed to their identity:
 
     {"id": "<message_id>", "from_prefix": "<sender_prefix>"}
@@ -65,10 +65,10 @@ def _token_from_ws(ws: WebSocket) -> str | None:
     return None
 
 
-router = APIRouter(tags=["agents", "ws"])
+router = APIRouter(prefix="/agents", tags=["agents", "ws"])
 
 
-@router.websocket("/agents/ws")
+@router.websocket("/ws")
 async def agents_ws(ws: WebSocket) -> None:
     # Veloce 0.13+ stamps ``ws.app`` on connection, mirroring ``request.app``.
     svc: WriteService = app_state.service(ws.app)
@@ -105,7 +105,7 @@ async def agents_ws(ws: WebSocket) -> None:
             await ws.close(code=_CLOSE_INVALID_TOKEN, reason="missing_api_key")
         return
 
-    # Same subscriber cap the HTTP SSE stream enforces (/api/events). WS
+    # Same subscriber cap the HTTP SSE stream enforces (/api/v1/events). WS
     # opens its own queue via agg.subscribe_events(), so an uncapped WS
     # surface would let 10k connections each hold a fan-out queue that
     # every published event pushes to. Reject at 1013 (Try Again Later)

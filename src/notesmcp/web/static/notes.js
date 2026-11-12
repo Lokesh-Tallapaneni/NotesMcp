@@ -90,7 +90,7 @@
       paintPicker(area);
     };
     if (!query.trim()) { make([]); return; }
-    NM.api("/api/search?text=" + encodeURIComponent(query) + "&limit=8&remote=off", { method: "POST", body: {} }).then(function (d) { make(d.items); }).catch(function () { closePicker(); });
+    NM.api("/api/v1/queries/search?text=" + encodeURIComponent(query) + "&limit=8&remote=off", { method: "POST", body: {} }).then(function (d) { make(d.items); }).catch(function () { closePicker(); });
   }
   function choose(area, i) {
     var o = picker.opts[i], trig = openTrigger(area);
@@ -103,7 +103,7 @@
       closePicker(); area.focus();
     };
     if (!o.create) { done(); return Promise.resolve(); }
-    return NM.api("/api/items", { body: { title: o.insert, is_task: false } }).then(function () { NM.toast("Created note “" + o.insert + "”"); done(); load(); }).catch(function (e) { $("note-err").textContent = e.message; closePicker(); });
+    return NM.api("/api/v1/items", { body: { title: o.insert, is_task: false } }).then(function () { NM.toast("Created note “" + o.insert + "”"); done(); load(); }).catch(function (e) { $("note-err").textContent = e.message; closePicker(); });
   }
   function wirePicker(area) {
     area.addEventListener("input", function () {
@@ -131,7 +131,7 @@
     if (!title) { $("note-err").textContent = "Title cannot be empty."; return Promise.resolve(); }
     var btn = form.querySelector("[type=submit]");
     btn.disabled = true;
-    return NM.api("/api/items/" + v.item.id, { method: "PATCH", body: { title: title, body: $("note-body").value, expected_updated_at: v.item.updated_at } }).then(function () {
+    return NM.api("/api/v1/items/" + v.item.id, { method: "PATCH", body: { title: title, body: $("note-body").value, expected_updated_at: v.item.updated_at } }).then(function () {
       state.editing = false;
       NM.toast("Saved");
       return load().then(function () { return open(v.item.id); });
@@ -144,7 +144,7 @@
 
   /* Someone else saved first: show both versions and let the person decide. */
   function conflict(v, mineTitle, mineBody) {
-    return NM.api("/api/items/" + v.item.id + "/view").then(function (theirs) {
+    return NM.api("/api/v1/items/" + v.item.id + "/view").then(function (theirs) {
       var t = theirs.item;
       $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2" style="font-size:18px">' + NM.esc(t.title) + " changed while you were editing.</h2>" +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:12px 0"><div class="panel" style="padding:12px;border-color:var(--ink)"><div class="meta">Yours · unsaved</div><pre class="conf-text">' + NM.esc(mineBody) + '</pre></div><div class="panel" style="padding:12px"><div class="meta">Theirs · saved ' + NM.esc(NM.ago(t.updated_at)) + '</div><pre class="conf-text">' + NM.esc(t.body || "") + "</pre></div></div>" +
@@ -156,7 +156,7 @@
     var c = state.conflict;
     if (kind === "theirs") { state.conflict = null; return open(c.id); }
     var body = kind === "mine" ? c.mineBody : c.theirBody.trimEnd() + "\n\n---\n\n" + c.mineBody;
-    return NM.api("/api/items/" + c.id, { method: "PATCH", body: { title: c.mineTitle, body: body, expected_updated_at: c.updated_at } }).then(function () {
+    return NM.api("/api/v1/items/" + c.id, { method: "PATCH", body: { title: c.mineTitle, body: body, expected_updated_at: c.updated_at } }).then(function () {
       state.conflict = null; state.editing = false;
       NM.toast(kind === "both" ? "Kept both versions" : "Kept yours");
       return load().then(function () { return open(c.id); });
@@ -174,7 +174,7 @@
     document.querySelector(".notes-wrap").classList.add("reading");
     renderList();
     $("note-pane").innerHTML = '<div class="skeleton" style="width:50%;margin:24px"></div>';
-    return NM.api("/api/items/" + id + "/view").then(function (v) {
+    return NM.api("/api/v1/items/" + id + "/view").then(function (v) {
       var i = v.item;
       state.view = v;
       $("note-pane").innerHTML = bar(v, id) + '<article class="doc"><h2 class="note-title">' + NM.esc(i.title) + '</h2><div class="body">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
@@ -185,7 +185,7 @@
   }
 
   function load() {
-    return Promise.all([NM.api("/api/find-items?is_task=false&limit=500&order_by=updated"), NM.api("/api/pinned")]).then(function (r) {
+    return Promise.all([NM.api("/api/v1/queries/find-items?is_task=false&limit=500&order_by=updated"), NM.api("/api/v1/pins")]).then(function (r) {
       var d = r[0];
       state.pinned = r[1].ids;
       state.items = d.items;
@@ -212,9 +212,9 @@
     var pin = e.target.closest("[data-note-pin]");
     if (pin) {
       var pid = pin.getAttribute("data-note-pin"), was = state.pinned.indexOf(pid) !== -1;
-      NM.api("/api/items/" + pid + (was ? "/unpin" : "/pin"), { body: {} }).then(function () {
+      NM.api("/api/v1/items/" + pid + (was ? "/unpin" : "/pin"), { body: {} }).then(function () {
         NM.toast(was ? "Unpinned" : "Pinned to the top");
-        return NM.api("/api/pinned");
+        return NM.api("/api/v1/pins");
       }).then(function (d) { state.pinned = d.ids; renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
       return;
     }
@@ -234,7 +234,7 @@
     var have = state.items.filter(function (i) { return i.title === title; })[0];
     var go = function (id) { state.sel = id; state.view = null; history.replaceState(null, "", "/notes?note=" + id); return load(); };
     if (have) { go(have.id); return; }
-    NM.api("/api/items", { body: { title: title, is_task: false, body: "Daily note.\n" } }).then(function (n) { NM.toast("Created today's note"); return go(n.id); }).catch(function (err) { NM.toast(err.message); });
+    NM.api("/api/v1/items", { body: { title: title, is_task: false, body: "Daily note.\n" } }).then(function (n) { NM.toast("Created today's note"); return go(n.id); }).catch(function (err) { NM.toast(err.message); });
   });
   load();
   var refresh = NM.live(function () { return load().then(function () { if (state.sel && !state.editing) return open(state.sel); }); }, 60000);

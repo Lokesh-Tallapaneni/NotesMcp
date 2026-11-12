@@ -46,7 +46,7 @@ def test_rewrite_attachment_url_keeps_only_allowed_qs_params() -> None:
     )
     rewritten, _ = _rewrite_attachment_url(src, "Image")
     assert rewritten.startswith(
-        "/api/sources/azure/attachment/6da27946-97d6-4b7a-93bf-2dfb086425a5?"
+        "/api/v1/sources/azure/attachment/6da27946-97d6-4b7a-93bf-2dfb086425a5?"
     )
     assert "xss" not in rewritten
     assert "fileName=image.png" in rewritten
@@ -59,7 +59,7 @@ def test_rewrite_attachment_url_drops_all_qs_when_only_unknown_params_present() 
         "11111111-1111-1111-1111-111111111111?unknown=value&another=value"
     )
     rewritten, _ = _rewrite_attachment_url(src, "Image")
-    assert rewritten == "/api/sources/azure/attachment/11111111-1111-1111-1111-111111111111"
+    assert rewritten == "/api/v1/sources/azure/attachment/11111111-1111-1111-1111-111111111111"
 
 
 def test_rewrite_attachment_url_preserves_non_attachment_urls() -> None:

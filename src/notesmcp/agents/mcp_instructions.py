@@ -30,7 +30,7 @@ INSTRUCTIONS: Final[str] = (
     "PUSH (recommended for Claude Code): instead of polling with "
     "`agent_recv`, open a persistent Monitor on the WebSocket push channel "
     "so your session wakes on each incoming message even when idle. Use the "
-    "Monitor tool with source `ws:<server-base>/api/agents/ws?token=<your-"
+    "Monitor tool with source `ws:<server-base>/api/v1/agents/ws?token=<your-"
     "api-key>` (loopback callers can omit the token). On each "
     "task-notification arriving from that Monitor, call "
     "`agent_drain_inbox()` — it returns every unacked message addressed to "

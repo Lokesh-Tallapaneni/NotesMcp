@@ -1,4 +1,4 @@
-"""GET /api/export: one JSON download of the workspace, without stored source payloads."""
+"""GET /api/v1/export: one JSON download of the workspace, without stored source payloads."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ H = {"X-Requested-With": "NotesMCP"}
 
 
 def _make(client: TestClient, title: str, **extra: object) -> str:  # noqa: F811
-    return str(client.post("/api/items", json={"title": title, **extra}, headers=H).json()["id"])
+    return str(client.post("/api/v1/items", json={"title": title, **extra}, headers=H).json()["id"])
 
 
 def test_the_export_is_a_json_download_with_every_item_including_archived(
@@ -22,9 +22,9 @@ def test_the_export_is_a_json_download_with_every_item_including_archived(
 ) -> None:
     keep = _make(client, "Keep me", tags=["ops"])
     gone = _make(client, "Archive me")
-    client.post(f"/api/items/{gone}/archive", headers=H)
-    client.post("/api/create-tag", json={"name": "unused"}, headers=H)
-    r = client.get("/api/export", headers=H)
+    client.post(f"/api/v1/items/{gone}/archive", headers=H)
+    client.post("/api/v1/tags/create", json={"name": "unused"}, headers=H)
+    r = client.get("/api/v1/export", headers=H)
     assert r.status_code == 200
     assert r.headers["content-disposition"].startswith('attachment; filename="notesmcp-export-')
     body = json.loads(r.body)
@@ -36,27 +36,27 @@ def test_the_export_is_a_json_download_with_every_item_including_archived(
 
 def test_pins_and_dependencies_are_included(client: TestClient) -> None:  # noqa: F811
     a, b = _make(client, "Blocker"), _make(client, "Blocked")
-    client.post(f"/api/items/{a}/pin", json={}, headers=H)
-    client.post("/api/add-dependency", json={"blocker_id": a, "blocked_id": b}, headers=H)
-    body = json.loads(client.get("/api/export", headers=H).body)
+    client.post(f"/api/v1/items/{a}/pin", json={}, headers=H)
+    client.post("/api/v1/dependencies/add", json={"blocker_id": a, "blocked_id": b}, headers=H)
+    body = json.loads(client.get("/api/v1/export", headers=H).body)
     assert body["pinned"] == [a]
     assert [a, b] in body["dependencies"]
 
 
 def test_stored_source_payloads_are_not_exported(client: TestClient) -> None:  # noqa: F811
     _make(client, "Plain")
-    body = json.loads(client.get("/api/export", headers=H).body)
+    body = json.loads(client.get("/api/v1/export", headers=H).body)
     assert all("raw_payload" not in row for row in body["items"])
 
 
 def test_a_bogus_key_cannot_export(client: TestClient) -> None:  # noqa: F811
     _make(client, "Private")
-    r = client.get("/api/export", headers={**H, "Authorization": "Bearer not-a-real-key"})
+    r = client.get("/api/v1/export", headers={**H, "Authorization": "Bearer not-a-real-key"})
     assert r.status_code in {401, 403}
 
 
 def test_a_read_key_can_export(client: TestClient) -> None:  # noqa: F811
     _make(client, "Readable")
     token = asyncio.run(ak.mint(client.app.state.service.cache, label="viewer", scope="read")).token
-    r = client.get("/api/export", headers={**H, "Authorization": f"Bearer {token}"})
+    r = client.get("/api/v1/export", headers={**H, "Authorization": f"Bearer {token}"})
     assert r.status_code == 200

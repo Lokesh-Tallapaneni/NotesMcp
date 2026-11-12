@@ -173,9 +173,9 @@ def _seed(client: TestClient) -> dict[str, str]:
         ("login note", {}),
     ):
         ids[title] = client.post(
-            "/api/items", json={"title": title, **extra}, headers=HEADERS
+            "/api/v1/items", json={"title": title, **extra}, headers=HEADERS
         ).json()["id"]
-    client.post(f"/api/items/{ids['login page done']}/done", json={}, headers=HEADERS)
+    client.post(f"/api/v1/items/{ids['login page done']}/done", json={}, headers=HEADERS)
     return ids
 
 
@@ -183,7 +183,8 @@ def test_p27_same_query_same_results_in_mcp_search_console_and_palette(client: T
     ids = _seed(client)
     query = "login is:open #urgent"
     api = client.post(
-        f"/api/search?text={query.replace(' ', '%20').replace('#', '%23')}", headers=HEADERS
+        f"/api/v1/queries/search?text={query.replace(' ', '%20').replace('#', '%23')}",
+        headers=HEADERS,
     ).json()
     api_ids = {i["id"] for i in api["items"]}
     assert api_ids == {ids["login page task"]}
@@ -191,14 +192,14 @@ def test_p27_same_query_same_results_in_mcp_search_console_and_palette(client: T
     page = client.get("/search", params={"q": query}).text
     assert 'value="login is:open #urgent"' in page
 
-    palette = client.get("/api/cmdk", params={"q": query}).json()["items"]
+    palette = client.get("/api/v1/palette", params={"q": query}).json()["items"]
     titles = {i["label"] for i in palette if i["kind"] == "item"}
     assert titles == {"login page task"}
 
 
 def test_p27_filter_only_query_lists_matches(client: TestClient) -> None:
     ids = _seed(client)
-    r = client.post("/api/search?text=is:done", headers=HEADERS).json()
+    r = client.post("/api/v1/queries/search?text=is:done", headers=HEADERS).json()
     assert {i["id"] for i in r["items"]} == {ids["login page done"]}
 
 
@@ -215,9 +216,13 @@ def test_p27_scope_filters_work_inside_search(client: TestClient) -> None:
         ("plain alpha", {}),
     ):
         ids[title] = client.post(
-            "/api/items", json={"title": title, **extra}, headers=HEADERS
+            "/api/v1/items", json={"title": title, **extra}, headers=HEADERS
         ).json()["id"]
-    found = client.post("/api/search?text=alpha%20is:doing", headers=HEADERS).json()["items"]
+    found = client.post("/api/v1/queries/search?text=alpha%20is:doing", headers=HEADERS).json()[
+        "items"
+    ]
     assert [i["id"] for i in found] == [ids["doing alpha"]]
-    stale = client.post("/api/search?text=alpha%20is:stale", headers=HEADERS).json()["items"]
+    stale = client.post("/api/v1/queries/search?text=alpha%20is:stale", headers=HEADERS).json()[
+        "items"
+    ]
     assert stale == []  # both were just created

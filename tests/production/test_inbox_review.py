@@ -24,36 +24,40 @@ def _as_local(client: TestClient, path: str, **kw):  # noqa: F811
 
 
 def _changes(client: TestClient) -> list[dict]:  # noqa: F811
-    return client.get("/api/inbox/changes").json()["changes"]
+    return client.get("/api/v1/inbox/changes").json()["changes"]
 
 
 def _make(client: TestClient, title: str = "Plan", **body) -> str:  # noqa: F811
-    r = client.post("/api/items", json={"title": title, "is_task": True, **body}, headers=HEADERS)
+    r = client.post(
+        "/api/v1/items", json={"title": title, "is_task": True, **body}, headers=HEADERS
+    )
     return str(r.json()["id"])
 
 
 def _item(client: TestClient, item_id: str) -> dict:  # noqa: F811
-    return client.get(f"/api/items/{item_id}", headers=HEADERS).json()["item"]
+    return client.get(f"/api/v1/items/{item_id}", headers=HEADERS).json()["item"]
 
 
 def test_dashboard_edits_are_not_queued_but_agent_edits_are(client: TestClient) -> None:  # noqa: F811
     item = _make(client)
-    client.patch(f"/api/items/{item}", json={"title": "mine"}, headers=HEADERS)
+    client.patch(f"/api/v1/items/{item}", json={"title": "mine"}, headers=HEADERS)
     assert _changes(client) == []
     agent = _agent(client)
-    client.patch(f"/api/items/{item}", json={"title": "agent edit"}, headers=agent)
+    client.patch(f"/api/v1/items/{item}", json={"title": "agent edit"}, headers=agent)
     (change,) = _changes(client)
     assert change["actor"] == "claude-laptop" and change["op"] == "update_item"
     assert change["diff"] == {"title": ["mine", "agent edit"]}
-    assert client.get("/api/nav-counts").json()["inbox"] == 1
+    assert client.get("/api/v1/nav/counts").json()["inbox"] == 1
 
 
 def test_revert_restores_title_and_body(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Original", body="first")
     agent = _agent(client)
-    client.patch(f"/api/items/{item}", json={"title": "Changed", "body": "second"}, headers=agent)
+    client.patch(
+        f"/api/v1/items/{item}", json={"title": "Changed", "body": "second"}, headers=agent
+    )
     (change,) = _changes(client)
-    assert _as_local(client, f"/api/inbox/changes/{change['id']}/revert").status_code == 200
+    assert _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert").status_code == 200
     now = _item(client, item)
     assert (now["title"], now["body"]) == ("Original", "first")
     assert _changes(client) == []
@@ -62,16 +66,16 @@ def test_revert_restores_title_and_body(client: TestClient) -> None:  # noqa: F8
 def test_revert_restores_due_date_done_state_and_tags(client: TestClient) -> None:  # noqa: F811
     due = (datetime.now(UTC) + timedelta(days=3)).isoformat()
     item = _make(client, "Task")
-    client.patch(f"/api/items/{item}", json={"due": due}, headers=HEADERS)
+    client.patch(f"/api/v1/items/{item}", json={"due": due}, headers=HEADERS)
     agent = _agent(client)
-    client.patch(f"/api/items/{item}", json={"clear_due": True}, headers=agent)
-    client.post(f"/api/items/{item}/done", json={}, headers=agent)
-    client.patch(f"/api/items/{item}", json={"add_tags": ["x"]}, headers=agent)
+    client.patch(f"/api/v1/items/{item}", json={"clear_due": True}, headers=agent)
+    client.post(f"/api/v1/items/{item}/done", json={}, headers=agent)
+    client.patch(f"/api/v1/items/{item}", json={"add_tags": ["x"]}, headers=agent)
     changes = {c["op"]: c for c in _changes(client)}
     for op in ("add_tags", "mark_done", "update_item", "set_due"):
         if op in changes:
             assert (
-                _as_local(client, f"/api/inbox/changes/{changes[op]['id']}/revert").status_code
+                _as_local(client, f"/api/v1/inbox/changes/{changes[op]['id']}/revert").status_code
                 == 200
             )
     now = _item(client, item)
@@ -80,78 +84,80 @@ def test_revert_restores_due_date_done_state_and_tags(client: TestClient) -> Non
 
 
 def test_revert_of_archive_and_project_move(client: TestClient) -> None:  # noqa: F811
-    project = client.post("/api/create-project", json={"name": "P"}, headers=HEADERS).json()["id"]
+    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=HEADERS).json()[
+        "id"
+    ]
     item = _make(client, "Task")
     agent = _agent(client)
-    client.patch(f"/api/items/{item}", json={"project_id": project}, headers=agent)
-    client.post(f"/api/items/{item}/archive", json={}, headers=agent)
+    client.patch(f"/api/v1/items/{item}", json={"project_id": project}, headers=agent)
+    client.post(f"/api/v1/items/{item}/archive", json={}, headers=agent)
     for change in _changes(client):
-        assert _as_local(client, f"/api/inbox/changes/{change['id']}/revert").status_code == 200
+        assert _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert").status_code == 200
     now = _item(client, item)
     assert now["archived"] is False and now["project_id"] is None
 
 
 def test_revert_of_a_created_item_archives_it(client: TestClient) -> None:  # noqa: F811
     agent = _agent(client)
-    made = client.post("/api/items", json={"title": "agent note"}, headers=agent).json()["id"]
+    made = client.post("/api/v1/items", json={"title": "agent note"}, headers=agent).json()["id"]
     (change,) = _changes(client)
     assert "__created__" in change["diff"]
-    _as_local(client, f"/api/inbox/changes/{change['id']}/revert")
-    everything = client.get("/api/find-items?include_archived=true", headers=HEADERS).json()[
-        "items"
-    ]
+    _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert")
+    everything = client.get(
+        "/api/v1/queries/find-items?include_archived=true", headers=HEADERS
+    ).json()["items"]
     assert [i["archived"] for i in everything if i["id"] == made] == [True]
 
 
 def test_accept_keeps_the_change_and_clears_the_queue(client: TestClient) -> None:  # noqa: F811
     item = _make(client)
-    client.patch(f"/api/items/{item}", json={"title": "kept"}, headers=_agent(client))
+    client.patch(f"/api/v1/items/{item}", json={"title": "kept"}, headers=_agent(client))
     (change,) = _changes(client)
-    assert _as_local(client, f"/api/inbox/changes/{change['id']}/accept").status_code == 200
+    assert _as_local(client, f"/api/v1/inbox/changes/{change['id']}/accept").status_code == 200
     assert _changes(client) == [] and _item(client, item)["title"] == "kept"
 
 
 def test_a_change_can_only_be_reviewed_once(client: TestClient) -> None:  # noqa: F811
     item = _make(client)
-    client.patch(f"/api/items/{item}", json={"title": "x"}, headers=_agent(client))
+    client.patch(f"/api/v1/items/{item}", json={"title": "x"}, headers=_agent(client))
     (change,) = _changes(client)
-    _as_local(client, f"/api/inbox/changes/{change['id']}/accept")
-    assert _as_local(client, f"/api/inbox/changes/{change['id']}/revert").status_code == 409
-    assert _as_local(client, f"/api/inbox/changes/{change['id']}/accept").status_code == 409
+    _as_local(client, f"/api/v1/inbox/changes/{change['id']}/accept")
+    assert _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert").status_code == 409
+    assert _as_local(client, f"/api/v1/inbox/changes/{change['id']}/accept").status_code == 409
 
 
 def test_revert_is_refused_when_the_item_changed_again(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Original")
-    client.patch(f"/api/items/{item}", json={"title": "agent"}, headers=_agent(client))
+    client.patch(f"/api/v1/items/{item}", json={"title": "agent"}, headers=_agent(client))
     (change,) = _changes(client)
-    client.patch(f"/api/items/{item}", json={"title": "person edit"}, headers=HEADERS)
-    r = _as_local(client, f"/api/inbox/changes/{change['id']}/revert")
+    client.patch(f"/api/v1/items/{item}", json={"title": "person edit"}, headers=HEADERS)
+    r = _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert")
     assert r.status_code == 409 and "changed since" in r.text
     assert _item(client, item)["title"] == "person edit"
 
 
 def test_unknown_change_is_404(client: TestClient) -> None:  # noqa: F811
-    assert _as_local(client, "/api/inbox/changes/99999/accept").status_code == 404
-    assert _as_local(client, "/api/inbox/changes/99999/revert").status_code == 404
+    assert _as_local(client, "/api/v1/inbox/changes/99999/accept").status_code == 404
+    assert _as_local(client, "/api/v1/inbox/changes/99999/revert").status_code == 404
 
 
 def test_accept_all_clears_every_pending_change(client: TestClient) -> None:  # noqa: F811
     agent = _agent(client)
     for n in range(3):
-        client.post("/api/items", json={"title": f"n{n}"}, headers=agent)
+        client.post("/api/v1/items", json={"title": f"n{n}"}, headers=agent)
     assert len(_changes(client)) == 3
-    assert _as_local(client, "/api/inbox/changes/accept-all").json() == {"accepted": 3}
+    assert _as_local(client, "/api/v1/inbox/changes/accept-all").json() == {"accepted": 3}
     assert _changes(client) == []
 
 
 @pytest.mark.parametrize("op_path", ["accept", "revert"])
 def test_a_read_only_key_cannot_review(client: TestClient, op_path: str) -> None:  # noqa: F811
     item = _make(client)
-    client.patch(f"/api/items/{item}", json={"title": "x"}, headers=_agent(client))
+    client.patch(f"/api/v1/items/{item}", json={"title": "x"}, headers=_agent(client))
     (change,) = _changes(client)
     token = asyncio.run(ak.mint(client.app.state.service.cache, label="viewer", scope="read")).token
     reader = {**HEADERS, "Authorization": f"Bearer {token}"}
-    r = client.post(f"/api/inbox/changes/{change['id']}/{op_path}", json={}, headers=reader)
+    r = client.post(f"/api/v1/inbox/changes/{change['id']}/{op_path}", json={}, headers=reader)
     assert r.status_code == 403
 
 
@@ -160,8 +166,8 @@ def test_connected_keys_report_changes_toolset_and_pending_reviews(client: TestC
     quiet = _agent(client, "idle-phone")
     assert quiet  # minted, never used
     for n in range(2):
-        client.post("/api/items", json={"title": f"n{n}"}, headers=agent)
-    data = client.get("/api/connected-keys").json()
+        client.post("/api/v1/items", json={"title": f"n{n}"}, headers=agent)
+    data = client.get("/api/v1/agents/connected-keys").json()
     by_label = {k["label"]: k for k in data["keys"]}
     assert by_label["claude-laptop"]["changes_today"] == 2
     assert by_label["claude-laptop"]["changes_week"] == 2
@@ -172,8 +178,8 @@ def test_connected_keys_report_changes_toolset_and_pending_reviews(client: TestC
 
 def test_activity_feed_lists_people_and_agents_with_diffs(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Plan")
-    client.patch(f"/api/items/{item}", json={"title": "Plan B"}, headers=_agent(client))
-    feed = client.get("/api/activity-feed").json()
+    client.patch(f"/api/v1/items/{item}", json={"title": "Plan B"}, headers=_agent(client))
+    feed = client.get("/api/v1/activity/feed").json()
     assert feed["has_more"] is False
     by_op = {(e["op"], e["is_agent"]): e for e in feed["events"]}
     assert ("add_item", False) in by_op and ("update_item", True) in by_op
@@ -186,20 +192,20 @@ def test_activity_feed_lists_people_and_agents_with_diffs(client: TestClient) ->
 def test_activity_feed_pages_and_validates_bounds(client: TestClient) -> None:  # noqa: F811
     for n in range(5):
         _make(client, f"n{n}")
-    first = client.get("/api/activity-feed?limit=3").json()
+    first = client.get("/api/v1/activity/feed?limit=3").json()
     assert len(first["events"]) == 3 and first["has_more"] is True
-    rest = client.get("/api/activity-feed?limit=3&offset=3").json()
+    rest = client.get("/api/v1/activity/feed?limit=3&offset=3").json()
     assert len(rest["events"]) == 2 and rest["has_more"] is False
-    clamped = client.get("/api/activity-feed?limit=9999&offset=-5&days=0").json()
+    clamped = client.get("/api/v1/activity/feed?limit=9999&offset=-5&days=0").json()
     assert len(clamped["events"]) == 5
 
 
 def test_activity_feed_marks_reviewed_changes(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "Plan")
-    client.patch(f"/api/items/{item}", json={"title": "x"}, headers=_agent(client))
-    events = client.get("/api/activity-feed").json()["events"]
+    client.patch(f"/api/v1/items/{item}", json={"title": "x"}, headers=_agent(client))
+    events = client.get("/api/v1/activity/feed").json()["events"]
     change = next(e for e in events if e["is_agent"])
-    _as_local(client, f"/api/inbox/changes/{change['id']}/revert")
-    events = client.get("/api/activity-feed").json()["events"]
+    _as_local(client, f"/api/v1/inbox/changes/{change['id']}/revert")
+    events = client.get("/api/v1/activity/feed").json()["events"]
     after = [next(e for e in events if e["id"] == change["id"])]
     assert after[0]["review"] == "reverted" and after[0]["revertable"] is False

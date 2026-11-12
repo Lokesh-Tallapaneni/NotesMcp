@@ -49,7 +49,7 @@ from notesmcp.web.schemas import (
     TodayResponse,
 )
 
-router = APIRouter(tags=["queries"])
+router = APIRouter(prefix="/queries", tags=["queries"])
 
 MAX_BATCH_IDS = 100
 

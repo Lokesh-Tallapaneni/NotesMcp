@@ -1,4 +1,4 @@
-/* Tasks page: one fetch to /api/tasks-view, then everything (tabs, grouping, filter, selection,
+/* Tasks page: one fetch to /api/v1/tasks/view, then everything (tabs, grouping, filter, selection,
    bulk actions, peek) happens in the browser; actions call the item APIs and re-fetch. */
 (function () {
   "use strict";
@@ -162,7 +162,7 @@
       "<dt>Project</dt><dd>" + NM.esc(t.project || "—") + "</dd>" +
       "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + '</dd></dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
       '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" data-act="done" data-id="' + t.id + '">Complete</button><button class="btn" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>';
-    NM.api("/api/items/" + id + "/relationships").then(function (r) {
+    NM.api("/api/v1/items/" + id + "/relationships").then(function (r) {
       var el = document.getElementById("peek-rel");
       if (!el || state.focus !== id) return;
       function list(title, nodes) {
@@ -194,10 +194,10 @@
     return keep !== state.showDone ? load() : (paint(), Promise.resolve());
   }
   function loadViews() {
-    return NM.api("/api/saved-views").then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
+    return NM.api("/api/v1/saved-views").then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
   }
   function load() {
-    return NM.api("/api/tasks-view" + (state.showDone ? "?include_done=true" : "")).then(function (d) {
+    return NM.api("/api/v1/tasks/view" + (state.showDone ? "?include_done=true" : "")).then(function (d) {
       state.data = d;
       state.sel.forEach(function (id) { if (!d.tasks.some(function (t) { return t.id === id; })) state.sel.delete(id); });
       paint();
@@ -211,9 +211,9 @@
 
   function act(kind, ids, until) {
     var calls = ids.map(function (id) {
-      if (kind === "done") return NM.api("/api/items/" + id + "/done", { body: {} });
-      if (kind === "snooze") return NM.api("/api/items/" + id + "/snooze", { body: { until: until.toISOString() } });
-      return NM.api("/api/items/" + id + "/archive", { body: {} });
+      if (kind === "done") return NM.api("/api/v1/items/" + id + "/done", { body: {} });
+      if (kind === "snooze") return NM.api("/api/v1/items/" + id + "/snooze", { body: { until: until.toISOString() } });
+      return NM.api("/api/v1/items/" + id + "/archive", { body: {} });
     });
     return Promise.allSettled(calls).then(function (res) {
       var failed = res.filter(function (r) { return r.status === "rejected"; });
@@ -221,8 +221,8 @@
       var verb = { done: "Completed", snooze: "Snoozed", archive: "Archived" }[kind];
       var when = kind === "snooze" ? " until " + NM.snoozeLabel(until) : "";
       var undo = null;
-      if (ok && kind === "done") undo = function () { Promise.all(ids.map(function (id) { return NM.api("/api/items/" + id + "/undone", { body: {} }).catch(function () {}); })).then(load); };
-      if (ok && kind === "archive") undo = function () { Promise.all(ids.map(function (id) { return NM.api("/api/items/" + id + "/restore", { body: {} }).catch(function () {}); })).then(load); };
+      if (ok && kind === "done") undo = function () { Promise.all(ids.map(function (id) { return NM.api("/api/v1/items/" + id + "/undone", { body: {} }).catch(function () {}); })).then(load); };
+      if (ok && kind === "archive") undo = function () { Promise.all(ids.map(function (id) { return NM.api("/api/v1/items/" + id + "/restore", { body: {} }).catch(function () {}); })).then(load); };
       NM.toast(verb + " " + ok + " task" + (ok === 1 ? "" : "s") + when + (failed.length ? "; " + failed.length + " failed: " + failed[0].reason.message : ""), undo);
       state.sel.clear();
       return load().then(NM.refreshNav);
@@ -375,7 +375,7 @@
     }
     var del = e.target.closest("[data-view-del]");
     if (del) {
-      NM.api("/api/saved-views/" + del.getAttribute("data-view-del"), { method: "DELETE" }).then(function () { if (state.activeView === del.getAttribute("data-view-del")) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
+      NM.api("/api/v1/saved-views/" + del.getAttribute("data-view-del"), { method: "DELETE" }).then(function () { if (state.activeView === del.getAttribute("data-view-del")) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
       return;
     }
   });
@@ -385,7 +385,7 @@
     var name = document.getElementById("vd-name").value.trim();
     if (!name) { document.getElementById("vd-err").textContent = "Give the view a name."; return; }
     document.getElementById("vd-save").disabled = true;
-    NM.api("/api/saved-views", { body: { name: name, state: currentState() } }).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
+    NM.api("/api/v1/saved-views", { body: { name: name, state: currentState() } }).then(function (v) { vdlg.close(); state.activeView = v.id; NM.toast("Saved view " + v.name); return loadViews(); }).catch(function (err) { document.getElementById("vd-err").textContent = err.message; }).then(function () { document.getElementById("vd-save").disabled = false; });
   });
   loadViews();
   load();

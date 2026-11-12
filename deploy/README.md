@@ -24,7 +24,7 @@ plus the web UI. Single owner, not multi-tenant.
 4. Keep one worker. Webhook replay protection, SSE and agent wake-ups live in the process.
 
 Using nginx instead? See `nginx.conf.example`: the read timeout must exceed 60 s (agent long-polls)
-and `/api/events` must not be buffered.
+and `/api/v1/events` must not be buffered.
 
 > **Checked automatically** by `deploy/smoke.sh`, which CI runs as the `docker-smoke` job (locally:
 > `WITH_PROXY=1 WITH_NGINX=1 LONG_POLL=1 deploy/smoke.sh`). It builds the image and checks: refusal of a

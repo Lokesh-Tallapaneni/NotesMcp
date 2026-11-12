@@ -1,8 +1,8 @@
 """Per-backend incremental sync operations — HTTP-only.
 
 Two routes per backend in ``_BACKENDS`` (github/todoist/azure/notion/blob):
-    POST /api/sources/<backend>/sync         → trigger sync
-    GET  /api/sources/<backend>/sync-status  → cache counts + last sync
+    POST /api/v1/sources/<backend>/sync         → trigger sync
+    GET  /api/v1/sources/<backend>/sync-status  → cache counts + last sync
 
 Each backend gets its own literal path (not ``{name}``), so an unknown backend is a plain 404.
 MCP-side callers use the generic ``sync(source=...)`` / ``sources(detail="status")`` tools in
@@ -31,7 +31,7 @@ from notesmcp.web.schemas import (
     SourceStatusResponse,
 )
 
-router = APIRouter(tags=["backends"])
+router = APIRouter(prefix="/sources", tags=["backends"])
 
 
 # --- Dispatch plumbing shared by every per-backend route -----------------
@@ -183,8 +183,8 @@ def _register(name: str, module: str, cls: str, error_msg: str) -> None:
 
     HANDLERS[name] = (sync, sync_status)
     handlers: list[tuple[str, Callable[..., Awaitable[Any]], str]] = [
-        ("post", sync, f"/sources/{name}/sync"),
-        ("get", sync_status, f"/sources/{name}/sync-status"),
+        ("post", sync, f"/{name}/sync"),
+        ("get", sync_status, f"/{name}/sync-status"),
     ]
     for method, handler, path in handlers:
         handler.__name__ = f"{name}_{handler.__name__}"

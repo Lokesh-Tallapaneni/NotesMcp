@@ -12,19 +12,21 @@ from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.security.scope import require_scope
 from notesmcp.web.deps import get_aggregator
 
-router = APIRouter(tags=["priorities"])
+router = APIRouter(prefix="/priorities", tags=["priorities"])
+items_router = APIRouter(prefix="/items", tags=["priorities"])
+routers = (router, items_router)
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 CLEAR = "none"
 
 
-@router.get("/priorities")
+@router.get("")
 async def list_priorities(agg: _Agg) -> dict[str, dict[str, str]]:
     """Priority per item id (items without one are absent)."""
     return {"priorities": await agg.cache.get_priorities()}
 
 
-@router.post("/items/{item_id}/priority")
+@items_router.post("/{item_id}/priority")
 async def set_priority(
     agg: _Agg, item_id: str, level: Annotated[str, Body(embed=True)]
 ) -> dict[str, str | None]:

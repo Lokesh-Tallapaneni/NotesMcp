@@ -94,7 +94,7 @@ def test_p15_tag_counts_are_exact_beyond_the_old_scan_cap(client: TestClient) ->
 
     svc = client.app.state.service
     asyncio.run(_bulk_insert(svc.cache, 5200, "tag-bulk"))
-    tags = client.post("/api/list-tags", json={}).json()["tags"]
+    tags = client.post("/api/v1/tags/list", json={}).json()["tags"]
     assert [t["item_count"] for t in tags if t["name"]][:1] == [5200]
 
 
@@ -117,7 +117,7 @@ def test_p15_project_counts_are_exact_beyond_the_old_scan_cap(client: TestClient
         )
 
     asyncio.run(seed())
-    by_project = client.get("/api/stats").json()["by_project"]
+    by_project = client.get("/api/v1/queries/stats").json()["by_project"]
     assert by_project["p1"]["total"] == 5200
 
 
@@ -132,7 +132,7 @@ def test_p24_search_page_round_trips_special_characters_without_injecting_markup
 
 def test_p24_cmdk_run_link_round_trips_special_characters(client: TestClient) -> None:
     query = "due:today a&b #x"
-    items = client.get("/api/cmdk", params={"q": query}).json()["items"]
+    items = client.get("/api/v1/palette", params={"q": query}).json()["items"]
     run = next(i for i in items if i["kind"] == "run")
     parsed = parse_qs(urlparse(run["href"]).query)
     assert parsed["q"] == [query]

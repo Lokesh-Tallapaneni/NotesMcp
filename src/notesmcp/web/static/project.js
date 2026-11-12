@@ -1,4 +1,4 @@
-/* Project page: one fetch to /api/project-view/<id>; the id comes from the URL. */
+/* Project page: one fetch to /api/v1/project-view/<id>; the id comes from the URL. */
 (function () {
   "use strict";
   var NM = window.NM;
@@ -46,7 +46,7 @@
     $("notes").innerHTML = d.notes.length ? d.notes.map(function (n) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/notes?note=' + n.id + '">' + NM.esc(n.title || "(untitled)") + "</a></div>"; }).join("") : '<div class="empty">No notes in this project.</div>';
   }
   function load() {
-    return NM.api("/api/project-view/" + encodeURIComponent(pid)).then(function (d) { $("error").hidden = true; render(d); }).catch(function (e) {
+    return NM.api("/api/v1/projects/" + encodeURIComponent(pid + "/view")).then(function (d) { $("error").hidden = true; render(d); }).catch(function (e) {
       $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = "";
     });
   }
@@ -57,7 +57,7 @@
     if (e.target.id === "set-target") {
       NM.pickDate(e.target, { value: view && view.target_at ? view.target_at.slice(0, 10) : "" }).then(function (c) {
         if (!c) return;
-        NM.api("/api/projects/" + encodeURIComponent(pid) + "/target", { body: { target: c.clear ? null : c.date } }).then(function () { NM.toast(c.clear ? "Target cleared" : "Target set"); return load(); }).catch(function (err) { NM.toast(err.message); });
+        NM.api("/api/v1/projects/" + encodeURIComponent(pid) + "/target", { body: { target: c.clear ? null : c.date } }).then(function () { NM.toast(c.clear ? "Target cleared" : "Target set"); return load(); }).catch(function (err) { NM.toast(err.message); });
       });
     }
   });
@@ -67,7 +67,7 @@
     var body = $("ud-body").value.trim(), health = $("ud-health").value || null;
     if (!body) { $("ud-err").textContent = "Write what changed first."; return; }
     $("ud-send").disabled = true;
-    NM.api("/api/projects/" + encodeURIComponent(pid) + "/updates", { body: { body: body, health: health } }).then(function () { dlg.close(); NM.toast("Update posted"); return load(); }).catch(function (err) { $("ud-err").textContent = err.message; }).then(function () { $("ud-send").disabled = false; });
+    NM.api("/api/v1/projects/" + encodeURIComponent(pid) + "/updates", { body: { body: body, health: health } }).then(function () { dlg.close(); NM.toast("Update posted"); return load(); }).catch(function (err) { $("ud-err").textContent = err.message; }).then(function () { $("ud-send").disabled = false; });
   });
   load();
   var refresh = NM.live(load, 60000);

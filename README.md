@@ -50,7 +50,7 @@ Then visit `http://127.0.0.1:8765/settings/login`, enter the passphrase, and fil
 
 ### Push notifications (webhooks)
 
-Open dashboards subscribe to `GET /api/events` (Server-Sent Events) and pulse the affected source tile whenever an assigned-to-me delta lands — no manual refresh required. Each provider posts to its own webhook endpoint:
+Open dashboards subscribe to `GET /api/v1/events` (Server-Sent Events) and pulse the affected source tile whenever an assigned-to-me delta lands — no manual refresh required. Each provider posts to its own webhook endpoint:
 
 - **GitHub** (reference implementation): in your repo's **Settings → Webhooks**, add `https://<your-dashboard>/webhooks/github`, content-type `application/json`, secret = the value you save under "Webhook secret" on `/settings/github` (or `NOTESMCP_GITHUB_WEBHOOK_SECRET`). Select the `Issues` and `Pull requests` events. Deliveries are HMAC-SHA256 verified; missing secrets log a warning and accept (useful for local testing). **Always configure a webhook secret for production. Without one, any caller can POST to your `/webhooks/github` endpoint.**
 - **Notion / Azure DevOps / Todoist**: stubs in place; not wired yet. See `GitHubSource.handle_webhook` for the pattern.
