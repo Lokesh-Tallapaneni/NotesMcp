@@ -51,7 +51,7 @@
       var prog = t.total ? '<div style="display:flex;gap:8px;align-items:center"><div class="bar" style="width:100px"><i class="pos" style="width:' + Math.round(t.done / t.total * 100) + '%"></i></div><span class="nums meta">' + t.done + " / " + t.total + "</span></div>" : "";
       var bl = L.blockers[n.id] || [], hd = L.holds[n.id] || [];
       var rel = (bl.length ? "<div>Waits on " + names(bl) + "</div>" : "") + (hd.length ? "<div>Holds up " + names(hd) + "</div>" : "");
-      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div style="display:flex;align-items:center;gap:6px">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + n.id + '">' + NM.esc(n.title) + "</a>" + (n.status === "placeholder" ? '<span class="meta">not synced</span>' : "") + "</div></td><td>" + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta">' + rel + "</td><td>" + NM.srcTag(n.source, n.ref) + "</td></tr>";
+      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div style="display:flex;align-items:center;gap:6px">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + n.id + '">' + NM.esc(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + "</div></td><td>" + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta">' + rel + "</td><td>" + NM.srcTag(n.source, n.ref) + "</td></tr>";
     }
     function walk(n, depth) {
       if (keep && !keep[n.id]) return "";

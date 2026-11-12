@@ -264,6 +264,7 @@ async def graph_view(agg: AggregatorService) -> dict[str, Any]:
                 "ref": r["external_id"],
                 "parent_id": r["parent_item_id"],
                 "waiting_on": waiting,
+                "is_task": bool(r["is_task"]),
             }
         )
     return {"nodes": nodes, "blocks": [list(e) for e in edges]}
