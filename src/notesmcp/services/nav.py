@@ -7,12 +7,14 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
+from notesmcp.core.clock import start_of_day
+from notesmcp.services.sources import source_state
 
 
 async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
     """Sidebar badges: open tasks, notes, items due today, live agents and source states."""
     now = datetime.now(UTC)
-    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    start = start_of_day(now)
     tasks = await agg.cache.count_items(is_task=True, done=False, include_archived=False)
     notes = await agg.cache.count_items(is_task=False, include_archived=False)
     today_rows = await agg.cache.find_item_rows(
@@ -24,11 +26,7 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
     sources = [
         {
             "name": c.name,
-            "state": (
-                "setup"
-                if c.unconfigured
-                else {"red": "failing", "amber": "stale", "green": "ok"}.get(c.health, "ok")
-            ),
+            "state": "setup" if c.unconfigured else source_state(c.health),
             "age_secs": c.last_sync_age_secs,
             "remote": c.is_remote,
         }

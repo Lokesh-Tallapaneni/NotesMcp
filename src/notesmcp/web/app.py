@@ -35,6 +35,7 @@ from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.api_key_middleware import build_api_key_gate, rate_limit_key
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.services.sources import source_state
 from notesmcp.services.types import WriteService
 from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
@@ -322,7 +323,7 @@ async def _readiness(app: Veloce) -> Response:
                 if card.unconfigured:
                     counts["not_configured"] += 1
                     continue
-                state = {"red": "failing", "amber": "stale"}.get(card.health, "ok")
+                state = source_state(card.health)
                 counts[state] += 1
     except Exception:
         logger.exception("readiness_check_failed")

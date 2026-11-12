@@ -22,11 +22,11 @@ from notesmcp.core.dates import require_when
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
 from notesmcp.services.changes import latest_changes
+from notesmcp.services.guards import require_aggregator
 from notesmcp.services.item_updates import parse_expected, update_item_fields
 from notesmcp.services.items import item_view
 from notesmcp.services.pagination import clip_limit
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
-from notesmcp.web.guards import require_aggregator
 from notesmcp.web.schemas import (
     CommentResponse,
     CommentsResponse,

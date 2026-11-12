@@ -12,24 +12,25 @@ MAX_REVIEW_ROWS = 500
 MAX_FEED_ROWS = 200
 
 
+def _change_row(r: dict[str, Any]) -> dict[str, Any]:
+    """The fields every change-log entry shows, whichever list it appears in."""
+    return {
+        "id": r["id"],
+        "item_id": r["item_id"],
+        "item_title": r["item_title"],
+        "source": r["item_source"],
+        "op": r["op"],
+        "actor": r["actor_label"],
+        "at": r["at"],
+    }
+
+
 async def unreviewed_changes(agg: AggregatorService, limit: int) -> dict[str, Any]:
     """Unreviewed changes by API keys, newest first, each with the field-by-field diff."""
     rows = await agg.cache.list_unreviewed_changes(limit=max(1, min(limit, MAX_REVIEW_ROWS)))
     return {
         "count": await agg.cache.count_unreviewed_changes(),
-        "changes": [
-            {
-                "id": r["id"],
-                "item_id": r["item_id"],
-                "item_title": r["item_title"],
-                "source": r["item_source"],
-                "op": r["op"],
-                "actor": r["actor_label"],
-                "at": r["at"],
-                "diff": json.loads(r["diff"]),
-            }
-            for r in rows
-        ],
+        "changes": [{**_change_row(r), "diff": json.loads(r["diff"])} for r in rows],
     }
 
 
@@ -51,14 +52,8 @@ async def activity_feed(
         "has_more": len(rows) > limit,
         "events": [
             {
-                "id": r["id"],
-                "item_id": r["item_id"],
-                "item_title": r["item_title"],
-                "source": r["item_source"],
-                "op": r["op"],
-                "actor": r["actor_label"],
+                **_change_row(r),
                 "is_agent": r["actor_prefix"] not in human,
-                "at": r["at"],
                 "diff": json.loads(r["diff"]) if r["diff"] else None,
                 "review": r["review_state"],
                 "refused": str(r["op"]).startswith("refused:"),

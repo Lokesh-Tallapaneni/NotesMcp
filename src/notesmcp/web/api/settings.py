@@ -162,15 +162,14 @@ async def settings_security_put(
     require_master_key_for_dashboard: Annotated[bool, Body(embed=True)],
     trust_proxy_headers: Annotated[bool, Body(embed=True)],
 ) -> dict[str, Any]:
-    from notesmcp.security.middleware import _client_ip, _ip_allowed
+    from notesmcp.security.middleware import _client_ip
 
     cfg = build_security_settings(
         allowed_origins=allowed_origins,
         allowed_ips=allowed_ips,
         require_master_key_for_dashboard=require_master_key_for_dashboard,
         trust_proxy_headers=trust_proxy_headers,
-        client_ip=lambda trust: _client_ip(request, trust_proxy=trust),
-        ip_allowed=_ip_allowed,
+        client_ip=_client_ip(request, trust_proxy=trust_proxy_headers),
     )
     await _store(request).save(cfg)
     return _security_payload(cfg)
@@ -251,7 +250,7 @@ async def settings_master_key_rotate(
     if store.is_locked:
         raise ConfigError("Credential store is locked: cannot rotate the master key.")
     try:
-        master_key, _ = await rotate_master_key(
+        master_key = await rotate_master_key(
             store,
             existing=_current_master_key(request),
             current=current,

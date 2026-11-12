@@ -18,6 +18,7 @@ from typing import Any, Final
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import new_item_id
+from notesmcp.services._shared import require_item
 
 MAX_ATTACHMENT_BYTES: Final[int] = 5 * 1024 * 1024
 _MAX_NAME_LEN: Final[int] = 120
@@ -85,14 +86,9 @@ def public_view(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _require_item(agg: AggregatorService, item_id: str) -> None:
-    if await agg.cache.get_item_row(item_id) is None:
-        raise NotFoundError(f"item not found: {item_id}")
-
-
 async def list_for_item(agg: AggregatorService, item_id: str) -> list[dict[str, Any]]:
     """The files attached to an item."""
-    await _require_item(agg, item_id)
+    await require_item(agg, item_id)
     return [public_view(r) for r in await agg.cache.list_attachments(item_id)]
 
 
@@ -100,7 +96,7 @@ async def store(
     agg: AggregatorService, item_id: str, *, file_name: str, content_base64: str, added_by: str
 ) -> dict[str, Any]:
     """Validate and save an uploaded file, then record it."""
-    await _require_item(agg, item_id)
+    await require_item(agg, item_id)
     name = clean_file_name(file_name)
     try:
         data = base64.b64decode(content_base64, validate=True)

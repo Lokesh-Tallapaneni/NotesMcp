@@ -11,9 +11,11 @@ from notesmcp.services._shared import (
     days_overdue,
     task_status,
 )
+from notesmcp.services.changes import latest_changes
+from notesmcp.services.types import WriteService
 
 
-async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
+async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
     """Everything the item page shows: item, rendered body, relationships, links, history.
 
     Single-backend deployments (``ItemService``) get the item, body and blockers only.
@@ -54,18 +56,17 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
         "priority": None,
     }
     waiting = len(view.blockers)
-    out["rendered_body"] = render_markdown(item.body, None)
+    wikilinks = None
     if isinstance(svc, AggregatorService):
         raw = await svc.cache.get_item_row(item_id) or {}
         wikilinks = await svc.resolve_titles(extract_wikilink_titles(item.body))
-        out["rendered_body"] = render_markdown(item.body, wikilinks)
         if raw.get("raw_payload"):
             try:
                 parsed = json.loads(str(raw["raw_payload"]))
                 out["meta"] = parsed if isinstance(parsed, dict) else {}
             except json.JSONDecodeError:
                 out["meta"] = {}
-        latest = (await svc.cache.latest_changes([item_id])).get(item_id)
+        latest = (await latest_changes(svc, [item_id])).get(item_id)
         if latest:
             out["last_changed"] = {
                 "actor": latest["actor_label"],
@@ -83,5 +84,6 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
         out["placeholder"] = bool(raw.get("is_placeholder"))
         out["priority"] = (await svc.cache.get_priorities([item_id])).get(item_id)
         out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
+    out["rendered_body"] = render_markdown(item.body, wikilinks)
     out["status"] = "placeholder" if out["placeholder"] else task_status(row, waiting, now)
     return out

@@ -13,4 +13,9 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-__all__ = ["Clock", "utc_now"]
+def start_of_day(moment: datetime) -> datetime:
+    """Midnight at the start of ``moment``'s day, in ``moment``'s own timezone."""
+    return moment.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+__all__ = ["Clock", "start_of_day", "utc_now"]

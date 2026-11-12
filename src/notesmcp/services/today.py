@@ -8,6 +8,7 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
+from notesmcp.core.clock import start_of_day
 from notesmcp.core.relationships import longest_waiting_chain
 from notesmcp.services._shared import (
     parse_time,
@@ -19,7 +20,7 @@ from notesmcp.services._shared import (
 async def today_view(agg: AggregatorService) -> dict[str, Any]:
     """Everything the Today page shows, in one call."""
     now = datetime.now(UTC)
-    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    start = start_of_day(now)
     week_end = start + timedelta(days=8)
     graph = await agg.relationship_graph()
     projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}

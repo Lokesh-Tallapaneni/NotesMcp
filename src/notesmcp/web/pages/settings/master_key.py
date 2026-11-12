@@ -65,7 +65,7 @@ async def master_key_post(
         "error": None,
     }
     try:
-        master_key, _ = await rotate_master_key(
+        master_key = await rotate_master_key(
             store, existing=existing, current=current, new_key=new_key, confirm=confirm
         )
     except RotationRefused as refused:

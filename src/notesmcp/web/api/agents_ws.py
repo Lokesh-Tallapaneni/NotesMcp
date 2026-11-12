@@ -36,9 +36,9 @@ from notesmcp.agents.messaging import (
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
 from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.api_keys import has_any_active_key, verify
+from notesmcp.services.guards import require_aggregator
 from notesmcp.services.types import WriteService
 from notesmcp.web import state as app_state
-from notesmcp.web.guards import require_aggregator
 
 logger = logging.getLogger(__name__)
 

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import ItemTally
+from notesmcp.core.clock import start_of_day
 from notesmcp.core.models import ItemQuery
 from notesmcp.services.types import WriteService
 
@@ -80,7 +81,7 @@ async def dashboard_aggregates(
     svc: WriteService, *, source: str | None, now: datetime, window_days: int
 ) -> DashboardAggregates:
     """Everything the dashboard counts, without materialising items."""
-    since = (now - timedelta(days=window_days)).replace(hour=0, minute=0, second=0, microsecond=0)
+    since = start_of_day(now - timedelta(days=window_days))
     if isinstance(svc, AggregatorService):
         cache = svc.cache
         by_source = await cache.tally_by("source", source=source)
