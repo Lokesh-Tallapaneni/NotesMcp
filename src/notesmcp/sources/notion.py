@@ -249,11 +249,7 @@ class NotionSource(BaseSource):
             "rich_text": [{"type": "text", "text": {"content": body}}],
         }
         resp = await self._client.post("/v1/comments", json=payload)
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend="notion",
-                message=f"notion comment failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "notion comment")
 
     async def set_assignee(
         self, *, external_id: str, external_url: str | None, assignee: str | None
@@ -327,11 +323,7 @@ class NotionSource(BaseSource):
     async def _read_tags(self, page_id: str) -> list[str]:
         await self._ensure_open()
         resp = await self._client.get(f"/v1/pages/{page_id}")
-        if resp.status_code >= 400:
-            raise AdapterError(
-                backend="notion",
-                message=f"notion page fetch failed: {resp.status_code}",
-            )
+        self._client.require_ok(resp, "notion page fetch")
         props = (resp.json() or {}).get("properties") or {}
         tags_prop = props.get(self._tags_prop) or {}
         opts = tags_prop.get("multi_select") or []

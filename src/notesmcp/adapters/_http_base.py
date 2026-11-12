@@ -244,6 +244,11 @@ class HttpClientBase:
                 backend=self._BACKEND, message=f"{what} returned a body that is not JSON"
             ) from exc
 
+    def require_ok(self, resp: httpx.Response, what: str) -> None:
+        """Raise ``AdapterError`` ``"<what> failed: <status>"`` for any 4xx or 5xx response."""
+        if resp.status_code >= 400:
+            raise AdapterError(backend=self._BACKEND, message=f"{what} failed: {resp.status_code}")
+
     def _upstream_label(self) -> str:
         return self._DISPLAY_NAME or self._BACKEND
 

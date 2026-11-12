@@ -7,10 +7,17 @@ from typing import Any
 import httpx
 import pytest
 
+from notesmcp.adapters._http_base import HttpClientBase
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.sources.azure import AzureSource
+
+
+class _RealRules(HttpClientBase):
+    """Borrows the real status rule so the fake cannot drift from it."""
+
+    _BACKEND = "azure"
 
 
 class _FakeAzureClient:
@@ -20,6 +27,9 @@ class _FakeAzureClient:
         self.patched: list[tuple[str, list[dict[str, Any]]]] = []
         self.ratelimit_remaining: int | None = None
         self.ratelimit_resets_at: float | None = None
+
+    def require_ok(self, resp: httpx.Response, what: str) -> None:
+        _RealRules.require_ok(self, resp, what)  # type: ignore[arg-type]
 
     async def open(self) -> None:  # pragma: no cover — never called here
         pass
