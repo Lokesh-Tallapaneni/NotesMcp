@@ -11,7 +11,7 @@ from notesmcp.operations.serialization import serialize_item
 from notesmcp.web.aggregates import tag_counts
 from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.guards import require_aggregator
-from notesmcp.web.pagination import clip_offset
+from notesmcp.web.pagination import clip_offset, paged_window
 from notesmcp.web.schemas import (
     ItemResponse,
     TagCountResponse,
@@ -45,16 +45,15 @@ async def list_tags(
     """List tags with item counts, paginated in windows of 200."""
     tags = await svc.list_tags()
     offset = clip_offset(offset)
-    window = tags[offset : offset + _LIST_TAGS_PAGE_SIZE]
-    truncated = len(tags) > offset + _LIST_TAGS_PAGE_SIZE
+    page = paged_window(tags, offset, _LIST_TAGS_PAGE_SIZE)
     counts = await tag_counts(svc, include_archived=True)
-    out = [TagCountResponse(name=t.name, item_count=counts.get(str(t.id), 0)) for t in window]
+    out = [TagCountResponse(name=t.name, item_count=counts.get(str(t.id), 0)) for t in page.window]
     out.sort(key=lambda x: x.item_count, reverse=True)
     return TagsListResponse(
         tags=out,
-        truncated=truncated,
-        total=len(tags),
-        next_offset=(offset + len(window)) if truncated else None,
+        truncated=page.truncated,
+        total=page.total,
+        next_offset=page.next_offset,
     )
 
 

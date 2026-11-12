@@ -15,9 +15,13 @@ from __future__ import annotations
 
 import base64
 import json
-from typing import Final
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Final, Generic, TypeVar
 
 from notesmcp.core.errors import ValidationError
+
+T = TypeVar("T")
 
 DEFAULT_LIMIT: Final = 100
 MAX_LIMIT: Final = 500
@@ -31,6 +35,28 @@ def clip_limit(limit: int) -> int:
 def clip_offset(offset: int) -> int:
     """Clamp an operator-supplied offset to ``[0, ∞)``."""
     return max(0, offset)
+
+
+@dataclass(frozen=True, slots=True)
+class Page(Generic[T]):
+    """One window of an already-loaded list, with the fields every paged response reports."""
+
+    window: list[T]
+    truncated: bool
+    next_offset: int | None
+    total: int
+
+
+def paged_window(rows: Sequence[T], offset: int, limit: int) -> Page[T]:
+    """The ``[offset, offset + limit)`` slice of ``rows`` plus truncation and the next offset."""
+    window = list(rows[offset : offset + limit])
+    truncated = len(rows) > offset + limit
+    return Page(
+        window=window,
+        truncated=truncated,
+        next_offset=(offset + len(window)) if truncated else None,
+        total=len(rows),
+    )
 
 
 def encode_cursor(order_by: str, order: str, sort_value: str, item_id: str) -> str:
@@ -59,8 +85,10 @@ def decode_cursor(cursor: str, order_by: str, order: str) -> tuple[str, str]:
 __all__ = [
     "DEFAULT_LIMIT",
     "MAX_LIMIT",
+    "Page",
     "clip_limit",
     "clip_offset",
     "decode_cursor",
     "encode_cursor",
+    "paged_window",
 ]

@@ -10,7 +10,7 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
 from notesmcp.operations.serialization import serialize_project
 from notesmcp.web.deps import WriteService, get_service
-from notesmcp.web.pagination import clip_limit, clip_offset
+from notesmcp.web.pagination import clip_limit, clip_offset, paged_window
 from notesmcp.web.schemas import OkResponse, ProjectResponse, ProjectsListResponse
 
 router = APIRouter(tags=["projects"])
@@ -38,13 +38,12 @@ async def list_projects(
     limit = clip_limit(limit)
     offset = clip_offset(offset)
     projects = await svc.list_projects(include_archived=include_archived)
-    window = projects[offset : offset + limit]
-    truncated = len(projects) > offset + limit
+    page = paged_window(projects, offset, limit)
     return ProjectsListResponse(
-        projects=[serialize_project(p) for p in window],
-        truncated=truncated,
-        total=len(projects),
-        next_offset=(offset + len(window)) if truncated else None,
+        projects=[serialize_project(p) for p in page.window],
+        truncated=page.truncated,
+        total=page.total,
+        next_offset=page.next_offset,
     )
 
 

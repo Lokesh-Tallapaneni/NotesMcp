@@ -26,6 +26,7 @@ from notesmcp.web.pagination import (
     clip_offset,
     decode_cursor,
     encode_cursor,
+    paged_window,
 )
 from notesmcp.web.schemas import (
     ActivityEventResponse,
@@ -206,8 +207,8 @@ async def recent_activity(
     limit = clip_limit(limit)
     offset = clip_offset(offset)
     events = await svc.recent_activity(limit=offset + limit + 1)
-    window = events[offset : offset + limit]
-    truncated = len(events) > offset + limit
+    page = paged_window(events, offset, limit)
+    window = page.window
     latest = (
         await svc.cache.latest_changes([str(e.item_id) for e in window])
         if isinstance(svc, AggregatorService)
@@ -226,8 +227,8 @@ async def recent_activity(
             )
             for e in window
         ],
-        truncated=truncated,
-        next_offset=(offset + len(window)) if truncated else None,
+        truncated=page.truncated,
+        next_offset=page.next_offset,
     )
 
 

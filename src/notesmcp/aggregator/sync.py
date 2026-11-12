@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.aggregator.events import EventBus
+from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import (
     SourceProvider,
     SourceStatus,
@@ -19,6 +20,7 @@ from notesmcp.aggregator.provider import (
     is_local,
 )
 from notesmcp.cache.unified import NO_LIMIT
+from notesmcp.core.clock import Clock
 from notesmcp.core.errors import RateLimitFloorReached
 
 if TYPE_CHECKING:
@@ -28,7 +30,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-Clock = Callable[[], datetime]
 
 # Cooldown between on-access syncs scheduled per source. Prevents refresh-mash
 # from queuing redundant syncs behind the per-source lock.
@@ -46,7 +47,7 @@ class SyncCollaborator:
         settings: Settings,
         credential_store: CredentialStore,
         clock: Clock,
-        locks: dict[str, asyncio.Lock],
+        locks: LockRegistry,
         events: EventBus,
         identity_for: Callable[[str], str],
         resolve_credential: Callable[[str, str], Awaitable[str | None]],

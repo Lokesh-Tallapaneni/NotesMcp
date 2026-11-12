@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from notesmcp.core.clock import Clock
 from notesmcp.core.errors import BlockedByDependenciesError, ReadOnlyError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import ItemQuery
@@ -16,7 +17,6 @@ if TYPE_CHECKING:
     from notesmcp.aggregator.views import ViewsCollaborator
     from notesmcp.aggregator.writes import WritesCollaborator
 
-Clock = Callable[[], datetime]
 
 # Bulk-op response shapes — see bulk_snooze / bulk_archive / bulk_tag.
 BULK_SKIPPED_REPORT_CAP = 50
