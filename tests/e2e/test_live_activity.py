@@ -243,3 +243,35 @@ async def test_mobile_item_has_a_bottom_action_bar_and_nothing_overlaps(seeded: 
     assert out["bar_above_tabbar"] and out["bar_full_width"] and out["menu_clear_of_bar"]
     assert out["fab_hidden"] and out["no_overflow"]
     assert "Complete" in out["actions"] and "Archive" in out["actions"]  # type: ignore[operator]
+
+
+def _mobile_map(seeded: Seeded) -> dict[str, object]:  # noqa: F811
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        phone.goto(f"{seeded.base_url}/map")
+        phone.locator("#view table.grid").wait_for()
+        out["list_default"] = phone.locator("svg[aria-label='Dependency map']").count() == 0
+        out["note"] = phone.get_by_text("The graph view needs a wider screen").count() == 1
+        out["graph_button_hidden"] = phone.locator("[data-view=graph]").is_hidden()
+        out["list_pressed"] = phone.locator("[data-view=list]").get_attribute("aria-pressed")
+        out["rows"] = phone.locator("#view tbody tr").count()
+        out["no_overflow"] = bool(
+            phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        )
+        desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        desktop.goto(f"{seeded.base_url}/map")
+        desktop.locator("svg[aria-label='Dependency map']").wait_for()
+        out["desktop_graph"] = desktop.locator("[data-view=graph]").is_visible()
+        browser.close()
+    return out
+
+
+async def test_mobile_map_defaults_to_the_list_and_says_the_graph_needs_room(
+    seeded: Seeded,  # noqa: F811
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_map(seeded))
+    assert out["list_default"] and out["note"] and out["graph_button_hidden"], out
+    assert out["list_pressed"] == "true" and int(out["rows"]) >= 1  # type: ignore[call-overload]
+    assert out["no_overflow"] and out["desktop_graph"], out

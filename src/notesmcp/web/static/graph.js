@@ -76,7 +76,7 @@
   /* ---------------- map ---------------- */
   var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
   /* ---------------- map controls: Graph / List and a project filter ---------------- */
-  var view = "graph", project = "";
+  var narrow = window.matchMedia("(max-width: 600px)").matches, view = narrow ? "list" : "graph", project = "";
   function scoped() {
     if (!project) return data;
     var keep = {};
@@ -87,7 +87,7 @@
     var rows = related.filter(function (n) { return (blockers[n.id] || []).length; }).map(function (n) {
       return "<tr><td>" + NM.status(n.status) + ' <a class="title" href="/item/' + n.id + '">' + NM.esc(n.title) + '</a></td><td class="meta">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + b + '">' + NM.esc(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
     }).join("");
-    return '<div class="panel"><table class="grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+    return '<div class="panel"><table class="grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>" + (narrow ? '<p class="meta" style="margin-top:12px">The graph view needs a wider screen.</p>' : "");
   }
 
   function renderMap() {
@@ -182,6 +182,7 @@
   });
   document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; render(); } });
   if (kind === "map") {
+    document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
     NM.api("/api/list-projects", { body: { include_archived: false, limit: 500 } }).then(function (r) {
       var sel = document.getElementById("map-project");
       if (sel) sel.innerHTML = '<option value="">All projects</option>' + r.projects.map(function (p) { return '<option value="' + p.id + '">' + NM.esc(p.name) + "</option>"; }).join("");

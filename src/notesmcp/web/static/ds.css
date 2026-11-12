@@ -1289,3 +1289,9 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     flex: 1;
   }
 }
+
+@media (max-width: 600px) {
+  .graph-only {
+    display: none;
+  }
+}
