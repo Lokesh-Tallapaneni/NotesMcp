@@ -357,18 +357,30 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
     ]
     open_tasks = [t for t in tasks if not t["done"]]
     dated = sorted((t for t in open_tasks if t["due_at"]), key=lambda t: str(t["due_at"]))
+    counts = {
+        "done": sum(1 for t in tasks if t["done"]),
+        "total": len(tasks),
+        "overdue": sum(1 for t in open_tasks if t["status"] == "overdue"),
+        "waiting": sum(1 for t in open_tasks if t["status"] == "waiting"),
+    }
+    updates = await agg.cache.list_project_updates(project_id, limit=20)
+    target_at = await agg.cache.get_project_target(project_id)
+    target = _parse(target_at)
+    reported = next((u["health"] for u in updates if u["health"]), None)
+    computed = "off_track" if counts["overdue"] else "at_risk" if counts["waiting"] else "on_track"
     return {
         "project": {
             "id": project_id,
             "name": project["name"],
             "archived": bool(project["archived"]),
         },
-        "counts": {
-            "done": sum(1 for t in tasks if t["done"]),
-            "total": len(tasks),
-            "overdue": sum(1 for t in open_tasks if t["status"] == "overdue"),
-            "waiting": sum(1 for t in open_tasks if t["status"] == "waiting"),
-        },
+        "counts": counts,
+        "target_at": target_at,
+        "days_to_target": (target.date() - now.date()).days if target is not None else None,
+        "health": reported or computed,
+        "health_reported": reported is not None,
+        "updates": updates,
+        "burnup": _burnup(rows, now),
         "blocking": sorted(
             (t for t in open_tasks if t["holds_up"]), key=lambda t: -int(t["holds_up"])
         )[:5],
@@ -380,3 +392,15 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
             if not r["is_task"] and not r["archived"]
         ],
     }
+
+
+def _burnup(rows: list[dict[str, Any]], now: datetime, weeks: int = 4) -> list[dict[str, Any]]:
+    """Scope (tasks created by then) and done (tasks finished by then) at the end of each week."""
+    tasks = [r for r in rows if r["is_task"]]
+    points = []
+    for back in range(weeks - 1, -1, -1):
+        end = now - timedelta(days=7 * back)
+        scope = sum(1 for r in tasks if (_parse(r["created_at"]) or now) <= end)
+        done = sum(1 for r in tasks if r["done"] and (_parse(r["done_at"]) or now) <= end)
+        points.append({"at": end.date().isoformat(), "scope": scope, "done": done})
+    return points

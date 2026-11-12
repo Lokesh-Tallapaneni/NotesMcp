@@ -4,7 +4,8 @@
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
   var pid = location.pathname.split("/").filter(Boolean)[1];
-  var HEALTH = { overdue: ["Off track", "due-over"], waiting: ["Blocked work", "due-wait"], ok: ["On track", ""] };
+  var HEALTH = { off_track: ["Off track", "due-over"], at_risk: ["At risk", "due-wait"], on_track: ["On track", ""] };
+  var view = null;
 
   function tile(label, value, sub, cls) {
     return '<div style="padding:14px 18px;border-right:1px solid var(--line)"><div class="meta">' + label + '</div><div class="nums ' + (cls || "") + '" style="font-size:28px;line-height:36px;font-weight:600">' + value + (sub ? ' <span class="meta" style="font-size:13px;font-weight:400">' + sub + "</span>" : "") + "</div></div>";
@@ -12,12 +13,29 @@
   function line(t, detail) {
     return '<div class="row" style="min-height:48px">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + t.id + '">' + NM.esc(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
   }
+  function burnup(points) {
+    var W = 520, H = 200, left = 34, base = H - 28, top = 14, max = Math.max.apply(null, points.map(function (p) { return p.scope; }).concat([1]));
+    var x = function (i) { return left + i * ((W - left - 12) / Math.max(points.length - 1, 1)); }, y = function (v) { return base - v / max * (base - top); };
+    var line = function (key, color, dash) { return '<polyline fill="none" stroke="' + color + '" stroke-width="2"' + (dash ? ' stroke-dasharray="5 4"' : "") + ' points="' + points.map(function (p, i) { return x(i) + "," + y(p[key]); }).join(" ") + '"/>'; };
+    var labels = points.map(function (p, i) { return '<text x="' + x(i) + '" y="' + (H - 8) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + NM.esc(new Date(p.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })) + "</text>"; }).join("");
+    var last = points[points.length - 1];
+    return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Burn-up: scope ' + last.scope + ", done " + last.done + '"><line x1="' + left + '" x2="' + W + '" y1="' + base + '" y2="' + base + '" stroke="var(--line)"/>' + line("scope", "var(--ink-3)", true) + line("done", "var(--ink)", false) +
+      '<text x="' + (W - 12) + '" y="' + (Math.max(y(last.scope) - 6, 12) - (last.scope === last.done ? 16 : 0)) + '" font-size="12" fill="var(--ink-2)" text-anchor="end">Scope ' + last.scope + '</text><text x="' + (W - 12) + '" y="' + (y(last.done) - 6) + '" font-size="12" fill="var(--ink)" text-anchor="end">Done ' + last.done + "</text>" + labels + "</svg>";
+  }
   function render(d) {
-    var c = d.counts, health = c.overdue ? "overdue" : c.waiting ? "waiting" : "ok";
+    view = d;
+    var c = d.counts, health = d.health;
     document.title = d.project.name + " · NotesMCP";
     $("title").innerHTML = NM.esc(d.project.name) + ' <span class="pill ' + HEALTH[health][1] + '" style="font-size:13px;vertical-align:middle">' + HEALTH[health][0] + "</span>";
-    $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.project.archived ? " · archived" : "");
-    $("tiles").innerHTML = tile("Done", c.done, "of " + c.total) + tile("Overdue", c.overdue, "", c.overdue ? "due-over" : "") + tile("Waiting", c.waiting, "", c.waiting ? "due-wait" : "") + tile("Open", c.total - c.done, "");
+    $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "") + (d.project.archived ? " · archived" : "");
+    $("set-target").textContent = d.target_at ? "Change target" : "Set target";
+    $("tiles").innerHTML = tile("Done", c.done, "of " + c.total) + tile("Overdue", c.overdue, "", c.overdue ? "due-over" : "") + tile("Waiting", c.waiting, "", c.waiting ? "due-wait" : "") + tile("Open", c.total - c.done, "") + tile("Days to target", d.days_to_target === null ? "—" : d.days_to_target, d.days_to_target !== null && d.days_to_target < 0 ? "past" : "", d.days_to_target !== null && d.days_to_target < 0 ? "due-over" : "");
+    $("burn").innerHTML = burnup(d.burnup);
+    $("updates").innerHTML = d.updates.length ? d.updates.map(function (u) {
+      var mine = u.author === "web" || u.author === "local";
+      var h = u.health ? ' <span class="pill ' + HEALTH[u.health][1] + '">' + HEALTH[u.health][0] + "</span>" : "";
+      return '<div class="row" style="align-items:flex-start;padding:12px 0"><span class="who' + (mine ? "" : " agent") + '" aria-hidden="true">' + (mine ? "YO" : "AI") + '</span><div class="grow"><div><b>' + NM.esc(mine ? "You" : u.author) + '</b> <span class="meta">' + NM.esc(NM.ago(u.created_at)) + "</span>" + h + '</div><div style="white-space:pre-wrap">' + NM.esc(u.body) + "</div></div></div>";
+    }).join("") : '<div class="empty">No updates yet. Post one when the plan changes.</div>';
     $("tasks-n").textContent = d.tasks.length + " open";
     $("tasks").innerHTML = d.tasks.length ? d.tasks.map(function (t) {
       var due = t.status === "overdue" ? '<span class="due-over">' + t.days_overdue + " days overdue</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "No date";
@@ -32,6 +50,25 @@
       $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = "";
     });
   }
+  var dlg = $("update-dialog");
+  document.addEventListener("click", function (e) {
+    if (e.target.id === "post-update") { $("ud-err").textContent = ""; $("ud-body").value = ""; $("ud-health").value = ""; dlg.showModal(); $("ud-body").focus(); return; }
+    if (e.target.id === "ud-cancel") { dlg.close(); return; }
+    if (e.target.id === "set-target") {
+      NM.pickDate(e.target, { value: view && view.target_at ? view.target_at.slice(0, 10) : "" }).then(function (c) {
+        if (!c) return;
+        NM.api("/api/projects/" + encodeURIComponent(pid) + "/target", { body: { target: c.clear ? null : c.date } }).then(function () { NM.toast(c.clear ? "Target cleared" : "Target set"); return load(); }).catch(function (err) { NM.toast(err.message); });
+      });
+    }
+  });
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "update-form") return;
+    e.preventDefault();
+    var body = $("ud-body").value.trim(), health = $("ud-health").value || null;
+    if (!body) { $("ud-err").textContent = "Write what changed first."; return; }
+    $("ud-send").disabled = true;
+    NM.api("/api/projects/" + encodeURIComponent(pid) + "/updates", { body: { body: body, health: health } }).then(function () { dlg.close(); NM.toast("Update posted"); return load(); }).catch(function (err) { $("ud-err").textContent = err.message; }).then(function () { $("ud-send").disabled = false; });
+  });
   load();
   var refresh = NM.live(load, 60000);
   document.addEventListener("nm:changed", refresh);

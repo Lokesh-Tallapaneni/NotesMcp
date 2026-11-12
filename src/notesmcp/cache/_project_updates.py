@@ -1,0 +1,70 @@
+"""Project targets and the status updates posted on a project."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+import aiosqlite
+
+from notesmcp.core.ulid import new_ulid
+
+
+class ProjectUpdatesMixin:
+    """Per-project target date and update log."""
+
+    if TYPE_CHECKING:
+
+        def _require_conn(self) -> aiosqlite.Connection: ...
+
+    async def set_project_target(self, project_id: str, target_at: datetime | None) -> None:
+        """Set the project's target date; ``None`` clears it."""
+        conn = self._require_conn()
+        if target_at is None:
+            await conn.execute("DELETE FROM project_targets WHERE project_id = ?", (project_id,))
+            return
+        await conn.execute(
+            "INSERT INTO project_targets (project_id, target_at) VALUES (?, ?) "
+            "ON CONFLICT(project_id) DO UPDATE SET target_at = excluded.target_at",
+            (project_id, target_at.isoformat()),
+        )
+
+    async def get_project_target(self, project_id: str) -> str | None:
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT target_at FROM project_targets WHERE project_id = ?", (project_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        return str(row["target_at"]) if row else None
+
+    async def add_project_update(
+        self, project_id: str, *, author: str, body: str, health: str | None
+    ) -> dict[str, Any]:
+        """Append an update to the project's log."""
+        conn = self._require_conn()
+        update = {
+            "id": new_ulid(),
+            "project_id": project_id,
+            "author": author,
+            "body": body,
+            "health": health,
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        await conn.execute(
+            "INSERT INTO project_updates (id, project_id, author, body, health, created_at) "
+            "VALUES (:id, :project_id, :author, :body, :health, :created_at)",
+            update,
+        )
+        return update
+
+    async def list_project_updates(
+        self, project_id: str, *, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        """The project's updates, newest first."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT * FROM project_updates WHERE project_id = ? "
+            "ORDER BY created_at DESC, id DESC LIMIT ?",
+            (project_id, limit),
+        ) as cur:
+            return [dict(r) async for r in cur]
