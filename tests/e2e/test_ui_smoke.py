@@ -13,7 +13,7 @@ import sys
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import pytest
 
@@ -921,3 +921,60 @@ async def test_search_suggests_a_spelling_and_explains_a_bad_query(seeded: Seede
     assert out["after_click"] == "wallets"
     assert out["invalid"] == "true" and "overdue" in str(out["hint"])
     assert out["cleared"] is None
+
+
+def _sync_banner(seeded: Seeded, state: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Book dentist"}, headers=hdr
+        ).json()["id"]
+
+        def as_synced(route: Any) -> None:
+            body = route.fetch().json()
+            body["source"] = "todoist"
+            route.fulfill(json=body)
+
+        def counts(route: Any) -> None:
+            body = route.fetch().json()
+            body["sources"] = [
+                {"name": "todoist", "state": state, "age_secs": 172800, "remote": True}
+            ]
+            route.fulfill(json=body)
+
+        page.route(f"**/api/items/{made}/view", as_synced)
+        page.route("**/api/nav-counts", counts)
+        page.goto(f"{base}/item/{made}")
+        if state == "ok":
+            page.locator("#title").wait_for()
+            page.wait_for_timeout(600)
+            out["visible"] = page.locator("#sync-note").is_visible()
+        else:
+            page.locator("#sync-note").wait_for()
+            out["text"] = page.locator("#sync-note").inner_text()
+            out["link"] = page.get_by_role("link", name="Reconnect Todoist").get_attribute("href")
+        local = page.request.post(f"{base}/api/items", data={"title": "Mine"}, headers=hdr).json()[
+            "id"
+        ]
+        page.unroute(f"**/api/items/{made}/view")
+        page.goto(f"{base}/item/{local}")
+        page.wait_for_timeout(600)
+        out["local_visible"] = page.locator("#sync-note").is_visible()
+        browser.close()
+    return out
+
+
+async def test_a_synced_item_says_when_its_source_is_failing(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _sync_banner(seeded, "failing"))
+    assert "Todoist sync is failing." in str(out["text"])
+    assert "last synced" in str(out["text"]) and "made at Todoist" in str(out["text"])
+    assert out["link"] == "/settings/connect" and out["local_visible"] is False
+
+
+async def test_a_healthy_source_shows_no_banner(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _sync_banner(seeded, "ok"))
+    assert out["visible"] is False and out["local_visible"] is False

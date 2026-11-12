@@ -27,6 +27,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
 .rel .pill{margin-left:auto;white-space:nowrap}
 .hist{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .hist:last-child{border-bottom:0}
+.note-banner.warn{background:var(--selected);border-color:var(--wait)}
 .note-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--sidebar)}
 .att-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px}
 .att{min-width:0}
@@ -71,6 +72,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
     <h1 class="sr-only" id="title-h"></h1>
     <div class="titlebar"><span id="title-st"></span><input class="title-in" id="title" aria-label="Title" autocomplete="off" disabled></div>
     <div id="archived-note" class="note-banner" role="status" hidden></div>
+    <div id="sync-note" class="note-banner warn" role="status" hidden></div>
     <div id="err" class="due-over" role="alert"></div>
     <dl class="panel metacard" id="meta"></dl>
     <div id="body-view" class="body"></div>
