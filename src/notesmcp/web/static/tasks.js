@@ -3,14 +3,14 @@
 (function () {
   "use strict";
   var NM = window.NM;
-  var state = { data: null, tab: "all", group: "project", order: "default", source: "all", q: "", sel: new Set(), focus: null };
+  var state = { data: null, tab: "all", group: "project", order: "default", source: "all", showDone: false, q: "", sel: new Set(), focus: null };
 
   var TABS = [
     ["all", "All open", function () { return true; }],
     ["overdue", "Overdue", function (t) { return t.status === "overdue"; }],
-    ["today", "Due today", function (t) { return t.due_at && NM.day(t.due_at) === "Today"; }],
+    ["today", "Due today", function (t) { return !t.done && t.due_at && NM.day(t.due_at) === "Today"; }],
     ["waiting", "Waiting", function (t) { return t.status === "waiting"; }],
-    ["nodue", "No due date", function (t) { return !t.due_at; }],
+    ["nodue", "No due date", function (t) { return !t.done && !t.due_at; }],
   ];
 
   function visible() {
@@ -152,7 +152,7 @@
   function paint() { renderTabs(); renderList(); renderBulk(); }
 
   function load() {
-    return NM.api("/api/tasks-view").then(function (d) {
+    return NM.api("/api/tasks-view" + (state.showDone ? "?include_done=true" : "")).then(function (d) {
       state.data = d;
       state.sel.forEach(function (id) { if (!d.tasks.some(function (t) { return t.id === id; })) state.sel.delete(id); });
       paint();
@@ -221,6 +221,7 @@
     }
   });
   document.addEventListener("input", function (e) {
+    if (e.target.id === "show-done") { state.showDone = e.target.checked; load(); return; }
     if (e.target.id === "filter") { state.q = e.target.value; renderList(); }
   });
   document.addEventListener("keydown", function (e) {
