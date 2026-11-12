@@ -774,7 +774,7 @@ def _keymap(seeded: Seeded) -> dict[str, object]:
 
 async def test_question_mark_lists_shortcuts_but_not_while_typing(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _keymap(seeded))
-    assert out["rows"] == 10 and out["has_search"] == 1
+    assert out["rows"] == 12 and out["has_search"] == 1
     assert out["typing_ignored"] is True and out["typed"] == "?"
     assert out["palette_wins"] is True
 
@@ -1216,3 +1216,58 @@ async def test_hovering_a_linked_item_previews_it_after_a_short_delay(seeded: Se
     assert out["too_early"] == 0
     assert "Feature flag rollout" in str(out["card"]) and "Due" in str(out["card"])
     assert out["gone"] is True and out["unresolved_card"] == 0 and out["via_keyboard"] is True
+
+
+def _row_menu(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+        page = ctx.new_page()
+        ids = {
+            n: page.request.post(
+                f"{base}/api/items", data={"title": n, "is_task": True}, headers=hdr
+            ).json()["id"]
+            for n in ("Alpha", "Beta", "Gamma")
+        }
+        page.goto(f"{base}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        row = page.locator(f'.task[data-id="{ids["Alpha"]}"]')
+        row.click(button="right")
+        menu = page.get_by_role("menu", name="Task actions")
+        menu.wait_for()
+        out["items"] = [t.split("\n")[0] for t in menu.locator("button").all_inner_texts()]
+        page.keyboard.press("Escape")
+        menu.wait_for(state="detached")
+        out["still_open"] = page.request.get(
+            f"{base}/api/items/{ids['Alpha']}", headers=hdr
+        ).json()["item"]["done"]
+        page.locator("h1").click(button="right")
+        out["no_menu_off_row"] = page.get_by_role("menu").count()
+        row.click(button="right")
+        menu.get_by_role("menuitem", name="Copy link").click()
+        page.locator(".toast.show", has_text="Link copied").wait_for()
+        out["clipboard"] = page.evaluate("navigator.clipboard.readText()")
+        page.locator(f'.task[data-id="{ids["Beta"]}"]').click(button="right")
+        menu.get_by_role("menuitem", name="Mark done").click()
+        page.locator(".toast.show", has_text="Completed").wait_for()
+        out["done"] = page.request.get(f"{base}/api/items/{ids['Beta']}", headers=hdr).json()[
+            "item"
+        ]["done"]
+        page.locator(f'.task[data-id="{ids["Gamma"]}"]').click(button="right")
+        menu.get_by_role("menuitem", name="Snooze").click()
+        page.get_by_role("menu", name="Snooze until").wait_for()
+        out["snooze_menu"] = True
+        browser.close()
+    return out
+
+
+async def test_right_clicking_a_task_offers_its_actions(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _row_menu(seeded))
+    assert out["items"] == ["Open", "Mark done", "Snooze…", "Copy link", "Archive"]
+    assert out["still_open"] is False and out["no_menu_off_row"] == 0
+    assert "/item/" in str(out["clipboard"]) and out["done"] is True
+    assert out["snooze_menu"] is True
