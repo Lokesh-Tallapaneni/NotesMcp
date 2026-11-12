@@ -24,6 +24,7 @@ from notesmcp.web.routes import (
     items,
     links,
     palette,
+    pins,
     projects,
     queries,
     remote,
@@ -55,6 +56,7 @@ router.include_router(v3_pages.router)
 # tools when the transport is mounted by the entry point.
 router.include_router(items.router)
 router.include_router(attachments.router)
+router.include_router(pins.router)
 router.include_router(sources.router)
 router.include_router(backends.router)
 router.include_router(agent_messaging.router)

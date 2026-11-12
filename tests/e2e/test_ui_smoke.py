@@ -1128,3 +1128,37 @@ async def test_typing_double_brackets_suggests_items_and_offers_to_create_a_note
     assert out["no_menu_for_plain"] is True
     assert str(out["with_created"]).endswith("[[Wallet copy deck]]")
     assert out["created_exists"] is True
+
+
+def _pin_notes(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        ids = {
+            t: page.request.post(f"{base}/api/items", data={"title": t}, headers=hdr).json()["id"]
+            for t in ("Older note", "Newest note")
+        }
+        page.goto(f"{base}/notes?note={ids['Older note']}")
+        page.get_by_role("button", name="Pin", exact=True).click()
+        page.get_by_role("button", name="Unpin", exact=True).wait_for()
+        out["heads"] = page.locator("#note-list .group-head").all_inner_texts()
+        out["first_row"] = page.locator(".note-row b").first.inner_text()
+        page.reload()
+        page.locator(".note-row").first.wait_for()
+        out["after_reload"] = page.locator("#note-list .group-head").first.inner_text()
+        out["first_after_reload"] = page.locator(".note-row b").first.inner_text()
+        page.get_by_role("button", name="Unpin", exact=True).click()
+        page.get_by_role("button", name="Pin", exact=True).wait_for()
+        out["heads_after_unpin"] = page.locator("#note-list .group-head").all_inner_texts()
+        browser.close()
+    return out
+
+
+async def test_pinned_notes_sit_at_the_top_and_stay_pinned(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _pin_notes(seeded))
+    assert out["heads"][0] == "Pinned" and out["first_row"] == "Older note"  # type: ignore[index]
+    assert out["after_reload"] == "Pinned" and out["first_after_reload"] == "Older note"
+    assert "Pinned" not in out["heads_after_unpin"]  # type: ignore[operator]

@@ -22,6 +22,7 @@ from notesmcp.cache._aggregates import AggregatesMixin
 from notesmcp.cache._attachments import AttachmentsMixin
 from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
+from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._relationships import RelationshipsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally
@@ -52,6 +53,7 @@ _BLOCK_RE = re.compile(
 class UnifiedCache(
     AggregatesMixin,
     AttachmentsMixin,
+    PinsMixin,
     CatalogMixin,
     ChangesMixin,
     RelationshipsMixin,

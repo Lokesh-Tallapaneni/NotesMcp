@@ -3,7 +3,7 @@
   "use strict";
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
-  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null };
+  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, pinned: [] };
 
   function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
   function bucket(iso) {
@@ -17,9 +17,12 @@
     var list = state.items.filter(function (i) { return !q || (i.title + " " + i.body).toLowerCase().indexOf(q) !== -1; });
     $("sub").textContent = state.items.length + " Markdown notes stored on this server";
     if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>"; return; }
+    var rank = function (i) { var k = state.pinned.indexOf(i.id); return k === -1 ? Infinity : k; };
+    var pinned = list.filter(function (i) { return rank(i) !== Infinity; }).sort(function (a, b) { return rank(a) - rank(b); });
+    list = pinned.concat(list.filter(function (i) { return rank(i) === Infinity; }));
     var last = null;
     $("note-list").innerHTML = list.map(function (i) {
-      var b = bucket(i.updated_at), head = "";
+      var b = rank(i) !== Infinity ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
       return head + '<button type="button" class="note-row" data-note="' + i.id + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.esc(i.title || "(untitled)") + '</b><span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
     }).join("");
@@ -33,6 +36,7 @@
     var i = v.item, tags = v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ");
     var local = v.source === "local";
     return '<div class="note-bar"><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span style="display:flex;gap:8px">' +
+      '<button type="button" class="btn quiet" data-note-pin="' + id + '" aria-pressed="' + (state.pinned.indexOf(id) !== -1) + '">' + (state.pinned.indexOf(id) !== -1 ? "Unpin" : "Pin") + "</button>" +
       (local ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + id + '">Open page</a></span></div>';
   }
@@ -167,7 +171,9 @@
   }
 
   function load() {
-    return NM.api("/api/find-items?is_task=false&limit=500&order_by=updated").then(function (d) {
+    return Promise.all([NM.api("/api/find-items?is_task=false&limit=500&order_by=updated"), NM.api("/api/pinned")]).then(function (r) {
+      var d = r[0];
+      state.pinned = r[1].ids;
       state.items = d.items;
       if (state.sel && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
       renderList();
@@ -182,6 +188,15 @@
 
   document.addEventListener("input", function (e) { if (e.target.id === "filter") { state.q = e.target.value; renderList(); } });
   document.addEventListener("click", function (e) {
+    var pin = e.target.closest("[data-note-pin]");
+    if (pin) {
+      var pid = pin.getAttribute("data-note-pin"), was = state.pinned.indexOf(pid) !== -1;
+      NM.api("/api/items/" + pid + (was ? "/unpin" : "/pin"), { body: {} }).then(function () {
+        NM.toast(was ? "Unpinned" : "Pinned to the top");
+        return NM.api("/api/pinned");
+      }).then(function (d) { state.pinned = d.ids; renderList(); if (state.view && state.view.item.id === pid && !state.editing) open(pid); }).catch(function (err) { NM.toast(err.message); });
+      return;
+    }
     var keep = e.target.closest("[data-keep]");
     if (keep && state.conflict) { resolve(keep.getAttribute("data-keep")); return; }
     if (e.target.closest("[data-note-edit]") && state.view) { state.editing = true; editor(state.view); return; }
