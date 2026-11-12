@@ -1,0 +1,106 @@
+"""Saved Tasks views: named filter and grouping choices."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.security import api_keys as ak
+from tests.web.conftest import client  # noqa: F401
+
+H = {"X-Requested-With": "NotesMCP"}
+STATE = {
+    "tab": "overdue",
+    "group": "status",
+    "order": "due",
+    "mine": True,
+    "showDone": False,
+    "q": "pay",
+}
+
+
+def _views(client: TestClient) -> list[dict]:  # noqa: F811
+    return client.get("/api/saved-views", headers=H).json()["views"]
+
+
+def test_no_views_exist_at_first(client: TestClient) -> None:  # noqa: F811
+    assert _views(client) == []
+
+
+def test_a_saved_view_keeps_its_name_and_state(client: TestClient) -> None:  # noqa: F811
+    r = client.post("/api/saved-views", json={"name": " Sprint ", "state": STATE}, headers=H)
+    assert r.status_code == 200
+    [view] = _views(client)
+    assert view["name"] == "Sprint" and view["state"] == STATE and view["id"] == r.json()["id"]
+
+
+def test_unknown_keys_are_dropped_not_stored(client: TestClient) -> None:  # noqa: F811
+    client.post(
+        "/api/saved-views",
+        json={"name": "A", "state": {"tab": "all", "evil": "<script>"}},
+        headers=H,
+    )
+    assert _views(client)[0]["state"] == {"tab": "all"}
+
+
+def test_a_duplicate_name_is_a_conflict_even_in_another_case(client: TestClient) -> None:  # noqa: F811
+    client.post("/api/saved-views", json={"name": "Sprint", "state": STATE}, headers=H)
+    r = client.post("/api/saved-views", json={"name": "sprint", "state": STATE}, headers=H)
+    assert r.status_code == 409 and len(_views(client)) == 1
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"name": "  ", "state": {}},
+        {"name": "x" * 61, "state": {}},
+        {"name": "ok", "state": {"tab": "nonsense"}},
+        {"name": "ok", "state": {"group": 3}},
+        {"name": "ok", "state": {"mine": "yes"}},
+        {"name": "ok", "state": {"q": "x" * 201}},
+    ],
+)
+def test_invalid_views_are_rejected_and_not_stored(client: TestClient, payload: dict) -> None:  # noqa: F811
+    r = client.post("/api/saved-views", json=payload, headers=H)
+    assert r.status_code in {400, 422} and _views(client) == []
+
+
+def test_deleting_removes_the_view_and_a_repeat_is_404(client: TestClient) -> None:  # noqa: F811
+    made = client.post("/api/saved-views", json={"name": "Gone", "state": {}}, headers=H).json()[
+        "id"
+    ]
+    assert client.delete(f"/api/saved-views/{made}", headers=H).status_code == 200
+    assert _views(client) == []
+    assert client.delete(f"/api/saved-views/{made}", headers=H).status_code == 404
+
+
+def test_the_number_of_views_is_capped(client: TestClient) -> None:  # noqa: F811
+    for i in range(30):
+        assert (
+            client.post(
+                "/api/saved-views", json={"name": f"v{i}", "state": {}}, headers=H
+            ).status_code
+            == 200
+        )
+    assert client.post(
+        "/api/saved-views", json={"name": "one-too-many", "state": {}}, headers=H
+    ).status_code in {400, 422}
+
+
+def test_a_read_only_key_can_list_but_not_change_views(client: TestClient) -> None:  # noqa: F811
+    made = client.post("/api/saved-views", json={"name": "Keep", "state": {}}, headers=H).json()[
+        "id"
+    ]
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label="viewer", scope="read")).token
+    reader = {**H, "Authorization": f"Bearer {token}"}
+    assert client.get("/api/saved-views", headers=reader).status_code == 200
+    assert (
+        client.post(
+            "/api/saved-views", json={"name": "No", "state": {}}, headers=reader
+        ).status_code
+        == 403
+    )
+    assert client.delete(f"/api/saved-views/{made}", headers=reader).status_code == 403
+    assert len(_views(client)) == 1

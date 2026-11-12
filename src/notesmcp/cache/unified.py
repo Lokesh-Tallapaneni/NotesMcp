@@ -27,6 +27,7 @@ from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
 from notesmcp.cache._purge import PurgeMixin
 from notesmcp.cache._relationships import RelationshipsMixin
+from notesmcp.cache._saved_views import SavedViewsMixin
 from notesmcp.cache._search import SearchMixin
 from notesmcp.cache._types import NO_LIMIT, FtsStatus, ItemTally, search_filters_sql
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
@@ -59,6 +60,7 @@ class UnifiedCache(
     PinsMixin,
     ProjectUpdatesMixin,
     PurgeMixin,
+    SavedViewsMixin,
     CatalogMixin,
     ChangesMixin,
     RelationshipsMixin,
