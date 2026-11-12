@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   var NM = window.NM;
-  var state = { data: null, tab: "all", group: "project", order: "default", source: "all", showDone: false, q: "", sel: new Set(), focus: null };
+  var state = { data: null, tab: "all", group: "project", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null };
 
   var TABS = [
     ["all", "All open", function () { return true; }],
@@ -19,6 +19,7 @@
     var rows = state.data.tasks.filter(function (t) {
       if (!tab[2](t)) return false;
       if (state.source !== "all" && t.source !== state.source) return false;
+      if (state.mine && !t.assigned_to_me) return false;
       if (!q) return true;
       return (t.title + " " + (t.project || "") + " " + t.tags.map(function (x) { return "#" + x; }).join(" ")).toLowerCase().indexOf(q) !== -1;
     });
@@ -221,6 +222,7 @@
     }
   });
   document.addEventListener("input", function (e) {
+    if (e.target.id === "assigned-me") { state.mine = e.target.checked; renderList(); return; }
     if (e.target.id === "show-done") { state.showDone = e.target.checked; load(); return; }
     if (e.target.id === "filter") { state.q = e.target.value; renderList(); }
   });

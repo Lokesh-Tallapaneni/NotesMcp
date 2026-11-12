@@ -67,6 +67,7 @@ def _task_row(
         "days_overdue": _days_overdue(row, now),
         "due_at": row["due_at"],
         "done": bool(row["done"]),
+        "assigned_to_me": bool(row["assigned_to_me"]),
         "project_id": row["project_id"],
         "project": projects.get(str(row["project_id"])) if row["project_id"] else None,
         "source": row["source"],
