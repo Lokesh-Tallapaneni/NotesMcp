@@ -1333,3 +1333,10 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     display: none;
   }
 }
+
+@media (max-width: 600px) {
+  table.grid.grid-tight th,
+  table.grid.grid-tight td {
+    padding-inline: 6px;
+  }
+}

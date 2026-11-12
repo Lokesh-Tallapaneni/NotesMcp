@@ -21,7 +21,7 @@
 {% if nav == 'projects' %}<p class="meta" style="max-width:640px;margin:0 0 16px">A project is an Azure DevOps epic, a GitHub repository, a Todoist project or a folder of local notes. Health is worked out from overdue and blocked work.</p>{% endif %}
 <div id="err" class="due-over" role="alert" style="margin-bottom:8px"></div>
 <dialog id="merge-dialog" class="panel" aria-label="Merge tags" style="padding:20px;width:min(460px,94vw);color:var(--ink)"></dialog>
-<section{% if nav != 'tags' %} class="panel"{% endif %} style="overflow-x:auto" aria-live="polite">
+<section{% if nav not in ('tags', 'sources') %} class="panel"{% endif %} style="overflow-x:auto" aria-live="polite">
   <div id="list" data-kind="{{ nav }}"><div style="padding:16px"><div class="skeleton" style="width:50%"></div></div></div>
 </section>
 <div id="more-wrap" style="margin-top:12px" hidden><button class="btn" id="more" type="button">Load earlier changes</button></div>

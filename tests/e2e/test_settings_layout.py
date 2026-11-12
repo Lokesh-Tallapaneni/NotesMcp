@@ -114,3 +114,40 @@ async def test_the_data_tab_offers_a_json_export_download(locked: Server) -> Non
     assert str(out["filename"]).startswith("notesmcp-export-") and str(out["filename"]).endswith(
         ".json"
     )
+
+
+def _login_page_audit(server: Server) -> dict[str, object]:
+    from tests.e2e.test_ui_audit import ALLOWED_FAMILIES, ALLOWED_SIZES, TYPE_JS
+
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        for name, width in (("phone", 390), ("desktop", 1280)):
+            for scheme in ("light", "dark"):
+                page = browser.new_context(
+                    viewport={"width": width, "height": 800}, color_scheme=scheme
+                ).new_page()
+                page.goto(f"{server.base_url}/settings/login")
+                page.get_by_label("Passphrase").wait_for()
+                found = page.evaluate(TYPE_JS)
+                bad_sizes = [s for s in found["sizes"] if float(s) not in ALLOWED_SIZES]
+                bad_fonts = [f for f in found["families"] if f not in ALLOWED_FAMILIES]
+                out[f"{name}-{scheme}"] = {
+                    "sizes_ok": not bad_sizes,
+                    "fonts_ok": not bad_fonts,
+                    "no_transform": not found["transforms"],
+                    "fits": bool(
+                        page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+                    ),
+                    "labelled": page.get_by_label("Passphrase").count() == 1,
+                }
+        browser.close()
+    return out
+
+
+async def test_the_login_page_follows_the_typography_spec_and_fits_every_viewport(
+    locked: Server,  # noqa: F811
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _login_page_audit(locked))
+    expected = dict.fromkeys(("sizes_ok", "fonts_ok", "no_transform", "fits", "labelled"), True)
+    assert out == {f"{w}-{s}": expected for w in ("phone", "desktop") for s in ("light", "dark")}

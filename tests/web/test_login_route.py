@@ -97,3 +97,15 @@ def test_login_loopback_never_throttled() -> None:
         assert sroutes._login_is_loopback(ip)
     assert not sroutes._login_is_loopback("")
     assert not sroutes._login_is_loopback("203.0.113.7")
+
+
+def test_the_login_page_uses_the_current_design_not_the_legacy_shell(client: TestClient) -> None:
+    page = client.get("/settings/login").text
+    assert 'class="brand-mark"' in page and 'for="passphrase"' in page
+    assert "tb-brand" not in page and "airlock" not in page and "app.css" not in page
+
+
+def test_a_wrong_passphrase_shows_an_alert_on_the_same_design(client: TestClient) -> None:
+    r = client.post("/settings/login", data={"passphrase": "definitely-wrong", "next": "/settings"})
+    assert r.status_code in {200, 401, 403}
+    assert 'role="alert"' in r.text and "brand-mark" in r.text and "tb-brand" not in r.text
