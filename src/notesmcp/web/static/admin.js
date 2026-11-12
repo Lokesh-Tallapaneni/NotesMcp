@@ -55,7 +55,7 @@
           var actions = p.archived ? "" : '<button class="btn quiet" data-edit="' + p.id + '">Rename</button><button class="btn quiet" data-archive="' + p.id + '">Archive</button>';
           var groupRow = "";
           if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(p.source) + "</b></td></tr>"; }
-          return groupRow + "<tr><td>" + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div style="display:flex;gap:8px;align-items:center"><div class="bar" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + mine.length + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (dated.length ? NM.esc(dated[0].title) + ' <span class="meta">· ' + NM.esc(NM.day(dated[0].due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
+          return groupRow + "<tr><td>" + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500;white-space:nowrap">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div style="display:flex;gap:8px;align-items:center"><div class="bar" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + mine.length + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (dated.length ? NM.esc(dated[0].title) + ' <span class="meta">· ' + NM.esc(NM.day(dated[0].due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
         }).join("") + "</tbody></table>";
     });
   }
@@ -169,7 +169,7 @@
       }).join("") + "</tbody></table>";
       var every = rules.interval_secs % 60 === 0 ? rules.interval_secs / 60 + " minute" + (rules.interval_secs === 60 ? "" : "s") : rules.interval_secs + " seconds";
       var card = '<section class="panel" style="padding:16px 20px;margin-top:20px;max-width:520px" aria-labelledby="h-rules"><h2 class="h2" id="h-rules">Sync rules</h2><dl style="margin:12px 0 0"><dt class="meta">Sync every</dt><dd style="margin:0 0 12px"><b>' + NM.esc(every) + '</b></dd><dt class="meta">Background sync</dt><dd style="margin:0"><b>' + (rules.background_sync ? "On" : "Off") + '</b></dd></dl><p class="meta" style="margin-top:12px">Set with <span class="mono">' + NM.esc(rules.env_var) + "</span>; restart to apply.</p></section>";
-      host.innerHTML = banner + table + card;
+      host.innerHTML = banner + '<div class="panel" style="overflow-x:auto">' + table + "</div>" + card;
     });
   }
 

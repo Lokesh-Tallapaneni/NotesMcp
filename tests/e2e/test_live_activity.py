@@ -546,3 +546,45 @@ async def test_archive_keeps_restore_reachable_on_a_phone_and_all_columns_on_des
         "desktop_restore_on_screen": True,
         "desktop_columns": 7,
     }
+
+
+def _dark_pass_layouts(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 800}).new_page()
+        page.goto(f"{seeded.base_url}/sources")
+        page.get_by_role("heading", name="Sync rules").wait_for()
+        out["rules_outside_table_panel"] = page.evaluate(
+            """() => {
+              const card = document.getElementById('h-rules').closest('section');
+              const table = document.querySelector('#list table');
+              return !table.closest('.panel').contains(card);
+            }"""
+        )
+        phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        phone.goto(f"{seeded.base_url}/insights")
+        phone.locator("table.grid-tight").first.wait_for()
+        out["insights_table_fits"] = phone.evaluate(
+            """() => { const w = document.querySelector('table.grid-tight').parentElement;
+              return w.scrollWidth <= w.clientWidth + 1; }"""
+        )
+        desktop = browser.new_context(viewport={"width": 1280, "height": 800}).new_page()
+        desktop.goto(f"{seeded.base_url}/insights")
+        desktop.locator("table.grid-tight").first.wait_for()
+        out["desktop_padding_kept"] = desktop.evaluate(
+            "getComputedStyle(document.querySelector('table.grid-tight td.num')).paddingLeft"
+        )
+        browser.close()
+    return out
+
+
+async def test_sources_rules_card_stands_alone_and_the_phone_insights_table_fits(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _dark_pass_layouts(seeded))
+    assert out == {
+        "rules_outside_table_panel": True,
+        "insights_table_fits": True,
+        "desktop_padding_kept": "12px",
+    }
