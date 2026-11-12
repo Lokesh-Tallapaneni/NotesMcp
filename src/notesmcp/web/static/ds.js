@@ -137,8 +137,9 @@
 
   /* --- sidebar: counts and source states ------------------------------------------------- */
   function setCount(key, n) {
-    var el = document.querySelector('[data-count="' + key + '"]');
-    if (el) el.textContent = n > 0 ? n : "";
+    document.querySelectorAll('[data-count="' + key + '"]').forEach(function (el) {
+      el.textContent = n > 0 ? n : "";
+    });
   }
   var SRC_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", local: "Local notes" };
   var SRC_NOTE = { ok: "", stale: "stale", failing: "sync failing", setup: "needs setup" };
