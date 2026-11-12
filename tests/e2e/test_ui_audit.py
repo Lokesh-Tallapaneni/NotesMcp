@@ -133,3 +133,60 @@ def _touch_targets(base: str) -> dict[str, list[str]]:
 async def test_touch_targets_are_big_enough_on_a_phone(seeded: Seeded) -> None:  # noqa: F811
     small = await asyncio.to_thread(_in_browser_thread, lambda: _touch_targets(seeded.base_url))
     assert small == {}, small
+
+
+TYPE_JS = """
+() => {
+  const sizes = {}, families = {}, transforms = new Set(), spacing = new Set(), italic = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.right < 0 || r.left > innerWidth) continue;
+    const own = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim().length > 0);
+    if (!own) continue;
+    const size = Math.round(parseFloat(cs.fontSize) * 10) / 10;
+    (sizes[size] = sizes[size] || []).push(el.tagName + ':' + el.textContent.trim().slice(0, 18));
+    const fam = cs.fontFamily.split(',')[0].replace(/["']/g, '').trim();
+    (families[fam] = families[fam] || []).push(el.tagName + ':' + el.textContent.trim().slice(0, 18));
+    if (cs.textTransform !== 'none') transforms.add(el.tagName + ':' + cs.textTransform);
+    if (cs.letterSpacing !== 'normal' && Math.abs(parseFloat(cs.letterSpacing)) > 0.6) spacing.add(el.tagName + ':' + cs.letterSpacing);
+    if (cs.fontStyle === 'italic' && /^H[1-6]$/.test(el.tagName)) italic.push(el.tagName);
+  }
+  return { sizes, families, transforms: [...transforms], spacing: [...spacing], italic };
+}
+"""
+
+ALLOWED_SIZES = {11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 20.0, 22.0, 24.0, 28.0, 32.0}
+ALLOWED_FAMILIES = {"Inter", "JetBrains Mono", "ui-monospace", "Menlo", "Consolas"}
+
+
+def _typography(base: str) -> dict[str, list[str]]:
+    problems: dict[str, list[str]] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        for path, page in [(p, pg) for p in MOBILE_PAGES for pg in (desktop, phone)]:
+            page.goto(f"{base}{path}")
+            page.wait_for_timeout(500)
+            result = page.evaluate(TYPE_JS)
+            found: list[str] = []
+            for size, who in result["sizes"].items():
+                if float(size) < 12.0 or float(size) not in ALLOWED_SIZES:
+                    found.append(f"size {size}px: {who[:2]}")
+            for family, who in result["families"].items():
+                if family not in ALLOWED_FAMILIES:
+                    found.append(f"font {family}: {who[:2]}")
+            found += [f"transform {t}" for t in result["transforms"]]
+            found += [f"letter-spacing {s}" for s in result["spacing"]]
+            found += [f"italic {i}" for i in result["italic"]]
+            if found:
+                problems[f"{path} @{page.viewport_size['width']}"] = found[:8]  # type: ignore[index]
+        browser.close()
+    return problems
+
+
+async def test_every_main_page_follows_the_typography_spec(seeded: Seeded) -> None:  # noqa: F811
+    problems = await asyncio.to_thread(_in_browser_thread, lambda: _typography(seeded.base_url))
+    assert problems == {}, problems

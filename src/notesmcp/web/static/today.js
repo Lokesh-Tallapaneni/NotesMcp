@@ -32,11 +32,11 @@
       var x = pad + idx * bw, c = (created[k] || 0) / max * (H - 40), dn = (done[k] || 0) / max * (H - 40);
       return '<rect x="' + (x + 3) + '" y="' + (H - 24 - c) + '" width="' + (bw / 2 - 4) + '" height="' + c + '" fill="var(--line-strong)"><title>' + k + " created " + (created[k] || 0) + "</title></rect>" +
         '<rect x="' + (x + bw / 2) + '" y="' + (H - 24 - dn) + '" width="' + (bw / 2 - 4) + '" height="' + dn + '" fill="var(--ink)"><title>' + k + " done " + (done[k] || 0) + "</title></rect>" +
-        (idx % 2 === 0 ? '<text x="' + (x + bw / 2) + '" y="' + (H - 8) + '" font-size="11" fill="var(--ink-3)" text-anchor="middle">' + k.slice(8) + "</text>" : "");
+        (idx % 2 === 0 ? '<text x="' + (x + bw / 2) + '" y="' + (H - 8) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + k.slice(8) + "</text>" : "");
     }).join("");
     return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Created versus done per day">' +
       '<line x1="' + pad + '" x2="' + W + '" y1="' + (H - 24) + '" y2="' + (H - 24) + '" stroke="var(--line)"/>' +
-      '<text x="0" y="14" font-size="11" fill="var(--ink-3)">' + max + "</text>" + bars + "</svg>";
+      '<text x="0" y="14" font-size="12" fill="var(--ink-3)">' + max + "</text>" + bars + "</svg>";
   }
 
   function render(d) {
