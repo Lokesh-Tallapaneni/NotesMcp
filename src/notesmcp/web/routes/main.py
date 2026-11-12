@@ -15,6 +15,7 @@ from veloce import APIRouter, RedirectResponse
 
 from notesmcp.web.routes import (
     agent_messaging,
+    agent_rules,
     archive,
     attachments,
     backends,
@@ -58,6 +59,7 @@ router.include_router(v3_pages.router)
 # here is HTTP; routes decorated ``expose_as_mcp_tool=True`` are also MCP
 # tools when the transport is mounted by the entry point.
 router.include_router(items.router)
+router.include_router(agent_rules.router)
 router.include_router(archive.router)
 router.include_router(attachments.router)
 router.include_router(pins.router)

@@ -18,6 +18,7 @@ from typing import Any, ClassVar
 import aiosqlite
 
 from notesmcp.adapters._sqlite_cache import SqliteCacheBase
+from notesmcp.cache._agent_rules import AgentRulesMixin
 from notesmcp.cache._aggregates import AggregatesMixin
 from notesmcp.cache._attachments import AttachmentsMixin
 from notesmcp.cache._catalog import CatalogMixin
@@ -54,6 +55,7 @@ _BLOCK_RE = re.compile(
 class UnifiedCache(
     AggregatesMixin,
     AttachmentsMixin,
+    AgentRulesMixin,
     PinsMixin,
     ProjectUpdatesMixin,
     PurgeMixin,

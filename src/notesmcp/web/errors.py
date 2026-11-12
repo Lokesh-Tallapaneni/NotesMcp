@@ -13,6 +13,7 @@ from notesmcp.core.errors import (
     BlockedByDependenciesError,
     ConflictError,
     CycleError,
+    HeldByRuleError,
     NotConfiguredError,
     NotFoundError,
     ReadOnlyError,
@@ -81,6 +82,7 @@ _DOMAIN_ERRORS: tuple[tuple[type[Any], Callable[[Any], dict[str, Any]]], ...] = 
     (AdapterError, _adapter_details),
     (ReadOnlyError, lambda exc: {"source": exc.source, "item_id": exc.item_id}),
     (NotConfiguredError, lambda exc: {"source": exc.source}),
+    (HeldByRuleError, lambda exc: {"rule": exc.rule}),
 )
 
 

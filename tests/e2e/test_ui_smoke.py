@@ -2187,3 +2187,45 @@ async def test_archive_deletes_for_good_only_after_the_typed_confirmation(seeded
     assert "Type DELETE exactly" in str(out["wrong_phrase"]) and out["still_there"] is True
     assert out["cancel_kept"] is True and out["purged"] is True
     assert "Type EMPTY ARCHIVE exactly" in str(out["case_sensitive"]) and out["emptied"] is True
+
+
+def _agent_rules_ui(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/agents")
+        deletes = page.get_by_label("Hold deletes and archives by agents")
+        deletes.wait_for()
+        out["defaults"] = [
+            page.get_by_label("Hold agent edits to synced items").is_checked(),
+            deletes.is_checked(),
+            page.get_by_label("Let agents create local notes freely").is_checked(),
+        ]
+        deletes.check()
+        page.locator(".toast.show", has_text="Rule on").wait_for()
+        page.reload()
+        page.get_by_label("Hold deletes and archives by agents").wait_for()
+        out["persisted"] = page.get_by_label("Hold deletes and archives by agents").is_checked()
+        page.route(
+            "**/api/agent-rules",
+            lambda route: (
+                route.fulfill(
+                    status=403, json={"code": "insufficient_scope", "message": "needs admin"}
+                )
+                if route.request.method == "POST"
+                else route.continue_()
+            ),
+        )
+        page.get_by_label("Hold deletes and archives by agents").uncheck()
+        page.locator("#rules-err", has_text="needs admin").wait_for()
+        out["rolled_back"] = page.get_by_label("Hold deletes and archives by agents").is_checked()
+        browser.close()
+    return out
+
+
+async def test_agent_rules_toggle_persist_and_roll_back_on_failure(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _agent_rules_ui(seeded))
+    assert out["defaults"] == [False, False, True]
+    assert out["persisted"] is True and out["rolled_back"] is True
