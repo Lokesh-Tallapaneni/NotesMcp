@@ -1331,3 +1331,59 @@ async def test_the_date_picker_reads_plain_dates_and_offers_a_calendar(seeded: S
     assert out["month"] == "March 2031" and out["next_month"] == "April 2031"
     assert out["picked"] == "2031-04-20" and out["after_escape"] == "2031-04-20"
     assert out["cleared"] is None
+
+
+def _no_access(seeded: Seeded) -> dict[str, object]:
+    out: dict[str, object] = {}
+    hdr = {"X-Requested-With": "NotesMCP"}
+    base = seeded.base_url
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=base)
+        page = ctx.new_page()
+        made = page.request.post(
+            f"{base}/api/items", data={"title": "Compliance 2026"}, headers=hdr
+        ).json()["id"]
+
+        def as_placeholder(route: Any) -> None:
+            body = route.fetch().json()
+            body.update(
+                placeholder=True,
+                status="placeholder",
+                source="azure",
+                external_id="900",
+                external_url="https://dev.azure.com/acme/_workitems/edit/900",
+            )
+            route.fulfill(json=body)
+
+        page.route(f"**/api/items/{made}/view", as_placeholder)
+        page.goto(f"{base}/item/{made}")
+        panel = page.locator("#no-access")
+        panel.wait_for()
+        out["text"] = panel.inner_text()
+        out["open_link"] = page.get_by_role("link", name="Open in Azure DevOps").get_attribute(
+            "href"
+        )
+        out["edit_hidden"] = not page.locator("#edit-body").is_visible()
+        page.get_by_role("button", name="Copy access request").click()
+        page.locator(".toast.show", has_text="Access request copied").wait_for()
+        out["clipboard"] = page.evaluate("navigator.clipboard.readText()")
+        page.unroute(f"**/api/items/{made}/view")
+        page.goto(f"{base}/item/{made}")
+        page.locator("#title").wait_for()
+        page.wait_for_timeout(400)
+        out["normal_panel"] = page.locator("#no-access").is_visible()
+        out["normal_edit"] = page.locator("#edit-body").is_visible()
+        browser.close()
+    return out
+
+
+async def test_an_unsynced_item_explains_why_and_offers_the_way_in(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _no_access(seeded))
+    text = str(out["text"])
+    assert "Compliance 2026" in text and "not synced" in text and "do not have access" in text
+    assert out["open_link"] == "https://dev.azure.com/acme/_workitems/edit/900"
+    assert out["edit_hidden"] is True
+    assert "Compliance 2026" in str(out["clipboard"]) and "Azure DevOps" in str(out["clipboard"])
+    assert out["normal_panel"] is False and out["normal_edit"] is True

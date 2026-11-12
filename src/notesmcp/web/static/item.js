@@ -15,6 +15,17 @@
 
   var SRC_TITLE = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
   var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", setup: "is not connected" };
+  function noAccess(view) {
+    var box = $("no-access"), on = !!view.placeholder;
+    box.hidden = !on;
+    document.querySelectorAll("#edit-body, #meta, #body-view, .titlebar .title-in, #tag-form").forEach(function (el) { el.hidden = on; });
+    if (!on) return;
+    var name = SRC_TITLE[view.source] || view.source;
+    var rels = view.relationships || {}, linked = (rels.children || []).length + (rels.waits_on || []).length + (rels.holds_up || []).length;
+    box.innerHTML = '<h2 class="h2" id="na-h">' + NM.esc(view.item.title) + ' <span class="meta">not synced</span></h2><p style="margin:8px 0 12px">This item belongs to something you do not sync from ' + NM.esc(name) + ', or you do not have access to it. ' + (linked ? "You can see the " + linked + " linked item" + (linked === 1 ? "" : "s") + " below." : "Nothing linked to it is visible here.") + "</p>" +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + (view.external_url ? '<a class="btn" href="' + NM.esc(view.external_url) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(name) + '</a>' : "") + '<button type="button" class="btn quiet" data-copy-request>Copy access request</button></div>';
+    box.setAttribute("data-request", "Please give me access to " + view.item.title + " (" + name + (view.external_id ? " " + view.external_id : "") + ").");
+  }
   function syncNote(view) {
     var box = $("sync-note");
     if (view.source === "local") { box.hidden = true; return; }
@@ -34,6 +45,7 @@
     $("title").value = it.title; $("title").disabled = !local;
     $("title-h").textContent = it.title;
     syncNote(v);
+    noAccess(v);
     var an = $("archived-note");
     an.hidden = !it.archived;
     an.innerHTML = it.archived ? '<span><b>Archived.</b> Hidden from views and search; this page is read only until you restore it.</span><button type="button" class="btn" data-do="restore">Restore</button>' : "";
@@ -119,6 +131,11 @@
     save({ add_tags: [t] });
   });
   document.addEventListener("click", function (e) {
+    if (e.target.closest("[data-copy-request]")) {
+      var text = $("no-access").getAttribute("data-request");
+      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("Clipboard is not available here"))).then(function () { NM.toast("Access request copied"); }).catch(function (err) { NM.toast(err.message); });
+      return;
+    }
     var btn = e.target.closest("#due-btn");
     if (!btn) return;
     NM.pickDate(btn, { value: v.item.due_at ? v.item.due_at.slice(0, 10) : "", writesTo: v.source === "local" ? "" : v.source }).then(function (c) {
