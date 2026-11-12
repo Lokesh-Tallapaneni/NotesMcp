@@ -1,30 +1,39 @@
 {% extends "shell.html" %}
 {% block content %}
 <header class="page-head">
-  <div><h1 class="page-title">Insights</h1><p class="page-sub" id="sub">Counts by source and project, and how work flows in and out.</p></div>
-  <div class="seg" id="range" role="group" aria-label="Range">
-    <button type="button" data-days="14" aria-pressed="true">14 days</button>
-    <button type="button" data-days="30" aria-pressed="false">30 days</button>
-    <button type="button" data-days="90" aria-pressed="false">90 days</button>
+  <div><h1 class="page-title">Insights</h1><p class="page-sub" id="sub">Group open work any way you like. Every number comes from the same open tasks.</p></div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <div class="seg" id="range" role="group" aria-label="Range">
+      <button type="button" data-days="28" aria-pressed="true">4 weeks</button>
+      <button type="button" data-days="90" aria-pressed="false">Quarter</button>
+    </div>
+    <button type="button" class="btn" id="export-csv">Export CSV</button>
   </div>
 </header>
-<div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
-  <section aria-labelledby="h-src"><div class="section-head" style="margin-top:0"><h2 class="h2" id="h-src">By source</h2></div><div id="by-source"></div></section>
-  <section aria-labelledby="h-prj"><div class="section-head" style="margin-top:0"><h2 class="h2" id="h-prj">By project</h2></div><div id="by-project"></div></section>
-</div>
-<section class="section" aria-labelledby="h-group">
-  <div class="section-head"><h2 class="h2" id="h-group">Group by</h2>
-    <div style="display:flex;gap:8px;align-items:center">
-      <select class="field" id="g1" aria-label="First dimension"><option>project</option><option>status</option><option>assignee</option><option>tag</option><option>source</option><option>due_week</option><option>created_month</option><option>done_week</option></select>
-      <select class="field" id="g2" aria-label="Second dimension"><option value="">then by…</option><option>status</option><option>project</option><option>assignee</option><option>tag</option><option>source</option><option>due_week</option></select>
-    </div></div>
-  <div id="group-out" style="overflow-x:auto"></div>
+<section class="panel" style="padding:16px 20px;margin:0 0 20px" aria-labelledby="h-open">
+  <div class="section-head" style="margin:0 0 12px"><h2 class="h2" id="h-open">Open work</h2>
+    <label class="meta" style="display:flex;gap:8px;align-items:center">Rows
+      <select class="field" id="g1" aria-label="Rows" style="height:32px"><option value="project">Project</option><option value="assignee">Assignee</option><option value="source">Source</option><option value="tag">Tag</option><option value="due_week">Due</option></select></label>
+  </div>
+  <div id="pivot" style="overflow-x:auto"></div>
+  <p class="meta" id="pivot-note" style="margin:12px 0 0">Shading shows count, not urgency.</p>
   <p id="group-err" class="due-over" role="alert"></p>
 </section>
-<section class="section" aria-labelledby="h-flow">
-  <div class="section-head"><h2 class="h2" id="h-flow">Created vs done</h2>
-    <div class="legend meta"><span><i class="sw" style="background:var(--line-strong)"></i>Created <b id="lg-c"></b></span><span><i class="sw" style="background:var(--ink)"></i>Done <b id="lg-d"></b></span></div></div>
-  <div id="flow" style="padding-top:12px"></div>
+<div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+  <section class="panel" style="padding:16px 20px" aria-labelledby="h-flow">
+    <div class="section-head" style="margin:0 0 8px"><h2 class="h2" id="h-flow">Created vs done</h2>
+      <div class="legend meta"><span><i class="sw" style="background:var(--line-strong)"></i>Created <b id="lg-c"></b></span><span><i class="sw" style="background:var(--ink)"></i>Done <b id="lg-d"></b></span></div></div>
+    <div id="flow" style="padding-top:12px"></div>
+    <p class="meta" id="flow-note"></p>
+  </section>
+  <section class="panel" style="padding:16px 20px" aria-labelledby="h-who">
+    <div class="section-head" style="margin:0 0 12px"><h2 class="h2" id="h-who">Who changed things this week</h2></div>
+    <div id="who"></div>
+  </section>
+</div>
+<section class="panel" style="padding:16px 20px;margin-top:20px" aria-labelledby="h-load">
+  <div class="section-head" style="margin:0 0 12px"><h2 class="h2" id="h-load">Workload by source</h2><a class="link meta" href="/sources">Source health</a></div>
+  <div id="load"></div>
 </section>
 {% endblock %}
 {% block scripts %}<script src="/static/insights.js?v={{ asset_v }}"></script>{% endblock %}
