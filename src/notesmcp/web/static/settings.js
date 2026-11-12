@@ -60,6 +60,16 @@
   }
 
   /* ---------------- keys ---------------- */
+  function confirmRevoke(label, prefix) {
+    var dlg = $("revoke-dialog");
+    dlg.innerHTML = '<h2 class="h2" style="font-size:18px">Revoke ' + NM.esc(label) + "'s key?</h2>" +
+      '<p class="meta" style="margin:8px 0 12px">Its next call fails straight away. Anything still using <span class="mono">' + NM.esc(prefix) + '</span> stops until it gets a new key. This cannot be undone.</p>' +
+      '<label style="display:grid;gap:4px"><span>Type <b>' + NM.esc(label) + '</b> to confirm</span><input class="field" id="revoke-type" autocomplete="off"></label>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button type="button" class="btn quiet" data-revoke-cancel>Cancel</button><button type="button" class="btn danger" data-revoke-go data-prefix="' + NM.esc(prefix) + '" disabled>Revoke key</button></div>';
+    $("revoke-type").addEventListener("input", function () { dlg.querySelector("[data-revoke-go]").disabled = this.value.trim() !== label; });
+    dlg.showModal();
+    $("revoke-type").focus();
+  }
   function keys() {
     return NM.api("/api/settings/api-keys").then(function (d) {
       var html = "";
@@ -70,7 +80,7 @@
         '<label style="display:grid;gap:4px">Expires in (days)<input class="field" name="days" type="number" min="1" style="width:110px"></label><button class="btn primary" type="submit">Create key</button></form>';
       html += d.keys.length ? '<table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
         var dead = k.revoked_at || k.expired;
-        return "<tr" + (dead ? ' style="opacity:.55"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? NM.esc(NM.day(k.expires_at)) : "never") + '</td><td style="text-align:right">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '">Revoke</button>') + "</td></tr>";
+        return "<tr" + (dead ? ' style="opacity:.55"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? NM.esc(NM.day(k.expires_at)) : "never") + '</td><td style="text-align:right">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
       }).join("") + "</tbody></table>" : '<div class="empty">No keys yet.</div>';
       pane.innerHTML = html;
     }).catch(fail);
@@ -105,7 +115,15 @@
     var t = e.target.closest("[data-tab]");
     if (t) { show(t.getAttribute("data-tab")); return; }
     var r = e.target.closest("[data-revoke]");
-    if (r) { NM.api("/api/settings/api-keys/" + r.getAttribute("data-revoke") + "/revoke", { body: {} }).then(function () { say("Key revoked."); return keys(); }).catch(fail); return; }
+    if (r) { confirmRevoke(r.getAttribute("data-label"), r.getAttribute("data-revoke")); return; }
+    var dlg = $("revoke-dialog");
+    if (e.target.closest("[data-revoke-cancel]") || e.target === dlg) { dlg.close(); return; }
+    if (e.target.closest("[data-revoke-go]")) {
+      var go = e.target.closest("[data-revoke-go]");
+      go.disabled = true;
+      NM.api("/api/settings/api-keys/" + go.getAttribute("data-prefix") + "/revoke", { body: {} }).then(function () { dlg.close(); say("Key revoked."); return keys(); }).catch(function (err) { go.disabled = false; dlg.close(); fail(err); });
+      return;
+    }
     var mm = e.target.closest("[data-mcp-mode]");
     if (mm) { mcpMode = mm.getAttribute("data-mcp-mode"); mcp(); return; }
     if (e.target.closest("[data-mcp-copy]")) {
