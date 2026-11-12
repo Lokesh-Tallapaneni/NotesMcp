@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from notesmcp.web.dates import format_human_date
+from notesmcp.services.dates import format_human_date
 
 NOW = datetime(2026, 11, 11, 12, 0, tzinfo=UTC)
 

@@ -23,8 +23,8 @@ async def item_view(svc: Any, item_id: str) -> dict[str, Any]:
     from notesmcp.core.ids import as_item_id
     from notesmcp.core.wikilinks import extract_wikilink_titles
     from notesmcp.operations.serialization import serialize_item, serialize_relationships
+    from notesmcp.services.markdown import render_markdown
     from notesmcp.sources._remote_attachments import remote_attachments
-    from notesmcp.web.markdown import render_markdown
 
     view = await svc.get_item(as_item_id(item_id))
     item = view.item

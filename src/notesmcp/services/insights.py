@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import ItemTally
 from notesmcp.core.models import ItemQuery
-from notesmcp.web.deps import WriteService
+from notesmcp.services.types import WriteService
 
 __all__ = ["DashboardAggregates", "dashboard_aggregates", "project_counts", "tag_counts"]
 

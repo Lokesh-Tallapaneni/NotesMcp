@@ -35,6 +35,7 @@ from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.api_key_middleware import build_api_key_gate, rate_limit_key
 from notesmcp.security.middleware import build_gate
 from notesmcp.security.settings_store import AppSettingsStore
+from notesmcp.services.types import WriteService
 from notesmcp.web import router as routes_main
 from notesmcp.web import state as app_state
 from notesmcp.web.api import API_PREFIX
@@ -42,7 +43,6 @@ from notesmcp.web.api import agents_ws as routes_agents_ws
 from notesmcp.web.api import settings as routes_settings_api
 from notesmcp.web.api.events import BG_CONCURRENCY
 from notesmcp.web.errors import register_error_handlers
-from notesmcp.web.guards import WriteService
 from notesmcp.web.pages import settings as routes_settings
 
 logger = logging.getLogger(__name__)
@@ -485,10 +485,10 @@ def create_app(
     # survive; javascript:, data:text/html:, vbscript:, file:, and unknown
     # schemes collapse to an empty string. Templates render `{{ url|safe_url }}`
     # into href attributes to close XSS via `javascript:foo()`.
-    from notesmcp.web.markdown import safe_url
+    from notesmcp.services.markdown import safe_url
 
     app.state.templates.env.filters["safe_url"] = safe_url
-    from notesmcp.web.dates import format_human_date
+    from notesmcp.services.dates import format_human_date
 
     display_tz = app.state.settings.display_timezone
     app.state.templates.env.filters["human_date"] = lambda value, with_time=False: (

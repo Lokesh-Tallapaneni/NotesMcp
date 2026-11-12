@@ -349,7 +349,7 @@ async def toggle_body_task(
     checked: Annotated[bool, Body(embed=True)],
 ) -> ItemResponse:
     """Set the Markdown task checkbox on a 0-based body line."""
-    from notesmcp.web.markdown import toggle_task_line
+    from notesmcp.services.markdown import toggle_task_line
 
     current = (await svc.get_item(as_item_id(item_id))).item
     updated = toggle_task_line(current.body, line, checked)

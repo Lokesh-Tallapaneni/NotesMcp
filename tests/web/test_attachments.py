@@ -10,7 +10,7 @@ import pytest
 from veloce import TestClient
 
 from notesmcp.security import api_keys as ak
-from notesmcp.web.api.attachments import MAX_ATTACHMENT_BYTES
+from notesmcp.services.attachments import MAX_ATTACHMENT_BYTES
 from tests.web.conftest import client  # noqa: F401
 
 HEADERS = {"X-Requested-With": "NotesMCP"}

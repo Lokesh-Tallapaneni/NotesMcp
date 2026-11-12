@@ -25,8 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
-from datetime import UTC, datetime, timedelta
+from dataclasses import asdict
 from typing import Annotated, Any
 
 from veloce import APIRouter, Body, Depends, JSONResponse, Request, Response
@@ -40,8 +39,8 @@ from notesmcp.operations.serialization import (
     serialize_sync_result,
 )
 from notesmcp.security.scope import require_scope
+from notesmcp.services import sources as service
 from notesmcp.web.api.events import _spawn_bg
-from notesmcp.web.dates import format_relative_time
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pagination import clip_limit, clip_offset
 from notesmcp.web.schemas import (
@@ -63,25 +62,6 @@ logger = logging.getLogger(__name__)
 # reflecting attacker-controlled data into the response.
 
 
-def _sniff_image_type(data: bytes) -> str | None:
-    """Return an image/* content-type for known magic bytes; None otherwise.
-
-    Deliberately omits SVG. SVG payloads served same-origin are an XSS vector
-    (inline ``<script>`` runs when the URL is opened directly or embedded via
-    ``<object>``), and any Azure-write-capable user can upload one. Treat
-    unrecognised payloads as ``application/octet-stream``.
-    """
-    if data[:8] == b"\x89PNG\r\n\x1a\n":
-        return "image/png"
-    if data[:3] == b"\xff\xd8\xff":
-        return "image/jpeg"
-    if data[:6] in (b"GIF87a", b"GIF89a"):
-        return "image/gif"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
-
-
 router = APIRouter(prefix="/sources", tags=["sources"])
 health_router = APIRouter(prefix="/health", tags=["sources"])
 routers = (router, health_router)
@@ -91,42 +71,6 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 # --- Browser / dashboard helpers -------------------------------------------
-
-
-def _age_label(secs: int | None) -> str | None:
-    if secs is None:
-        return None
-    return format_relative_time(datetime.now(UTC) - timedelta(seconds=secs))
-
-
-async def backend_status(service: Any) -> BackendStatusResponse:
-    """Header-icon state from the source cards alone: no dashboard build, no item queries."""
-    if not isinstance(service, AggregatorService):
-        return BackendStatusResponse(
-            state="local", label="Local · no sync needed", detail="local", last_sync_age=None
-        )
-    cards = [c for c in await service.list_sources() if c.is_remote]
-    unconfigured = [c for c in cards if c.unconfigured]
-    live = [c for c in cards if not c.unconfigured]
-    ages = [c.last_sync_age_secs for c in live if c.last_sync_age_secs is not None]
-    age = _age_label(min(ages)) if ages else None
-    setup = f"{len(unconfigured)} source{'s' if len(unconfigured) != 1 else ''} need setup"
-    failing = [c for c in live if c.health == "red"]
-    if failing:
-        state, label = "error", f"{len(failing)} source{'s' if len(failing) != 1 else ''} failing"
-    elif any(c.health == "amber" for c in live):
-        state, label = "stale", "Stale · data is old"
-    elif live:
-        state = "ok"
-        label = f"Synced {age} ago" if age else "Synced"
-        if unconfigured:
-            label += f" · {setup}"
-    elif unconfigured:
-        state, label = "setup", setup
-    else:
-        state, label = "local", "Local · no sync needed"
-    detail = ", ".join(c.name for c in live) or "local"
-    return BackendStatusResponse(state=state, label=label, detail=detail, last_sync_age=age)
 
 
 @health_router.get(
@@ -139,29 +83,13 @@ async def backend_status(service: Any) -> BackendStatusResponse:
 )
 async def health(agg: _Agg) -> HealthResponse:
     """Database and per-source health."""
-    async with agg.cache.connect() as conn:
-        await conn.execute("SELECT 1")
-    states: dict[str, str] = {}
-    for card in await agg.list_sources():
-        if not card.is_remote:
-            continue
-        if card.unconfigured:
-            states[card.name] = "not_configured"
-        else:
-            states[card.name] = {"red": "failing", "amber": "stale"}.get(card.health, "ok")
-    bad = any(s in {"failing", "stale"} for s in states.values())
-    return HealthResponse(
-        status="degraded" if bad else "ready",
-        database="ok",
-        sources=states,
-        not_configured=sorted(n for n, s in states.items() if s == "not_configured"),
-    )
+    return HealthResponse(**asdict(await service.health_report(agg)))
 
 
 @router.get("/backend-status")
 async def api_backend_status(request: Request) -> BackendStatusResponse:
     """Compact sync-status feed for the header icon on every page."""
-    return await backend_status(request.app.state.service)
+    return BackendStatusResponse(**asdict(await service.backend_status(request.app.state.service)))
 
 
 @router.get("")
@@ -182,50 +110,30 @@ async def api_list_sources(agg: _Agg) -> SourcesListResponse:
 async def azure_attachment(agg: _Agg, attachment_id: str) -> Response:
     """Stream an Azure DevOps work-item attachment with the configured PAT.
 
-    Embedded ``<img>`` tags in Azure descriptions get rewritten to this path
-    at ingestion. We re-issue the request with auth so the browser can
-    render images that would otherwise 401.
+    Embedded ``<img>`` tags in Azure descriptions get rewritten to this path at ingestion; the
+    request is re-issued with auth so the browser can render images that would otherwise 401.
     """
-    from notesmcp.sources.azure import AzureSource
-
-    agg.require_source("azure")
-    # Lightweight GUID validation — Azure attachment IDs are UUIDs.
-    if not re.fullmatch(
-        r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}",
-        attachment_id,
-    ):
+    try:
+        content, content_type = await service.fetch_azure_attachment(agg, attachment_id)
+    except service.InvalidAttachmentId:
         return JSONResponse(
-            {"code": "invalid_attachment_id", "message": "expected a UUID"},
-            status_code=400,
+            {"code": "invalid_attachment_id", "message": "expected a UUID"}, status_code=400
         )
-    source = agg.get_source("azure")
-    if not isinstance(source, AzureSource):
+    except service.AzureUnconfigured:
         return JSONResponse(
             {"code": "azure_unconfigured", "message": "azure source not configured"},
             status_code=503,
         )
-    try:
-        content, _content_type = await source.fetch_attachment(attachment_id)
-    except Exception:
-        logger.exception("azure_attachment_fetch_failed")
+    except service.AttachmentFetchFailed:
         return JSONResponse(
             {"code": "attachment_fetch_failed", "message": "upstream fetch failed"},
             status_code=502,
         )
-    # Azure returns `application/octet-stream` for most downloads, which
-    # browsers won't render in <img>. Sniff the well-known image magic bytes
-    # so embedded screenshots render inline; fall back to whatever Azure
-    # said. SVG is intentionally NOT sniffed — same-origin SVG with inline
-    # <script> is an XSS vector for any user who can write a work item.
-    resolved_type = _sniff_image_type(content) or "application/octet-stream"
-    # Defense-in-depth headers. CSP `sandbox` neutralises any script that
-    # somehow sneaks through (e.g. an SVG that bypasses sniffing because
-    # Azure mislabeled it); X-Content-Type-Options stops the browser from
-    # re-sniffing into something more permissive. `private` cache scope
-    # because the bytes are tied to the configured PAT.
+    # CSP `sandbox` neutralises any script that gets through; nosniff stops the browser
+    # re-sniffing into something more permissive; `private` because the bytes are tied to the PAT.
     return Response(
         body=content,
-        content_type=resolved_type,
+        content_type=content_type,
         headers={
             "Cache-Control": "private, max-age=3600",
             "Content-Security-Policy": "default-src 'none'; sandbox",
@@ -424,4 +332,4 @@ async def api_sync_rules(agg: _Agg) -> dict[str, Any]:
     }
 
 
-__all__ = ["_sniff_image_type", "router"]
+__all__ = ["router"]
