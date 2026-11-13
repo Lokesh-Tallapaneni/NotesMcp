@@ -44,7 +44,7 @@ from notesmcp.agents.messaging import (
 )
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
-from notesmcp.security.scope import require_scope
+from notesmcp.security.scope import current_actor, is_agent, require_scope
 from notesmcp.services import agents as service
 from notesmcp.web.deps import get_aggregator, get_cache_and_wake, get_event_publisher, get_identity
 from notesmcp.web.schemas import (
@@ -142,18 +142,22 @@ async def agent_send(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Your own agent identity: the API-key prefix other agents address you by, your "
-        "display name, and whether you have registered yet."
+        "display name, whether you have registered yet, your key's scope (read, write or "
+        "admin) and its kind (agent: your changes wait for the owner's review; person)."
     ),
 )
 async def agent_whoami(request: Request) -> AgentWhoamiResponse:
-    """The caller's prefix and registration state."""
+    """The caller's prefix, registration state, scope and key kind."""
     cache, _ = get_cache_and_wake(request)
     me = get_identity(request)
     match = next((a for a in await msg_list_agents(cache) if a.prefix == me), None)
+    actor = current_actor()
     return AgentWhoamiResponse(
         prefix=me,
         display_name=match.display_name if match else None,
         registered=match is not None,
+        scope=actor.scope if actor else "admin",
+        kind="agent" if is_agent(actor) else "person",
     )
 
 

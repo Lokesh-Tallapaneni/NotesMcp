@@ -15,6 +15,7 @@ from veloce import APIRouter, Body, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, ValidationError
+from notesmcp.security.scope import KINDS
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.settings import RotationRefused, build_security_settings, rotate_master_key
@@ -186,6 +187,7 @@ async def settings_keys_list(svc: _Agg) -> dict[str, Any]:
                 "prefix": k.prefix,
                 "label": k.label,
                 "scope": k.scope,
+                "kind": k.kind,
                 "created_at": k.created_at,
                 "last_used_at": k.last_used_at,
                 "expires_at": k.expires_at,
@@ -203,18 +205,23 @@ async def settings_keys_mint(
     label: Annotated[str, Body(embed=True)],
     scope: Annotated[str, Body(embed=True)] = "write",
     expires_days: Annotated[int | None, Body(None, embed=True)] = None,
+    kind: Annotated[str, Body(embed=True)] = "agent",
 ) -> dict[str, Any]:
     """Mint a key; the token is returned once and never stored in clear."""
     if not label.strip():
         raise ValidationError(field="label", reason="label is required")
+    if kind not in KINDS:
+        raise ValidationError(field="kind", reason="must be agent or person")
     if expires_days is not None and expires_days < 1:
         raise ValidationError(field="expires_days", reason="must be at least 1")
     expires_at = datetime.now(UTC) + timedelta(days=expires_days) if expires_days else None
     try:
-        minted = await key_service.mint(svc, label=label, scope=scope, expires_at=expires_at)
+        minted = await key_service.mint(
+            svc, label=label, scope=scope, expires_at=expires_at, kind=kind
+        )
     except ValueError as exc:
         raise ValidationError(field="scope", reason=str(exc)) from exc
-    return {"prefix": minted.prefix, "label": minted.label, "token": minted.token}
+    return {"prefix": minted.prefix, "label": minted.label, "token": minted.token, "kind": kind}
 
 
 @router.post("/api-keys/{prefix}/revoke")

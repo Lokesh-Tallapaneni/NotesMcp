@@ -22,7 +22,7 @@ from notesmcp.core.errors import (
 )
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.middleware import forbidden_response, session_expired_response
-from notesmcp.security.scope import ScopeError
+from notesmcp.security.scope import ScopeError, is_agent
 from notesmcp.services.guards import NotAggregatorError, UnknownSourceError
 from notesmcp.web import state as app_state
 
@@ -62,6 +62,7 @@ async def _log_refusal(request: Request, exc: ScopeError) -> None:
             actor_prefix=actor.prefix,
             actor_label=actor.label,
             request_id=None,
+            by_agent=is_agent(actor),
         )
     except Exception:
         logger.exception("refusal_log_failed", extra={"item_id": item_id})

@@ -133,7 +133,12 @@ def test_hold_synced_edits_holds_agents_on_synced_items_only(client: TestClient)
 
     assert asyncio.run(attempt(synced=True, actor=AGENT)) is True
     assert asyncio.run(attempt(synced=False, actor=AGENT)) is False
-    assert asyncio.run(attempt(synced=True, actor=Actor("local", "local", "admin"))) is False
+    assert (
+        asyncio.run(attempt(synced=True, actor=Actor("local", "local", "admin", kind="person")))
+        is False
+    )
     assert asyncio.run(attempt(synced=True, actor=None)) is False
+    phone = Actor(prefix="nmk_phone", label="my-phone", scope="write", kind="person")
+    assert asyncio.run(attempt(synced=True, actor=phone)) is False
     _set(client, "hold_synced_edits", False)
     assert asyncio.run(attempt(synced=True, actor=AGENT)) is False

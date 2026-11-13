@@ -105,6 +105,15 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Scope for --mint-key (default: write).",
     )
     parser.add_argument(
+        "--kind",
+        choices=("agent", "person"),
+        default="agent",
+        help=(
+            "Kind for --mint-key: agent (an AI tool; its changes wait for your review) or "
+            "person (an app you use yourself; changes apply directly). Default: agent."
+        ),
+    )
+    parser.add_argument(
         "--expires-days",
         type=_positive_days,
         default=None,
@@ -112,7 +121,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     if args.mint_key:
-        _run_mint_key(args.mint_key, args.scope, args.expires_days)
+        _run_mint_key(args.mint_key, args.scope, args.expires_days, args.kind)
     elif args.backup:
         _run_with_cache(lambda cache: cache.backup_to(Path(args.backup)))
         print(f"backup written to {args.backup}")
@@ -283,7 +292,9 @@ def _run_with_cache(action: Callable[[Any], Awaitable[None]]) -> None:
 # --- key minting ------------------------------------------------------------
 
 
-def _run_mint_key(label: str, scope: str = "write", expires_days: int | None = None) -> None:
+def _run_mint_key(
+    label: str, scope: str = "write", expires_days: int | None = None, kind: str = "agent"
+) -> None:
     """Mint an API key before the server is reachable from other devices."""
     from notesmcp.cache.unified import UnifiedCache
     from notesmcp.security import api_keys
@@ -299,7 +310,9 @@ def _run_mint_key(label: str, scope: str = "write", expires_days: int | None = N
                 else None
             )
             return (
-                await api_keys.mint(cache, label=label, scope=scope, expires_at=expires_at)
+                await api_keys.mint(
+                    cache, label=label, scope=scope, expires_at=expires_at, kind=kind
+                )
             ).token
         finally:
             await cache.close()

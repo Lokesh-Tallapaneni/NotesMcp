@@ -19,6 +19,7 @@ from typing import Any, Final, Literal, TypeVar
 from notesmcp.core.errors import NotesMCPError
 
 __all__ = [
+    "KINDS",
     "SCOPES",
     "Actor",
     "ScopeError",
@@ -26,6 +27,7 @@ __all__ = [
     "current_actor",
     "current_request_id",
     "guard_methods",
+    "is_agent",
     "require_scope",
     "requires_scope",
 ]
@@ -33,6 +35,8 @@ __all__ = [
 Scope = Literal["read", "write", "admin"]
 SCOPES: Final[tuple[str, ...]] = ("read", "write", "admin")
 _RANK: Final[dict[str, int]] = {name: i for i, name in enumerate(SCOPES)}
+# Who holds a key: an AI tool (its changes wait for review) or the owner on another device.
+KINDS: Final[tuple[str, ...]] = ("agent", "person")
 
 
 class ScopeError(NotesMCPError):
@@ -53,6 +57,7 @@ class Actor:
     label: str
     scope: str
     request_id: str | None = None
+    kind: str = "agent"
 
 
 _ACTOR: ContextVar[Actor | None] = ContextVar("notesmcp_actor", default=None)
@@ -60,6 +65,14 @@ _ACTOR: ContextVar[Actor | None] = ContextVar("notesmcp_actor", default=None)
 
 def current_actor() -> Actor | None:
     return _ACTOR.get()
+
+
+def is_agent(actor: Actor | None) -> bool:
+    """Whether ``actor`` is an AI agent, whose changes are reviewed and held by agent rules.
+
+    No actor means the server itself (background sync, in-process use), never an agent.
+    """
+    return actor is not None and actor.kind == "agent"
 
 
 @contextmanager

@@ -48,20 +48,17 @@ async def activity_feed(
     limit = max(1, min(limit, MAX_FEED_ROWS))
     since = datetime.now(UTC) - timedelta(days=max(1, min(days, 365)))
     rows = await agg.cache.list_changes(limit=limit + 1, offset=max(0, offset), since=since)
-    human = set(agg.cache.HUMAN_ACTORS)
     return {
         "has_more": len(rows) > limit,
         "events": [
             {
                 **_change_row(r),
-                "is_agent": r["actor_prefix"] not in human,
+                "is_agent": bool(r["by_agent"]),
                 "diff": json.loads(r["diff"]) if r["diff"] else None,
                 "review": r["review_state"],
                 "refused": str(r["op"]).startswith("refused:"),
                 "needed": _refused_scope(str(r["op"])),
-                "revertable": bool(r["diff"])
-                and r["reviewed_at"] is None
-                and r["actor_prefix"] not in human,
+                "revertable": bool(r["diff"]) and r["reviewed_at"] is None and bool(r["by_agent"]),
             }
             for r in rows[:limit]
         ],

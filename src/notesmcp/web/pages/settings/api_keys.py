@@ -53,10 +53,13 @@ async def api_keys_post(
             status_code=400,
         )
     scope = str(form.get("scope") or "write")
+    kind = str(form.get("kind") or "agent")
     days_raw = str(form.get("expires_days") or "").strip()
     try:
         expires_at = datetime.now(UTC) + timedelta(days=int(days_raw)) if days_raw else None
-        minted = await key_service.mint(svc, label=label, scope=scope, expires_at=expires_at)
+        minted = await key_service.mint(
+            svc, label=label, scope=scope, expires_at=expires_at, kind=kind
+        )
     except ValueError as exc:
         keys = await key_service.list_keys(svc)
         return templates.TemplateResponse(

@@ -49,7 +49,12 @@ from notesmcp.core.models import (
 )
 from notesmcp.core.relationships import Graph, Node, would_create_parent_cycle
 from notesmcp.core.wikilinks import extract_wikilink_titles
-from notesmcp.security.scope import current_actor, current_request_id, guard_methods
+from notesmcp.security.scope import (
+    current_actor,
+    current_request_id,
+    guard_methods,
+    is_agent,
+)
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
@@ -204,6 +209,7 @@ async def _record_change(
         actor_prefix=actor.prefix if actor else "system",
         actor_label=actor.label if actor else "system",
         request_id=current_request_id(),
+        by_agent=is_agent(actor),
         diff=diff,
     )
 

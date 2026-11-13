@@ -75,7 +75,12 @@ async def test_upgrade_from_schema_9_keeps_data_and_adds_the_new_features(tmp_pa
         await upgraded.set_sync_checkpoint("github:acme/web", "2026-01-02T00:00:00Z")
         assert await upgraded.get_sync_checkpoint("github:acme/web") == "2026-01-02T00:00:00Z"
         await upgraded.record_item_change(
-            item_id="i1", op="update_item", actor_prefix="p", actor_label="l", request_id="r"
+            item_id="i1",
+            op="update_item",
+            actor_prefix="p",
+            actor_label="l",
+            request_id="r",
+            by_agent=True,
         )
         assert (await upgraded.list_item_changes("i1"))[0]["actor_label"] == "l"
     finally:

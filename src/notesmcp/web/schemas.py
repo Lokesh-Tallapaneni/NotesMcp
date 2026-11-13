@@ -300,6 +300,8 @@ class AgentWhoamiResponse(BaseModel):
     prefix: str
     display_name: str | None
     registered: bool
+    scope: str
+    kind: str
 
 
 class AgentBroadcastResponse(BaseModel):

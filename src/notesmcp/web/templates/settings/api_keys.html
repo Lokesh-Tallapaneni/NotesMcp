@@ -202,6 +202,13 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
       </select>
     </div>
     <div class="field">
+      <label for="ak-kind">Kind</label>
+      <select id="ak-kind" name="kind">
+        <option value="agent" selected>Agent: an AI tool; its changes wait for your review</option>
+        <option value="person">Person: an app you use yourself, like your phone; changes apply directly</option>
+      </select>
+    </div>
+    <div class="field">
       <label for="ak-days">Expires in (days)</label>
       <input id="ak-days" name="expires_days" type="number" min="1" placeholder="never">
     </div>
@@ -224,6 +231,7 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
         <th>State</th>
         <th>Label</th>
         <th>Scope</th>
+        <th>Kind</th>
         <th>Expires</th>
         <th>Prefix</th>
         <th>Created</th>
@@ -243,6 +251,7 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
         </td>
         <td class="label">{{ k.label }}</td>
         <td>{{ k.scope }}</td>
+        <td>{{ k.kind }}</td>
         <td class="{% if not k.expires_at %}muted{% endif %}">{% if k.expires_at %}{{ k.expires_at[:10] }}{% if k.is_expired %} (expired){% endif %}{% else %}never{% endif %}</td>
         <td class="prefix">{{ k.prefix }}</td>
         <td>{{ k.created_at[:19].replace('T', ' ') }}</td>
