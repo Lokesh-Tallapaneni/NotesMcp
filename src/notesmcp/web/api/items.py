@@ -179,8 +179,9 @@ async def get_item_relationships(
         "Capture a new item (note or task). If 'title' is omitted, it is "
         "derived from the first non-empty line of 'body'. Tags are auto-"
         "created by name (lowercased, dash-case). Pass 'idempotency_key' (any unique string) so "
-        "a retried call returns the same item instead of creating a duplicate. Returns the "
-        "created item."
+        "a retried call returns the same item instead of creating a duplicate; keys are "
+        "remembered for NOTESMCP_IDEMPOTENCY_TTL_DAYS (default 30 days), and reusing one with "
+        "different content is refused with 409. Returns the created item."
     ),
 )
 async def add_item(

@@ -9,8 +9,10 @@ from veloce import APIRouter, Body, Depends
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ProjectId, as_project_id
+from notesmcp.core.models import Project
 from notesmcp.operations.serialization import serialize_project
 from notesmcp.services import projects as projects_service
+from notesmcp.services.guards import require_aggregator
 from notesmcp.services.pagination import clip_limit, clip_offset, paged_window
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import OkResponse, ProjectResponse, ProjectsListResponse
@@ -68,9 +70,22 @@ async def create_project(
     svc: Annotated[WriteService, Depends(get_service)],
     name: Annotated[str, Body(embed=True)],
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ProjectResponse:
-    """Create a project, optionally nested under ``parent_id``."""
-    return serialize_project(await svc.create_project(name, as_project_id(parent_id)))
+    """Create a project; a repeated ``idempotency_key`` returns the project the first call made."""
+    return serialize_project(
+        await _create_project(svc, name, as_project_id(parent_id), idempotency_key)
+    )
+
+
+async def _create_project(
+    svc: WriteService, name: str, parent: ProjectId | None, idempotency_key: str | None
+) -> Project:
+    if idempotency_key is None:
+        return await svc.create_project(name, parent)
+    return await require_aggregator(svc, what="idempotency_key").create_project(
+        name, parent, idempotency_key=idempotency_key
+    )
 
 
 # HTTP-only (folded into manage_project on the MCP surface).
@@ -113,7 +128,9 @@ async def archive_project(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Create, rename, move, or archive a project via one tool.\n"
-        "- action=create: requires name; optional parent_id to nest\n"
+        "- action=create: requires name; optional parent_id to nest; optional idempotency_key "
+        "(any unique string) makes a retried create return the same project, and reusing it "
+        "with a different name or parent is refused with 409\n"
         "- action=rename: requires project_id and name\n"
         '- action=move: needs project_id; parent_id re-parents (omit/"" = root)\n'
         "- action=archive: requires project_id; items remain but hide from default reads\n"
@@ -127,6 +144,7 @@ async def manage_project(
     name: Annotated[str | None, Body(None, embed=True)] = None,
     parent_id: Annotated[str | None, Body(None, embed=True)] = None,
     clear_parent: Annotated[bool, Body(False, embed=True)] = False,
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ProjectResponse | OkResponse:
     """Consolidated project verb (create/rename/move/archive stay HTTP-only)."""
     # Empty string on parent_id = root, as the tool description promises.
@@ -140,7 +158,9 @@ async def manage_project(
         if not name:
             raise ValidationError(field="name", reason="required for action=create")
         parent = None if (parent_id is None or clear_parent) else as_project_id(parent_id)
-        return serialize_project(await svc.create_project(name, parent))
+        return serialize_project(await _create_project(svc, name, parent, idempotency_key))
+    if idempotency_key is not None:
+        raise ValidationError(field="idempotency_key", reason="only applies to action=create")
     if not project_id:
         raise ValidationError(field="project_id", reason=f"required for action={action}")
     pid = ProjectId(project_id)
