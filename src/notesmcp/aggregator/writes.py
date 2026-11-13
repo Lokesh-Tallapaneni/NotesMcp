@@ -95,7 +95,7 @@ def _fingerprint(fields: dict[str, Any]) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def item_request_hash(
+def _item_request_hash(
     *,
     title: str | None,
     body: str | None,
@@ -119,7 +119,7 @@ def item_request_hash(
     )
 
 
-def project_request_hash(*, name: str, parent_id: ProjectId | None) -> str:
+def _project_request_hash(*, name: str, parent_id: ProjectId | None) -> str:
     """Fingerprint of a project create; surrounding whitespace in the name does not count."""
     return _fingerprint(
         {"name": name.strip(), "parent_id": str(parent_id) if parent_id is not None else None}
@@ -453,7 +453,8 @@ class WritesCollaborator:
                 snoozed_until=snoozed_until,
             )
         key = validate_idempotency_key(idempotency_key)
-        request_hash = item_request_hash(
+        tags = tuple(tags)
+        request_hash = _item_request_hash(
             title=title,
             body=body,
             project_id=project_id,
@@ -1173,7 +1174,7 @@ class WritesCollaborator:
         if idempotency_key is None:
             return await self._create_project(name, parent_id)
         key = validate_idempotency_key(idempotency_key)
-        request_hash = project_request_hash(name=name, parent_id=parent_id)
+        request_hash = _project_request_hash(name=name, parent_id=parent_id)
         async with self._lock(LOCAL_SOURCE):
             seen = await self._replayed_target("project", key, request_hash)
             if seen is not None:

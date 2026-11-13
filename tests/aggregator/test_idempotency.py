@@ -219,3 +219,8 @@ async def test_purging_an_archived_item_forgets_its_key(svc: AggregatorService) 
     await svc.archive_item(item.id)
     await svc.cache.delete_archived_items([str(item.id)])
     assert (await svc.add_item(title="x", idempotency_key="k")).id != item.id
+
+
+async def test_tags_given_as_a_generator_reach_the_item(svc: AggregatorService) -> None:
+    item = await svc.add_item(title="g", tags=(t for t in ["x", "y"]), idempotency_key="gen")
+    assert len(item.tag_ids) == 2
