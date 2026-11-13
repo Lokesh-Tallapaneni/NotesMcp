@@ -68,7 +68,7 @@
       "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="height:28px;width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" +
       (v.project_name ? "<div><dt>Project</dt><dd>" + NM.esc(v.project_name) + "</dd></div>" : "") +
       "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>";
-    $("saved").textContent = v.last_changed ? "Last changed by " + v.last_changed.actor + " " + NM.ago(v.last_changed.at) : "";
+    $("saved").textContent = v.last_changed ? "Last changed by " + (v.last_changed.actor === "local" || v.last_changed.actor === "system" ? "you" : v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
     $("body-view").innerHTML = v.rendered_body || '<p class="muted">No notes yet.</p>';
     $("edit-body").hidden = !local;
 

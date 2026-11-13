@@ -22,7 +22,7 @@
     var tot = { overdue: 0, waiting: 0, open: 0, total: 0 };
     var body = list.map(function (m) {
       COLS.forEach(function (c) { tot[c[0]] += m[c[0]]; }); tot.total += m.total;
-      return "<tr><td>" + NM.esc(m.name) + "</td>" + COLS.map(function (c) {
+      return "<tr><td>" + NM.esc(label === "Source" ? NM.srcName(m.name) : m.name) + "</td>" + COLS.map(function (c) {
         var n = m[c[0]];
         return '<td class="num">' + (n ? '<span style="display:block;padding:4px 8px;border-radius:4px;background:color-mix(in srgb,var(--ink) ' + Math.round(8 + 14 * n / max) + '%,transparent)">' + n + "</span>" : '<span class="meta" aria-label="0">·</span>') + "</td>";
       }).join("") + '<td class="num"><b>' + m.total + "</b></td></tr>";
@@ -40,7 +40,7 @@
       var list = pivot(d.rows);
       var max = list.length ? list[0].total : 1;
       $("load").innerHTML = list.length ? list.map(function (m) {
-        return '<div style="display:grid;grid-template-columns:140px 1fr 40px;gap:12px;align-items:center;padding:8px 0"><span>' + NM.esc(m.name) + '</span><div class="bar" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready" style="display:flex;overflow:hidden">' + COLS.map(function (c) { return m[c[0]] ? '<i style="width:' + (m[c[0]] / max * 100) + "%;background:" + STATUS_COLOR[c[0]] + '"></i>' : ""; }).join("") + '</div><b class="num">' + m.total + "</b></div>";
+        return '<div style="display:grid;grid-template-columns:140px 1fr 40px;gap:12px;align-items:center;padding:8px 0"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready" style="display:flex;overflow:hidden">' + COLS.map(function (c) { return m[c[0]] ? '<i style="width:' + (m[c[0]] / max * 100) + "%;background:" + STATUS_COLOR[c[0]] + '"></i>' : ""; }).join("") + '</div><b class="num">' + m.total + "</b></div>";
       }).join("") : '<div class="empty">No open tasks yet.</div>';
     }).catch(function (e) { $("load").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</div>"; });
   }

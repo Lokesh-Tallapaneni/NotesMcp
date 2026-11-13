@@ -58,6 +58,29 @@ FROM items i
 """
 
 
+_MARK_OPEN, _MARK_CLOSE = "\x02", "\x03"
+_LINK = re.compile(r"!?\[([^\]\x02\x03]*)\]\([^)]*\)")
+_TASK_BOX = re.compile(r"\[[ xX]\]\s*")
+_HEADING_OR_BULLET = re.compile(r"(?m)^\s*(?:#{1,6}\s*|[-*+]\s+|\d+\.\s+|>\s*)")
+_EMPHASIS = re.compile(r"\*\*|__|~~|`")
+
+
+def tidy_snippet(raw: str) -> str:
+    """Plain text with the matched words wrapped in ``[``/``]``.
+
+    The index stores Markdown, so headings, bullets, task boxes and links are removed first;
+    the matches are marked with control characters while that happens and only turned into
+    brackets at the end, so a ``[x]`` task box can never be mistaken for a highlight.
+    """
+    text = _LINK.sub(r"\1", raw)
+    text = _TASK_BOX.sub("", text)
+    text = _HEADING_OR_BULLET.sub("", text)
+    text = _EMPHASIS.sub("", text)
+    text = text.replace("[", "").replace("]", "")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text.replace(_MARK_OPEN, "[").replace(_MARK_CLOSE, "]")
+
+
 class SearchMixin:
     """Full-text index maintenance and ranked search."""
 
@@ -162,7 +185,7 @@ class SearchMixin:
             return [(r, "") for r in rows]
         conn = self._require_conn()
         sql = (
-            "SELECT items.*, snippet(items_search, -1, '[', ']', ' ', 12) AS _snippet "
+            "SELECT items.*, snippet(items_search, -1, char(2), char(3), ' ', 12) AS _snippet "
             "FROM items_search JOIN items ON items.rowid = items_search.rowid "
             "WHERE items_search MATCH ? AND items.archived = 0 AND items.is_placeholder = 0"
         )
@@ -191,7 +214,7 @@ class SearchMixin:
                 out: list[tuple[dict[str, Any], str]] = []
                 async for row in cur:
                     d = dict(row)
-                    snip = str(d.pop("_snippet", "") or "")
+                    snip = tidy_snippet(str(d.pop("_snippet", "") or ""))
                     out.append((d, snip))
                 return out
         except sqlite3.OperationalError:  # pragma: no cover - sanitizer guards
