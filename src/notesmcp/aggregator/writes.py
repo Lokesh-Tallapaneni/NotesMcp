@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._row import (
@@ -81,6 +82,48 @@ def validate_idempotency_key(key: str) -> str:
     if not cleaned or len(cleaned) > 200:
         raise ValidationError(field="idempotency_key", reason="must be 1-200 characters")
     return cleaned
+
+
+def _instant(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return (value.astimezone(UTC) if value.tzinfo else value).isoformat()
+
+
+def _fingerprint(fields: dict[str, Any]) -> str:
+    canonical = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def item_request_hash(
+    *,
+    title: str | None,
+    body: str | None,
+    project_id: ProjectId | None,
+    tags: Iterable[str],
+    is_task: bool,
+    due_at: datetime | None,
+    snoozed_until: datetime | None,
+) -> str:
+    """Fingerprint of an item create; title whitespace, tag case and tag order do not count."""
+    return _fingerprint(
+        {
+            "title": (title or "").strip(),
+            "body": body or "",
+            "project_id": str(project_id) if project_id is not None else None,
+            "tags": sorted({normalize_tag_name(t) for t in tags}),
+            "is_task": is_task,
+            "due_at": _instant(due_at),
+            "snoozed_until": _instant(snoozed_until),
+        }
+    )
+
+
+def project_request_hash(*, name: str, parent_id: ProjectId | None) -> str:
+    """Fingerprint of a project create; surrounding whitespace in the name does not count."""
+    return _fingerprint(
+        {"name": name.strip(), "parent_id": str(parent_id) if parent_id is not None else None}
+    )
 
 
 # Item operations whose first argument is the item id unless noted in _ITEM_ARG.
@@ -232,12 +275,14 @@ class WritesCollaborator:
         clock: Clock,
         locks: LockRegistry,
         sync: SyncCollaborator,
+        idempotency_ttl: timedelta,
     ) -> None:
         self._cache = cache
         self._sources = sources
         self._clock = clock
         self._locks = locks
         self._sync = sync
+        self._idempotency_ttl = idempotency_ttl
 
     # --- row-write helpers ---------------------------------------------
 
@@ -306,6 +351,31 @@ class WritesCollaborator:
                 f"(updated_at is {current.isoformat() if current else 'unknown'}); "
                 "re-read and retry"
             )
+
+    async def _replayed_target(self, kind: str, key: str, request_hash: str) -> str | None:
+        """Id a live earlier create with this key made; a reuse with other input is refused."""
+        record = await self._cache.get_idempotency_record(
+            kind=kind, key=key, not_before=self._clock() - self._idempotency_ttl
+        )
+        if record is None:
+            return None
+        if record.request_hash is not None and record.request_hash != request_hash:
+            raise ConflictError(
+                f"idempotency_key {key!r} was already used for a different {kind} request; "
+                f"send a new key to create another {kind}"
+            )
+        return record.target_id
+
+    async def _remember_key(self, kind: str, key: str, target_id: str, request_hash: str) -> None:
+        now = self._clock()
+        await self._cache.record_idempotency_key(
+            kind=kind,
+            key=key,
+            target_id=target_id,
+            request_hash=request_hash,
+            now=now,
+            expire_before=now - self._idempotency_ttl,
+        )
 
     async def _require_item(self, item_id: str) -> dict[str, Any]:
         row = await self._cache.get_item_row(item_id)
@@ -383,8 +453,17 @@ class WritesCollaborator:
                 snoozed_until=snoozed_until,
             )
         key = validate_idempotency_key(idempotency_key)
+        request_hash = item_request_hash(
+            title=title,
+            body=body,
+            project_id=project_id,
+            tags=tags,
+            is_task=is_task,
+            due_at=due_at,
+            snoozed_until=snoozed_until,
+        )
         async with self._lock(LOCAL_SOURCE):
-            seen = await self._cache.get_idempotent_item_id(key)
+            seen = await self._replayed_target("item", key, request_hash)
             if seen is not None:
                 row = await self._cache.get_item_row(seen)
                 if row is not None:
@@ -398,9 +477,7 @@ class WritesCollaborator:
                 due_at=due_at,
                 snoozed_until=snoozed_until,
             )
-            await self._cache.record_idempotency_key(
-                key=key, item_id=str(item.id), now=self._clock()
-            )
+            await self._remember_key("item", key, str(item.id), request_hash)
             return item
 
     async def _add_item(
@@ -1086,7 +1163,28 @@ class WritesCollaborator:
 
     # --- projects -------------------------------------------------------
 
-    async def create_project(self, name: str, parent_id: ProjectId | None = None) -> Project:
+    async def create_project(
+        self,
+        name: str,
+        parent_id: ProjectId | None = None,
+        *,
+        idempotency_key: str | None = None,
+    ) -> Project:
+        if idempotency_key is None:
+            return await self._create_project(name, parent_id)
+        key = validate_idempotency_key(idempotency_key)
+        request_hash = project_request_hash(name=name, parent_id=parent_id)
+        async with self._lock(LOCAL_SOURCE):
+            seen = await self._replayed_target("project", key, request_hash)
+            if seen is not None:
+                row = await self._cache.get_project_row(seen)
+                if row is not None:
+                    return row_to_project(row)
+            project = await self._create_project(name, parent_id)
+            await self._remember_key("project", key, str(project.id), request_hash)
+            return project
+
+    async def _create_project(self, name: str, parent_id: ProjectId | None) -> Project:
         if not name.strip():
             raise ValidationError(field="name", reason="must not be empty")
         if parent_id is not None:
