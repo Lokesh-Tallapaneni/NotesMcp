@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
@@ -15,7 +14,7 @@ from notesmcp.services._shared import (
 
 async def graph_view(agg: AggregatorService) -> dict[str, Any]:
     """Every live item with its parent and status, plus dependency edges (Tree and Map pages)."""
-    now = datetime.now(UTC)
+    now = agg.local_day.now()
     rows, edges, graph = await agg.relationship_snapshot()
     nodes = []
     for r in rows:

@@ -19,7 +19,7 @@ import aiosqlite
 
 from notesmcp.adapters._sqlite_cache import SqliteCacheBase
 from notesmcp.cache._agent_rules import AgentRulesMixin
-from notesmcp.cache._aggregates import AggregatesMixin
+from notesmcp.cache._aggregates import AggregatesMixin, register_time_functions
 from notesmcp.cache._attachments import AttachmentsMixin
 from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
@@ -78,6 +78,10 @@ class UnifiedCache(
     def __init__(self, *, path: str) -> None:
         super().__init__(path=Path(path))
         self._change_writes = 0
+
+    async def open(self) -> None:
+        await super().open()
+        await register_time_functions(self._require_conn())
 
     async def migrate(self) -> None:
         await self._align_legacy_unified_columns()

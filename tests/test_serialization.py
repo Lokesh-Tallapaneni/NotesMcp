@@ -19,6 +19,7 @@ from notesmcp.aggregator.service import (
     BulkResult,
     BulkSkip,
 )
+from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
 from notesmcp.operations.serialization import (
     serialize_agent_context,
@@ -30,7 +31,7 @@ from notesmcp.web.schemas import ItemQueryRequest
 
 
 def _to_domain(payload: dict) -> tuple:
-    return ItemQueryRequest(**payload).to_domain()
+    return ItemQueryRequest(**payload).to_domain(LocalDay())
 
 
 def _empty_counts() -> AgentContextCounts:

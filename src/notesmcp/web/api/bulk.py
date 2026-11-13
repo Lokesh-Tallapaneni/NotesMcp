@@ -40,8 +40,8 @@ async def bulk_snooze(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
 ) -> BulkResultResponse:
     """Snooze every item matching `query` until `until`. Skips read-only items per-item."""
-    when = require_when("until", body.until)
-    q, source = body.query.to_domain()
+    when = require_when("until", body.until, day=svc.local_day)
+    q, source = body.query.to_domain(svc.local_day)
     result = await svc.bulk_snooze(query=q, until=when, source=source)
     return serialize_bulk_result(result)
 
@@ -53,7 +53,7 @@ async def bulk_archive(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
 ) -> BulkResultResponse:
     """Archive every item matching `query`. Skips read-only items per-item."""
-    q, source = body.query.to_domain()
+    q, source = body.query.to_domain(svc.local_day)
     result = await svc.bulk_archive(query=q, source=source)
     return serialize_bulk_result(result)
 
@@ -65,7 +65,7 @@ async def bulk_tag(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
 ) -> BulkResultResponse:
     """Add and/or remove tags on every item matching `query`. Skips read-only items per-item."""
-    q, source = body.query.to_domain()
+    q, source = body.query.to_domain(svc.local_day)
     result = await svc.bulk_tag(
         query=q,
         add=tuple(body.add or ()),
@@ -104,20 +104,24 @@ async def bulk_apply(
     project_id: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> BulkResultResponse:
     """Consolidated bulk action (bulk_archive/snooze/tag stay HTTP-only)."""
-    q, source = query.to_domain()
+    q, source = query.to_domain(svc.local_day)
     if action == "archive":
         result = await svc.bulk_archive(query=q, source=source)
     elif action == "snooze":
         if not until:
             raise ValidationError(field="until", reason="required for action=snooze")
-        result = await svc.bulk_snooze(query=q, until=require_when("until", until), source=source)
+        result = await svc.bulk_snooze(
+            query=q, until=require_when("until", until, day=svc.local_day), source=source
+        )
     elif action == "complete":
         result = await svc.bulk_complete(query=q, source=source)
     elif action == "move":
         result = await svc.bulk_move(query=q, project_id=as_project_id(project_id), source=source)
     elif action == "set_due":
         result = await svc.bulk_set_due(
-            query=q, due=require_when("until", until) if until else None, source=source
+            query=q,
+            due=require_when("until", until, day=svc.local_day) if until else None,
+            source=source,
         )
     else:  # action == "tag" — Literal narrows the exhaustive set.
         if not add and not remove:

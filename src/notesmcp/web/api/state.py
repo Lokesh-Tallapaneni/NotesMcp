@@ -26,7 +26,9 @@ async def set_due(
 ) -> ItemResponse:
     """Set or clear an item's due date."""
     # parse_when(None) → None is the documented clear-due semantics
-    return serialize_item(await svc.set_due(as_item_id(item_id), parse_when(due)))
+    return serialize_item(
+        await svc.set_due(as_item_id(item_id), parse_when(due, day=svc.local_day))
+    )
 
 
 # HTTP-only (folded into update_item on the MCP surface).

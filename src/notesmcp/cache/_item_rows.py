@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import aiosqlite
 
-from notesmcp.cache._types import search_filters_sql
+from notesmcp.cache._types import instant, search_filters_sql, utc_iso
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 
 Projection = Literal["row", "title", "count"]
@@ -76,25 +76,28 @@ class ItemRowsMixin:
                 "(SELECT id FROM projects WHERE archived = 1))"
             )
         if not include_snoozed:
-            wheres.append("(snoozed_until IS NULL OR snoozed_until <= ?)")
-            params.append(datetime.now(UTC).isoformat())
+            wheres.append(f"(snoozed_until IS NULL OR {instant('snoozed_until')} <= julianday(?))")
+            params.append(utc_iso(datetime.now(UTC)))
         if project_id is not None:
             wheres.append("project_id = ?")
             params.append(project_id)
         if no_project:
             wheres.append("project_id IS NULL")
         if snoozed_between is not None:
-            wheres.append("snoozed_until >= ? AND snoozed_until < ?")
-            params.extend(t.isoformat() for t in snoozed_between)
+            wheres.append(
+                f"{instant('snoozed_until')} >= julianday(?) "
+                f"AND {instant('snoozed_until')} < julianday(?)"
+            )
+            params.extend(utc_iso(t) for t in snoozed_between)
         if created_after is not None:
             wheres.append("created_at >= ?")
-            params.append(created_after.isoformat())
+            params.append(utc_iso(created_after))
         if done_after is not None:
             wheres.append("done_at >= ?")
-            params.append(done_after.isoformat())
+            params.append(utc_iso(done_after))
         if updated_before is not None:
             wheres.append("updated_at < ?")
-            params.append(updated_before.isoformat())
+            params.append(utc_iso(updated_before))
         if is_task is not None:
             wheres.append("is_task = ?")
             params.append(int(is_task))
@@ -102,11 +105,11 @@ class ItemRowsMixin:
             wheres.append("done = ?")
             params.append(int(done))
         if due_before is not None:
-            wheres.append("due_at < ?")
-            params.append(due_before.isoformat())
+            wheres.append(f"{instant('due_at')} < julianday(?)")
+            params.append(utc_iso(due_before))
         if due_after is not None:
-            wheres.append("due_at >= ?")
-            params.append(due_after.isoformat())
+            wheres.append(f"{instant('due_at')} >= julianday(?)")
+            params.append(utc_iso(due_after))
         if has_due is not None:
             wheres.append("due_at IS NOT NULL" if has_due else "due_at IS NULL")
         if tag_ids:

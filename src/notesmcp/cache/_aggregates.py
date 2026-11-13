@@ -6,12 +6,31 @@ import logging
 from contextlib import _AsyncGeneratorContextManager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
+from zoneinfo import ZoneInfo
 
 import aiosqlite
 
-from notesmcp.cache._types import ItemTally
+from notesmcp.cache._types import ItemTally, instant, utc_iso
 
 logger = logging.getLogger(__name__)
+
+
+def _local_strftime(value: str | None, fmt: str, zone: str) -> str | None:
+    """SQL ``local_strftime(ts, fmt, zone)``: ``ts`` formatted in IANA ``zone``.
+
+    SQLite's own date functions only know UTC and fixed offsets, which puts items in the wrong
+    day, week or month for any other zone (and on DST days).
+    """
+    if value is None:
+        return None
+    moment = datetime.fromisoformat(value)
+    aware = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+    return aware.astimezone(ZoneInfo(zone)).strftime(fmt)
+
+
+async def register_time_functions(conn: aiosqlite.Connection) -> None:
+    """Make ``local_strftime`` available to queries on ``conn``."""
+    await conn.create_function("local_strftime", 3, _local_strftime, deterministic=True)
 
 
 class AggregatesMixin:
@@ -110,19 +129,22 @@ class AggregatesMixin:
             return {str(r["tag_id"]): int(r["n"]) async for r in cur}
 
     async def daily_counts(
-        self, column: str, *, since: datetime, source: str | None = None
+        self, column: str, *, since: datetime, zone: str, source: str | None = None
     ) -> dict[str, int]:
-        """``{YYYY-MM-DD: count}`` of items with created_at or done_at on or after ``since``."""
+        """``{YYYY-MM-DD: count}`` of items with created_at or done_at on or after ``since``.
+
+        Days are calendar days in IANA ``zone``.
+        """
         if column not in {"created_at", "done_at"}:
             raise ValueError(f"cannot bucket by {column!r}")
         conn = self._require_conn()
-        wheres = ["is_placeholder = 0", "archived = 0", f"{column} >= ?"]
-        params: list[Any] = [since.isoformat()]
+        wheres = ["is_placeholder = 0", "archived = 0", f"{instant(column)} >= julianday(?)"]
+        params: list[Any] = [zone, utc_iso(since)]
         if source is not None:
             wheres.append("source = ?")
             params.append(source)
         sql = (
-            f"SELECT substr({column}, 1, 10) AS day, COUNT(*) AS n FROM items "
+            f"SELECT local_strftime({column}, '%Y-%m-%d', ?) AS day, COUNT(*) AS n FROM items "
             f"WHERE {' AND '.join(wheres)} GROUP BY day"
         )
         async with conn.execute(sql, params) as cur:
@@ -143,6 +165,8 @@ class AggregatesMixin:
         self,
         dimensions: list[str],
         *,
+        day_start: datetime,
+        zone: str,
         source: str | None = None,
         is_task: bool | None = None,
     ) -> list[dict[str, Any]]:
@@ -151,6 +175,8 @@ class AggregatesMixin:
         Each row carries the group labels and ``count`` / ``open`` / ``done`` / ``overdue`` /
         ``waiting``. Items missing a value land in an explicit bucket (``No project``,
         ``Unassigned``, ``No due date``, ``No tag``, ``Not done``) instead of disappearing.
+        ``day_start`` is the first instant of today: tasks due before it are overdue. Weeks and
+        months are calendar weeks and months in IANA ``zone``.
         """
         if not 1 <= len(dimensions) <= 2:
             raise ValueError("group by one or two dimensions")
@@ -159,13 +185,14 @@ class AggregatesMixin:
         unknown = [d for d in dimensions if d not in self.SUMMARY_DIMENSIONS]
         if unknown:
             raise ValueError(f"unknown dimension {unknown[0]!r}")
-        today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+        today = utc_iso(day_start)
         blocked = (
             "EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
             "WHERE d.blocked_id = i.id AND b.done = 0 AND b.archived = 0)"
         )
         status = (
-            f"CASE WHEN i.done = 1 THEN 'done' WHEN i.due_at IS NOT NULL AND i.due_at < ? "
+            "CASE WHEN i.done = 1 THEN 'done' WHEN i.due_at IS NOT NULL "
+            f"AND {instant('i.due_at')} < julianday(?) "
             f"THEN 'overdue' WHEN {blocked} THEN 'waiting' ELSE 'open' END"
         )
         assignee = (
@@ -179,16 +206,20 @@ class AggregatesMixin:
             "status": status,
             "assignee": assignee,
             "tag": "COALESCE(tg.name, 'No tag')",
-            "due_week": "COALESCE(strftime('%Y-W%W', i.due_at), 'No due date')",
-            "created_month": "strftime('%Y-%m', i.created_at)",
-            "done_week": "COALESCE(strftime('%Y-W%W', i.done_at), 'Not done')",
+            "due_week": "COALESCE(local_strftime(i.due_at, '%Y-W%W', ?), 'No due date')",
+            "created_month": "local_strftime(i.created_at, '%Y-%m', ?)",
+            "done_week": "COALESCE(local_strftime(i.done_at, '%Y-W%W', ?), 'Not done')",
         }
         joins = ["LEFT JOIN projects p ON p.id = i.project_id"]
         if "tag" in dimensions:
             joins.append(
                 "LEFT JOIN item_tags it ON it.item_id = i.id LEFT JOIN tags tg ON tg.id = it.tag_id"
             )
-        label_params = [today for dim in dimensions if dim == "status"]
+        label_params = [
+            today if dim == "status" else zone
+            for dim in dimensions
+            if dim in {"status", "due_week", "created_month", "done_week"}
+        ]
         labels = [f"{exprs[dim]} AS g{n}" for n, dim in enumerate(dimensions)]
         params: list[Any] = []
         wheres = ["i.is_placeholder = 0", "i.archived = 0"]
@@ -203,14 +234,14 @@ class AggregatesMixin:
             f"SELECT {', '.join(labels)}, COUNT(DISTINCT i.id) AS count, "
             "COUNT(DISTINCT CASE WHEN i.done = 0 THEN i.id END) AS open, "
             "COUNT(DISTINCT CASE WHEN i.done = 1 THEN i.id END) AS done, "
-            "COUNT(DISTINCT CASE WHEN i.done = 0 AND i.due_at IS NOT NULL AND i.due_at < ? "
-            "THEN i.id END) AS overdue, "
+            "COUNT(DISTINCT CASE WHEN i.done = 0 AND i.due_at IS NOT NULL "
+            f"AND {instant('i.due_at')} < julianday(?) THEN i.id END) AS overdue, "
             f"COUNT(DISTINCT CASE WHEN i.done = 0 AND {blocked} THEN i.id END) AS waiting "
             f"FROM items i {' '.join(joins)} WHERE {' AND '.join(wheres)} "
             f"GROUP BY {group} ORDER BY count DESC, {group}"
         )
         conn = self._require_conn()
-        # Placeholders appear in this order: status label, overdue column, WHERE clause.
+        # Placeholders appear in this order: group labels, overdue column, WHERE clause.
         async with conn.execute(sql, [*label_params, today, *params]) as cur:
             rows = [dict(r) async for r in cur]
         return [

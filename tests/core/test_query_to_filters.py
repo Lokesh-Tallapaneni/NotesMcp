@@ -7,15 +7,17 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from notesmcp.cache._types import search_filters_sql
+from notesmcp.core.clock import LocalDay, load_zone
 from notesmcp.core.models import ItemQuery
 from notesmcp.core.search_query import parse_search_query
 
 NOW = datetime(2026, 11, 12, 15, 30, tzinfo=UTC)
 MIDNIGHT = NOW.replace(hour=0, minute=0)
+DAY = LocalDay(clock=lambda: NOW)
 
 
 def _f(text: str) -> ItemQuery:
-    return parse_search_query(text).to_filters(NOW)
+    return parse_search_query(text).to_filters(DAY)
 
 
 def test_a_plain_query_has_no_filters() -> None:
@@ -47,6 +49,25 @@ def test_due_today_spans_the_local_day_and_week_spans_seven_days() -> None:
     assert week.due_until == MIDNIGHT + timedelta(days=7)
 
 
+@pytest.mark.parametrize(
+    ("now", "local_midnight"),
+    [
+        # 01:30 on the 13th in India: today is already the 13th there.
+        (datetime(2026, 11, 12, 20, 0, tzinfo=UTC), datetime(2026, 11, 12, 18, 30, tzinfo=UTC)),
+        # 22:30 on the 12th in India: still the 12th.
+        (datetime(2026, 11, 12, 17, 0, tzinfo=UTC), datetime(2026, 11, 11, 18, 30, tzinfo=UTC)),
+    ],
+)
+def test_due_today_and_week_follow_the_configured_zone(
+    now: datetime, local_midnight: datetime
+) -> None:
+    day = LocalDay(zone=load_zone("Asia/Kolkata"), clock=lambda: now)
+    today = parse_search_query("due:today").to_filters(day)
+    week = parse_search_query("due:week").to_filters(day)
+    assert (today.due_from, today.due_until) == (local_midnight, local_midnight + timedelta(days=1))
+    assert week.due_until == local_midnight + timedelta(days=7)
+
+
 def test_overdue_and_no_due_and_snoozed_are_relative_to_now() -> None:
     assert _f("due:overdue").overdue_before == NOW == _f("is:overdue").overdue_before
     assert _f("due:none").no_due is True
@@ -54,7 +75,7 @@ def test_overdue_and_no_due_and_snoozed_are_relative_to_now() -> None:
 
 
 def test_stale_means_open_tasks_untouched_for_the_given_days() -> None:
-    f = parse_search_query("is:stale").to_filters(NOW, stale_days=30)
+    f = parse_search_query("is:stale").to_filters(DAY, stale_days=30)
     assert f.is_task is True and f.done is False
     assert f.updated_before == NOW - timedelta(days=30)
 

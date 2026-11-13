@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.clock import start_of_day
 from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 
@@ -37,11 +36,18 @@ def parse_time(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
+def _local_due_date(row: dict[str, Any], now: datetime) -> date | None:
+    """The due date as a calendar day in ``now``'s zone (the configured server zone)."""
+    due = parse_time(row["due_at"])
+    return None if due is None else due.astimezone(now.tzinfo).date()
+
+
 def task_status(row: dict[str, Any], waiting: int, now: datetime) -> str:
+    """``now`` is ``LocalDay.now()``: a task is overdue once its due day is before today there."""
     if row["done"]:
         return "done"
-    due = parse_time(row["due_at"])
-    if due is not None and due < start_of_day(now):
+    due_day = _local_due_date(row, now)
+    if due_day is not None and due_day < now.date():
         return "overdue"
     if waiting:
         return "waiting"
@@ -49,11 +55,11 @@ def task_status(row: dict[str, Any], waiting: int, now: datetime) -> str:
 
 
 def days_overdue(row: dict[str, Any], now: datetime) -> int:
-    due = parse_time(row["due_at"])
-    if due is None:
+    """Whole local days between the due day and today (``now`` is ``LocalDay.now()``)."""
+    due_day = _local_due_date(row, now)
+    if due_day is None:
         return 0
-    start = start_of_day(now)
-    return max(0, (start - start_of_day(due)).days)
+    return max(0, (now.date() - due_day).days)
 
 
 async def tag_names(agg: AggregatorService, ids: list[str]) -> dict[str, list[str]]:

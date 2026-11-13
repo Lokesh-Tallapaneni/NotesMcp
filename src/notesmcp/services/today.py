@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
-from notesmcp.core.clock import start_of_day
 from notesmcp.core.relationships import longest_waiting_chain
 from notesmcp.services._shared import (
     BACK_FROM_SNOOZE_SHOWN,
@@ -20,9 +19,12 @@ from notesmcp.services._shared import (
 
 async def today_view(agg: AggregatorService) -> dict[str, Any]:
     """Everything the Today page shows, in one call."""
-    now = datetime.now(UTC)
-    start = start_of_day(now)
-    week_end = start + timedelta(days=8)
+    day = agg.local_day
+    now = day.now()
+    today = now.date()
+    start = day.start_of(today)
+    tomorrow = day.start_of(today + timedelta(days=1))
+    week_end = day.start_of(today + timedelta(days=8))
     graph = await agg.relationship_graph()
     projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
 
@@ -40,19 +42,16 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
         due = parse_time(row["due_at"])
         return due is not None and lo <= due < hi
 
-    act_now = [
-        r
-        for r in rows
-        if r["status"] == "overdue" or due_between(r, start, start + timedelta(days=1))
-    ]
-    rest_of_week = [r for r in rows if due_between(r, start + timedelta(days=1), week_end)]
+    act_now = [r for r in rows if r["status"] == "overdue" or due_between(r, start, tomorrow)]
+    rest_of_week = [r for r in rows if due_between(r, tomorrow, week_end)]
 
     chain = longest_waiting_chain(graph)
     holding_up = [{"id": n.id, "title": n.title, "done": n.done} for n in chain]
 
-    week_start = start - timedelta(days=start.weekday())
+    monday = today - timedelta(days=today.weekday())
+    week_start = day.start_of(monday)
     stats = await agg.stats(days=14)
-    last_week_start = week_start - timedelta(days=7)
+    last_week_start = day.start_of(monday - timedelta(days=7))
 
     async def completed_between(lo: datetime, hi: datetime) -> int:
         since_lo = await agg.cache.count_item_rows(
@@ -77,12 +76,12 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
 
     recent = await agg.recent_activity(limit=6)
     snoozed_back = await agg.cache.find_item_rows(
-        snoozed_between=(start, start + timedelta(days=1)),
+        snoozed_between=(start, tomorrow),
         include_snoozed=True,
         limit=BACK_FROM_SNOOZE_SHOWN,
     )
     return {
-        "date": now.date().isoformat(),
+        "date": today.isoformat(),
         "act_now": act_now,
         "holding_up": holding_up,
         "rest_of_week": rest_of_week,

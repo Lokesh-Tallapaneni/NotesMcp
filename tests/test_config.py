@@ -454,3 +454,39 @@ def test_background_sync_interval_env_override(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("NOTESMCP_BACKGROUND_SYNC_INTERVAL_SECS", "5")
     s = Settings()
     assert s.background_sync_interval_secs == 5
+
+
+# --- Server time zone ---
+
+
+def test_timezone_defaults_to_utc(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    assert Settings().timezone == "UTC"
+
+
+def test_timezone_reads_an_iana_name_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_TIMEZONE", "Asia/Kolkata")
+    assert Settings().timezone == "Asia/Kolkata"
+
+
+def test_timezone_reads_the_env_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    (tmp_path / ".env").write_text("NOTESMCP_TIMEZONE=America/New_York\n", encoding="utf-8")
+    assert Settings().timezone == "America/New_York"
+
+
+@pytest.mark.parametrize("name", ["Asia/Calcutta_Typo", "IST", "", "UTC+5:30"])
+def test_unknown_timezone_fails_startup_with_a_config_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    from notesmcp.core.errors import ConfigError
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_TIMEZONE", name)
+    with pytest.raises(ConfigError, match="NOTESMCP_TIMEZONE"):
+        Settings()

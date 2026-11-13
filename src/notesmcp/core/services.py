@@ -6,8 +6,9 @@ from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
-from notesmcp.core.clock import Clock, utc_now
+from notesmcp.core.clock import UTC_ZONE, Clock, LocalDay, utc_now
 from notesmcp.core.errors import (
     BlockedByDependenciesError,
     ValidationError,
@@ -50,9 +51,21 @@ def _reject_cross_source(source: str | None) -> None:
 class ItemService:
     """Application service for item capture and editing use-cases."""
 
-    def __init__(self, *, adapter: StorageAdapter | RemoteAdapter, clock: Clock = utc_now) -> None:
+    def __init__(
+        self,
+        *,
+        adapter: StorageAdapter | RemoteAdapter,
+        clock: Clock = utc_now,
+        zone: ZoneInfo = UTC_ZONE,
+    ) -> None:
         self._adapter: StorageAdapter | RemoteAdapter = adapter
         self._clock = clock
+        self._local_day = LocalDay(zone=zone, clock=clock)
+
+    @property
+    def local_day(self) -> LocalDay:
+        """Calendar days in this service's time zone, on its clock."""
+        return self._local_day
 
     @property
     def adapter(self) -> StorageAdapter | RemoteAdapter:
@@ -352,10 +365,11 @@ class ItemService:
 
     async def today(self, *, source: str | None = None) -> TodayBuckets:
         _reject_cross_source(source)
-        now = self._clock()
-        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        tomorrow = start + timedelta(days=1)
-        yesterday = start - timedelta(days=1)
+        day = self._local_day
+        today = day.today()
+        start = day.start_of(today)
+        tomorrow = day.start_of(today + timedelta(days=1))
+        yesterday = day.start_of(today - timedelta(days=1))
         overdue = await self._adapter.find_items(
             ItemQuery(is_task=True, done=False, due_before=start, order_by="due", order="asc")
         )

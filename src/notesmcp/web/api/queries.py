@@ -125,7 +125,7 @@ async def review(
     since: str,
 ) -> ReviewResponse:
     """Return the review buckets since the given timestamp."""
-    when = require_when("since", since)
+    when = require_when("since", since, day=svc.local_day)
     b = await svc.review(since=when)
     cap = MAX_LIMIT
     return ReviewResponse(
