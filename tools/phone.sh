@@ -4,7 +4,8 @@
 # Set ANDROID_SERIAL to pick a device when more than one is attached.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Windows-form path (D:/...) when available: adb.exe gets it verbatim because path conversion is off below.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; })"
 # shellcheck source=tools/env.sh
 source "$ROOT/tools/env.sh"
 export MSYS_NO_PATHCONV=1   # stop Git Bash rewriting adb arguments that look like paths
