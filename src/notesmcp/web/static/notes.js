@@ -15,7 +15,7 @@
   function renderList() {
     var q = state.q.toLowerCase();
     var list = state.items.filter(function (i) { return !q || (i.title + " " + i.body).toLowerCase().indexOf(q) !== -1; });
-    $("sub").textContent = state.items.length + " Markdown notes stored on this server";
+    $("sub").textContent = state.items.length + (state.items.length === 1 ? " Markdown note" : " Markdown notes") + " stored on this server";
     if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>"; return; }
     var rank = function (i) { var k = state.pinned.indexOf(i.id); return k === -1 ? Infinity : k; };
     var pinned = list.filter(function (i) { return rank(i) !== Infinity; }).sort(function (a, b) { return rank(a) - rank(b); });

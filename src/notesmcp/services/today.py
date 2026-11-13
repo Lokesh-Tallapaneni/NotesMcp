@@ -11,6 +11,7 @@ from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.clock import start_of_day
 from notesmcp.core.relationships import longest_waiting_chain
 from notesmcp.services._shared import (
+    BACK_FROM_SNOOZE_SHOWN,
     parse_time,
     tag_names,
     task_row,
@@ -76,7 +77,9 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
 
     recent = await agg.recent_activity(limit=6)
     snoozed_back = await agg.cache.find_item_rows(
-        snoozed_between=(start, start + timedelta(days=1)), include_snoozed=True, limit=10
+        snoozed_between=(start, start + timedelta(days=1)),
+        include_snoozed=True,
+        limit=BACK_FROM_SNOOZE_SHOWN,
     )
     return {
         "date": now.date().isoformat(),

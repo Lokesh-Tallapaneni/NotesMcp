@@ -1,0 +1,127 @@
+# ruff: noqa: F811
+"""Fixes from the independent UI review: sidebar, colour scheme, charts, dates, activity text."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+from tests.e2e.test_ui_smoke import (  # noqa: E402
+    Seeded,
+    _in_browser_thread,
+    _launch,
+    seeded,  # noqa: F401
+)
+
+pytestmark = pytest.mark.e2e
+H = {"X-Requested-With": "NotesMCP"}
+
+
+def _sidebar_and_scheme(base: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        for scheme in ("light", "dark"):
+            page = browser.new_context(
+                viewport={"width": 1280, "height": 800}, color_scheme=scheme
+            ).new_page()
+            page.goto(f"{base}/today")
+            page.locator(".side .btn.primary").wait_for()
+            out[f"{scheme}_scheme"] = page.evaluate(
+                "getComputedStyle(document.documentElement).colorScheme"
+            )
+            if scheme == "light":
+                heights = page.locator(".side .btn").evaluate_all(
+                    "els => els.slice(0, 2).map(e => Math.round(e.getBoundingClientRect().height))"
+                )
+                out["top_buttons_height"] = heights
+                out["nav_link_height"] = page.locator(".side .nav-link").first.evaluate(
+                    "e => Math.round(e.getBoundingClientRect().height)"
+                )
+        browser.close()
+    return out
+
+
+async def test_sidebar_buttons_keep_their_size_and_the_scheme_follows_the_theme(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _sidebar_and_scheme(seeded.base_url))
+    assert out == {
+        "light_scheme": "light",
+        "top_buttons_height": [36, 36],
+        "nav_link_height": 32,
+        "dark_scheme": "dark",
+    }
+
+
+def _chart_scales(base: str) -> dict[str, float]:
+    out: dict[str, float] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        for path in ("today", "insights"):
+            for width in (1280, 390):
+                page = browser.new_context(viewport={"width": width, "height": 844}).new_page()
+                page.goto(f"{base}/{path}")
+                page.locator("svg.chart").first.wait_for()
+                page.wait_for_timeout(300)
+                out[f"{path}@{width}"] = page.evaluate(
+                    "(() => { const s = document.querySelector('svg.chart'); "
+                    "return Math.round(s.getBoundingClientRect().width / "
+                    "s.viewBox.baseVal.width * 100) / 100; })()"
+                )
+        browser.close()
+    return out
+
+
+async def test_chart_text_is_drawn_at_real_size_on_every_width(seeded: Seeded) -> None:
+    scales = await asyncio.to_thread(_in_browser_thread, lambda: _chart_scales(seeded.base_url))
+    assert all(0.98 <= s <= 1.02 for s in scales.values()), scales
+
+
+def _dates(base: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context().new_page()
+        page.goto(f"{base}/today")
+        page.locator("#act").wait_for()
+        for label, days in (("today", 0), ("tomorrow", 1), ("in_three", 3), ("in_nine", 9)):
+            iso = (datetime.now(UTC) + timedelta(days=days)).isoformat()
+            out[label] = page.evaluate("iso => NM.day(iso)", iso)
+        browser.close()
+    return out
+
+
+async def test_dates_within_a_week_show_the_weekday_and_the_date(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _dates(seeded.base_url))
+    assert out["today"] == "Today" and out["tomorrow"] == "Tomorrow"
+    pattern = r"^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}$"
+    assert re.match(pattern, out["in_three"]) and re.match(pattern, out["in_nine"])
+
+
+def _activity_text(base: str, item_id: str) -> str:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context().new_page()
+        page.request.patch(f"{base}/api/v1/items/{item_id}", data={"due": "2031-05-06"}, headers=H)
+        page.request.post(f"{base}/api/v1/items/{item_id}/archive", headers=H)
+        page.goto(f"{base}/activity")
+        page.locator("#list .row").first.wait_for()
+        text = page.locator("#list").inner_text()
+        browser.close()
+    return text
+
+
+async def test_activity_shows_readable_field_changes_not_raw_values(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="Readable history", is_task=True)
+    text = await asyncio.to_thread(
+        _in_browser_thread, lambda: _activity_text(seeded.base_url, str(item.id))
+    )
+    assert "Due date" in text and "Tue 6 May" in text
+    assert "Archived" in text and "no" in text and "yes" in text
+    assert "T00:00:00" not in text and "+00:00" not in text and "archived false" not in text

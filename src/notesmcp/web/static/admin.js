@@ -23,7 +23,7 @@
     ]).then(function (r) {
       var counts = r[1].by_project, tasks = r[2].tasks, all = r[0].projects;
       var active = all.filter(function (p) { return !p.archived; }), archived = all.filter(function (p) { return p.archived; });
-      $("sub").textContent = active.length + " projects · " + tasks.length + " open tasks";
+      $("sub").textContent = active.length + (active.length === 1 ? " project · " : " projects · ") + tasks.length + " open tasks";
       var seg = $("proj-seg");
       if (seg) {
         seg.innerHTML = '<button type="button" data-show="active" aria-pressed="' + !state.showArchived + '">Active</button><button type="button" data-show="archived" aria-pressed="' + state.showArchived + '">Archived ' + archived.length + "</button>";
@@ -114,7 +114,7 @@
   function diffLine(d) {
     if (!d) return "";
     if (d.__created__) return "New: “" + NM.esc(show(d.__created__[1])) + "”";
-    return Object.keys(d).map(function (k) { return NM.esc(k.replace("_", " ")) + ' <span style="color:var(--signal);text-decoration:line-through">' + NM.esc(show(d[k][0])) + '</span> → <span style="color:var(--positive)">' + NM.esc(show(d[k][1])) + "</span>"; }).join(" · ");
+    return Object.keys(d).map(function (k) { return NM.esc(NM.fieldLabel(k)) + ' <span style="color:var(--signal);text-decoration:line-through">' + NM.esc(NM.fieldValue(k, d[k][0])) + '</span> → <span style="color:var(--positive)">' + NM.esc(NM.fieldValue(k, d[k][1])) + "</span>"; }).join(" · ");
   }
   function dayKey(iso) { var d = new Date(iso); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function renderFeed() {

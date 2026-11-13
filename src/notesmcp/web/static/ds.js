@@ -66,9 +66,44 @@
     if (diff === 0) return "Today";
     if (diff === 1) return "Tomorrow";
     if (diff === -1) return "Yesterday";
-    if (diff > 1 && diff < 7) return DAYS[d.getDay()];
     return DAYS[d.getDay()] + " " + d.getDate() + " " + MONTHS[d.getMonth()];
   };
+  var FIELD_LABELS = { due_at: "Due date", snoozed_until: "Snoozed until", done_at: "Completed", is_task: "Type", done: "Done", archived: "Archived", project_id: "Project", parent_id: "Parent", title: "Title", body: "Notes", tags: "Tags", assignee: "Assignee" };
+  NM.fieldLabel = function (key) {
+    return FIELD_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ");
+  };
+  NM.fieldValue = function (key, value) {
+    if (value === null || value === undefined || value === "") return "none";
+    if (key === "is_task") return value ? "Task" : "Note";
+    if (value === true) return "yes";
+    if (value === false) return "no";
+    if (key === "project_id" || key === "parent_id") return "set";
+    if (Array.isArray(value)) return value.length ? value.map(function (x) { return "#" + x; }).join(" ") : "none";
+    var text = String(value);
+    if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return NM.day(text);
+    return text.length > 80 ? text.slice(0, 79) + "…" : text;
+  };
+  var fitted = [];
+  NM.fitChart = function (host, draw) {
+    host.__draw = draw;
+    if (fitted.indexOf(host) === -1) fitted.push(host);
+    paintChart(host);
+  };
+  function paintChart(host) {
+    var probe = 600;
+    host.innerHTML = host.__draw(probe);
+    var svg = host.querySelector("svg");
+    var width = svg ? Math.round(svg.getBoundingClientRect().width) : 0;
+    if (width > 0 && Math.abs(width - probe) > 2) host.innerHTML = host.__draw(Math.max(240, width));
+  }
+  var chartTimer = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(chartTimer);
+    chartTimer = setTimeout(function () {
+      fitted = fitted.filter(function (h) { return document.contains(h); });
+      fitted.forEach(paintChart);
+    }, 120);
+  });
   NM.ago = function (iso) {
     if (!iso) return "";
     var s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);

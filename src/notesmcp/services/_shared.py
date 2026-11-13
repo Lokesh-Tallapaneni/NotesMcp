@@ -11,6 +11,7 @@ from notesmcp.core.errors import NotFoundError
 from notesmcp.core.relationships import Graph, open_blockers
 
 TASK_ROW_CAP = 2000
+BACK_FROM_SNOOZE_SHOWN = 10  # the Today view lists at most this many snooze returns
 
 
 async def require_item(agg: AggregatorService, item_id: str) -> dict[str, Any]:

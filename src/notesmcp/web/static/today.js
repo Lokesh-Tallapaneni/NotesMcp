@@ -23,16 +23,16 @@
 
   function empty(msg) { return '<div class="empty">' + msg + "</div>"; }
 
-  function chart(created, done) {
+  function chart(created, done, W) {
     var days = [];
     for (var i = 13; i >= 0; i--) { var d = new Date(); d.setDate(d.getDate() - i); days.push(d.toISOString().slice(0, 10)); }
     var max = Math.max(1, Math.max.apply(null, days.map(function (k) { return Math.max(created[k] || 0, done[k] || 0); })));
-    var W = 760, H = 170, pad = 28, bw = (W - pad) / days.length;
+    var H = 170, pad = 28, bw = (W - pad) / days.length, step = Math.max(1, Math.ceil(30 / bw));
     var bars = days.map(function (k, idx) {
       var x = pad + idx * bw, c = (created[k] || 0) / max * (H - 40), dn = (done[k] || 0) / max * (H - 40);
       return '<rect x="' + (x + 3) + '" y="' + (H - 24 - c) + '" width="' + (bw / 2 - 4) + '" height="' + c + '" fill="var(--line-strong)"><title>' + k + " created " + (created[k] || 0) + "</title></rect>" +
         '<rect x="' + (x + bw / 2) + '" y="' + (H - 24 - dn) + '" width="' + (bw / 2 - 4) + '" height="' + dn + '" fill="var(--ink)"><title>' + k + " done " + (done[k] || 0) + "</title></rect>" +
-        (idx % 2 === 0 ? '<text x="' + (x + bw / 2) + '" y="' + (H - 8) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + k.slice(8) + "</text>" : "");
+        (idx % step === 0 ? '<text x="' + (x + bw / 2) + '" y="' + (H - 8) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + Number(k.slice(8)) + "</text>" : "");
     }).join("");
     return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Created versus done per day">' +
       '<line x1="' + pad + '" x2="' + W + '" y1="' + (H - 24) + '" y2="' + (H - 24) + '" stroke="var(--line)"/>' +
@@ -67,7 +67,8 @@
     Object.keys(d.created_per_day).forEach(function (k) { cs += d.created_per_day[k]; });
     Object.keys(d.done_per_day).forEach(function (k) { ds += d.done_per_day[k]; });
     $("lg-c").textContent = cs; $("lg-d").textContent = ds;
-    $("chart").innerHTML = chart(d.created_per_day, d.done_per_day) + '<p class="muted">' + (cs > ds ? "More is arriving than finishing: " + cs + " created, " + ds + " done." : cs + " created, " + ds + " done.") + "</p>";
+    var caption = '<p class="muted">' + (cs > ds ? "More is arriving than finishing: " + cs + " created, " + ds + " done." : cs + " created, " + ds + " done.") + "</p>";
+    NM.fitChart($("chart"), function (width) { return chart(d.created_per_day, d.done_per_day, width) + caption; });
 
     $("stats").innerHTML =
       '<div><div class="meta">Done</div><div class="n">' + d.week.done + '</div><div class="meta">' + d.week.done_last_week + " last week</div></div>" +

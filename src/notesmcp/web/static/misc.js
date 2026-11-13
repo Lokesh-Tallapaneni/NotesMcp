@@ -91,7 +91,7 @@
   function diffHtml(diff) {
     if (diff.__created__) return '<div class="mono" style="padding:6px 8px;background:var(--selected);border-radius:6px;margin-top:6px">+ created “' + NM.esc(show(diff.__created__[1])) + "”</div>";
     return '<div class="mono" style="padding:6px 8px;background:var(--selected);border-radius:6px;margin-top:6px">' + Object.keys(diff).map(function (k) {
-      return NM.esc(k) + ': <span style="color:var(--signal);text-decoration:line-through">' + NM.esc(show(diff[k][0])) + '</span> → <span style="color:var(--positive)">' + NM.esc(show(diff[k][1])) + "</span>";
+      return NM.esc(NM.fieldLabel(k)) + ': <span style="color:var(--signal);text-decoration:line-through">' + NM.esc(NM.fieldValue(k, diff[k][0])) + '</span> → <span style="color:var(--positive)">' + NM.esc(NM.fieldValue(k, diff[k][1])) + "</span>";
     }).join("<br>") + "</div>";
   }
   var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged" };
