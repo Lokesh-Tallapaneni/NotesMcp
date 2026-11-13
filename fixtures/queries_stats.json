@@ -1,0 +1,37 @@
+{
+  "total": 33,
+  "by_source": {
+    "local": {
+      "total": 33,
+      "open_all": 29,
+      "open_tasks": 23,
+      "done": 4
+    }
+  },
+  "by_project": {
+    "01M7B38CP7YJD42WH4PXCJXGQ6": {
+      "total": 12,
+      "open_all": 11,
+      "open_tasks": 9,
+      "done": 1
+    },
+    "01M7B38CPAEHZEJE0XDF714KJP": {
+      "total": 10,
+      "open_all": 9,
+      "open_tasks": 7,
+      "done": 1
+    },
+    "01M7B38CPEW6G3YYZT4CED1CDB": {
+      "total": 7,
+      "open_all": 6,
+      "open_tasks": 5,
+      "done": 1
+    }
+  },
+  "created_per_day": {
+    "2026-11-13": 33
+  },
+  "done_per_day": {
+    "2026-11-13": 4
+  }
+}

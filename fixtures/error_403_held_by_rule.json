@@ -1,0 +1,7 @@
+{
+  "code": "held_by_rule",
+  "message": "held by your rule: Hold deletes and archives by agents. Make this change yourself or switch the rule off.",
+  "details": {
+    "rule": "hold_deletes"
+  }
+}

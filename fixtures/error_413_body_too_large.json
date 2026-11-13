@@ -1,0 +1,5 @@
+{
+  "detail": "Request body exceeds MAX_CONTENT_LENGTH",
+  "status_code": 413,
+  "limit": 8388608
+}

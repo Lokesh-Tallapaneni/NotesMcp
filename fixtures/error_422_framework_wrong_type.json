@@ -1,0 +1,13 @@
+{
+  "detail": [
+    {
+      "loc": [
+        "body",
+        "is_task"
+      ],
+      "msg": "Invalid value for is_task: expected bool",
+      "type": "type_error"
+    }
+  ],
+  "status_code": 422
+}

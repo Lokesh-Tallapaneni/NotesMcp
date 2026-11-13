@@ -1,0 +1,57 @@
+{
+  "item": {
+    "id": "01M7B38D0R6CW7015QR94S3E9P",
+    "title": "Offline queue: retry with backoff",
+    "body": "Retries must use **exponential backoff**.\n\n- [x] 5 s\n- [ ] 15 s\n- [ ] 60 s\n",
+    "is_task": true,
+    "done": false,
+    "done_at": null,
+    "due_at": "2026-11-14T17:00:00+05:30",
+    "snoozed_until": null,
+    "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
+    "tag_ids": [
+      "01M7B38CQ2JKNC6BWXEA6JD1ZD"
+    ],
+    "created_at": "2026-11-13T18:38:27.864107+00:00",
+    "updated_at": "2026-11-13T18:38:27.870717+00:00",
+    "archived": false,
+    "source": "local",
+    "parent_id": null,
+    "body_truncated": false
+  },
+  "project_name": "Mobile app launch",
+  "tag_names": [
+    "backend"
+  ],
+  "external_url": "",
+  "external_id": "01M7B38D0R6CW7015QR94S3E9P",
+  "source": "local",
+  "meta": {},
+  "last_changed": {
+    "actor": "Android app (test)",
+    "op": "set_due",
+    "at": "2026-11-13T18:38:27.874688+00:00"
+  },
+  "links": {
+    "outgoing": [],
+    "incoming": []
+  },
+  "relationships": {
+    "item_id": "01M7B38D0R6CW7015QR94S3E9P",
+    "ancestors": [],
+    "children": [],
+    "progress_done": 0,
+    "progress_total": 0,
+    "progress_overdue": 0,
+    "waits_on": [],
+    "holds_up": [],
+    "root_blockers": [],
+    "is_blocked": false
+  },
+  "days_overdue": 0,
+  "placeholder": false,
+  "remote_attachments": [],
+  "priority": "urgent",
+  "rendered_body": "<p>Retries must use <strong>exponential backoff</strong>.</p>\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item\"><input data-task-line=\"2\" class=\"task-list-item-checkbox\" checked=\"checked\" type=\"checkbox\"> 5 s</li>\n<li class=\"task-list-item\"><input data-task-line=\"3\" class=\"task-list-item-checkbox\" type=\"checkbox\"> 15 s</li>\n<li class=\"task-list-item\"><input data-task-line=\"4\" class=\"task-list-item-checkbox\" type=\"checkbox\"> 60 s</li>\n</ul>\n",
+  "status": "open"
+}

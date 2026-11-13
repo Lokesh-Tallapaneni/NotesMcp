@@ -1,0 +1,8 @@
+{
+  "code": "validation",
+  "message": "tags: tag name must not be empty",
+  "details": {
+    "field": "tags",
+    "reason": "tag name must not be empty"
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "count": 6,
+  "changes": [
+    {
+      "id": 73,
+      "item_id": "01M7B38DY976DBP9KGDJHM2P7X",
+      "item_title": "Reading list",
+      "source": "local",
+      "op": "set_body",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.948136+00:00",
+      "diff": {
+        "body": [
+          "- Compose performance\n- Room FTS\n- WorkManager chains",
+          "- Compose performance\n- Room FTS\n- WorkManager chains\n- Ktor docs"
+        ]
+      }
+    },
+    {
+      "id": 72,
+      "item_id": "01M7B38E2CFRK1W0P5WRKYD43X",
+      "item_title": "Agent: summarise open payment risks",
+      "source": "local",
+      "op": "add_item",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.941615+00:00",
+      "diff": {
+        "__created__": [
+          null,
+          "Agent: summarise open payment risks"
+        ]
+      }
+    },
+    {
+      "id": 71,
+      "item_id": "01M7B38DS7F8PNY0BQAWMP5ZAK",
+      "item_title": "Read the Compose performance guide",
+      "source": "local",
+      "op": "mark_done",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.912883+00:00",
+      "diff": {
+        "done": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "id": 70,
+      "item_id": "01M7B38CYT8358ETPYX66ZZ0B5",
+      "item_title": "Collect PCI evidence for the audit",
+      "source": "local",
+      "op": "add_tags",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.901807+00:00",
+      "diff": {
+        "tags": [
+          [],
+          [
+            "backend"
+          ]
+        ]
+      }
+    },
+    {
+      "id": 69,
+      "item_id": "01M7B38D4BMKKRH6NDF456FXS0",
+      "item_title": "Decide on crash reporting (Sentry vs none)",
+      "source": "local",
+      "op": "set_due",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.892493+00:00",
+      "diff": {
+        "due_at": [
+          null,
+          "2026-11-17T17:00:00+05:30"
+        ]
+      }
+    },
+    {
+      "id": 68,
+      "item_id": "01M7B38D4BMKKRH6NDF456FXS0",
+      "item_title": "Decide on crash reporting (Sentry vs none)",
+      "source": "local",
+      "op": "update_item",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.887649+00:00",
+      "diff": {
+        "title": [
+          "Crash reporting decision",
+          "Decide on crash reporting (Sentry vs none)"
+        ]
+      }
+    }
+  ]
+}

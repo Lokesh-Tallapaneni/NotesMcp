@@ -1,0 +1,123 @@
+{
+  "items": [
+    {
+      "id": "01M7B38DY976DBP9KGDJHM2P7X",
+      "title": "Reading list",
+      "body": "- Compose performance\n- Room FTS\n- WorkManager chains\n- Ktor docs",
+      "is_task": false,
+      "done": false,
+      "done_at": null,
+      "due_at": null,
+      "snoozed_until": null,
+      "project_id": null,
+      "tag_ids": [],
+      "created_at": "2026-11-13T18:38:28.809912+00:00",
+      "updated_at": "2026-11-13T18:38:28.944922+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B38DY433Q154NDVKR8P3SF",
+      "title": "Tile ideas",
+      "body": "Terracotta for the floor, white gloss for the walls.",
+      "is_task": false,
+      "done": false,
+      "done_at": null,
+      "due_at": null,
+      "snoozed_until": null,
+      "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
+      "tag_ids": [
+        "01M7B38CQ5S9G36FECZMJ9SYNY"
+      ],
+      "created_at": "2026-11-13T18:38:28.804408+00:00",
+      "updated_at": "2026-11-13T18:38:28.804408+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B38DXV6GG2ZDAS2GGTFASF",
+      "title": "Meeting notes 12 Nov",
+      "body": "Decided: Ktor client. Open: crash reporting.\n\n## Discussion\n\nWe compared Ktor and Retrofit for size, coroutine support and how well each one fits kotlinx.serialization. Ktor won on size once the OkHttp engine is shared with Coil. Retrofit stays a fallback if multipart uploads tur",
+      "is_task": false,
+      "done": false,
+      "done_at": null,
+      "due_at": null,
+      "snoozed_until": null,
+      "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
+      "tag_ids": [],
+      "created_at": "2026-11-13T18:38:28.795474+00:00",
+      "updated_at": "2026-11-13T18:38:28.795474+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": true
+    },
+    {
+      "id": "01M7B38DXMA42JS067BH5XHNQJ",
+      "title": "Launch checklist",
+      "body": "## Before launch\n\n- [x] Icon\n- [ ] Screenshots\n- [ ] Store listing\n\n1. Beta\n2. Staged rollout\n",
+      "is_task": false,
+      "done": false,
+      "done_at": null,
+      "due_at": null,
+      "snoozed_until": null,
+      "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
+      "tag_ids": [
+        "01M7B38CQ5S9G36FECZMJ9SYNY"
+      ],
+      "created_at": "2026-11-13T18:38:28.788062+00:00",
+      "updated_at": "2026-11-13T18:38:28.788062+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B38DXBWBVX39T7HZDX8QX2",
+      "title": "Refund policy",
+      "body": "Refunds over 500 need a second approver.\n\nSee [[Payments architecture]].",
+      "is_task": false,
+      "done": false,
+      "done_at": null,
+      "due_at": null,
+      "snoozed_until": null,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "tag_ids": [],
+      "created_at": "2026-11-13T18:38:28.779864+00:00",
+      "updated_at": "2026-11-13T18:38:28.779864+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B38DX33PVADN1NBAY7GMMF",
+      "title": "Payments architecture",
+      "body": "# Payments architecture\n\n## Services\n\n- **Ledger** owns balances\n- Gateway talks to Stripe\n- Refunds go through the [[Refund policy]] checks\n\n## Checklist\n\n- [x] Draw the flow\n- [ ] Review with finance\n- [ ] Link the runbook\n\n```kotlin\nval retry = backoff(5.seconds)\n```\n",
+      "is_task": false,
+      "done": false,
+      "done_at": null,
+      "due_at": null,
+      "snoozed_until": null,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "tag_ids": [
+        "01M7B38CQ2JKNC6BWXEA6JD1ZD"
+      ],
+      "created_at": "2026-11-13T18:38:28.771583+00:00",
+      "updated_at": "2026-11-13T18:38:28.771583+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    }
+  ],
+  "truncated": false,
+  "total": null,
+  "next_offset": null,
+  "next_cursor": null,
+  "has_more": false
+}

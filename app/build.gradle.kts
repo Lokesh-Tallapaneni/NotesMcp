@@ -18,6 +18,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Parallel worktrees install side by side: tools/phone.sh passes -PappIdSuffix=.<worktree>.
+            applicationIdSuffix = providers.gradleProperty("appIdSuffix").orNull?.takeIf { it.isNotBlank() }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

@@ -1,0 +1,17 @@
+{
+  "items": [],
+  "truncated": false,
+  "total": null,
+  "next_offset": null,
+  "searched_sources": [
+    {
+      "name": "local",
+      "state": "ok",
+      "last_sync_age_secs": null
+    }
+  ],
+  "remote_hits": [],
+  "remote_status": {},
+  "did_you_mean": null,
+  "did_you_mean_count": null
+}

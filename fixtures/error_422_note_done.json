@@ -1,0 +1,8 @@
+{
+  "code": "validation",
+  "message": "is_task: item is a note, not a task",
+  "details": {
+    "field": "is_task",
+    "reason": "item is a note, not a task"
+  }
+}

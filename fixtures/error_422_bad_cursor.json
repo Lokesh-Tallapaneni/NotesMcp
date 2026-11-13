@@ -1,0 +1,8 @@
+{
+  "code": "validation",
+  "message": "cursor: not a valid cursor",
+  "details": {
+    "field": "cursor",
+    "reason": "not a valid cursor"
+  }
+}

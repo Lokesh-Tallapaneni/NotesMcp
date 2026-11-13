@@ -1,0 +1,8 @@
+{
+  "code": "validation",
+  "message": "until: must be ISO 8601 or natural language",
+  "details": {
+    "field": "until",
+    "reason": "must be ISO 8601 or natural language"
+  }
+}

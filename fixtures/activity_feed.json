@@ -1,0 +1,387 @@
+{
+  "has_more": true,
+  "events": [
+    {
+      "id": 73,
+      "item_id": "01M7B38DY976DBP9KGDJHM2P7X",
+      "item_title": "Reading list",
+      "source": "local",
+      "op": "set_body",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.948136+00:00",
+      "is_agent": true,
+      "diff": {
+        "body": [
+          "- Compose performance\n- Room FTS\n- WorkManager chains",
+          "- Compose performance\n- Room FTS\n- WorkManager chains\n- Ktor docs"
+        ]
+      },
+      "review": null,
+      "refused": false,
+      "needed": null,
+      "revertable": true
+    },
+    {
+      "id": 72,
+      "item_id": "01M7B38E2CFRK1W0P5WRKYD43X",
+      "item_title": "Agent: summarise open payment risks",
+      "source": "local",
+      "op": "add_item",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.941615+00:00",
+      "is_agent": true,
+      "diff": {
+        "__created__": [
+          null,
+          "Agent: summarise open payment risks"
+        ]
+      },
+      "review": null,
+      "refused": false,
+      "needed": null,
+      "revertable": true
+    },
+    {
+      "id": 71,
+      "item_id": "01M7B38DS7F8PNY0BQAWMP5ZAK",
+      "item_title": "Read the Compose performance guide",
+      "source": "local",
+      "op": "mark_done",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.912883+00:00",
+      "is_agent": true,
+      "diff": {
+        "done": [
+          false,
+          true
+        ]
+      },
+      "review": null,
+      "refused": false,
+      "needed": null,
+      "revertable": true
+    },
+    {
+      "id": 70,
+      "item_id": "01M7B38CYT8358ETPYX66ZZ0B5",
+      "item_title": "Collect PCI evidence for the audit",
+      "source": "local",
+      "op": "add_tags",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.901807+00:00",
+      "is_agent": true,
+      "diff": {
+        "tags": [
+          [],
+          [
+            "backend"
+          ]
+        ]
+      },
+      "review": null,
+      "refused": false,
+      "needed": null,
+      "revertable": true
+    },
+    {
+      "id": 69,
+      "item_id": "01M7B38D4BMKKRH6NDF456FXS0",
+      "item_title": "Decide on crash reporting (Sentry vs none)",
+      "source": "local",
+      "op": "set_due",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.892493+00:00",
+      "is_agent": true,
+      "diff": {
+        "due_at": [
+          null,
+          "2026-11-17T17:00:00+05:30"
+        ]
+      },
+      "review": null,
+      "refused": false,
+      "needed": null,
+      "revertable": true
+    },
+    {
+      "id": 68,
+      "item_id": "01M7B38D4BMKKRH6NDF456FXS0",
+      "item_title": "Decide on crash reporting (Sentry vs none)",
+      "source": "local",
+      "op": "update_item",
+      "actor": "Claude agent (test)",
+      "at": "2026-11-13T18:38:28.887649+00:00",
+      "is_agent": true,
+      "diff": {
+        "title": [
+          "Crash reporting decision",
+          "Decide on crash reporting (Sentry vs none)"
+        ]
+      },
+      "review": null,
+      "refused": false,
+      "needed": null,
+      "revertable": true
+    },
+    {
+      "id": 67,
+      "item_id": "01M7B38DZ08Z3DF4DWE3709WDZ",
+      "item_title": "Old idea: printed invoices",
+      "source": "local",
+      "op": "archive_item",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.840411+00:00",
+      "is_agent": true,
+      "diff": {
+        "archived": [
+          false,
+          true
+        ]
+      },
+      "review": "accepted",
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 66,
+      "item_id": "01M7B38DZ08Z3DF4DWE3709WDZ",
+      "item_title": "Old idea: printed invoices",
+      "source": "local",
+      "op": "add_item",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.834162+00:00",
+      "is_agent": true,
+      "diff": {
+        "__created__": [
+          null,
+          "Old idea: printed invoices"
+        ]
+      },
+      "review": "accepted",
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 65,
+      "item_id": "01M7B38DYPSYB1H9HGFSNZ99T7",
+      "item_title": "Call the bank about the card",
+      "source": "local",
+      "op": "snooze",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.829282+00:00",
+      "is_agent": true,
+      "diff": {
+        "snoozed_until": [
+          null,
+          "2026-11-14T23:59:00+05:30"
+        ]
+      },
+      "review": "accepted",
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 64,
+      "item_id": "01M7B38DYPSYB1H9HGFSNZ99T7",
+      "item_title": "Call the bank about the card",
+      "source": "local",
+      "op": "add_item",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.823524+00:00",
+      "is_agent": true,
+      "diff": {
+        "__created__": [
+          null,
+          "Call the bank about the card"
+        ]
+      },
+      "review": "accepted",
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 63,
+      "item_id": "01M7B38DX33PVADN1NBAY7GMMF",
+      "item_title": "Payments architecture",
+      "source": "local",
+      "op": "link_items",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.818861+00:00",
+      "is_agent": true,
+      "diff": null,
+      "review": null,
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 62,
+      "item_id": "01M7B38DY976DBP9KGDJHM2P7X",
+      "item_title": "Reading list",
+      "source": "local",
+      "op": "add_item",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.812172+00:00",
+      "is_agent": true,
+      "diff": {
+        "__created__": [
+          null,
+          "Reading list"
+        ]
+      },
+      "review": "accepted",
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 61,
+      "item_id": "01M7B38DY433Q154NDVKR8P3SF",
+      "item_title": "Tile ideas",
+      "source": "local",
+      "op": "add_item",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.806449+00:00",
+      "is_agent": true,
+      "diff": {
+        "__created__": [
+          null,
+          "Tile ideas"
+        ]
+      },
+      "review": "accepted",
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 60,
+      "item_id": "01M7B38DXV6GG2ZDAS2GGTFASF",
+      "item_title": "Meeting notes 12 Nov",
+      "source": "local",
+      "op": "add_item",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.798615+00:00",
+      "is_agent": true,
+      "diff": {
+        "__created__": [
+          null,
+          "Meeting notes 12 Nov"
+        ]
+      },
+      "review": "accepted",
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 59,
+      "item_id": "01M7B38DXMA42JS067BH5XHNQJ",
+      "item_title": "Launch checklist",
+      "source": "local",
+      "op": "add_item",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.791119+00:00",
+      "is_agent": true,
+      "diff": {
+        "__created__": [
+          null,
+          "Launch checklist"
+        ]
+      },
+      "review": "accepted",
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 58,
+      "item_id": "01M7B38DXBWBVX39T7HZDX8QX2",
+      "item_title": "Refund policy",
+      "source": "local",
+      "op": "add_item",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.782649+00:00",
+      "is_agent": true,
+      "diff": {
+        "__created__": [
+          null,
+          "Refund policy"
+        ]
+      },
+      "review": "accepted",
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 57,
+      "item_id": "01M7B38DX33PVADN1NBAY7GMMF",
+      "item_title": "Payments architecture",
+      "source": "local",
+      "op": "add_item",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.775529+00:00",
+      "is_agent": true,
+      "diff": {
+        "__created__": [
+          null,
+          "Payments architecture"
+        ]
+      },
+      "review": "accepted",
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 56,
+      "item_id": "01M7B38D8FSJJYDY67CSKKJFHF",
+      "item_title": "Replace the kitchen tap",
+      "source": "local",
+      "op": "add_dependency",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.766399+00:00",
+      "is_agent": true,
+      "diff": null,
+      "review": null,
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 55,
+      "item_id": "01M7B38D732X4EQQP8SV80H2QC",
+      "item_title": "Pick paint colours",
+      "source": "local",
+      "op": "add_dependency",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.761260+00:00",
+      "is_agent": true,
+      "diff": null,
+      "review": null,
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    },
+    {
+      "id": 54,
+      "item_id": "01M7B38D6MHB5Q01QQXC36EYGM",
+      "item_title": "Book the electrician",
+      "source": "local",
+      "op": "add_dependency",
+      "actor": "Android app (test)",
+      "at": "2026-11-13T18:38:28.756254+00:00",
+      "is_agent": true,
+      "diff": null,
+      "review": null,
+      "refused": false,
+      "needed": null,
+      "revertable": false
+    }
+  ]
+}

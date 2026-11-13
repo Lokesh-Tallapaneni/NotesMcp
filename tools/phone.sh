@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build / install / launch / screenshot loop against a USB-connected phone.
 # Usage: tools/phone.sh <devices|install|run [name]|shot <name>|uninstall|logcat [lines]|reverse|test>
-# Set ANDROID_SERIAL to pick a device when more than one is attached.
+# Set ANDROID_SERIAL to pick a device when more than one is attached. Parallel agents: see tools/worktree.sh.
 set -euo pipefail
 
 # Windows-form path (D:/...) when available: adb.exe gets it verbatim because path conversion is off below.
@@ -10,14 +10,45 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; }
 source "$ROOT/tools/env.sh"
 export MSYS_NO_PATHCONV=1   # stop Git Bash rewriting adb arguments that look like paths
 
-PKG="app.notesmcp.android"
-ACTIVITY="$PKG/.MainActivity"
+# A worktree at D:/dev/wt/android-<name> builds a debug app with id suffix ".<name>" so parallel agents
+# never overwrite each other's install; the main checkout has no suffix. APP_ID_SUFFIX overrides.
+if [ -z "${APP_ID_SUFFIX+x}" ]; then
+  case "$ROOT" in
+    */wt/android-*) APP_ID_SUFFIX=".${ROOT##*/android-}" ;;
+    *) APP_ID_SUFFIX="" ;;
+  esac
+fi
+PKG="app.notesmcp.android$APP_ID_SUFFIX"
+ACTIVITY="$PKG/app.notesmcp.android.MainActivity"
 APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
 SHOTS="$ROOT/build/screenshots"
 PORT=8765
 
 die() { echo "phone.sh: error: $*" >&2; exit 1; }
-gradlew() { (cd "$ROOT" && ./gradlew "$@"); }
+
+# The phone is one shared resource: take a lock (a directory, atomic on every OS) before anything that
+# installs, launches, taps or screenshots. Waits up to 20 min; a lock older than 30 min is treated as abandoned.
+LOCK_DIR="D:/dev/phone.lock"
+LOCK_HELD=0
+acquire_phone() {
+  local waited=0
+  while ! mkdir "$LOCK_DIR" 2>/dev/null; do
+    local age
+    age=$(( $(date +%s) - $(stat -c %Y "$LOCK_DIR" 2>/dev/null || date +%s) ))
+    if [ "$age" -gt 1800 ]; then
+      echo "phone.sh: removing abandoned phone lock held by: $(cat "$LOCK_DIR/owner" 2>/dev/null || echo unknown)" >&2
+      rm -rf "$LOCK_DIR"; continue
+    fi
+    [ "$waited" -lt 1200 ] || die "phone lock held by $(cat "$LOCK_DIR/owner" 2>/dev/null || echo unknown) for over 20 min"
+    [ $((waited % 30)) -ne 0 ] || echo "phone.sh: waiting for the phone (held by $(cat "$LOCK_DIR/owner" 2>/dev/null || echo unknown))..." >&2
+    sleep 5; waited=$((waited + 5))
+  done
+  echo "$ROOT pid=$$ since $(date +%H:%M:%S)" > "$LOCK_DIR/owner"
+  LOCK_HELD=1
+  trap release_phone EXIT
+}
+release_phone() { [ "$LOCK_HELD" -eq 1 ] && rm -rf "$LOCK_DIR" && LOCK_HELD=0 || true; }
+gradlew() { (cd "$ROOT" && ./gradlew "-PappIdSuffix=$APP_ID_SUFFIX" "$@"); }
 
 require_device() {
   command -v adb >/dev/null 2>&1 || die "adb not found (expected under $ANDROID_HOME/platform-tools)"
@@ -134,6 +165,7 @@ usage() {
 
 sub="${1:-}"
 [ $# -gt 0 ] && shift
+case "$sub" in install|run|shot|uninstall|test) acquire_phone ;; esac
 case "$sub" in
   devices)   cmd_devices "$@" ;;
   install)   cmd_install "$@" ;;

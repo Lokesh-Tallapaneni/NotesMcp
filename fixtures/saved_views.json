@@ -1,0 +1,25 @@
+{
+  "views": [
+    {
+      "id": "01M7B38DZR2RGKSRVS1HWK3DXS",
+      "name": "Backend overdue",
+      "state": {
+        "tab": "overdue",
+        "group": "project",
+        "order": "priority",
+        "q": "#backend"
+      }
+    },
+    {
+      "id": "01M7B38DZW6JP067X4KBANPDTM",
+      "name": "Home errands",
+      "state": {
+        "tab": "all",
+        "group": "due",
+        "order": "due",
+        "showDone": true,
+        "q": "#errand"
+      }
+    }
+  ]
+}

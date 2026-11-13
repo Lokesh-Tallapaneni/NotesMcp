@@ -1,0 +1,387 @@
+{
+  "project": {
+    "id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+    "name": "Payments revamp",
+    "archived": false
+  },
+  "counts": {
+    "done": 1,
+    "total": 10,
+    "overdue": 2,
+    "waiting": 1
+  },
+  "target_at": "2026-12-29T00:00:00+00:00",
+  "days_to_target": 46,
+  "health": "on_track",
+  "health_reported": true,
+  "updates": [
+    {
+      "id": "01M7B38E04H6QPJVJ1K3JEYFGM",
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "author": "Android app (test)",
+      "body": "Kick-off done, scope agreed.",
+      "health": "on_track",
+      "created_at": "2026-11-13T18:38:28.868359+00:00"
+    },
+    {
+      "id": "01M7B38DZZ1ZFQ4VP7FMDY10G5",
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "author": "Android app (test)",
+      "body": "Refund backlog is shrinking; webhook rotation slipped.",
+      "health": "at_risk",
+      "created_at": "2026-11-13T18:38:28.863914+00:00"
+    }
+  ],
+  "burnup": [
+    {
+      "at": "2026-10-23",
+      "scope": 0,
+      "done": 0
+    },
+    {
+      "at": "2026-10-30",
+      "scope": 0,
+      "done": 0
+    },
+    {
+      "at": "2026-11-06",
+      "scope": 0,
+      "done": 0
+    },
+    {
+      "at": "2026-11-13",
+      "scope": 10,
+      "done": 1
+    }
+  ],
+  "blocking": [
+    {
+      "id": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+      "title": "Load-test the ledger service",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-19T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+      "waiting_on": 0,
+      "holds_up": 1,
+      "tags": [
+        "backend"
+      ],
+      "priority": "low",
+      "updated_at": "2026-11-13T18:38:27.741252+00:00"
+    },
+    {
+      "id": "01M7B38CXBW4EGHSRP1QDC53PB",
+      "title": "Ship ledger v2 behind a flag",
+      "status": "waiting",
+      "days_overdue": 0,
+      "due_at": "2026-11-23T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CXBW4EGHSRP1QDC53PB",
+      "waiting_on": 1,
+      "holds_up": 1,
+      "tags": [
+        "backend"
+      ],
+      "priority": "high",
+      "updated_at": "2026-11-13T18:38:27.762079+00:00"
+    }
+  ],
+  "next_due": [
+    {
+      "id": "01M7B38CR2SH15KW7PQAS8DZZC",
+      "title": "Reconcile failed refunds from last sprint",
+      "status": "overdue",
+      "days_overdue": 5,
+      "due_at": "2026-11-08T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CR2SH15KW7PQAS8DZZC",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "backend"
+      ],
+      "priority": "urgent",
+      "updated_at": "2026-11-13T18:38:27.616771+00:00"
+    },
+    {
+      "id": "01M7B38CT0JNEDBV89HYBN77Y4",
+      "title": "Rotate the Stripe webhook secret",
+      "status": "overdue",
+      "days_overdue": 1,
+      "due_at": "2026-11-12T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CT0JNEDBV89HYBN77Y4",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "backend"
+      ],
+      "priority": "high",
+      "updated_at": "2026-11-13T18:38:27.654287+00:00"
+    },
+    {
+      "id": "01M7B38CTJWNW7BZBGTMQMMDRW",
+      "title": "Write the payments migration runbook",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-14T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CTJWNW7BZBGTMQMMDRW",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [],
+      "priority": "medium",
+      "updated_at": "2026-11-13T18:38:27.671974+00:00"
+    },
+    {
+      "id": "01M7B38CV5R91K9YRA8X2BG6NE",
+      "title": "Design the new checkout summary card",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-16T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CV5R91K9YRA8X2BG6NE",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "design"
+      ],
+      "priority": null,
+      "updated_at": "2026-11-13T18:38:27.710856+00:00"
+    },
+    {
+      "id": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+      "title": "Load-test the ledger service",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-19T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+      "waiting_on": 0,
+      "holds_up": 1,
+      "tags": [
+        "backend"
+      ],
+      "priority": "low",
+      "updated_at": "2026-11-13T18:38:27.741252+00:00"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "01M7B38CYT8358ETPYX66ZZ0B5",
+      "title": "Collect PCI evidence for the audit",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": null,
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CYT8358ETPYX66ZZ0B5",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "backend"
+      ],
+      "priority": null,
+      "updated_at": "2026-11-13T18:38:28.899608+00:00"
+    },
+    {
+      "id": "01M7B38E2CFRK1W0P5WRKYD43X",
+      "title": "Agent: summarise open payment risks",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": null,
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38E2CFRK1W0P5WRKYD43X",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [],
+      "priority": null,
+      "updated_at": "2026-11-13T18:38:28.940403+00:00"
+    },
+    {
+      "id": "01M7B38CR2SH15KW7PQAS8DZZC",
+      "title": "Reconcile failed refunds from last sprint",
+      "status": "overdue",
+      "days_overdue": 5,
+      "due_at": "2026-11-08T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CR2SH15KW7PQAS8DZZC",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "backend"
+      ],
+      "priority": "urgent",
+      "updated_at": "2026-11-13T18:38:27.616771+00:00"
+    },
+    {
+      "id": "01M7B38CT0JNEDBV89HYBN77Y4",
+      "title": "Rotate the Stripe webhook secret",
+      "status": "overdue",
+      "days_overdue": 1,
+      "due_at": "2026-11-12T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CT0JNEDBV89HYBN77Y4",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "backend"
+      ],
+      "priority": "high",
+      "updated_at": "2026-11-13T18:38:27.654287+00:00"
+    },
+    {
+      "id": "01M7B38CTJWNW7BZBGTMQMMDRW",
+      "title": "Write the payments migration runbook",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-14T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CTJWNW7BZBGTMQMMDRW",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [],
+      "priority": "medium",
+      "updated_at": "2026-11-13T18:38:27.671974+00:00"
+    },
+    {
+      "id": "01M7B38CV5R91K9YRA8X2BG6NE",
+      "title": "Design the new checkout summary card",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-16T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CV5R91K9YRA8X2BG6NE",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "design"
+      ],
+      "priority": null,
+      "updated_at": "2026-11-13T18:38:27.710856+00:00"
+    },
+    {
+      "id": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+      "title": "Load-test the ledger service",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-19T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+      "waiting_on": 0,
+      "holds_up": 1,
+      "tags": [
+        "backend"
+      ],
+      "priority": "low",
+      "updated_at": "2026-11-13T18:38:27.741252+00:00"
+    },
+    {
+      "id": "01M7B38CXBW4EGHSRP1QDC53PB",
+      "title": "Ship ledger v2 behind a flag",
+      "status": "waiting",
+      "days_overdue": 0,
+      "due_at": "2026-11-23T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CXBW4EGHSRP1QDC53PB",
+      "waiting_on": 1,
+      "holds_up": 1,
+      "tags": [
+        "backend"
+      ],
+      "priority": "high",
+      "updated_at": "2026-11-13T18:38:27.762079+00:00"
+    },
+    {
+      "id": "01M7B38CYB3S3ZJMZTHQAQV0HW",
+      "title": "Retire the legacy invoice cron",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-12-17T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7B38CYB3S3ZJMZTHQAQV0HW",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [],
+      "priority": null,
+      "updated_at": "2026-11-13T18:38:27.793564+00:00"
+    }
+  ],
+  "notes": [
+    {
+      "id": "01M7B38DX33PVADN1NBAY7GMMF",
+      "title": "Payments architecture",
+      "updated_at": "2026-11-13T18:38:28.771583+00:00"
+    },
+    {
+      "id": "01M7B38DXBWBVX39T7HZDX8QX2",
+      "title": "Refund policy",
+      "updated_at": "2026-11-13T18:38:28.779864+00:00"
+    }
+  ]
+}

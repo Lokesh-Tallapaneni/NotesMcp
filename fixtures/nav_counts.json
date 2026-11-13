@@ -1,0 +1,15 @@
+{
+  "inbox": 10,
+  "tasks": 23,
+  "notes": 6,
+  "today": 4,
+  "sources": [
+    {
+      "name": "local",
+      "state": "ok",
+      "age_secs": null,
+      "remote": false
+    }
+  ],
+  "sources_attention": 0
+}

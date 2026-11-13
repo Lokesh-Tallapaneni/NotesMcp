@@ -1,0 +1,53 @@
+{
+  "item": {
+    "id": "01M7B38CZ9AFG61GFDTA2ST41F",
+    "title": "Draft the payments FAQ",
+    "body": "Seeded task t09.",
+    "is_task": true,
+    "done": true,
+    "done_at": "2026-11-13T18:38:28.655451+00:00",
+    "due_at": "2026-11-13T17:00:00+05:30",
+    "snoozed_until": null,
+    "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+    "tag_ids": [],
+    "created_at": "2026-11-13T18:38:27.817860+00:00",
+    "updated_at": "2026-11-13T18:38:28.655451+00:00",
+    "archived": false,
+    "source": "local",
+    "parent_id": null,
+    "body_truncated": false
+  },
+  "project_name": "Payments revamp",
+  "tag_names": [],
+  "external_url": "",
+  "external_id": "01M7B38CZ9AFG61GFDTA2ST41F",
+  "source": "local",
+  "meta": {},
+  "last_changed": {
+    "actor": "Android app (test)",
+    "op": "mark_done",
+    "at": "2026-11-13T18:38:28.659547+00:00"
+  },
+  "links": {
+    "outgoing": [],
+    "incoming": []
+  },
+  "relationships": {
+    "item_id": "01M7B38CZ9AFG61GFDTA2ST41F",
+    "ancestors": [],
+    "children": [],
+    "progress_done": 0,
+    "progress_total": 0,
+    "progress_overdue": 0,
+    "waits_on": [],
+    "holds_up": [],
+    "root_blockers": [],
+    "is_blocked": false
+  },
+  "days_overdue": 0,
+  "placeholder": false,
+  "remote_attachments": [],
+  "priority": null,
+  "rendered_body": "<p>Seeded task t09.</p>\n",
+  "status": "done"
+}

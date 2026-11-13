@@ -1,0 +1,8 @@
+{
+  "code": "validation",
+  "message": "content_base64: file is larger than 5 MiB",
+  "details": {
+    "field": "content_base64",
+    "reason": "file is larger than 5 MiB"
+  }
+}

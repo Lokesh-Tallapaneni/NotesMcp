@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "kind": "item",
+      "id": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+      "label": "Load-test the ledger service",
+      "sub": "local",
+      "href": "/item/01M7B38CWAFG2V8W7Q4G4SDNWN"
+    },
+    {
+      "kind": "item",
+      "id": "01M7B38CXBW4EGHSRP1QDC53PB",
+      "label": "Ship ledger v2 behind a flag",
+      "sub": "local",
+      "href": "/item/01M7B38CXBW4EGHSRP1QDC53PB"
+    },
+    {
+      "kind": "note",
+      "id": "01M7B38DX33PVADN1NBAY7GMMF",
+      "label": "Payments architecture",
+      "sub": "local",
+      "href": "/item/01M7B38DX33PVADN1NBAY7GMMF"
+    }
+  ]
+}

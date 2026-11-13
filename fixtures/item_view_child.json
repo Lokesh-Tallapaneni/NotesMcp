@@ -1,0 +1,67 @@
+{
+  "item": {
+    "id": "01M7B38D1RKKEZWE1GAC8B464Z",
+    "title": "Connect screen copy review",
+    "body": "Seeded task t12.",
+    "is_task": true,
+    "done": false,
+    "done_at": null,
+    "due_at": "2026-11-15T17:00:00+05:30",
+    "snoozed_until": null,
+    "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
+    "tag_ids": [
+      "01M7B38CQ5S9G36FECZMJ9SYNY"
+    ],
+    "created_at": "2026-11-13T18:38:27.896725+00:00",
+    "updated_at": "2026-11-13T18:38:27.927844+00:00",
+    "archived": false,
+    "source": "local",
+    "parent_id": "01M7B38D31A5X7AK4HTZ7X6HY9",
+    "body_truncated": false
+  },
+  "project_name": "Mobile app launch",
+  "tag_names": [
+    "design"
+  ],
+  "external_url": "",
+  "external_id": "01M7B38D1RKKEZWE1GAC8B464Z",
+  "source": "local",
+  "meta": {},
+  "last_changed": {
+    "actor": "Android app (test)",
+    "op": "set_parent",
+    "at": "2026-11-13T18:38:28.701084+00:00"
+  },
+  "links": {
+    "outgoing": [],
+    "incoming": []
+  },
+  "relationships": {
+    "item_id": "01M7B38D1RKKEZWE1GAC8B464Z",
+    "ancestors": [
+      {
+        "id": "01M7B38D31A5X7AK4HTZ7X6HY9",
+        "title": "Beta build for internal testers",
+        "done": false,
+        "source": "local",
+        "is_placeholder": false,
+        "external_url": null,
+        "status": "open"
+      }
+    ],
+    "children": [],
+    "progress_done": 0,
+    "progress_total": 0,
+    "progress_overdue": 0,
+    "waits_on": [],
+    "holds_up": [],
+    "root_blockers": [],
+    "is_blocked": false
+  },
+  "days_overdue": 0,
+  "placeholder": false,
+  "remote_attachments": [],
+  "priority": null,
+  "rendered_body": "<p>Seeded task t12.</p>\n",
+  "status": "open"
+}

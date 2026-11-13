@@ -1,0 +1,13 @@
+{
+  "detail": [
+    {
+      "loc": [
+        "body",
+        "name"
+      ],
+      "msg": "Missing required parameter: name",
+      "type": "value_error.missing"
+    }
+  ],
+  "status_code": 422
+}
