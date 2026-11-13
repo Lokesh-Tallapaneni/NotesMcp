@@ -12,7 +12,7 @@ Two coexisting shapes:
   helpers and the sync fan-out into single tools the LLM can call.
 
 Per-backend synchronous ``/api/v1/sources/{name}/sync`` + ``/sync-status`` live
-in ``web/api/v1/backends.py`` — one place per concrete backend so a grep for
+in ``web/api/backends.py`` — one place per concrete backend so a grep for
 ``/api/v1/sources/github/sync`` finds the code that answers it. The old
 parametric ``/api/v1/sources/{name}/sync`` (fire-and-forget 202) was retired to
 resolve the duplicate-route registration (audit C2).
