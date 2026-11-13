@@ -41,7 +41,7 @@ def test_get_api_sources_returns_card_list() -> None:
 
 
 # NOTE: the parametric ``POST /api/v1/sources/{name}/sync`` route was retired
-# in the C2 dedup — per-backend routes live in web/api/v1/backends.py now
+# in the C2 dedup — per-backend routes live in web/api/backends.py now
 # (``/api/v1/sources/github/sync`` etc.). ``/api/v1/sources/nope/sync`` returns
 # 404 because the path itself is no longer registered, not because of the
 # old adapter-mismatch branch.
