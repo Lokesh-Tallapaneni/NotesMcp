@@ -7,12 +7,18 @@ from datetime import UTC, datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.errors import ValidationError
+from notesmcp.core.relationships import open_blockers
 from notesmcp.services._shared import (
     TASK_ROW_CAP,
+    days_overdue,
     parse_time,
     tag_names,
     task_row,
+    task_status,
 )
+
+MAX_STATUS_IDS = 100
 
 
 async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> dict[str, Any]:
@@ -51,3 +57,24 @@ async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> d
         "truncated": len(rows) >= TASK_ROW_CAP,
         "now": now.isoformat(),
     }
+
+
+async def task_statuses(agg: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:
+    """Status, days overdue and open blockers per task id; notes and unknown ids are left out."""
+    if len(ids) > MAX_STATUS_IDS:
+        raise ValidationError(field="ids", reason=f"at most {MAX_STATUS_IDS} ids per request")
+    rows = [r for r in await agg.cache.get_item_rows_by_ids(ids) if r["is_task"]]
+    if not rows:
+        return {}
+    graph = await agg.relationship_graph()
+    now = datetime.now(UTC)
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        item_id = str(row["id"])
+        waiting = len(open_blockers(graph, item_id))
+        out[item_id] = {
+            "status": "placeholder" if row["is_placeholder"] else task_status(row, waiting, now),
+            "days_overdue": days_overdue(row, now),
+            "waiting_on": waiting,
+        }
+    return out

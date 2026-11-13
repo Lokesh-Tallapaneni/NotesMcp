@@ -53,6 +53,37 @@
     );
   };
 
+  var SRC_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", local: "Local notes" };
+  NM.srcName = function (name) { return SRC_NAMES[name] || name; };
+  NM.noteIcon = function () {
+    return '<svg class="st st-note" viewBox="0 0 18 18" role="img" aria-label="Note"><path d="M4.5 1.8h6L14 5.3v10.9H4.5z M10.5 1.8v3.5H14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  };
+  NM.itemIcon = function (item, info) {
+    if (!item.is_task) return NM.noteIcon();
+    return NM.status(info ? info.status : item.done ? "done" : "open");
+  };
+  var statusCache = {}, STATUS_TTL = 20000, STATUS_BATCH = 100;
+  NM.statuses = function (ids) {
+    var now = Date.now(), need = ids.filter(function (id) { var c = statusCache[id]; return !c || now - c.at > STATUS_TTL; });
+    var batches = [];
+    for (var i = 0; i < need.length; i += STATUS_BATCH) batches.push(need.slice(i, i + STATUS_BATCH));
+    return Promise.all(batches.map(function (batch) {
+      return NM.api("/api/v1/tasks/statuses?ids=" + encodeURIComponent(batch.join(","))).then(function (found) {
+        batch.forEach(function (id) { statusCache[id] = { at: Date.now(), value: found[id] || null }; });
+      });
+    })).then(function () {
+      var out = {};
+      ids.forEach(function (id) { var c = statusCache[id]; if (c && c.value) out[id] = c.value; });
+      return out;
+    });
+  };
+  NM.plainText = function (markdown, max) {
+    var text = String(markdown || "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[[ xX]\]\s*/g, "")
+      .replace(/^\s*(?:#{1,6}\s*|[-*+]\s+|\d+\.\s+|>\s*)/gm, "").replace(/\*\*|__|~~|`/g, "").replace(/[\[\]]/g, "")
+      .replace(/\s+/g, " ").trim();
+    return max && text.length > max ? text.slice(0, max - 1) + "…" : text;
+  };
+
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   NM.day = function (iso) {
@@ -301,7 +332,6 @@
       el.textContent = n > 0 ? n : "";
     });
   }
-  var SRC_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", local: "Local notes" };
   var SRC_NOTE = { ok: "", stale: "stale", failing: "sync failing", setup: "needs setup" };
   function renderSources(list) {
     var host = document.getElementById("side-sources");
@@ -436,7 +466,7 @@
     var input = document.getElementById("palette-input");
     var list = document.getElementById("palette-list");
     var preview = document.getElementById("palette-preview");
-    var items = [], active = 0, timer = null, seq = 0, views = {};
+    var items = [], active = 0, timer = null, seq = 0, views = {}, infos = {};
     var GROUPS = { top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
     function ordered(list) {
       var order = ["run", "top", "item", "note", "scope", "project", "tag", "source", "person", "command"];
@@ -457,9 +487,9 @@
         return;
       }
       var due = v.status === "overdue" ? '<span class="pill due-over">' + v.days_overdue + " days overdue</span>" : v.item.due_at ? '<span class="pill">Due ' + NM.esc(NM.day(v.item.due_at)) + "</span>" : "";
-      var body = (v.item.body || "").replace(/[#>*`\[\]-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+      var body = NM.plainText(v.item.body, 180);
       preview.innerHTML = '<div class="meta">Preview</div><div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + (v.item.is_task ? NM.status(v.status) : "") + '<b style="font-size:16px">' + NM.esc(v.item.title) + "</b></div>" + due + (body ? '<p style="margin:10px 0">' + NM.esc(body) + "</p>" : "") +
-        '<dl class="meta" style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:10px 0 0"><dt>Source</dt><dd style="margin:0;text-align:right">' + NM.esc(v.source === "local" ? "Local" : v.source) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd style=\"margin:0;text-align:right\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd style=\"margin:0;text-align:right\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
+        '<dl class="meta" style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:10px 0 0"><dt>Source</dt><dd style="margin:0;text-align:right">' + NM.esc(NM.srcName(v.source)) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd style=\"margin:0;text-align:right\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd style=\"margin:0;text-align:right\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
     }
     function paint() {
       if (!items.length) { list.innerHTML = '<li class="empty">No matches.</li>'; showPreview(null); return; }
@@ -468,7 +498,9 @@
         var head = "";
         var grp = it.group || it.kind;
         if (grp !== last) { last = grp; head = '<li role="presentation" class="pal-group">' + (GROUPS[grp] || grp) + "</li>"; }
-        return head + '<li role="option" class="pal-row" data-i="' + i + '" aria-selected="' + (i === active) + '"><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + NM.esc(it.label) + '</span><span class="meta">' + NM.esc(it.sub || "") + "</span></li>";
+        var icon = it.kind === "item" ? NM.status(infos[it.id] ? infos[it.id].status : "open") : it.kind === "note" ? NM.noteIcon() : "";
+        var sub = it.kind === "item" || it.kind === "note" ? NM.srcName(it.sub || "") : it.sub || "";
+        return head + '<li role="option" class="pal-row" data-i="' + i + '" aria-selected="' + (i === active) + '">' + icon + '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + NM.esc(it.label) + '</span><span class="meta">' + NM.esc(sub) + "</span></li>";
       }).join("");
       var cur = list.querySelector('[aria-selected="true"]');
       if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
@@ -484,6 +516,8 @@
           if (firstHit !== -1) found[firstHit] = Object.assign({}, found[firstHit], { top: true });
         }
         items = ordered(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; })); active = 0; paint();
+        var ids = items.filter(function (x) { return x.kind === "item" && x.id; }).map(function (x) { return x.id; });
+        if (ids.length) NM.statuses(ids).then(function (found2) { if (mine === seq) { infos = found2; paint(); } });
       }).catch(function () { items = []; paint(); });
     }
     function open() { input.value = ""; dlg.showModal(); query(); input.focus(); }

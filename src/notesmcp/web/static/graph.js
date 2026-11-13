@@ -142,11 +142,12 @@
         var x = 20 + ci * (W + GX), y = TOP + ri * (H + GY);
         pos[n.id] = { x: x, y: y };
         var color = n.status === "overdue" ? "var(--signal)" : n.status === "waiting" ? "var(--wait)" : n.status === "done" ? "var(--positive)" : "var(--line-strong)";
-        var t = n.title.length > 26 ? n.title.slice(0, 25) + "…" : n.title;
+        var t = n.title.length > 23 ? n.title.slice(0, 22) + "…" : n.title;
         var l2 = n.status === "overdue" ? n.days_overdue + " days overdue" : n.waiting_on ? "Waits on " + n.waiting_on : n.due_at ? NM.day(n.due_at) : "No due date";
         var l3 = (L.holds[n.id] || []).length ? "Holds up " + L.holds[n.id].length : "";
         boxes += '<a href="/item/' + n.id + '"><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="8" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +
-          '<text x="' + (x + 14) + '" y="' + (y + 26) + '" font-size="14" font-weight="500" fill="var(--ink)">' + NM.esc(t) + "</text>" +
+          NM.status(n.status).replace("<svg ", '<svg x="' + (x + 12) + '" y="' + (y + 12) + '" width="16" height="16" ') +
+          '<text x="' + (x + 34) + '" y="' + (y + 26) + '" font-size="14" font-weight="500" fill="var(--ink)">' + NM.esc(t) + "</text>" +
           '<text x="' + (x + 14) + '" y="' + (y + 48) + '" font-size="12" fill="' + (n.status === "overdue" ? "var(--signal)" : "var(--ink-2)") + '">' + NM.esc(l2) + "</text>" +
           '<text x="' + (x + 14) + '" y="' + (y + 68) + '" font-size="12" fill="var(--ink-3)">' + NM.esc(l3) + "</text></a>";
       });

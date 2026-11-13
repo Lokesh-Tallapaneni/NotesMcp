@@ -151,13 +151,12 @@
   }
 
   /* ---------------- sources ---------------- */
-  var NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", local: "Local notes" };
   function loadSources() {
     return Promise.all([NM.api("/api/v1/sources"), NM.api("/api/v1/sources/sync-rules")]).then(function (r) {
       var d = r[0], rules = r[1], rows = d.sources;
       var need = rows.filter(function (s) { return s.is_remote && (s.unconfigured || s.health !== "green"); });
       $("sub").textContent = "Where your work comes from. A source only counts as synced after a successful sync, not just an attempt.";
-      var banner = need.length ? '<div class="agent-note" style="background:color-mix(in srgb,var(--wait) 14%,var(--surface));margin-bottom:16px" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + need.map(function (s) { return NM.esc(NAMES[s.name] || s.name) + (s.unconfigured ? " was added but never set up." : s.health === "red" ? " stopped syncing." : " data is old."); }).join(" ") + "</div></div>" : "";
+      var banner = need.length ? '<div class="agent-note" style="background:color-mix(in srgb,var(--wait) 14%,var(--surface));margin-bottom:16px" role="status">' + NM.status("waiting") + "<div><b>" + need.length + " source" + (need.length === 1 ? " needs" : "s need") + " you.</b> " + need.map(function (s) { return NM.esc(NM.srcName(s.name)) + (s.unconfigured ? " was added but never set up." : s.health === "red" ? " stopped syncing." : " data is old."); }).join(" ") + "</div></div>" : "";
       var table = '<table class="grid"><thead><tr><th>Source</th><th>State</th><th>Last good sync</th><th>Last attempt</th><th></th></tr></thead><tbody>' + rows.map(function (s) {
         var shape = s.unconfigured ? "placeholder" : s.health === "red" ? "overdue" : s.health === "amber" ? "waiting" : s.is_remote ? "done" : "open";
         var state = s.unconfigured ? "Needs setup" : s.health === "red" ? "Sync failing" : s.health === "amber" ? "Stale" : s.is_remote ? "Healthy" : "Local";

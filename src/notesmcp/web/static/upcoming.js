@@ -33,6 +33,11 @@
     ]).then(function (res) {
       state.tasks = res[0].items; state.overdue = res[1].items; state.undated = res[2].items.length;
       render();
+      var ids = res[0].items.concat(res[1].items).map(function (i) { return i.id; });
+      return NM.statuses(ids).then(function (infos) {
+        res[0].items.concat(res[1].items).forEach(function (i) { if (infos[i.id]) { i.status = infos[i.id].status; i.days_overdue = infos[i.id].days_overdue; } });
+        render();
+      });
     }).catch(function (e) {
       $("cal").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
       var b = $("retry"); if (b) b.addEventListener("click", load);
@@ -43,7 +48,8 @@
   function chip(i) {
     var drag = movable(i) ? ' draggable="true"' : "";
     var tip = movable(i) ? i.title : i.title + " (synced: change its date at the source)";
-    return '<a class="cal-chip' + (i.status === "waiting" ? " wait" : "") + (movable(i) ? "" : " locked") + '" href="/item/' + i.id + '" data-id="' + i.id + '"' + drag + ' title="' + NM.esc(tip) + '">' + NM.esc(i.title) + "</a>";
+    var tone = i.status === "waiting" ? " wait" : i.status === "overdue" ? " over" : "";
+    return '<a class="cal-chip' + tone + (movable(i) ? "" : " locked") + '" href="/item/' + i.id + '" data-id="' + i.id + '"' + drag + ' title="' + NM.esc(tip) + '">' + NM.status(i.status || "open") + "<span>" + NM.esc(i.title) + "</span></a>";
   }
 
   function reschedule(id, day) {

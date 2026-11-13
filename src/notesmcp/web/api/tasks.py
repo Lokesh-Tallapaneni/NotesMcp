@@ -15,6 +15,13 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
+@router.get("/statuses")
+async def api_task_statuses(agg: _Agg, ids: str = "") -> dict[str, dict[str, Any]]:
+    """Status per task id (``ids`` is a comma-separated list), for rows that show a status icon."""
+    wanted = [i for i in (part.strip() for part in ids.split(",")) if i]
+    return await tasks_service.task_statuses(agg, wanted)
+
+
 @router.get("/view")
 async def api_tasks_view(agg: _Agg, include_done: bool = False) -> dict[str, Any]:
     """Every open task with status, project, dependency counts and tags."""

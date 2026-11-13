@@ -26,12 +26,14 @@
     return list.map(function (x) {
       var tone = x.state === "ok" ? "var(--positive)" : x.state === "stale" ? "var(--wait)" : "var(--signal)";
       var age = x.last_sync_age_secs == null ? "" : x.state === "ok" ? " · synced " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString()) : " · data from " + NM.ago(new Date(Date.now() - x.last_sync_age_secs * 1000).toISOString());
-      return '<span class="meta" style="display:inline-flex;gap:6px;align-items:center"><span aria-hidden="true" style="width:8px;height:8px;border-radius:999px;background:' + tone + '"></span>' + NM.esc(x.name) + (x.state === "ok" ? "" : " · " + NM.esc(x.state)) + age + "</span>";
+      return '<span class="meta" style="display:inline-flex;gap:6px;align-items:center"><span aria-hidden="true" style="width:8px;height:8px;border-radius:999px;background:' + tone + '"></span>' + NM.esc(NM.srcName(x.name)) + (x.state === "ok" ? "" : " · " + NM.esc(x.state)) + age + "</span>";
     }).join("");
   }
+  function hitInfo(i) { return (found && found.statuses && found.statuses[i.id]) || null; }
   function hitRow(i) {
-    var right = i.due_at ? '<span class="nums meta">' + NM.esc(NM.day(i.due_at)) + "</span>" : "";
-    return '<div class="row" style="padding:12px 4px;align-items:flex-start;border-bottom:1px solid var(--line)">' + (i.is_task ? NM.status(i.done ? "done" : "open") : '<span class="st st-open" aria-hidden="true"></span>') + '<div class="grow"><a class="title" href="/item/' + i.id + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta" style="margin-top:2px">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
+    var info = hitInfo(i), late = info && info.status === "overdue";
+    var right = i.due_at ? '<span class="nums meta' + (late ? " due-over" : "") + '">' + NM.esc(NM.day(i.due_at)) + "</span>" : i.is_task ? '<span class="nums meta">No date</span>' : "";
+    return '<div class="row" style="padding:12px 4px;align-items:flex-start;border-bottom:1px solid var(--line)">' + NM.itemIcon(i, info) + '<div class="grow"><a class="title" href="/item/' + i.id + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta" style="margin-top:2px">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
   }
   function section(label, list) {
     return list.length ? '<h2 class="h2" style="margin:24px 0 4px">' + label + ' <span class="meta">' + list.length + "</span></h2>" + list.map(hitRow).join("") : "";
@@ -42,7 +44,7 @@
     var chips = [["all", "Everything", d.items.length], ["tasks", "Tasks", tasks.length], ["notes", "Notes", notes.length]];
     if (d.remote_hits.length) chips.push(["remote", "Not synced", d.remote_hits.length]);
     var note = d.searched_sources.filter(function (x) { return x.state !== "ok"; });
-    $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return x.name + " is " + x.state; }).join(", ") + ", so results may be incomplete" : "");
+    $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return NM.srcName(x.name) + " is " + x.state; }).join(", ") + ", so results may be incomplete" : "");
     var head = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><span class="meta">In</span>' + chips.map(function (ch) {
       return '<button type="button" class="chip" data-search-in="' + ch[0] + '" aria-pressed="' + (searchIn === ch[0]) + '">' + ch[1] + " " + ch[2] + "</button>";
     }).join("") + '<label class="meta" style="margin-left:auto;display:flex;gap:8px;align-items:center">Sort <select class="field" id="search-sort" aria-label="Sort" style="height:32px"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="edited"' + (searchSort === "edited" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px">' + freshness(d.searched_sources) + "</div>";
@@ -52,7 +54,7 @@
     var body = "";
     if (searchIn !== "remote" && shown.length) {
       var top = shown[0], rest = shown.slice(1);
-      body += '<div class="panel" style="padding:16px 20px;margin-bottom:8px"><div class="meta">Top result</div><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><a class="title" style="font-size:20px;line-height:28px;font-weight:600" href="/item/' + top.id + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta" style="margin-top:4px">' + NM.srcTag(top.source, "") + (top.due_at ? " · due " + NM.esc(NM.day(top.due_at)) : "") + '</div></div><a class="btn" href="/item/' + top.id + '">Open</a></div></div>';
+      body += '<div class="panel" style="padding:16px 20px;margin-bottom:8px"><div class="meta">Top result</div><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><span style="display:inline-flex;vertical-align:middle;margin-right:8px">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title" style="font-size:20px;line-height:28px;font-weight:600" href="/item/' + top.id + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta" style="margin-top:4px">' + NM.srcTag(top.source, "") + (top.due_at ? " · due " + NM.esc(NM.day(top.due_at)) : "") + '</div></div><a class="btn" href="/item/' + top.id + '">Open</a></div></div>';
       var t = rest.filter(function (i) { return i.is_task; }), n = rest.filter(function (i) { return !i.is_task; });
       body += section("Tasks", t) + section("Notes", n);
     }
@@ -72,6 +74,8 @@
     host.innerHTML = '<div style="padding:16px"><div class="skeleton" style="width:45%"></div></div>';
     return NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto", { method: "POST", body: {} }).then(function (d) {
       d.query = q; found = d; searchIn = "all"; renderSearch();
+      var ids = d.items.filter(function (i) { return i.is_task; }).map(function (i) { return i.id; });
+      if (ids.length) NM.statuses(ids).then(function (infos) { if (found === d) { d.statuses = infos; renderSearch(); } });
     }).catch(function (e) {
       host.innerHTML = "";
       if (e.status === 422) { var box = $("q"); box.setAttribute("aria-invalid", "true"); $("q-hint").textContent = e.message; $("sub").textContent = ""; }
@@ -105,7 +109,7 @@
         add("agent", '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + c.item_id + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">Accept</button><button class="btn" data-revert="' + c.id + '">Revert</button></div></div>');
       });
       n.sources.filter(function (s) { return s.state === "setup" || s.state === "failing" || s.state === "stale"; }).forEach(function (s) {
-        add("sources", '<div class="row" style="padding:12px 14px">' + NM.status(s.state === "failing" ? "overdue" : "waiting") + '<div class="grow"><div class="title">' + NM.esc(s.name) + " " + ({ setup: "needs setup", failing: "stopped syncing", stale: "is stale" }[s.state]) + '</div><div class="meta">Open Sources to fix it.</div></div><a class="btn" href="/sources">Open Sources</a></div>');
+        add("sources", '<div class="row" style="padding:12px 14px">' + NM.status(s.state === "failing" ? "overdue" : "waiting") + '<div class="grow"><div class="title">' + NM.esc(NM.srcName(s.name)) + " " + ({ setup: "needs setup", failing: "stopped syncing", stale: "is stale" }[s.state]) + '</div><div class="meta">Open Sources to fix it.</div></div><a class="btn" href="/sources">Open Sources</a></div>');
       });
       t.act_now.forEach(function (x) {
         add("due", '<div class="row" style="padding:12px 14px">' + NM.status(x.status) + '<div class="grow"><a class="title" href="/item/' + x.id + '">' + NM.esc(x.title) + '</a><div class="meta">' + (x.status === "overdue" ? '<span class="due-over">' + x.days_overdue + " days overdue</span>" : "Due today") + " · " + NM.srcTag(x.source, x.ref) + '</div></div><button class="btn" data-done="' + x.id + '">Complete</button></div>');

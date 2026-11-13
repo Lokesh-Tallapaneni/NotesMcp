@@ -125,3 +125,88 @@ async def test_activity_shows_readable_field_changes_not_raw_values(seeded: Seed
     assert "Due date" in text and "Tue 6 May" in text
     assert "Archived" in text and "no" in text and "yes" in text
     assert "T00:00:00" not in text and "+00:00" not in text and "archived false" not in text
+
+
+async def _status_items(seeded: Seeded) -> dict[str, str]:
+    svc = seeded.svc
+    now = datetime.now(UTC)
+    late = await svc.add_item(title="Late contract", is_task=True)
+    await svc.set_due(late.id, now - timedelta(days=1))
+    blocker = await svc.add_item(title="Sign-off pending", is_task=True)
+    blocked = await svc.add_item(title="Waiting rollout", is_task=True)
+    await svc.set_due(blocked.id, now + timedelta(days=1))
+    await svc.add_dependency(blocker.id, blocked.id)
+    note = await svc.add_item(
+        title="Rollout notes",
+        body="## Acceptance\n- [x] Rollout button appears\n- [ ] Merchant rollout check",
+        is_task=False,
+    )
+    return {"late": str(late.id), "blocked": str(blocked.id), "note": str(note.id)}
+
+
+def _surfaces(base: str) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/upcoming")
+        late = page.locator(".cal-chip", has_text="Late contract").first
+        late.wait_for()
+        page.locator(".cal-chip.over .st-overdue").first.wait_for()
+        out["chip_overdue"] = "over" in (late.get_attribute("class") or "")
+        waiting = page.locator(".cal-chip", has_text="Waiting rollout").first
+        waiting.wait_for()
+        page.locator(".cal-chip.wait .st-waiting").first.wait_for()
+        out["chip_waiting"] = "wait" in (waiting.get_attribute("class") or "")
+
+        page.goto(f"{base}/search?q=rollout")
+        page.locator("#list .row").first.wait_for()
+        page.locator("#list .st-waiting").first.wait_for()
+        out["search_waiting_icon"] = page.locator("#list .st-waiting").count() >= 1
+        out["search_note_icon"] = page.locator("#list .st-note").count() >= 1
+        snippets = page.locator("#list .meta").all_inner_texts()
+        out["search_plain"] = not any("##" in s or "[x]" in s or "- [" in s for s in snippets)
+        out["search_marks"] = page.locator("#list mark").count() >= 1
+        out["search_local_notes"] = "Local notes" in page.locator("#list").inner_text()
+
+        page.goto(f"{base}/today")
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("Late")
+        page.locator(".pal-row .st-overdue").first.wait_for()
+        out["palette_overdue_icon"] = True
+        out["palette_source_name"] = "Local notes" in page.locator("#palette-list").inner_text()
+        page.locator("#palette-input").fill("Rollout notes")
+        page.locator(".pal-row .st-note").first.wait_for()
+        page.locator("#palette-preview p").first.wait_for()
+        preview = page.locator("#palette-preview").inner_text()
+        out["palette_preview_plain"] = "##" not in preview and "[x]" not in preview
+        browser.close()
+    return out
+
+
+async def test_status_icons_and_plain_text_show_on_calendar_search_and_palette(
+    seeded: Seeded,
+) -> None:
+    await _status_items(seeded)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _surfaces(seeded.base_url))
+    assert all(out.values()), out
+
+
+def _map_icons(base: str) -> dict[str, int]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{base}/map")
+        page.locator("svg a rect").first.wait_for()
+        out = {
+            "nodes": page.locator("svg a rect").count(),
+            "icons": page.locator("svg a svg.st").count(),
+        }
+        browser.close()
+    return out
+
+
+async def test_every_map_node_carries_its_status_icon(seeded: Seeded) -> None:
+    await _status_items(seeded)
+    counts = await asyncio.to_thread(_in_browser_thread, lambda: _map_icons(seeded.base_url))
+    assert counts["nodes"] >= 2 and counts["icons"] == counts["nodes"]
