@@ -16,6 +16,7 @@ async def test_doctor_redacts_and_runs_migrate(
     assert rc == 0
     assert "sqlite_path" in out
     assert "version" in out
+    assert "idempotency_ttl_days: 30" in out
 
 
 async def test_doctor_shows_the_server_time_zone(
