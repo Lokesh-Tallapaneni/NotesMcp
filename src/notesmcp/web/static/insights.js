@@ -57,7 +57,7 @@
     }).catch(function (e) { $("who").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</div>"; });
   }
 
-  function chart(created, done, days) {
+  function chart(created, done, days, W) {
     var weeks = Math.max(1, Math.ceil(days / 7)), buckets = [];
     for (var w = weeks - 1; w >= 0; w--) {
       var b = { c: 0, d: 0, label: "" };
@@ -70,7 +70,7 @@
       buckets.push(b);
     }
     var max = Math.max(1, Math.max.apply(null, buckets.map(function (x) { return Math.max(x.c, x.d); })));
-    var W = 520, H = 220, base = H - 34, top = 26, slot = W / buckets.length, bw = Math.min(26, slot / 3);
+    var H = 220, base = H - 34, top = 26, slot = W / buckets.length, bw = Math.min(26, slot / 3);
     var bars = buckets.map(function (x, idx) {
       var cx = slot * idx + slot / 2, ch = x.c / max * (base - top), dh = x.d / max * (base - top);
       return '<rect x="' + (cx - bw - 1) + '" y="' + (base - ch) + '" width="' + bw + '" height="' + ch + '" fill="var(--line-strong)"><title>Created ' + x.c + "</title></rect>" +
@@ -90,7 +90,7 @@
       Object.keys(s.created_per_day).forEach(function (k) { cs += s.created_per_day[k]; });
       Object.keys(s.done_per_day).forEach(function (k) { ds += s.done_per_day[k]; });
       $("lg-c").textContent = cs; $("lg-d").textContent = ds;
-      $("flow").innerHTML = chart(s.created_per_day, s.done_per_day, days);
+      NM.fitChart($("flow"), function (width) { return chart(s.created_per_day, s.done_per_day, days, width); });
       $("flow-note").textContent = cs > ds ? "More is coming in than going out: " + cs + " created and " + ds + " done." : cs + " created and " + ds + " done.";
     }).catch(function (e) { $("flow").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</div>"; });
   }

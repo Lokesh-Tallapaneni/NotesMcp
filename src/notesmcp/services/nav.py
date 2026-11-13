@@ -7,6 +7,7 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.clock import start_of_day
+from notesmcp.services._shared import BACK_FROM_SNOOZE_SHOWN
 from notesmcp.services.sources import source_state
 
 
@@ -28,11 +29,27 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
         }
         for c in await agg.list_sources(with_counts=False)
     ]
+    attention = sum(1 for s in sources if s["state"] in {"setup", "failing", "stale"})
     return {
-        "inbox": await agg.cache.count_unreviewed_changes(),
+        "inbox": await _inbox_count(agg, start, attention),
         "tasks": tasks,
         "notes": notes,
         "today": due_today,
         "sources": sources,
-        "sources_attention": sum(1 for s in sources if s["state"] in {"setup", "failing", "stale"}),
+        "sources_attention": attention,
     }
+
+
+async def _inbox_count(agg: AggregatorService, start: datetime, sources_attention: int) -> int:
+    """What the Inbox page lists: agent changes, source problems, due items, snooze returns."""
+    tomorrow = start + timedelta(days=1)
+    act_now = await agg.cache.count_item_rows(
+        is_task=True, done=False, due_before=tomorrow, include_snoozed=True
+    )
+    back = await agg.cache.count_item_rows(snoozed_between=(start, tomorrow), include_snoozed=True)
+    return (
+        await agg.cache.count_unreviewed_changes()
+        + sources_attention
+        + act_now
+        + min(back, BACK_FROM_SNOOZE_SHOWN)
+    )
