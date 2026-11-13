@@ -23,7 +23,7 @@ Current state: a skeleton that shows a centred "NotesMCP" label. No features yet
 ```bash
 tools/phone.sh run <name>      # assembleDebug + adb install -r + launch + 2 s + build/screenshots/<name>.png
 tools/phone.sh shot <name>     # screenshot only
-tools/phone.sh test            # connectedDebugAndroidTest on the phone
+tools/phone.sh test            # instrumented tests on the phone (installDebug + installDebugAndroidTest + am instrument; see Xiaomi notes)
 tools/phone.sh logcat [N]      # last N (default 200) log lines for the app's pid
 tools/phone.sh install | uninstall | devices
 tools/phone.sh reverse         # adb reverse tcp:8765 tcp:8765
@@ -45,7 +45,10 @@ The phone's `http://localhost:8765` is then tunnelled over USB to the laptop. Th
 - Developer options → **"Install via USB"** (`persist.security.adbinstall=1`) and **"USB debugging (Security settings)"** (`persist.security.adbinput=1`) were already ON.
 - Even with those on, **every `adb install` shows an on-device confirmation dialog** (`com.miui.securitycenter/com.miui.permcenter.install.AdbInstallActivity`). If nobody taps "Install" within about 15 s, adb fails with:
   `Failure [INSTALL_FAILED_USER_RESTRICTED: Install canceled by user]`.
-  `phone.sh install` recognises this error and prints a hint. Keep the phone unlocked and tap Install. `connectedDebugAndroidTest` installs two APKs (app + test), so it can prompt twice.
+  `phone.sh install` recognises this error and prints a hint. Keep the phone unlocked and tap Install. Tests install two APKs (app + test), so they can prompt twice. The first install hit the 15 s timeout; later installs went through.
+- **`./gradlew connectedDebugAndroidTest` hangs on this phone.** HyperOS's per-app op `MIUIOP(10021)` ("Open new windows while running in the background", under Settings > Apps > NotesMCP > Other permissions) defaults to `ignore`. It blocks the activity launch that `ActivityScenario` / `createAndroidComposeRule` makes from the instrumentation process. The system log shows `START u0 ... MainActivity ... result code=102` (START_ABORTED), and the test then waits forever.
+  `adb shell cmd appops set app.notesmcp.android 10021 allow` fixes it, but **every (re)install resets the op to `ignore`**, and the Gradle task reinstalls right before instrumenting. Granting it beforehand was verified not to help.
+  `tools/phone.sh test` therefore runs `installDebug installDebugAndroidTest`, grants the op, then runs `adb shell am instrument -w app.notesmcp.android.test/androidx.test.runner.AndroidJUnitRunner`. The output goes to `build/device-tests/instrument.txt`. On a non-MIUI device `./gradlew connectedDebugAndroidTest` works normally.
 - The dialog is a secure window, so it does not appear in `screencap` output. `adb shell dumpsys window | grep mCurrentFocus` shows it.
 - `adb exec-out screencap -p` works without any extra toggle. `phone.sh shot` checks the PNG signature, so an adb error is never saved as an image.
 - Git Bash rewrites `/...` arguments that it passes to Windows programs. `phone.sh` sets `MSYS_NO_PATHCONV=1` and passes `D:/...` paths to adb.

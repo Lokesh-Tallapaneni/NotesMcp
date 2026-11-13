@@ -17,3 +17,4 @@ Short log of toolchain and project choices. Add new entries at the bottom.
 13. **Disk**: everything heavy lives on D: (project, `GRADLE_USER_HOME=D:/dev/gradle-home`, `D:/dev/tools`), because C: is nearly full.
 14. **Line endings**: `.gitattributes` forces LF (the global `core.autocrlf=true` would otherwise break `gradlew`/`*.sh`); `.bat`/`.ps1` keep CRLF.
 15. **No git remote; local commits only.**
+16. **Device tests run through `am instrument`, not `connectedDebugAndroidTest`**, on HyperOS. Every install resets `MIUIOP(10021)` (background activity start) to `ignore`, which aborts the test's activity launch. `tools/phone.sh test` installs, grants the op, then instruments. See README.

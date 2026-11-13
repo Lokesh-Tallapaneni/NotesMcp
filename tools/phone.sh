@@ -100,9 +100,32 @@ cmd_reverse() {
   echo "phone's http://localhost:$PORT now reaches this laptop's port $PORT (until the cable is unplugged / adb restarts)"
 }
 
+# MIUI/HyperOS op 10021 ("Open new windows while running in the background") defaults to ignore,
+# which aborts the activity launch ActivityScenario makes from the instrumentation process
+# (system log: START ... result code=102) and hangs the test. Grant it for our package only.
+allow_background_start() {
+  local mode
+  mode="$(adb shell cmd appops get "$PKG" 10021 2>/dev/null || true)"   # no pipe into grep -q: SIGPIPE + pipefail
+  case "$mode" in *'MIUIOP(10021)'*) ;; *) return 0 ;; esac
+  adb shell cmd appops set "$PKG" 10021 allow || die "could not grant MIUIOP(10021) to $PKG"
+  echo "granted MIUIOP(10021) (background activity start) to $PKG"
+}
+
+# Not `gradlew connectedDebugAndroidTest`: on HyperOS every (re)install resets MIUIOP(10021) to ignore and that
+# task installs then instruments with no gap to re-grant it, so the test hangs. Install, grant, then instrument.
 cmd_test() {
   require_device
-  gradlew connectedDebugAndroidTest
+  gradlew installDebug installDebugAndroidTest
+  allow_background_start
+  mkdir -p "$ROOT/build/device-tests"
+  local report="$ROOT/build/device-tests/instrument.txt" out
+  out="$(adb shell am instrument -w "$PKG.test/androidx.test.runner.AndroidJUnitRunner" 2>&1 | tr -d '\r')" || true
+  printf '%s\n' "$out" | tee "$report"
+  case "$out" in
+    *FAILURES!!!*|*"Process crashed"*|*INSTRUMENTATION_FAILED*) die "instrumented tests failed (full output: $report)" ;;
+    *"OK ("*) echo "instrumented tests passed (output: $report)" ;;
+    *) die "could not read a test result from am instrument (full output: $report)" ;;
+  esac
 }
 
 usage() {
