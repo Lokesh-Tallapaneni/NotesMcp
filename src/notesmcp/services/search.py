@@ -11,6 +11,7 @@ from notesmcp.services.sources import source_state
 from notesmcp.services.types import WriteService
 
 _VOCABULARY_ROWS = 2000
+_WORD = re.compile(r"[^\W_]{4,}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,8 +30,8 @@ async def did_you_mean(
     words = [w for w in text.split() if ":" not in w and not w.startswith("#") and len(w) >= 4]
     if len(words) != 1 or not isinstance(svc, AggregatorService):
         return None, None
-    rows = await svc.cache.find_item_rows(limit=_VOCABULARY_ROWS)
-    vocabulary = {w.lower() for r in rows for w in re.findall(r"[^\W_]{4,}", str(r["title"]))}
+    titles = await svc.cache.list_item_titles(limit=_VOCABULARY_ROWS)
+    vocabulary = {w.lower() for title in titles for w in _WORD.findall(title)}
     for candidate in difflib.get_close_matches(
         words[0].lower(), sorted(vocabulary), n=3, cutoff=0.75
     ):
@@ -47,7 +48,7 @@ async def searched_sources(svc: WriteService, only: str | None) -> list[Searched
     if not isinstance(svc, AggregatorService):
         return []
     out: list[SearchedSource] = []
-    for card in await svc.list_sources():
+    for card in await svc.list_sources(with_counts=False):
         if card.unconfigured or (only is not None and card.name != only):
             continue
         state = source_state(card.health)

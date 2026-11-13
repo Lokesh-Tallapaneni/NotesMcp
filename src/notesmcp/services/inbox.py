@@ -69,8 +69,4 @@ async def activity_feed(
 
 async def accept_all(agg: AggregatorService) -> int:
     """Accept every unreviewed change; returns how many."""
-    accepted = 0
-    for row in await agg.cache.list_unreviewed_changes(limit=MAX_REVIEW_ROWS):
-        await agg.accept_change(int(row["id"]))
-        accepted += 1
-    return accepted
+    return await agg.cache.accept_unreviewed_changes(limit=MAX_REVIEW_ROWS)

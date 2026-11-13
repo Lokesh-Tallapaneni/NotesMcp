@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.relationships import open_blockers
 from notesmcp.services._shared import (
     days_overdue,
     task_status,
@@ -73,9 +72,9 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
                 "op": latest["op"],
                 "at": latest["at"],
             }
-        graph = await svc.relationship_graph()
-        waiting = len(open_blockers(graph, item_id))
-        rels = serialize_relationships(await svc.item_relationships(item.id))
+        relationships = await svc.item_relationships(item.id)
+        waiting = len(relationships.waits_on)
+        rels = serialize_relationships(relationships)
         out["relationships"] = rels.model_dump(mode="json")
         out["links"] = await svc.list_links(item_id)
         out["external_url"] = raw.get("external_url") or ""

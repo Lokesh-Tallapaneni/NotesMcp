@@ -53,6 +53,26 @@ class Graph:
 
     nodes: Mapping[str, Node]
     blocks: frozenset[tuple[str, str]] = field(default_factory=frozenset)
+    # Sorted blocker ids per blocked item, and the reverse; built once so lookups are O(1).
+    _blockers: dict[str, tuple[str, ...]] = field(init=False, repr=False, compare=False)
+    _blocked: dict[str, tuple[str, ...]] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        blockers: dict[str, list[str]] = {}
+        blocked: dict[str, list[str]] = {}
+        for blocker, blocked_id in self.blocks:
+            blockers.setdefault(blocked_id, []).append(blocker)
+            blocked.setdefault(blocker, []).append(blocked_id)
+        object.__setattr__(self, "_blockers", {k: tuple(sorted(v)) for k, v in blockers.items()})
+        object.__setattr__(self, "_blocked", {k: tuple(sorted(v)) for k, v in blocked.items()})
+
+    def blockers_of(self, item_id: str) -> tuple[str, ...]:
+        """Ids of the items that directly block ``item_id``, sorted."""
+        return self._blockers.get(item_id, ())
+
+    def blocked_by(self, item_id: str) -> tuple[str, ...]:
+        """Ids of the items ``item_id`` directly blocks, sorted."""
+        return self._blocked.get(item_id, ())
 
     @classmethod
     def build(cls, nodes: Iterable[Node], blocks: Iterable[tuple[str, str]]) -> Graph:
@@ -141,8 +161,7 @@ def build_tree(graph: Graph, root_id: str, *, now: datetime) -> TreeNode:
 
 def open_blockers(graph: Graph, item_id: str) -> list[Node]:
     """Direct blockers that are not done."""
-    ids = sorted(a for a, b in graph.blocks if b == item_id)
-    return [graph.nodes[i] for i in ids if not graph.nodes[i].done]
+    return [graph.nodes[i] for i in graph.blockers_of(item_id) if not graph.nodes[i].done]
 
 
 def _reach(graph: Graph, item_id: str, *, forward: bool) -> list[Node]:
@@ -151,8 +170,7 @@ def _reach(graph: Graph, item_id: str, *, forward: bool) -> list[Node]:
     stack = [item_id]
     while stack:
         cur = stack.pop()
-        nxt = sorted(b if forward else a for a, b in graph.blocks if (a if forward else b) == cur)
-        for nid in nxt:
+        for nid in graph.blocked_by(cur) if forward else graph.blockers_of(cur):
             if nid not in seen:
                 seen.add(nid)
                 out.append(graph.nodes[nid])
@@ -310,10 +328,7 @@ def item_relationships(graph: Graph, item_id: str, *, now: datetime) -> ItemRela
     """Parent chain, children with progress, direct waits-on/holds-up and root blockers."""
     node = graph.nodes[item_id]
     kids = tuple((c, progress(graph, c.id, now=now)) for c in children_of(graph, item_id))
-    holds_up = sorted(
-        (graph.nodes[b] for a, b in graph.blocks if a == item_id and not graph.nodes[b].done),
-        key=lambda n: n.id,
-    )
+    holds_up = [graph.nodes[b] for b in graph.blocked_by(item_id) if not graph.nodes[b].done]
     return ItemRelationships(
         item=node,
         ancestors=tuple(_ancestors(graph, item_id)),
