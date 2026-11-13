@@ -1,0 +1,19 @@
+# Gradle / build output (root build/ keeps only screenshots/.gitkeep)
+.gradle/
+.kotlin/
+/build/*
+!/build/screenshots/
+/build/screenshots/*
+!/build/screenshots/.gitkeep
+/app/build/
+
+# Local machine config
+local.properties
+
+# IDE
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+.DS_Store
