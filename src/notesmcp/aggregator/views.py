@@ -169,6 +169,12 @@ class ViewsCollaborator:
         return {normalize_title(t): by_stored.get(t.casefold(), []) for t in wanted}
 
     async def relationship_graph(self) -> Graph:
+        return (await self.relationship_snapshot())[2]
+
+    async def relationship_snapshot(
+        self,
+    ) -> tuple[list[dict[str, Any]], list[tuple[str, str]], Graph]:
+        """The live item rows, the dependency edges and the graph built from both (one read)."""
         rows, edges = await self._cache.load_relationship_rows()
         nodes = [
             Node(
@@ -183,13 +189,16 @@ class ViewsCollaborator:
             )
             for r in rows
         ]
-        return Graph.build(nodes, edges)
+        return rows, edges, Graph.build(nodes, edges)
 
     async def link_pairs(self) -> list[tuple[str, str]]:
         return await self._cache.load_link_pairs()
 
-    async def item_relationships(self, item_id: ItemId) -> ItemRelationships:
-        graph = await self.relationship_graph()
+    async def item_relationships(
+        self, item_id: ItemId, *, graph: Graph | None = None
+    ) -> ItemRelationships:
+        """Relationships of one item; pass an already-built ``graph`` to skip rebuilding it."""
+        graph = graph or await self.relationship_graph()
         if str(item_id) not in graph.nodes:
             # Archived items are left out of the graph but still exist: they have no relationships.
             row = await self._cache.get_item_row(str(item_id))

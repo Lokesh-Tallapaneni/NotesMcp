@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import aiosqlite
 
 from notesmcp.cache._types import search_filters_sql
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
+
+Projection = Literal["row", "title", "count"]
+_PROJECTIONS: dict[Projection, str] = {"row": "*", "title": "title", "count": "COUNT(*) AS n"}
 
 
 class ItemRowsMixin:
@@ -54,9 +57,10 @@ class ItemRowsMixin:
         order: Order = "desc",
         limit: int = 100,
         offset: int = 0,
+        projection: Projection = "row",
     ) -> list[dict[str, Any]]:
         conn = self._require_conn()
-        sql: list[str] = ["SELECT * FROM items"]
+        sql: list[str] = [f"SELECT {_PROJECTIONS[projection]} FROM items"]
         params: list[Any] = []
         wheres: list[str] = ["is_placeholder = 0"]
         if source is not None:
@@ -143,9 +147,20 @@ class ItemRowsMixin:
             params.extend(after)
         if wheres:
             sql.append("WHERE " + " AND ".join(wheres))
-        # id is the tie-breaker: a stable total order, so a cursor never skips or repeats rows.
-        sql.append(f"ORDER BY {sort_expr} {direction}, id {direction}")
-        sql.append("LIMIT ? OFFSET ?")
-        params.extend([limit, offset])
+        if projection != "count":
+            # id is the tie-breaker: a stable total order, so a cursor never skips or repeats rows.
+            sql.append(f"ORDER BY {sort_expr} {direction}, id {direction}")
+            sql.append("LIMIT ? OFFSET ?")
+            params.extend([limit, offset])
         async with conn.execute(" ".join(sql), params) as cur:
             return [dict(row) async for row in cur]
+
+    async def count_item_rows(self, **filters: Any) -> int:
+        """How many rows ``find_item_rows(**filters)`` matches, counted in SQL without paging."""
+        rows = await self.find_item_rows(projection="count", **filters)
+        return int(rows[0]["n"])
+
+    async def list_item_titles(self, *, limit: int) -> list[str]:
+        """Titles of the most recently updated visible items, without loading whole rows."""
+        rows = await self.find_item_rows(projection="title", limit=limit)
+        return [str(r["title"]) for r in rows]

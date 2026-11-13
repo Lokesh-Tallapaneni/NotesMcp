@@ -1,0 +1,252 @@
+"""The efficiency changes must return exactly what the slower code did, and do the work once."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.core.relationships import Graph, Node, downstream, open_blockers, upstream
+from notesmcp.security import api_keys as ak
+from notesmcp.services import graph as graph_service
+from notesmcp.services import items as items_service
+from notesmcp.services import nav, search, today
+from tests.web.conftest import _build_aggregator, client  # noqa: F401
+
+H = {"X-Requested-With": "NotesMCP"}
+
+
+@pytest.fixture
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
+
+
+def _node(item_id: str, *, done: bool = False) -> Node:
+    return Node(id=item_id, title=item_id, done=done, source="local")
+
+
+# ---------------------------------------------------------------- graph index
+
+
+def _graph() -> Graph:
+    nodes = [_node("a"), _node("b"), _node("c", done=True), _node("d")]
+    return Graph.build(nodes, [("a", "b"), ("c", "b"), ("b", "d"), ("a", "d")])
+
+
+def test_blockers_and_blocked_are_sorted_lookups() -> None:
+    g = _graph()
+    assert g.blockers_of("b") == ("a", "c") and g.blockers_of("d") == ("a", "b")
+    assert g.blocked_by("a") == ("b", "d") and g.blocked_by("d") == ()
+    assert g.blockers_of("unknown") == () and g.blocked_by("unknown") == ()
+
+
+def test_open_blockers_skip_done_items() -> None:
+    assert [n.id for n in open_blockers(_graph(), "b")] == ["a"]
+
+
+def test_reachability_follows_the_index_in_both_directions() -> None:
+    g = _graph()
+    assert {n.id for n in upstream(g, "d")} == {"a", "b", "c"}
+    assert {n.id for n in downstream(g, "a")} == {"b", "d"}
+
+
+def test_edges_to_unknown_items_are_dropped_and_direct_construction_is_indexed() -> None:
+    built = Graph.build([_node("a"), _node("b")], [("a", "b"), ("a", "ghost")])
+    assert built.blocked_by("a") == ("b",)
+    direct = Graph(nodes={"a": _node("a"), "b": _node("b")}, blocks=frozenset({("a", "b")}))
+    assert direct.blockers_of("b") == ("a",)
+
+
+# ---------------------------------------------------------------- SQL counts match row loads
+
+
+async def _seed(agg: AggregatorService) -> None:
+    project = await agg.create_project("P")
+    now = datetime.now(UTC)
+    await agg.add_item(title="due soon", is_task=True, due_at=now + timedelta(hours=2))
+    await agg.add_item(title="due later", is_task=True, due_at=now + timedelta(days=9))
+    await agg.add_item(title="note", is_task=False)
+    done = await agg.add_item(title="finished", is_task=True)
+    await agg.mark_done(done.id)
+    hidden = await agg.add_item(title="hidden", is_task=True)
+    await agg.archive_item(hidden.id)
+    sleepy = await agg.add_item(title="sleepy", is_task=True)
+    await agg.snooze(sleepy.id, now + timedelta(days=3))
+    await agg.add_item(title="filed", is_task=True, project_id=project.id)
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {},
+        {"is_task": True},
+        {"is_task": True, "done": False},
+        {"include_archived": True},
+        {"include_snoozed": True},
+        {"is_task": True, "done": True, "include_archived": True},
+        {"no_project": True},
+        {"has_due": True},
+    ],
+)
+async def test_counting_in_sql_matches_loading_the_rows(
+    agg: AggregatorService, filters: dict[str, Any]
+) -> None:
+    await _seed(agg)
+    rows = await agg.cache.find_item_rows(limit=10_000, **filters)
+    assert await agg.cache.count_item_rows(**filters) == len(rows)
+
+
+async def test_a_due_before_count_matches_too(agg: AggregatorService) -> None:
+    await _seed(agg)
+    cutoff = datetime.now(UTC) + timedelta(days=1)
+    rows = await agg.cache.find_item_rows(is_task=True, done=False, due_before=cutoff, limit=10_000)
+    count = await agg.cache.count_item_rows(is_task=True, done=False, due_before=cutoff)
+    assert count == len(rows) == 1
+
+
+async def test_listing_titles_matches_the_titles_of_the_rows(agg: AggregatorService) -> None:
+    await _seed(agg)
+    rows = await agg.cache.find_item_rows(limit=2000)
+    assert await agg.cache.list_item_titles(limit=2000) == [str(r["title"]) for r in rows]
+    assert len(await agg.cache.list_item_titles(limit=2)) == 2
+
+
+async def test_the_sidebar_counts_due_today_without_loading_rows(agg: AggregatorService) -> None:
+    await _seed(agg)
+    counts = await nav.nav_counts(agg)
+    assert counts["today"] == 1 and counts["tasks"] == 4 and counts["notes"] == 1
+
+
+# ---------------------------------------------------------------- completed counts
+
+
+async def test_completed_counts_split_this_week_from_last_week(agg: AggregatorService) -> None:
+    finished = [await agg.add_item(title=f"t{n}", is_task=True) for n in range(3)]
+    for item in finished[:2]:
+        await agg.mark_done(item.id)
+    open_item = await agg.add_item(title="still open", is_task=True)
+    view = await today.today_view(agg)
+    assert view["week"]["done"] == 2 and view["week"]["done_last_week"] == 0
+    assert view["week"]["open"] == 2 and open_item.id
+
+
+async def test_a_task_completed_last_week_counts_only_in_last_week(agg: AggregatorService) -> None:
+    item = await agg.add_item(title="old win", is_task=True)
+    await agg.mark_done(item.id)
+    long_ago = (datetime.now(UTC) - timedelta(days=8)).isoformat()
+    conn = agg.cache._require_conn()
+    await conn.execute("UPDATE items SET done_at = ? WHERE id = ?", (long_ago, str(item.id)))
+    view = await today.today_view(agg)
+    assert view["week"]["done"] == 0 and view["week"]["done_last_week"] == 1
+
+
+# ---------------------------------------------------------------- one graph read per view
+
+
+async def _count_graph_reads(agg: AggregatorService, run: Any) -> int:
+    reads = 0
+    original = agg.cache.load_relationship_rows
+
+    async def counting() -> Any:
+        nonlocal reads
+        reads += 1
+        return await original()
+
+    agg.cache.load_relationship_rows = counting  # type: ignore[method-assign]
+    try:
+        await run()
+    finally:
+        agg.cache.load_relationship_rows = original  # type: ignore[method-assign]
+    return reads
+
+
+async def test_the_tree_and_map_view_reads_the_items_once(agg: AggregatorService) -> None:
+    await _seed(agg)
+    assert await _count_graph_reads(agg, lambda: graph_service.graph_view(agg)) == 1
+
+
+async def test_the_item_page_reads_the_items_once_and_still_reports_who_it_waits_on(
+    agg: AggregatorService,
+) -> None:
+    blocker = await agg.add_item(title="blocker", is_task=True)
+    blocked = await agg.add_item(title="blocked", is_task=True)
+    await agg.add_dependency(blocker.id, blocked.id)
+    reads = await _count_graph_reads(agg, lambda: items_service.item_view(agg, str(blocked.id)))
+    assert reads == 1
+    view = await items_service.item_view(agg, str(blocked.id))
+    assert view["status"] == "waiting" and len(view["relationships"]["waits_on"]) == 1
+
+
+async def test_the_item_page_of_an_archived_item_still_works(agg: AggregatorService) -> None:
+    item = await agg.add_item(title="gone", is_task=True)
+    await agg.archive_item(item.id)
+    view = await items_service.item_view(agg, str(item.id))
+    assert view["relationships"]["waits_on"] == []
+
+
+# ---------------------------------------------------------------- source cards
+
+
+async def test_source_cards_skip_the_per_source_count_on_request(agg: AggregatorService) -> None:
+    full = await agg.list_sources()
+    light = await agg.list_sources(with_counts=False)
+    assert [c.name for c in full] == [c.name for c in light]
+    assert all(c.assigned_to_me == 0 for c in light)
+    assert [c.items_total for c in full] == [c.items_total for c in light]
+
+
+# ---------------------------------------------------------------- bulk accept
+
+
+def _agent_edit_headers(client: TestClient) -> dict[str, str]:  # noqa: F811
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label="bot", scope="write")).token
+    return {**H, "Authorization": f"Bearer {token}"}
+
+
+def test_accept_all_accepts_every_agent_change_in_one_statement(client: TestClient) -> None:  # noqa: F811
+    ids = [
+        client.post("/api/v1/items", json={"title": f"T{n}", "is_task": True}, headers=H).json()[
+            "id"
+        ]
+        for n in range(3)
+    ]
+    agent = _agent_edit_headers(client)
+    for item in ids:
+        client.patch(f"/api/v1/items/{item}", json={"title": "agent"}, headers=agent)
+    client.patch(f"/api/v1/items/{ids[0]}", json={"title": "mine"}, headers=H)
+    assert len(client.get("/api/v1/inbox/changes").json()["changes"]) == 3
+    done = client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H)
+    assert done.json() == {"accepted": 3}
+    assert client.get("/api/v1/inbox/changes").json() == {"count": 0, "changes": []}
+    assert client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H).json() == {
+        "accepted": 0
+    }
+
+
+def test_the_bulk_accept_respects_its_limit_and_leaves_the_rest(client: TestClient) -> None:  # noqa: F811
+    item = client.post("/api/v1/items", json={"title": "T", "is_task": True}, headers=H).json()[
+        "id"
+    ]
+    agent = _agent_edit_headers(client)
+    for n in range(3):
+        client.patch(f"/api/v1/items/{item}", json={"title": f"edit {n}"}, headers=agent)
+    cache = client.app.state.service.cache
+    assert asyncio.run(cache.accept_unreviewed_changes(limit=2)) == 2
+    assert client.get("/api/v1/inbox/changes").json()["count"] == 1
+
+
+# ---------------------------------------------------------------- did you mean
+
+
+async def test_did_you_mean_still_suggests_from_titles(agg: AggregatorService) -> None:
+    await agg.add_item(title="Quarterly planning", is_task=True)
+    suggestion, count = await search.did_you_mean(agg, "quartrly", None)
+    assert (suggestion, count) == ("quarterly", 1)
+    assert await search.did_you_mean(agg, "zzzzzzzz", None) == (None, None)

@@ -54,10 +54,13 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
     last_week_start = week_start - timedelta(days=7)
 
     async def completed_between(lo: datetime, hi: datetime) -> int:
-        found = await agg.cache.find_item_rows(
-            is_task=True, done_after=lo, limit=NO_LIMIT, include_archived=True
+        since_lo = await agg.cache.count_item_rows(
+            is_task=True, done_after=lo, include_archived=True
         )
-        return sum(1 for r in found if (d := parse_time(r["done_at"])) is not None and lo <= d < hi)
+        since_hi = await agg.cache.count_item_rows(
+            is_task=True, done_after=hi, include_archived=True
+        )
+        return since_lo - since_hi
 
     by_project: dict[str, dict[str, int]] = defaultdict(
         lambda: {"open": 0, "overdue": 0, "waiting": 0, "done": 0}

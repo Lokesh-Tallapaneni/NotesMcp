@@ -68,7 +68,7 @@ async def backend_status(service: Any) -> BackendStatus:
         return BackendStatus(
             state="local", label="Local · no sync needed", detail="local", last_sync_age=None
         )
-    cards = [c for c in await service.list_sources() if c.is_remote]
+    cards = [c for c in await service.list_sources(with_counts=False) if c.is_remote]
     unconfigured = [c for c in cards if c.unconfigured]
     live = [c for c in cards if not c.unconfigured]
     ages = [c.last_sync_age_secs for c in live if c.last_sync_age_secs is not None]
@@ -97,7 +97,7 @@ async def health_report(agg: AggregatorService) -> HealthReport:
     async with agg.cache.connect() as conn:
         await conn.execute("SELECT 1")
     states: dict[str, str] = {}
-    for card in await agg.list_sources():
+    for card in await agg.list_sources(with_counts=False):
         if not card.is_remote:
             continue
         if card.unconfigured:

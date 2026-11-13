@@ -207,7 +207,8 @@ class AggregatorService:
 
     # --- source health / status ----------------------------------------
 
-    async def list_sources(self) -> list[SourceCard]:
+    async def list_sources(self, *, with_counts: bool = True) -> list[SourceCard]:
+        """One card per source; ``with_counts=False`` skips the per-source assigned-to-me count."""
         cards: list[SourceCard] = []
         for name, source in self._sources.items():
             status = await source.sync_status()
@@ -221,7 +222,9 @@ class AggregatorService:
                     items_total=status.items_cached,
                     assigned_to_me=await self._cache.count_items(
                         source=name, assigned_to_me=True, done=False, include_archived=False
-                    ),
+                    )
+                    if with_counts
+                    else 0,
                     last_sync_at=status.last_sync_at,
                     last_sync_age_secs=self._age_secs(status.last_sync_at),
                     health="amber" if unconfigured else self._health_light(status),
@@ -449,6 +452,7 @@ class AggregatorService:
         await self._writes.set_parent(item_id, parent_id)
 
     relationship_graph = Delegate("_views", ViewsCollaborator.relationship_graph)
+    relationship_snapshot = Delegate("_views", ViewsCollaborator.relationship_snapshot)
 
     link_pairs = Delegate("_views", ViewsCollaborator.link_pairs)
 

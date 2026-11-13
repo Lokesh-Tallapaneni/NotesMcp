@@ -16,8 +16,7 @@ from notesmcp.services._shared import (
 async def graph_view(agg: AggregatorService) -> dict[str, Any]:
     """Every live item with its parent and status, plus dependency edges (Tree and Map pages)."""
     now = datetime.now(UTC)
-    rows, edges = await agg.cache.load_relationship_rows()
-    graph = await agg.relationship_graph()
+    rows, edges, graph = await agg.relationship_snapshot()
     nodes = []
     for r in rows:
         item_id = str(r["id"])

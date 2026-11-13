@@ -98,6 +98,18 @@ class ChangesMixin:
         ) as cur:
             return [dict(r) async for r in cur]
 
+    async def accept_unreviewed_changes(self, *, limit: int) -> int:
+        """Accept the newest ``limit`` unreviewed key changes in one statement; returns how many."""
+        conn = self._require_conn()
+        marks = ",".join("?" * len(self.HUMAN_ACTORS))
+        cur = await conn.execute(
+            "UPDATE item_changes SET reviewed_at = ?, review_state = 'accepted' WHERE id IN ("
+            "SELECT id FROM item_changes WHERE reviewed_at IS NULL AND diff IS NOT NULL "
+            f"AND actor_prefix NOT IN ({marks}) ORDER BY id DESC LIMIT ?)",
+            (datetime.now(UTC).isoformat(), *self.HUMAN_ACTORS, limit),
+        )
+        return cur.rowcount
+
     async def count_unreviewed_changes(self) -> int:
         conn = self._require_conn()
         marks = ",".join("?" * len(self.HUMAN_ACTORS))

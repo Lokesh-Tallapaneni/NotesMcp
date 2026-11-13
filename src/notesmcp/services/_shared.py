@@ -72,7 +72,7 @@ def task_row(
 ) -> dict[str, Any]:
     item_id = str(row["id"])
     waiting = len(open_blockers(graph, item_id))
-    holds_up = sum(1 for blocker, _ in graph.blocks if blocker == item_id)
+    holds_up = len(graph.blocked_by(item_id))
     return {
         "id": item_id,
         "title": row["title"],

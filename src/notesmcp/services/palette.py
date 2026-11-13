@@ -131,7 +131,7 @@ async def palette_entries(svc: WriteService, q: str) -> list[dict[str, str]]:
     # Source lookup
     elif q.lower().startswith("source:") and isinstance(svc, AggregatorService):
         frag = q.split(":", 1)[1].strip().lower()
-        for s in await svc.list_sources():
+        for s in await svc.list_sources(with_counts=False):
             if s.unconfigured:
                 continue
             if not frag or frag in s.name.lower():
