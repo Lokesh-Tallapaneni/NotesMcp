@@ -26,6 +26,7 @@ Common values:
 - `NOTESMCP_WEB_HOST` / `NOTESMCP_WEB_PORT` (defaults: `127.0.0.1` / `8765`).
 - `NOTESMCP_LOG_LEVEL` (`DEBUG`/`INFO`/`WARNING`/`ERROR`; default `INFO`).
 - `NOTESMCP_LOG_FORMAT` (`text` or `json`; default `text`).
+- `NOTESMCP_IDEMPOTENCY_TTL_DAYS` (1 to 365; default `30`): how long an `idempotency_key` on item or project creation keeps returning the first result. Set it longer than the longest time a client queues creates offline before replaying them.
 
 See `.env.example` for the full list.
 
