@@ -17,6 +17,7 @@ from notesmcp.core.errors import (
     NotConfiguredError,
     NotFoundError,
     ReadOnlyError,
+    ReviewNotAllowedError,
     ValidationError,
 )
 from notesmcp.security.errors import Forbidden, SessionExpired
@@ -83,6 +84,7 @@ _DOMAIN_ERRORS: tuple[tuple[type[Any], Callable[[Any], dict[str, Any]]], ...] = 
     (ReadOnlyError, lambda exc: {"source": exc.source, "item_id": exc.item_id}),
     (NotConfiguredError, lambda exc: {"source": exc.source}),
     (HeldByRuleError, lambda exc: {"rule": exc.rule}),
+    (ReviewNotAllowedError, lambda exc: {}),
 )
 
 

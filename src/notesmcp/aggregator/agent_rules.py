@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from notesmcp.core.errors import HeldByRuleError
+from notesmcp.core.errors import HeldByRuleError, ReviewNotAllowedError
 from notesmcp.security.scope import current_actor, current_request_id
 
 if TYPE_CHECKING:
@@ -26,6 +26,28 @@ _HUMANS = ("local", "system")
 def is_agent() -> bool:
     actor = current_actor()
     return actor is not None and actor.prefix not in _HUMANS
+
+
+def ensure_may_review(change: dict[str, Any]) -> None:
+    """Refuse a review of an agent's change by its author, or by an agent key without admin."""
+    if change["actor_prefix"] in _HUMANS or not is_agent():
+        return
+    actor = current_actor()
+    assert actor is not None
+    if actor.prefix == change["actor_prefix"]:
+        raise ReviewNotAllowedError("an agent can't review its own changes")
+    if actor.scope != "admin":
+        raise ReviewNotAllowedError(
+            "an agent's changes are reviewed by you, a person key or an admin key"
+        )
+
+
+def ensure_may_bulk_review() -> None:
+    """Accepting every pending change at once is for people, never for an agent key."""
+    if is_agent():
+        raise ReviewNotAllowedError(
+            "an agent can't accept changes in bulk; review them one by one instead"
+        )
 
 
 async def rule_values(cache: UnifiedCache) -> dict[str, bool]:

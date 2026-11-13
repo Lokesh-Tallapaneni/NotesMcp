@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.aggregator.agent_rules import ensure_may_bulk_review
 
 MAX_REVIEW_ROWS = 500
 MAX_FEED_ROWS = 200
@@ -68,5 +69,6 @@ async def activity_feed(
 
 
 async def accept_all(agg: AggregatorService) -> int:
-    """Accept every unreviewed change; returns how many."""
+    """Accept every unreviewed change; returns how many. Agent keys are refused."""
+    ensure_may_bulk_review()
     return await agg.cache.accept_unreviewed_changes(limit=MAX_REVIEW_ROWS)
