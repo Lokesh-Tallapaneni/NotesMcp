@@ -425,6 +425,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `unknown_source` | 404 | no source with that name |
 | `adapter_error` | 503 | the provider or database failed |
 | `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
+| `review_not_allowed` | 403 | an agent tried to accept or revert its own change, review with a non-admin key, or accept all |
 | `csrf_blocked` | 403 | a cookie-bearing browser request without `X-Requested-With: NotesMCP` or a JSON body |
 | `no_api_keys` | 401 | remote caller and no key has been minted yet |
 | `missing_api_key` | 401 | no `Authorization: Bearer nmcp_...` header |
