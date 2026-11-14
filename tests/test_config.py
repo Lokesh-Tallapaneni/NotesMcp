@@ -489,6 +489,7 @@ def test_unknown_timezone_fails_startup_with_a_config_error(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_TIMEZONE", name)
     with pytest.raises(ConfigError, match="NOTESMCP_TIMEZONE"):
+        Settings()
 
 
 def test_idempotency_ttl_defaults_to_30_days(
