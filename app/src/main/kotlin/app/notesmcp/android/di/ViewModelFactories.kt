@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.core.lock.BiometricGate
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
@@ -14,6 +15,7 @@ import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.queue.QueueViewModel
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
 import app.notesmcp.android.ui.feature.search.SearchViewModel
+import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
 import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
 import app.notesmcp.android.ui.feature.tasks.TasksViewModel
@@ -119,6 +121,17 @@ fun AppContainer.catalogActionsFactory(): ViewModelProvider.Factory = viewModelF
             editor = catalogEditor,
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE }
+        )
+    }
+}
+
+fun AppContainer.localSettingsFactory(context: android.content.Context): ViewModelProvider.Factory = viewModelFactory {
+    initializer {
+        LocalSettingsViewModel(
+            settings = settings,
+            appLock = appLock,
+            applyReminders = reminderScheduler::apply,
+            canAuthenticate = { BiometricGate.canAuthenticate(context) }
         )
     }
 }

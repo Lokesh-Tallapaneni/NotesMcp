@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.notesmcp.android.data.outbox.isLocalRef
@@ -24,6 +25,7 @@ import app.notesmcp.android.di.catalogActionsFactory
 import app.notesmcp.android.di.connectFactory
 import app.notesmcp.android.di.inboxActionsFactory
 import app.notesmcp.android.di.itemActionsFactory
+import app.notesmcp.android.di.localSettingsFactory
 import app.notesmcp.android.di.queueFactory
 import app.notesmcp.android.di.quickAddFactory
 import app.notesmcp.android.di.resourceFactory
@@ -60,6 +62,7 @@ import app.notesmcp.android.ui.feature.quickadd.QuickAddSheet
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
 import app.notesmcp.android.ui.feature.search.SearchRoute
 import app.notesmcp.android.ui.feature.search.SearchViewModel
+import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
 import app.notesmcp.android.ui.feature.settings.SettingsRoute
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
 import app.notesmcp.android.ui.feature.tasks.TasksRoute
@@ -271,7 +274,11 @@ private fun TopLevelScreen(
         }
         Destination.SETTINGS -> {
             val vm: SettingsViewModel = viewModel(key = "settings:$scope", factory = container.settingsFactory())
-            SettingsRoute(vm, onOpenQueue = { onOpen(DetailRoute.Queue) })
+            val local: LocalSettingsViewModel = viewModel(
+                key = "local-settings",
+                factory = container.localSettingsFactory(LocalContext.current)
+            )
+            SettingsRoute(vm, local, onOpenQueue = { onOpen(DetailRoute.Queue) })
         }
         Destination.SEARCH -> {
             val vm: SearchViewModel = viewModel(key = "search:$scope", factory = container.searchFactory())

@@ -7,8 +7,11 @@ import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.connectivity.ConnectivityMonitor
 import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
 import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
+import app.notesmcp.android.core.lock.AppLock
 import app.notesmcp.android.core.secure.AndroidSecureStore
 import app.notesmcp.android.core.secure.SecureStore
+import app.notesmcp.android.core.settings.AppSettings
+import app.notesmcp.android.core.settings.SharedPrefsSettings
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.SystemAppClock
 import app.notesmcp.android.core.time.UuidIdGenerator
@@ -19,6 +22,8 @@ import app.notesmcp.android.data.outbox.OutboxProcessor
 import app.notesmcp.android.data.outbox.OutboxRepository
 import app.notesmcp.android.data.outbox.Transactor
 import app.notesmcp.android.data.outbox.WorkManagerOutboxKick
+import app.notesmcp.android.data.reminder.ReminderNotifier
+import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.RateGate
@@ -217,6 +222,14 @@ class AppContainer(context: Context) {
         taskRepository.refresh()
     }
 
+    val settings: AppSettings = SharedPrefsSettings(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
+
+    val appLock: AppLock = AppLock(clock) { settings.lockEnabled.value }
+
+    val reminderNotifier: ReminderNotifier = ReminderNotifier(context)
+
+    val reminderScheduler: ReminderScheduler = ReminderScheduler(context)
+
     val batchEditor: BatchEditor by lazy { DefaultBatchEditor(itemEditor) { refreshAfterBatch() } }
 
     private suspend fun refreshAfterBatch() {
@@ -263,6 +276,7 @@ class AppContainer(context: Context) {
             database.outboxDao().resetSending()
         }
         mutableReady.value = true
+        reminderScheduler.apply(settings.remindersEnabled.value)
         outboxKick.kick()
         appScope.launch {
             connectivity.state.collect { if (it == ConnectionState.ONLINE) outboxKick.kick() }
