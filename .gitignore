@@ -20,3 +20,5 @@ captures/
 
 # Private helper scripts (phone unlock etc.): never committed
 scripts/
+__pycache__/
+*.pyc
