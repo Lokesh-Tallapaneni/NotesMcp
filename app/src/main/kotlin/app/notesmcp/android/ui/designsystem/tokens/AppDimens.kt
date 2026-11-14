@@ -43,6 +43,8 @@ object Sizes {
     val hairline = 1.dp
     val focusRing = 2.dp
     val sheetGrab = 36.dp
+    val contentMaxWidth = 720.dp
+    val formMaxWidth = 480.dp
 }
 
 /** Width breakpoints in dp: phone below [MEDIUM], navigation rail from [MEDIUM], sidebar from [EXPANDED]. */

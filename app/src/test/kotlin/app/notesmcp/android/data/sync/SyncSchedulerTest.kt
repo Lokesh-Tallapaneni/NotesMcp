@@ -1,0 +1,80 @@
+package app.notesmcp.android.data.sync
+
+import app.notesmcp.android.Scenario
+import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.core.result.AppResult
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SyncSchedulerTest {
+    private val scenario = Scenario()
+
+    @Test
+    fun `refreshes at once when online`() = runTest {
+        backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TODAY) { } }
+        runCurrent()
+        assertEquals(1, scenario.today.refreshCount)
+        assertEquals(1, scenario.counts.refreshCount)
+    }
+
+    @Test
+    fun `today refreshes every minute and tasks every five`() = runTest {
+        backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TODAY) { } }
+        backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TASKS) { } }
+        runCurrent()
+        advanceTimeBy(60_001)
+        assertEquals(2, scenario.today.refreshCount)
+        assertEquals(1, scenario.tasks.refreshCount)
+        advanceTimeBy(240_000)
+        assertEquals(6, scenario.today.refreshCount)
+        assertEquals(2, scenario.tasks.refreshCount)
+    }
+
+    @Test
+    fun `does nothing while offline and refreshes straight away when back online`() = runTest {
+        scenario.connectivity.state.value = ConnectionState.OFFLINE
+        backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TODAY) { } }
+        runCurrent()
+        advanceTimeBy(120_000)
+        assertEquals(0, scenario.today.refreshCount)
+        scenario.connectivity.state.value = ConnectionState.ONLINE
+        runCurrent()
+        assertEquals(1, scenario.today.refreshCount)
+    }
+
+    @Test
+    fun `pauses while the key is rejected and resumes after sign in`() = runTest {
+        scenario.keyRejected.value = true
+        backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TODAY) { } }
+        runCurrent()
+        advanceTimeBy(120_000)
+        assertEquals(0, scenario.today.refreshCount)
+        scenario.keyRejected.value = false
+        runCurrent()
+        assertEquals(1, scenario.today.refreshCount)
+    }
+
+    @Test
+    fun `reports every result to the screen`() = runTest {
+        val results = mutableListOf<AppResult<Unit>>()
+        backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TODAY) { results += it } }
+        runCurrent()
+        advanceTimeBy(60_001)
+        assertEquals(2, results.size)
+    }
+
+    @Test
+    fun `refresh now works while offline and returns the result`() = runTest {
+        scenario.connectivity.state.value = ConnectionState.OFFLINE
+        scenario.today.refreshResult = app.notesmcp.android.OFFLINE
+        val result = scenario.scheduler.refreshNow(RefreshTarget.TODAY)
+        assertEquals(app.notesmcp.android.OFFLINE, result)
+        assertEquals(1, scenario.today.refreshCount)
+    }
+}

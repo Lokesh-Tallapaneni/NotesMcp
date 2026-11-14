@@ -1,0 +1,129 @@
+package app.notesmcp.android.di
+
+import android.content.Context
+import app.notesmcp.android.core.connectivity.AndroidNetworkWatcher
+import app.notesmcp.android.core.connectivity.ConnectivityMonitor
+import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
+import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
+import app.notesmcp.android.core.secure.AndroidSecureStore
+import app.notesmcp.android.core.secure.SecureStore
+import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.core.time.SystemAppClock
+import app.notesmcp.android.data.local.AppDatabase
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.RateGate
+import app.notesmcp.android.data.remote.createHttpClient
+import app.notesmcp.android.data.repository.CandidateApiFactory
+import app.notesmcp.android.data.repository.CountsRepository
+import app.notesmcp.android.data.repository.DefaultCountsRepository
+import app.notesmcp.android.data.repository.DefaultSessionRepository
+import app.notesmcp.android.data.repository.DefaultTaskRepository
+import app.notesmcp.android.data.repository.DefaultTodayRepository
+import app.notesmcp.android.data.repository.LocalDataWiper
+import app.notesmcp.android.data.repository.SessionConnection
+import app.notesmcp.android.data.repository.SessionRepository
+import app.notesmcp.android.data.repository.SignOut
+import app.notesmcp.android.data.repository.TaskRepository
+import app.notesmcp.android.data.repository.TodayRepository
+import app.notesmcp.android.data.sync.SyncEngine
+import app.notesmcp.android.data.sync.SyncScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Builds the app's long-lived objects once and hands them out. Wiring only: no logic lives here. Anything that
+ * touches disk (the key store, the database) is opened in [warmUp], off the main thread.
+ */
+class AppContainer(context: Context) {
+    private val dispatchers = DefaultAppDispatchers
+    val clock: AppClock = SystemAppClock
+    private val appScope = CoroutineScope(SupervisorJob() + dispatchers.default)
+
+    val secureStore: SecureStore = AndroidSecureStore(context)
+    private val database: AppDatabase by lazy { AppDatabase.open(context) }
+    private val http = createHttpClient()
+
+    private val notesApi: NotesApi by lazy {
+        NotesApi(ApiClient(http, SessionConnection(secureStore), dispatchers, RateGate(clock), connectivity))
+    }
+
+    val connectivity: DefaultConnectivityMonitor = DefaultConnectivityMonitor(
+        scope = appScope,
+        watcher = AndroidNetworkWatcher(context),
+        probe = { notesApi.health() }
+    )
+    val connectivityMonitor: ConnectivityMonitor get() = connectivity
+
+    private val wiper = LocalDataWiper { withContext(dispatchers.io) { database.clearAllTables() } }
+
+    /** Reads the stored session on creation, so touch it only after [ready]. */
+    val sessionRepository: SessionRepository by lazy {
+        DefaultSessionRepository(
+            store = secureStore,
+            candidateApi = CandidateApiFactory { connection ->
+                NotesApi(ApiClient(http, connection, dispatchers, RateGate(clock)))
+            },
+            wiper = wiper
+        )
+    }
+
+    private val syncEngine by lazy {
+        SyncEngine(
+            notesApi,
+            database.itemDao(),
+            database.navCountsDao(),
+            database.syncStateDao(),
+            clock,
+            onUnauthorized = { sessionRepository.markKeyRejected() }
+        )
+    }
+
+    val todayRepository: TodayRepository by lazy {
+        DefaultTodayRepository(
+            database.itemDao(),
+            database.syncStateDao(),
+            syncEngine,
+            clock,
+            serverTimezone = { sessionRepository.account.value?.serverTimezone }
+        )
+    }
+    val taskRepository: TaskRepository by lazy {
+        DefaultTaskRepository(database.itemDao(), database.syncStateDao(), syncEngine)
+    }
+    val countsRepository: CountsRepository by lazy { DefaultCountsRepository(database.navCountsDao(), syncEngine) }
+
+    val syncScheduler: SyncScheduler by lazy {
+        SyncScheduler(
+            connectivity,
+            todayRepository,
+            taskRepository,
+            countsRepository,
+            sessionRepository.keyRejected
+        )
+    }
+
+    val signOut: SignOut by lazy { SignOut(sessionRepository, wiper) }
+
+    private val mutableReady = MutableStateFlow(false)
+
+    /** True once the key store and database are open, so the first screen can be chosen without disk reads. */
+    val ready: StateFlow<Boolean> = mutableReady
+
+    /** Opens the key store and database in the background; the UI waits for [ready]. */
+    fun start() {
+        appScope.launch { warmUp() }
+    }
+
+    private suspend fun warmUp() {
+        withContext(dispatchers.io) {
+            secureStore.read()
+            database.openHelper.writableDatabase
+        }
+        mutableReady.value = true
+    }
+}

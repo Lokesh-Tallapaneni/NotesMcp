@@ -1,8 +1,10 @@
 package app.notesmcp.android.data.remote
 
+import app.notesmcp.android.core.connectivity.RequestObserver
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.time.SystemAppClock
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -38,6 +40,8 @@ class ApiClient(
     private val http: OkHttpClient,
     private val connection: Connection,
     private val dispatchers: AppDispatchers,
+    private val gate: RateGate = RateGate(SystemAppClock),
+    private val observer: RequestObserver = RequestObserver.None,
     private val json: Json = defaultJson
 ) {
     suspend fun <T> get(
@@ -45,7 +49,7 @@ class ApiClient(
         query: Map<String, String> = emptyMap(),
         strategy: DeserializationStrategy<T>,
         authenticated: Boolean = true
-    ): AppResult<T> = execute(strategy) { base ->
+    ): AppResult<T> = execute(strategy, exemptFromLimit = !authenticated) { base ->
         Request.Builder().url(url(base, path, query)).get().auth(authenticated).build()
     }
 
@@ -71,14 +75,32 @@ class ApiClient(
 
     private suspend fun <T> execute(
         strategy: DeserializationStrategy<T>,
+        exemptFromLimit: Boolean = false,
         build: (HttpUrl) -> Request
     ): AppResult<T> = withContext(dispatchers.io) {
         val base = connection.baseUrl()?.toHttpUrlOrNull()
             ?: return@withContext AppResult.Failure(AppError.BadResponse("no server address"))
-        try {
+        val waiting = if (exemptFromLimit) 0L else gate.remainingSeconds()
+        if (waiting > 0) return@withContext AppResult.Failure(AppError.RateLimited(waiting))
+        val result = try {
             http.newCall(build(base)).await().use { response -> decode(response, strategy) }
         } catch (e: IOException) {
             AppResult.Failure(ErrorMapper.fromException(e))
+        }
+        observe(result, exemptFromLimit)
+        result
+    }
+
+    private fun observe(result: AppResult<*>, exemptFromLimit: Boolean) {
+        when (val error = (result as? AppResult.Failure)?.error) {
+            null -> observer.onAnswered()
+            AppError.Offline -> observer.onUnreachable()
+            is AppError.ServerTrouble -> observer.onServerTrouble()
+            is AppError.RateLimited -> {
+                if (!exemptFromLimit) gate.pause(error.retryAfterSeconds)
+                observer.onAnswered()
+            }
+            else -> observer.onAnswered()
         }
     }
 

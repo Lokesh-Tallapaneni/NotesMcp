@@ -1,0 +1,59 @@
+package app.notesmcp.android.domain.model
+
+/** The state of a task as the server reports it. Notes have no status. */
+enum class TaskStatus {
+    OPEN,
+    WAITING,
+    OVERDUE,
+    DONE,
+    PLACEHOLDER;
+
+    companion object {
+        fun parse(value: String): TaskStatus? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+    }
+}
+
+enum class Priority {
+    URGENT,
+    HIGH,
+    MEDIUM,
+    LOW;
+
+    companion object {
+        fun parse(value: String?): Priority? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+    }
+}
+
+/** One row in a task list. [dueAt] is the server's ISO text; formatting happens in the UI layer. */
+data class TaskSummary(
+    val id: String,
+    val title: String,
+    val status: TaskStatus,
+    val daysOverdue: Int,
+    val dueAt: String?,
+    val done: Boolean,
+    val projectName: String?,
+    val source: String,
+    val tags: List<String>,
+    val priority: Priority?,
+    val waitingOn: Int,
+    val holdsUp: Int,
+    val pending: Boolean
+)
+
+/** The groups of the Today screen, in server order. */
+data class TodayContent(
+    val date: java.time.LocalDate,
+    val actNow: List<TaskSummary>,
+    val holdingUp: List<TaskSummary>,
+    val restOfWeek: List<TaskSummary>,
+    val backFromSnooze: List<TaskSummary>
+) {
+    val isEmpty: Boolean get() = actNow.isEmpty() &&
+        holdingUp.isEmpty() &&
+        restOfWeek.isEmpty() &&
+        backFromSnooze.isEmpty()
+}
+
+/** Counts shown as badges on navigation entries. */
+data class NavCounts(val inbox: Int, val tasks: Int, val notes: Int, val today: Int, val sourcesAttention: Int)

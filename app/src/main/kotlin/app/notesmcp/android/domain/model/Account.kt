@@ -1,0 +1,39 @@
+package app.notesmcp.android.domain.model
+
+/** What the key may do. Decides which actions the app offers (spec 8.1). */
+enum class KeyScope {
+    READ,
+    WRITE,
+    ADMIN;
+
+    fun allows(needed: KeyScope): Boolean = ordinal >= needed.ordinal
+
+    companion object {
+        fun parse(value: String?): KeyScope? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+    }
+}
+
+/** A person key applies changes directly; an agent key's changes wait for review. */
+enum class KeyKind {
+    PERSON,
+    AGENT;
+
+    companion object {
+        fun parse(value: String?): KeyKind? = entries.firstOrNull { it.name.equals(value, ignoreCase = true) }
+    }
+}
+
+/** The signed-in identity. [scope], [kind] and [serverTimezone] are null when an older server does not say. */
+data class Account(
+    val serverUrl: String,
+    val prefix: String,
+    val displayName: String?,
+    val scope: KeyScope?,
+    val kind: KeyKind?,
+    val serverTimezone: String?
+) {
+    /** Unknown scope is treated as read-only until the server says otherwise, so the app never over-offers. */
+    val canWrite: Boolean get() = scope?.allows(KeyScope.WRITE) == true
+
+    val treatedAsAgent: Boolean get() = kind == null
+}

@@ -1,0 +1,103 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.address.AddressResult
+import app.notesmcp.android.domain.model.KeyKind
+import app.notesmcp.android.domain.model.KeyScope
+
+/** The steps of the connection test, shown one by one on the Connect screen (spec 5.1). */
+enum class ConnectStep { REACHABLE, KEY, IDENTITY, REQUIREMENTS }
+
+/** Why connecting stopped, in terms the screen can word. */
+sealed interface ConnectFailure {
+    data class BadAddress(val reason: AddressResult.Reason) : ConnectFailure
+
+    data object Unreachable : ConnectFailure
+
+    data object NotNotesMcp : ConnectFailure
+
+    data object KeyRejected : ConnectFailure
+
+    data object AgentKey : ConnectFailure
+
+    data class RateLimited(val seconds: Long) : ConnectFailure
+
+    data object ServerTrouble : ConnectFailure
+
+    data object Unknown : ConnectFailure
+}
+
+/** Told when each step of the test finishes, so the screen can tick it off. */
+fun interface ConnectProgress {
+    fun onStepDone(step: ConnectStep)
+}
+
+/** What the server told us about the key. Fields are null when an older server does not report them. */
+data class ConnectedIdentity(
+    val prefix: String,
+    val displayName: String?,
+    val scope: KeyScope?,
+    val kind: KeyKind?,
+    val serverTimezone: String?
+)
+
+sealed interface ConnectionTestResult {
+    data class Passed(val identity: ConnectedIdentity) : ConnectionTestResult
+
+    data class Stopped(val failure: ConnectFailure) : ConnectionTestResult
+}
+
+/**
+ * The four-step test: the server answers, the key is accepted by a NotesMCP server, who the key is, and
+ * whether it is the right kind. Each step runs only if the one before passed.
+ */
+class ConnectionTest(private val api: NotesApi) {
+    suspend fun run(progress: ConnectProgress): ConnectionTestResult {
+        checkServerAndKey(progress)?.let { return it }
+        val who = when (val result = api.whoami()) {
+            is AppResult.Failure -> return stopped(result.error)
+            is AppResult.Success -> result.value
+        }
+        val scope = KeyScope.parse(who.scope) ?: scopeFromConnectedKeys(who.prefix)
+        progress.onStepDone(ConnectStep.IDENTITY)
+        val kind = KeyKind.parse(who.kind)
+        if (kind == KeyKind.AGENT) return ConnectionTestResult.Stopped(ConnectFailure.AgentKey)
+        progress.onStepDone(ConnectStep.REQUIREMENTS)
+        return ConnectionTestResult.Passed(
+            ConnectedIdentity(who.prefix, who.displayName, scope, kind, serverTimezone())
+        )
+    }
+
+    /** Steps 1 and 2. Returns why it stopped, or null when both passed. */
+    private suspend fun checkServerAndKey(progress: ConnectProgress): ConnectionTestResult.Stopped? {
+        api.health().stopOnFailure()?.let { return it }
+        progress.onStepDone(ConnectStep.REACHABLE)
+        api.apiHealth().stopOnFailure()?.let { return it }
+        progress.onStepDone(ConnectStep.KEY)
+        return null
+    }
+
+    /** Older servers: the connected-keys list has the scope, matched by prefix. Unknown stays null. */
+    private suspend fun scopeFromConnectedKeys(prefix: String): KeyScope? =
+        (api.connectedKeys() as? AppResult.Success)?.value?.keys
+            ?.firstOrNull { it.prefix == prefix }
+            ?.let { KeyScope.parse(it.scope) }
+
+    private suspend fun serverTimezone(): String? = (api.navCounts() as? AppResult.Success)?.value?.timezone
+
+    private fun AppResult<*>.stopOnFailure(): ConnectionTestResult.Stopped? =
+        (this as? AppResult.Failure)?.let { stopped(it.error) }
+
+    private fun stopped(error: AppError) = ConnectionTestResult.Stopped(error.toConnectFailure())
+}
+
+private fun AppError.toConnectFailure(): ConnectFailure = when (this) {
+    AppError.Offline -> ConnectFailure.Unreachable
+    AppError.Unauthorized -> ConnectFailure.KeyRejected
+    is AppError.RateLimited -> ConnectFailure.RateLimited(retryAfterSeconds)
+    is AppError.ServerTrouble -> ConnectFailure.ServerTrouble
+    AppError.RouteMissing, is AppError.BadResponse -> ConnectFailure.NotNotesMcp
+    else -> ConnectFailure.Unknown
+}

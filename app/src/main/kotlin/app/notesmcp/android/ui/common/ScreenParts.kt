@@ -1,0 +1,103 @@
+package app.notesmcp.android.ui.common
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.domain.freshness.Freshness
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.EmptyState
+import app.notesmcp.android.ui.designsystem.components.Skeleton
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+
+/** What a refresh is doing right now, shared by the list screens' view models. */
+data class RefreshState(val refreshing: Boolean = false, val error: AppError? = null)
+
+/** Plain-words text for an error, from strings.xml (never a raw exception message). */
+@Composable
+fun AppError.message(): String = when (this) {
+    AppError.Offline -> stringResource(R.string.error_offline_no_data)
+    is AppError.ServerTrouble -> stringResource(R.string.error_server)
+    AppError.Unauthorized -> stringResource(R.string.error_unauthorized)
+    is AppError.Forbidden -> stringResource(R.string.error_forbidden, neededScope)
+    is AppError.RateLimited -> stringResource(R.string.error_rate_limited, retryAfterSeconds.toInt())
+    is AppError.BadResponse -> stringResource(R.string.error_bad_response)
+    else -> stringResource(R.string.error_unknown)
+}
+
+/** A screen that could not load at all: the reason and one Try again button. */
+@Composable
+fun ErrorState(error: AppError, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    EmptyState(
+        title = stringResource(R.string.error_load_title),
+        body = error.message(),
+        actionLabel = stringResource(R.string.action_try_again),
+        onAction = onRetry,
+        modifier = modifier
+    )
+}
+
+/** Grey rows standing in for a list while it loads. Announced as one "Loading" region. */
+@Composable
+fun LoadingRows(modifier: Modifier = Modifier, rows: Int = LOADING_ROWS) {
+    val description = stringResource(R.string.a11y_loading)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.lg)
+            .semantics { contentDescription = description },
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
+        repeat(rows) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Skeleton(Modifier.width(SKELETON_ICON), height = SKELETON_ICON)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Skeleton(height = SKELETON_TITLE)
+                    Skeleton(height = SKELETON_META)
+                }
+            }
+        }
+    }
+}
+
+/** "Updated 3 min ago", with the stronger note when the data is a day old or more. */
+@Composable
+fun FreshnessFooter(freshness: Freshness, modifier: Modifier = Modifier) {
+    val text = when (freshness) {
+        Freshness.Never -> stringResource(R.string.updated_never)
+        Freshness.JustNow -> stringResource(R.string.updated_just_now)
+        is Freshness.MinutesAgo -> stringResource(R.string.updated_minutes_ago, freshness.minutes)
+        is Freshness.HoursAgo -> stringResource(R.string.updated_hours_ago, freshness.hours)
+        is Freshness.DaysAgo -> stringResource(R.string.updated_days_ago, freshness.days)
+    }
+    AppText(
+        text,
+        modifier = modifier.fillMaxWidth().padding(Spacing.lg),
+        style = AppTheme.type.caption,
+        color = AppTheme.colors.ink3
+    )
+}
+
+/** "5 items" heading counts with the right plural. */
+@Composable
+fun itemCountText(count: Int): String = pluralStringResource(R.plurals.today_act_count, count, count)
+
+private const val LOADING_ROWS = 6
+private val SKELETON_ICON = Spacing.xl - Spacing.xs
+private val SKELETON_TITLE = Spacing.lg
+private val SKELETON_META = Spacing.md

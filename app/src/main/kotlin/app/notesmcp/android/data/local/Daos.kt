@@ -1,0 +1,128 @@
+package app.notesmcp.android.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+private const val SQL_VARIABLE_CHUNK = 500
+
+/** One item as a refresh delivers it, before it is split across tables. */
+data class SyncedItem(
+    val item: ItemEntity,
+    val status: ItemStatusEntity?,
+    val tags: List<String>,
+    /** True when the endpoint carries only id, title and done; other columns of an existing row are kept. */
+    val partial: Boolean = false
+)
+
+@Dao
+abstract class ItemDao {
+    @Transaction
+    @Query(
+        "SELECT i.* FROM items i JOIN scope_members m ON m.itemId = i.id " +
+            "WHERE m.scope = :scope ORDER BY m.position"
+    )
+    abstract fun observeScope(scope: String): Flow<List<ItemWithDetails>>
+
+    @Transaction
+    @Query(
+        "SELECT i.*, m.scope AS scopeName FROM items i JOIN scope_members m ON m.itemId = i.id " +
+            "WHERE m.scope IN (:scopes) ORDER BY m.scope, m.position"
+    )
+    abstract fun observeScopes(scopes: List<String>): Flow<List<ScopedItem>>
+
+    @Query("SELECT id FROM items WHERE pending = 1 AND id IN (:ids)")
+    protected abstract suspend fun pendingAmong(ids: List<String>): List<String>
+
+    @Upsert
+    protected abstract suspend fun upsertItems(items: List<ItemEntity>)
+
+    @Upsert
+    protected abstract suspend fun upsertStatuses(rows: List<ItemStatusEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    protected abstract suspend fun insertIfAbsent(items: List<ItemEntity>)
+
+    @Query("UPDATE items SET title = :title, done = :done WHERE id = :id AND pending = 0")
+    protected abstract suspend fun updateTitleAndDone(id: String, title: String, done: Boolean)
+
+    @Query("DELETE FROM item_status WHERE itemId IN (:ids)")
+    protected abstract suspend fun deleteStatuses(ids: List<String>)
+
+    @Query("DELETE FROM item_tags WHERE itemId IN (:ids)")
+    protected abstract suspend fun deleteTags(ids: List<String>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun insertTags(rows: List<ItemTagEntity>)
+
+    @Query("DELETE FROM scope_members WHERE scope = :scope")
+    protected abstract suspend fun deleteScope(scope: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun insertMembers(rows: List<ScopeMemberEntity>)
+
+    @Query("DELETE FROM items WHERE pending = 0 AND id NOT IN (SELECT itemId FROM scope_members)")
+    protected abstract suspend fun deleteOrphanItems()
+
+    @Query("DELETE FROM item_status WHERE itemId NOT IN (SELECT id FROM items)")
+    protected abstract suspend fun deleteOrphanStatuses()
+
+    @Query("DELETE FROM item_tags WHERE itemId NOT IN (SELECT id FROM items)")
+    protected abstract suspend fun deleteOrphanTags()
+
+    /**
+     * Replaces everything the given scopes cover in one transaction (spec 7.3), so a screen never sees half a
+     * refresh. Pending rows are never changed, only listed in their scope. Rows no scope returns any more are
+     * deleted at the end.
+     */
+    @Transaction
+    open suspend fun replaceScopes(scopes: Map<String, List<SyncedItem>>) {
+        val all = scopes.values.flatten()
+        val pending = all.map { it.item.id }.distinct().chunked(SQL_VARIABLE_CHUNK).flatMap { pendingAmong(it) }.toSet()
+        val (partialRows, fullRows) = all.filter { it.item.id !in pending }.partition { it.partial }
+        fullRows.distinctBy { it.item.id }.chunked(SQL_VARIABLE_CHUNK).forEach { chunk -> storeFull(chunk) }
+        insertIfAbsent(partialRows.map { it.item })
+        partialRows.forEach { updateTitleAndDone(it.item.id, it.item.title, it.item.done) }
+        scopes.forEach { (scope, rows) ->
+            deleteScope(scope)
+            insertMembers(rows.mapIndexed { position, row -> ScopeMemberEntity(scope, row.item.id, position) })
+        }
+        deleteOrphanItems()
+        deleteOrphanStatuses()
+        deleteOrphanTags()
+    }
+
+    private suspend fun storeFull(chunk: List<SyncedItem>) {
+        val ids = chunk.map { it.item.id }
+        upsertItems(chunk.map { it.item })
+        deleteStatuses(ids)
+        deleteTags(ids)
+        upsertStatuses(chunk.mapNotNull { it.status })
+        insertTags(chunk.flatMap { row -> row.tags.map { ItemTagEntity(row.item.id, it) } })
+    }
+}
+
+@Dao
+interface NavCountsDao {
+    @Query("SELECT * FROM nav_counts WHERE id = 0")
+    fun observe(): Flow<NavCountsEntity?>
+
+    @Upsert
+    suspend fun save(row: NavCountsEntity)
+}
+
+@Dao
+interface SyncStateDao {
+    @Query("SELECT * FROM sync_state WHERE scope = :scope")
+    fun observe(scope: String): Flow<SyncStateEntity?>
+
+    @Query("SELECT * FROM sync_state WHERE scope = :scope")
+    suspend fun get(scope: String): SyncStateEntity?
+
+    @Upsert
+    suspend fun save(row: SyncStateEntity)
+}

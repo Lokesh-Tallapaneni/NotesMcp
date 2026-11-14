@@ -103,5 +103,6 @@ data class NavCountsDto(
     val tasks: Int = 0,
     val notes: Int = 0,
     val today: Int = 0,
-    @SerialName("sources_attention") val sourcesAttention: Int = 0
+    @SerialName("sources_attention") val sourcesAttention: Int = 0,
+    val timezone: String? = null
 )

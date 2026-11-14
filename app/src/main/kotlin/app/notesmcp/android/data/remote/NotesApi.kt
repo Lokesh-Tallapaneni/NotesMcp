@@ -1,6 +1,8 @@
 package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.remote.dto.ApiHealthDto
+import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
 import app.notesmcp.android.data.remote.dto.HealthDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
@@ -15,6 +17,12 @@ import app.notesmcp.android.data.remote.dto.WhoamiDto
 class NotesApi(private val client: ApiClient) {
     suspend fun health(): AppResult<HealthDto> =
         client.get("health", strategy = HealthDto.serializer(), authenticated = false)
+
+    suspend fun apiHealth(): AppResult<ApiHealthDto> =
+        client.get("api/v1/health", strategy = ApiHealthDto.serializer())
+
+    suspend fun connectedKeys(): AppResult<ConnectedKeysDto> =
+        client.get("api/v1/agents/connected-keys", strategy = ConnectedKeysDto.serializer())
 
     suspend fun whoami(): AppResult<WhoamiDto> =
         client.get("api/v1/agents/whoami", strategy = WhoamiDto.serializer())

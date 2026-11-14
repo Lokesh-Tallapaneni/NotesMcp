@@ -1,0 +1,203 @@
+package app.notesmcp.android.ui.designsystem.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Radii
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+
+/** One destination in the bottom bar, rail or sidebar. [count] shows as a badge when above zero. */
+data class NavEntry(val key: String, val label: String, val iconRes: Int, val count: Int = 0)
+
+private val BAR_ICON = 20.dp
+private val BADGE_MIN = 16.dp
+
+/** Phone navigation: equal tabs along the bottom, the current one in ink and semi-bold, no indicator pill. */
+@Composable
+fun BottomNavBar(
+    entries: List<NavEntry>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    Column(modifier.background(colors.surface)) {
+        Divider()
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(Sizes.tabBarHeight)) {
+            entries.forEach { entry ->
+                val selected = entry.key == selectedKey
+                TouchTarget(
+                    onClick = { onSelect(entry.key) },
+                    role = Role.Tab,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .semantics { this.selected = selected }
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Box {
+                            AppIcon(entry.iconRes, tint = if (selected) colors.ink else colors.ink2, size = BAR_ICON)
+                            CountBadge(entry.count, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp))
+                        }
+                        AppText(
+                            entry.label,
+                            style = if (selected) AppTheme.type.tabSelected else AppTheme.type.caption,
+                            color = if (selected) colors.ink else colors.ink2,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Tablet navigation: a narrow column of icon-over-label entries (600 dp to 840 dp). */
+@Composable
+fun NavRail(
+    entries: List<NavEntry>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    Row(modifier.fillMaxHeight().background(colors.sidebar)) {
+        Column(
+            Modifier.width(Sizes.navRailWidth).fillMaxHeight().statusBarsPadding().padding(vertical = Spacing.md),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
+            entries.forEach { entry ->
+                val selected = entry.key == selectedKey
+                TouchTarget(
+                    onClick = { onSelect(entry.key) },
+                    role = Role.Tab,
+                    modifier = Modifier.fillMaxWidth().semantics { this.selected = selected }
+                ) {
+                    Column(
+                        Modifier
+                            .clip(Radii.control)
+                            .background(if (selected) colors.selected else colors.sidebar)
+                            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box {
+                            AppIcon(entry.iconRes, tint = if (selected) colors.ink else colors.ink2, size = BAR_ICON)
+                            CountBadge(entry.count, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp))
+                        }
+                        AppText(
+                            entry.label,
+                            style = if (selected) AppTheme.type.tabSelected else AppTheme.type.caption,
+                            color = if (selected) colors.ink else colors.ink2,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        Box(Modifier.width(Sizes.hairline).fillMaxHeight().background(colors.line))
+    }
+}
+
+/** Desktop-style navigation: brand, then labelled rows with the count on the right (840 dp and wider). */
+@Composable
+fun Sidebar(
+    brand: String,
+    entries: List<NavEntry>,
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AppTheme.colors
+    Row(modifier.fillMaxHeight().background(colors.sidebar)) {
+        Column(
+            Modifier.width(Sizes.sidebarWidth).fillMaxHeight().statusBarsPadding().padding(Spacing.md),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
+            AppText(
+                brand,
+                style = AppTheme.type.sectionTitle,
+                modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.md)
+            )
+            entries.forEach { entry -> SidebarRow(entry, entry.key == selectedKey) { onSelect(entry.key) } }
+        }
+        Box(Modifier.width(Sizes.hairline).fillMaxHeight().background(colors.line))
+    }
+}
+
+@Composable
+private fun SidebarRow(entry: NavEntry, selected: Boolean, onClick: () -> Unit) {
+    val colors = AppTheme.colors
+    TouchTarget(
+        onClick = onClick,
+        role = Role.Tab,
+        modifier = Modifier.fillMaxWidth().semantics { this.selected = selected }
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(Sizes.control)
+                .clip(Radii.control)
+                .background(if (selected) colors.selected else colors.sidebar)
+                .padding(horizontal = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppIcon(entry.iconRes, tint = colors.ink2)
+            AppText(
+                entry.label,
+                modifier = Modifier.weight(1f),
+                style = AppTheme.type.body.copy(fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal),
+                maxLines = 1
+            )
+            if (entry.count > 0) AppText(entry.count.toString(), style = AppTheme.type.number, color = colors.ink3)
+        }
+    }
+}
+
+/** Small red count on top of an icon. Draws nothing for zero. */
+@Composable
+fun CountBadge(count: Int, modifier: Modifier = Modifier) {
+    if (count <= 0) return
+    val colors = AppTheme.colors
+    AppText(
+        text = if (count > MAX_BADGE) "$MAX_BADGE+" else count.toString(),
+        style = AppTheme.type.caption.copy(fontWeight = FontWeight.Medium),
+        color = colors.onInk,
+        modifier = modifier
+            .semantics { contentDescription = count.toString() }
+            .height(BADGE_MIN)
+            .clip(Radii.full)
+            .background(colors.signal)
+            .border(Sizes.hairline, colors.signal, Radii.full)
+            .padding(horizontal = Spacing.xs)
+    )
+}
+
+private const val MAX_BADGE = 99

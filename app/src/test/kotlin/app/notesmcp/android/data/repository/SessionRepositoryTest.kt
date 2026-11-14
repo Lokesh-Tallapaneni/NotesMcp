@@ -1,0 +1,256 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.secure.SecureStore
+import app.notesmcp.android.core.secure.StoredSession
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Fixtures
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.address.AddressResult
+import app.notesmcp.android.domain.model.KeyKind
+import app.notesmcp.android.domain.model.KeyScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class SessionRepositoryTest {
+    private class MemoryStore(var session: StoredSession? = null) : SecureStore {
+        override fun read() = session
+
+        override fun save(session: StoredSession) {
+            this.session = session
+        }
+
+        override fun clear() {
+            session = null
+        }
+    }
+
+    private lateinit var server: MockWebServer
+    private val routes = mutableMapOf<String, MockResponse>()
+    private val store = MemoryStore()
+    private var wipes = 0
+    private val steps = mutableListOf<ConnectStep>()
+
+    private val dispatchers = object : AppDispatchers {
+        override val main: CoroutineDispatcher = Dispatchers.Unconfined
+        override val io: CoroutineDispatcher = Dispatchers.Unconfined
+        override val default: CoroutineDispatcher = Dispatchers.Unconfined
+    }
+
+    private fun baseUrl() = "http://127.0.0.1:${server.port}"
+
+    private fun json(body: String) = MockResponse().setResponseCode(200).setBody(body)
+
+    private fun repository(): SessionRepository = DefaultSessionRepository(
+        store = store,
+        candidateApi = CandidateApiFactory { NotesApi(ApiClient(OkHttpClient(), it, dispatchers)) },
+        wiper = { wipes++ }
+    )
+
+    private fun healthyServer() {
+        routes["/health"] = json("""{"status":"ok"}""")
+        routes["/api/v1/health"] = json(Fixtures.load("health_api"))
+        routes["/api/v1/agents/whoami"] = json(
+            """{"prefix":"abcd1234","display_name":"Phone","registered":true,"scope":"write","kind":"person"}"""
+        )
+        routes["/api/v1/nav/counts"] = json(
+            """{"inbox":0,"tasks":0,"notes":0,"today":0,"sources_attention":0,"timezone":"Asia/Kolkata"}"""
+        )
+    }
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                routes[request.path?.substringBefore('?')] ?: MockResponse().setResponseCode(404)
+        }
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private suspend fun connect(key: String = "nmcp_abcd1234.secret", allowInsecure: Boolean = false) =
+        repository().connect(baseUrl(), key, allowInsecure) { steps += it }
+
+    @Test
+    fun `a good person key connects and is stored`() = runTest {
+        healthyServer()
+        val outcome = connect()
+        val account = (outcome as ConnectOutcome.Connected).account
+        assertEquals("abcd1234", account.prefix)
+        assertEquals(KeyScope.WRITE, account.scope)
+        assertEquals(KeyKind.PERSON, account.kind)
+        assertEquals("Asia/Kolkata", account.serverTimezone)
+        assertEquals(ConnectStep.entries, steps)
+        assertEquals("nmcp_abcd1234.secret", store.session?.apiKey)
+    }
+
+    @Test
+    fun `a server that does not report kind connects with unknown kind`() = runTest {
+        healthyServer()
+        routes["/api/v1/agents/whoami"] = json("""{"prefix":"abcd1234","display_name":null,"registered":false}""")
+        routes["/api/v1/agents/connected-keys"] = json(
+            """{"keys":[{"prefix":"zzzz","scope":"admin"},{"prefix":"abcd1234","label":"Phone","scope":"read"}]}"""
+        )
+        val account = (connect() as ConnectOutcome.Connected).account
+        assertNull(account.kind)
+        assertTrue(account.treatedAsAgent)
+        assertEquals(KeyScope.READ, account.scope)
+        assertFalse(account.canWrite)
+    }
+
+    @Test
+    fun `scope stays unknown when the fallback list does not have the key`() = runTest {
+        healthyServer()
+        routes["/api/v1/agents/whoami"] = json("""{"prefix":"abcd1234"}""")
+        routes["/api/v1/agents/connected-keys"] = json("""{"keys":[]}""")
+        val account = (connect() as ConnectOutcome.Connected).account
+        assertNull(account.scope)
+        assertFalse(account.canWrite)
+    }
+
+    @Test
+    fun `an agent key is refused and nothing is stored`() = runTest {
+        healthyServer()
+        routes["/api/v1/agents/whoami"] = json("""{"prefix":"abcd1234","scope":"write","kind":"agent"}""")
+        val outcome = connect()
+        assertEquals(ConnectOutcome.Failed(ConnectFailure.AgentKey), outcome)
+        assertNull(store.session)
+    }
+
+    @Test
+    fun `a rejected key stops at the key step and stores nothing`() = runTest {
+        healthyServer()
+        routes["/api/v1/health"] = MockResponse().setResponseCode(401).setBody(Fixtures.load("error_401_invalid_key"))
+        assertEquals(ConnectOutcome.Failed(ConnectFailure.KeyRejected), connect())
+        assertEquals(listOf(ConnectStep.REACHABLE), steps)
+        assertNull(store.session)
+    }
+
+    @Test
+    fun `a page that is not NotesMCP is reported as such`() = runTest {
+        healthyServer()
+        routes["/api/v1/health"] = json("<html><body>Welcome to nginx</body></html>")
+        assertEquals(ConnectOutcome.Failed(ConnectFailure.NotNotesMcp), connect())
+    }
+
+    @Test
+    fun `a 200 json without the NotesMCP fields is not NotesMCP`() = runTest {
+        healthyServer()
+        routes["/api/v1/health"] = json("""{"status":"ok"}""")
+        assertEquals(ConnectOutcome.Failed(ConnectFailure.NotNotesMcp), connect())
+    }
+
+    @Test
+    fun `an unknown route is not NotesMCP`() = runTest {
+        routes["/health"] = json("""{"status":"ok"}""")
+        assertEquals(ConnectOutcome.Failed(ConnectFailure.NotNotesMcp), connect())
+    }
+
+    @Test
+    fun `an unreachable server stops at the first step`() = runTest {
+        server.shutdown()
+        assertEquals(ConnectOutcome.Failed(ConnectFailure.Unreachable), connect())
+        assertTrue(steps.isEmpty())
+    }
+
+    @Test
+    fun `a rate limited server asks the user to wait`() = runTest {
+        routes["/health"] =
+            MockResponse().setResponseCode(429).setBody("Too Many Requests").addHeader("Retry-After", "12")
+        assertEquals(ConnectOutcome.Failed(ConnectFailure.RateLimited(12)), connect())
+    }
+
+    @Test
+    fun `a bad address never touches the network`() = runTest {
+        val outcome = repository().connect("not a url", "key", false) { steps += it }
+        assertEquals(
+            ConnectFailure.BadAddress(AddressResult.Reason.MALFORMED),
+            (outcome as ConnectOutcome.Failed).failure
+        )
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `plain http to a public host is refused until the user accepts the risk`() = runTest {
+        val outcome = repository().connect("http://notes.example.com", "key", false) { steps += it }
+        assertEquals(
+            ConnectFailure.BadAddress(AddressResult.Reason.PLAIN_HTTP_PUBLIC),
+            (outcome as ConnectOutcome.Failed).failure
+        )
+    }
+
+    @Test
+    fun `signing in to a different server wipes the old data first`() = runTest {
+        healthyServer()
+        store.session = StoredSession("https://old.example.com", "k", "p", null, "write", "person", null, false)
+        val repository = repository()
+        repository.connect(baseUrl(), "nmcp_abcd1234.secret", false) { }
+        assertEquals(1, wipes)
+    }
+
+    @Test
+    fun `signing in again to the same server keeps the data`() = runTest {
+        healthyServer()
+        val url = baseUrl()
+        store.session = StoredSession(url, "old", "abcd1234", null, "write", "person", null, false)
+        val repository = repository()
+        repository.markKeyRejected()
+        assertTrue(repository.keyRejected.value)
+        repository.connect(url, "nmcp_abcd1234.new", false) { }
+        assertEquals(0, wipes)
+        assertFalse(repository.keyRejected.value)
+        assertEquals("nmcp_abcd1234.new", store.session?.apiKey)
+    }
+
+    @Test
+    fun `key rejected is only recorded when signed in`() = runTest {
+        val repository = repository()
+        repository.markKeyRejected()
+        assertFalse(repository.keyRejected.value)
+    }
+
+    @Test
+    fun `forget clears the store and the flags`() = runTest {
+        healthyServer()
+        val repository = repository()
+        repository.connect(baseUrl(), "nmcp_abcd1234.secret", false) { }
+        repository.markKeyRejected()
+        repository.forget()
+        assertNull(store.session)
+        assertNull(repository.account.value)
+        assertFalse(repository.keyRejected.value)
+    }
+
+    @Test
+    fun `the stored session never prints the key`() {
+        val session = StoredSession("https://x", "nmcp_secret.value", "p", null, "write", "person", null, false)
+        assertFalse(session.toString().contains("secret"))
+        assertNotNull(session.toString())
+    }
+
+    @Test
+    fun `the key is sent trimmed`() = runTest {
+        healthyServer()
+        connect(key = "  nmcp_abcd1234.secret \n")
+        assertEquals("nmcp_abcd1234.secret", store.session?.apiKey)
+    }
+}

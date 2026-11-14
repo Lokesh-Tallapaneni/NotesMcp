@@ -1,0 +1,62 @@
+package app.notesmcp.android.data.sync
+
+import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.core.connectivity.ConnectivityMonitor
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.repository.CountsRepository
+import app.notesmcp.android.data.repository.TaskRepository
+import app.notesmcp.android.data.repository.TodayRepository
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+/** The screens that keep themselves fresh while visible. */
+enum class RefreshTarget { TODAY, TASKS }
+
+private const val TODAY_INTERVAL_MS = 60_000L
+private const val TASKS_INTERVAL_MS = 300_000L
+
+/**
+ * The one place that decides when data is refreshed (spec 7.2). A visible screen calls [keepFresh]; it refreshes
+ * at once and then on a timer, but only while the server is reachable, and straight away when it becomes
+ * reachable again. Screens never choose the cadence.
+ */
+class SyncScheduler(
+    private val connectivity: ConnectivityMonitor,
+    private val today: TodayRepository,
+    private val tasks: TaskRepository,
+    private val counts: CountsRepository,
+    private val keyRejected: StateFlow<Boolean>
+) {
+    /** Suspends until cancelled (when the screen is no longer visible); each refresh result goes to [onResult]. */
+    suspend fun keepFresh(target: RefreshTarget, onResult: (AppResult<Unit>) -> Unit) {
+        combine(connectivity.state, keyRejected) { state, rejected -> state == ConnectionState.ONLINE && !rejected }
+            .distinctUntilChanged()
+            .collectLatest { canSync ->
+                if (!canSync) return@collectLatest
+                while (true) {
+                    onResult(refresh(target))
+                    delay(intervalFor(target))
+                }
+            }
+    }
+
+    /** Pull-to-refresh and the Retry buttons. */
+    suspend fun refreshNow(target: RefreshTarget): AppResult<Unit> = refresh(target)
+
+    private suspend fun refresh(target: RefreshTarget): AppResult<Unit> {
+        val result = when (target) {
+            RefreshTarget.TODAY -> today.refresh()
+            RefreshTarget.TASKS -> tasks.refresh()
+        }
+        counts.refresh()
+        return result
+    }
+
+    private fun intervalFor(target: RefreshTarget) = when (target) {
+        RefreshTarget.TODAY -> TODAY_INTERVAL_MS
+        RefreshTarget.TASKS -> TASKS_INTERVAL_MS
+    }
+}

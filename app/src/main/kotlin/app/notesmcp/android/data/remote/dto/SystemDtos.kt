@@ -41,3 +41,19 @@ data class ErrorBodyDto(
     val message: String = "",
     val details: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
 )
+
+/** The keyed health answer. Every field is required: a 200 without them is not a NotesMCP server. */
+@Serializable
+data class ApiHealthDto(
+    val status: String,
+    val database: String,
+    val sources: kotlinx.serialization.json.JsonElement,
+    @SerialName("not_configured") val notConfigured: kotlinx.serialization.json.JsonElement
+)
+
+/** One entry of the connected-keys list, used to learn scope on servers whose whoami lacks it. */
+@Serializable
+data class ConnectedKeyDto(val prefix: String, val label: String = "", val scope: String? = null)
+
+@Serializable
+data class ConnectedKeysDto(val keys: List<ConnectedKeyDto>)
