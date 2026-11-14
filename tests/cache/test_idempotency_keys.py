@@ -1,4 +1,4 @@
-"""Idempotency key storage: kinds, expiry, purge, and the 0022 upgrade of old rows."""
+"""Idempotency key storage: kinds, expiry, purge, and the 0023 upgrade of old rows."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ async def test_purge_reports_how_many_expired(cache: UnifiedCache) -> None:
     assert await _keys(cache) == {("item", "b")}
 
 
-async def _as_before_0022(cache: UnifiedCache) -> None:
+async def _as_before_0023(cache: UnifiedCache) -> None:
     """Put the table back in its 0011 shape with one key, as an older server left it."""
     conn = cache._require_conn()
     await conn.execute("DROP TABLE idempotency_keys")
@@ -87,7 +87,7 @@ async def _as_before_0022(cache: UnifiedCache) -> None:
     await conn.execute(
         "INSERT INTO idempotency_keys VALUES ('call-1', 'item-1', ?)", (NOW.isoformat(),)
     )
-    await conn.execute("DELETE FROM _schema_version WHERE version = 22")
+    await conn.execute("DELETE FROM _schema_version WHERE version = 23")
 
 
 async def test_upgrade_keeps_existing_item_keys_without_a_fingerprint(tmp_path: Path) -> None:
@@ -95,7 +95,7 @@ async def test_upgrade_keeps_existing_item_keys_without_a_fingerprint(tmp_path: 
     cache = UnifiedCache(path=str(path))
     await cache.open()
     await cache.migrate()
-    await _as_before_0022(cache)
+    await _as_before_0023(cache)
     await cache.close()
 
     upgraded = UnifiedCache(path=str(path))
@@ -123,7 +123,7 @@ async def test_upgrade_survives_a_stale_trigger_in_the_schema(tmp_path: Path) ->
         "CREATE TRIGGER stale_ai AFTER INSERT ON items "
         "BEGIN INSERT INTO missing_fts(rowid) VALUES (new.rowid); END"
     )
-    await _as_before_0022(cache)
+    await _as_before_0023(cache)
     await cache.close()
 
     upgraded = UnifiedCache(path=str(path))

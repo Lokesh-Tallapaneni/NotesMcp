@@ -1,4 +1,4 @@
--- Migration 0022: idempotency keys per operation kind, with a request fingerprint.
+-- Migration 0023: idempotency keys per operation kind, with a request fingerprint.
 --
 -- kind: which create the key belongs to ('item' or 'project'), so the same string used for both
 --   never collides. Existing rows were all item creates.
