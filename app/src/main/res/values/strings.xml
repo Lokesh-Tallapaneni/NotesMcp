@@ -348,4 +348,10 @@
     <string name="notice_done_saved">Saved.</string>
     <string name="notice_done_comment">Comment added.</string>
     <string name="a11y_unavailable">Unavailable right now</string>
+    <string name="inbox_accept">Accept</string>
+    <string name="inbox_revert">Revert</string>
+    <string name="inbox_accept_all">Accept all</string>
+    <string name="inbox_notice_accepted">Accepted.</string>
+    <string name="inbox_notice_reverted">Reverted.</string>
+    <string name="inbox_notice_all_accepted">All changes accepted.</string>
 </resources>

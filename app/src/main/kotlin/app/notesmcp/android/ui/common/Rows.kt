@@ -111,7 +111,12 @@ fun opLabel(op: String): String = op.replace('_', ' ')
 
 /** One entry of the Inbox or Activity list: who did what to which item, with the changed fields underneath. */
 @Composable
-fun ChangeRow(entry: ChangeEntry, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ChangeRow(
+    entry: ChangeEntry,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: (@Composable () -> Unit)? = null
+) {
     Column(modifier.fillMaxWidth().padding(horizontal = Spacing.md)) {
         ListRow(
             RowContent(
@@ -136,6 +141,7 @@ fun ChangeRow(entry: ChangeEntry, onClick: () -> Unit, modifier: Modifier = Modi
             MutedText(text)
         }
         if (entry.refused) MutedText(stringResource(R.string.change_refused))
+        actions?.invoke()
     }
 }
 

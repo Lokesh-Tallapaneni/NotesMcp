@@ -1,10 +1,7 @@
 package app.notesmcp.android.ui.feature.item
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,19 +10,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -64,14 +59,14 @@ fun ItemActionBar(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             if (detail.isTask) TaskButtons(detail, available, onEvent, run) { sheet = Sheet.SNOOZE }
-            Guarded(available, onEvent) {
+            Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
                 if (detail.archived) {
                     AppButton(stringResource(R.string.action_restore), { run(ItemAction.Restore) }, enabled = available)
                 } else {
                     AppButton(stringResource(R.string.action_archive), { run(ItemAction.Archive) }, enabled = available)
                 }
             }
-            Guarded(available, onEvent) {
+            Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
                 AppButton(stringResource(R.string.action_more), { sheet = Sheet.MORE }, enabled = available)
             }
         }
@@ -97,7 +92,7 @@ private fun TaskButtons(
     run: (ItemAction) -> Unit,
     openSnooze: () -> Unit
 ) {
-    Guarded(available, onEvent) {
+    Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
         if (detail.done) {
             AppButton(stringResource(R.string.action_reopen), { run(ItemAction.Reopen) }, enabled = available)
         } else {
@@ -110,34 +105,12 @@ private fun TaskButtons(
         }
     }
     if (detail.done) return
-    Guarded(available, onEvent) {
+    Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
         if (detail.snoozedUntil != null) {
             AppButton(stringResource(R.string.action_unsnooze), { run(ItemAction.Unsnooze) }, enabled = available)
         } else {
             AppButton(stringResource(R.string.action_snooze), openSnooze, enabled = available)
         }
-    }
-}
-
-/** Dims a control that cannot be used right now and turns a tap on it into an explanation. */
-@Composable
-private fun Guarded(available: Boolean, onEvent: (ItemActionsEvent) -> Unit, content: @Composable () -> Unit) {
-    if (available) {
-        content()
-        return
-    }
-    val reason = stringResource(R.string.a11y_unavailable)
-    Box(Modifier.semantics(mergeDescendants = true) { stateDescription = reason }) {
-        content()
-        // A dimmed button swallows taps, so this layer on top carries the tap that explains why.
-        Box(
-            Modifier
-                .matchParentSize()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { onEvent(ItemActionsEvent.TappedUnavailable) }
-        )
     }
 }
 

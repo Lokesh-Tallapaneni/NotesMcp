@@ -20,6 +20,7 @@ import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.data.repository.mapValue
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.connectFactory
+import app.notesmcp.android.di.inboxActionsFactory
 import app.notesmcp.android.di.itemActionsFactory
 import app.notesmcp.android.di.queueFactory
 import app.notesmcp.android.di.quickAddFactory
@@ -272,6 +273,7 @@ private fun TopLevelScreen(
         )
         Destination.INBOX -> InboxRoute(
             resourceModel("inbox", scope, container, reads.inboxContent(container.todayRepository.asResource())),
+            actions = viewModel(key = "inbox-actions:$scope", factory = container.inboxActionsFactory()),
             openItem
         )
         Destination.UPCOMING -> UpcomingRoute(

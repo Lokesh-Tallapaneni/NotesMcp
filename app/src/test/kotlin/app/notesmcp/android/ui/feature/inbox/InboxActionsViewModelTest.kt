@@ -1,0 +1,99 @@
+package app.notesmcp.android.ui.feature.inbox
+
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.repository.ChangeReviewer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class InboxActionsViewModelTest {
+    private class FakeReviewer(var result: AppResult<Unit> = AppResult.Success(Unit)) : ChangeReviewer {
+        val calls = mutableListOf<String>()
+
+        override suspend fun accept(changeId: Long): AppResult<Unit> = result.also { calls += "accept $changeId" }
+
+        override suspend fun revert(changeId: Long): AppResult<Unit> = result.also { calls += "revert $changeId" }
+
+        override suspend fun acceptAll(): AppResult<Unit> = result.also { calls += "all" }
+    }
+
+    private val reviewer = FakeReviewer()
+    private val canWrite = MutableStateFlow(true)
+    private val online = MutableStateFlow(true)
+    private val label = MutableStateFlow<String?>("Android app")
+
+    @Before
+    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun TestScope.model(): InboxActionsViewModel {
+        val model = InboxActionsViewModel(reviewer, canWrite, online, label)
+        backgroundScope.launch { model.state.collect { } }
+        runCurrent()
+        return model
+    }
+
+    @Test
+    fun `accept revert and accept all each reach the server once and report`() = runTest {
+        val model = model()
+        model.onEvent(InboxActionsEvent.Accept(1))
+        assertTrue(model.state.value.notice is ReviewNotice.Accepted)
+        model.onEvent(InboxActionsEvent.Revert(2))
+        assertTrue(model.state.value.notice is ReviewNotice.Reverted)
+        model.onEvent(InboxActionsEvent.AcceptAll)
+        assertTrue(model.state.value.notice is ReviewNotice.AllAccepted)
+        assertEquals(listOf("accept 1", "revert 2", "all"), reviewer.calls)
+    }
+
+    @Test
+    fun `offline or view only nothing is sent and the notice says which`() = runTest {
+        val model = model()
+        online.value = false
+        runCurrent()
+        model.onEvent(InboxActionsEvent.Accept(1))
+        assertEquals(true, (model.state.value.notice as ReviewNotice.Unavailable).offline)
+        online.value = true
+        canWrite.value = false
+        runCurrent()
+        model.onEvent(InboxActionsEvent.AcceptAll)
+        assertEquals(false, (model.state.value.notice as ReviewNotice.Unavailable).offline)
+        assertTrue(reviewer.calls.isEmpty())
+    }
+
+    @Test
+    fun `already reviewed elsewhere reads as done not as an error`() = runTest {
+        reviewer.result = AppResult.Failure(AppError.Conflict("already reviewed"))
+        val model = model()
+        model.onEvent(InboxActionsEvent.Accept(1))
+        assertTrue(model.state.value.notice is ReviewNotice.Accepted)
+    }
+
+    @Test
+    fun `other failures are shown`() = runTest {
+        reviewer.result = AppResult.Failure(AppError.NotFound)
+        val model = model()
+        model.onEvent(InboxActionsEvent.Revert(1))
+        assertEquals(AppError.NotFound, (model.state.value.notice as ReviewNotice.Failed).error)
+    }
+
+    @Test
+    fun `the own key label is exposed so its changes are not offered for review`() = runTest {
+        assertEquals("Android app", model().state.value.ownLabel)
+    }
+}

@@ -24,7 +24,9 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.RateGate
 import app.notesmcp.android.data.remote.createHttpClient
 import app.notesmcp.android.data.repository.CandidateApiFactory
+import app.notesmcp.android.data.repository.ChangeReviewer
 import app.notesmcp.android.data.repository.CountsRepository
+import app.notesmcp.android.data.repository.DefaultChangeReviewer
 import app.notesmcp.android.data.repository.DefaultCountsRepository
 import app.notesmcp.android.data.repository.DefaultItemEditor
 import app.notesmcp.android.data.repository.DefaultSearchRepository
@@ -169,6 +171,23 @@ class AppContainer(context: Context) {
             canWrite = { sessionRepository.account.value?.canWrite == true },
             isOnline = { connectivity.isOnline },
             afterWrite = { id, action -> refreshAfterEdit(id, action) }
+        )
+    }
+
+    val changeReviewer: ChangeReviewer by lazy {
+        DefaultChangeReviewer(
+            api = notesApi,
+            canWrite = { sessionRepository.account.value?.canWrite == true },
+            isOnline = { connectivity.isOnline },
+            afterReview = { reverted ->
+                readRepository.inbox().refresh()
+                todayRepository.refresh()
+                countsRepository.refresh()
+                if (reverted) {
+                    taskRepository.refresh()
+                    readRepository.notes().refresh()
+                }
+            }
         )
     }
 

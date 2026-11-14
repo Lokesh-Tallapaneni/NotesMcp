@@ -8,6 +8,7 @@ import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
+import app.notesmcp.android.ui.feature.inbox.InboxActionsViewModel
 import app.notesmcp.android.ui.feature.item.ItemActionsViewModel
 import app.notesmcp.android.ui.feature.queue.QueueViewModel
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
@@ -85,6 +86,17 @@ fun AppContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory =
             online = connectivity.state.map { it == ConnectionState.ONLINE },
             pinned = pins.observe().map { it?.value?.contains(itemId) == true },
             refreshPins = { pins.refresh() }
+        )
+    }
+}
+
+fun AppContainer.inboxActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
+    initializer {
+        InboxActionsViewModel(
+            reviewer = changeReviewer,
+            canWrite = sessionRepository.account.map { it?.canWrite == true },
+            online = connectivity.state.map { it == ConnectionState.ONLINE },
+            ownLabel = sessionRepository.account.map { it?.displayName }
         )
     }
 }
