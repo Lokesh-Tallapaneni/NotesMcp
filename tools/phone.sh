@@ -71,12 +71,35 @@ require_device() {
 
 cmd_devices() { adb devices -l; }
 
+# Wake and unlock if the keyguard is up. The unlock method is deliberately NOT in this repository: point
+# PHONE_UNLOCK_SCRIPT at a script outside it (it runs on the laptop, uses adb, and must leave the phone unlocked).
+ensure_unlocked() {
+  adb shell "input keyevent KEYCODE_WAKEUP" >/dev/null 2>&1 || true
+  sleep 1
+  adb shell "dumpsys window | grep -m1 isKeyguardShowing" | grep -q true || return 0
+  [ -n "${PHONE_UNLOCK_SCRIPT:-}" ] && [ -f "$PHONE_UNLOCK_SCRIPT" ]     || die "the phone is locked. Unlock it, or set PHONE_UNLOCK_SCRIPT to a script (kept outside the repo) that unlocks it."
+  bash "$PHONE_UNLOCK_SCRIPT"
+  adb shell "dumpsys window | grep -m1 isKeyguardShowing" | grep -q true && die "the phone is still locked after PHONE_UNLOCK_SCRIPT ran"
+  return 0
+}
+
+# Run an adb command that triggers an on-phone confirmation (install) while approve-dialogs.sh taps it.
+with_dialogs() {
+  local rc=0
+  "$@" & local pid=$!
+  "$ROOT/tools/approve-dialogs.sh" "$pid" & local watcher=$!
+  wait "$pid" || rc=$?
+  kill "$watcher" 2>/dev/null || true; wait "$watcher" 2>/dev/null || true
+  return "$rc"
+}
+
 cmd_install() {
   require_device
+  ensure_unlocked
   gradlew assembleDebug
   [ -f "$APK" ] || die "APK not found after build: $APK"
   local out
-  if ! out="$(adb install -r "$APK" 2>&1)"; then
+  if ! out="$(with_dialogs adb install -r "$APK" 2>&1)"; then
     echo "$out" >&2
     case "$out" in
       *INSTALL_FAILED_USER_RESTRICTED*)
@@ -146,7 +169,10 @@ allow_background_start() {
 # task installs then instruments with no gap to re-grant it, so the test hangs. Install, grant, then instrument.
 cmd_test() {
   require_device
-  gradlew installDebug installDebugAndroidTest
+  ensure_unlocked
+  gradlew assembleDebug assembleDebugAndroidTest
+  with_dialogs adb install -r "$APK" >/dev/null || die "could not install the app"
+  with_dialogs adb install -r "$ROOT/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null || die "could not install the test APK"
   allow_background_start
   mkdir -p "$ROOT/build/device-tests"
   local report="$ROOT/build/device-tests/instrument.txt" out
