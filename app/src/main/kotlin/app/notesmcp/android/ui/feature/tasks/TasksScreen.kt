@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
@@ -38,10 +39,15 @@ import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.item.ClockContext
+import java.time.Instant
+import java.time.ZoneOffset
 
 @Composable
 fun TasksRoute(
     viewModel: TasksViewModel,
+    batch: BatchActionsViewModel,
+    clock: () -> ClockContext,
     onOpenItem: (String) -> Unit,
     initialFilter: String?,
     onFilterApplied: () -> Unit,
@@ -55,7 +61,8 @@ fun TasksRoute(
             onFilterApplied()
         }
     }
-    TasksScreen(state, viewModel::onEvent, modifier, onOpenItem)
+    val batchState by batch.state.collectAsStateWithLifecycle()
+    TasksScreen(state, viewModel::onEvent, modifier, onOpenItem, batchState, batch::onEvent, clock)
 }
 
 @Composable
@@ -63,7 +70,10 @@ fun TasksScreen(
     state: TasksUiState,
     onEvent: (TasksUiEvent) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenItem: (String) -> Unit = {}
+    onOpenItem: (String) -> Unit = {},
+    batch: BatchUiState = BatchUiState(),
+    onBatch: (BatchEvent) -> Unit = {},
+    clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) }
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
@@ -76,17 +86,27 @@ fun TasksScreen(
                     Title(null)
                     ErrorState(state.error, { onEvent(TasksUiEvent.Refresh) })
                 }
-                is TasksUiState.Content -> ContentBody(state, onEvent, onOpenItem)
+                is TasksUiState.Content -> ContentBody(state, onEvent, onOpenItem, batch, onBatch, clock)
             }
         }
+        BatchToast(batch.notice, onBatch, Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
-private fun ContentBody(state: TasksUiState.Content, onEvent: (TasksUiEvent) -> Unit, onOpenItem: (String) -> Unit) {
+private fun ContentBody(
+    state: TasksUiState.Content,
+    onEvent: (TasksUiEvent) -> Unit,
+    onOpenItem: (String) -> Unit,
+    batch: BatchUiState,
+    onBatch: (BatchEvent) -> Unit,
+    clock: () -> ClockContext
+) {
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
-            item(key = "title", contentType = "title") { Title(state) }
+            item(key = "title", contentType = "title") {
+                if (batch.selecting) BatchBar(batch, clock(), onBatch) else Title(state)
+            }
             item(key = "controls", contentType = "controls") { Controls(state, onEvent) }
             state.refreshError?.let { error ->
                 item(key = "refresh-error", contentType = "banner") {
@@ -103,9 +123,26 @@ private fun ContentBody(state: TasksUiState.Content, onEvent: (TasksUiEvent) -> 
                 item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
             }
             items(state.rows, key = { it.id }, contentType = { "task" }) { task ->
-                ListRow(task.toRowContent(), onClick = {
-                    onOpenItem(task.id)
-                }, modifier = Modifier.padding(horizontal = Spacing.md))
+                val selectable = batch.canWrite && !isLocalRef(task.id)
+                ListRow(
+                    task.toRowContent(),
+                    onClick = {
+                        if (batch.selecting &&
+                            selectable
+                        ) {
+                            onBatch(BatchEvent.Toggle(task.id))
+                        } else {
+                            onOpenItem(task.id)
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = Spacing.md),
+                    onLongClick = if (selectable) {
+                        { onBatch(BatchEvent.Toggle(task.id)) }
+                    } else {
+                        null
+                    },
+                    selected = task.id in batch.selected
+                )
             }
             item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
         }

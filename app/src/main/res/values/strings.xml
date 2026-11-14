@@ -354,4 +354,15 @@
     <string name="inbox_notice_accepted">Accepted.</string>
     <string name="inbox_notice_reverted">Reverted.</string>
     <string name="inbox_notice_all_accepted">All changes accepted.</string>
+    <plurals name="batch_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="batch_done">
+        <item quantity="one">%1$d item updated.</item>
+        <item quantity="other">%1$d items updated.</item>
+    </plurals>
+    <string name="batch_partial">%1$d updated, %2$d not. %3$s</string>
+    <string name="batch_priority">Priority</string>
+    <string name="today_snooze_tomorrow">Snooze to tomorrow</string>
 </resources>

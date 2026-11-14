@@ -1,0 +1,120 @@
+package app.notesmcp.android.ui.feature.tasks
+
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.data.repository.BatchEditor
+import app.notesmcp.android.data.repository.BatchResult
+import app.notesmcp.android.domain.edit.ItemAction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class BatchActionsViewModelTest {
+    private class FakeBatch(var failures: Map<String, AppError> = emptyMap()) : BatchEditor {
+        val calls = mutableListOf<Pair<List<String>, ItemAction>>()
+
+        override suspend fun perform(ids: List<String>, action: ItemAction): BatchResult {
+            calls += ids to action
+            return BatchResult(ids.size - ids.count { it in failures }, failures.filterKeys { it in ids })
+        }
+    }
+
+    private val batch = FakeBatch()
+    private val canWrite = MutableStateFlow(true)
+    private val online = MutableStateFlow(true)
+
+    @Before
+    fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun TestScope.model(): BatchActionsViewModel {
+        val model = BatchActionsViewModel(batch, canWrite, online)
+        backgroundScope.launch { model.state.collect { } }
+        runCurrent()
+        return model
+    }
+
+    @Test
+    fun `tapping toggles an item in and out of the selection`() = runTest {
+        val model = model()
+        model.onEvent(BatchEvent.Toggle("a"))
+        model.onEvent(BatchEvent.Toggle("b"))
+        assertEquals(setOf("a", "b"), model.state.value.selected)
+        assertTrue(model.state.value.selecting)
+        model.onEvent(BatchEvent.Toggle("a"))
+        assertEquals(setOf("b"), model.state.value.selected)
+        model.onEvent(BatchEvent.ClearSelection)
+        assertFalse(model.state.value.selecting)
+    }
+
+    @Test
+    fun `an action on the selection runs once for those items and clears it`() = runTest {
+        val model = model()
+        model.onEvent(BatchEvent.Toggle("a"))
+        model.onEvent(BatchEvent.Toggle("b"))
+        model.onEvent(BatchEvent.RunOnSelection(ItemAction.Archive))
+        assertEquals(listOf(listOf("a", "b") to ItemAction.Archive), batch.calls)
+        val notice = model.state.value.notice
+        assertTrue(notice is BatchNotice.Done && notice.count == 2)
+        assertTrue(model.state.value.selected.isEmpty())
+    }
+
+    @Test
+    fun `items that failed stay selected so they can be retried`() = runTest {
+        batch.failures = mapOf("b" to AppError.Blocked(1))
+        val model = model()
+        model.onEvent(BatchEvent.Toggle("a"))
+        model.onEvent(BatchEvent.Toggle("b"))
+        model.onEvent(BatchEvent.RunOnSelection(ItemAction.Complete()))
+        val notice = model.state.value.notice as BatchNotice.Partial
+        assertEquals(1, notice.done)
+        assertEquals(1, notice.failed)
+        assertEquals(setOf("b"), model.state.value.selected)
+    }
+
+    @Test
+    fun `when everything failed the notice is the error`() = runTest {
+        batch.failures = mapOf("a" to AppError.NotFound)
+        val model = model()
+        model.onEvent(BatchEvent.RunOn("a", ItemAction.Pin))
+        assertEquals(AppError.NotFound, (model.state.value.notice as BatchNotice.Failed).error)
+    }
+
+    @Test
+    fun `offline or view only nothing is sent`() = runTest {
+        val model = model()
+        online.value = false
+        runCurrent()
+        model.onEvent(BatchEvent.RunOn("a", ItemAction.Archive))
+        assertEquals(true, (model.state.value.notice as BatchNotice.Unavailable).offline)
+        online.value = true
+        canWrite.value = false
+        runCurrent()
+        model.onEvent(BatchEvent.RunOn("a", ItemAction.Archive))
+        assertEquals(false, (model.state.value.notice as BatchNotice.Unavailable).offline)
+        assertTrue(batch.calls.isEmpty())
+    }
+
+    @Test
+    fun `running on nothing does nothing`() = runTest {
+        val model = model()
+        model.onEvent(BatchEvent.RunOnSelection(ItemAction.Archive))
+        assertTrue(batch.calls.isEmpty())
+        assertEquals(null, model.state.value.notice)
+    }
+}

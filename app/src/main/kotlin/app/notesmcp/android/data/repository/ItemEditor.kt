@@ -10,7 +10,8 @@ import app.notesmcp.android.domain.edit.ItemAction
 
 /** Changes to items that exist on the server (spec section 8). Everything here is online only and needs a write key. */
 interface ItemEditor {
-    suspend fun perform(itemId: String, action: ItemAction): AppResult<Unit>
+    /** [refreshAfter] false lets a batch refresh the lists once at the end instead of once per item. */
+    suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean = true): AppResult<Unit>
 }
 
 class DefaultItemEditor(
@@ -19,12 +20,12 @@ class DefaultItemEditor(
     private val isOnline: () -> Boolean,
     private val afterWrite: suspend (itemId: String, action: ItemAction) -> Unit
 ) : ItemEditor {
-    override suspend fun perform(itemId: String, action: ItemAction): AppResult<Unit> {
+    override suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean): AppResult<Unit> {
         val refusal = refusal(itemId) ?: invalid(action)
         if (refusal != null) return AppResult.Failure(refusal)
         val result = send(itemId, action)
         // A failed call changed nothing on the server, so the saved copies stay as they are.
-        if (result.errorOrNull() == null) afterWrite(itemId, action)
+        if (refreshAfter && result.errorOrNull() == null) afterWrite(itemId, action)
         return result
     }
 

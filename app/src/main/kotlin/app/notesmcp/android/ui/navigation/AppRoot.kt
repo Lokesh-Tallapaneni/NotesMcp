@@ -19,6 +19,7 @@ import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.data.repository.mapValue
 import app.notesmcp.android.di.AppContainer
+import app.notesmcp.android.di.batchActionsFactory
 import app.notesmcp.android.di.connectFactory
 import app.notesmcp.android.di.inboxActionsFactory
 import app.notesmcp.android.di.itemActionsFactory
@@ -215,12 +216,7 @@ private fun DetailScreen(
                     key = "item-actions:$scope:${route.id}",
                     factory = container.itemActionsFactory(route.id)
                 ),
-                clock = {
-                    ClockContext(
-                        container.clock.now(),
-                        ServerDay.zoneOf(container.sessionRepository.account.value?.serverTimezone)
-                    )
-                },
+                clock = { container.serverClock() },
                 onBack = onBack,
                 onOpenItem = { onOpen(DetailRoute.Item(it)) },
                 onOpenProject = { onOpen(DetailRoute.Project(it)) }
@@ -252,11 +248,23 @@ private fun TopLevelScreen(
     when (destination) {
         Destination.TODAY -> {
             val vm: TodayViewModel = viewModel(key = "today:$scope", factory = container.todayFactory())
-            TodayRoute(vm, openItem)
+            TodayRoute(
+                viewModel = vm,
+                batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+                clock = { container.serverClock() },
+                onOpenItem = openItem
+            )
         }
         Destination.TASKS -> {
             val vm: TasksViewModel = viewModel(key = "tasks:$scope", factory = container.tasksFactory())
-            TasksRoute(vm, openItem, tagFilter, onTagFilterApplied)
+            TasksRoute(
+                viewModel = vm,
+                batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+                clock = { container.serverClock() },
+                onOpenItem = openItem,
+                initialFilter = tagFilter,
+                onFilterApplied = onTagFilterApplied
+            )
         }
         Destination.SETTINGS -> {
             val vm: SettingsViewModel = viewModel(key = "settings:$scope", factory = container.settingsFactory())
@@ -310,3 +318,7 @@ private fun <D> resourceModel(
     container: AppContainer,
     resource: Resource<D>
 ): ResourceViewModel<D> = viewModel(key = "$name:$scope", factory = container.resourceFactory(resource))
+
+/** Now, and the server's zone, for the snooze and due-date choices. */
+private fun AppContainer.serverClock() =
+    ClockContext(clock.now(), ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone))

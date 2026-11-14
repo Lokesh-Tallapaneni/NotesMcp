@@ -23,9 +23,11 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.RateGate
 import app.notesmcp.android.data.remote.createHttpClient
+import app.notesmcp.android.data.repository.BatchEditor
 import app.notesmcp.android.data.repository.CandidateApiFactory
 import app.notesmcp.android.data.repository.ChangeReviewer
 import app.notesmcp.android.data.repository.CountsRepository
+import app.notesmcp.android.data.repository.DefaultBatchEditor
 import app.notesmcp.android.data.repository.DefaultChangeReviewer
 import app.notesmcp.android.data.repository.DefaultCountsRepository
 import app.notesmcp.android.data.repository.DefaultItemEditor
@@ -189,6 +191,15 @@ class AppContainer(context: Context) {
                 }
             }
         )
+    }
+
+    val batchEditor: BatchEditor by lazy { DefaultBatchEditor(itemEditor) { refreshAfterBatch() } }
+
+    private suspend fun refreshAfterBatch() {
+        taskRepository.refresh()
+        todayRepository.refresh()
+        countsRepository.refresh()
+        readRepository.notes().refresh()
     }
 
     /** After an edit the changed item and every list that shows it are re-read, so nothing shows the old state. */

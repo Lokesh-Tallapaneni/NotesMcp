@@ -1,7 +1,8 @@
 package app.notesmcp.android.ui.designsystem.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -50,6 +51,7 @@ fun Modifier.pressOffset(pressed: Boolean): Modifier {
  * Wraps [content] in a tap target of at least 48 dp while the visible control can be smaller.
  * Everything tappable goes through this so the touch-size rule cannot be forgotten.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TouchTarget(
     onClick: () -> Unit,
@@ -57,18 +59,20 @@ fun TouchTarget(
     enabled: Boolean = true,
     role: Role = Role.Button,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Box(
         modifier = modifier
             .heightIn(min = Sizes.touchTarget)
             .widthIn(min = Sizes.touchTarget)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled,
                 role = role,
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = onLongClick
             )
             .semantics { if (!enabled) disabled() },
         contentAlignment = Alignment.Center

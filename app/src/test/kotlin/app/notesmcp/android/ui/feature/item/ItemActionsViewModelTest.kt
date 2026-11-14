@@ -25,7 +25,7 @@ class ItemActionsViewModelTest {
     private class FakeEditor(var result: AppResult<Unit> = AppResult.Success(Unit)) : ItemEditor {
         val performed = mutableListOf<ItemAction>()
 
-        override suspend fun perform(itemId: String, action: ItemAction): AppResult<Unit> {
+        override suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean): AppResult<Unit> {
             performed += action
             return result
         }

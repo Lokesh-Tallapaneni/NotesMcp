@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
@@ -46,16 +47,32 @@ data class RowContent(
  * and pending badge, a 1 dp divider under it. Pressing tints the row with the selected colour at 40%.
  */
 @Composable
-fun ListRow(content: RowContent, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ListRow(
+    content: RowContent,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    selected: Boolean = false
+) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
     val pressed = source.pressed()
     val tint by animateColorAsState(
-        if (pressed) colors.selected.copy(alpha = PRESSED_ALPHA) else Color.Transparent,
+        when {
+            selected -> colors.selected
+            pressed -> colors.selected.copy(alpha = PRESSED_ALPHA)
+            else -> Color.Transparent
+        },
         Motion.feedback(),
         label = "rowTint"
     )
-    TouchTarget(onClick, modifier.fillMaxWidth(), role = Role.Button, interactionSource = source) {
+    TouchTarget(
+        onClick,
+        modifier.fillMaxWidth(),
+        role = Role.Button,
+        interactionSource = source,
+        onLongClick = onLongClick
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -63,7 +80,10 @@ fun ListRow(content: RowContent, onClick: () -> Unit, modifier: Modifier = Modif
                 .background(tint)
                 .divider(colors.line)
                 .padding(horizontal = Spacing.xs, vertical = Spacing.sm)
-                .semantics(mergeDescendants = true) { contentDescription = content.speakable },
+                .semantics(mergeDescendants = true) {
+                    contentDescription = content.speakable
+                    this.selected = selected
+                },
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {

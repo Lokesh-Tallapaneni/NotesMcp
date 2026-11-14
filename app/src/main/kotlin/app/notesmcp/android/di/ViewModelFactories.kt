@@ -14,6 +14,7 @@ import app.notesmcp.android.ui.feature.queue.QueueViewModel
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
+import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
 import app.notesmcp.android.ui.feature.tasks.TasksViewModel
 import app.notesmcp.android.ui.feature.today.TodayViewModel
 import java.time.ZoneId
@@ -97,6 +98,16 @@ fun AppContainer.inboxActionsFactory(): ViewModelProvider.Factory = viewModelFac
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE },
             ownLabel = sessionRepository.account.map { it?.displayName }
+        )
+    }
+}
+
+fun AppContainer.batchActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
+    initializer {
+        BatchActionsViewModel(
+            batch = batchEditor,
+            canWrite = sessionRepository.account.map { it?.canWrite == true },
+            online = connectivity.state.map { it == ConnectionState.ONLINE }
         )
     }
 }
