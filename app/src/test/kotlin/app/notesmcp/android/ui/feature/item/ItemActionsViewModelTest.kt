@@ -101,6 +101,15 @@ class ItemActionsViewModelTest {
     }
 
     @Test
+    fun `a request that could not reach the server says it needs a connection`() = runTest {
+        editor.result = AppResult.Failure(AppError.Offline)
+        val model = model().also { watch(it) }
+        model.onEvent(ItemActionsEvent.Run(ItemAction.Archive))
+        assertEquals(true, (model.state.value.notice as ActionNotice.Unavailable).offline)
+        assertFalse(model.state.value.busy)
+    }
+
+    @Test
     fun `dismissing only clears the notice it was for`() = runTest {
         val model = model().also { watch(it) }
         model.onEvent(ItemActionsEvent.Run(ItemAction.Pin))

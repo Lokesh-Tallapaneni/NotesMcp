@@ -347,4 +347,5 @@
     <string name="notice_done_unpin">Unpinned.</string>
     <string name="notice_done_saved">Saved.</string>
     <string name="notice_done_comment">Comment added.</string>
+    <string name="a11y_unavailable">Unavailable right now</string>
 </resources>

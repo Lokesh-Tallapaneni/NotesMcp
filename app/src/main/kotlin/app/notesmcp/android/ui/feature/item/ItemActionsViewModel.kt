@@ -104,13 +104,21 @@ class ItemActionsViewModel(
         }
     }
 
+    /** A request that could not reach the server reads as "needs a connection", like a control that was dimmed. */
+    private fun failureNotice(error: AppError): ActionNotice =
+        if (error == AppError.Offline) {
+            ActionNotice.Unavailable(nextNoticeId++, offline = true)
+        } else {
+            ActionNotice.Failed(nextNoticeId++, error)
+        }
+
     private fun finished(state: ItemActionsUiState, action: ItemAction, result: AppResult<Unit>): ItemActionsUiState =
         when (result) {
             is AppResult.Success -> state.copy(busy = false, notice = ActionNotice.Done(nextNoticeId++, action))
             is AppResult.Failure -> state.copy(
                 busy = false,
                 forceCompleteOffered = result.error is AppError.Blocked && action is ItemAction.Complete,
-                notice = ActionNotice.Failed(nextNoticeId++, result.error)
+                notice = failureNotice(result.error)
             )
         }
 }

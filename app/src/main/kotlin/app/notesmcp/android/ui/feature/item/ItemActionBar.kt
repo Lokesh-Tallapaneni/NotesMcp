@@ -2,6 +2,7 @@ package app.notesmcp.android.ui.feature.item
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,10 +13,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.SnoozeChoice
@@ -120,8 +124,20 @@ private fun TaskButtons(
 private fun Guarded(available: Boolean, onEvent: (ItemActionsEvent) -> Unit, content: @Composable () -> Unit) {
     if (available) {
         content()
-    } else {
-        Box(Modifier.clickable { onEvent(ItemActionsEvent.TappedUnavailable) }) { content() }
+        return
+    }
+    val reason = stringResource(R.string.a11y_unavailable)
+    Box(Modifier.semantics(mergeDescendants = true) { stateDescription = reason }) {
+        content()
+        // A dimmed button swallows taps, so this layer on top carries the tap that explains why.
+        Box(
+            Modifier
+                .matchParentSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onEvent(ItemActionsEvent.TappedUnavailable) }
+        )
     }
 }
 
