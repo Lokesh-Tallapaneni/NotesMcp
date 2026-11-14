@@ -22,8 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +50,13 @@ private const val TOAST_WITH_UNDO_MS = 7000L
 private const val TOAST_PLAIN_MS = 3500L
 private val DIALOG_MAX_WIDTH = 420.dp
 private val TOAST_MAX_WIDTH = 480.dp
+
+/** Counts the bottom sheets that are open so the screen can move controls (the add button) out of their way. */
+class SheetTracker {
+    var open by mutableIntStateOf(0)
+}
+
+val LocalSheetTracker = compositionLocalOf<SheetTracker?> { null }
 
 /** One message shown in the toast. [undo] adds an Undo button and the longer 7 s lifetime. */
 data class ToastMessage(val id: Long, val text: String, val undo: (() -> Unit)? = null)
@@ -151,6 +161,11 @@ fun BottomSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = AppTheme.colors
+    val tracker = LocalSheetTracker.current
+    DisposableEffect(visible) {
+        if (visible) tracker?.let { it.open++ }
+        onDispose { if (visible) tracker?.let { it.open-- } }
+    }
     var present by remember { mutableStateOf(visible) }
     if (visible) present = true
     if (!present) return

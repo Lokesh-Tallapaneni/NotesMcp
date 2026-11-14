@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -24,8 +26,10 @@ import app.notesmcp.android.ui.common.currentWindowSize
 import app.notesmcp.android.ui.designsystem.components.BottomNavBar
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.Fab
+import app.notesmcp.android.ui.designsystem.components.LocalSheetTracker
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.NavRail
+import app.notesmcp.android.ui.designsystem.components.SheetTracker
 import app.notesmcp.android.ui.designsystem.components.Sidebar
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -53,6 +57,7 @@ fun AppShell(
     content: @Composable () -> Unit
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    val sheets = remember { SheetTracker() }
     val all = navEntries(Destination.entries, state.counts)
     val barDestinations = Destination.entries.filter { it.onPhoneBar }
     val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry()
@@ -65,7 +70,7 @@ fun AppShell(
             StatusBanners(state.connection, state.keyRejected, onSignIn)
             Box(Modifier.fillMaxSize()) {
                 content()
-                if (onQuickAdd != null) {
+                if (onQuickAdd != null && sheets.open == 0) {
                     Fab(
                         iconRes = R.drawable.ic_plus,
                         description = stringResource(R.string.quick_add_title),
@@ -76,30 +81,32 @@ fun AppShell(
             }
         }
     }
-    Box(modifier.fillMaxSize().background(AppTheme.colors.bg)) {
-        when (windowSize) {
-            WindowSize.COMPACT -> Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) { body() }
-                BottomNavBar(phoneEntries, phoneSelected, onKey)
-            }
-            WindowSize.MEDIUM -> Row(Modifier.fillMaxSize()) {
-                NavRail(all, state.destination.name, onKey)
-                Box(Modifier.weight(1f)) { body() }
-            }
-            WindowSize.EXPANDED -> Row(Modifier.fillMaxSize()) {
-                Sidebar(stringResource(R.string.app_name), all, state.destination.name, onKey)
-                Box(Modifier.weight(1f)) { body() }
-            }
-        }
-        BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
-            MenuSheetContent(
-                entries = navEntries(Destination.entries.filter { !it.onPhoneBar }, state.counts),
-                selectedKey = state.destination.name,
-                onSelect = {
-                    menuOpen = false
-                    onSelect(Destination.fromKey(it))
+    CompositionLocalProvider(LocalSheetTracker provides sheets) {
+        Box(modifier.fillMaxSize().background(AppTheme.colors.bg)) {
+            when (windowSize) {
+                WindowSize.COMPACT -> Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f)) { body() }
+                    BottomNavBar(phoneEntries, phoneSelected, onKey)
                 }
-            )
+                WindowSize.MEDIUM -> Row(Modifier.fillMaxSize()) {
+                    NavRail(all, state.destination.name, onKey)
+                    Box(Modifier.weight(1f)) { body() }
+                }
+                WindowSize.EXPANDED -> Row(Modifier.fillMaxSize()) {
+                    Sidebar(stringResource(R.string.app_name), all, state.destination.name, onKey)
+                    Box(Modifier.weight(1f)) { body() }
+                }
+            }
+            BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
+                MenuSheetContent(
+                    entries = navEntries(Destination.entries.filter { !it.onPhoneBar }, state.counts),
+                    selectedKey = state.destination.name,
+                    onSelect = {
+                        menuOpen = false
+                        onSelect(Destination.fromKey(it))
+                    }
+                )
+            }
         }
     }
 }
