@@ -10,6 +10,7 @@ import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
 import app.notesmcp.android.ui.feature.inbox.InboxActionsViewModel
 import app.notesmcp.android.ui.feature.item.ItemActionsViewModel
+import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.queue.QueueViewModel
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
 import app.notesmcp.android.ui.feature.search.SearchViewModel
@@ -106,6 +107,16 @@ fun AppContainer.batchActionsFactory(): ViewModelProvider.Factory = viewModelFac
     initializer {
         BatchActionsViewModel(
             batch = batchEditor,
+            canWrite = sessionRepository.account.map { it?.canWrite == true },
+            online = connectivity.state.map { it == ConnectionState.ONLINE }
+        )
+    }
+}
+
+fun AppContainer.catalogActionsFactory(): ViewModelProvider.Factory = viewModelFactory {
+    initializer {
+        CatalogActionsViewModel(
+            editor = catalogEditor,
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE }
         )

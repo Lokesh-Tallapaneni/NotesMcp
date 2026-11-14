@@ -1,27 +1,40 @@
 package app.notesmcp.android.ui.feature.projects
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.model.ProjectDetail
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.ui.common.FieldRow
+import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.toRowContent
+import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.RowContent
@@ -52,15 +65,89 @@ fun ProjectsRoute(
 @Composable
 fun ProjectRoute(
     viewModel: ResourceViewModel<ProjectDetail>,
+    catalog: CatalogActionsViewModel,
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ResourceRoute(viewModel, stringResource(R.string.project_title), modifier, onBack) { project ->
-        projectHeader(project)
-        projectUpdates(project)
-        projectTasks(project, onOpenItem)
-        projectNotes(project, onOpenItem)
+    val catalogState by catalog.state.collectAsStateWithLifecycle()
+    var dialog by rememberSaveable { mutableStateOf(ProjectDialog.NONE) }
+    val resource by viewModel.state.collectAsStateWithLifecycle()
+    val current = (resource as? ResourceState.Content)?.value
+    val notice = catalogState.notice
+    LaunchedEffect(notice?.id) {
+        if (notice is CatalogNotice.Done && notice.action is CatalogAction.ArchiveProject) onBack()
+    }
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.project_title), onBack = onBack) { project ->
+            projectHeader(project)
+            projectActions(catalogState, catalog::onEvent) { dialog = it }
+            projectUpdates(project)
+            projectTasks(project, onOpenItem)
+            projectNotes(project, onOpenItem)
+        }
+        CatalogToast(notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+    if (current != null) ProjectDialogs(current, dialog, { dialog = ProjectDialog.NONE }, catalog::onEvent)
+}
+
+private enum class ProjectDialog { NONE, RENAME, ARCHIVE }
+
+private fun LazyListScope.projectActions(
+    state: CatalogUiState,
+    onEvent: (CatalogEvent) -> Unit,
+    open: (ProjectDialog) -> Unit
+) {
+    item(key = "actions", contentType = "actions") {
+        Row(
+            Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            val explain = { onEvent(CatalogEvent.TappedUnavailable) }
+            Guarded(state.available, explain) {
+                AppButton(stringResource(R.string.action_rename), {
+                    open(ProjectDialog.RENAME)
+                }, enabled = state.available)
+            }
+            Guarded(state.available, explain) {
+                AppButton(stringResource(R.string.action_archive), {
+                    open(ProjectDialog.ARCHIVE)
+                }, enabled = state.available)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectDialogs(
+    project: ProjectDetail,
+    dialog: ProjectDialog,
+    close: () -> Unit,
+    onEvent: (CatalogEvent) -> Unit
+) {
+    when (dialog) {
+        ProjectDialog.NONE -> Unit
+        ProjectDialog.RENAME -> NameDialog(
+            title = stringResource(R.string.project_rename_title),
+            label = stringResource(R.string.project_name_label),
+            initial = project.name,
+            onSave = { name ->
+                close()
+                onEvent(CatalogEvent.Run(CatalogAction.RenameProject(project.id, name)))
+            },
+            onDismiss = close
+        )
+        ProjectDialog.ARCHIVE -> ConfirmDialog(
+            title = stringResource(R.string.project_archive_title),
+            message = stringResource(R.string.project_archive_message, project.name),
+            confirmLabel = stringResource(R.string.action_archive),
+            onConfirm = {
+                close()
+                onEvent(CatalogEvent.Run(CatalogAction.ArchiveProject(project.id)))
+            },
+            onDismiss = close,
+            cancelLabel = stringResource(R.string.action_cancel)
+        )
     }
 }
 

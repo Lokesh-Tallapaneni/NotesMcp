@@ -22,14 +22,17 @@ import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
+import app.notesmcp.android.data.remote.dto.ManageTagRequestDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.PaletteDto
 import app.notesmcp.android.data.remote.dto.PinsDto
 import app.notesmcp.android.data.remote.dto.PriorityRequestDto
 import app.notesmcp.android.data.remote.dto.PriorityResultDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
+import app.notesmcp.android.data.remote.dto.ProjectIdRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.RenameProjectRequestDto
 import app.notesmcp.android.data.remote.dto.SnoozeRequestDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
@@ -213,6 +216,18 @@ class NotesApi(private val client: ApiClient) {
     suspend fun revertChange(changeId: Long): AppResult<Unit> = action("inbox/changes/$changeId/revert")
 
     suspend fun acceptAllChanges(): AppResult<Unit> = action("inbox/changes/accept-all")
+
+    suspend fun renameProject(projectId: String, name: String): AppResult<Unit> = postJson(
+        "projects/rename",
+        RenameProjectRequestDto.serializer(),
+        RenameProjectRequestDto(projectId, name)
+    )
+
+    suspend fun archiveProject(projectId: String): AppResult<Unit> =
+        postJson("projects/archive", ProjectIdRequestDto.serializer(), ProjectIdRequestDto(projectId))
+
+    suspend fun manageTag(action: String, name: String, newName: String?): AppResult<Unit> =
+        postJson("tags/manage", ManageTagRequestDto.serializer(), ManageTagRequestDto(action, name, newName))
 
     private suspend fun action(path: String): AppResult<Unit> =
         client.post("api/v1/$path", strategy = JsonElement.serializer()).map { }

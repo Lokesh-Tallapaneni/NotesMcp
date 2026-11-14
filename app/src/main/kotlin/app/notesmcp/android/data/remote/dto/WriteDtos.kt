@@ -50,3 +50,16 @@ data class ItemPatchDto(
 
 @Serializable
 data class CommentRequestDto(val body: String)
+
+@Serializable
+data class RenameProjectRequestDto(@SerialName("project_id") val projectId: String, val name: String)
+
+@Serializable
+data class ProjectIdRequestDto(@SerialName("project_id") val projectId: String)
+
+@Serializable
+data class ManageTagRequestDto(
+    val action: String,
+    val name: String,
+    @SerialName("new_name") val newName: String? = null
+)

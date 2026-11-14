@@ -1,0 +1,50 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.edit.CatalogAction
+
+/** Renaming, archiving and merging projects and tags (spec section 8). Online only, write key required. */
+interface CatalogEditor {
+    suspend fun perform(action: CatalogAction): AppResult<Unit>
+}
+
+class DefaultCatalogEditor(
+    private val api: NotesApi,
+    private val canWrite: () -> Boolean,
+    private val isOnline: () -> Boolean,
+    private val afterWrite: suspend (CatalogAction) -> Unit
+) : CatalogEditor {
+    override suspend fun perform(action: CatalogAction): AppResult<Unit> {
+        val refusal = refusal() ?: invalid(action)
+        if (refusal != null) return AppResult.Failure(refusal)
+        val result = send(action)
+        if (result.errorOrNull() == null) afterWrite(action)
+        return result
+    }
+
+    private fun refusal(): AppError? = when {
+        !canWrite() -> AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY)
+        !isOnline() -> AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE)
+        else -> null
+    }
+
+    private fun invalid(action: CatalogAction): AppError? = when {
+        action is CatalogAction.RenameProject && action.name.isBlank() ->
+            AppError.Validation("name", "must not be empty")
+        action is CatalogAction.RenameTag && action.newName.isBlank() ->
+            AppError.Validation("name", "must not be empty")
+        action is CatalogAction.MergeTag && action.into.isBlank() -> AppError.Validation("name", "must not be empty")
+        else -> null
+    }
+
+    private suspend fun send(action: CatalogAction): AppResult<Unit> = when (action) {
+        is CatalogAction.RenameProject -> api.renameProject(action.projectId, action.name.trim())
+        is CatalogAction.ArchiveProject -> api.archiveProject(action.projectId)
+        is CatalogAction.RenameTag -> api.manageTag("rename", action.name, action.newName.trim().removePrefix("#"))
+        is CatalogAction.MergeTag -> api.manageTag("merge", action.name, action.into.trim().removePrefix("#"))
+        is CatalogAction.DeleteTag -> api.manageTag("delete", action.name, null)
+    }
+}

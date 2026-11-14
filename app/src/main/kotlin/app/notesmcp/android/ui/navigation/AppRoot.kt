@@ -20,6 +20,7 @@ import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.data.repository.mapValue
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.batchActionsFactory
+import app.notesmcp.android.di.catalogActionsFactory
 import app.notesmcp.android.di.connectFactory
 import app.notesmcp.android.di.inboxActionsFactory
 import app.notesmcp.android.di.itemActionsFactory
@@ -223,6 +224,7 @@ private fun DetailScreen(
             )
         }
         is DetailRoute.Project -> ProjectRoute(
+            catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
             viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
             onBack = onBack,
             onOpenItem = { onOpen(DetailRoute.Item(it)) }
@@ -301,7 +303,8 @@ private fun TopLevelScreen(
         Destination.MAP -> MapRoute(resourceModel("map", scope, container, reads.graph()), openItem)
         Destination.INSIGHTS -> InsightsRoute(resourceModel("insights", scope, container, reads.insights()))
         Destination.TAGS -> TagsRoute(
-            resourceModel("tags", scope, container, reads.tags()),
+            viewModel = resourceModel("tags", scope, container, reads.tags()),
+            catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
             onOpen = { onJump(JumpTarget.Tag(it)) }
         )
         Destination.ACTIVITY -> ActivityRoute(resourceModel("activity", scope, container, reads.activity()), openItem)

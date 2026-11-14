@@ -25,9 +25,11 @@ import app.notesmcp.android.data.remote.RateGate
 import app.notesmcp.android.data.remote.createHttpClient
 import app.notesmcp.android.data.repository.BatchEditor
 import app.notesmcp.android.data.repository.CandidateApiFactory
+import app.notesmcp.android.data.repository.CatalogEditor
 import app.notesmcp.android.data.repository.ChangeReviewer
 import app.notesmcp.android.data.repository.CountsRepository
 import app.notesmcp.android.data.repository.DefaultBatchEditor
+import app.notesmcp.android.data.repository.DefaultCatalogEditor
 import app.notesmcp.android.data.repository.DefaultChangeReviewer
 import app.notesmcp.android.data.repository.DefaultCountsRepository
 import app.notesmcp.android.data.repository.DefaultItemEditor
@@ -46,6 +48,7 @@ import app.notesmcp.android.data.repository.TaskRepository
 import app.notesmcp.android.data.repository.TodayRepository
 import app.notesmcp.android.data.sync.SyncEngine
 import app.notesmcp.android.data.sync.SyncScheduler
+import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.touchesNotes
 import kotlinx.coroutines.CoroutineScope
@@ -191,6 +194,27 @@ class AppContainer(context: Context) {
                 }
             }
         )
+    }
+
+    val catalogEditor: CatalogEditor by lazy {
+        DefaultCatalogEditor(
+            api = notesApi,
+            canWrite = { sessionRepository.account.value?.canWrite == true },
+            isOnline = { connectivity.isOnline },
+            afterWrite = { action -> refreshAfterCatalog(action) }
+        )
+    }
+
+    private suspend fun refreshAfterCatalog(action: CatalogAction) {
+        when (action) {
+            is CatalogAction.RenameProject, is CatalogAction.ArchiveProject -> {
+                readRepository.projects().refresh()
+                if (action is CatalogAction.RenameProject) readRepository.project(action.projectId).refresh()
+                todayRepository.refresh()
+            }
+            else -> readRepository.tags().refresh()
+        }
+        taskRepository.refresh()
     }
 
     val batchEditor: BatchEditor by lazy { DefaultBatchEditor(itemEditor) { refreshAfterBatch() } }

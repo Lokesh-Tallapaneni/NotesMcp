@@ -1,15 +1,22 @@
 package app.notesmcp.android.ui.feature.lists
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.KeyScope
@@ -18,32 +25,133 @@ import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.ui.common.ChangeRow
 import app.notesmcp.android.ui.common.FieldRow
+import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.dateTime
+import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
+import app.notesmcp.android.ui.feature.projects.CatalogEvent
+import app.notesmcp.android.ui.feature.projects.CatalogToast
+import app.notesmcp.android.ui.feature.projects.CatalogUiState
+import app.notesmcp.android.ui.feature.projects.NameDialog
 
 /** Tags with how many items use each. Tapping one opens Tasks filtered to that tag. */
 @Composable
-fun TagsRoute(viewModel: ResourceViewModel<List<TagSummary>>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
-    ResourceRoute(viewModel, stringResource(R.string.tags_title), modifier) { tags ->
-        if (tags.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.tags_empty)) }
-        items(tags.size, key = { tags[it].name }, contentType = { "tag" }) { index ->
-            val tag = tags[index]
-            ListRow(
-                RowContent("#${tag.name}", ItemStatus.NOTE, listOf(tag.itemCount.toString())),
-                { onOpen(tag.name) },
-                Modifier.padding(horizontal = Spacing.md)
-            )
+fun TagsRoute(
+    viewModel: ResourceViewModel<List<TagSummary>>,
+    catalog: CatalogActionsViewModel,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val catalogState by catalog.state.collectAsStateWithLifecycle()
+    var managing by rememberSaveable { mutableStateOf<String?>(null) }
+    var dialog by rememberSaveable { mutableStateOf(TagDialog.NONE) }
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.tags_title)) { tags ->
+            if (tags.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.tags_empty)) }
+            items(tags.size, key = { tags[it].name }, contentType = { "tag" }) { index ->
+                val tag = tags[index]
+                ListRow(
+                    RowContent("#${tag.name}", ItemStatus.NOTE, listOf(tag.itemCount.toString())),
+                    { onOpen(tag.name) },
+                    Modifier.padding(horizontal = Spacing.md),
+                    onLongClick = { managing = tag.name }
+                )
+            }
         }
+        TagMenu(managing, catalogState, catalog::onEvent, { managing = null }) { dialog = it }
+        CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+    TagDialogs(managing, dialog, {
+        dialog = TagDialog.NONE
+        managing = null
+    }, catalog::onEvent)
+}
+
+private enum class TagDialog { NONE, RENAME, MERGE, DELETE }
+
+@Composable
+private fun TagMenu(
+    tag: String?,
+    state: CatalogUiState,
+    onEvent: (CatalogEvent) -> Unit,
+    close: () -> Unit,
+    open: (TagDialog) -> Unit
+) {
+    val explain = { onEvent(CatalogEvent.TappedUnavailable) }
+    val choose = { which: TagDialog ->
+        if (state.available) open(which) else explain()
+    }
+    BottomSheet(visible = tag != null && !state.busy, onDismiss = close) {
+        AppText("#${tag.orEmpty()}", style = AppTheme.type.dialogTitle)
+        Guarded(state.available, explain) {
+            AppButton(stringResource(R.string.action_rename), {
+                choose(TagDialog.RENAME)
+            }, Modifier.fillMaxWidth(), ButtonStyle.QUIET, state.available, fillWidth = true)
+        }
+        Guarded(state.available, explain) {
+            AppButton(stringResource(R.string.tag_merge), {
+                choose(TagDialog.MERGE)
+            }, Modifier.fillMaxWidth(), ButtonStyle.QUIET, state.available, fillWidth = true)
+        }
+        Guarded(state.available, explain) {
+            AppButton(stringResource(R.string.tag_delete), {
+                choose(TagDialog.DELETE)
+            }, Modifier.fillMaxWidth(), ButtonStyle.DANGER, state.available, fillWidth = true)
+        }
+    }
+}
+
+@Composable
+private fun TagDialogs(tag: String?, dialog: TagDialog, close: () -> Unit, onEvent: (CatalogEvent) -> Unit) {
+    if (tag == null) return
+    when (dialog) {
+        TagDialog.NONE -> Unit
+        TagDialog.RENAME -> NameDialog(
+            stringResource(R.string.tag_rename_title),
+            stringResource(R.string.tag_name_label),
+            tag,
+            onSave = { name ->
+                close()
+                onEvent(CatalogEvent.Run(CatalogAction.RenameTag(tag, name)))
+            },
+            onDismiss = close
+        )
+        TagDialog.MERGE -> NameDialog(
+            stringResource(R.string.tag_merge_title, tag),
+            stringResource(R.string.tag_merge_label),
+            "",
+            onSave = { into ->
+                close()
+                onEvent(CatalogEvent.Run(CatalogAction.MergeTag(tag, into)))
+            },
+            onDismiss = close
+        )
+        TagDialog.DELETE -> ConfirmDialog(
+            title = stringResource(R.string.tag_delete_title, tag),
+            message = stringResource(R.string.tag_delete_message),
+            confirmLabel = stringResource(R.string.tag_delete),
+            onConfirm = {
+                close()
+                onEvent(CatalogEvent.Run(CatalogAction.DeleteTag(tag)))
+            },
+            onDismiss = close,
+            cancelLabel = stringResource(R.string.action_cancel),
+            danger = true
+        )
     }
 }
 

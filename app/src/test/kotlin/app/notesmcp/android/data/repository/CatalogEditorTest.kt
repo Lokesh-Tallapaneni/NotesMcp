@@ -1,0 +1,123 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Connection
+import app.notesmcp.android.data.remote.Fixtures
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.edit.CatalogAction
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class CatalogEditorTest {
+    private lateinit var server: MockWebServer
+    private var canWrite = true
+    private var online = true
+    private val refreshed = mutableListOf<CatalogAction>()
+    private lateinit var editor: CatalogEditor
+
+    private val dispatchers = object : AppDispatchers {
+        override val main: CoroutineDispatcher = Dispatchers.Unconfined
+        override val io: CoroutineDispatcher = Dispatchers.Unconfined
+        override val default: CoroutineDispatcher = Dispatchers.Unconfined
+    }
+
+    @Before
+    fun setUp() {
+        server = MockWebServer().apply { start() }
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = "nmcp_abc.secret"
+        }
+        editor = DefaultCatalogEditor(
+            api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers)),
+            canWrite = { canWrite },
+            isOnline = { online },
+            afterWrite = { refreshed += it }
+        )
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun reply(code: Int, body: String) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+
+    @Test
+    fun `renaming a project posts its id and the trimmed name then refreshes`() = runTest {
+        reply(200, Fixtures.load("project_get"))
+        val action = CatalogAction.RenameProject("p1", " New name ")
+        assertEquals(AppResult.Success(Unit), editor.perform(action))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/projects/rename", request.path)
+        assertEquals("""{"project_id":"p1","name":"New name"}""", request.body.readUtf8())
+        assertEquals(listOf<CatalogAction>(action), refreshed)
+    }
+
+    @Test
+    fun `archiving a project posts only its id`() = runTest {
+        reply(200, Fixtures.load("project_get"))
+        editor.perform(CatalogAction.ArchiveProject("p1"))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/projects/archive", request.path)
+        assertEquals("""{"project_id":"p1"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `tag rename merge and delete use the manage call with the right action`() = runTest {
+        reply(200, Fixtures.load("tags_manage"))
+        reply(200, Fixtures.load("tags_manage"))
+        reply(200, Fixtures.load("tags_manage"))
+        editor.perform(CatalogAction.RenameTag("a", "#b"))
+        editor.perform(CatalogAction.MergeTag("a", "b"))
+        editor.perform(CatalogAction.DeleteTag("a"))
+        assertEquals("""{"action":"rename","name":"a","new_name":"b"}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"action":"merge","name":"a","new_name":"b"}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"action":"delete","name":"a"}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun `a failed call does not refresh and reports the error`() = runTest {
+        reply(404, Fixtures.load("error_404_project"))
+        assertEquals(AppError.NotFound, editor.perform(CatalogAction.ArchiveProject("gone")).errorOrNull())
+        assertTrue(refreshed.isEmpty())
+    }
+
+    @Test
+    fun `blank names are refused before any request`() = runTest {
+        assertTrue(editor.perform(CatalogAction.RenameProject("p", " ")).errorOrNull() is AppError.Validation)
+        assertTrue(editor.perform(CatalogAction.RenameTag("a", "")).errorOrNull() is AppError.Validation)
+        assertTrue(editor.perform(CatalogAction.MergeTag("a", "  ")).errorOrNull() is AppError.Validation)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `offline or a key that cannot write sends nothing`() = runTest {
+        online = false
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE),
+            editor.perform(CatalogAction.DeleteTag("a")).errorOrNull()
+        )
+        online = true
+        canWrite = false
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY),
+            editor.perform(CatalogAction.DeleteTag("a")).errorOrNull()
+        )
+        assertEquals(0, server.requestCount)
+    }
+}
