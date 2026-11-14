@@ -1,7 +1,6 @@
 package app.notesmcp.android.data.outbox
 
 import android.content.Context
-import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -12,16 +11,23 @@ import androidx.work.WorkerParameters
 import app.notesmcp.android.NotesApp
 import java.util.concurrent.TimeUnit
 
-private const val WORK_NAME = "outbox"
-private const val BACKOFF_SECONDS = 30L
+private const val WORK_NAME = "outbox-run"
+private const val RETRY_WORK_NAME = "outbox-retry"
+private const val BACKOFF_MS = 30_000L
 
-/** Runs the outbox when a network is available; the system retries with backoff when a run asks for it. */
+/**
+ * Runs the outbox when a network is available. A run that could not finish schedules its own delayed retry under a
+ * separate name, so a user's Retry or a reconnect is never queued behind a backoff timer.
+ */
 class OutboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val container = (applicationContext as NotesApp).container
         container.awaitReady()
         val outcome = container.outboxProcessor.processAll()
-        return if (outcome.finished || outcome.paused != null) Result.success() else Result.retry()
+        if (!outcome.finished && outcome.paused == null) {
+            WorkManagerOutboxKick(applicationContext).retryAfter(outcome.retryAfterMs ?: BACKOFF_MS)
+        }
+        return Result.success()
     }
 }
 
@@ -30,10 +36,15 @@ class WorkManagerOutboxKick(context: Context) : OutboxKick {
     private val manager = WorkManager.getInstance(context)
 
     override fun kick() {
-        val request = OneTimeWorkRequestBuilder<OutboxWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
-            .build()
-        manager.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        manager.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request(0L))
     }
+
+    fun retryAfter(delayMs: Long) {
+        manager.enqueueUniqueWork(RETRY_WORK_NAME, ExistingWorkPolicy.REPLACE, request(delayMs))
+    }
+
+    private fun request(delayMs: Long) = OneTimeWorkRequestBuilder<OutboxWorker>()
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+        .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+        .build()
 }

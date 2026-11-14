@@ -13,6 +13,8 @@ import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.domain.outbox.Problem
 import java.time.Duration
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
@@ -57,7 +59,12 @@ class OutboxProcessor(
     private val onUnauthorized: () -> Unit,
     private val afterItemSent: suspend () -> Unit
 ) {
-    suspend fun processAll(): ProcessOutcome {
+    private val runLock = Mutex()
+
+    /** One run at a time: a user's Retry and a scheduled retry can both ask for a run. */
+    suspend fun processAll(): ProcessOutcome = runLock.withLock { processInOrder() }
+
+    private suspend fun processInOrder(): ProcessOutcome {
         outbox.resetSending()
         var earliestRetry: Long? = null
         for (queued in outbox.pendingInOrder()) {
