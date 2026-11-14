@@ -364,5 +364,4 @@
     </plurals>
     <string name="batch_partial">%1$d updated, %2$d not. %3$s</string>
     <string name="batch_priority">Priority</string>
-    <string name="today_snooze_tomorrow">Snooze to tomorrow</string>
 </resources>

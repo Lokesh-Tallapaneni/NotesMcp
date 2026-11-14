@@ -33,7 +33,8 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.Instant
 import java.time.ZoneId
 
-private enum class Sheet { NONE, SNOOZE, MORE, DUE, EDIT }
+/** Which action sheet is open; the sheets are drawn by the screen, outside the scrolling list. */
+enum class ItemSheet { NONE, SNOOZE, MORE, DUE, EDIT }
 
 /** When "now" is, and which zone the server's day is in, for the snooze and due-date choices. */
 data class ClockContext(val now: Instant, val zone: ZoneId)
@@ -46,11 +47,10 @@ data class ClockContext(val now: Instant, val zone: ZoneId)
 fun ItemActionBar(
     detail: ItemDetail,
     state: ItemActionsUiState,
-    clock: ClockContext,
     onEvent: (ItemActionsEvent) -> Unit,
+    onOpenSheet: (ItemSheet) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var sheet by rememberSaveable { mutableStateOf(Sheet.NONE) }
     val available = state.canWrite && state.online && !state.busy
     val run = { action: ItemAction -> onEvent(ItemActionsEvent.Run(action)) }
     Column(modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
@@ -58,7 +58,7 @@ fun ItemActionBar(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            if (detail.isTask) TaskButtons(detail, available, onEvent, run) { sheet = Sheet.SNOOZE }
+            if (detail.isTask) TaskButtons(detail, available, onEvent, run) { onOpenSheet(ItemSheet.SNOOZE) }
             Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
                 if (detail.archived) {
                     AppButton(stringResource(R.string.action_restore), { run(ItemAction.Restore) }, enabled = available)
@@ -67,11 +67,23 @@ fun ItemActionBar(
                 }
             }
             Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
-                AppButton(stringResource(R.string.action_more), { sheet = Sheet.MORE }, enabled = available)
+                AppButton(stringResource(R.string.action_more), { onOpenSheet(ItemSheet.MORE) }, enabled = available)
             }
         }
     }
-    ActionSheets(detail, state, clock, sheet, { sheet = it }, run)
+}
+
+/** The sheets and the confirmation behind the action bar. Drawn by the screen so they cover all of it. */
+@Composable
+fun ItemActionSheets(
+    detail: ItemDetail,
+    state: ItemActionsUiState,
+    clock: ClockContext,
+    sheet: ItemSheet,
+    open: (ItemSheet) -> Unit,
+    onEvent: (ItemActionsEvent) -> Unit
+) {
+    ActionSheets(detail, state, clock, sheet, open) { action -> onEvent(ItemActionsEvent.Run(action)) }
     if (state.forceCompleteOffered) {
         ConfirmDialog(
             title = stringResource(R.string.force_complete_title),
@@ -119,16 +131,16 @@ private fun ActionSheets(
     detail: ItemDetail,
     state: ItemActionsUiState,
     clock: ClockContext,
-    sheet: Sheet,
-    open: (Sheet) -> Unit,
+    sheet: ItemSheet,
+    open: (ItemSheet) -> Unit,
     run: (ItemAction) -> Unit
 ) {
-    val close = { open(Sheet.NONE) }
+    val close = { open(ItemSheet.NONE) }
     val choose = { action: ItemAction ->
         close()
         run(action)
     }
-    BottomSheet(visible = sheet == Sheet.SNOOZE, onDismiss = close) {
+    BottomSheet(visible = sheet == ItemSheet.SNOOZE, onDismiss = close) {
         SheetTitle(stringResource(R.string.snooze_title))
         SnoozeChoice.entries.forEach { choice ->
             ChoiceButton(stringResource(choice.label())) {
@@ -136,7 +148,7 @@ private fun ActionSheets(
             }
         }
     }
-    BottomSheet(visible = sheet == Sheet.DUE, onDismiss = close) {
+    BottomSheet(visible = sheet == ItemSheet.DUE, onDismiss = close) {
         SheetTitle(stringResource(R.string.due_title))
         SnoozeChoice.entries.filter { it != SnoozeChoice.LATER_TODAY }.forEach { choice ->
             ChoiceButton(stringResource(choice.label())) {
@@ -145,14 +157,14 @@ private fun ActionSheets(
         }
         if (detail.dueAt != null) ChoiceButton(stringResource(R.string.due_clear)) { choose(ItemAction.ClearDue) }
     }
-    BottomSheet(visible = sheet == Sheet.MORE, onDismiss = close) {
+    BottomSheet(visible = sheet == ItemSheet.MORE, onDismiss = close) {
         SheetTitle(stringResource(R.string.action_more))
-        ChoiceButton(stringResource(R.string.action_edit)) { open(Sheet.EDIT) }
+        ChoiceButton(stringResource(R.string.action_edit)) { open(ItemSheet.EDIT) }
         ChoiceButton(stringResource(if (state.pinned) R.string.action_unpin else R.string.action_pin)) {
             choose(if (state.pinned) ItemAction.Unpin else ItemAction.Pin)
         }
         if (detail.isTask) {
-            ChoiceButton(stringResource(R.string.due_title)) { open(Sheet.DUE) }
+            ChoiceButton(stringResource(R.string.due_title)) { open(ItemSheet.DUE) }
             Priority.entries.forEach { level ->
                 ChoiceButton(stringResource(R.string.priority_set, stringResource(level.labelRes()))) {
                     choose(ItemAction.SetPriority(level))
@@ -160,7 +172,7 @@ private fun ActionSheets(
             }
         }
     }
-    if (sheet == Sheet.EDIT) EditDialog(detail, close) { action -> choose(action) }
+    if (sheet == ItemSheet.EDIT) EditDialog(detail, close) { action -> choose(action) }
 }
 
 @Composable

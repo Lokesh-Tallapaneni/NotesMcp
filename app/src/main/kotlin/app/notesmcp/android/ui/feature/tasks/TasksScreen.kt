@@ -13,6 +13,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -75,6 +78,7 @@ fun TasksScreen(
     onBatch: (BatchEvent) -> Unit = {},
     clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) }
 ) {
+    var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             when (state) {
@@ -86,9 +90,10 @@ fun TasksScreen(
                     Title(null)
                     ErrorState(state.error, { onEvent(TasksUiEvent.Refresh) })
                 }
-                is TasksUiState.Content -> ContentBody(state, onEvent, onOpenItem, batch, onBatch, clock)
+                is TasksUiState.Content -> ContentBody(state, onEvent, onOpenItem, batch, onBatch) { sheet = it }
             }
         }
+        BatchSheets(sheet, clock(), { sheet = BatchSheet.NONE }, onBatch)
         BatchToast(batch.notice, onBatch, Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -100,12 +105,12 @@ private fun ContentBody(
     onOpenItem: (String) -> Unit,
     batch: BatchUiState,
     onBatch: (BatchEvent) -> Unit,
-    clock: () -> ClockContext
+    onOpenSheet: (BatchSheet) -> Unit
 ) {
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
             item(key = "title", contentType = "title") {
-                if (batch.selecting) BatchBar(batch, clock(), onBatch) else Title(state)
+                if (batch.selecting) BatchBar(batch, onBatch, onOpenSheet) else Title(state)
             }
             item(key = "controls", contentType = "controls") { Controls(state, onEvent) }
             state.refreshError?.let { error ->

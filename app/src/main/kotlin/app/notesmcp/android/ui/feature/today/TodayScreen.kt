@@ -13,6 +13,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -21,23 +24,17 @@ import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
-import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.edit.SnoozeChoice
-import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
-import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.itemCountText
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.toRowContent
-import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
-import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
@@ -46,7 +43,10 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
+import app.notesmcp.android.ui.feature.tasks.BatchBar
 import app.notesmcp.android.ui.feature.tasks.BatchEvent
+import app.notesmcp.android.ui.feature.tasks.BatchSheet
+import app.notesmcp.android.ui.feature.tasks.BatchSheets
 import app.notesmcp.android.ui.feature.tasks.BatchToast
 import app.notesmcp.android.ui.feature.tasks.BatchUiState
 import java.time.Instant
@@ -80,6 +80,7 @@ fun TodayScreen(
     onBatch: (BatchEvent) -> Unit = {},
     clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) }
 ) {
+    var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             when (state) {
@@ -102,11 +103,12 @@ fun TodayScreen(
                     item { FreshnessFooter(state.freshness) }
                 }
                 is TodayUiState.Content -> Refreshable(state.refreshing, onEvent) {
-                    contentItems(state, onEvent, onOpenItem, ActNowActions(batch, onBatch, clock))
+                    contentItems(state, onEvent, onOpenItem, RowSelection(batch, onBatch) { sheet = it })
                 }
             }
             BatchToast(batch.notice, onBatch, Modifier.align(Alignment.BottomCenter))
         }
+        BatchSheets(sheet, clock(), { sheet = BatchSheet.NONE }, onBatch)
     }
 }
 
@@ -125,9 +127,19 @@ private fun LazyListScope.contentItems(
     state: TodayUiState.Content,
     onEvent: (TodayUiEvent) -> Unit,
     onOpenItem: (String) -> Unit,
-    actNowActions: ActNowActions
+    selection: RowSelection
 ) {
-    item(key = "header", contentType = "header") { Header(state.date) }
+    item(key = "header", contentType = "header") {
+        if (selection.state.selecting) {
+            BatchBar(
+                selection.state,
+                selection.onEvent,
+                selection.openSheet
+            )
+        } else {
+            Header(state.date)
+        }
+    }
     state.refreshError?.let { error ->
         item(key = "refresh-error", contentType = "banner") {
             Banner(
@@ -139,9 +151,32 @@ private fun LazyListScope.contentItems(
             )
         }
     }
-    section("act", R.string.today_act_now, state.actNow, R.string.today_empty_act, onOpenItem, true, actNowActions)
-    section("hold", R.string.today_holding, state.holdingUp, R.string.today_empty_hold, onOpenItem)
-    section("week", R.string.today_rest_of_week, state.restOfWeek, R.string.today_empty_week, onOpenItem)
+    sections(state, onOpenItem, selection)
+    item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
+}
+
+private fun LazyListScope.sections(
+    state: TodayUiState.Content,
+    onOpenItem: (String) -> Unit,
+    selection: RowSelection
+) {
+    section("act", R.string.today_act_now, state.actNow, R.string.today_empty_act, onOpenItem, true, selection)
+    section(
+        "hold",
+        R.string.today_holding,
+        state.holdingUp,
+        R.string.today_empty_hold,
+        onOpenItem,
+        selection = selection
+    )
+    section(
+        "week",
+        R.string.today_rest_of_week,
+        state.restOfWeek,
+        R.string.today_empty_week,
+        onOpenItem,
+        selection = selection
+    )
     if (state.backFromSnooze.isNotEmpty()) {
         section(
             "snooze",
@@ -151,7 +186,6 @@ private fun LazyListScope.contentItems(
             onOpenItem
         )
     }
-    item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
 }
 
 private fun LazyListScope.section(
@@ -161,7 +195,7 @@ private fun LazyListScope.section(
     emptyText: Int?,
     onOpenItem: (String) -> Unit,
     showCount: Boolean = false,
-    actions: ActNowActions? = null
+    selection: RowSelection? = null
 ) {
     item(key = "$key-title", contentType = "section") { SectionTitle(title, if (showCount) tasks.size else null) }
     if (tasks.isEmpty() && emptyText != null) {
@@ -175,12 +209,27 @@ private fun LazyListScope.section(
         }
     }
     items(tasks.size, key = { "$key-${tasks[it].id}" }, contentType = { "task" }) { index ->
-        Column {
-            ListRow(tasks[index].toRowContent(), onClick = {
-                onOpenItem(tasks[index].id)
-            }, modifier = Modifier.padding(horizontal = Spacing.md))
-            if (actions != null && !isLocalRef(tasks[index].id)) ActNowButtons(tasks[index].id, actions)
-        }
+        val id = tasks[index].id
+        val selectable = selection != null && selection.state.canWrite && !isLocalRef(id)
+        ListRow(
+            tasks[index].toRowContent(),
+            onClick = {
+                if (selectable &&
+                    selection?.state?.selecting == true
+                ) {
+                    selection.onEvent(BatchEvent.Toggle(id))
+                } else {
+                    onOpenItem(id)
+                }
+            },
+            modifier = Modifier.padding(horizontal = Spacing.md),
+            onLongClick = if (selectable) {
+                { selection?.onEvent(BatchEvent.Toggle(id)) }
+            } else {
+                null
+            },
+            selected = selection != null && id in selection.state.selected
+        )
     }
 }
 
@@ -211,37 +260,5 @@ private fun Header(date: LocalDate?) {
     }
 }
 
-/** What the Act now rows need to complete or snooze a task from the list. */
-class ActNowActions(val state: BatchUiState, val onEvent: (BatchEvent) -> Unit, val clock: () -> ClockContext)
-
-/** Complete and Snooze-until-tomorrow under an Act now row; dimmed with an explanation when they cannot run. */
-@Composable
-private fun ActNowButtons(id: String, actions: ActNowActions) {
-    if (!actions.state.canWrite) return
-    val available = actions.state.online && !actions.state.busy
-    val explain = { actions.onEvent(BatchEvent.TappedUnavailable) }
-    Row(
-        Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs),
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-    ) {
-        Guarded(available, explain) {
-            AppButton(
-                stringResource(R.string.action_complete),
-                { actions.onEvent(BatchEvent.RunOn(id, ItemAction.Complete())) },
-                style = ButtonStyle.PRIMARY,
-                enabled = available
-            )
-        }
-        Guarded(available, explain) {
-            AppButton(
-                stringResource(R.string.today_snooze_tomorrow),
-                {
-                    val clock = actions.clock()
-                    val until = SnoozeChoices.until(SnoozeChoice.TOMORROW, clock.now, clock.zone)
-                    actions.onEvent(BatchEvent.RunOn(id, ItemAction.Snooze(until)))
-                },
-                enabled = available
-            )
-        }
-    }
-}
+/** Row selection on Today: the batch state, what to do with it, and how to open its sheets. */
+class RowSelection(val state: BatchUiState, val onEvent: (BatchEvent) -> Unit, val openSheet: (BatchSheet) -> Unit)

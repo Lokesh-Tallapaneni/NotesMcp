@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -24,6 +27,7 @@ import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.MarkdownView
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.dateTime
@@ -53,6 +57,8 @@ fun ItemRoute(
     modifier: Modifier = Modifier
 ) {
     val actionState by actions.state.collectAsStateWithLifecycle()
+    val resource by viewModel.state.collectAsStateWithLifecycle()
+    var sheet by rememberSaveable { mutableStateOf(ItemSheet.NONE) }
     Box(modifier) {
         ResourceRoute(
             viewModel = viewModel,
@@ -61,8 +67,11 @@ fun ItemRoute(
             subtitle = { null }
         ) { detail ->
             itemContent(detail, onOpenItem, onOpenProject) {
-                ItemActionBar(detail, actionState, clock(), actions::onEvent)
+                ItemActionBar(detail, actionState, actions::onEvent, onOpenSheet = { sheet = it })
             }
+        }
+        (resource as? ResourceState.Content)?.value?.let { detail ->
+            ItemActionSheets(detail, actionState, clock(), sheet, { sheet = it }, actions::onEvent)
         }
         ActionToast(actionState.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
     }

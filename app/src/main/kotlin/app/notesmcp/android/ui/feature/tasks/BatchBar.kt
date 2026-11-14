@@ -8,10 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -34,23 +30,20 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.item.labelRes
 
-private enum class BatchSheet { NONE, SNOOZE, PRIORITY }
+/** Which batch sheet is open; drawn by the screen, outside the scrolling list. */
+enum class BatchSheet { NONE, SNOOZE, PRIORITY }
 
 /** Shown in place of the Tasks title while rows are selected: what is selected and what can be done to it. */
 @Composable
 fun BatchBar(
     state: BatchUiState,
-    clock: ClockContext,
     onEvent: (BatchEvent) -> Unit,
+    onOpenSheet: (BatchSheet) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     val available = state.canWrite && state.online && !state.busy
     val explain = { onEvent(BatchEvent.TappedUnavailable) }
-    val run = { action: ItemAction ->
-        sheet = BatchSheet.NONE
-        onEvent(BatchEvent.RunOnSelection(action))
-    }
+    val run = { action: ItemAction -> onEvent(BatchEvent.RunOnSelection(action)) }
     Column(modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
         AppText(
             pluralStringResource(R.plurals.batch_selected, state.selected.size, state.selected.size),
@@ -70,13 +63,17 @@ fun BatchBar(
                 )
             }
             Guarded(available, explain) {
-                AppButton(stringResource(R.string.action_snooze), { sheet = BatchSheet.SNOOZE }, enabled = available)
+                AppButton(stringResource(R.string.action_snooze), {
+                    onOpenSheet(BatchSheet.SNOOZE)
+                }, enabled = available)
             }
             Guarded(available, explain) {
                 AppButton(stringResource(R.string.action_archive), { run(ItemAction.Archive) }, enabled = available)
             }
             Guarded(available, explain) {
-                AppButton(stringResource(R.string.batch_priority), { sheet = BatchSheet.PRIORITY }, enabled = available)
+                AppButton(stringResource(R.string.batch_priority), {
+                    onOpenSheet(BatchSheet.PRIORITY)
+                }, enabled = available)
             }
             AppButton(
                 stringResource(R.string.action_cancel),
@@ -85,11 +82,15 @@ fun BatchBar(
             )
         }
     }
-    BatchSheets(sheet, clock, { sheet = BatchSheet.NONE }, run)
 }
 
+/** The snooze and priority choices for the selection. */
 @Composable
-private fun BatchSheets(sheet: BatchSheet, clock: ClockContext, close: () -> Unit, run: (ItemAction) -> Unit) {
+fun BatchSheets(sheet: BatchSheet, clock: ClockContext, close: () -> Unit, onEvent: (BatchEvent) -> Unit) {
+    val run = { action: ItemAction ->
+        close()
+        onEvent(BatchEvent.RunOnSelection(action))
+    }
     BottomSheet(visible = sheet == BatchSheet.SNOOZE, onDismiss = close) {
         AppText(stringResource(R.string.snooze_title), style = AppTheme.type.dialogTitle)
         SnoozeChoice.entries.forEach { choice ->
