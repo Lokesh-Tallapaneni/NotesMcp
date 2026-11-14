@@ -2,6 +2,7 @@ package app.notesmcp.android.data.sync
 
 import app.notesmcp.android.Scenario
 import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -58,6 +59,25 @@ class SyncSchedulerTest {
         scenario.keyRejected.value = false
         runCurrent()
         assertEquals(1, scenario.today.refreshCount)
+    }
+
+    @Test
+    fun `tells the screen why nothing was refreshed while offline`() = runTest {
+        scenario.connectivity.state.value = ConnectionState.OFFLINE
+        val results = mutableListOf<AppResult<Unit>>()
+        backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TASKS) { results += it } }
+        runCurrent()
+        assertEquals(listOf<AppResult<Unit>>(AppResult.Failure(AppError.Offline)), results)
+        assertEquals(0, scenario.tasks.refreshCount)
+    }
+
+    @Test
+    fun `tells the screen the key was rejected instead of refreshing`() = runTest {
+        scenario.keyRejected.value = true
+        val results = mutableListOf<AppResult<Unit>>()
+        backgroundScope.launch { scenario.scheduler.keepFresh(RefreshTarget.TASKS) { results += it } }
+        runCurrent()
+        assertEquals(listOf<AppResult<Unit>>(AppResult.Failure(AppError.Unauthorized)), results)
     }
 
     @Test

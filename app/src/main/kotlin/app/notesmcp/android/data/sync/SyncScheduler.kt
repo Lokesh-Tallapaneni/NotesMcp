@@ -2,6 +2,7 @@ package app.notesmcp.android.data.sync
 
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.connectivity.ConnectivityMonitor
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.CountsRepository
 import app.notesmcp.android.data.repository.TaskRepository
@@ -41,15 +42,25 @@ class SyncScheduler(
         refresh: suspend () -> AppResult<Unit>,
         onResult: (AppResult<Unit>) -> Unit
     ) {
-        combine(connectivity.state, keyRejected) { state, rejected -> state == ConnectionState.ONLINE && !rejected }
+        combine(connectivity.state, keyRejected) { state, rejected -> blockedBy(state, rejected) }
             .distinctUntilChanged()
-            .collectLatest { canSync ->
-                if (!canSync) return@collectLatest
+            .collectLatest { blocked ->
+                if (blocked != null) {
+                    // Lets a screen with nothing saved leave its loading state.
+                    onResult(AppResult.Failure(blocked))
+                    return@collectLatest
+                }
                 while (true) {
                     onResult(refresh())
                     delay(intervalMs)
                 }
             }
+    }
+
+    private fun blockedBy(state: ConnectionState, rejected: Boolean): AppError? = when {
+        rejected -> AppError.Unauthorized
+        state != ConnectionState.ONLINE -> AppError.Offline
+        else -> null
     }
 
     /** Pull-to-refresh and the Retry buttons. */

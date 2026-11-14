@@ -142,7 +142,7 @@ private fun Shell(
         onSelect = ::select,
         onSignIn = onSignIn,
         modifier = modifier,
-        onQuickAdd = if (account.canWrite) ({ quickAddOpen = true }) else null
+        onQuickAdd = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
     ) {
         val scope = "${account.serverUrl}:${account.prefix}"
         val detail = stack.lastOrNull()
