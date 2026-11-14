@@ -1,7 +1,9 @@
 package app.notesmcp.android.di
 
 import android.content.Context
+import androidx.room.withTransaction
 import app.notesmcp.android.core.connectivity.AndroidNetworkWatcher
+import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.connectivity.ConnectivityMonitor
 import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
 import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
@@ -9,7 +11,14 @@ import app.notesmcp.android.core.secure.AndroidSecureStore
 import app.notesmcp.android.core.secure.SecureStore
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.SystemAppClock
+import app.notesmcp.android.core.time.UuidIdGenerator
 import app.notesmcp.android.data.local.AppDatabase
+import app.notesmcp.android.data.outbox.DefaultOutboxRepository
+import app.notesmcp.android.data.outbox.OutboxEnvironment
+import app.notesmcp.android.data.outbox.OutboxProcessor
+import app.notesmcp.android.data.outbox.OutboxRepository
+import app.notesmcp.android.data.outbox.Transactor
+import app.notesmcp.android.data.outbox.WorkManagerOutboxKick
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.RateGate
@@ -35,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -113,12 +123,51 @@ class AppContainer(context: Context) {
     val signOut: SignOut by lazy { SignOut(sessionRepository, wiper) }
 
     val readRepository: ReadRepository by lazy {
-        ReadRepository(notesApi, database.snapshotDao(), ApiClient.defaultJson, clock)
+        ReadRepository(notesApi, database.snapshotDao(), database.itemDao(), ApiClient.defaultJson, clock)
     }
 
     val searchRepository: SearchRepository by lazy {
         DefaultSearchRepository(notesApi, database.itemDao(), readRepository.notes(), connectivity)
     }
+
+    private val outboxKick = WorkManagerOutboxKick(context)
+
+    val outboxProcessor: OutboxProcessor by lazy {
+        OutboxProcessor(
+            api = notesApi,
+            outbox = database.outboxDao(),
+            items = database.itemDao(),
+            clock = clock,
+            json = ApiClient.defaultJson,
+            onUnauthorized = { sessionRepository.markKeyRejected() },
+            afterItemSent = { refreshAfterSend() }
+        )
+    }
+
+    val outboxRepository: OutboxRepository by lazy {
+        DefaultOutboxRepository(
+            outbox = database.outboxDao(),
+            items = database.itemDao(),
+            transactor = object : Transactor {
+                override suspend fun <T> run(block: suspend () -> T): T = database.withTransaction { block() }
+            },
+            env = OutboxEnvironment(clock, UuidIdGenerator),
+            api = notesApi,
+            canWrite = { sessionRepository.account.value?.canWrite == true },
+            kick = outboxKick,
+            afterItemFound = { refreshAfterSend() }
+        )
+    }
+
+    /** After a queued item reaches the server the lists are refreshed so its real row replaces the pending one. */
+    private suspend fun refreshAfterSend() {
+        taskRepository.refresh()
+        readRepository.notes().refresh()
+        countsRepository.refresh()
+    }
+
+    /** Text shared into the app from another app, waiting for the quick-add sheet to take it. */
+    val sharedText = MutableStateFlow<String?>(null)
 
     private val mutableReady = MutableStateFlow(false)
 
@@ -134,7 +183,17 @@ class AppContainer(context: Context) {
         withContext(dispatchers.io) {
             secureStore.read()
             database.openHelper.writableDatabase
+            database.outboxDao().resetSending()
         }
         mutableReady.value = true
+        outboxKick.kick()
+        appScope.launch {
+            connectivity.state.collect { if (it == ConnectionState.ONLINE) outboxKick.kick() }
+        }
+    }
+
+    /** For background work that may start before the key store and database are open. */
+    suspend fun awaitReady() {
+        mutableReady.first { it }
     }
 }

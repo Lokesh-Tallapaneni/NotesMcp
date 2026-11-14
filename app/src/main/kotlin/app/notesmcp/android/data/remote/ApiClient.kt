@@ -62,6 +62,14 @@ class ApiClient(
         Request.Builder().url(url(base, path, query)).post(bodyJson.toRequestBody(JSON_MEDIA)).auth(true).build()
     }
 
+    suspend fun <T> patch(
+        path: String,
+        bodyJson: String,
+        strategy: DeserializationStrategy<T>
+    ): AppResult<T> = execute(strategy) { base ->
+        Request.Builder().url(url(base, path, emptyMap())).patch(bodyJson.toRequestBody(JSON_MEDIA)).auth(true).build()
+    }
+
     private fun Request.Builder.auth(authenticated: Boolean): Request.Builder {
         val key = connection.apiKey()
         if (authenticated && key != null) header("Authorization", "Bearer $key")

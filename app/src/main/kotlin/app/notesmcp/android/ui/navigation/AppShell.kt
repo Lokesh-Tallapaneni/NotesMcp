@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
@@ -21,10 +23,12 @@ import app.notesmcp.android.ui.common.WindowSize
 import app.notesmcp.android.ui.common.currentWindowSize
 import app.notesmcp.android.ui.designsystem.components.BottomNavBar
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
+import app.notesmcp.android.ui.designsystem.components.Fab
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.NavRail
 import app.notesmcp.android.ui.designsystem.components.Sidebar
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** What the shell needs to draw; the stateful wrapper fills it from the app's state. */
 data class ShellState(
@@ -45,6 +49,7 @@ fun AppShell(
     onSignIn: () -> Unit,
     modifier: Modifier = Modifier,
     windowSize: WindowSize = currentWindowSize(),
+    onQuickAdd: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
@@ -58,7 +63,17 @@ fun AppShell(
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             StatusBanners(state.connection, state.keyRejected, onSignIn)
-            Box(Modifier.fillMaxSize()) { content() }
+            Box(Modifier.fillMaxSize()) {
+                content()
+                if (onQuickAdd != null) {
+                    Fab(
+                        iconRes = R.drawable.ic_plus,
+                        description = stringResource(R.string.quick_add_title),
+                        onClick = onQuickAdd,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.lg)
+                    )
+                }
+            }
         }
     }
     Box(modifier.fillMaxSize().background(AppTheme.colors.bg)) {

@@ -1,0 +1,622 @@
+package app.notesmcp.android.data.outbox
+
+import android.content.Context
+import androidx.room.Room
+import androidx.room.withTransaction
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.core.time.IdGenerator
+import app.notesmcp.android.data.local.AppDatabase
+import app.notesmcp.android.data.local.OutboxState
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Connection
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.domain.outbox.ActionState
+import app.notesmcp.android.domain.outbox.CheckOutcome
+import app.notesmcp.android.domain.outbox.NewItem
+import app.notesmcp.android.domain.outbox.Problem
+import java.time.Duration
+import java.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class OutboxTest {
+    private lateinit var db: AppDatabase
+    private lateinit var server: MockWebServer
+    private lateinit var repository: DefaultOutboxRepository
+    private lateinit var processor: OutboxProcessor
+    private val handlers = mutableListOf<(RecordedRequest) -> MockResponse?>()
+    private val requests = mutableListOf<RecordedRequest>()
+    private val bodies = mutableListOf<String>()
+    private var now = Instant.parse("2026-11-13T12:00:00Z")
+    private var kicks = 0
+    private var unauthorized = 0
+    private var sent = 0
+    private var canWrite = true
+    private var nextId = 0
+
+    private val json = ApiClient.defaultJson
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    requests += request
+                    bodies += request.body.clone().readUtf8()
+                    handlers.firstNotNullOfOrNull { it(request) }?.let { return it }
+                    return MockResponse().setResponseCode(404).setBody("{}")
+                }
+            }
+            start()
+        }
+        val dispatchers = object : AppDispatchers {
+            override val main: CoroutineDispatcher = Dispatchers.Unconfined
+            override val io: CoroutineDispatcher = Dispatchers.IO
+            override val default: CoroutineDispatcher = Dispatchers.Default
+        }
+        val connection = object : Connection {
+            override fun baseUrl() = "http://127.0.0.1:${server.port}/"
+
+            override fun apiKey() = "nmcp_test.key"
+        }
+        val api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers))
+        val clock = AppClock { now }
+        val ids = IdGenerator { "id${++nextId}" }
+        repository = DefaultOutboxRepository(
+            outbox = db.outboxDao(),
+            items = db.itemDao(),
+            transactor = object : Transactor {
+                override suspend fun <T> run(block: suspend () -> T): T = db.withTransaction { block() }
+            },
+            env = OutboxEnvironment(clock, ids),
+            api = api,
+            canWrite = { canWrite },
+            kick = OutboxKick { kicks++ }
+        )
+        processor = OutboxProcessor(api, db.outboxDao(), db.itemDao(), clock, json, { unauthorized++ }, { sent++ })
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+        db.close()
+    }
+
+    private fun item(title: String, due: String? = null, priority: Priority? = null, project: String? = null) =
+        NewItem(title, "", true, project, null, listOf("t"), due, priority)
+
+    private fun ok(body: String) = MockResponse().setResponseCode(200).setBody(body)
+
+    private fun itemJson(id: String, title: String = "x") =
+        """{"id":"$id","title":"$title","created_at":"2026-11-13T12:00:00+00:00",""" +
+            """"updated_at":"2026-11-13T12:00:00+00:00"}"""
+
+    private fun on(path: String, method: String = "POST", response: (RecordedRequest) -> MockResponse) {
+        handlers +=
+            { request ->
+                if (request.path?.substringBefore('?') == path &&
+                    request.method == method
+                ) {
+                    response(request)
+                } else {
+                    null
+                }
+            }
+    }
+
+    private fun creates() = requests.indices.filter {
+        requests[it].method == "POST" &&
+            requests[it].path == "/api/v1/items"
+    }
+
+    private fun idempotencyKeyOf(index: Int) = Regex(
+        "\"idempotency_key\":\"([^\"]+)\""
+    ).find(bodies[index])!!.groupValues[1]
+
+    private fun rows() = runBlocking { db.outboxDao().observeOpen().first() }
+
+    private fun row(index: Int = 0) = rows()[index]
+
+    // ---- writing before sending
+    @Test
+    fun aCreateIsWrittenWithItsKeyBeforeAnythingIsSent() = runBlocking {
+        val ref = (repository.createItem(item("Buy milk")) as AppResult.Success).value
+        assertEquals(0, requests.size)
+        val saved = row()
+        assertEquals(OutboxState.PENDING.name, saved.state)
+        assertTrue(saved.idempotencyKey.isNotBlank())
+        assertEquals(ref, saved.localRef)
+        assertNotNull(db.itemDao().getItem(ref))
+        assertTrue(db.itemDao().getItem(ref)!!.pending)
+        assertEquals(1, kicks)
+    }
+
+    @Test
+    fun theQueuedItemShowsUpWithItsTags() = runBlocking {
+        val ref = (repository.createItem(item("Buy milk")) as AppResult.Success).value
+        val pending = db.itemDao().observePending().first()
+        assertEquals(listOf(ref), pending.map { it.item.id })
+        assertEquals(listOf("t"), pending.first().tags.map { it.tagName })
+        assertEquals("OPEN", pending.first().status?.status)
+    }
+
+    @Test
+    fun aReadOnlyKeyCannotCreateAndNothingIsWritten() = runBlocking {
+        canWrite = false
+        val result = repository.createItem(item("x"))
+        assertEquals(AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY), (result as AppResult.Failure).error)
+        assertTrue(rows().isEmpty())
+        assertEquals(0, kicks)
+    }
+
+    @Test
+    fun aBlankTitleIsRefusedAtTheBoundary() = runBlocking {
+        val result = repository.createItem(item("   "))
+        assertTrue((result as AppResult.Failure).error is AppError.Validation)
+        assertTrue(rows().isEmpty())
+    }
+
+    // ---- sending
+    @Test
+    fun aSuccessfulSendStoresTheServerIdAndReplacesThePendingRow() = runBlocking {
+        val ref = (repository.createItem(item("Buy milk")) as AppResult.Success).value
+        on("/api/v1/items") { ok(itemJson("SRV1", "Buy milk")) }
+        val outcome = processor.processAll()
+        assertTrue(outcome.finished)
+        assertEquals(1, sent)
+        assertNull(db.itemDao().getItem(ref))
+        assertTrue(rows().isEmpty())
+        assertTrue(bodies[0].contains("\"title\":\"Buy milk\""))
+        assertTrue(bodies[0].contains("\"is_task\":true"))
+    }
+
+    @Test
+    fun actionsAreSentInTheOrderTheyWereMade() = runBlocking {
+        repository.createItem(item("first"))
+        repository.createItem(item("second"))
+        repository.createItem(item("third"))
+        var n = 0
+        on("/api/v1/items") { ok(itemJson("S${++n}")) }
+        processor.processAll()
+        assertEquals(
+            listOf("first", "second", "third"),
+            creates().map {
+                Regex("\"title\":\"([^\"]+)\"").find(bodies[it])!!.groupValues[1]
+            }
+        )
+    }
+
+    @Test
+    fun theSameKeyIsUsedOnEveryAttempt() = runBlocking {
+        repository.createItem(item("Buy milk"))
+        var calls = 0
+        on("/api/v1/items") {
+            if (++calls ==
+                1
+            ) {
+                MockResponse().setResponseCode(503).setBody("down")
+            } else {
+                ok(itemJson("S1"))
+            }
+        }
+        val first = processor.processAll()
+        assertFalse(first.finished)
+        now = now.plusSeconds(3600)
+        processor.processAll()
+        assertEquals(2, creates().size)
+        assertEquals(idempotencyKeyOf(creates()[0]), idempotencyKeyOf(creates()[1]))
+    }
+
+    @Test
+    fun aLostResponseIsRetriedWithTheSameKeySoTheServerCanDeduplicate() = runBlocking {
+        repository.createItem(item("Buy milk"))
+        var calls = 0
+        on("/api/v1/items") {
+            if (++calls ==
+                1
+            ) {
+                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+            } else {
+                ok(itemJson("S1"))
+            }
+        }
+        processor.processAll()
+        assertNotNull(row().firstSentAt)
+        assertEquals(OutboxState.PENDING.name, row().state)
+        now = now.plusSeconds(3600)
+        assertTrue(processor.processAll().finished)
+        assertEquals(idempotencyKeyOf(creates()[0]), idempotencyKeyOf(creates()[1]))
+    }
+
+    @Test
+    fun followUpsAreOnlyQueuedForValuesTheUserSet() = runBlocking {
+        repository.createItem(item("a"))
+        repository.createItem(item("b", due = "2026-11-20T17:00:00+00:00"))
+        repository.createItem(item("c", priority = Priority.HIGH))
+        assertEquals("[]", rows()[0].followUps)
+        assertTrue(rows()[1].followUps.contains("\"due\""))
+        assertFalse(rows()[1].followUps.contains("priority"))
+        assertTrue(rows()[2].followUps.contains("\"priority\""))
+    }
+
+    @Test
+    fun dueDateAndPriorityAreSentAsSeparateCallsAfterTheCreate() = runBlocking {
+        repository.createItem(item("a", due = "2026-11-20T17:00:00+00:00", priority = Priority.URGENT))
+        on("/api/v1/items") { ok(itemJson("SRV1")) }
+        on("/api/v1/items/SRV1", "PATCH") { ok(itemJson("SRV1")) }
+        on("/api/v1/items/SRV1/priority") { ok("""{"priority":"urgent"}""") }
+        assertTrue(processor.processAll().finished)
+        assertEquals(
+            listOf("POST /api/v1/items", "PATCH /api/v1/items/SRV1", "POST /api/v1/items/SRV1/priority"),
+            requests.map {
+                "${it.method} ${it.path}"
+            }
+        )
+        assertTrue(bodies[1].contains("\"due\":\"2026-11-20T17:00:00+00:00\""))
+        assertTrue(bodies[2].contains("\"level\":\"urgent\""))
+        assertFalse(
+            "create must not carry due or priority",
+            bodies[0].contains("due") || bodies[0].contains("priority")
+        )
+    }
+
+    @Test
+    fun aFailedFollowUpIsRetriedWithoutSendingTheCreateAgain() = runBlocking {
+        repository.createItem(item("a", due = "2026-11-20T17:00:00+00:00", priority = Priority.LOW))
+        var patches = 0
+        on("/api/v1/items") { ok(itemJson("SRV1")) }
+        on("/api/v1/items/SRV1", "PATCH") {
+            if (++patches ==
+                1
+            ) {
+                MockResponse().setResponseCode(500).setBody("x")
+            } else {
+                ok(itemJson("SRV1"))
+            }
+        }
+        on("/api/v1/items/SRV1/priority") { ok("""{"priority":"low"}""") }
+        processor.processAll()
+        assertEquals("the server id is stored before the follow-up fails", "SRV1", row().serverId)
+        now = now.plusSeconds(3600)
+        assertTrue(processor.processAll().finished)
+        assertEquals("the create is never repeated once it was answered", 1, creates().size)
+        assertEquals(2, requests.count { it.method == "PATCH" })
+        assertEquals(1, requests.count { it.path?.endsWith("/priority") == true })
+    }
+
+    // ---- outcomes
+    @Test
+    fun aRejectedKeyPausesTheWholeQueueAndKeepsEverything() = runBlocking {
+        repository.createItem(item("a"))
+        repository.createItem(item("b"))
+        on("/api/v1/items") {
+            MockResponse().setResponseCode(401).setBody("""{"code":"invalid_api_key","message":"x"}""")
+        }
+        val outcome = processor.processAll()
+        assertEquals(ProcessOutcome.Pause.UNAUTHORIZED, outcome.paused)
+        assertEquals(1, unauthorized)
+        assertEquals(1, creates().size)
+        assertEquals(2, rows().size)
+        assertTrue(rows().all { it.state == OutboxState.PENDING.name })
+    }
+
+    @Test
+    fun aKeyWithoutWriteScopeNeedsAttention() = runBlocking {
+        repository.createItem(item("a"))
+        on("/api/v1/items") {
+            MockResponse().setResponseCode(
+                403
+            ).setBody("""{"code":"insufficient_scope","message":"m","details":{"needed":"write","actual":"read"}}""")
+        }
+        processor.processAll()
+        val action = repository.actions.first().single()
+        assertEquals(ActionState.NEEDS_ATTENTION, action.state)
+        assertEquals(Problem.Scope("write"), action.problem)
+    }
+
+    @Test
+    fun aRuleHoldNeedsAttentionWithTheServerMessage() = runBlocking {
+        repository.createItem(item("a"))
+        on("/api/v1/items") {
+            MockResponse().setResponseCode(403).setBody("""{"code":"held_by_rule","message":"held by your rule"}""")
+        }
+        processor.processAll()
+        assertEquals(Problem.Refused("held by your rule"), repository.actions.first().single().problem)
+    }
+
+    @Test
+    fun aValidationErrorKeepsTheFieldAndReason() = runBlocking {
+        repository.createItem(item("a"))
+        on("/api/v1/items") {
+            MockResponse().setResponseCode(
+                422
+            ).setBody("""{"code":"validation","message":"m","details":{"field":"title","reason":"too long"}}""")
+        }
+        processor.processAll()
+        assertEquals(Problem.Invalid("title", "too long"), repository.actions.first().single().problem)
+    }
+
+    @Test
+    fun aDeletedProjectNeedsAttentionAndCanBeCreatedWithoutIt() = runBlocking {
+        repository.createItem(item("a", project = "GONE"))
+        var calls = 0
+        on("/api/v1/items") {
+            if (++calls ==
+                1
+            ) {
+                MockResponse().setResponseCode(
+                    404
+                ).setBody("""{"code":"not_found","message":"project not found: GONE"}""")
+            } else {
+                ok(itemJson("S1"))
+            }
+        }
+        processor.processAll()
+        val action = repository.actions.first().single()
+        assertEquals(Problem.ProjectGone, action.problem)
+        repository.createWithoutProject(action.id)
+        assertTrue(processor.processAll().finished)
+        assertFalse(bodies.last().contains("project_id\":\"GONE"))
+    }
+
+    @Test
+    fun aConflictNeedsAttentionAndIsNeverRetriedOnItsOwn() = runBlocking {
+        repository.createItem(item("a"))
+        on("/api/v1/items") {
+            MockResponse().setResponseCode(409).setBody("""{"code":"conflict","message":"different"}""")
+        }
+        processor.processAll()
+        processor.processAll()
+        assertEquals(1, creates().size)
+        assertEquals(Problem.Conflict("different"), repository.actions.first().single().problem)
+    }
+
+    @Test
+    fun aRateLimitWaitsForRetryAfterAndStopsTheRun() = runBlocking {
+        repository.createItem(item("a"))
+        repository.createItem(item("b"))
+        on("/api/v1/items") {
+            MockResponse().setResponseCode(429).setBody("Too Many Requests").addHeader("Retry-After", "21")
+        }
+        val outcome = processor.processAll()
+        assertEquals(21_000L, outcome.retryAfterMs)
+        assertEquals(1, creates().size)
+        assertEquals(OutboxState.PENDING.name, row().state)
+        assertEquals(now.toEpochMilli() + 21_000L, row().nextAttemptAt)
+    }
+
+    @Test
+    fun aMissingRoutePausesTheQueueBecauseTheServerIsTooOld() = runBlocking {
+        repository.createItem(item("a"))
+        on("/api/v1/items") { MockResponse().setResponseCode(404).setBody("""{"detail":"Not Found"}""") }
+        assertEquals(ProcessOutcome.Pause.SERVER_TOO_OLD, processor.processAll().paused)
+        assertEquals(OutboxState.PENDING.name, row().state)
+    }
+
+    @Test
+    fun noConnectionKeepsEverythingAndBacksOff() = runBlocking {
+        repository.createItem(item("a"))
+        server.shutdown()
+        val outcome = processor.processAll()
+        assertFalse(outcome.finished)
+        assertNotNull(outcome.retryAfterMs)
+        assertEquals(OutboxState.PENDING.name, row().state)
+        assertTrue(row().nextAttemptAt!! > now.toEpochMilli())
+    }
+
+    @Test
+    fun anActionIsNotSentBeforeItsRetryTime() = runBlocking {
+        repository.createItem(item("a"))
+        on("/api/v1/items") { MockResponse().setResponseCode(503).setBody("x") }
+        processor.processAll()
+        val before = requests.size
+        processor.processAll()
+        assertEquals(before, requests.size)
+    }
+
+    // ---- never lost, never duplicated
+    @Test
+    fun aKilledSendIsPickedUpAgainWithTheSameKey() = runBlocking {
+        repository.createItem(item("a"))
+        val first = row()
+        db.outboxDao().update(first.copy(state = OutboxState.SENDING.name, firstSentAt = now.toEpochMilli()))
+        db.outboxDao().resetSending()
+        on("/api/v1/items") { ok(itemJson("S1")) }
+        assertTrue(processor.processAll().finished)
+        assertEquals(first.idempotencyKey, idempotencyKeyOf(creates().single()))
+    }
+
+    @Test
+    fun anOldSentActionIsNeverSentAgainOnItsOwn() = runBlocking {
+        repository.createItem(item("a"))
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(21)).toEpochMilli()))
+        processor.processAll()
+        assertEquals(0, requests.size)
+        assertEquals(Problem.MaybeExists, repository.actions.first().single().problem)
+    }
+
+    @Test
+    fun aRecentlySentActionIsStillRetriedAutomatically() = runBlocking {
+        repository.createItem(item("a"))
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(19)).toEpochMilli()))
+        on("/api/v1/items") { ok(itemJson("S1")) }
+        assertTrue(processor.processAll().finished)
+    }
+
+    @Test
+    fun sendAnywayUsesANewKeyAndSendsAgain() = runBlocking {
+        repository.createItem(item("a"))
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
+        processor.processAll()
+        repository.sendAnyway(repository.actions.first().single().id)
+        on("/api/v1/items") { ok(itemJson("S1")) }
+        assertTrue(processor.processAll().finished)
+        assertNotEquals(queued.idempotencyKey, idempotencyKeyOf(creates().single()))
+    }
+
+    @Test
+    fun checkFindsAnItemThatAlreadyReachedTheServer() = runBlocking {
+        repository.createItem(item("Buy milk"))
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
+        processor.processAll()
+        on("/api/v1/queries/find-items", "GET") {
+            ok("""{"items":[${itemJson("FOUND", "Buy milk")}],"has_more":false}""")
+        }
+        val id = repository.actions.first().single().id
+        assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
+        assertTrue(rows().isEmpty())
+        assertTrue(requests.last().path!!.contains("created_after="))
+    }
+
+    @Test
+    fun checkSaysSoWhenNothingMatches() = runBlocking {
+        repository.createItem(item("Buy milk"))
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
+        on("/api/v1/queries/find-items", "GET") { ok("""{"items":[],"has_more":false}""") }
+        val id = repository.actions.first().single().id
+        assertEquals(CheckOutcome.NOT_FOUND, (repository.check(id) as AppResult.Success).value)
+        assertEquals(1, rows().size)
+    }
+
+    // ---- projects and tags
+    @Test
+    fun aTaskQueuedUnderAQueuedProjectGetsTheRealProjectId() = runBlocking {
+        val project = (repository.createProject("Launch") as AppResult.Success).value
+        repository.createItem(item("task", project = project))
+        on("/api/v1/projects/create") { ok("""{"id":"PROJ1","name":"Launch","created_at":"x","updated_at":"x"}""") }
+        on("/api/v1/items") { ok(itemJson("S1")) }
+        assertTrue(processor.processAll().finished)
+        assertTrue(bodies.last().contains("\"project_id\":\"PROJ1\""))
+        assertFalse(bodies.last().contains("local:"))
+    }
+
+    @Test
+    fun aTaskWaitsWhileItsProjectIsStuck() = runBlocking {
+        val project = (repository.createProject("Launch") as AppResult.Success).value
+        repository.createItem(item("task", project = project))
+        on("/api/v1/projects/create") {
+            MockResponse().setResponseCode(
+                422
+            ).setBody("""{"code":"validation","message":"m","details":{"field":"name","reason":"bad"}}""")
+        }
+        on("/api/v1/items") { ok(itemJson("S1")) }
+        processor.processAll()
+        assertEquals(0, creates().size)
+        assertEquals(OutboxState.PENDING.name, rows()[1].state)
+    }
+
+    @Test
+    fun discardingAProjectLetsItsTasksGoWithoutOne() = runBlocking {
+        val project = (repository.createProject("Launch") as AppResult.Success).value
+        repository.createItem(item("task", project = project))
+        repository.discard(rows()[0].id)
+        on("/api/v1/items") { ok(itemJson("S1")) }
+        assertTrue(processor.processAll().finished)
+        assertFalse(bodies.single().contains("project_id"))
+    }
+
+    @Test
+    fun aProjectThatWasSentBeforeIsLookedUpByNameInsteadOfCreatedTwice() = runBlocking {
+        repository.createProject("Launch")
+        db.outboxDao().update(row().copy(firstSentAt = now.toEpochMilli() - 1000))
+        on("/api/v1/projects/list") {
+            ok("""{"projects":[{"id":"P9","name":"Launch","created_at":"x","updated_at":"x"}],"total":1}""")
+        }
+        on("/api/v1/projects/create") { ok("""{"id":"DUP","name":"Launch","created_at":"x","updated_at":"x"}""") }
+        assertTrue(processor.processAll().finished)
+        assertEquals(0, requests.count { it.path == "/api/v1/projects/create" })
+    }
+
+    @Test
+    fun aTagThatAlreadyExistsCountsAsSuccess() = runBlocking {
+        repository.createTag("errand")
+        on("/api/v1/tags/create") { ok("""{"name":"errand","created":false}""") }
+        assertTrue(processor.processAll().finished)
+        assertTrue(rows().isEmpty())
+    }
+
+    // ---- editing and discarding pending items
+    @Test
+    fun aPendingItemCanBeRenamedBeforeItIsSent() = runBlocking {
+        val ref = (repository.createItem(item("Old")) as AppResult.Success).value
+        assertTrue(repository.renamePending(ref, "New") is AppResult.Success)
+        on("/api/v1/items") { ok(itemJson("S1")) }
+        processor.processAll()
+        assertTrue(bodies.single().contains("\"title\":\"New\""))
+    }
+
+    @Test
+    fun aPendingItemCannotBeRenamedOnceARequestLeft() = runBlocking {
+        val ref = (repository.createItem(item("Old")) as AppResult.Success).value
+        db.outboxDao().update(row().copy(firstSentAt = now.toEpochMilli()))
+        val result = repository.renamePending(ref, "New")
+        assertEquals(AppError.NotAllowed(AppError.NotAllowed.Reason.PENDING_ITEM), (result as AppResult.Failure).error)
+    }
+
+    @Test
+    fun discardingAPendingItemRemovesBothTheQueueRowAndTheItem() = runBlocking {
+        val ref = (repository.createItem(item("x")) as AppResult.Success).value
+        repository.discard(row().id)
+        assertTrue(rows().isEmpty())
+        assertNull(db.itemDao().getItem(ref))
+        assertTrue(db.itemDao().observePending().first().isEmpty())
+    }
+
+    @Test
+    fun aRefreshNeverTouchesAPendingItem() = runBlocking {
+        val ref = (repository.createItem(item("mine")) as AppResult.Success).value
+        db.itemDao().replaceScopes(mapOf("tasks.all" to emptyList()))
+        assertNotNull(db.itemDao().getItem(ref))
+    }
+
+    @Test
+    fun retryClearsTheProblemAndSendsAgain() = runBlocking {
+        repository.createItem(item("a"))
+        var calls = 0
+        on("/api/v1/items") {
+            if (++calls ==
+                1
+            ) {
+                MockResponse().setResponseCode(403).setBody("""{"code":"held_by_rule","message":"m"}""")
+            } else {
+                ok(itemJson("S1"))
+            }
+        }
+        processor.processAll()
+        repository.retry(repository.actions.first().single().id)
+        assertTrue(processor.processAll().finished)
+        assertEquals(2, creates().size)
+    }
+}

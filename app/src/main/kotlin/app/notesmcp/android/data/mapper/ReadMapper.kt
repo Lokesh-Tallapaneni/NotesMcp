@@ -16,6 +16,7 @@ import app.notesmcp.android.data.remote.dto.SourceDto
 import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TagDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.AgentKey
 import app.notesmcp.android.domain.model.AgentRule
 import app.notesmcp.android.domain.model.AgentsOverview
@@ -60,7 +61,7 @@ private fun statusOf(value: String?): TaskStatus? =
 fun ItemDto.toNoteSummary(): NoteSummary = NoteSummary(
     id = id,
     title = title,
-    preview = body.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty().take(PREVIEW_LENGTH),
+    preview = Markdown.preview(body, PREVIEW_LENGTH),
     updatedAt = updatedAt,
     source = source,
     isTask = isTask,

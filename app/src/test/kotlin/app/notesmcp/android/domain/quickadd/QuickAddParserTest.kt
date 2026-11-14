@@ -1,0 +1,126 @@
+package app.notesmcp.android.domain.quickadd
+
+import app.notesmcp.android.domain.model.Priority
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class QuickAddParserTest {
+    // 2026-11-13 is a Friday.
+    private val today = LocalDate.of(2026, 11, 13)
+
+    private fun parse(text: String) = QuickAddParser.parse(text, today)
+
+    @Test
+    fun `plain text is all title`() {
+        val result = parse("Buy milk")
+        assertEquals("Buy milk", result.title)
+        assertTrue(result.tags.isEmpty())
+        assertNull(result.due)
+        assertNull(result.priority)
+        assertTrue(result.recognised.isEmpty())
+    }
+
+    @Test
+    fun `tag due and priority are taken out of the title`() {
+        val result = parse("Call Sam mon #payments !high")
+        assertEquals("Call Sam", result.title)
+        assertEquals(listOf("payments"), result.tags)
+        assertEquals(LocalDate.of(2026, 11, 16), result.due)
+        assertEquals(Priority.HIGH, result.priority)
+        assertEquals(
+            listOf(Recognised.Kind.DUE, Recognised.Kind.TAG, Recognised.Kind.PRIORITY),
+            result.recognised.map { it.kind }
+        )
+    }
+
+    @Test
+    fun `today tomorrow and iso dates`() {
+        assertEquals(today, parse("a today").due)
+        assertEquals(today.plusDays(1), parse("a tomorrow").due)
+        assertEquals(LocalDate.of(2026, 12, 25), parse("a 2026-12-25").due)
+    }
+
+    @Test
+    fun `a weekday means the next one and a friday on a friday means next week`() {
+        assertEquals(LocalDate.of(2026, 11, 20), parse("a fri").due)
+        assertEquals(LocalDate.of(2026, 11, 14), parse("a sat").due)
+        assertEquals(LocalDate.of(2026, 11, 17), parse("a tuesday").due)
+    }
+
+    @Test
+    fun `next week is the coming monday`() {
+        val result = parse("Plan next week")
+        assertEquals("Plan", result.title)
+        assertEquals(LocalDate.of(2026, 11, 16), result.due)
+        assertEquals("next week", result.recognised.single().text)
+    }
+
+    @Test
+    fun `the first date wins and later ones stay in the title`() {
+        val result = parse("Move fri to sat")
+        assertEquals(LocalDate.of(2026, 11, 20), result.due)
+        assertEquals("Move to sat", result.title)
+    }
+
+    @Test
+    fun `an impossible iso date stays in the title`() {
+        val result = parse("Pay 2026-13-45")
+        assertNull(result.due)
+        assertEquals("Pay 2026-13-45", result.title)
+    }
+
+    @Test
+    fun `priorities by name and the first one wins`() {
+        assertEquals(Priority.URGENT, parse("x !urgent").priority)
+        assertEquals(Priority.MEDIUM, parse("x !med").priority)
+        assertEquals(Priority.LOW, parse("x !LOW").priority)
+        val two = parse("x !low !high")
+        assertEquals(Priority.LOW, two.priority)
+        assertEquals("x !high", two.title)
+    }
+
+    @Test
+    fun `an unknown priority word stays in the title`() {
+        val result = parse("Wow !amazing")
+        assertNull(result.priority)
+        assertEquals("Wow !amazing", result.title)
+    }
+
+    @Test
+    fun `tags are not repeated and keep their case`() {
+        val result = parse("x #Home #home #errands")
+        assertEquals(listOf("Home", "errands"), result.tags)
+    }
+
+    @Test
+    fun `a lone hash or a hash inside a word is not a tag`() {
+        assertEquals("x # y a#b", parse("x # y a#b").title)
+        assertTrue(parse("x # y a#b").tags.isEmpty())
+    }
+
+    @Test
+    fun `extra spaces and blank input`() {
+        assertEquals("a b", parse("  a    b  ").title)
+        assertEquals("", parse("   ").title)
+        assertEquals("", parse("").title)
+    }
+
+    @Test
+    fun `text that is only recognised words leaves an empty title`() {
+        val result = parse("#a fri")
+        assertEquals("", result.title)
+        assertEquals(listOf("a"), result.tags)
+    }
+
+    @Test
+    fun `a backslash keeps a word as plain text`() {
+        val result = parse("Call \\fri \\#notatag !high")
+        assertEquals("Call fri #notatag", result.title)
+        assertNull(result.due)
+        assertTrue(result.tags.isEmpty())
+        assertEquals(Priority.HIGH, result.priority)
+    }
+}

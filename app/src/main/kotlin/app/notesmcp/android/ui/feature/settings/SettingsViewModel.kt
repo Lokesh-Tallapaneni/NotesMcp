@@ -5,10 +5,12 @@ import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.data.repository.SessionRepository
 import app.notesmcp.android.data.repository.SignOut
 import app.notesmcp.android.domain.model.Account
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -19,7 +21,9 @@ data class SettingsUiState(
     val account: Account? = null,
     /** Set when the server's time zone differs from the phone's, so dates may not match the clock on the wall. */
     val timezoneMismatch: TimezoneMismatch? = null,
-    val confirmingSignOut: Boolean = false
+    val confirmingSignOut: Boolean = false,
+    /** Creates still waiting to send; signing out would lose them. */
+    val pendingCount: Int = 0
 )
 
 data class TimezoneMismatch(val server: String, val device: String)
@@ -35,12 +39,17 @@ sealed interface SettingsUiEvent {
 class SettingsViewModel(
     session: SessionRepository,
     private val signOut: SignOut,
-    private val deviceTimezone: () -> String
+    private val deviceTimezone: () -> String,
+    pendingCount: Flow<Int> = flowOf(0)
 ) : ViewModel() {
     private val confirming = MutableStateFlow(false)
 
-    val state: StateFlow<SettingsUiState> = combine(session.account, confirming) { account, asking ->
-        SettingsUiState(account, mismatchFor(account), asking)
+    val state: StateFlow<SettingsUiState> = combine(session.account, confirming, pendingCount) {
+            account,
+            asking,
+            pending
+        ->
+        SettingsUiState(account, mismatchFor(account), asking, pending)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), SettingsUiState())
 
     fun onEvent(event: SettingsUiEvent) {

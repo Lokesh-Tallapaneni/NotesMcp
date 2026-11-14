@@ -9,6 +9,19 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 private const val DATABASE_NAME = "notesmcp.db"
 
+/** Version 3 adds the outbox for creates made offline. Nothing existing changes. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `outbox` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`type` TEXT NOT NULL, `payload` TEXT NOT NULL, `idempotencyKey` TEXT NOT NULL, " +
+                "`state` TEXT NOT NULL, `attempts` INTEGER NOT NULL, `nextAttemptAt` INTEGER, `lastError` TEXT, " +
+                "`firstSentAt` INTEGER, `serverId` TEXT, `localRef` TEXT NOT NULL, `followUps` TEXT NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL)"
+        )
+    }
+}
+
 /** Version 2 adds the snapshot cache for the read-only screens. Nothing existing changes. */
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -27,9 +40,10 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         ScopeMemberEntity::class,
         NavCountsEntity::class,
         SyncStateEntity::class,
-        SnapshotEntity::class
+        SnapshotEntity::class,
+        OutboxEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -41,10 +55,12 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun snapshotDao(): SnapshotDao
 
+    abstract fun outboxDao(): OutboxDao
+
     companion object {
         fun open(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, DATABASE_NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

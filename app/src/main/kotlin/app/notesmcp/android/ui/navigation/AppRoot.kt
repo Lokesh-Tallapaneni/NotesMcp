@@ -14,11 +14,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.data.repository.mapValue
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.connectFactory
+import app.notesmcp.android.di.queueFactory
+import app.notesmcp.android.di.quickAddFactory
 import app.notesmcp.android.di.resourceFactory
 import app.notesmcp.android.di.searchFactory
 import app.notesmcp.android.di.settingsFactory
@@ -45,6 +48,11 @@ import app.notesmcp.android.ui.feature.map.TreeRoute
 import app.notesmcp.android.ui.feature.notes.NotesRoute
 import app.notesmcp.android.ui.feature.projects.ProjectRoute
 import app.notesmcp.android.ui.feature.projects.ProjectsRoute
+import app.notesmcp.android.ui.feature.queue.PendingItemRoute
+import app.notesmcp.android.ui.feature.queue.QueueRoute
+import app.notesmcp.android.ui.feature.quickadd.QuickAddEvent
+import app.notesmcp.android.ui.feature.quickadd.QuickAddSheet
+import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
 import app.notesmcp.android.ui.feature.search.SearchRoute
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.SettingsRoute
@@ -96,6 +104,12 @@ private fun Shell(
     var destination by rememberSaveable { mutableStateOf(Destination.TODAY) }
     var stackText by rememberSaveable { mutableStateOf("") }
     var pendingTagFilter by remember { mutableStateOf<String?>(null) }
+    var quickAddOpen by rememberSaveable { mutableStateOf(false) }
+    var quickAddSession by rememberSaveable { mutableStateOf(0) }
+    val shared by container.sharedText.collectAsStateWithLifecycle()
+    LaunchedEffect(shared) {
+        if (shared != null) quickAddOpen = true
+    }
     val stack = stackText.lines().mapNotNull(DetailRoute::decode)
     val counts by container.countsRepository.observe().collectAsStateWithLifecycle(initialValue = null)
     val connection by container.connectivityMonitor.state.collectAsStateWithLifecycle()
@@ -127,7 +141,8 @@ private fun Shell(
         state = ShellState(destination, counts, connection, keyRejected),
         onSelect = ::select,
         onSignIn = onSignIn,
-        modifier = modifier
+        modifier = modifier,
+        onQuickAdd = if (account.canWrite) ({ quickAddOpen = true }) else null
     ) {
         val scope = "${account.serverUrl}:${account.prefix}"
         val detail = stack.lastOrNull()
@@ -147,8 +162,28 @@ private fun Shell(
                 onJump = ::jump
             )
         }
+        QuickAdd(container, scope, quickAddSession, quickAddOpen) {
+            quickAddOpen = false
+            quickAddSession++
+            container.sharedText.value = null
+        }
     }
 }
+
+@Composable
+private fun QuickAdd(container: AppContainer, scope: String, session: Int, visible: Boolean, onClose: () -> Unit) {
+    val initial = container.sharedText.collectAsStateWithLifecycle().value.orEmpty().take(MAX_SHARED_TEXT)
+    val viewModel: QuickAddViewModel = viewModel(
+        key = "quickadd:$scope:$session",
+        factory = container.quickAddFactory(initial)
+    )
+    val projects by container.readRepository.projects().observe().collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }
+    LaunchedEffect(initial) { if (initial.isNotEmpty()) viewModel.onEvent(QuickAddEvent.TextChanged(initial)) }
+    QuickAddSheet(viewModel, visible, onClose)
+}
+
+private const val MAX_SHARED_TEXT = 2000
 
 @Composable
 private fun DetailScreen(
@@ -160,12 +195,24 @@ private fun DetailScreen(
 ) {
     val reads = container.readRepository
     when (route) {
-        is DetailRoute.Item -> ItemRoute(
-            viewModel = resourceModel("item:${route.id}", scope, container, reads.item(route.id)),
-            onBack = onBack,
-            onOpenItem = { onOpen(DetailRoute.Item(it)) },
-            onOpenProject = { onOpen(DetailRoute.Project(it)) }
+        DetailRoute.Queue -> QueueRoute(
+            viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
+            onBack = onBack
         )
+        is DetailRoute.Item -> if (isLocalRef(route.id)) {
+            PendingItemRoute(
+                viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
+                localRef = route.id,
+                onBack = onBack
+            )
+        } else {
+            ItemRoute(
+                viewModel = resourceModel("item:${route.id}", scope, container, reads.item(route.id)),
+                onBack = onBack,
+                onOpenItem = { onOpen(DetailRoute.Item(it)) },
+                onOpenProject = { onOpen(DetailRoute.Project(it)) }
+            )
+        }
         is DetailRoute.Project -> ProjectRoute(
             viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
             onBack = onBack,
@@ -200,7 +247,7 @@ private fun TopLevelScreen(
         }
         Destination.SETTINGS -> {
             val vm: SettingsViewModel = viewModel(key = "settings:$scope", factory = container.settingsFactory())
-            SettingsRoute(vm)
+            SettingsRoute(vm, onOpenQueue = { onOpen(DetailRoute.Queue) })
         }
         Destination.SEARCH -> {
             val vm: SearchViewModel = viewModel(key = "search:$scope", factory = container.searchFactory())

@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
@@ -21,6 +22,51 @@ data class SyncedItem(
 
 @Dao
 abstract class ItemDao {
+    @Transaction
+    @Query("SELECT * FROM items WHERE pending = 1 ORDER BY syncedAt DESC")
+    abstract fun observePending(): Flow<List<ItemWithDetails>>
+
+    @Query("SELECT * FROM items WHERE id = :id")
+    abstract suspend fun getItem(id: String): ItemEntity?
+
+    @Query("UPDATE items SET title = :title, updatedAt = :updatedAt WHERE id = :id AND pending = 1")
+    abstract suspend fun renamePending(id: String, title: String, updatedAt: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun insertPending(item: ItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun insertPendingStatus(row: ItemStatusEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun insertPendingTags(rows: List<ItemTagEntity>)
+
+    @Query("DELETE FROM item_tags WHERE itemId = :id")
+    abstract suspend fun deleteItemTags(id: String)
+
+    @Query("DELETE FROM item_status WHERE itemId = :id")
+    abstract suspend fun deleteItemStatus(id: String)
+
+    @Query("DELETE FROM items WHERE id = :id AND pending = 1")
+    abstract suspend fun deletePendingRow(id: String)
+
+    /** Removes a pending item and what hangs off it (tags, status). Never touches a row the server owns. */
+    @Transaction
+    open suspend fun discardPending(id: String) {
+        deleteItemTags(id)
+        deleteItemStatus(id)
+        deletePendingRow(id)
+    }
+
+    /** Writes a pending item with its tags and status in one transaction. */
+    @Transaction
+    open suspend fun savePending(item: ItemEntity, status: ItemStatusEntity?, tags: List<String>) {
+        insertPending(item)
+        deleteItemTags(item.id)
+        if (tags.isNotEmpty()) insertPendingTags(tags.map { ItemTagEntity(item.id, it) })
+        status?.let { insertPendingStatus(it) }
+    }
+
     @Transaction
     @Query(
         "SELECT i.* FROM items i JOIN scope_members m ON m.itemId = i.id " +
@@ -148,4 +194,41 @@ interface SnapshotDao {
             "ORDER BY fetchedAt DESC LIMIT $KEPT_ITEM_SNAPSHOTS)"
     )
     suspend fun trimItemSnapshots()
+}
+
+@Dao
+interface OutboxDao {
+    @Insert
+    suspend fun insert(row: OutboxEntity): Long
+
+    @Query("SELECT * FROM outbox WHERE state != 'DONE' ORDER BY id")
+    fun observeOpen(): Flow<List<OutboxEntity>>
+
+    @Query("SELECT COUNT(*) FROM outbox WHERE state != 'DONE'")
+    fun observeOpenCount(): Flow<Int>
+
+    @Query("SELECT * FROM outbox WHERE state = 'PENDING' ORDER BY id")
+    suspend fun pendingInOrder(): List<OutboxEntity>
+
+    @Query("SELECT * FROM outbox WHERE id = :id")
+    suspend fun get(id: Long): OutboxEntity?
+
+    @Query("SELECT * FROM outbox WHERE localRef = :localRef")
+    suspend fun byLocalRef(localRef: String): OutboxEntity?
+
+    @Update
+    suspend fun update(row: OutboxEntity)
+
+    @Query("DELETE FROM outbox WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM outbox WHERE state = 'DONE'")
+    suspend fun deleteDone()
+
+    /** A crash or kill while sending leaves SENDING rows; they are safe to try again (same key). */
+    @Query("UPDATE outbox SET state = 'PENDING' WHERE state = 'SENDING'")
+    suspend fun resetSending()
+
+    @Query("SELECT * FROM outbox WHERE payload LIKE :pattern")
+    suspend fun payloadsLike(pattern: String): List<OutboxEntity>
 }

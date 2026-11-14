@@ -4,8 +4,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notesmcp.android.data.repository.Resource
+import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
+import app.notesmcp.android.ui.feature.queue.QueueViewModel
+import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
 import app.notesmcp.android.ui.feature.tasks.TasksViewModel
@@ -30,7 +33,14 @@ fun AppContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
 }
 
 fun AppContainer.settingsFactory(): ViewModelProvider.Factory = viewModelFactory {
-    initializer { SettingsViewModel(sessionRepository, signOut, deviceTimezone = { ZoneId.systemDefault().id }) }
+    initializer {
+        SettingsViewModel(
+            sessionRepository,
+            signOut,
+            deviceTimezone = { ZoneId.systemDefault().id },
+            pendingCount = outboxRepository.openCount
+        )
+    }
 }
 
 private const val DEFAULT_INTERVAL_MS = 300_000L
@@ -45,4 +55,19 @@ fun <D> AppContainer.resourceFactory(
 
 fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { SearchViewModel(searchRepository) }
+}
+
+fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {
+    initializer { QueueViewModel(outboxRepository) }
+}
+
+fun AppContainer.quickAddFactory(initialText: String): ViewModelProvider.Factory = viewModelFactory {
+    initializer {
+        QuickAddViewModel(
+            outbox = outboxRepository,
+            today = { ServerDay.today(clock.now(), sessionRepository.account.value?.serverTimezone) },
+            zone = { ZoneId.systemDefault() },
+            initialText = initialText
+        )
+    }
 }

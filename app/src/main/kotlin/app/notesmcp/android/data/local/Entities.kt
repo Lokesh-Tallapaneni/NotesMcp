@@ -79,3 +79,30 @@ data class ScopedItem(
  */
 @Entity(tableName = "snapshots")
 data class SnapshotEntity(@PrimaryKey val cacheKey: String, val json: String, val fetchedAt: Long)
+
+/** What an outbox action does. */
+enum class OutboxType { CREATE_ITEM, CREATE_PROJECT, CREATE_TAG }
+
+/** Where an outbox action is. NEEDS_ATTENTION is never retried until the user decides. */
+enum class OutboxState { PENDING, SENDING, DONE, NEEDS_ATTENTION }
+
+/**
+ * One create the user made that has not been confirmed by the server (spec 7.5). Written before anything is sent.
+ * [payload] and [followUps] are JSON text; [localRef] is the temporary id the screens use until [serverId] exists.
+ */
+@Entity(tableName = "outbox")
+data class OutboxEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: String,
+    val payload: String,
+    val idempotencyKey: String,
+    val state: String,
+    val attempts: Int,
+    val nextAttemptAt: Long?,
+    val lastError: String?,
+    val firstSentAt: Long?,
+    val serverId: String?,
+    val localRef: String,
+    val followUps: String,
+    val createdAt: Long
+)

@@ -136,6 +136,25 @@ class ReadLogicTest {
         assertTrue(Markdown.spans("").isEmpty())
     }
 
+    @Test
+    fun `preview is the first line as plain text`() {
+        assertEquals("Before launch", Markdown.preview("## Before launch\n- a", 140))
+        assertEquals("Compose performance", Markdown.preview("- Compose performance\n- Room", 140))
+        assertEquals("bold and code", Markdown.preview("**bold** and `code`", 140))
+        assertEquals("Link text", Markdown.preview("[Link text](http://x)", 140))
+        assertEquals("quoted", Markdown.preview("> quoted", 140))
+        assertEquals("1 step", Markdown.preview("1 step", 140))
+    }
+
+    @Test
+    fun `preview skips blank lines and code fences and respects the length`() {
+        assertEquals("second", Markdown.preview("\n\n  second", 140))
+        assertEquals("", Markdown.preview("", 140))
+        assertEquals("", Markdown.preview("   \n  ", 140))
+        assertEquals("abc", Markdown.preview("abcdef", 3))
+        assertEquals("code", Markdown.preview("```\ncode", 140))
+    }
+
     // ---- Graph
     private fun node(id: String, parent: String? = null) =
         GraphNode(id, id, TaskStatus.OPEN, parent, null, 0, 0, "local")

@@ -26,6 +26,9 @@ private val CHART_HEIGHT = 96.dp
 private val LEGEND_DOT = 10.dp
 private const val BAR_FILL = 0.8f
 
+/** The chart always spans two weeks, so one busy day does not stretch to fill the width. */
+private const val AXIS_DAYS = 14
+
 /**
  * Two bars per day (for example created and done). [description] is read out in full for screen readers, because
  * the picture alone says nothing to them; the legend names both series so colour is never the only cue.
@@ -48,11 +51,13 @@ fun BarChart(
     ) {
         Canvas(Modifier.fillMaxWidth().height(CHART_HEIGHT)) {
             if (data.isEmpty()) return@Canvas
-            val slot = size.width / data.size
+            val slots = maxOf(data.size, AXIS_DAYS)
+            val slot = size.width / slots
+            val first = slots - data.size
             val bar = slot * BAR_FILL / 2
             val radius = CornerRadius(2.dp.toPx())
             data.forEachIndexed { index, pair ->
-                val left = index * slot + (slot - bar * 2) / 2
+                val left = (first + index) * slot + (slot - bar * 2) / 2
                 listOf(pair.first to colors.ink3, pair.second to colors.ink).forEachIndexed { series, (value, color) ->
                     val height = size.height * value / peak
                     drawRoundRect(

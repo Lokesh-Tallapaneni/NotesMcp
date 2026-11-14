@@ -31,13 +31,18 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 @Composable
-fun SettingsRoute(viewModel: SettingsViewModel, modifier: Modifier = Modifier) {
+fun SettingsRoute(viewModel: SettingsViewModel, onOpenQueue: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    SettingsScreen(state, viewModel::onEvent, modifier)
+    SettingsScreen(state, viewModel::onEvent, modifier, onOpenQueue)
 }
 
 @Composable
-fun SettingsScreen(state: SettingsUiState, onEvent: (SettingsUiEvent) -> Unit, modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    state: SettingsUiState,
+    onEvent: (SettingsUiEvent) -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenQueue: () -> Unit = {}
+) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -55,6 +60,10 @@ fun SettingsScreen(state: SettingsUiState, onEvent: (SettingsUiEvent) -> Unit, m
             state.timezoneMismatch?.let {
                 Banner(stringResource(R.string.settings_timezone_notice, it.server, it.device))
             }
+            AppButton(stringResource(R.string.queue_open, state.pendingCount), onOpenQueue)
+            if (state.account?.canWrite == false) {
+                Banner(stringResource(R.string.quick_add_view_only))
+            }
             AppButton(
                 label = stringResource(R.string.settings_sign_out),
                 onClick = { onEvent(SettingsUiEvent.AskSignOut) },
@@ -65,7 +74,14 @@ fun SettingsScreen(state: SettingsUiState, onEvent: (SettingsUiEvent) -> Unit, m
     if (state.confirmingSignOut) {
         ConfirmDialog(
             title = stringResource(R.string.settings_sign_out_title),
-            message = stringResource(R.string.settings_sign_out_body),
+            message = stringResource(R.string.settings_sign_out_body) +
+                if (state.pendingCount >
+                    0
+                ) {
+                    " " + stringResource(R.string.settings_sign_out_pending, state.pendingCount)
+                } else {
+                    ""
+                },
             confirmLabel = stringResource(R.string.settings_sign_out_confirm),
             cancelLabel = stringResource(R.string.action_cancel),
             onConfirm = { onEvent(SettingsUiEvent.ConfirmSignOut) },

@@ -1,0 +1,85 @@
+package app.notesmcp.android.domain.outbox
+
+import app.notesmcp.android.domain.model.Priority
+
+/** A new task or note as the quick-add sheet describes it. [due] is the ISO date-time the server will read. */
+data class NewItem(
+    val title: String,
+    val body: String,
+    val isTask: Boolean,
+    val projectRef: String?,
+    val projectName: String?,
+    val tags: List<String>,
+    val due: String?,
+    val priority: Priority?
+)
+
+enum class ActionKind { ITEM, PROJECT, TAG }
+
+enum class ActionState { PENDING, SENDING, NEEDS_ATTENTION }
+
+/** Why an action stopped and needs the user. Stored as "CODE" or "CODE:detail". */
+sealed interface Problem {
+    /** The key may not create things (read-only). */
+    data class Scope(val needed: String) : Problem
+
+    /** A rule on the server held the change. */
+    data class Refused(val message: String) : Problem
+
+    /** The project the item pointed at no longer exists. */
+    data object ProjectGone : Problem
+
+    data object NotFound : Problem
+
+    /** The server already has something under this key with different content. */
+    data class Conflict(val message: String) : Problem
+
+    data class Invalid(val field: String?, val reason: String) : Problem
+
+    /** It was sent once and the answer was lost, and the server may have forgotten the key by now. */
+    data object MaybeExists : Problem
+
+    companion object {
+        fun encode(problem: Problem): String = when (problem) {
+            is Scope -> "SCOPE:${problem.needed}"
+            is Refused -> "REFUSED:${problem.message}"
+            ProjectGone -> "PROJECT_GONE"
+            NotFound -> "NOT_FOUND"
+            is Conflict -> "CONFLICT:${problem.message}"
+            is Invalid -> "INVALID:${problem.field.orEmpty()}:${problem.reason}"
+            MaybeExists -> "MAYBE_EXISTS"
+        }
+
+        fun decode(text: String?): Problem? {
+            if (text.isNullOrBlank()) return null
+            val code = text.substringBefore(':')
+            val detail = text.substringAfter(':', "")
+            return when (code) {
+                "SCOPE" -> Scope(detail)
+                "REFUSED" -> Refused(detail)
+                "PROJECT_GONE" -> ProjectGone
+                "NOT_FOUND" -> NotFound
+                "CONFLICT" -> Conflict(detail)
+                "INVALID" -> Invalid(detail.substringBefore(':').ifBlank { null }, detail.substringAfter(':', ""))
+                "MAYBE_EXISTS" -> MaybeExists
+                else -> null
+            }
+        }
+    }
+}
+
+/** One waiting action in the queue screen. */
+data class OutboxAction(
+    val id: Long,
+    val kind: ActionKind,
+    val title: String,
+    val localRef: String,
+    val state: ActionState,
+    val problem: Problem?,
+    val attempts: Int,
+    /** True when a request for it already left the phone, so sending it again could make a duplicate. */
+    val sentBefore: Boolean
+)
+
+/** What "Check" found out about an action that may already exist on the server. */
+enum class CheckOutcome { FOUND_ON_SERVER, NOT_FOUND }

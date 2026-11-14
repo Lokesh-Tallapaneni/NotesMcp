@@ -4,6 +4,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.data.local.ItemDao
 import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.mapper.insights
 import app.notesmcp.android.data.mapper.overview
@@ -54,6 +55,7 @@ private const val MAX_NOTE_PAGES = 10
 class ReadRepository(
     private val api: NotesApi,
     private val snapshots: SnapshotDao,
+    private val items: ItemDao,
     private val json: Json,
     private val clock: AppClock
 ) {

@@ -7,19 +7,28 @@ import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.ApiHealthDto
 import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
+import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
+import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
+import app.notesmcp.android.data.remote.dto.CreateTagRequestDto
+import app.notesmcp.android.data.remote.dto.DueRequestDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.HealthDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
 import app.notesmcp.android.data.remote.dto.InboxDto
+import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.PaletteDto
 import app.notesmcp.android.data.remote.dto.PinsDto
+import app.notesmcp.android.data.remote.dto.PriorityRequestDto
+import app.notesmcp.android.data.remote.dto.PriorityResultDto
+import app.notesmcp.android.data.remote.dto.ProjectDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
+import app.notesmcp.android.data.remote.dto.TagCreatedDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TodayDto
@@ -133,6 +142,43 @@ class NotesApi(private val client: ApiClient) {
         client.get("api/v1/palette", mapOf("q" to text), PaletteDto.serializer())
 
     suspend fun pins(): AppResult<PinsDto> = client.get("api/v1/pins", strategy = PinsDto.serializer())
+
+    suspend fun createItem(request: CreateItemRequestDto): AppResult<ItemDto> = client.post(
+        "api/v1/items",
+        ApiClient.defaultJson.encodeToString(CreateItemRequestDto.serializer(), request),
+        strategy = ItemDto.serializer()
+    )
+
+    suspend fun setDue(itemId: String, due: String): AppResult<ItemDto> = client.patch(
+        "api/v1/items/$itemId",
+        ApiClient.defaultJson.encodeToString(DueRequestDto.serializer(), DueRequestDto(due)),
+        ItemDto.serializer()
+    )
+
+    suspend fun setPriority(itemId: String, level: String): AppResult<PriorityResultDto> = client.post(
+        "api/v1/items/$itemId/priority",
+        ApiClient.defaultJson.encodeToString(PriorityRequestDto.serializer(), PriorityRequestDto(level)),
+        strategy = PriorityResultDto.serializer()
+    )
+
+    suspend fun createProject(request: CreateProjectRequestDto): AppResult<ProjectDto> = client.post(
+        "api/v1/projects/create",
+        ApiClient.defaultJson.encodeToString(CreateProjectRequestDto.serializer(), request),
+        strategy = ProjectDto.serializer()
+    )
+
+    suspend fun createTag(name: String): AppResult<TagCreatedDto> = client.post(
+        "api/v1/tags/create",
+        ApiClient.defaultJson.encodeToString(CreateTagRequestDto.serializer(), CreateTagRequestDto(name)),
+        strategy = TagCreatedDto.serializer()
+    )
+
+    /** Items created since [createdAfter] (the server's ISO text), compact, to look for one that may already exist. */
+    suspend fun createdAfter(createdAfter: String): AppResult<ItemPageDto> = client.get(
+        "api/v1/queries/find-items",
+        mapOf("created_after" to createdAfter, "compact" to "true", "limit" to NOTES_PAGE.toString()),
+        ItemPageDto.serializer()
+    )
 
     companion object {
         const val PAGE_SIZE = 50

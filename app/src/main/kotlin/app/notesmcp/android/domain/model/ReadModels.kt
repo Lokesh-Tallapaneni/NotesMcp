@@ -9,7 +9,9 @@ data class NoteSummary(
     val source: String,
     val isTask: Boolean,
     val done: Boolean,
-    val archived: Boolean
+    val archived: Boolean,
+    /** Created on this phone and not sent yet. */
+    val pending: Boolean = false
 )
 
 data class ChangeInfo(val op: String, val actor: String, val at: String)

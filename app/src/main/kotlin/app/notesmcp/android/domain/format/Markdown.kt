@@ -50,6 +50,21 @@ object Markdown {
         return parser.finish()
     }
 
+    /** The first line of a body as plain text for a list row: no heading, bullet or emphasis markers. */
+    fun preview(body: String, maxLength: Int): String {
+        val line = body.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith(FENCE) }
+            ?: return ""
+        val text = when (val block = blocks(line).firstOrNull()) {
+            is MarkdownBlock.Heading -> block.text
+            is MarkdownBlock.Paragraph -> block.text
+            is MarkdownBlock.Bullet -> block.text
+            is MarkdownBlock.Numbered -> block.text
+            is MarkdownBlock.Quote -> block.text
+            else -> ""
+        }
+        return spans(text).joinToString("") { it.text }.take(maxLength)
+    }
+
     /** Splits [text] into styled spans. Unmatched markers stay as plain text. */
     fun spans(text: String): List<MarkdownSpan> {
         val spans = mutableListOf<MarkdownSpan>()

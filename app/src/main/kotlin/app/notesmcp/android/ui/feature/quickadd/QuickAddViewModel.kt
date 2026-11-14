@@ -1,0 +1,130 @@
+package app.notesmcp.android.ui.feature.quickadd
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.outbox.OutboxRepository
+import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.outbox.NewItem
+import app.notesmcp.android.domain.quickadd.QuickAdd
+import app.notesmcp.android.domain.quickadd.QuickAddParser
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** The due time given to a date typed without one: late afternoon, as in the web app's seeded tasks. */
+private val DEFAULT_DUE_TIME: LocalTime = LocalTime.of(17, 0)
+
+data class QuickAddUiState(
+    val text: String = "",
+    val isTask: Boolean = true,
+    val projects: List<ProjectSummary> = emptyList(),
+    val projectId: String? = null,
+    val parsed: QuickAdd = QuickAddParser.parse("", LocalDate.EPOCH),
+    val saving: Boolean = false,
+    val error: AppError? = null,
+    /** Set after a save so the sheet can close. */
+    val saved: Boolean = false
+)
+
+sealed interface QuickAddEvent {
+    data class TextChanged(val text: String) : QuickAddEvent
+
+    data class TypeChanged(val isTask: Boolean) : QuickAddEvent
+
+    data class ProjectChosen(val id: String?) : QuickAddEvent
+
+    /** Takes a recognised word back out so it stays in the title (tapping its highlight). */
+    data class Unrecognise(val word: String) : QuickAddEvent
+
+    data object Save : QuickAddEvent
+}
+
+/**
+ * The capture line and what it means. Saving writes to the outbox first, so it works with no connection; the sheet
+ * closes as soon as the item is queued.
+ */
+class QuickAddViewModel(
+    private val outbox: OutboxRepository,
+    private val today: () -> LocalDate,
+    private val zone: () -> ZoneId,
+    initialText: String = "",
+    projects: List<ProjectSummary> = emptyList()
+) : ViewModel() {
+    private val mutable = MutableStateFlow(
+        QuickAddUiState(
+            text = initialText,
+            projects = projects,
+            parsed = QuickAddParser.parse(initialText, today())
+        )
+    )
+    val state: StateFlow<QuickAddUiState> = mutable
+
+    /** The projects to choose from, once they are known. */
+    fun setProjects(projects: List<ProjectSummary>) {
+        mutable.update { it.copy(projects = projects) }
+    }
+
+    fun onEvent(event: QuickAddEvent) {
+        when (event) {
+            is QuickAddEvent.TextChanged -> mutable.update { it.withText(event.text) }
+            is QuickAddEvent.TypeChanged -> mutable.update { it.copy(isTask = event.isTask) }
+            is QuickAddEvent.ProjectChosen -> mutable.update { it.copy(projectId = event.id) }
+            is QuickAddEvent.Unrecognise -> mutable.update {
+                it.withText(
+                    it.text.replaceFirst(
+                        event.word,
+                        "\\" + event.word
+                    )
+                )
+            }
+            QuickAddEvent.Save -> save()
+        }
+    }
+
+    private fun QuickAddUiState.withText(value: String) = copy(
+        text = value,
+        parsed = QuickAddParser.parse(value, today()),
+        error = null
+    )
+
+    private fun save() {
+        val current = mutable.value
+        if (current.saving) return
+        val parsed = current.parsed
+        mutable.update { it.copy(saving = true, error = null) }
+        viewModelScope.launch {
+            val project = current.projects.firstOrNull { it.id == current.projectId }
+            val result = outbox.createItem(
+                NewItem(
+                    title = parsed.title,
+                    body = "",
+                    isTask = current.isTask,
+                    projectRef = project?.id,
+                    projectName = project?.name,
+                    tags = parsed.tags,
+                    due = if (current.isTask) parsed.due?.let(::dueText) else null,
+                    priority = if (current.isTask) parsed.priority else null
+                )
+            )
+            mutable.update {
+                when (result) {
+                    is AppResult.Success -> it.copy(saving = false, saved = true)
+                    is AppResult.Failure -> it.copy(saving = false, error = result.error)
+                }
+            }
+        }
+    }
+
+    private fun dueText(day: LocalDate): String =
+        DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
+            ZonedDateTime.of(day, DEFAULT_DUE_TIME, zone()).toOffsetDateTime()
+        )
+}

@@ -36,16 +36,21 @@ sealed interface DetailRoute {
 
     data class Project(val id: String) : DetailRoute
 
+    /** The Waiting to send list. */
+    data object Queue : DetailRoute
+
     /** Written as text so it survives the process being recreated. */
     fun encode(): String = when (this) {
         is Item -> "item:$id"
         is Project -> "project:$id"
+        Queue -> "queue"
     }
 
     companion object {
         fun decode(text: String): DetailRoute? = when {
             text.startsWith("item:") -> Item(text.removePrefix("item:"))
             text.startsWith("project:") -> Project(text.removePrefix("project:"))
+            text == "queue" -> Queue
             else -> null
         }
     }
