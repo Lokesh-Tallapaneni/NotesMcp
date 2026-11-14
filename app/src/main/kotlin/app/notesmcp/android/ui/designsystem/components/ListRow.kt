@@ -1,0 +1,100 @@
+package app.notesmcp.android.ui.designsystem.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
+import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import app.notesmcp.android.ui.designsystem.icons.StatusIcon
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Motion
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+
+private const val META_SEPARATOR = " · "
+
+/** What a task or note row shows. Built by the screen from domain data so the row has no logic. */
+data class RowContent(
+    val title: String,
+    val status: ItemStatus,
+    val meta: List<String> = emptyList(),
+    val source: String? = null,
+    val pending: Boolean = false,
+    val done: Boolean = false,
+    val speakable: String = title
+)
+
+/**
+ * The shared list row: 56 dp minimum, status glyph, one-line title, a muted meta line, optional source tag
+ * and pending badge, a 1 dp divider under it. Pressing tints the row with the selected colour at 40%.
+ */
+@Composable
+fun ListRow(content: RowContent, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = AppTheme.colors
+    val source = remember { MutableInteractionSource() }
+    val pressed = source.pressed()
+    val tint by animateColorAsState(
+        if (pressed) colors.selected.copy(alpha = PRESSED_ALPHA) else Color.Transparent,
+        Motion.feedback(),
+        label = "rowTint"
+    )
+    TouchTarget(onClick, modifier.fillMaxWidth(), role = Role.Button, interactionSource = source) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Sizes.listRow)
+                .background(tint)
+                .divider(colors.line)
+                .padding(horizontal = Spacing.xs, vertical = Spacing.sm)
+                .semantics(mergeDescendants = true) { contentDescription = content.speakable },
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StatusIcon(content.status)
+            Column(Modifier.weight(1f)) {
+                AppText(
+                    content.title,
+                    style = AppTheme.type.bodyStrong.copy(
+                        textDecoration = if (content.done) TextDecoration.LineThrough else TextDecoration.None
+                    ),
+                    color = if (content.done) colors.ink3 else colors.ink,
+                    maxLines = 1
+                )
+                if (content.meta.isNotEmpty()) {
+                    AppText(
+                        content.meta.joinToString(META_SEPARATOR),
+                        style = AppTheme.type.caption,
+                        color = colors.ink3,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (content.pending) PendingBadge()
+            if (content.source != null) SourceTag(content.source)
+        }
+    }
+}
+
+private const val PRESSED_ALPHA = 0.4f
+
+private fun Modifier.divider(color: Color): Modifier = drawBehind {
+    val y = size.height - 0.5f
+    drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+}

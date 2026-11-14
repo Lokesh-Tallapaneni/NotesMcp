@@ -35,11 +35,11 @@ fun AppRoot(isDark: Boolean = isSystemInDarkTheme()) {
             .fillMaxSize()
             .background(Color(palette.background))
             .safeDrawingPadding(),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.Center
     ) {
         BasicText(
             text = "NotesMCP",
-            style = TextStyle(color = Color(palette.ink), fontSize = 28.sp, fontWeight = FontWeight.SemiBold),
+            style = TextStyle(color = Color(palette.ink), fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
         )
     }
 }

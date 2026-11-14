@@ -19,7 +19,7 @@ if [ -z "${APP_ID_SUFFIX+x}" ]; then
   esac
 fi
 PKG="app.notesmcp.android$APP_ID_SUFFIX"
-ACTIVITY="$PKG/app.notesmcp.android.MainActivity"
+ACTIVITY="$PKG/${PHONE_ACTIVITY:-app.notesmcp.android.MainActivity}"   # PHONE_ACTIVITY=.gallery.GalleryActivity for the debug gallery
 APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
 SHOTS="$ROOT/build/screenshots"
 PORT=8765

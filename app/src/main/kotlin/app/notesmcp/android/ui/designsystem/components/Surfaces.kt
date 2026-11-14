@@ -36,7 +36,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 fun Panel(
     modifier: Modifier = Modifier,
     padding: PaddingValues = PaddingValues(Spacing.lg),
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = modifier
@@ -44,7 +44,7 @@ fun Panel(
             .background(AppTheme.colors.surface)
             .border(Sizes.hairline, AppTheme.colors.line, Radii.panel)
             .padding(padding),
-        content = content,
+        content = content
     )
 }
 
@@ -61,7 +61,7 @@ fun Chip(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
-    trailing: String? = null,
+    trailing: String? = null
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -69,7 +69,7 @@ fun Chip(
     val fill by animateColorAsState(
         if (selected || pressed) colors.ink else colors.surface,
         Motion.feedback(),
-        label = "chipFill",
+        label = "chipFill"
     )
     val text = if (selected || pressed) colors.onInk else colors.ink
     val body: @Composable () -> Unit = {
@@ -81,13 +81,19 @@ fun Chip(
                 .border(Sizes.hairline, colors.lineCtl, Radii.control)
                 .padding(horizontal = Spacing.md),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             AppText(label, style = AppTheme.type.secondary, color = text, maxLines = 1)
             if (trailing != null) AppText(trailing, style = AppTheme.type.secondary, color = colors.ink3)
         }
     }
-    if (onClick == null) Box(modifier) { body() } else TouchTarget(onClick, modifier, role = Role.Button, interactionSource = source) { body() }
+    if (onClick ==
+        null
+    ) {
+        Box(modifier) { body() }
+    } else {
+        TouchTarget(onClick, modifier, role = Role.Button, interactionSource = source) { body() }
+    }
 }
 
 /** Round avatar for a person (initials) or a square one for an agent (mono). */
@@ -99,12 +105,12 @@ fun Avatar(initials: String, isAgent: Boolean, modifier: Modifier = Modifier) {
             .size(24.dp)
             .clip(if (isAgent) Radii.small else CircleShape)
             .background(if (isAgent) colors.agentBg else colors.selected),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.Center
     ) {
         AppText(
             text = initials,
             style = (if (isAgent) AppTheme.type.mono else AppTheme.type.caption).copy(fontWeight = FontWeight.SemiBold),
-            color = if (isAgent) colors.agent else colors.ink2,
+            color = if (isAgent) colors.agent else colors.ink2
         )
     }
 }
@@ -121,7 +127,7 @@ fun PendingBadge(modifier: Modifier = Modifier, label: String = "Pending") {
             .clip(Radii.small)
             .background(colors.waitSoft)
             .border(Sizes.hairline, colors.wait, Radii.small)
-            .padding(horizontal = 6.dp, vertical = 1.dp),
+            .padding(horizontal = 6.dp, vertical = 1.dp)
     )
 }
 

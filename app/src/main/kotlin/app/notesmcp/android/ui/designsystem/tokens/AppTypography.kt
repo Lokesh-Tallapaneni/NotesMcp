@@ -13,12 +13,12 @@ val InterFamily = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_medium, FontWeight.Medium),
     Font(R.font.inter_semibold, FontWeight.SemiBold),
-    Font(R.font.inter_bold, FontWeight.Bold),
+    Font(R.font.inter_bold, FontWeight.Bold)
 )
 
 val MonoFamily = FontFamily(
     Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
-    Font(R.font.jetbrains_mono_medium, FontWeight.Medium),
+    Font(R.font.jetbrains_mono_medium, FontWeight.Medium)
 )
 
 private const val TABULAR = "tnum"
@@ -28,7 +28,7 @@ private fun inter(size: TextUnit, line: TextUnit, weight: FontWeight, tabular: B
     fontSize = size,
     lineHeight = line,
     fontWeight = weight,
-    fontFeatureSettings = if (tabular) TABULAR else null,
+    fontFeatureSettings = if (tabular) TABULAR else null
 )
 
 /** The type scale: 12 / 13 / 14 / 16 / 20 / 28 sp. Nothing in the app is smaller than 12 sp. */
@@ -51,6 +51,6 @@ data class AppTypography(
         fontFamily = MonoFamily,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        fontWeight = FontWeight.Medium,
-    ),
+        fontWeight = FontWeight.Medium
+    )
 )

@@ -23,7 +23,7 @@ data class AppColors(
     val agentBg: Color,
     val onInk: Color,
     val scrim: Color,
-    val isDark: Boolean,
+    val isDark: Boolean
 ) {
     /** Row and nav hover fill: the selected tint at about half strength. */
     val hover: Color get() = selected.copy(alpha = HOVER_ALPHA)
@@ -53,7 +53,7 @@ val LightColors = AppColors(
     agentBg = Color(0xFFE4EAF3),
     onInk = Color(0xFFFBFAF8),
     scrim = Color(0x7316140F),
-    isDark = false,
+    isDark = false
 )
 
 val DarkColors = AppColors(
@@ -76,5 +76,5 @@ val DarkColors = AppColors(
     agentBg = Color(0xFF232B38),
     onInk = Color(0xFF141311),
     scrim = Color(0x99000000),
-    isDark = true,
+    isDark = true
 )

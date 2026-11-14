@@ -1,0 +1,114 @@
+package app.notesmcp.android.data.remote
+
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+
+private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+/** Where the server is and which key to send. Read on every call so a new connection takes effect at once. */
+interface Connection {
+    fun baseUrl(): String?
+
+    fun apiKey(): String?
+}
+
+/**
+ * The one HTTP client. Adds the bearer key, decodes JSON with the given strategy, and returns an
+ * [AppResult]; callers never see OkHttp, status codes or exceptions.
+ */
+class ApiClient(
+    private val http: OkHttpClient,
+    private val connection: Connection,
+    private val dispatchers: AppDispatchers,
+    private val json: Json = defaultJson
+) {
+    suspend fun <T> get(
+        path: String,
+        query: Map<String, String> = emptyMap(),
+        strategy: DeserializationStrategy<T>,
+        authenticated: Boolean = true
+    ): AppResult<T> = execute(strategy) { base ->
+        Request.Builder().url(url(base, path, query)).get().auth(authenticated).build()
+    }
+
+    suspend fun <T> post(
+        path: String,
+        bodyJson: String = "{}",
+        strategy: DeserializationStrategy<T>
+    ): AppResult<T> = execute(strategy) { base ->
+        Request.Builder().url(url(base, path, emptyMap())).post(bodyJson.toRequestBody(JSON_MEDIA)).auth(true).build()
+    }
+
+    private fun Request.Builder.auth(authenticated: Boolean): Request.Builder {
+        val key = connection.apiKey()
+        if (authenticated && key != null) header("Authorization", "Bearer $key")
+        return this
+    }
+
+    private fun url(base: HttpUrl, path: String, query: Map<String, String>): HttpUrl {
+        val builder = base.newBuilder().addPathSegments(path.trimStart('/'))
+        query.forEach { (name, value) -> builder.addQueryParameter(name, value) }
+        return builder.build()
+    }
+
+    private suspend fun <T> execute(
+        strategy: DeserializationStrategy<T>,
+        build: (HttpUrl) -> Request
+    ): AppResult<T> = withContext(dispatchers.io) {
+        val base = connection.baseUrl()?.toHttpUrlOrNull()
+            ?: return@withContext AppResult.Failure(AppError.BadResponse("no server address"))
+        try {
+            http.newCall(build(base)).await().use { response -> decode(response, strategy) }
+        } catch (e: IOException) {
+            AppResult.Failure(ErrorMapper.fromException(e))
+        }
+    }
+
+    private fun <T> decode(response: Response, strategy: DeserializationStrategy<T>): AppResult<T> {
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful) {
+            return AppResult.Failure(ErrorMapper.fromResponse(response.code, body, response.header("Retry-After")))
+        }
+        return try {
+            AppResult.Success(json.decodeFromString(strategy, body))
+        } catch (e: SerializationException) {
+            AppResult.Failure(ErrorMapper.fromException(e))
+        }
+    }
+
+    companion object {
+        val defaultJson = Json {
+            ignoreUnknownKeys = true
+            explicitNulls = false
+        }
+    }
+}
+
+private suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
+    enqueue(
+        object : Callback {
+            override fun onResponse(call: Call, response: Response) = continuation.resume(response)
+
+            override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+        }
+    )
+    continuation.invokeOnCancellation { cancel() }
+}

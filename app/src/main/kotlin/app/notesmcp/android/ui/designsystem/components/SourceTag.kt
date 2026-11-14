@@ -37,6 +37,6 @@ fun SourceTag(source: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .semantics { contentDescription = sourceName(source) }
             .border(Sizes.hairline, AppTheme.colors.lineStrong, Radii.small)
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .padding(horizontal = 5.dp, vertical = 1.dp)
     )
 }

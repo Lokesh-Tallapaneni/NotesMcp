@@ -1,0 +1,126 @@
+package app.notesmcp.android.data.remote
+
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.core.result.getOrNull
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class ApiClientTest {
+    private lateinit var server: MockWebServer
+    private var key: String? = "nmcp_abc.secret"
+
+    private val dispatchers = object : AppDispatchers {
+        override val main: CoroutineDispatcher = Dispatchers.Unconfined
+        override val io: CoroutineDispatcher = Dispatchers.Unconfined
+        override val default: CoroutineDispatcher = Dispatchers.Unconfined
+    }
+
+    private lateinit var api: NotesApi
+
+    @Before
+    fun setUp() {
+        server = MockWebServer().apply { start() }
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = key
+        }
+        api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers))
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun enqueue(code: Int, body: String, vararg headers: Pair<String, String>) {
+        val response = MockResponse().setResponseCode(code).setBody(body)
+        headers.forEach { (name, value) -> response.addHeader(name, value) }
+        server.enqueue(response)
+    }
+
+    @Test
+    fun `sends the bearer key and parses the answer`() = runTest {
+        enqueue(200, Fixtures.load("agents_whoami_write"))
+        val result = api.whoami()
+        assertEquals("dBptRSll", result.getOrNull()?.prefix)
+        val request = server.takeRequest()
+        assertEquals("Bearer nmcp_abc.secret", request.getHeader("Authorization"))
+        assertEquals("/api/v1/agents/whoami", request.path)
+    }
+
+    @Test
+    fun `health is called without a key`() = runTest {
+        enqueue(200, """{"status":"ok"}""")
+        assertEquals("ok", api.health().getOrNull()?.status)
+        assertNull(server.takeRequest().getHeader("Authorization"))
+    }
+
+    @Test
+    fun `find items sends paging as query parameters`() = runTest {
+        enqueue(200, Fixtures.load("find_items_page1_limit5"))
+        api.findItems(cursor = "abc", limit = 5, isTask = true)
+        val path = server.takeRequest().path.orEmpty()
+        assertTrue(path.startsWith("/api/v1/queries/find-items?"))
+        assertTrue("limit=5" in path && "cursor=abc" in path && "is_task=true" in path)
+    }
+
+    @Test
+    fun `project list is a post with a json body`() = runTest {
+        enqueue(200, Fixtures.load("projects_list"))
+        assertEquals(3, api.projects().getOrNull()?.projects?.size)
+        val request = server.takeRequest()
+        assertEquals("POST", request.method)
+        assertEquals("{}", request.body.readUtf8())
+    }
+
+    @Test
+    fun `401 becomes unauthorized`() = runTest {
+        enqueue(401, Fixtures.load("error_401_revoked_key"))
+        assertEquals(AppError.Unauthorized, api.whoami().errorOrNull())
+    }
+
+    @Test
+    fun `429 plain text becomes rate limited with the header value`() = runTest {
+        enqueue(429, "Too Many Requests", "Retry-After" to "21")
+        assertEquals(AppError.RateLimited(21), api.today().errorOrNull())
+    }
+
+    @Test
+    fun `a malformed success body becomes a bad response`() = runTest {
+        enqueue(200, "not json")
+        assertTrue(api.today().errorOrNull() is AppError.BadResponse)
+    }
+
+    @Test
+    fun `a dropped connection becomes offline`() = runTest {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        assertEquals(AppError.Offline, api.today().errorOrNull())
+    }
+
+    @Test
+    fun `no server address fails without a request`() = runTest {
+        val noServer = object : Connection {
+            override fun baseUrl(): String? = null
+
+            override fun apiKey(): String? = null
+        }
+        val result = NotesApi(ApiClient(OkHttpClient(), noServer, dispatchers)).today()
+        assertTrue(result is AppResult.Failure)
+        assertEquals(0, server.requestCount)
+    }
+}

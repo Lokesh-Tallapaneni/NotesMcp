@@ -47,7 +47,7 @@ fun AppSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    enabled: Boolean = true
 ) {
     val colors = AppTheme.colors
     val track by animateColorAsState(if (checked) colors.ink else colors.lineStrong, Motion.feedback(), label = "track")
@@ -55,7 +55,7 @@ fun AppSwitch(
     val knobX by animateDpAsState(
         targetValue = if (checked) SWITCH_INSET + travel else SWITCH_INSET,
         animationSpec = Motion.movement(reduced = AppTheme.reduceMotion),
-        label = "knob",
+        label = "knob"
     )
     TouchTarget({ onCheckedChange(!checked) }, modifier, enabled, Role.Switch) {
         Box(
@@ -63,14 +63,14 @@ fun AppSwitch(
                 .disabledLook(enabled)
                 .size(SWITCH_WIDTH, SWITCH_HEIGHT)
                 .clip(CircleShape)
-                .background(track),
+                .background(track)
         ) {
             Box(
                 Modifier
                     .offset(x = knobX, y = (SWITCH_HEIGHT - SWITCH_KNOB) / 2)
                     .size(SWITCH_KNOB)
                     .clip(CircleShape)
-                    .background(colors.surface),
+                    .background(colors.surface)
             )
         }
     }
@@ -82,7 +82,7 @@ fun AppCheckbox(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    enabled: Boolean = true
 ) {
     val colors = AppTheme.colors
     val fill by animateColorAsState(if (checked) colors.ink else colors.surface, Motion.feedback(), label = "box")
@@ -94,7 +94,7 @@ fun AppCheckbox(
                 .clip(Radii.small)
                 .background(fill)
                 .border(Sizes.hairline, if (checked) colors.ink else colors.lineStrong, Radii.small),
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.Center
         ) {
             if (checked) AppIcon(app.notesmcp.android.R.drawable.ic_check, tint = colors.onInk, size = 14.dp)
         }
@@ -107,7 +107,7 @@ fun AppRadio(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    enabled: Boolean = true
 ) {
     val colors = AppTheme.colors
     TouchTarget(onClick, modifier, enabled, Role.RadioButton) {
@@ -118,7 +118,7 @@ fun AppRadio(
                 .clip(CircleShape)
                 .background(colors.surface)
                 .border(Sizes.hairline, if (selected) colors.ink else colors.lineStrong, CircleShape),
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.Center
         ) {
             if (selected) Box(Modifier.size(10.dp).clip(CircleShape).background(colors.ink))
         }
@@ -139,7 +139,7 @@ fun AppTextField(
     mono: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
+    visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -173,13 +173,13 @@ fun AppTextField(
                         .background(colors.surface)
                         .border(if (focused) Sizes.focusRing else Sizes.hairline, borderColor, Radii.control)
                         .padding(horizontal = Spacing.md, vertical = if (singleLine) 0.dp else Spacing.sm),
-                    contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+                    contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart
                 ) {
                     if (value.isEmpty()) AppText(placeholder, style = textStyle, color = colors.ink3)
                     inner()
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         if (error != null) AppText(error, style = AppTheme.type.secondary, color = colors.signal)
     }
@@ -191,7 +191,7 @@ fun LabeledRow(label: String, modifier: Modifier = Modifier, trailing: @Composab
     Row(
         modifier.fillMaxWidth().padding(vertical = Spacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         AppText(label, modifier = Modifier.weight(1f))
         trailing()

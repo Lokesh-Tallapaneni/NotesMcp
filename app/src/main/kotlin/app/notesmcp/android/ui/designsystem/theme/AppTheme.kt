@@ -24,13 +24,16 @@ private val LocalReduceMotion = compositionLocalOf { false }
 /** Access to the design tokens from any composable. */
 object AppTheme {
     val colors: AppColors
-        @Composable @ReadOnlyComposable get() = LocalColors.current
+        @Composable @ReadOnlyComposable
+        get() = LocalColors.current
     val type: AppTypography
-        @Composable @ReadOnlyComposable get() = LocalTypography.current
+        @Composable @ReadOnlyComposable
+        get() = LocalTypography.current
 
     /** True when the system "remove animations" setting is on. */
     val reduceMotion: Boolean
-        @Composable @ReadOnlyComposable get() = LocalReduceMotion.current
+        @Composable @ReadOnlyComposable
+        get() = LocalReduceMotion.current
 }
 
 /** Whether the user turned animations off in system settings (animator duration scale of 0). */
@@ -47,16 +50,17 @@ fun rememberSystemReduceMotion(): Boolean {
 fun AppTheme(
     dark: Boolean = isSystemInDarkTheme(),
     reduceMotion: Boolean = rememberSystemReduceMotion(),
-    content: @Composable () -> Unit,
+    content: @Composable () -> Unit
 ) {
     val colors = if (dark) DarkColors else LightColors
-    val selection = TextSelectionColors(handleColor = colors.ink, backgroundColor = colors.ink.copy(alpha = SELECTION_ALPHA))
+    val selection =
+        TextSelectionColors(handleColor = colors.ink, backgroundColor = colors.ink.copy(alpha = SELECTION_ALPHA))
     CompositionLocalProvider(
         LocalColors provides colors,
         LocalTypography provides AppTypography(),
         LocalReduceMotion provides reduceMotion,
         LocalTextSelectionColors provides selection,
-        content = content,
+        content = content
     )
 }
 

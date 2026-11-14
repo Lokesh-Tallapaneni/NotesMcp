@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +51,7 @@ fun TabStrip(
     tabs: List<TabItem>,
     selectedKey: String,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
     Column(modifier.fillMaxWidth()) {
@@ -59,33 +61,33 @@ fun TabStrip(
                 TouchTarget(
                     onClick = { onSelect(tab.key) },
                     role = Role.Tab,
-                    modifier = Modifier.semantics { this.selected = selected },
+                    modifier = Modifier.semantics { this.selected = selected }
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.width(IntrinsicSize.Max), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(
                             Modifier.padding(horizontal = UNDERLINE_INSET),
                             horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             AppText(
                                 tab.label,
                                 style = if (selected) AppTheme.type.tabSelected else AppTheme.type.body,
                                 color = if (selected) colors.ink else colors.ink2,
-                                maxLines = 1,
+                                maxLines = 1
                             )
                             if (tab.count != null) CountText(tab.count)
                         }
                         val line by animateColorAsState(
                             if (selected) colors.ink else androidx.compose.ui.graphics.Color.Transparent,
                             Motion.feedback(),
-                            label = "tabLine",
+                            label = "tabLine"
                         )
                         Box(
                             Modifier
                                 .padding(horizontal = UNDERLINE_INSET, vertical = Spacing.xs)
                                 .fillMaxWidth()
                                 .height(UNDERLINE_HEIGHT)
-                                .background(line),
+                                .background(line)
                         )
                     }
                 }
@@ -101,7 +103,7 @@ fun SegmentedControl(
     options: List<Pair<String, String>>,
     selectedKey: String,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val colors = AppTheme.colors
     Row(
@@ -109,25 +111,36 @@ fun SegmentedControl(
             .clip(Radii.control)
             .background(colors.selected)
             .padding(SEGMENT_PADDING),
-        horizontalArrangement = Arrangement.spacedBy(SEGMENT_PADDING),
+        horizontalArrangement = Arrangement.spacedBy(SEGMENT_PADDING)
     ) {
         options.forEach { (key, label) ->
             val selected = key == selectedKey
-            val fill by animateColorAsState(if (selected) colors.surface else androidx.compose.ui.graphics.Color.Transparent, Motion.feedback(), label = "seg")
-            TouchTarget({ onSelect(key) }, role = Role.RadioButton, modifier = Modifier.semantics { this.selected = selected }) {
+            val fill by animateColorAsState(
+                if (selected) colors.surface else androidx.compose.ui.graphics.Color.Transparent,
+                Motion.feedback(),
+                label = "seg"
+            )
+            TouchTarget(
+                { onSelect(key) },
+                role = Role.RadioButton,
+                modifier = Modifier.semantics {
+                    this.selected =
+                        selected
+                }
+            ) {
                 Box(
                     Modifier
                         .height(SEGMENT_HEIGHT)
                         .clip(Radii.small)
                         .background(fill)
                         .padding(horizontal = Spacing.md),
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.Center
                 ) {
                     AppText(
                         label,
                         style = if (selected) AppTheme.type.tabSelected else AppTheme.type.secondary,
                         color = if (selected) colors.ink else colors.ink2,
-                        maxLines = 1,
+                        maxLines = 1
                     )
                 }
             }
@@ -152,7 +165,7 @@ fun Fab(iconRes: Int, description: String, onClick: () -> Unit, modifier: Modifi
                 .background(fill)
                 .border(Sizes.hairline, colors.ink, CircleShape)
                 .semantics { contentDescription = description },
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.Center
         ) { AppIcon(iconRes, tint = colors.onInk, size = 24.dp) }
     }
 }

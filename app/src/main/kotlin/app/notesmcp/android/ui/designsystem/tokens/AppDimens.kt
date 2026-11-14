@@ -45,7 +45,7 @@ object Sizes {
     val sheetGrab = 36.dp
 }
 
-/** Window width breakpoints in dp: phone layout below [MEDIUM], navigation rail from [MEDIUM], sidebar from [EXPANDED]. */
+/** Width breakpoints in dp: phone below [MEDIUM], navigation rail from [MEDIUM], sidebar from [EXPANDED]. */
 object Breakpoints {
     const val MEDIUM = 600
     const val EXPANDED = 840

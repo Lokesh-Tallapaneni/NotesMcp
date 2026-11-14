@@ -45,7 +45,7 @@ fun Banner(
     modifier: Modifier = Modifier,
     tone: BannerTone = BannerTone.INFO,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
+    onAction: (() -> Unit)? = null
 ) {
     val colors = AppTheme.colors
     val accent = when (tone) {
@@ -62,7 +62,7 @@ fun Banner(
             .border(Sizes.hairline, accent, Radii.control)
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         AppText(message, modifier = Modifier.weight(1f), style = AppTheme.type.secondary)
         if (actionLabel != null && onAction != null) AppButton(actionLabel, onAction, style = ButtonStyle.QUIET)
@@ -76,15 +76,24 @@ fun EmptyState(
     modifier: Modifier = Modifier,
     body: String? = null,
     actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
+    onAction: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier.fillMaxWidth().padding(Spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
         AppText(title, style = AppTheme.type.sectionTitle, textAlign = TextAlign.Center)
-        if (body != null) AppText(body, style = AppTheme.type.secondary, color = AppTheme.colors.ink3, textAlign = TextAlign.Center)
+        if (body !=
+            null
+        ) {
+            AppText(
+                body,
+                style = AppTheme.type.secondary,
+                color = AppTheme.colors.ink3,
+                textAlign = TextAlign.Center
+            )
+        }
         if (actionLabel != null && onAction != null) {
             Box(Modifier.padding(top = Spacing.sm)) { AppButton(actionLabel, onAction, style = ButtonStyle.PRIMARY) }
         }
@@ -101,7 +110,7 @@ fun Skeleton(modifier: Modifier = Modifier, height: Dp = 16.dp) {
             initialValue = SHIMMER_LOW,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(SHIMMER_MS), RepeatMode.Reverse),
-            label = "shimmerAlpha",
+            label = "shimmerAlpha"
         ).value
     }
     Box(
@@ -110,7 +119,7 @@ fun Skeleton(modifier: Modifier = Modifier, height: Dp = 16.dp) {
             .height(height)
             .alpha(alpha)
             .clip(Radii.small)
-            .background(AppTheme.colors.selected),
+            .background(AppTheme.colors.selected)
     )
 }
 
@@ -123,7 +132,7 @@ fun ProgressBar(fraction: Float?, modifier: Modifier = Modifier, color: Color = 
             Modifier
                 .fillMaxWidth(shown)
                 .height(PROGRESS_HEIGHT)
-                .background(if (fraction == null) AppTheme.colors.lineStrong else color),
+                .background(if (fraction == null) AppTheme.colors.lineStrong else color)
         )
     }
 }

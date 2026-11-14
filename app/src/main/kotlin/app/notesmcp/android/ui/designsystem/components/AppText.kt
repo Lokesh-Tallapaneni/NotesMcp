@@ -26,14 +26,14 @@ fun AppText(
     style: TextStyle = AppTheme.type.body,
     color: Color = AppTheme.colors.ink,
     maxLines: Int = Int.MAX_VALUE,
-    textAlign: TextAlign = TextAlign.Unspecified,
+    textAlign: TextAlign = TextAlign.Unspecified
 ) {
     BasicText(
         text = text,
         modifier = modifier,
         style = style.copy(color = color, textAlign = textAlign),
         maxLines = maxLines,
-        overflow = overflowFor(maxLines),
+        overflow = overflowFor(maxLines)
     )
 }
 
@@ -44,14 +44,14 @@ fun AppRichText(
     modifier: Modifier = Modifier,
     style: TextStyle = AppTheme.type.body,
     color: Color = AppTheme.colors.ink,
-    maxLines: Int = Int.MAX_VALUE,
+    maxLines: Int = Int.MAX_VALUE
 ) {
     BasicText(
         text = text,
         modifier = modifier,
         style = style.copy(color = color),
         maxLines = maxLines,
-        overflow = overflowFor(maxLines),
+        overflow = overflowFor(maxLines)
     )
 }
 
@@ -62,12 +62,12 @@ fun AppIcon(
     modifier: Modifier = Modifier,
     description: String? = null,
     tint: Color = AppTheme.colors.ink2,
-    size: Dp = 16.dp,
+    size: Dp = 16.dp
 ) {
     Image(
         painter = painterResource(resId),
         contentDescription = description,
         modifier = modifier.size(size),
-        colorFilter = ColorFilter.tint(tint),
+        colorFilter = ColorFilter.tint(tint)
     )
 }

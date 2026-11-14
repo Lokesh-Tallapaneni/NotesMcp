@@ -25,7 +25,7 @@ enum class ItemStatus(val label: String) {
     OVERDUE("Overdue"),
     DONE("Done"),
     PLACEHOLDER("Not visible"),
-    NOTE("Note"),
+    NOTE("Note")
 }
 
 private const val GRID = 18f
@@ -71,8 +71,8 @@ private fun DrawScope.ring(color: Color, unit: Float, dashed: Boolean = false) {
         center = center,
         style = Stroke(
             width = RING_STROKE * unit,
-            pathEffect = if (dashed) PathEffect.dashPathEffect(DASH.map { it * unit }.toFloatArray()) else null,
-        ),
+            pathEffect = if (dashed) PathEffect.dashPathEffect(DASH.map { it * unit }.toFloatArray()) else null
+        )
     )
 }
 

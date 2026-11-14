@@ -57,7 +57,7 @@ fun TouchTarget(
     enabled: Boolean = true,
     role: Role = Role.Button,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
-    content: @Composable () -> Unit,
+    content: @Composable () -> Unit
 ) {
     Box(
         modifier = modifier
@@ -68,9 +68,9 @@ fun TouchTarget(
                 indication = null,
                 enabled = enabled,
                 role = role,
-                onClick = onClick,
+                onClick = onClick
             )
             .semantics { if (!enabled) disabled() },
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.Center
     ) { content() }
 }

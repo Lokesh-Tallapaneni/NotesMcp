@@ -1,0 +1,43 @@
+package app.notesmcp.android.data.remote.dto
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Public readiness answer; the Connect screen uses it to check the address before asking for a key. */
+@Serializable
+data class HealthDto(val status: String, val database: String = "")
+
+/**
+ * What the server knows about the key. [scope] and [kind] are absent on servers older than the key-kind
+ * change, so the app treats null as "unknown" and never as an error.
+ */
+@Serializable
+data class WhoamiDto(
+    val prefix: String,
+    @SerialName("display_name") val displayName: String? = null,
+    val registered: Boolean = false,
+    val scope: String? = null,
+    val kind: String? = null
+)
+
+@Serializable
+data class SourceDto(
+    val name: String,
+    @SerialName("is_remote") val isRemote: Boolean = false,
+    @SerialName("items_total") val itemsTotal: Int = 0,
+    @SerialName("last_sync_at") val lastSyncAt: String? = null,
+    val health: String = "grey",
+    val error: String? = null,
+    val unconfigured: Boolean = false
+)
+
+@Serializable
+data class SourceListDto(val sources: List<SourceDto>)
+
+/** Error body for every non-429 failure: a machine code, a message and optional details. */
+@Serializable
+data class ErrorBodyDto(
+    val code: String = "",
+    val message: String = "",
+    val details: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
+)

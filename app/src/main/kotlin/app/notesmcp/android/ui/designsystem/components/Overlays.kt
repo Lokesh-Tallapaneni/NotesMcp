@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,9 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,11 +60,18 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
         delay(if (current.undo != null) TOAST_WITH_UNDO_MS else TOAST_PLAIN_MS)
         onDismiss(current.id)
     }
-    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(Spacing.lg), contentAlignment = Alignment.BottomCenter) {
+    Box(
+        modifier.fillMaxWidth().navigationBarsPadding().padding(Spacing.lg),
+        contentAlignment = Alignment.BottomCenter
+    ) {
         AnimatedVisibility(
             visible = message != null,
-            enter = fadeIn(Motion.feedback()) + slideInVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it / 2 },
-            exit = fadeOut(Motion.feedback()) + slideOutVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it / 2 },
+            enter =
+            fadeIn(Motion.feedback()) +
+                slideInVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it / 2 },
+            exit =
+            fadeOut(Motion.feedback()) +
+                slideOutVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it / 2 }
         ) {
             val shown = message ?: return@AnimatedVisibility
             Row(
@@ -75,12 +82,15 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
                     .background(colors.ink)
                     .padding(horizontal = Spacing.lg, vertical = Spacing.md),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 AppText(shown.text, Modifier.weight(1f, fill = false), color = colors.onInk)
                 val undo = shown.undo
                 if (undo != null) {
-                    TouchTarget({ undo(); onDismiss(shown.id) }) {
+                    TouchTarget({
+                        undo()
+                        onDismiss(shown.id)
+                    }) {
                         AppText("Undo", style = AppTheme.type.button, color = colors.onInk)
                     }
                 }
@@ -95,15 +105,19 @@ fun AppDialog(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Panel(
             modifier = modifier.widthIn(max = DIALOG_MAX_WIDTH).padding(Spacing.lg),
-            padding = androidx.compose.foundation.layout.PaddingValues(20.dp),
+            padding = androidx.compose.foundation.layout.PaddingValues(20.dp)
         ) {
             AppText(title, style = AppTheme.type.dialogTitle)
-            Column(Modifier.padding(top = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.md), content = content)
+            Column(
+                Modifier.padding(top = Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                content = content
+            )
         }
     }
 }
@@ -117,7 +131,7 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     cancelLabel: String = "Cancel",
-    danger: Boolean = false,
+    danger: Boolean = false
 ) {
     AppDialog(title, onDismiss) {
         AppText(message, color = AppTheme.colors.ink2)
@@ -134,7 +148,7 @@ fun BottomSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = AppTheme.colors
     var present by remember { mutableStateOf(visible) }
@@ -146,14 +160,20 @@ fun BottomSheet(
                 Modifier
                     .fillMaxSize()
                     .background(colors.scrim)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null,
+                        onClick = onDismiss
+                    )
             )
         }
         AnimatedVisibility(
             visible = visible,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it },
-            exit = slideOutVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it },
+            exit = slideOutVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it }
         ) {
             Column(
                 modifier
@@ -163,14 +183,14 @@ fun BottomSheet(
                     .border(Sizes.hairline, colors.line, Radii.sheetTop)
                     .navigationBarsPadding()
                     .padding(Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
                 Box(
                     Modifier
                         .align(Alignment.CenterHorizontally)
                         .size(width = Sizes.sheetGrab, height = 4.dp)
                         .clip(CircleShape)
-                        .background(colors.lineStrong),
+                        .background(colors.lineStrong)
                 )
                 content()
             }

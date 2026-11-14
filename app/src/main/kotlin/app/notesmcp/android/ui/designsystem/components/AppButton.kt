@@ -35,7 +35,7 @@ fun AppButton(
     modifier: Modifier = Modifier,
     style: ButtonStyle = ButtonStyle.DEFAULT,
     enabled: Boolean = true,
-    iconRes: Int? = null,
+    iconRes: Int? = null
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -50,7 +50,7 @@ fun AppButton(
             else -> colors.surface
         },
         animationSpec = Motion.feedback(),
-        label = "buttonFill",
+        label = "buttonFill"
     )
     val content = when {
         primary -> colors.onInk
@@ -76,7 +76,7 @@ fun AppButton(
                 .border(Sizes.hairline, border, Radii.control)
                 .padding(horizontal = Spacing.md),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             if (iconRes != null) AppIcon(iconRes, tint = content)
             AppText(label, style = AppTheme.type.button, color = content, maxLines = 1)
