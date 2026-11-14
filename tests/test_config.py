@@ -490,3 +490,32 @@ def test_unknown_timezone_fails_startup_with_a_config_error(
     monkeypatch.setenv("NOTESMCP_TIMEZONE", name)
     with pytest.raises(ConfigError, match="NOTESMCP_TIMEZONE"):
         Settings()
+
+
+def test_idempotency_ttl_defaults_to_30_days(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    assert Settings().idempotency_ttl_days == 30
+
+
+@pytest.mark.parametrize("value", ["1", "365"])
+def test_idempotency_ttl_accepts_the_bounds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_IDEMPOTENCY_TTL_DAYS", value)
+    assert Settings().idempotency_ttl_days == int(value)
+
+
+@pytest.mark.parametrize("value", ["0", "366", "-1", "a week"])
+def test_idempotency_ttl_out_of_range_fails_startup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, value: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_IDEMPOTENCY_TTL_DAYS", value)
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="idempotency_ttl_days"):
+        Settings()

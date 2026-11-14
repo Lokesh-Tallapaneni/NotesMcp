@@ -183,6 +183,9 @@ class Settings(BaseSettings):
     background_sync_interval_secs: int = 30
     # Archived local items older than this many days are deleted for good; 0 keeps them forever.
     archive_retention_days: int = 90
+    # How long a create's idempotency_key keeps returning the first result; offline clients
+    # replay queued creates, so this must outlast their longest time without a connection.
+    idempotency_ttl_days: int = 30
 
     @field_validator("web_port")
     @classmethod
@@ -196,6 +199,13 @@ class Settings(BaseSettings):
     def _known_timezone(cls, v: str) -> str:
         # ConfigError is not a ValueError, so pydantic lets it through unwrapped.
         return load_zone(v).key
+
+    @field_validator("idempotency_ttl_days")
+    @classmethod
+    def _idempotency_ttl_in_range(cls, v: int) -> int:
+        if not 1 <= v <= 365:
+            raise ValueError(f"idempotency_ttl_days must be 1..365, got {v}")
+        return v
 
     @model_validator(mode="after")
     def _attachments_beside_database(self) -> Settings:

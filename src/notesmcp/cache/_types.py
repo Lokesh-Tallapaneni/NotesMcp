@@ -125,3 +125,11 @@ class ItemTally:
     open_all: int
     open_tasks: int
     done: int
+
+
+@dataclass(slots=True, frozen=True)
+class IdempotencyRecord:
+    """What an earlier create with the same idempotency key made, and the request it carried."""
+
+    target_id: str
+    request_hash: str | None

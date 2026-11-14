@@ -16,7 +16,7 @@ _DEPENDENT_TABLES = (
     ("attachments", "item_id"),
     ("pinned_items", "item_id"),
     ("item_priorities", "item_id"),
-    ("idempotency_keys", "item_id"),
+    ("idempotency_keys", "target_id"),
 )
 
 

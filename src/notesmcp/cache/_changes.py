@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
+from notesmcp.cache._types import IdempotencyRecord
+
 logger = logging.getLogger(__name__)
 
 
@@ -195,23 +197,50 @@ class ChangesMixin:
                     out[str(row["item_id"])] = dict(row)
         return out
 
-    async def get_idempotent_item_id(self, key: str) -> str | None:
-        """Item id recorded for an idempotency key, or None."""
+    async def get_idempotency_record(
+        self, *, kind: str, key: str, not_before: datetime
+    ) -> IdempotencyRecord | None:
+        """The record for ``key`` of this ``kind``, unless created before ``not_before``."""
         conn = self._require_conn()
         async with conn.execute(
-            "SELECT item_id FROM idempotency_keys WHERE key = ?", (key,)
+            "SELECT target_id, request_hash FROM idempotency_keys "
+            "WHERE kind = ? AND key = ? AND created_at >= ?",
+            (kind, key, not_before.isoformat()),
         ) as cur:
             row = await cur.fetchone()
-        return str(row["item_id"]) if row else None
+        if row is None:
+            return None
+        request_hash = row["request_hash"]
+        return IdempotencyRecord(
+            target_id=str(row["target_id"]),
+            request_hash=str(request_hash) if request_hash is not None else None,
+        )
 
-    async def record_idempotency_key(self, *, key: str, item_id: str, now: datetime) -> None:
-        """Remember ``key`` -> ``item_id``; keys older than a day are dropped."""
+    async def record_idempotency_key(
+        self,
+        *,
+        kind: str,
+        key: str,
+        target_id: str,
+        request_hash: str,
+        now: datetime,
+        expire_before: datetime,
+    ) -> None:
+        """Remember ``key`` -> ``target_id``, replacing an expired row, and purge expired keys."""
+        await self.purge_idempotency_keys(before=expire_before)
         conn = self._require_conn()
         await conn.execute(
-            "DELETE FROM idempotency_keys WHERE created_at < ?",
-            ((now - timedelta(days=1)).isoformat(),),
+            "INSERT INTO idempotency_keys (kind, key, target_id, request_hash, created_at) "
+            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET "
+            "target_id = excluded.target_id, request_hash = excluded.request_hash, "
+            "created_at = excluded.created_at",
+            (kind, key, target_id, request_hash, now.isoformat()),
         )
-        await conn.execute(
-            "INSERT OR IGNORE INTO idempotency_keys (key, item_id, created_at) VALUES (?, ?, ?)",
-            (key, item_id, now.isoformat()),
+
+    async def purge_idempotency_keys(self, *, before: datetime) -> int:
+        """Delete keys created before ``before``; returns how many."""
+        conn = self._require_conn()
+        cur = await conn.execute(
+            "DELETE FROM idempotency_keys WHERE created_at < ?", (before.isoformat(),)
         )
+        return cur.rowcount

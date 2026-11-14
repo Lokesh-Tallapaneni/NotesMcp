@@ -11,7 +11,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._delegate import Delegate
@@ -94,6 +94,7 @@ class AggregatorService:
             clock=clock,
             locks=self._locks,
             sync=self._sync,
+            idempotency_ttl=timedelta(days=settings.idempotency_ttl_days),
         )
         self._views = ViewsCollaborator(
             cache=cache,
