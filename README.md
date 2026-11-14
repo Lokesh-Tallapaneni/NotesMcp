@@ -391,6 +391,20 @@ source management), and an optional expiry. Mint them in `/settings/security/api
 full (`admin`) access. A key without enough scope gets `403 insufficient_scope` over REST, MCP and
 agent messaging alike.
 
+Keys also have a kind, chosen when you mint them (`--kind agent|person`, the Kind choice in
+Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
+
+- **Agent**: an AI tool. Its changes wait for your review in the Inbox, show as "AI" in Activity,
+  and the agent rules (hold edits to synced items, hold deletes and archives) apply to it.
+- **Person**: an app you use yourself, such as your phone. It behaves like the dashboard: its
+  changes apply directly, are not queued for review, show as "You" in Activity and are never held
+  by agent rules. Scope still applies (a `read` person key cannot write).
+
+Keys minted before kinds existed are agents. An agent's change can be accepted or reverted by you
+(the dashboard or a person key) or by an admin key that did not make it; the agent itself, and
+other agent keys below admin, get `403 review_not_allowed`. Accept all is refused for every agent
+key. `GET /api/v1/agents/whoami` (MCP `agent_whoami`) tells a key its own `scope` and `kind`.
+
 Every item change records the key label and request id: the item page says "Edited by claude-laptop",
 the Activity page names the actor, `get_item` returns `last_changed`, and the Agents page lists the
 connected keys with their last activity.
@@ -425,6 +439,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `unknown_source` | 404 | no source with that name |
 | `adapter_error` | 503 | the provider or database failed |
 | `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
+| `review_not_allowed` | 403 | an agent tried to accept or revert its own change, review with a non-admin key, or accept all |
 | `csrf_blocked` | 403 | a cookie-bearing browser request without `X-Requested-With: NotesMCP` or a JSON body |
 | `no_api_keys` | 401 | remote caller and no key has been minted yet |
 | `missing_api_key` | 401 | no `Authorization: Bearer nmcp_...` header |

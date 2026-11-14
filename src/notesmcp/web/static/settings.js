@@ -70,6 +70,10 @@
     dlg.showModal();
     $("revoke-type").focus();
   }
+  var KIND_CHOICES = [
+    ["agent", "Agent", "an AI tool; its changes wait for your review"],
+    ["person", "Person", "an app you use yourself, like your phone; changes apply directly"]
+  ];
   function keys() {
     return NM.api("/api/v1/settings/api-keys").then(function (d) {
       var html = "";
@@ -77,10 +81,13 @@
       html += '<form id="mint-form" class="panel" style="padding:16px;margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:end">' +
         '<label style="display:grid;gap:4px">Label<input class="field" name="label" autocomplete="off"></label>' +
         '<label style="display:grid;gap:4px">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +
-        '<label style="display:grid;gap:4px">Expires in (days)<input class="field" name="days" type="number" min="1" style="width:110px"></label><button class="btn primary" type="submit">Create key</button></form>';
-      html += d.keys.length ? '<table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
+        '<label style="display:grid;gap:4px">Expires in (days)<input class="field" name="days" type="number" min="1" style="width:110px"></label>' +
+        '<fieldset id="mint-kind" style="border:0;padding:0;margin:0;display:grid;gap:2px;flex-basis:100%"><legend style="padding:0;margin-bottom:2px">Kind</legend>' +
+        KIND_CHOICES.map(function (c) { return '<label style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + "><span><b>" + c[1] + "</b>: " + c[2] + "</span></label>"; }).join("") +
+        '</fieldset><button class="btn primary" type="submit">Create key</button></form>';
+      html += d.keys.length ? '<table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
         var dead = k.revoked_at || k.expired;
-        return "<tr" + (dead ? ' style="opacity:.55"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? NM.esc(NM.day(k.expires_at)) : "never") + '</td><td style="text-align:right">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
+        return "<tr" + (dead ? ' style="opacity:.55"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person" : "Agent") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? NM.esc(NM.day(k.expires_at)) : "never") + '</td><td style="text-align:right">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
       }).join("") + "</tbody></table>" : '<div class="empty">No keys yet.</div>';
       pane.innerHTML = html;
     }).catch(fail);
@@ -156,7 +163,7 @@
       NM.api("/api/v1/settings/security", { method: "PUT", body: { allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.master.checked, trust_proxy_headers: f.elements.proxy.checked } }).then(function () { say("Saved."); }).catch(fail);
     } else if (f.id === "mint-form") {
       var days = f.elements.days.value ? parseInt(f.elements.days.value, 10) : null;
-      NM.api("/api/v1/settings/api-keys", { body: { label: f.elements.label.value, scope: f.elements.scope.value, expires_days: days } }).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);
+      NM.api("/api/v1/settings/api-keys", { body: { label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days } }).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);
     } else if (f.id === "master-form") {
       NM.api("/api/v1/settings/master-key", { body: { current: f.elements.current.value, new_key: f.elements.new_key.value, confirm: f.elements.confirm.value } }).then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
     }

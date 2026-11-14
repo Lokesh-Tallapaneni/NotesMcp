@@ -16,10 +16,15 @@ async def list_keys(agg: AggregatorService) -> list[ak.APIKey]:
 
 
 async def mint(
-    agg: AggregatorService, *, label: str, scope: str, expires_at: datetime | None
+    agg: AggregatorService,
+    *,
+    label: str,
+    scope: str,
+    expires_at: datetime | None,
+    kind: str = "agent",
 ) -> ak.MintedKey:
     """Create a key; the returned object carries the one-time token."""
-    return await ak.mint(agg.cache, label=label, scope=scope, expires_at=expires_at)
+    return await ak.mint(agg.cache, label=label, scope=scope, expires_at=expires_at, kind=kind)
 
 
 async def revoke(agg: AggregatorService, *, prefix: str) -> bool:

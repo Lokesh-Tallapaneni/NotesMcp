@@ -42,7 +42,12 @@ from notesmcp.core.models import (
     LinkType,
     is_local,
 )
-from notesmcp.security.scope import current_actor, current_request_id, require_scope
+from notesmcp.security.scope import (
+    current_actor,
+    current_request_id,
+    is_agent,
+    require_scope,
+)
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.background_sync import BackgroundSync
@@ -440,12 +445,14 @@ class AggregatorService:
         if not isinstance(provider, RemoteSearchableSource):
             raise ValidationError(field="source", reason=f"{source!r} cannot import single items")
         item_id = await provider.import_remote(external_id)
+        actor = current_actor()
         await self._cache.record_item_change(
             item_id=item_id,
             op="import_remote",
-            actor_prefix=(current_actor().prefix if current_actor() else "system"),
-            actor_label=(current_actor().label if current_actor() else "system"),
+            actor_prefix=actor.prefix if actor else "system",
+            actor_label=actor.label if actor else "system",
             request_id=current_request_id(),
+            by_agent=is_agent(actor),
         )
         return item_id
 

@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Final
 
 from veloce import JSONResponse, Request, Response
 
-from notesmcp.security.api_keys import has_any_active_key, verify
+from notesmcp.security.api_keys import APIKey, has_any_active_key, verify
 from notesmcp.security.scope import Actor, acting_as
 from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
 
@@ -178,6 +178,10 @@ def _extract_token(request: Request) -> str | None:
     return None
 
 
+def _key_actor(key: APIKey) -> Actor:
+    return Actor(prefix=key.prefix, label=key.label, scope=key.scope, kind=key.kind)
+
+
 def build_api_key_gate(cache: UnifiedCache) -> Gate:
     """Construct middleware that gates ``/api/*`` and ``/mcp`` on a valid API key."""
 
@@ -215,7 +219,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                     status_code=403,
                 )
             token = _extract_token(request)
-            actor = Actor(prefix="local", label="local", scope="admin")
+            actor = Actor(prefix="local", label="local", scope="admin", kind="person")
             if token is not None:
                 key = await verify(cache, token=token)
                 if key is None:
@@ -224,7 +228,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                         status_code=401,
                     )
                 request.state.api_key_prefix = key.prefix
-                actor = Actor(prefix=key.prefix, label=key.label, scope=key.scope)
+                actor = _key_actor(key)
             with acting_as(actor):
                 return await call_next(request)
 
@@ -268,7 +272,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         # Stash the verified key on request.state so downstream handlers can
         # audit which key did what without re-parsing the header.
         request.state.api_key_prefix = key.prefix
-        with acting_as(Actor(prefix=key.prefix, label=key.label, scope=key.scope)):
+        with acting_as(_key_actor(key)):
             return await call_next(request)
 
     return gate

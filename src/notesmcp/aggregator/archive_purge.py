@@ -8,7 +8,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from notesmcp.security.scope import current_actor, current_request_id, require_scope
+from notesmcp.security.scope import (
+    current_actor,
+    current_request_id,
+    is_agent,
+    require_scope,
+)
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.service import AggregatorService
@@ -62,6 +67,7 @@ async def _purge(
             actor_prefix=actor.prefix if actor else "system",
             actor_label=actor_label or (actor.label if actor else "system"),
             request_id=current_request_id(),
+            by_agent=is_agent(actor),
         )
     base = agg.settings.attachments_path
     if base is not None:

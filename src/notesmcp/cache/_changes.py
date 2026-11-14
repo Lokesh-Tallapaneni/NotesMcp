@@ -6,7 +6,7 @@ import json
 import logging
 from contextlib import _AsyncGeneratorContextManager
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
@@ -57,6 +57,7 @@ class ChangesMixin:
         actor_prefix: str,
         actor_label: str,
         request_id: str | None,
+        by_agent: bool,
         diff: dict[str, Any] | None = None,
     ) -> None:
         """Append one row to the change log; rows older than 90 days are pruned now and then."""
@@ -64,8 +65,8 @@ class ChangesMixin:
         now = datetime.now(UTC)
         await conn.execute(
             "INSERT INTO item_changes "
-            "(item_id, op, actor_prefix, actor_label, request_id, at, diff) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(item_id, op, actor_prefix, actor_label, request_id, at, diff, by_agent) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 item_id,
                 op,
@@ -74,6 +75,7 @@ class ChangesMixin:
                 request_id,
                 now.isoformat(),
                 json.dumps(diff) if diff else None,
+                int(by_agent),
             ),
         )
         self._change_writes += 1
@@ -82,41 +84,34 @@ class ChangesMixin:
                 "DELETE FROM item_changes WHERE at < ?", ((now - timedelta(days=90)).isoformat(),)
             )
 
-    HUMAN_ACTORS: ClassVar[tuple[str, ...]] = ("local", "system")
-
     async def list_unreviewed_changes(self, *, limit: int = 100) -> list[dict[str, Any]]:
-        """Changes made by API keys (not the dashboard) that nobody has accepted or reverted."""
+        """Changes made by agents that nobody has accepted or reverted."""
         conn = self._require_conn()
-        marks = ",".join("?" * len(self.HUMAN_ACTORS))
         async with conn.execute(
             "SELECT c.*, i.title AS item_title, i.source AS item_source FROM item_changes c "
             "LEFT JOIN items i ON i.id = c.item_id "
-            "WHERE c.reviewed_at IS NULL AND c.diff IS NOT NULL "
-            f"AND c.actor_prefix NOT IN ({marks}) "
+            "WHERE c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 "
             "ORDER BY c.id DESC LIMIT ?",
-            (*self.HUMAN_ACTORS, limit),
+            (limit,),
         ) as cur:
             return [dict(r) async for r in cur]
 
     async def accept_unreviewed_changes(self, *, limit: int) -> int:
-        """Accept the newest ``limit`` unreviewed key changes in one statement; returns how many."""
+        """Accept the newest ``limit`` unreviewed agent changes at once; returns how many."""
         conn = self._require_conn()
-        marks = ",".join("?" * len(self.HUMAN_ACTORS))
         cur = await conn.execute(
             "UPDATE item_changes SET reviewed_at = ?, review_state = 'accepted' WHERE id IN ("
             "SELECT id FROM item_changes WHERE reviewed_at IS NULL AND diff IS NOT NULL "
-            f"AND actor_prefix NOT IN ({marks}) ORDER BY id DESC LIMIT ?)",
-            (datetime.now(UTC).isoformat(), *self.HUMAN_ACTORS, limit),
+            "AND by_agent = 1 ORDER BY id DESC LIMIT ?)",
+            (datetime.now(UTC).isoformat(), limit),
         )
         return cur.rowcount
 
     async def count_unreviewed_changes(self) -> int:
         conn = self._require_conn()
-        marks = ",".join("?" * len(self.HUMAN_ACTORS))
         async with conn.execute(
             "SELECT COUNT(*) FROM item_changes WHERE reviewed_at IS NULL AND diff IS NOT NULL "
-            f"AND actor_prefix NOT IN ({marks})",
-            self.HUMAN_ACTORS,
+            "AND by_agent = 1"
         ) as cur:
             row = await cur.fetchone()
         return int(row[0]) if row else 0

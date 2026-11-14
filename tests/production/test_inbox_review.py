@@ -14,8 +14,12 @@ from tests.web.conftest import client  # noqa: F401
 HEADERS = {"X-Requested-With": "NotesMCP"}
 
 
-def _agent(client: TestClient, label: str = "claude-laptop") -> dict[str, str]:  # noqa: F811
-    token = asyncio.run(ak.mint(client.app.state.service.cache, label=label, scope="write")).token
+def _agent(
+    client: TestClient,  # noqa: F811
+    label: str = "claude-laptop",
+    scope: str = "write",
+) -> dict[str, str]:
+    token = asyncio.run(ak.mint(client.app.state.service.cache, label=label, scope=scope)).token
     return {**HEADERS, "Authorization": f"Bearer {token}"}
 
 
@@ -150,15 +154,81 @@ def test_accept_all_clears_every_pending_change(client: TestClient) -> None:  # 
     assert _changes(client) == []
 
 
-@pytest.mark.parametrize("op_path", ["accept", "revert"])
+@pytest.mark.parametrize("op_path", ["{id}/accept", "{id}/revert", "accept-all"])
 def test_a_read_only_key_cannot_review(client: TestClient, op_path: str) -> None:  # noqa: F811
     item = _make(client)
     client.patch(f"/api/v1/items/{item}", json={"title": "x"}, headers=_agent(client))
     (change,) = _changes(client)
-    token = asyncio.run(ak.mint(client.app.state.service.cache, label="viewer", scope="read")).token
-    reader = {**HEADERS, "Authorization": f"Bearer {token}"}
-    r = client.post(f"/api/v1/inbox/changes/{change['id']}/{op_path}", json={}, headers=reader)
+    reader = _agent(client, "viewer", scope="read")
+    path = "/api/v1/inbox/changes/" + op_path.format(id=change["id"])
+    r = client.post(path, json={}, headers=reader)
+    assert r.status_code == 403 and r.json()["code"] == "insufficient_scope"
+    assert [c["id"] for c in _changes(client)] == [change["id"]]
+    assert _item(client, item)["title"] == "x"
+
+
+@pytest.mark.parametrize("scope", ["write", "admin"])
+@pytest.mark.parametrize("op_path", ["accept", "revert"])
+def test_an_agent_cannot_review_its_own_change(
+    client: TestClient,  # noqa: F811
+    op_path: str,
+    scope: str,
+) -> None:
+    item = _make(client, "Original")
+    agent = _agent(client, scope=scope)
+    client.patch(f"/api/v1/items/{item}", json={"title": "agent edit"}, headers=agent)
+    (change,) = _changes(client)
+    r = client.post(f"/api/v1/inbox/changes/{change['id']}/{op_path}", json={}, headers=agent)
     assert r.status_code == 403
+    assert r.json()["code"] == "review_not_allowed"
+    assert "can't review its own changes" in r.json()["message"]
+    assert [c["id"] for c in _changes(client)] == [change["id"]]
+    assert _item(client, item)["title"] == "agent edit"
+
+
+@pytest.mark.parametrize("op_path", ["accept", "revert"])
+def test_another_write_agent_cannot_review_an_agents_change(
+    client: TestClient,  # noqa: F811
+    op_path: str,
+) -> None:
+    item = _make(client, "Original")
+    client.patch(f"/api/v1/items/{item}", json={"title": "agent edit"}, headers=_agent(client))
+    (change,) = _changes(client)
+    other = _agent(client, "other-agent")
+    r = client.post(f"/api/v1/inbox/changes/{change['id']}/{op_path}", json={}, headers=other)
+    assert r.status_code == 403 and r.json()["code"] == "review_not_allowed"
+    assert [c["id"] for c in _changes(client)] == [change["id"]]
+
+
+def test_an_admin_key_that_is_not_the_author_can_review(client: TestClient) -> None:  # noqa: F811
+    item = _make(client, "Original")
+    client.patch(f"/api/v1/items/{item}", json={"title": "agent edit"}, headers=_agent(client))
+    (change,) = _changes(client)
+    admin = _agent(client, "owner-admin", scope="admin")
+    r = client.post(f"/api/v1/inbox/changes/{change['id']}/revert", json={}, headers=admin)
+    assert r.status_code == 200
+    assert _item(client, item)["title"] == "Original"
+
+
+def test_any_write_key_can_still_accept_a_dashboard_change(client: TestClient) -> None:  # noqa: F811
+    item = _make(client, "Original")
+    client.patch(f"/api/v1/items/{item}", json={"title": "mine"}, headers=HEADERS)
+    mine = next(
+        e for e in client.get("/api/v1/activity/feed").json()["events"] if e["op"] == "update_item"
+    )
+    r = client.post(f"/api/v1/inbox/changes/{mine['id']}/accept", json={}, headers=_agent(client))
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("scope", ["write", "admin"])
+def test_accept_all_is_refused_for_agent_keys(client: TestClient, scope: str) -> None:  # noqa: F811
+    agent = _agent(client, scope=scope)
+    other = _agent(client, "other-agent")
+    client.post("/api/v1/items", json={"title": "mine"}, headers=agent)
+    client.post("/api/v1/items", json={"title": "theirs"}, headers=other)
+    r = client.post("/api/v1/inbox/changes/accept-all", json={}, headers=agent)
+    assert r.status_code == 403 and r.json()["code"] == "review_not_allowed"
+    assert len(_changes(client)) == 2
 
 
 def test_connected_keys_report_changes_toolset_and_pending_reviews(client: TestClient) -> None:  # noqa: F811

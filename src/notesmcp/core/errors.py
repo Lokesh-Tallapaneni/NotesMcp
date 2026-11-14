@@ -94,6 +94,13 @@ class HeldByRuleError(NotesMCPError):
         super().__init__(message)
 
 
+class ReviewNotAllowedError(NotesMCPError):
+    """The caller may not accept or revert this change (for example, its own)."""
+
+    code = "review_not_allowed"
+    status = 403
+
+
 class ConfigError(NotesMCPError):
     """Required configuration is missing or invalid at startup."""
 
@@ -186,6 +193,7 @@ __all__ = [
     "NotesMCPError",
     "RateLimitFloorReached",
     "ReadOnlyError",
+    "ReviewNotAllowedError",
     "ToolError",
     "ValidationError",
 ]

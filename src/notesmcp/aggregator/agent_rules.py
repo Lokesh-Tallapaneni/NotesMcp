@@ -1,11 +1,11 @@
-"""The owner's switches for what agents (API-key callers) may change."""
+"""The owner's switches for what agents (agent-kind API keys) may change, and who may review."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from notesmcp.core.errors import HeldByRuleError
-from notesmcp.security.scope import current_actor, current_request_id
+from notesmcp.core.errors import HeldByRuleError, ReviewNotAllowedError
+from notesmcp.security.scope import current_actor, current_request_id, is_agent
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
@@ -20,12 +20,27 @@ RULES: dict[str, tuple[bool, str]] = {
     HOLD_DELETES: (False, "Hold deletes and archives by agents"),
     AGENTS_CREATE_NOTES: (True, "Let agents create local notes freely"),
 }
-_HUMANS = ("local", "system")
 
 
-def is_agent() -> bool:
+def ensure_may_review(change: dict[str, Any]) -> None:
+    """Refuse a review of an agent's change by its author, or by an agent key without admin."""
     actor = current_actor()
-    return actor is not None and actor.prefix not in _HUMANS
+    if not change["by_agent"] or actor is None or not is_agent(actor):
+        return
+    if actor.prefix == change["actor_prefix"]:
+        raise ReviewNotAllowedError("an agent can't review its own changes")
+    if actor.scope != "admin":
+        raise ReviewNotAllowedError(
+            "an agent's changes are reviewed by you, a person key or an admin key"
+        )
+
+
+def ensure_may_bulk_review() -> None:
+    """Accepting every pending change at once is for people, never for an agent key."""
+    if is_agent(current_actor()):
+        raise ReviewNotAllowedError(
+            "an agent can't accept changes in bulk; review them one by one instead"
+        )
 
 
 async def rule_values(cache: UnifiedCache) -> dict[str, bool]:
@@ -35,8 +50,9 @@ async def rule_values(cache: UnifiedCache) -> dict[str, bool]:
 
 
 async def guard(cache: UnifiedCache, op: str, *, item_id: str, synced: bool, is_note: bool) -> None:
-    """Refuse an agent's change when a rule says to; humans are never held."""
-    if not is_agent():
+    """Refuse an agent's change when a rule says to; people are never held."""
+    actor = current_actor()
+    if actor is None or not is_agent(actor):
         return
     rules = await rule_values(cache)
     broken: str | None = None
@@ -48,14 +64,13 @@ async def guard(cache: UnifiedCache, op: str, *, item_id: str, synced: bool, is_
         broken = HOLD_SYNCED_EDITS
     if broken is None:
         return
-    actor = current_actor()
-    assert actor is not None
     await cache.record_item_change(
         item_id=item_id,
         op=f"refused:{op}:rule",
         actor_prefix=actor.prefix,
         actor_label=actor.label,
         request_id=current_request_id(),
+        by_agent=True,
     )
     raise HeldByRuleError(
         broken,

@@ -53,10 +53,42 @@ def test_api_key_mint_list_revoke_cycle(authed_client: TestClient) -> None:
         {"label": "  "},
         {"label": "x", "scope": "root"},
         {"label": "x", "expires_days": 0},
+        {"label": "x", "kind": "robot"},
+        {"label": "x", "kind": ""},
     ],
 )
 def test_api_key_mint_rejects_bad_input(authed_client: TestClient, body: dict) -> None:
     assert authed_client.post("/api/v1/settings/api-keys", json=body).status_code == 422
+
+
+@pytest.mark.parametrize("kind", ["agent", "person"])
+def test_api_key_mint_records_the_kind(authed_client: TestClient, kind: str) -> None:
+    minted = authed_client.post("/api/v1/settings/api-keys", json={"label": "k", "kind": kind})
+    assert minted.status_code == 200 and minted.json()["kind"] == kind
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    assert key["kind"] == kind
+
+
+def test_api_key_kind_defaults_to_agent(authed_client: TestClient) -> None:
+    authed_client.post("/api/v1/settings/api-keys", json={"label": "k"})
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    assert key["kind"] == "agent"
+
+
+def test_the_html_key_form_mints_a_person_key_and_lists_its_kind(authed_client: TestClient) -> None:
+    page = authed_client.post(
+        "/settings/security/api-keys",
+        data={"label": "my-phone", "scope": "write", "kind": "person"},
+    )
+    assert page.status_code == 200 and "<td>person</td>" in page.text
+    (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
+    assert (key["label"], key["kind"]) == ("my-phone", "person")
+
+
+def test_the_html_key_form_rejects_an_unknown_kind(authed_client: TestClient) -> None:
+    page = authed_client.post("/settings/security/api-keys", data={"label": "x", "kind": "robot"})
+    assert page.status_code == 400 and "kind must be agent or person" in page.text
+    assert authed_client.get("/api/v1/settings/api-keys").json()["keys"] == []
 
 
 def test_revoking_an_unknown_key_is_404(authed_client: TestClient) -> None:

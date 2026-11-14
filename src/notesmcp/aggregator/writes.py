@@ -16,7 +16,7 @@ from notesmcp.aggregator._row import (
     row_to_project,
     row_to_tag,
 )
-from notesmcp.aggregator.agent_rules import guard
+from notesmcp.aggregator.agent_rules import ensure_may_review, guard
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
 from notesmcp.core.clock import Clock
@@ -49,7 +49,12 @@ from notesmcp.core.models import (
 )
 from notesmcp.core.relationships import Graph, Node, would_create_parent_cycle
 from notesmcp.core.wikilinks import extract_wikilink_titles
-from notesmcp.security.scope import current_actor, current_request_id, guard_methods
+from notesmcp.security.scope import (
+    current_actor,
+    current_request_id,
+    guard_methods,
+    is_agent,
+)
 
 if TYPE_CHECKING:
     from notesmcp.aggregator.sync import SyncCollaborator
@@ -204,6 +209,7 @@ async def _record_change(
         actor_prefix=actor.prefix if actor else "system",
         actor_label=actor.label if actor else "system",
         request_id=current_request_id(),
+        by_agent=is_agent(actor),
         diff=diff,
     )
 
@@ -606,6 +612,7 @@ class WritesCollaborator:
         change = await self._cache.get_change(change_id)
         if change is None:
             raise NotFoundError(f"change not found: {change_id}")
+        ensure_may_review(change)
         if change["reviewed_at"] is not None:
             raise ConflictError("this change was already reviewed")
         diff = json.loads(change["diff"]) if change["diff"] else None
@@ -629,6 +636,7 @@ class WritesCollaborator:
         change = await self._cache.get_change(change_id)
         if change is None:
             raise NotFoundError(f"change not found: {change_id}")
+        ensure_may_review(change)
         if not await self._cache.mark_change_reviewed(change_id, "accepted"):
             raise ConflictError("this change was already reviewed")
 

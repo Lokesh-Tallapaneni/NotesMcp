@@ -23,6 +23,7 @@ from notesmcp.core.errors import (
     NotConfiguredError,
     NotFoundError,
     ReadOnlyError,
+    ReviewNotAllowedError,
     ValidationError,
 )
 
@@ -67,6 +68,7 @@ ERROR_CODES: Final[dict[str, int]] = {
             AdapterError,
             ReadOnlyError,
             NotConfiguredError,
+            ReviewNotAllowedError,
         )
     },
     "not_aggregator": 400,

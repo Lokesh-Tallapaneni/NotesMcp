@@ -23,6 +23,7 @@ async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
             "label": k.label,
             "prefix": k.prefix,
             "scope": k.scope,
+            "kind": k.kind,
             "last_used_at": k.last_used_at,
             "expires_at": k.expires_at,
             "last_change": changes.get(k.prefix),

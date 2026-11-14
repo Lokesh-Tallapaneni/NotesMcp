@@ -88,6 +88,48 @@ async def test_settings_keys_refresh_live_but_never_over_what_you_are_typing(
     assert out["typing_kept"] == "half-typed" and out["second_hidden_while_typing"] is True
 
 
+def _kind_selector(server: Server) -> dict[str, object]:
+    out: dict[str, object] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings?tab=keys")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        kind = page.locator("#mint-kind")
+        kind.wait_for()
+        out["choices"] = kind.locator("label").all_inner_texts()
+        out["default"] = page.locator("#mint-kind input:checked").get_attribute("value")
+        out["smallest_px"] = page.evaluate(
+            "Math.min(...[...document.querySelectorAll('#mint-kind, #mint-kind *')]"
+            ".map(e => parseFloat(getComputedStyle(e).fontSize)))"
+        )
+        page.get_by_label("Person: an app you use yourself", exact=False).check()
+        page.fill("#mint-form input[name=label]", "my-phone")
+        page.get_by_role("button", name="Create key").click()
+        row = page.locator("tr", has_text="my-phone")
+        row.wait_for()
+        out["row_kind"] = row.locator("td").nth(2).inner_text()
+        out["api_kind"] = page.evaluate(
+            "fetch('/api/v1/settings/api-keys').then(r => r.json())"
+            ".then(d => d.keys.find(k => k.label === 'my-phone').kind)"
+        )
+        browser.close()
+    return out
+
+
+async def test_the_keys_tab_mints_a_person_key_from_the_kind_choice(
+    locked: Server,  # noqa: F811
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _kind_selector(locked))
+    assert out["choices"] == [
+        "Agent: an AI tool; its changes wait for your review",
+        "Person: an app you use yourself, like your phone; changes apply directly",
+    ]
+    assert out["default"] == "agent" and float(str(out["smallest_px"])) >= 12
+    assert out["row_kind"] == "Person" and out["api_kind"] == "person"
+
+
 def _data_pane(server: Server) -> dict[str, object]:
     out: dict[str, object] = {}
     with sync_api.sync_playwright() as pw:
