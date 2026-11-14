@@ -71,13 +71,18 @@ require_device() {
 
 cmd_devices() { adb devices -l; }
 
-# Wake and unlock if the keyguard is up. The unlock method is deliberately NOT in this repository: point
-# PHONE_UNLOCK_SCRIPT at a script outside it (it runs on the laptop, uses adb, and must leave the phone unlocked).
+# Wake and unlock if the keyguard is up, using scripts/unlock.sh (gitignored, never committed) or PHONE_UNLOCK_SCRIPT.
 ensure_unlocked() {
   adb shell "input keyevent KEYCODE_WAKEUP" >/dev/null 2>&1 || true
   sleep 1
   adb shell "dumpsys window | grep -m1 isKeyguardShowing" | grep -q true || return 0
-  [ -n "${PHONE_UNLOCK_SCRIPT:-}" ] && [ -f "$PHONE_UNLOCK_SCRIPT" ]     || die "the phone is locked. Unlock it, or set PHONE_UNLOCK_SCRIPT to a script (kept outside the repo) that unlocks it."
+  if [ -z "${PHONE_UNLOCK_SCRIPT:-}" ]; then   # default: scripts/unlock.sh (gitignored) in this checkout or the main one
+    local common; common="$(cd "$ROOT" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+    for c in "$ROOT/scripts/unlock.sh" "${common%/.git}/scripts/unlock.sh"; do
+      if [ -f "$c" ]; then PHONE_UNLOCK_SCRIPT="$c"; break; fi
+    done
+  fi
+  [ -n "${PHONE_UNLOCK_SCRIPT:-}" ] && [ -f "$PHONE_UNLOCK_SCRIPT" ]     || die "the phone is locked. Unlock it, or create scripts/unlock.sh (gitignored) or set PHONE_UNLOCK_SCRIPT."
   bash "$PHONE_UNLOCK_SCRIPT"
   adb shell "dumpsys window | grep -m1 isKeyguardShowing" | grep -q true && die "the phone is still locked after PHONE_UNLOCK_SCRIPT ran"
   return 0
@@ -99,7 +104,7 @@ cmd_install() {
   gradlew assembleDebug
   [ -f "$APK" ] || die "APK not found after build: $APK"
   local out
-  if ! out="$(with_dialogs adb install -r "$APK" 2>&1)"; then
+  if ! out="$(with_dialogs adb install -r -d "$APK" 2>&1)"; then
     echo "$out" >&2
     case "$out" in
       *INSTALL_FAILED_USER_RESTRICTED*)
@@ -171,8 +176,8 @@ cmd_test() {
   require_device
   ensure_unlocked
   gradlew assembleDebug assembleDebugAndroidTest
-  with_dialogs adb install -r "$APK" >/dev/null || die "could not install the app"
-  with_dialogs adb install -r "$ROOT/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null || die "could not install the test APK"
+  with_dialogs adb install -r -d "$APK" >/dev/null || die "could not install the app"
+  with_dialogs adb install -r -d "$ROOT/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null || die "could not install the test APK"
   allow_background_start
   mkdir -p "$ROOT/build/device-tests"
   local report="$ROOT/build/device-tests/instrument.txt" out

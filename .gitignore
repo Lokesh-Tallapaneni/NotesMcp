@@ -17,3 +17,6 @@ captures/
 .externalNativeBuild/
 .cxx/
 .DS_Store
+
+# Private helper scripts (phone unlock etc.): never committed
+scripts/
