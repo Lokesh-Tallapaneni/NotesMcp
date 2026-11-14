@@ -8,10 +8,12 @@ import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.ApiHealthDto
 import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.CommentRequestDto
+import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.data.remote.dto.CreateTagRequestDto
+import app.notesmcp.android.data.remote.dto.DependencyRequestDto
 import app.notesmcp.android.data.remote.dto.DoneRequestDto
 import app.notesmcp.android.data.remote.dto.DueRequestDto
 import app.notesmcp.android.data.remote.dto.GraphDto
@@ -22,6 +24,7 @@ import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
+import app.notesmcp.android.data.remote.dto.LinkRequestDto
 import app.notesmcp.android.data.remote.dto.ManageTagRequestDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.PaletteDto
@@ -105,6 +108,9 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun itemHistory(id: String): AppResult<HistoryDto> =
         client.get("api/v1/items/$id/history", mapOf("limit" to "50"), HistoryDto.serializer())
+
+    suspend fun itemComments(id: String): AppResult<CommentsDto> =
+        client.get("api/v1/items/$id/comments", mapOf("limit" to PAGE_SIZE.toString()), CommentsDto.serializer())
 
     suspend fun itemAttachments(id: String): AppResult<AttachmentsDto> =
         client.get("api/v1/items/$id/attachments", strategy = AttachmentsDto.serializer())
@@ -258,6 +264,19 @@ class NotesApi(private val client: ApiClient) {
     suspend fun deleteSavedView(id: String): AppResult<Unit> =
         client.delete("api/v1/saved-views/$id", JsonElement.serializer()).map { }
 
+    suspend fun addLink(fromId: String, toId: String): AppResult<Unit> =
+        postJson("links", LinkRequestDto.serializer(), LinkRequestDto(fromId, toId, LINK_REFERENCES))
+
+    suspend fun removeLink(fromId: String, toId: String): AppResult<Unit> =
+        postJson("links/remove", LinkRequestDto.serializer(), LinkRequestDto(fromId, toId, LINK_REFERENCES))
+
+    /** [blockerId] must be finished before [blockedId] can be. */
+    suspend fun addDependency(blockerId: String, blockedId: String): AppResult<Unit> =
+        postJson("dependencies/add", DependencyRequestDto.serializer(), DependencyRequestDto(blockerId, blockedId))
+
+    suspend fun removeDependency(blockerId: String, blockedId: String): AppResult<Unit> =
+        postJson("dependencies/remove", DependencyRequestDto.serializer(), DependencyRequestDto(blockerId, blockedId))
+
     private suspend fun action(path: String): AppResult<Unit> =
         client.post("api/v1/$path", strategy = JsonElement.serializer()).map { }
 
@@ -277,6 +296,7 @@ class NotesApi(private val client: ApiClient) {
 
     companion object {
         const val PAGE_SIZE = 50
+        private const val LINK_REFERENCES = "references"
         const val NOTES_PAGE = 100
         const val SEARCH_PAGE = 50
     }

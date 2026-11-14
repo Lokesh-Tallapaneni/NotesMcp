@@ -34,7 +34,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /** Which action sheet is open; the sheets are drawn by the screen, outside the scrolling list. */
-enum class ItemSheet { NONE, SNOOZE, MORE, DUE, EDIT }
+enum class ItemSheet { NONE, SNOOZE, MORE, DUE, EDIT, PICK_LINK, PICK_WAITS, COMMENT }
 
 /** When "now" is, and which zone the server's day is in, for the snooze and due-date choices. */
 data class ClockContext(val now: Instant, val zone: ZoneId)
@@ -160,6 +160,8 @@ private fun ActionSheets(
     BottomSheet(visible = sheet == ItemSheet.MORE, onDismiss = close) {
         SheetTitle(stringResource(R.string.action_more))
         ChoiceButton(stringResource(R.string.action_edit)) { open(ItemSheet.EDIT) }
+        ChoiceButton(stringResource(R.string.item_add_link)) { open(ItemSheet.PICK_LINK) }
+        if (detail.isTask) ChoiceButton(stringResource(R.string.item_add_dependency)) { open(ItemSheet.PICK_WAITS) }
         ChoiceButton(stringResource(if (state.pinned) R.string.action_unpin else R.string.action_pin)) {
             choose(if (state.pinned) ItemAction.Unpin else ItemAction.Pin)
         }

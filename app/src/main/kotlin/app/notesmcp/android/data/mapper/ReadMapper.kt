@@ -4,7 +4,9 @@ import app.notesmcp.android.data.remote.dto.ActivityEventDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.ChangeEventDto
+import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
+import app.notesmcp.android.data.remote.dto.HistoryDto
 import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
@@ -30,6 +32,7 @@ import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
 import app.notesmcp.android.domain.model.Inbox
 import app.notesmcp.android.domain.model.Insights
+import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.LinkInfo
@@ -267,3 +270,8 @@ fun SavedViewsDto.toViews(): List<SavedView> = views.map { view ->
     val state = view.state.mapValues { (_, value) -> (value as? JsonPrimitive)?.content.orEmpty() }
     SavedView(view.id, view.name, SavedViews.queryOf(state))
 }
+
+fun CommentsDto.toComments(): List<ItemComment> =
+    comments.map { ItemComment(it.author.ifBlank { it.actor }, it.body, it.createdAt) }
+
+fun HistoryDto.toChanges(): List<ChangeInfo> = changes.map { ChangeInfo(it.op, it.actor, it.at) }

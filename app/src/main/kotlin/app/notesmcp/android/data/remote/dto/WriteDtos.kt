@@ -63,3 +63,16 @@ data class ManageTagRequestDto(
     val name: String,
     @SerialName("new_name") val newName: String? = null
 )
+
+@Serializable
+data class LinkRequestDto(
+    @SerialName("from_item_id") val fromItemId: String,
+    @SerialName("to_item_id") val toItemId: String,
+    @SerialName("link_type") val linkType: String
+)
+
+@Serializable
+data class DependencyRequestDto(
+    @SerialName("blocker_id") val blockerId: String,
+    @SerialName("blocked_id") val blockedId: String
+)

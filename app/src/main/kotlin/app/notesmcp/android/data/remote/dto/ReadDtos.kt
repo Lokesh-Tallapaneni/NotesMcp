@@ -265,3 +265,15 @@ data class SavedViewDto(val id: String, val name: String, val state: Map<String,
 
 @Serializable
 data class SavedViewsDto(val views: List<SavedViewDto> = emptyList())
+
+/** Comments exist only on items from connected sources; every field is optional because sources differ. */
+@Serializable
+data class CommentDto(
+    val body: String = "",
+    val author: String = "",
+    val actor: String = "",
+    @SerialName("created_at") val createdAt: String = ""
+)
+
+@Serializable
+data class CommentsDto(val comments: List<CommentDto> = emptyList())

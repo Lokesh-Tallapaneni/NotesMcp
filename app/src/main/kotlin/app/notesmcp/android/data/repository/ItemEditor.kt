@@ -21,7 +21,7 @@ class DefaultItemEditor(
     private val afterWrite: suspend (itemId: String, action: ItemAction) -> Unit
 ) : ItemEditor {
     override suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean): AppResult<Unit> {
-        val refusal = refusal(itemId) ?: invalid(action)
+        val refusal = refusal(itemId) ?: invalid(itemId, action)
         if (refusal != null) return AppResult.Failure(refusal)
         val result = send(itemId, action)
         // A failed call changed nothing on the server, so the saved copies stay as they are.
@@ -36,9 +36,12 @@ class DefaultItemEditor(
         else -> null
     }
 
-    private fun invalid(action: ItemAction): AppError? = when {
+    private fun invalid(itemId: String, action: ItemAction): AppError? = when {
         action is ItemAction.Rename && action.title.isBlank() -> AppError.Validation("title", "must not be empty")
         action is ItemAction.Comment && action.body.isBlank() -> AppError.Validation("body", "must not be empty")
+        action is ItemAction.AddLink && action.toId == itemId -> AppError.Validation("link", "cannot link to itself")
+        action is ItemAction.AddWaitsOn && action.blockerId == itemId ->
+            AppError.Validation("dependency", "cannot wait on itself")
         else -> null
     }
 
@@ -65,5 +68,9 @@ class DefaultItemEditor(
         is ItemAction.SetDue -> api.editItem(itemId, ItemPatchDto(due = action.due))
         ItemAction.ClearDue -> api.editItem(itemId, ItemPatchDto(clearDue = true))
         is ItemAction.Comment -> api.addComment(itemId, action.body)
+        is ItemAction.AddLink -> api.addLink(itemId, action.toId)
+        is ItemAction.RemoveLink -> api.removeLink(itemId, action.toId)
+        is ItemAction.AddWaitsOn -> api.addDependency(action.blockerId, itemId)
+        is ItemAction.RemoveWaitsOn -> api.removeDependency(action.blockerId, itemId)
     }
 }

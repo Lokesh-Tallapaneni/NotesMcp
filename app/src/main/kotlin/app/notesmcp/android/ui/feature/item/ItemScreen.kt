@@ -18,6 +18,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.model.ChangeInfo
+import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.LinkInfo
 import app.notesmcp.android.domain.model.Priority
@@ -30,6 +33,7 @@ import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.common.toItemStatus
@@ -44,12 +48,17 @@ import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.projects.NameDialog
+import app.notesmcp.android.ui.feature.search.SearchViewModel
 
 /** Opens an item (task or note) and everything around it: status, body, details, relations and links. */
 @Composable
 fun ItemRoute(
     viewModel: ResourceViewModel<ItemDetail>,
     actions: ItemActionsViewModel,
+    history: ResourceViewModel<List<ChangeInfo>>,
+    comments: ResourceViewModel<List<ItemComment>>,
+    picker: SearchViewModel,
     clock: () -> ClockContext,
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
@@ -59,6 +68,21 @@ fun ItemRoute(
     val actionState by actions.state.collectAsStateWithLifecycle()
     val resource by viewModel.state.collectAsStateWithLifecycle()
     var sheet by rememberSaveable { mutableStateOf(ItemSheet.NONE) }
+    val historyState by history.state.collectAsStateWithLifecycle()
+    val commentState by comments.state.collectAsStateWithLifecycle()
+    val detail = (resource as? ResourceState.Content)?.value
+    val onProvider = detail != null && detail.source != "local"
+    WhileVisible(history) { history.keepFresh() }
+    WhileVisible(onProvider) { if (onProvider) comments.keepFresh() }
+    val extras = ItemExtras(
+        history = (historyState as? ResourceState.Content)?.value.orEmpty(),
+        comments = if (onProvider) (commentState as? ResourceState.Content)?.value.orEmpty() else null,
+        canEdit = actionState.canWrite && actionState.online && !actionState.busy,
+        onExplain = { actions.onEvent(ItemActionsEvent.TappedUnavailable) },
+        onRemoveLink = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveLink(it))) },
+        onRemoveWait = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveWaitsOn(it))) },
+        onAddComment = { sheet = ItemSheet.COMMENT }
+    )
     Box(modifier) {
         ResourceRoute(
             viewModel = viewModel,
@@ -66,12 +90,13 @@ fun ItemRoute(
             onBack = onBack,
             subtitle = { null }
         ) { detail ->
-            itemContent(detail, onOpenItem, onOpenProject) {
+            itemContent(detail, onOpenItem, onOpenProject, extras) {
                 ItemActionBar(detail, actionState, actions::onEvent, onOpenSheet = { sheet = it })
             }
         }
-        (resource as? ResourceState.Content)?.value?.let { detail ->
-            ItemActionSheets(detail, actionState, clock(), sheet, { sheet = it }, actions::onEvent)
+        detail?.let {
+            ItemActionSheets(it, actionState, clock(), sheet, { next -> sheet = next }, actions::onEvent)
+            ItemPickers(it, sheet, picker, { next -> sheet = next }, actions::onEvent)
         }
         ActionToast(actionState.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
     }
@@ -81,6 +106,7 @@ fun LazyListScope.itemContent(
     detail: ItemDetail,
     onOpenItem: (String) -> Unit,
     onOpenProject: (String) -> Unit,
+    extras: ItemExtras,
     actionBar: @Composable () -> Unit = {}
 ) {
     item(key = "headline", contentType = "headline") { Headline(detail) }
@@ -107,10 +133,12 @@ fun LazyListScope.itemContent(
         }
     }
     related("children", R.string.item_subtasks, detail.children, onOpenItem)
-    related("waits", R.string.item_waits_on, detail.waitsOn, onOpenItem)
+    related("waits", R.string.item_waits_on, detail.waitsOn, onOpenItem, extras, extras.onRemoveWait)
     related("holds", R.string.item_holds_up, detail.holdsUp, onOpenItem)
-    links("links", R.string.item_links, detail.links, onOpenItem)
+    links("links", R.string.item_links, detail.links, onOpenItem, extras, extras.onRemoveLink)
     links("backlinks", R.string.item_linked_from, detail.backlinks, onOpenItem)
+    commentsSection(extras)
+    historySection(extras.history)
     detail.lastChange?.let { change ->
         item(key = "last-change") {
             MutedText(stringResource(R.string.item_last_change, change.actor, opLabel(change.op), dateTime(change.at)))
@@ -187,45 +215,100 @@ internal fun Priority.labelRes(): Int = when (this) {
     Priority.LOW -> R.string.priority_low
 }
 
-private fun LazyListScope.related(key: String, title: Int, items: List<RelatedItem>, onOpen: (String) -> Unit) {
+private fun LazyListScope.related(
+    key: String,
+    title: Int,
+    items: List<RelatedItem>,
+    onOpen: (String) -> Unit,
+    extras: ItemExtras? = null,
+    onRemove: ((String) -> Unit)? = null
+) {
     if (items.isEmpty()) return
     item(key = "$key-title") { SectionHeader(stringResource(title), count = items.size.toString()) }
     items(items.size, key = { "$key-${items[it].id}" }, contentType = { "related" }) { index ->
         val related = items[index]
-        ListRow(
-            RowContent(
-                title = related.title,
-                status = when {
-                    related.done -> ItemStatus.DONE
-                    related.status == TaskStatus.WAITING -> ItemStatus.WAITING
-                    related.status == TaskStatus.OVERDUE -> ItemStatus.OVERDUE
-                    else -> ItemStatus.OPEN
-                },
-                source = related.source,
-                done = related.done
-            ),
-            { onOpen(related.id) },
-            Modifier.padding(horizontal = Spacing.md)
+        val content = RowContent(
+            title = related.title,
+            status = when {
+                related.done -> ItemStatus.DONE
+                related.status == TaskStatus.WAITING -> ItemStatus.WAITING
+                related.status == TaskStatus.OVERDUE -> ItemStatus.OVERDUE
+                else -> ItemStatus.OPEN
+            },
+            source = related.source,
+            done = related.done
         )
+        if (extras != null && onRemove != null) {
+            RemovableRow(content, { onOpen(related.id) }, extras) { onRemove(related.id) }
+        } else {
+            ListRow(content, { onOpen(related.id) }, Modifier.padding(horizontal = Spacing.md))
+        }
     }
 }
 
-private fun LazyListScope.links(key: String, title: Int, items: List<LinkInfo>, onOpen: (String) -> Unit) {
+private fun LazyListScope.links(
+    key: String,
+    title: Int,
+    items: List<LinkInfo>,
+    onOpen: (String) -> Unit,
+    extras: ItemExtras? = null,
+    onRemove: ((String) -> Unit)? = null
+) {
     if (items.isEmpty()) return
     item(key = "$key-title") { SectionHeader(stringResource(title), count = items.size.toString()) }
     items(items.size, key = { "$key-${items[it].id}-${items[it].type}" }, contentType = { "link" }) { index ->
         val link = items[index]
-        ListRow(
-            RowContent(
-                link.title,
-                ItemStatus.NOTE,
-                listOf(link.type.replace('_', ' ')).filter {
-                    it.isNotBlank()
-                },
-                source = link.source
-            ),
-            { onOpen(link.id) },
-            Modifier.padding(horizontal = Spacing.md)
+        val content = RowContent(
+            link.title,
+            ItemStatus.NOTE,
+            listOf(link.type.replace('_', ' ')).filter { it.isNotBlank() },
+            source = link.source
+        )
+        if (extras != null && onRemove != null) {
+            RemovableRow(content, { onOpen(link.id) }, extras) { onRemove(link.id) }
+        } else {
+            ListRow(content, { onOpen(link.id) }, Modifier.padding(horizontal = Spacing.md))
+        }
+    }
+}
+
+/** The item picker and the comment box, opened from the More sheet and the Comments section. */
+@Composable
+private fun ItemPickers(
+    detail: ItemDetail,
+    sheet: ItemSheet,
+    picker: SearchViewModel,
+    open: (ItemSheet) -> Unit,
+    onEvent: (ItemActionsEvent) -> Unit
+) {
+    val close = { open(ItemSheet.NONE) }
+    val pick = { action: ItemAction ->
+        close()
+        onEvent(ItemActionsEvent.Run(action))
+    }
+    ItemPickerSheet(
+        visible = sheet == ItemSheet.PICK_LINK,
+        title = stringResource(R.string.item_add_link),
+        search = picker,
+        excludeId = detail.id,
+        onPick = { pick(ItemAction.AddLink(it)) },
+        onClose = close
+    )
+    ItemPickerSheet(
+        visible = sheet == ItemSheet.PICK_WAITS,
+        title = stringResource(R.string.item_add_dependency),
+        search = picker,
+        excludeId = detail.id,
+        onPick = { pick(ItemAction.AddWaitsOn(it)) },
+        onClose = close
+    )
+    if (sheet == ItemSheet.COMMENT) {
+        NameDialog(
+            title = stringResource(R.string.item_add_comment),
+            label = stringResource(R.string.item_comment_label),
+            initial = "",
+            onSave = { pick(ItemAction.Comment(it)) },
+            onDismiss = close
         )
     }
 }

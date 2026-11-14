@@ -8,6 +8,8 @@ import app.notesmcp.android.data.local.ItemDao
 import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.mapper.insights
 import app.notesmcp.android.data.mapper.overview
+import app.notesmcp.android.data.mapper.toChanges
+import app.notesmcp.android.data.mapper.toComments
 import app.notesmcp.android.data.mapper.toDetail
 import app.notesmcp.android.data.mapper.toEntry
 import app.notesmcp.android.data.mapper.toExtras
@@ -21,7 +23,9 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
+import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
+import app.notesmcp.android.data.remote.dto.HistoryDto
 import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.InsightsRawDto
 import app.notesmcp.android.data.remote.dto.ItemDto
@@ -36,10 +40,12 @@ import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.ChangeEntry
+import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.Inbox
 import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.Insights
+import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.ProjectDetail
@@ -86,6 +92,12 @@ class ReadRepository(
 
     fun pins(): Resource<Set<String>> =
         resource("pins", PinsDto.serializer(), { api.pins() }) { it.ids.toSet() }
+
+    fun itemHistory(id: String): Resource<List<ChangeInfo>> =
+        resource("history:$id", HistoryDto.serializer(), { api.itemHistory(id) }, HistoryDto::toChanges)
+
+    fun itemComments(id: String): Resource<List<ItemComment>> =
+        resource("comments:$id", CommentsDto.serializer(), { api.itemComments(id) }, CommentsDto::toComments)
 
     /** Notes with the pinned ones marked, for the Notes screen. */
     fun notesWithPins(): Resource<List<NoteSummary>> =

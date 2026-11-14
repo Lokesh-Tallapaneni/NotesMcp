@@ -140,4 +140,37 @@ class ItemEditorTest {
         reply(400, Fixtures.load("error_400_read_only_comment"))
         assertEquals(AppError.ReadOnlyItem, editor.perform("item1", ItemAction.Comment("hi")).errorOrNull())
     }
+
+    @Test
+    fun `a link goes from this item to the chosen one and a dependency makes this item wait`() = runTest {
+        reply(200, Fixtures.load("links_add"))
+        reply(200, "{\"ok\": true}")
+        assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddLink("other")))
+        assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddWaitsOn("blocker")))
+        val link = server.takeRequest()
+        assertEquals("/api/v1/links", link.path)
+        assertEquals("""{"from_item_id":"me","to_item_id":"other","link_type":"references"}""", link.body.readUtf8())
+        val dependency = server.takeRequest()
+        assertEquals("/api/v1/dependencies/add", dependency.path)
+        assertEquals("""{"blocker_id":"blocker","blocked_id":"me"}""", dependency.body.readUtf8())
+    }
+
+    @Test
+    fun `removing a link or a dependency uses the remove calls`() = runTest {
+        reply(200, "{\"ok\": true}")
+        reply(200, "{\"ok\": true}")
+        editor.perform("me", ItemAction.RemoveLink("other"))
+        editor.perform("me", ItemAction.RemoveWaitsOn("blocker"))
+        assertEquals("/api/v1/links/remove", server.takeRequest().path)
+        assertEquals("/api/v1/dependencies/remove", server.takeRequest().path)
+    }
+
+    @Test
+    fun `a cycle is reported and linking an item to itself is refused before any request`() = runTest {
+        reply(409, Fixtures.load("error_409_cycle"))
+        assertEquals(AppError.Cycle, editor.perform("me", ItemAction.AddWaitsOn("blocker")).errorOrNull())
+        assertTrue(editor.perform("me", ItemAction.AddLink("me")).errorOrNull() is AppError.Validation)
+        assertTrue(editor.perform("me", ItemAction.AddWaitsOn("me")).errorOrNull() is AppError.Validation)
+        assertEquals(1, server.requestCount)
+    }
 }

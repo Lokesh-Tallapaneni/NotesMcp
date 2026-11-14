@@ -34,6 +34,16 @@ sealed interface ItemAction {
     data object ClearDue : ItemAction
 
     data class Comment(val body: String) : ItemAction
+
+    /** This item points at [toId] (a "references" link). */
+    data class AddLink(val toId: String) : ItemAction
+
+    data class RemoveLink(val toId: String) : ItemAction
+
+    /** This item can only be finished after [blockerId]. */
+    data class AddWaitsOn(val blockerId: String) : ItemAction
+
+    data class RemoveWaitsOn(val blockerId: String) : ItemAction
 }
 
 /** Whether the Notes list can look different after this action. */

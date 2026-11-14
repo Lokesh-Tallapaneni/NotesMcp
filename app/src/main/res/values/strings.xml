@@ -423,4 +423,16 @@
     <string name="tasks_due_this_week">This week</string>
     <string name="tasks_due_later">Later</string>
     <string name="tasks_due_none">No date</string>
+    <string name="notice_done_added">Added.</string>
+    <string name="notice_done_removed">Removed.</string>
+    <string name="action_remove">Remove</string>
+    <string name="item_history">History</string>
+    <string name="item_comments">Comments</string>
+    <string name="item_add_comment">Add a comment</string>
+    <string name="item_comment_label">Comment</string>
+    <string name="item_add_link">Add a link</string>
+    <string name="item_add_dependency">Add a dependency</string>
+    <string name="picker_placeholder">Search your items</string>
+    <string name="picker_hint">Type to find the item.</string>
+    <string name="picker_none">Nothing matches.</string>
 </resources>

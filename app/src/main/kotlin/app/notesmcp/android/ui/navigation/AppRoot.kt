@@ -220,6 +220,9 @@ private fun DetailScreen(
                     key = "item-actions:$scope:${route.id}",
                     factory = container.itemActionsFactory(route.id)
                 ),
+                history = resourceModel("history:${route.id}", scope, container, reads.itemHistory(route.id)),
+                comments = resourceModel("comments:${route.id}", scope, container, reads.itemComments(route.id)),
+                picker = viewModel(key = "picker:$scope:${route.id}", factory = container.searchFactory()),
                 clock = { container.serverClock() },
                 onBack = onBack,
                 onOpenItem = { onOpen(DetailRoute.Item(it)) },
