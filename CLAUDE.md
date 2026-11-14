@@ -119,7 +119,7 @@ Constructor injection only. A class receives what it needs; it never reaches for
 
 ## 5. Error handling
 
-- One error model: `sealed interface AppError` with cases that match the spec's table: `Offline`, `ServerUnreachable`, `Unauthorized`, `Forbidden(neededScope)`, `NotFound`, `Conflict(message)`, `Validation(field, reason)`, `RateLimited(retryAfter)`, `Server(code)`, `Unknown(cause)`. Mapped from HTTP and exceptions in exactly one place (`data.remote`).
+- One error model: `sealed interface AppError` with the cases of the spec's Appendix D (error handling table): `Offline`, `ServerUnreachable`, `Unauthorized`, `Forbidden(needed, actual)`, `HeldByRule(rule)`, `ReadOnlyItem`, `NotFound`, `RouteMissing`, `Conflict(message)`, `Blocked(blockerIds)`, `Cycle`, `Validation(field, reason)`, `TooLarge(limit)`, `RateLimited(retryAfter)`, `Server(code)`, `Unknown(cause)`. A 403 is not always about scope and a 404 is not always "gone", so map by the body's `code` first. Mapped from HTTP and exceptions in exactly one place (`data.remote`).
 - Actions return `AppResult<T>` (`Success`/`Failure(AppError)`); they do not throw for expected failures. Exceptions are for bugs.
 - **MUST NOT** catch `Throwable`/`Exception` just to hide it. Catch the narrowest type, log once at the boundary where it is first handled, then translate or rethrow. Always preserve the cause.
 - **CancellationException MUST be rethrown**, never swallowed, in every `try/catch` inside a coroutine.
