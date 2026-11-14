@@ -17,11 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
+import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -68,10 +70,14 @@ fun ListRow(
     )
     TouchTarget(
         onClick,
-        modifier.fillMaxWidth(),
+        modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            contentDescription = content.speakable
+            this.selected = selected
+        },
         role = Role.Button,
         interactionSource = source,
-        onLongClick = onLongClick
+        onLongClick = onLongClick,
+        onLongClickLabel = if (onLongClick != null) stringResource(R.string.a11y_select) else null
     ) {
         Row(
             Modifier
@@ -79,11 +85,7 @@ fun ListRow(
                 .heightIn(min = Sizes.listRow)
                 .background(tint)
                 .divider(colors.line)
-                .padding(horizontal = Spacing.xs, vertical = Spacing.sm)
-                .semantics(mergeDescendants = true) {
-                    contentDescription = content.speakable
-                    this.selected = selected
-                },
+                .padding(horizontal = Spacing.xs, vertical = Spacing.sm),
             horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {

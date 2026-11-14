@@ -435,4 +435,5 @@
     <string name="picker_placeholder">Search your items</string>
     <string name="picker_hint">Type to find the item.</string>
     <string name="picker_none">Nothing matches.</string>
+    <string name="a11y_select">Select</string>
 </resources>

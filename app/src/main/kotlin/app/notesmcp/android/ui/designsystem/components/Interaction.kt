@@ -60,6 +60,7 @@ fun TouchTarget(
     role: Role = Role.Button,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     content: @Composable () -> Unit
 ) {
     Box(
@@ -72,7 +73,8 @@ fun TouchTarget(
                 enabled = enabled,
                 role = role,
                 onClick = onClick,
-                onLongClick = onLongClick
+                onLongClick = onLongClick,
+                onLongClickLabel = onLongClickLabel
             )
             .semantics { if (!enabled) disabled() },
         contentAlignment = Alignment.Center

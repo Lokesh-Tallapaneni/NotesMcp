@@ -243,6 +243,7 @@ class AppContainer(context: Context) {
     /** After an edit the changed item and every list that shows it are re-read, so nothing shows the old state. */
     private suspend fun refreshAfterEdit(itemId: String, action: ItemAction) {
         readRepository.item(itemId).refresh()
+        readRepository.itemHistory(itemId).refresh()
         taskRepository.refresh()
         todayRepository.refresh()
         countsRepository.refresh()
