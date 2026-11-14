@@ -7,14 +7,14 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** The recency groups of the Notes list (spec 9.4). */
-enum class NoteGroup { TODAY, THIS_WEEK, EARLIER }
+enum class NoteGroup { PINNED, TODAY, THIS_WEEK, EARLIER }
 
 private const val WEEK_DAYS = 7L
 
 object NoteGroups {
     /** Non-empty groups in order. A note whose time cannot be read goes to Earlier rather than vanishing. */
     fun group(notes: List<NoteSummary>, today: LocalDate): List<Pair<NoteGroup, List<NoteSummary>>> {
-        val grouped = notes.groupBy { groupOf(it, today) }
+        val grouped = notes.groupBy { if (it.pinned) NoteGroup.PINNED else groupOf(it, today) }
         return NoteGroup.entries.mapNotNull { group -> grouped[group]?.let { group to it } }
     }
 

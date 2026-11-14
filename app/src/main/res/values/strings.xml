@@ -364,4 +364,5 @@
     </plurals>
     <string name="batch_partial">%1$d updated, %2$d not. %3$s</string>
     <string name="batch_priority">Priority</string>
+    <string name="notes_group_pinned">Pinned</string>
 </resources>

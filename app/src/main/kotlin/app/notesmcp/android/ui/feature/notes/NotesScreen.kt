@@ -69,6 +69,7 @@ fun LazyListScope.notesContent(
 }
 
 private fun NoteGroup.label(): Int = when (this) {
+    NoteGroup.PINNED -> R.string.notes_group_pinned
     NoteGroup.TODAY -> R.string.notes_group_today
     NoteGroup.THIS_WEEK -> R.string.notes_group_week
     NoteGroup.EARLIER -> R.string.notes_group_earlier

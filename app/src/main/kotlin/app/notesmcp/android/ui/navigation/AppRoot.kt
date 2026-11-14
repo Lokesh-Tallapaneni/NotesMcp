@@ -275,7 +275,7 @@ private fun TopLevelScreen(
             SearchRoute(vm, onJump)
         }
         Destination.NOTES -> NotesRoute(
-            resourceModel("notes", scope, container, reads.notes()),
+            resourceModel("notes", scope, container, reads.notesWithPins()),
             serverToday,
             openItem
         )

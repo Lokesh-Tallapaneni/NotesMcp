@@ -73,6 +73,10 @@ class ReadRepository(
     fun pins(): Resource<Set<String>> =
         resource("pins", PinsDto.serializer(), { api.pins() }) { it.ids.toSet() }
 
+    /** Notes with the pinned ones marked, for the Notes screen. */
+    fun notesWithPins(): Resource<List<NoteSummary>> =
+        combineResources(notes(), pins()) { notes, pins -> notes.map { it.copy(pinned = it.id in pins) } }
+
     /** Notes, newest first; follows the server's cursor for up to 1,000 notes. */
     fun notes(): Resource<List<NoteSummary>> =
         resource("notes", ItemPageDto.serializer(), {

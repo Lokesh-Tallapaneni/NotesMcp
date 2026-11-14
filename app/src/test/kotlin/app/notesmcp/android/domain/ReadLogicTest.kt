@@ -25,6 +25,16 @@ class ReadLogicTest {
 
     // ---- Notes
     @Test
+    fun `pinned notes come first whatever their age`() {
+        val today = LocalDate.of(2026, 11, 14)
+        val old = note("old", "Old", "2026-01-01T09:00:00+00:00").copy(pinned = true)
+        val fresh = note("new", "New", "2026-11-14T09:00:00+00:00")
+        val groups = NoteGroups.group(listOf(fresh, old), today)
+        assertEquals(listOf(NoteGroup.PINNED, NoteGroup.TODAY), groups.map { it.first })
+        assertEquals(listOf("old"), groups.first().second.map { it.id })
+    }
+
+    @Test
     fun `notes group by how recently they changed`() {
         val notes = listOf(
             note("a", updatedAt = "2026-11-13T09:00:00+00:00"),

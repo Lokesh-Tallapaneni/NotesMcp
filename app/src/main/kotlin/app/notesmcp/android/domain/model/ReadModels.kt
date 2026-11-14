@@ -11,7 +11,9 @@ data class NoteSummary(
     val done: Boolean,
     val archived: Boolean,
     /** Created on this phone and not sent yet. */
-    val pending: Boolean = false
+    val pending: Boolean = false,
+    /** Pinned notes are listed first, whatever their age. */
+    val pinned: Boolean = false
 )
 
 data class ChangeInfo(val op: String, val actor: String, val at: String)
