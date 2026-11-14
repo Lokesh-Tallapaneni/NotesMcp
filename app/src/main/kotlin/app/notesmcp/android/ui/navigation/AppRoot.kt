@@ -252,6 +252,7 @@ private fun TopLevelScreen(
             val vm: TodayViewModel = viewModel(key = "today:$scope", factory = container.todayFactory())
             TodayRoute(
                 viewModel = vm,
+                extras = resourceModel("today-extras", scope, container, reads.todayExtras()),
                 batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
                 clock = { container.serverClock() },
                 onOpenItem = openItem

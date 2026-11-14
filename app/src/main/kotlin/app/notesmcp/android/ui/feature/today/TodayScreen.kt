@@ -25,9 +25,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.domain.model.TaskSummary
+import app.notesmcp.android.domain.model.TodayExtras
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
+import app.notesmcp.android.ui.common.ResourceState
+import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.itemCountText
 import app.notesmcp.android.ui.common.message
@@ -59,6 +62,7 @@ import java.util.Locale
 @Composable
 fun TodayRoute(
     viewModel: TodayViewModel,
+    extras: ResourceViewModel<TodayExtras>,
     batch: BatchActionsViewModel,
     clock: () -> ClockContext,
     onOpenItem: (String) -> Unit,
@@ -66,8 +70,11 @@ fun TodayRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
+    val extrasState by extras.state.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
-    TodayScreen(state, viewModel::onEvent, modifier, onOpenItem, batchState, batch::onEvent, clock)
+    WhileVisible(extras) { extras.keepFresh() }
+    val loaded = (extrasState as? ResourceState.Content)?.value
+    TodayScreen(state, viewModel::onEvent, modifier, onOpenItem, batchState, batch::onEvent, clock, loaded)
 }
 
 @Composable
@@ -78,7 +85,8 @@ fun TodayScreen(
     onOpenItem: (String) -> Unit = {},
     batch: BatchUiState = BatchUiState(),
     onBatch: (BatchEvent) -> Unit = {},
-    clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) }
+    clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
+    extras: TodayExtras? = null
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -103,7 +111,7 @@ fun TodayScreen(
                     item { FreshnessFooter(state.freshness) }
                 }
                 is TodayUiState.Content -> Refreshable(state.refreshing, onEvent) {
-                    contentItems(state, onEvent, onOpenItem, RowSelection(batch, onBatch) { sheet = it })
+                    contentItems(state, onEvent, onOpenItem, RowSelection(batch, onBatch) { sheet = it }, extras)
                 }
             }
             BatchToast(batch.notice, onBatch, Modifier.align(Alignment.BottomCenter))
@@ -127,7 +135,8 @@ private fun LazyListScope.contentItems(
     state: TodayUiState.Content,
     onEvent: (TodayUiEvent) -> Unit,
     onOpenItem: (String) -> Unit,
-    selection: RowSelection
+    selection: RowSelection,
+    extras: TodayExtras?
 ) {
     item(key = "header", contentType = "header") {
         if (selection.state.selecting) {
@@ -152,6 +161,7 @@ private fun LazyListScope.contentItems(
         }
     }
     sections(state, onOpenItem, selection)
+    extras?.let { todayExtraSections(it, onOpenItem) }
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
 }
 

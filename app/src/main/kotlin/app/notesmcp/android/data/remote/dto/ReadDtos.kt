@@ -218,3 +218,42 @@ data class PinsDto(val ids: List<String> = emptyList())
 /** Two answers saved together: the Insights screen needs project names as well as the counts. */
 @Serializable
 data class InsightsRawDto(val stats: StatsDto, val projects: ProjectListDto)
+
+/** The parts of `today/view` that sit beside the task lists: workload, the 14-day chart, the week, recent edits. */
+@Serializable
+data class TodayExtrasDto(
+    @SerialName("by_project") val byProject: List<ProjectLoadDto> = emptyList(),
+    @SerialName("created_per_day") val createdPerDay: Map<String, Int> = emptyMap(),
+    @SerialName("done_per_day") val donePerDay: Map<String, Int> = emptyMap(),
+    val week: WeekDto = WeekDto(),
+    val recent: List<RecentDto> = emptyList(),
+    @SerialName("pinned_notes") val pinnedNotes: List<PinnedNoteDto> = emptyList()
+)
+
+@Serializable
+data class ProjectLoadDto(
+    val project: String,
+    val open: Int = 0,
+    val overdue: Int = 0,
+    val waiting: Int = 0,
+    val done: Int = 0
+)
+
+@Serializable
+data class WeekDto(
+    val done: Int = 0,
+    @SerialName("done_last_week") val doneLastWeek: Int = 0,
+    val overdue: Int = 0,
+    val open: Int = 0
+)
+
+@Serializable
+data class RecentDto(
+    val kind: String = "",
+    @SerialName("item_id") val itemId: String,
+    val title: String,
+    val at: String = ""
+)
+
+@Serializable
+data class PinnedNoteDto(val id: String, val title: String, @SerialName("updated_at") val updatedAt: String = "")

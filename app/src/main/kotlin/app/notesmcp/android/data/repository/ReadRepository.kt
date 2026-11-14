@@ -10,6 +10,7 @@ import app.notesmcp.android.data.mapper.insights
 import app.notesmcp.android.data.mapper.overview
 import app.notesmcp.android.data.mapper.toDetail
 import app.notesmcp.android.data.mapper.toEntry
+import app.notesmcp.android.data.mapper.toExtras
 import app.notesmcp.android.data.mapper.toGraph
 import app.notesmcp.android.data.mapper.toInbox
 import app.notesmcp.android.data.mapper.toNoteSummary
@@ -30,6 +31,7 @@ import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
+import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.Graph
@@ -43,6 +45,7 @@ import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TodayContent
+import app.notesmcp.android.domain.model.TodayExtras
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -69,6 +72,10 @@ class ReadRepository(
 
     fun item(id: String): Resource<ItemDetail> =
         resource("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)
+
+    /** The workload table, chart, week numbers and recent edits that sit under the Today lists. */
+    fun todayExtras(): Resource<TodayExtras> =
+        resource("today-extras", TodayExtrasDto.serializer(), { api.todayExtras() }, TodayExtrasDto::toExtras)
 
     fun pins(): Resource<Set<String>> =
         resource("pins", PinsDto.serializer(), { api.pins() }) { it.ids.toSet() }

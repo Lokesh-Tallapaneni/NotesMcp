@@ -13,9 +13,12 @@ import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
+import app.notesmcp.android.data.remote.dto.TodayExtrasDto
+import app.notesmcp.android.domain.model.DayCount
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.model.WeekNumbers
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonNull
@@ -174,5 +177,18 @@ class ReadMapperTest {
         val result = insights(stats, ProjectListDto(emptyList()))
         assertEquals(stats.byProject.size, result.byProject.size)
         assertTrue(result.byProject.all { it.projectName.length == 6 })
+    }
+
+    @Test
+    fun `the today extras map workload week chart days recent and pinned notes`() {
+        val extras = parse("today_view", TodayExtrasDto.serializer()).toExtras()
+        val home = extras.byProject.first { it.project == "Home renovation" }
+        assertEquals(5, home.open)
+        assertEquals(3, home.waiting)
+        assertEquals(1f / 6f, home.progress, 0.0001f)
+        assertEquals(WeekNumbers(done = 4, doneLastWeek = 0, overdue = 3, open = 23), extras.week)
+        assertEquals(listOf(DayCount("2026-11-13", created = 33, done = 4)), extras.days)
+        assertEquals("Reading list", extras.recent.first().title)
+        assertEquals("Payments architecture", extras.pinned.first().title)
     }
 }

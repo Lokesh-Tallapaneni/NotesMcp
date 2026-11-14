@@ -40,6 +40,7 @@ import app.notesmcp.android.data.remote.dto.TagCreatedDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TodayDto
+import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.data.remote.dto.WhoamiDto
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.JsonElement
@@ -63,6 +64,9 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun today(): AppResult<TodayDto> =
         client.get("api/v1/today/view", strategy = TodayDto.serializer())
+
+    suspend fun todayExtras(): AppResult<TodayExtrasDto> =
+        client.get("api/v1/today/view", strategy = TodayExtrasDto.serializer())
 
     suspend fun tasks(includeDone: Boolean = false): AppResult<TaskListDto> =
         client.get(

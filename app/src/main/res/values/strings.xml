@@ -381,4 +381,11 @@
     <string name="tag_delete">Delete tag</string>
     <string name="tag_delete_title">Delete #%1$s?</string>
     <string name="tag_delete_message">It is removed from every item that uses it. The items stay.</string>
+    <string name="today_by_project">Open work by project</string>
+    <string name="today_load_counts">%1$d open · %2$d overdue · %3$d waiting · %4$d done</string>
+    <string name="today_this_week">This week</string>
+    <string name="today_week_done">%1$d done (%2$d the week before)</string>
+    <string name="today_week_open">%1$d open, %2$d overdue</string>
+    <string name="today_pinned">Pinned notes</string>
+    <string name="today_recent">Recent changes</string>
 </resources>

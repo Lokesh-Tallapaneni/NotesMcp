@@ -16,6 +16,7 @@ import app.notesmcp.android.data.remote.dto.SourceDto
 import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TagDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
+import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.AgentKey
 import app.notesmcp.android.domain.model.AgentRule
@@ -32,17 +33,22 @@ import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.LinkInfo
 import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.PinnedNote
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.Progress
 import app.notesmcp.android.domain.model.ProjectDetail
+import app.notesmcp.android.domain.model.ProjectLoad
 import app.notesmcp.android.domain.model.ProjectStat
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.ProjectUpdate
+import app.notesmcp.android.domain.model.RecentChange
 import app.notesmcp.android.domain.model.RelatedItem
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
+import app.notesmcp.android.domain.model.TodayExtras
+import app.notesmcp.android.domain.model.WeekNumbers
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -242,3 +248,14 @@ fun insights(stats: StatsDto, projects: ProjectListDto): Insights {
 }
 
 private const val SHORT_ID = 6
+
+/** Days with any activity, oldest first (the chart's own axis fills the quiet days). */
+fun TodayExtrasDto.toExtras(): TodayExtras = TodayExtras(
+    byProject = byProject.map { ProjectLoad(it.project, it.open, it.overdue, it.waiting, it.done) },
+    days = (createdPerDay.keys + donePerDay.keys).toSortedSet().map {
+        DayCount(it, createdPerDay[it] ?: 0, donePerDay[it] ?: 0)
+    },
+    week = WeekNumbers(week.done, week.doneLastWeek, week.overdue, week.open),
+    recent = recent.map { RecentChange(it.kind, it.itemId, it.title, it.at) },
+    pinned = pinnedNotes.map { PinnedNote(it.id, it.title) }
+)

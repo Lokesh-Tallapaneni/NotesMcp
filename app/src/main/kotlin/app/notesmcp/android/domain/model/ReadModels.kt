@@ -191,3 +191,23 @@ data class SearchResults(val items: List<NoteSummary>, val jump: List<PaletteEnt
 data class InboxContent(val changes: List<ChangeEntry>, val sources: List<SourceSummary>, val due: List<TaskSummary>)
 
 enum class InboxTab { ALL, CHANGES, SOURCES, DUE }
+
+/** Open work for one project, as the Today table shows it. Progress is done over open plus done. */
+data class ProjectLoad(val project: String, val open: Int, val overdue: Int, val waiting: Int, val done: Int) {
+    val progress: Float get() = if (open + done == 0) 0f else done.toFloat() / (open + done)
+}
+
+data class WeekNumbers(val done: Int, val doneLastWeek: Int, val overdue: Int, val open: Int)
+
+data class RecentChange(val kind: String, val itemId: String, val title: String, val at: String)
+
+data class PinnedNote(val id: String, val title: String)
+
+/** Everything on Today below the task lists. */
+data class TodayExtras(
+    val byProject: List<ProjectLoad>,
+    val days: List<DayCount>,
+    val week: WeekNumbers,
+    val recent: List<RecentChange>,
+    val pinned: List<PinnedNote>
+)
