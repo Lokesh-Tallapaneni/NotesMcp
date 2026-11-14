@@ -42,7 +42,23 @@ fun AppError.message(): String = when (this) {
     is AppError.Forbidden -> stringResource(R.string.error_forbidden, neededScope)
     is AppError.RateLimited -> stringResource(R.string.error_rate_limited, retryAfterSeconds.toInt())
     is AppError.BadResponse -> stringResource(R.string.error_bad_response)
-    else -> stringResource(R.string.error_unknown)
+    is AppError.Conflict -> stringResource(R.string.error_conflict)
+    is AppError.Blocked -> pluralStringResource(R.plurals.error_blocked, blockerCount, blockerCount)
+    AppError.Cycle -> stringResource(R.string.error_cycle)
+    AppError.ReadOnlyItem -> stringResource(R.string.error_read_only_item)
+    AppError.NotFound -> stringResource(R.string.error_not_found)
+    AppError.RouteMissing -> stringResource(R.string.error_route_missing)
+    is AppError.Refused -> message
+    is AppError.Validation -> reason
+    is AppError.NotAllowed -> stringResource(
+        when (reason) {
+            AppError.NotAllowed.Reason.OFFLINE -> R.string.error_needs_connection
+            AppError.NotAllowed.Reason.READ_ONLY_KEY -> R.string.error_view_only_key
+            AppError.NotAllowed.Reason.ADMIN_REQUIRED -> R.string.error_admin_only
+            AppError.NotAllowed.Reason.PENDING_ITEM -> R.string.error_pending_item
+        }
+    )
+    is AppError.Unknown -> stringResource(R.string.error_unknown)
 }
 
 /** A screen that could not load at all: the reason and one Try again button. */

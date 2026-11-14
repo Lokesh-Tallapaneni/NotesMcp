@@ -26,10 +26,12 @@ import app.notesmcp.android.data.remote.createHttpClient
 import app.notesmcp.android.data.repository.CandidateApiFactory
 import app.notesmcp.android.data.repository.CountsRepository
 import app.notesmcp.android.data.repository.DefaultCountsRepository
+import app.notesmcp.android.data.repository.DefaultItemEditor
 import app.notesmcp.android.data.repository.DefaultSearchRepository
 import app.notesmcp.android.data.repository.DefaultSessionRepository
 import app.notesmcp.android.data.repository.DefaultTaskRepository
 import app.notesmcp.android.data.repository.DefaultTodayRepository
+import app.notesmcp.android.data.repository.ItemEditor
 import app.notesmcp.android.data.repository.LocalDataWiper
 import app.notesmcp.android.data.repository.ReadRepository
 import app.notesmcp.android.data.repository.SearchRepository
@@ -40,6 +42,8 @@ import app.notesmcp.android.data.repository.TaskRepository
 import app.notesmcp.android.data.repository.TodayRepository
 import app.notesmcp.android.data.sync.SyncEngine
 import app.notesmcp.android.data.sync.SyncScheduler
+import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.touchesNotes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -157,6 +161,25 @@ class AppContainer(context: Context) {
             kick = outboxKick,
             afterItemFound = { refreshAfterSend() }
         )
+    }
+
+    val itemEditor: ItemEditor by lazy {
+        DefaultItemEditor(
+            api = notesApi,
+            canWrite = { sessionRepository.account.value?.canWrite == true },
+            isOnline = { connectivity.isOnline },
+            afterWrite = { id, action -> refreshAfterEdit(id, action) }
+        )
+    }
+
+    /** After an edit the changed item and every list that shows it are re-read, so nothing shows the old state. */
+    private suspend fun refreshAfterEdit(itemId: String, action: ItemAction) {
+        readRepository.item(itemId).refresh()
+        taskRepository.refresh()
+        todayRepository.refresh()
+        countsRepository.refresh()
+        if (action.touchesNotes()) readRepository.notes().refresh()
+        if (action == ItemAction.Pin || action == ItemAction.Unpin) readRepository.pins().refresh()
     }
 
     /** After a queued item reaches the server the lists are refreshed so its real row replaces the pending one. */

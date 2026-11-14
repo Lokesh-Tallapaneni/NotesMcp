@@ -3,10 +3,12 @@ package app.notesmcp.android.di
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
+import app.notesmcp.android.ui.feature.item.ItemActionsViewModel
 import app.notesmcp.android.ui.feature.queue.QueueViewModel
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
 import app.notesmcp.android.ui.feature.search.SearchViewModel
@@ -14,6 +16,7 @@ import app.notesmcp.android.ui.feature.settings.SettingsViewModel
 import app.notesmcp.android.ui.feature.tasks.TasksViewModel
 import app.notesmcp.android.ui.feature.today.TodayViewModel
 import java.time.ZoneId
+import kotlinx.coroutines.flow.map
 
 /** One factory per screen, so a screen's view model never reaches into the container itself. */
 fun AppContainer.connectFactory(initialAddress: String): ViewModelProvider.Factory = viewModelFactory {
@@ -68,6 +71,20 @@ fun AppContainer.quickAddFactory(initialText: String): ViewModelProvider.Factory
             today = { ServerDay.today(clock.now(), sessionRepository.account.value?.serverTimezone) },
             zone = { ZoneId.systemDefault() },
             initialText = initialText
+        )
+    }
+}
+
+fun AppContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory = viewModelFactory {
+    initializer {
+        val pins = readRepository.pins()
+        ItemActionsViewModel(
+            itemId = itemId,
+            editor = itemEditor,
+            canWrite = sessionRepository.account.map { it?.canWrite == true },
+            online = connectivity.state.map { it == ConnectionState.ONLINE },
+            pinned = pins.observe().map { it?.value?.contains(itemId) == true },
+            refreshPins = { pins.refresh() }
         )
     }
 }

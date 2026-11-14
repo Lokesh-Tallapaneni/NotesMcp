@@ -63,4 +63,19 @@ class ErrorMapperTest {
         assertTrue(ErrorMapper.fromException(SerializationException("bad")) is AppError.BadResponse)
         assertTrue(ErrorMapper.fromException(IllegalStateException("x")) is AppError.Unknown)
     }
+
+    @Test
+    fun `409 with unfinished blockers says how many`() {
+        assertEquals(AppError.Blocked(1), map(409, "error_409_blocked_by_dependencies"))
+    }
+
+    @Test
+    fun `409 cycle is its own error`() {
+        assertEquals(AppError.Cycle, map(409, "error_409_cycle"))
+    }
+
+    @Test
+    fun `400 read_only is an item that cannot be changed from here`() {
+        assertEquals(AppError.ReadOnlyItem, map(400, "error_400_read_only_comment"))
+    }
 }

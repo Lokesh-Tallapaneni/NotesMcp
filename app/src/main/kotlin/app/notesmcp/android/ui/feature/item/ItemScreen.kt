@@ -1,16 +1,19 @@
 package app.notesmcp.android.ui.feature.item
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.LinkInfo
@@ -42,22 +45,37 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 @Composable
 fun ItemRoute(
     viewModel: ResourceViewModel<ItemDetail>,
+    actions: ItemActionsViewModel,
+    clock: () -> ClockContext,
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
     onOpenProject: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ResourceRoute(
-        viewModel = viewModel,
-        title = stringResource(R.string.item_title),
-        modifier = modifier,
-        onBack = onBack,
-        subtitle = { null }
-    ) { detail -> itemContent(detail, onOpenItem, onOpenProject) }
+    val actionState by actions.state.collectAsStateWithLifecycle()
+    Box(modifier) {
+        ResourceRoute(
+            viewModel = viewModel,
+            title = stringResource(R.string.item_title),
+            onBack = onBack,
+            subtitle = { null }
+        ) { detail ->
+            itemContent(detail, onOpenItem, onOpenProject) {
+                ItemActionBar(detail, actionState, clock(), actions::onEvent)
+            }
+        }
+        ActionToast(actionState.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
 }
 
-fun LazyListScope.itemContent(detail: ItemDetail, onOpenItem: (String) -> Unit, onOpenProject: (String) -> Unit) {
+fun LazyListScope.itemContent(
+    detail: ItemDetail,
+    onOpenItem: (String) -> Unit,
+    onOpenProject: (String) -> Unit,
+    actionBar: @Composable () -> Unit = {}
+) {
     item(key = "headline", contentType = "headline") { Headline(detail) }
+    item(key = "actions", contentType = "actions") { actionBar() }
     if (detail.body.isNotBlank()) {
         item(key = "body", contentType = "body") { MarkdownView(detail.body, Modifier.padding(top = Spacing.md)) }
         if (detail.bodyTruncated) item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
@@ -153,7 +171,7 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit) {
     }
 }
 
-private fun Priority.labelRes(): Int = when (this) {
+internal fun Priority.labelRes(): Int = when (this) {
     Priority.URGENT -> R.string.priority_urgent
     Priority.HIGH -> R.string.priority_high
     Priority.MEDIUM -> R.string.priority_medium

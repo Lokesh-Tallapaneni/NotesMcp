@@ -25,6 +25,7 @@ import app.notesmcp.android.data.remote.dto.InsightsRawDto
 import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
+import app.notesmcp.android.data.remote.dto.PinsDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
@@ -68,6 +69,9 @@ class ReadRepository(
 
     fun item(id: String): Resource<ItemDetail> =
         resource("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)
+
+    fun pins(): Resource<Set<String>> =
+        resource("pins", PinsDto.serializer(), { api.pins() }) { it.ids.toSet() }
 
     /** Notes, newest first; follows the server's cursor for up to 1,000 notes. */
     fun notes(): Resource<List<NoteSummary>> =

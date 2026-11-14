@@ -5,6 +5,7 @@ import app.notesmcp.android.data.remote.dto.ErrorBodyDto
 import java.io.IOException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
@@ -30,9 +31,17 @@ object ErrorMapper {
         HTTP_UNAUTHORIZED -> AppError.Unauthorized
         HTTP_FORBIDDEN -> forbidden(body)
         HTTP_NOT_FOUND -> if (body.code == "not_found") AppError.NotFound else AppError.RouteMissing
-        HTTP_CONFLICT -> AppError.Conflict(body.message)
-        HTTP_BAD_REQUEST, HTTP_UNPROCESSABLE -> validation(body)
+        HTTP_CONFLICT -> conflict(body)
+        HTTP_BAD_REQUEST -> if (body.code == "read_only") AppError.ReadOnlyItem else validation(body)
+        HTTP_UNPROCESSABLE -> validation(body)
         else -> AppError.BadResponse("HTTP $status")
+    }
+
+    private fun conflict(body: ErrorBodyDto): AppError = when (body.code) {
+        "blocked_by_dependencies" ->
+            AppError.Blocked((body.details["blocker_ids"] as? JsonArray)?.size ?: 0)
+        "cycle_detected" -> AppError.Cycle
+        else -> AppError.Conflict(body.message)
     }
 
     private fun forbidden(body: ErrorBodyDto): AppError {

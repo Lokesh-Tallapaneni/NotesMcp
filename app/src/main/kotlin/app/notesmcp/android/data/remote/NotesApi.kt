@@ -1,15 +1,18 @@
 package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.ApiHealthDto
 import app.notesmcp.android.data.remote.dto.AttachmentsDto
+import app.notesmcp.android.data.remote.dto.CommentRequestDto
 import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.data.remote.dto.CreateTagRequestDto
+import app.notesmcp.android.data.remote.dto.DoneRequestDto
 import app.notesmcp.android.data.remote.dto.DueRequestDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.HealthDto
@@ -17,6 +20,7 @@ import app.notesmcp.android.data.remote.dto.HistoryDto
 import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
+import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.PaletteDto
@@ -26,6 +30,7 @@ import app.notesmcp.android.data.remote.dto.PriorityResultDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.SnoozeRequestDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TagCreatedDto
@@ -33,6 +38,8 @@ import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TodayDto
 import app.notesmcp.android.data.remote.dto.WhoamiDto
+import kotlinx.serialization.SerializationStrategy
+import kotlinx.serialization.json.JsonElement
 
 /** The server's read calls, one function per endpoint. Paths are relative to the API prefix. */
 class NotesApi(private val client: ApiClient) {
@@ -172,6 +179,50 @@ class NotesApi(private val client: ApiClient) {
         ApiClient.defaultJson.encodeToString(CreateTagRequestDto.serializer(), CreateTagRequestDto(name)),
         strategy = TagCreatedDto.serializer()
     )
+
+    // The answers to these calls are not read, only whether the server accepted them, so any JSON body is fine.
+    suspend fun markDone(itemId: String, force: Boolean): AppResult<Unit> =
+        postJson("items/$itemId/done", DoneRequestDto.serializer(), DoneRequestDto(force))
+
+    suspend fun reopen(itemId: String): AppResult<Unit> = action("items/$itemId/undone")
+
+    suspend fun snooze(itemId: String, until: String): AppResult<Unit> =
+        postJson("items/$itemId/snooze", SnoozeRequestDto.serializer(), SnoozeRequestDto(until))
+
+    suspend fun unsnooze(itemId: String): AppResult<Unit> = action("items/$itemId/unsnooze")
+
+    suspend fun archive(itemId: String): AppResult<Unit> = action("items/$itemId/archive")
+
+    suspend fun restore(itemId: String): AppResult<Unit> = action("items/$itemId/restore")
+
+    suspend fun pin(itemId: String): AppResult<Unit> = action("items/$itemId/pin")
+
+    suspend fun unpin(itemId: String): AppResult<Unit> = action("items/$itemId/unpin")
+
+    suspend fun editItem(itemId: String, patch: ItemPatchDto): AppResult<Unit> = client.patch(
+        "api/v1/items/$itemId",
+        ApiClient.defaultJson.encodeToString(ItemPatchDto.serializer(), patch),
+        JsonElement.serializer()
+    ).map { }
+
+    suspend fun addComment(itemId: String, body: String): AppResult<Unit> =
+        postJson("items/$itemId/comments", CommentRequestDto.serializer(), CommentRequestDto(body))
+
+    suspend fun acceptChange(changeId: Long): AppResult<Unit> = action("inbox/changes/$changeId/accept")
+
+    suspend fun revertChange(changeId: Long): AppResult<Unit> = action("inbox/changes/$changeId/revert")
+
+    suspend fun acceptAllChanges(): AppResult<Unit> = action("inbox/changes/accept-all")
+
+    private suspend fun action(path: String): AppResult<Unit> =
+        client.post("api/v1/$path", strategy = JsonElement.serializer()).map { }
+
+    private suspend fun <B> postJson(path: String, serializer: SerializationStrategy<B>, body: B): AppResult<Unit> =
+        client.post(
+            "api/v1/$path",
+            ApiClient.defaultJson.encodeToString(serializer, body),
+            strategy = JsonElement.serializer()
+        ).map { }
 
     /** Items created since [createdAfter] (the server's ISO text), compact, to look for one that may already exist. */
     suspend fun createdAfter(createdAfter: String): AppResult<ItemPageDto> = client.get(

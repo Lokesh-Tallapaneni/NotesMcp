@@ -13,7 +13,8 @@ import java.time.ZoneOffset
 object ServerDay {
     fun today(now: Instant, timezone: String?): LocalDate = LocalDate.ofInstant(now, zoneOf(timezone))
 
-    private fun zoneOf(timezone: String?): ZoneId {
+    /** The server's zone, or UTC when it did not report one or the name is unknown. */
+    fun zoneOf(timezone: String?): ZoneId {
         if (timezone.isNullOrBlank()) return ZoneOffset.UTC
         return try {
             ZoneId.of(timezone)

@@ -20,6 +20,7 @@ import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.data.repository.mapValue
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.connectFactory
+import app.notesmcp.android.di.itemActionsFactory
 import app.notesmcp.android.di.queueFactory
 import app.notesmcp.android.di.quickAddFactory
 import app.notesmcp.android.di.resourceFactory
@@ -37,6 +38,7 @@ import app.notesmcp.android.ui.feature.connect.ConnectRoute
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
 import app.notesmcp.android.ui.feature.inbox.InboxRoute
 import app.notesmcp.android.ui.feature.insights.InsightsRoute
+import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.item.ItemRoute
 import app.notesmcp.android.ui.feature.lists.ActivityRoute
 import app.notesmcp.android.ui.feature.lists.AgentsRoute
@@ -208,6 +210,16 @@ private fun DetailScreen(
         } else {
             ItemRoute(
                 viewModel = resourceModel("item:${route.id}", scope, container, reads.item(route.id)),
+                actions = viewModel(
+                    key = "item-actions:$scope:${route.id}",
+                    factory = container.itemActionsFactory(route.id)
+                ),
+                clock = {
+                    ClockContext(
+                        container.clock.now(),
+                        ServerDay.zoneOf(container.sessionRepository.account.value?.serverTimezone)
+                    )
+                },
                 onBack = onBack,
                 onOpenItem = { onOpen(DetailRoute.Item(it)) },
                 onOpenProject = { onOpen(DetailRoute.Project(it)) }

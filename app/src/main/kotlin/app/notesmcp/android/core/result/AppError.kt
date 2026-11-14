@@ -26,6 +26,15 @@ sealed interface AppError {
     /** 409: the server refused a conflicting change. */
     data class Conflict(val message: String) : AppError
 
+    /** 409: the item waits on [blockerCount] unfinished items; completing it needs force. */
+    data class Blocked(val blockerCount: Int) : AppError
+
+    /** 409: the change would make items wait on each other. */
+    data object Cycle : AppError
+
+    /** 400 read_only: the item belongs to a source that cannot be changed from here. */
+    data object ReadOnlyItem : AppError
+
     /** 400/422: the server rejected a field. */
     data class Validation(val field: String?, val reason: String) : AppError
 

@@ -1,0 +1,44 @@
+package app.notesmcp.android.domain.edit
+
+import app.notesmcp.android.domain.model.Priority
+
+/** One change to an item that already exists on the server. All of these need a connection and a write key. */
+sealed interface ItemAction {
+    /** [force] completes it even while it still waits on unfinished items. */
+    data class Complete(val force: Boolean = false) : ItemAction
+
+    data object Reopen : ItemAction
+
+    /** [until] is an ISO date-time with offset. */
+    data class Snooze(val until: String) : ItemAction
+
+    data object Unsnooze : ItemAction
+
+    data object Archive : ItemAction
+
+    data object Restore : ItemAction
+
+    data object Pin : ItemAction
+
+    data object Unpin : ItemAction
+
+    data class SetPriority(val level: Priority) : ItemAction
+
+    /** [expectedUpdatedAt] makes the server refuse the edit if the item changed since it was read. */
+    data class Rename(val title: String, val expectedUpdatedAt: String?) : ItemAction
+
+    data class EditBody(val body: String, val expectedUpdatedAt: String?) : ItemAction
+
+    data class SetDue(val due: String) : ItemAction
+
+    data object ClearDue : ItemAction
+
+    data class Comment(val body: String) : ItemAction
+}
+
+/** Whether the Notes list can look different after this action. */
+fun ItemAction.touchesNotes(): Boolean = when (this) {
+    ItemAction.Pin, ItemAction.Unpin, ItemAction.Archive, ItemAction.Restore -> true
+    is ItemAction.Rename, is ItemAction.EditBody -> true
+    else -> false
+}

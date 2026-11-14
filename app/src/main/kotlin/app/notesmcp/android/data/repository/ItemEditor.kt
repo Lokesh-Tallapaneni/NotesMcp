@@ -1,0 +1,68 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.data.outbox.isLocalRef
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.dto.ItemPatchDto
+import app.notesmcp.android.domain.edit.ItemAction
+
+/** Changes to items that exist on the server (spec section 8). Everything here is online only and needs a write key. */
+interface ItemEditor {
+    suspend fun perform(itemId: String, action: ItemAction): AppResult<Unit>
+}
+
+class DefaultItemEditor(
+    private val api: NotesApi,
+    private val canWrite: () -> Boolean,
+    private val isOnline: () -> Boolean,
+    private val afterWrite: suspend (itemId: String, action: ItemAction) -> Unit
+) : ItemEditor {
+    override suspend fun perform(itemId: String, action: ItemAction): AppResult<Unit> {
+        val refusal = refusal(itemId) ?: invalid(action)
+        if (refusal != null) return AppResult.Failure(refusal)
+        val result = send(itemId, action)
+        // A failed call changed nothing on the server, so the saved copies stay as they are.
+        if (result.errorOrNull() == null) afterWrite(itemId, action)
+        return result
+    }
+
+    private fun refusal(itemId: String): AppError? = when {
+        isLocalRef(itemId) -> AppError.NotAllowed(AppError.NotAllowed.Reason.PENDING_ITEM)
+        !canWrite() -> AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY)
+        !isOnline() -> AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE)
+        else -> null
+    }
+
+    private fun invalid(action: ItemAction): AppError? = when {
+        action is ItemAction.Rename && action.title.isBlank() -> AppError.Validation("title", "must not be empty")
+        action is ItemAction.Comment && action.body.isBlank() -> AppError.Validation("body", "must not be empty")
+        else -> null
+    }
+
+    private suspend fun send(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
+        is ItemAction.Complete -> api.markDone(itemId, action.force)
+        ItemAction.Reopen -> api.reopen(itemId)
+        is ItemAction.Snooze -> api.snooze(itemId, action.until)
+        ItemAction.Unsnooze -> api.unsnooze(itemId)
+        ItemAction.Archive -> api.archive(itemId)
+        ItemAction.Restore -> api.restore(itemId)
+        ItemAction.Pin -> api.pin(itemId)
+        ItemAction.Unpin -> api.unpin(itemId)
+        is ItemAction.SetPriority -> when (val result = api.setPriority(itemId, action.level.name.lowercase())) {
+            is AppResult.Failure -> result
+            is AppResult.Success -> AppResult.Success(Unit)
+        }
+        is ItemAction.Rename ->
+            api.editItem(
+                itemId,
+                ItemPatchDto(title = action.title.trim(), expectedUpdatedAt = action.expectedUpdatedAt)
+            )
+        is ItemAction.EditBody ->
+            api.editItem(itemId, ItemPatchDto(body = action.body, expectedUpdatedAt = action.expectedUpdatedAt))
+        is ItemAction.SetDue -> api.editItem(itemId, ItemPatchDto(due = action.due))
+        ItemAction.ClearDue -> api.editItem(itemId, ItemPatchDto(clearDue = true))
+        is ItemAction.Comment -> api.addComment(itemId, action.body)
+    }
+}
