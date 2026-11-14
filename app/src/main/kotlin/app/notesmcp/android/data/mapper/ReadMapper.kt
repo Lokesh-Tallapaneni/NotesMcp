@@ -12,6 +12,7 @@ import app.notesmcp.android.data.remote.dto.LinkDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.RelatedDto
+import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceDto
 import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TagDto
@@ -49,6 +50,8 @@ import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.model.TodayExtras
 import app.notesmcp.android.domain.model.WeekNumbers
+import app.notesmcp.android.domain.task.SavedView
+import app.notesmcp.android.domain.task.SavedViews
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -259,3 +262,8 @@ fun TodayExtrasDto.toExtras(): TodayExtras = TodayExtras(
     recent = recent.map { RecentChange(it.kind, it.itemId, it.title, it.at) },
     pinned = pinnedNotes.map { PinnedNote(it.id, it.title) }
 )
+
+fun SavedViewsDto.toViews(): List<SavedView> = views.map { view ->
+    val state = view.state.mapValues { (_, value) -> (value as? JsonPrimitive)?.content.orEmpty() }
+    SavedView(view.id, view.name, SavedViews.queryOf(state))
+}

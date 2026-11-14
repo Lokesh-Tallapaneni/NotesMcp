@@ -66,5 +66,6 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.RenameProject, is CatalogAction.RenameTag -> R.string.notice_done_renamed
     is CatalogAction.ArchiveProject -> R.string.notice_done_archive
     is CatalogAction.MergeTag -> R.string.notice_done_merged
-    is CatalogAction.DeleteTag -> R.string.notice_done_deleted
+    is CatalogAction.DeleteTag, is CatalogAction.DeleteView -> R.string.notice_done_deleted
+    is CatalogAction.SaveView -> R.string.notice_done_view_saved
 }

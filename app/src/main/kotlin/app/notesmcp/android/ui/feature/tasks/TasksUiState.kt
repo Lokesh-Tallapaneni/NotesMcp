@@ -3,7 +3,10 @@ package app.notesmcp.android.ui.feature.tasks
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.TaskSummary
+import app.notesmcp.android.domain.task.TaskGroup
+import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
+import app.notesmcp.android.domain.task.TaskSection
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.domain.task.TaskTotals
 
@@ -24,6 +27,7 @@ sealed interface TasksUiState {
         val tabs: List<TabCount>,
         val query: TaskQuery,
         val rows: List<TaskSummary>,
+        val sections: List<TaskSection>,
         val hasAnyTasks: Boolean,
         val freshness: Freshness,
         val refreshing: Boolean,
@@ -39,4 +43,11 @@ sealed interface TasksUiEvent {
     data class FilterChanged(val text: String) : TasksUiEvent
 
     data class ShowDoneChanged(val show: Boolean) : TasksUiEvent
+
+    data class GroupChanged(val group: TaskGroup) : TasksUiEvent
+
+    data class OrderChanged(val order: TaskOrder) : TasksUiEvent
+
+    /** Replaces every choice with those of a saved view. */
+    data class ViewApplied(val query: TaskQuery) : TasksUiEvent
 }

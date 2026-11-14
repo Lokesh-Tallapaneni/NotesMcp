@@ -11,6 +11,7 @@ import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
@@ -19,6 +20,9 @@ import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.WeekNumbers
+import app.notesmcp.android.domain.task.TaskGroup
+import app.notesmcp.android.domain.task.TaskOrder
+import app.notesmcp.android.domain.task.TaskTab
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonNull
@@ -190,5 +194,18 @@ class ReadMapperTest {
         assertEquals(listOf(DayCount("2026-11-13", created = 33, done = 4)), extras.days)
         assertEquals("Reading list", extras.recent.first().title)
         assertEquals("Payments architecture", extras.pinned.first().title)
+    }
+
+    @Test
+    fun `the recorded saved views map to task queries`() {
+        val views = parse("saved_views", SavedViewsDto.serializer()).toViews()
+        val first = views.first { it.name == "Backend overdue" }.query
+        assertEquals(TaskTab.OVERDUE, first.tab)
+        assertEquals(TaskGroup.PROJECT, first.group)
+        assertEquals(TaskOrder.PRIORITY, first.order)
+        assertEquals("#backend", first.text)
+        val second = views.first { it.name == "Home errands" }.query
+        assertEquals(true, second.showDone)
+        assertEquals(TaskGroup.DUE, second.group)
     }
 }

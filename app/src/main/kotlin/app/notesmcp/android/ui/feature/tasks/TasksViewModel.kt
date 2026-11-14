@@ -11,6 +11,7 @@ import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.TaskFilters
 import app.notesmcp.android.domain.task.TaskQuery
+import app.notesmcp.android.domain.task.TaskSections
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.RefreshState
 import app.notesmcp.android.ui.common.inlineNoticeOrNull
@@ -55,6 +56,9 @@ class TasksViewModel(
             is TasksUiEvent.SelectTab -> query.update { it.copy(tab = event.tab) }
             is TasksUiEvent.FilterChanged -> query.update { it.copy(text = event.text) }
             is TasksUiEvent.ShowDoneChanged -> query.update { it.copy(showDone = event.show) }
+            is TasksUiEvent.GroupChanged -> query.update { it.copy(group = event.group) }
+            is TasksUiEvent.OrderChanged -> query.update { it.copy(order = event.order) }
+            is TasksUiEvent.ViewApplied -> query.value = event.query
         }
     }
 
@@ -75,11 +79,13 @@ class TasksViewModel(
             return refreshState.error?.let { TasksUiState.Error(it) } ?: TasksUiState.Loading
         }
         val today = ServerDay.today(now, serverTimezone())
+        val rows = TaskFilters.apply(tasks, currentQuery, today)
         return TasksUiState.Content(
             totals = TaskFilters.totals(tasks),
             tabs = TaskFilters.tabCounts(tasks, today).map { (tab, count) -> TabCount(tab, count) },
             query = currentQuery,
-            rows = TaskFilters.apply(tasks, currentQuery, today),
+            rows = rows,
+            sections = TaskSections.of(rows, currentQuery.group, today),
             hasAnyTasks = tasks.isNotEmpty(),
             freshness = Freshness.of(lastUpdated, now),
             refreshing = refreshState.refreshing,

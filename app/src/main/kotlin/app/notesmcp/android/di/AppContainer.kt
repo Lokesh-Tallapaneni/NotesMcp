@@ -217,6 +217,7 @@ class AppContainer(context: Context) {
                 if (action is CatalogAction.RenameProject) readRepository.project(action.projectId).refresh()
                 todayRepository.refresh()
             }
+            is CatalogAction.SaveView, is CatalogAction.DeleteView -> readRepository.savedViews().refresh()
             else -> readRepository.tags().refresh()
         }
         taskRepository.refresh()

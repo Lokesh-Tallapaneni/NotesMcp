@@ -33,6 +33,7 @@ import app.notesmcp.android.data.remote.dto.ProjectIdRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.RenameProjectRequestDto
+import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SnoozeRequestDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
@@ -44,6 +45,8 @@ import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.data.remote.dto.WhoamiDto
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** The server's read calls, one function per endpoint. Paths are relative to the API prefix. */
 class NotesApi(private val client: ApiClient) {
@@ -232,6 +235,28 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun manageTag(action: String, name: String, newName: String?): AppResult<Unit> =
         postJson("tags/manage", ManageTagRequestDto.serializer(), ManageTagRequestDto(action, name, newName))
+
+    suspend fun savedViews(): AppResult<SavedViewsDto> =
+        client.get("api/v1/saved-views", strategy = SavedViewsDto.serializer())
+
+    /** [state] values are strings except `showDone`, which the server stores as a boolean. */
+    suspend fun createSavedView(name: String, state: Map<String, String>): AppResult<Unit> {
+        val body = buildJsonObject {
+            put("name", name)
+            put(
+                "state",
+                buildJsonObject {
+                    state.forEach { (key, value) ->
+                        if (key == "showDone") put(key, value == "true") else put(key, value)
+                    }
+                }
+            )
+        }
+        return client.post("api/v1/saved-views", body.toString(), strategy = JsonElement.serializer()).map { }
+    }
+
+    suspend fun deleteSavedView(id: String): AppResult<Unit> =
+        client.delete("api/v1/saved-views/$id", JsonElement.serializer()).map { }
 
     private suspend fun action(path: String): AppResult<Unit> =
         client.post("api/v1/$path", strategy = JsonElement.serializer()).map { }

@@ -2,6 +2,7 @@ package app.notesmcp.android.data.remote.dto
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** The full item page: the item plus everything the screen shows around it. */
@@ -257,3 +258,10 @@ data class RecentDto(
 
 @Serializable
 data class PinnedNoteDto(val id: String, val title: String, @SerialName("updated_at") val updatedAt: String = "")
+
+/** One saved Tasks view. Only the choices that were set are present in [state]; booleans arrive as JSON booleans. */
+@Serializable
+data class SavedViewDto(val id: String, val name: String, val state: Map<String, JsonElement> = emptyMap())
+
+@Serializable
+data class SavedViewsDto(val views: List<SavedViewDto> = emptyList())

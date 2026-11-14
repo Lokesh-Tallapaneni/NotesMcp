@@ -265,6 +265,8 @@ private fun TopLevelScreen(
             val vm: TasksViewModel = viewModel(key = "tasks:$scope", factory = container.tasksFactory())
             TasksRoute(
                 viewModel = vm,
+                views = resourceModel("saved-views", scope, container, reads.savedViews()),
+                catalog = viewModel(key = "catalog-views:$scope", factory = container.catalogActionsFactory()),
                 batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
                 clock = { container.serverClock() },
                 onOpenItem = openItem,

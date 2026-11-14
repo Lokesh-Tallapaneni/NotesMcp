@@ -401,4 +401,26 @@
     <string name="settings_reminders">Remind me when a task is due</string>
     <string name="settings_reminders_hint">A notification shortly before a task is due, from what was last synced.</string>
     <string name="settings_reminders_denied">Notifications are off for this app. Turn them on in the phone settings.</string>
+    <string name="action_delete">Delete</string>
+    <string name="notice_done_view_saved">View saved.</string>
+    <string name="tasks_view_title">Filter and display</string>
+    <string name="tasks_group_by">Group by</string>
+    <string name="tasks_order_by">Order</string>
+    <string name="tasks_group_none">None</string>
+    <string name="tasks_group_project">Project</string>
+    <string name="tasks_group_status">Status</string>
+    <string name="tasks_group_due">Due</string>
+    <string name="tasks_order_default">Default</string>
+    <string name="tasks_order_due">Due date</string>
+    <string name="tasks_order_priority">Priority</string>
+    <string name="tasks_order_title">Title</string>
+    <string name="tasks_saved_views">Saved views</string>
+    <string name="tasks_no_saved_views">None yet. Set the filters you want, then save them here.</string>
+    <string name="tasks_save_view">Save the current view</string>
+    <string name="tasks_view_name">Name</string>
+    <string name="tasks_no_project">No project</string>
+    <string name="tasks_due_today">Today</string>
+    <string name="tasks_due_this_week">This week</string>
+    <string name="tasks_due_later">Later</string>
+    <string name="tasks_due_none">No date</string>
 </resources>

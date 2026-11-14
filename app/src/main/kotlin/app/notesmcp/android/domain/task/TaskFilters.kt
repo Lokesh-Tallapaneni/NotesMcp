@@ -6,11 +6,29 @@ import app.notesmcp.android.domain.model.TaskSummary
 import java.time.LocalDate
 import java.util.Locale
 
-/** The tabs of the Tasks screen (spec 9.3). */
-enum class TaskTab { ALL_OPEN, OVERDUE, DUE_TODAY, WAITING, NO_DUE }
+/** The tabs of the Tasks screen (spec 9.3). [wire] is the name a saved view stores. */
+enum class TaskTab(val wire: String) {
+    ALL_OPEN("all"),
+    OVERDUE("overdue"),
+    DUE_TODAY("today"),
+    WAITING("waiting"),
+    NO_DUE("nodue")
+}
 
-/** What the user chose: a tab, the filter box text and the "Show done" switch. */
-data class TaskQuery(val tab: TaskTab = TaskTab.ALL_OPEN, val text: String = "", val showDone: Boolean = false)
+/** How the list is split into sections. */
+enum class TaskGroup(val wire: String) { NONE("none"), PROJECT("project"), STATUS("status"), DUE("due") }
+
+/** How the tasks are ordered inside the list or a section. */
+enum class TaskOrder(val wire: String) { DEFAULT("default"), DUE("due"), PRIORITY("priority"), TITLE("title") }
+
+/** What the user chose: a tab, the filter text, "Show done", how to group and how to order. */
+data class TaskQuery(
+    val tab: TaskTab = TaskTab.ALL_OPEN,
+    val text: String = "",
+    val showDone: Boolean = false,
+    val group: TaskGroup = TaskGroup.NONE,
+    val order: TaskOrder = TaskOrder.DEFAULT
+)
 
 /** Counts shown in the header ("N open · N done"). */
 data class TaskTotals(val open: Int, val done: Int)
@@ -21,7 +39,14 @@ object TaskFilters {
     fun apply(tasks: List<TaskSummary>, query: TaskQuery, today: LocalDate): List<TaskSummary> {
         val tokens = tokensOf(query.text)
         val matching = tasks.filter { inTab(it, query.tab, today, query.showDone) && matches(it, tokens) }
-        return matching.sortedBy { it.done }
+        return ordered(matching, query.order).sortedBy { it.done }
+    }
+
+    private fun ordered(tasks: List<TaskSummary>, order: TaskOrder): List<TaskSummary> = when (order) {
+        TaskOrder.DEFAULT -> tasks
+        TaskOrder.DUE -> tasks.sortedWith(compareBy(nullsLast()) { dueDay(it.dueAt) })
+        TaskOrder.PRIORITY -> tasks.sortedWith(compareBy(nullsLast()) { it.priority?.ordinal })
+        TaskOrder.TITLE -> tasks.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
 
     /** How many open tasks each tab holds, ignoring the text filter, so counts do not jump while typing. */

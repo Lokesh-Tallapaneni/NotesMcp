@@ -5,6 +5,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.task.SavedViews
 
 /** Renaming, archiving and merging projects and tags (spec section 8). Online only, write key required. */
 interface CatalogEditor {
@@ -37,6 +38,7 @@ class DefaultCatalogEditor(
         action is CatalogAction.RenameTag && action.newName.isBlank() ->
             AppError.Validation("name", "must not be empty")
         action is CatalogAction.MergeTag && action.into.isBlank() -> AppError.Validation("name", "must not be empty")
+        action is CatalogAction.SaveView && action.name.isBlank() -> AppError.Validation("name", "must not be empty")
         else -> null
     }
 
@@ -46,5 +48,7 @@ class DefaultCatalogEditor(
         is CatalogAction.RenameTag -> api.manageTag("rename", action.name, action.newName.trim().removePrefix("#"))
         is CatalogAction.MergeTag -> api.manageTag("merge", action.name, action.into.trim().removePrefix("#"))
         is CatalogAction.DeleteTag -> api.manageTag("delete", action.name, null)
+        is CatalogAction.SaveView -> api.createSavedView(action.name.trim(), SavedViews.stateOf(action.query))
+        is CatalogAction.DeleteView -> api.deleteSavedView(action.id)
     }
 }

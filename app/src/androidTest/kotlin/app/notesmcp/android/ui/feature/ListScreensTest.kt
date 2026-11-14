@@ -11,7 +11,9 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
+import app.notesmcp.android.domain.task.SectionKey
 import app.notesmcp.android.domain.task.TaskQuery
+import app.notesmcp.android.domain.task.TaskSection
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.domain.task.TaskTotals
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -85,6 +87,7 @@ class ListScreensTest {
         query: TaskQuery = TaskQuery(),
         hasAny: Boolean = rows.isNotEmpty()
     ) = TasksUiState.Content(
+        sections = listOf(TaskSection(SectionKey.Everything, rows)),
         totals = TaskTotals(rows.count { !it.done }, 0),
         tabs = TaskTab.entries.map { TabCount(it, rows.size) },
         query = query,

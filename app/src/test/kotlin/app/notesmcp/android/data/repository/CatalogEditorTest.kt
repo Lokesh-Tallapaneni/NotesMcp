@@ -9,6 +9,10 @@ import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.task.TaskGroup
+import app.notesmcp.android.domain.task.TaskOrder
+import app.notesmcp.android.domain.task.TaskQuery
+import app.notesmcp.android.domain.task.TaskTab
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -119,5 +123,37 @@ class CatalogEditorTest {
             editor.perform(CatalogAction.DeleteTag("a")).errorOrNull()
         )
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `saving a view posts its name and state with showDone as a boolean`() = runTest {
+        reply(200, Fixtures.load("saved_view_create"))
+        val query = TaskQuery(TaskTab.OVERDUE, "#ops", true, TaskGroup.PROJECT, TaskOrder.PRIORITY)
+        assertEquals(AppResult.Success(Unit), editor.perform(CatalogAction.SaveView(" Ops ", query)))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/saved-views", request.path)
+        assertEquals(
+            """{"name":"Ops","state":{"tab":"overdue","q":"#ops","showDone":true,"group":"project","order":"priority"}}""",
+            request.body.readUtf8()
+        )
+    }
+
+    @Test
+    fun `deleting a view sends a delete and a repeat is not found`() = runTest {
+        reply(200, "{\"ok\": true}")
+        assertEquals(AppResult.Success(Unit), editor.perform(CatalogAction.DeleteView("v1")))
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/v1/saved-views/v1", request.path)
+        reply(404, Fixtures.load("error_404_saved_view"))
+        assertEquals(AppError.NotFound, editor.perform(CatalogAction.DeleteView("v1")).errorOrNull())
+    }
+
+    @Test
+    fun `a duplicate view name is a conflict and a blank name is refused`() = runTest {
+        reply(409, Fixtures.load("error_409_saved_view_name"))
+        val duplicate = editor.perform(CatalogAction.SaveView("Same", TaskQuery())).errorOrNull()
+        assertTrue(duplicate is AppError.Conflict)
+        assertTrue(editor.perform(CatalogAction.SaveView(" ", TaskQuery())).errorOrNull() is AppError.Validation)
     }
 }
