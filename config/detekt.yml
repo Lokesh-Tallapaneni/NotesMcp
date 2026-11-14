@@ -1,0 +1,68 @@
+# Thresholds from CLAUDE.md section 3 (functions <= 40 lines, files <= 300, classes <= 250, params <= 6, nesting <= 3, complexity <= 12).
+build:
+  maxIssues: 0
+complexity:
+  LongMethod:
+    threshold: 40
+    ignoreAnnotated: ['Preview']
+  LargeClass:
+    threshold: 250
+  LongParameterList:
+    functionThreshold: 6
+    constructorThreshold: 8
+    ignoreDefaultParameters: true
+    ignoreAnnotated: ['Composable']
+  NestedBlockDepth:
+    threshold: 3
+  CyclomaticComplexMethod:
+    threshold: 12
+    ignoreSingleWhenExpression: true
+  TooManyFunctions:
+    active: false
+  ComplexCondition:
+    threshold: 4
+style:
+  MaxLineLength:
+    maxLineLength: 120
+  MagicNumber:
+    active: true
+    ignoreAnnotated: ['Preview']
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+    ignoreConstantDeclaration: true
+    ignoreNamedArgument: true
+    ignoreExtensionFunctions: true
+    ignoreEnums: true
+    ignoreRanges: true
+    excludes: ['**/designsystem/**', '**/test/**', '**/androidTest/**']
+  ReturnCount:
+    max: 4
+  UnusedPrivateMember:
+    ignoreAnnotated: ['Preview']
+  ForbiddenComment:
+    active: true
+    values: ['TODO:', 'FIXME:', 'STOPSHIP:']
+  FunctionOnlyReturningConstant:
+    active: false
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9_]*'
+exceptions:
+  TooGenericExceptionCaught:
+    active: true
+  SwallowedException:
+    active: true
+  TooGenericExceptionThrown:
+    active: true
+coroutines:
+  GlobalCoroutineUsage:
+    active: true
+  RedundantSuspendModifier:
+    active: true
+  InjectDispatcher:
+    active: true
+potential-bugs:
+  UnsafeCallOnNullableType:
+    active: true

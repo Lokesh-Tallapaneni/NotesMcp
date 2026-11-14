@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Placeholder brand mark: white "N" inside the 66dp adaptive-icon safe zone. -->
+<!-- Inter Bold 'N' outline (glyph N), cap height 28.57dp = web ratio 12px font on 22px mark, centred on 54,54. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="@color/brand_mark"
-        android:pathData="M38,72V36H46L62,60V36H70V72H62L46,48V72Z" />
+  <path
+      android:pathData="M41.6218 68.2862V39.7138H48.1417L57.1737 54.1726Q58.0174 55.5724 58.9187 57.2504Q59.82 58.9283 60.7596 61.1719Q60.6062 59.0625 60.5007 56.9435Q60.3952 54.8246 60.3952 53.4247V39.7138H66.3782V68.2862H59.8391L51.6317 55.1697Q50.8455 53.8849 50.1744 52.6768Q49.5032 51.4688 48.8033 50.0977Q48.1033 48.7266 47.2212 46.9432Q47.3746 49.532 47.4897 51.7085Q47.6048 53.8849 47.6048 55.1506V68.2862Z"
+      android:fillColor="#FFFBFAF8" />
 </vector>

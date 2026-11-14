@@ -1,0 +1,45 @@
+package app.notesmcp.android.core.result
+
+/** Every failure the app can show, mapped in one place (data.remote) from HTTP status codes and exceptions. */
+sealed interface AppError {
+    /** No network, or the server could not be reached. */
+    data object Offline : AppError
+
+    /** The server answered with 5xx. */
+    data class ServerTrouble(val status: Int) : AppError
+
+    /** 401: the key is missing, invalid or revoked. */
+    data object Unauthorized : AppError
+
+    /** 403 for a scope the key lacks; [neededScope] is read, write or admin. */
+    data class Forbidden(val neededScope: String) : AppError
+
+    /** 403 for something other than scope, such as an agent rule holding the change. */
+    data class Refused(val code: String, val message: String) : AppError
+
+    /** 404 for an item or project that no longer exists. */
+    data object NotFound : AppError
+
+    /** 404 for a route the server does not have (an older or different server). */
+    data object RouteMissing : AppError
+
+    /** 409: the server refused a conflicting change. */
+    data class Conflict(val message: String) : AppError
+
+    /** 400/422: the server rejected a field. */
+    data class Validation(val field: String?, val reason: String) : AppError
+
+    /** 429: wait [retryAfterSeconds] before trying again. */
+    data class RateLimited(val retryAfterSeconds: Long) : AppError
+
+    /** The response was not the shape the app expects. */
+    data class BadResponse(val detail: String) : AppError
+
+    /** A local rule refused the action (for example an edit while offline). */
+    data class NotAllowed(val reason: Reason) : AppError {
+        enum class Reason { OFFLINE, READ_ONLY_KEY, ADMIN_REQUIRED, PENDING_ITEM }
+    }
+
+    /** An unexpected failure; [cause] is kept for logs only and never shown. */
+    data class Unknown(val cause: Throwable) : AppError
+}

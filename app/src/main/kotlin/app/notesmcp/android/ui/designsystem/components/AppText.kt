@@ -1,0 +1,73 @@
+package app.notesmcp.android.ui.designsystem.components
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+
+private fun overflowFor(maxLines: Int) = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis
+
+/** Text with the design system defaults: body style, ink colour, ellipsis on overflow. */
+@Composable
+fun AppText(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = AppTheme.type.body,
+    color: Color = AppTheme.colors.ink,
+    maxLines: Int = Int.MAX_VALUE,
+    textAlign: TextAlign = TextAlign.Unspecified,
+) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        style = style.copy(color = color, textAlign = textAlign),
+        maxLines = maxLines,
+        overflow = overflowFor(maxLines),
+    )
+}
+
+/** Styled text with spans (for search highlights). */
+@Composable
+fun AppRichText(
+    text: AnnotatedString,
+    modifier: Modifier = Modifier,
+    style: TextStyle = AppTheme.type.body,
+    color: Color = AppTheme.colors.ink,
+    maxLines: Int = Int.MAX_VALUE,
+) {
+    BasicText(
+        text = text,
+        modifier = modifier,
+        style = style.copy(color = color),
+        maxLines = maxLines,
+        overflow = overflowFor(maxLines),
+    )
+}
+
+/** A vector icon from the bundled set, tinted with a design colour. Decorative unless [description] is given. */
+@Composable
+fun AppIcon(
+    resId: Int,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    tint: Color = AppTheme.colors.ink2,
+    size: Dp = 16.dp,
+) {
+    Image(
+        painter = painterResource(resId),
+        contentDescription = description,
+        modifier = modifier.size(size),
+        colorFilter = ColorFilter.tint(tint),
+    )
+}

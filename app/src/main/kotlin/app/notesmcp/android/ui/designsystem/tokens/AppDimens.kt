@@ -1,0 +1,52 @@
+package app.notesmcp.android.ui.designsystem.tokens
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
+
+/** Spacing on a 4 dp grid. */
+object Spacing {
+    val xxs = 2.dp
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 12.dp
+    val lg = 16.dp
+    val xl = 24.dp
+    val xxl = 32.dp
+    val huge = 48.dp
+    val screenMarginCompact = 16.dp
+    val screenMarginWide = 24.dp
+}
+
+/** Corner radii from the web tokens. */
+object Radii {
+    val control = RoundedCornerShape(6.dp)
+    val panel = RoundedCornerShape(10.dp)
+    val small = RoundedCornerShape(4.dp)
+    val sheetTop = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+    val bar = RoundedCornerShape(3.dp)
+    val full = RoundedCornerShape(percent = 50)
+}
+
+/** Control and row sizes. Touch targets are at least 48 dp for anything tappable. */
+object Sizes {
+    val touchTarget = 48.dp
+    val control = 44.dp
+    val listRow = 56.dp
+    val taskRow = 56.dp
+    val navRailWidth = 80.dp
+    val sidebarWidth = 248.dp
+    val tabBarHeight = 64.dp
+    val fab = 56.dp
+    val statusIcon = 18.dp
+    val statusIconTitle = 22.dp
+    val statusIconChip = 12.dp
+    val hairline = 1.dp
+    val focusRing = 2.dp
+    val sheetGrab = 36.dp
+}
+
+/** Window width breakpoints in dp: phone layout below [MEDIUM], navigation rail from [MEDIUM], sidebar from [EXPANDED]. */
+object Breakpoints {
+    const val MEDIUM = 600
+    const val EXPANDED = 840
+}

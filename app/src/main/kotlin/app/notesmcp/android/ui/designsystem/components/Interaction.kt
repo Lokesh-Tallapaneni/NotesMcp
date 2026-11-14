@@ -1,0 +1,76 @@
+package app.notesmcp.android.ui.designsystem.components
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
+
+private const val DISABLED_ALPHA = 0.5f
+
+/** Pressed state of an interaction source as Compose state. */
+@Composable
+fun MutableInteractionSource.pressed(): Boolean = collectIsPressedAsState().value
+
+/** Draws the 2 dp ink focus ring (visible for keyboard and switch users) when [source] is focused. */
+@Composable
+fun Modifier.focusRing(source: MutableInteractionSource, shape: Shape): Modifier {
+    val focused by source.collectIsFocusedAsState()
+    return if (focused) border(Sizes.focusRing, AppTheme.colors.ink, shape) else this
+}
+
+/** Dims a control that cannot be used; the colours do not change, as on the web. */
+fun Modifier.disabledLook(enabled: Boolean): Modifier = if (enabled) this else alpha(DISABLED_ALPHA)
+
+/** One-dp downward nudge while pressed: the web press feedback. Skipped when animations are removed. */
+@Composable
+fun Modifier.pressOffset(pressed: Boolean): Modifier {
+    val reduce = AppTheme.reduceMotion
+    return graphicsLayer { translationY = if (pressed && !reduce) 1.dp.toPx() else 0f }
+}
+
+/**
+ * Wraps [content] in a tap target of at least 48 dp while the visible control can be smaller.
+ * Everything tappable goes through this so the touch-size rule cannot be forgotten.
+ */
+@Composable
+fun TouchTarget(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    role: Role = Role.Button,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = Sizes.touchTarget)
+            .widthIn(min = Sizes.touchTarget)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = role,
+                onClick = onClick,
+            )
+            .semantics { if (!enabled) disabled() },
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
