@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -35,7 +36,8 @@ fun AppButton(
     modifier: Modifier = Modifier,
     style: ButtonStyle = ButtonStyle.DEFAULT,
     enabled: Boolean = true,
-    iconRes: Int? = null
+    iconRes: Int? = null,
+    fillWidth: Boolean = false
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -69,6 +71,7 @@ fun AppButton(
                 .pressOffset(pressed)
                 .disabledLook(enabled)
                 .height(Sizes.control)
+                .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .defaultMinSize(minWidth = 64.dp)
                 .focusRing(source, Radii.control)
                 .clip(Radii.control)

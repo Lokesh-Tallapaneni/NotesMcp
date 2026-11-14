@@ -10,6 +10,7 @@ import app.notesmcp.android.data.sync.SyncScheduler
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.TodayContent
 import app.notesmcp.android.ui.common.RefreshState
+import app.notesmcp.android.ui.common.inlineNoticeOrNull
 import app.notesmcp.android.ui.common.minuteTicker
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,7 +66,7 @@ class TodayViewModel(repository: TodayRepository, private val scheduler: SyncSch
                 backFromSnooze = content.backFromSnooze,
                 freshness = freshness,
                 refreshing = refreshState.refreshing,
-                refreshError = refreshState.error
+                refreshError = refreshState.error?.inlineNoticeOrNull()
             )
         }
     }

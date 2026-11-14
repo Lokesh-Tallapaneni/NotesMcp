@@ -78,7 +78,8 @@ fun ConnectScreen(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit, modi
                 onClick = { onEvent(ConnectUiEvent.Submit) },
                 modifier = Modifier.fillMaxWidth(),
                 style = ButtonStyle.PRIMARY,
-                enabled = !state.working
+                enabled = !state.working,
+                fillWidth = true
             )
         }
     }
@@ -123,7 +124,7 @@ private fun Fields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit) {
 
 @Composable
 private fun Steps(state: ConnectUiState) {
-    Panel {
+    Panel(Modifier.fillMaxWidth()) {
         state.steps.forEach { step ->
             Row(
                 Modifier.padding(vertical = Spacing.xs),

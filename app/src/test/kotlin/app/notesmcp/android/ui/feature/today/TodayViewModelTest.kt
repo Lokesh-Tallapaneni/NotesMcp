@@ -97,12 +97,12 @@ class TodayViewModelTest {
         scenario.today.updated.value = FIXED_NOW_FOR_TEST
         scenario.today.content.value = TodayContent(FIXED_DAY, listOf(task("a")), emptyList(), emptyList(), emptyList())
         val state = observe()
-        scenario.today.refreshResult = AppResult.Failure(AppError.ServerTrouble(503))
+        scenario.today.refreshResult = AppResult.Failure(AppError.RateLimited(30))
         viewModel.onEvent(TodayUiEvent.Refresh)
         runCurrent()
         val content = state() as TodayUiState.Content
         assertEquals(1, content.actNow.size)
-        assertEquals(AppError.ServerTrouble(503), content.refreshError)
+        assertEquals(AppError.RateLimited(30), content.refreshError)
         assertEquals(false, content.refreshing)
     }
 
@@ -111,13 +111,30 @@ class TodayViewModelTest {
         scenario.today.updated.value = FIXED_NOW_FOR_TEST
         scenario.today.content.value = TodayContent(FIXED_DAY, listOf(task("a")), emptyList(), emptyList(), emptyList())
         val state = observe()
-        scenario.today.refreshResult = OFFLINE
+        scenario.today.refreshResult = AppResult.Failure(AppError.BadResponse("x"))
         viewModel.onEvent(TodayUiEvent.Refresh)
         runCurrent()
         scenario.today.refreshResult = AppResult.Success(Unit)
         viewModel.onEvent(TodayUiEvent.Refresh)
         runCurrent()
         assertEquals(null, (state() as TodayUiState.Content).refreshError)
+    }
+
+    @Test
+    fun `errors the top banner already shows are not repeated inline`() = runTest {
+        scenario.today.updated.value = FIXED_NOW_FOR_TEST
+        scenario.today.content.value = TodayContent(FIXED_DAY, listOf(task("a")), emptyList(), emptyList(), emptyList())
+        val state = observe()
+        listOf(
+            OFFLINE,
+            AppResult.Failure(AppError.Unauthorized),
+            AppResult.Failure(AppError.ServerTrouble(502))
+        ).forEach {
+            scenario.today.refreshResult = it
+            viewModel.onEvent(TodayUiEvent.Refresh)
+            runCurrent()
+            assertEquals(null, (state() as TodayUiState.Content).refreshError)
+        }
     }
 
     @Test

@@ -1,0 +1,130 @@
+package app.notesmcp.android.ui.feature
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.notesmcp.android.data.repository.ConnectFailure
+import app.notesmcp.android.data.repository.ConnectStep
+import app.notesmcp.android.domain.address.AddressResult
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.feature.connect.ConnectScreen
+import app.notesmcp.android.ui.feature.connect.ConnectUiEvent
+import app.notesmcp.android.ui.feature.connect.ConnectUiState
+import app.notesmcp.android.ui.feature.connect.StepState
+import app.notesmcp.android.ui.feature.connect.StepStatus
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ConnectScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val events = mutableListOf<ConnectUiEvent>()
+
+    private fun show(state: ConnectUiState) {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) { ConnectScreen(state, onEvent = { events += it }) }
+        }
+    }
+
+    private fun steps(vararg status: StepStatus) =
+        ConnectStep.entries.mapIndexed { index, step ->
+            StepState(step, status.getOrElse(index) { StepStatus.PENDING })
+        }
+
+    @Test
+    fun showsTitleFieldsAndHelp() {
+        show(ConnectUiState())
+        rule.onNodeWithText("Connect to your server").assertIsDisplayed()
+        rule.onNodeWithText("Server address").assertIsDisplayed()
+        rule.onNodeWithText("API key").assertIsDisplayed()
+        rule.onNodeWithText("Create a person key", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun connectButtonSubmits() {
+        show(ConnectUiState(address = "a", key = "b"))
+        rule.onNodeWithText("Connect").performClick()
+        assertEquals(listOf<ConnectUiEvent>(ConnectUiEvent.Submit), events)
+    }
+
+    @Test
+    fun missingFieldsShowTheirMessages() {
+        show(ConnectUiState(addressMissing = true, keyMissing = true))
+        rule.onNodeWithText("Enter the server address.").assertIsDisplayed()
+        rule.onNodeWithText("Enter your API key.").assertIsDisplayed()
+    }
+
+    @Test
+    fun whileWorkingTheButtonIsDisabledAndStepsShow() {
+        show(ConnectUiState(working = true, steps = steps(StepStatus.DONE, StepStatus.RUNNING)))
+        rule.onNodeWithText("Connecting…").assertIsNotEnabled()
+        rule.onNodeWithText("Server answers").assertIsDisplayed()
+        rule.onNodeWithText("Key accepted").assertIsDisplayed()
+    }
+
+    private fun assertFailureText(failure: ConnectFailure, text: String) {
+        show(ConnectUiState(failure = failure, steps = steps(StepStatus.DONE, StepStatus.FAILED)))
+        rule.onNodeWithText(text, substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun keyRejectedIsSaidPlainly() = assertFailureText(ConnectFailure.KeyRejected, "That key was not accepted.")
+
+    @Test
+    fun unreachableIsSaidPlainly() = assertFailureText(ConnectFailure.Unreachable, "Can't reach the server")
+
+    @Test
+    fun notNotesMcpIsSaidPlainly() = assertFailureText(
+        ConnectFailure.NotNotesMcp,
+        "doesn't look like a NotesMCP server"
+    )
+
+    @Test
+    fun agentKeyIsRefusedWithAWayForward() = assertFailureText(
+        ConnectFailure.AgentKey,
+        "Create a person key in the web app"
+    )
+
+    @Test
+    fun serverTroubleIsSaidPlainly() = assertFailureText(
+        ConnectFailure.ServerTrouble,
+        "The server answered with an error"
+    )
+
+    @Test
+    fun rateLimitShowsTheWait() = assertFailureText(ConnectFailure.RateLimited(12), "Try again in 12 s")
+
+    @Test
+    fun malformedAddressIsSaidPlainly() =
+        assertFailureText(
+            ConnectFailure.BadAddress(AddressResult.Reason.MALFORMED),
+            "doesn't look like a server address"
+        )
+
+    @Test
+    fun plainHttpToAPublicHostOffersTheOverride() {
+        show(ConnectUiState(failure = ConnectFailure.BadAddress(AddressResult.Reason.PLAIN_HTTP_PUBLIC)))
+        rule.onNodeWithText("Plain http://", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("I understand the risk", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun theOverrideIsNotOfferedForOtherFailures() {
+        show(ConnectUiState(failure = ConnectFailure.KeyRejected))
+        rule.onNodeWithText("I understand the risk", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun theKeyCanBeRevealed() {
+        show(ConnectUiState(key = "nmcp_abc.def"))
+        rule.onNodeWithText("Show key").performClick()
+        assertEquals(listOf<ConnectUiEvent>(ConnectUiEvent.ToggleKeyVisible), events)
+    }
+}

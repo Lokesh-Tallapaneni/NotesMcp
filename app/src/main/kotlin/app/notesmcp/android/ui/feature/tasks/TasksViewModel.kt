@@ -13,6 +13,7 @@ import app.notesmcp.android.domain.task.TaskFilters
 import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.RefreshState
+import app.notesmcp.android.ui.common.inlineNoticeOrNull
 import app.notesmcp.android.ui.common.minuteTicker
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,7 +83,7 @@ class TasksViewModel(
             hasAnyTasks = tasks.isNotEmpty(),
             freshness = Freshness.of(lastUpdated, now),
             refreshing = refreshState.refreshing,
-            refreshError = refreshState.error
+            refreshError = refreshState.error?.inlineNoticeOrNull()
         )
     }
 }

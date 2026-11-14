@@ -5,6 +5,7 @@ import app.notesmcp.android.FixedClock
 import app.notesmcp.android.OFFLINE
 import app.notesmcp.android.Scenario
 import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.task
@@ -149,10 +150,14 @@ class TasksViewModelTest {
     fun `a failed refresh keeps the rows`() = runTest {
         scenario.tasks.updated.value = FIXED_NOW
         val state = observe()
-        scenario.tasks.refreshResult = OFFLINE
+        scenario.tasks.refreshResult = AppResult.Failure(AppError.RateLimited(20))
         viewModel.onEvent(TasksUiEvent.Refresh)
         runCurrent()
         assertEquals(3, content(state).rows.size)
-        assertEquals(AppError.Offline, content(state).refreshError)
+        assertEquals(AppError.RateLimited(20), content(state).refreshError)
+        scenario.tasks.refreshResult = OFFLINE
+        viewModel.onEvent(TasksUiEvent.Refresh)
+        runCurrent()
+        assertEquals(null, content(state).refreshError)
     }
 }

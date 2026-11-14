@@ -21,6 +21,13 @@ fi
 PKG="app.notesmcp.android$APP_ID_SUFFIX"
 ACTIVITY="$PKG/${PHONE_ACTIVITY:-app.notesmcp.android.MainActivity}"   # PHONE_ACTIVITY=.gallery.GalleryActivity for the debug gallery
 APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
+TEST_APK="$ROOT/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+# PHONE_PREBUILT=1: install the APKs built on the build server (a local remote-build script) and build nothing here.
+if [ "${PHONE_PREBUILT:-}" = "1" ]; then
+  APK="$ROOT/build/remote/apk/debug/app-debug.apk"
+  TEST_APK="$ROOT/build/remote/apk/androidTest/debug/app-debug-androidTest.apk"
+fi
+build_apks() { [ "${PHONE_PREBUILT:-}" = "1" ] || gradlew "$@"; }
 SHOTS="$ROOT/build/screenshots"
 PORT=8765
 
@@ -101,7 +108,7 @@ with_dialogs() {
 cmd_install() {
   require_device
   ensure_unlocked
-  gradlew assembleDebug
+  build_apks assembleDebug
   [ -f "$APK" ] || die "APK not found after build: $APK"
   local out
   if ! out="$(with_dialogs adb install -r -d "$APK" 2>&1)"; then
@@ -175,9 +182,9 @@ allow_background_start() {
 cmd_test() {
   require_device
   ensure_unlocked
-  gradlew assembleDebug assembleDebugAndroidTest
+  build_apks assembleDebug assembleDebugAndroidTest
   with_dialogs adb install -r -d "$APK" >/dev/null || die "could not install the app"
-  with_dialogs adb install -r -d "$ROOT/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk" >/dev/null || die "could not install the test APK"
+  with_dialogs adb install -r -d "$TEST_APK" >/dev/null || die "could not install the test APK"
   allow_background_start
   mkdir -p "$ROOT/build/device-tests"
   local report="$ROOT/build/device-tests/instrument.txt" out
