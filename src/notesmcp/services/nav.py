@@ -2,24 +2,26 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.core.clock import start_of_day
 from notesmcp.services._shared import BACK_FROM_SNOOZE_SHOWN
 from notesmcp.services.sources import source_state
 
 
 async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
-    """Sidebar badges: open tasks, notes, items due today, live agents and source states."""
-    now = datetime.now(UTC)
-    start = start_of_day(now)
+    """Sidebar badges: open tasks, notes, items due today, live agents and source states.
+
+    ``timezone`` names the zone whose calendar day "today" means.
+    """
+    day = agg.local_day
+    today = day.today()
+    start = day.start_of(today)
+    tomorrow = day.start_of(today + timedelta(days=1))
     tasks = await agg.cache.count_items(is_task=True, done=False, include_archived=False)
     notes = await agg.cache.count_items(is_task=False, include_archived=False)
-    due_today = await agg.cache.count_item_rows(
-        is_task=True, done=False, due_before=start + timedelta(days=1)
-    )
+    due_today = await agg.cache.count_item_rows(is_task=True, done=False, due_before=tomorrow)
     sources = [
         {
             "name": c.name,
@@ -31,18 +33,20 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
     ]
     attention = sum(1 for s in sources if s["state"] in {"setup", "failing", "stale"})
     return {
-        "inbox": await _inbox_count(agg, start, attention),
+        "inbox": await _inbox_count(agg, start, tomorrow, attention),
         "tasks": tasks,
         "notes": notes,
         "today": due_today,
         "sources": sources,
         "sources_attention": attention,
+        "timezone": day.zone_name,
     }
 
 
-async def _inbox_count(agg: AggregatorService, start: datetime, sources_attention: int) -> int:
+async def _inbox_count(
+    agg: AggregatorService, start: datetime, tomorrow: datetime, sources_attention: int
+) -> int:
     """What the Inbox page lists: agent changes, source problems, due items, snooze returns."""
-    tomorrow = start + timedelta(days=1)
     act_now = await agg.cache.count_item_rows(
         is_task=True, done=False, due_before=tomorrow, include_snoozed=True
     )

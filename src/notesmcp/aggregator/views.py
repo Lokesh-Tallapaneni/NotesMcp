@@ -18,7 +18,7 @@ from notesmcp.aggregator._row import (
 )
 from notesmcp.aggregator.provider import SourceCard
 from notesmcp.cache.unified import NO_LIMIT
-from notesmcp.core.clock import Clock
+from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, TagId
 from notesmcp.core.models import Item, ItemQuery, Project, Tag
@@ -97,12 +97,13 @@ class ViewsCollaborator:
         self,
         *,
         cache: UnifiedCache,
-        clock: Clock,
+        local_day: LocalDay,
         sync: SyncCollaborator,
         list_sources: Callable[[], Awaitable[list[SourceCard]]],
     ) -> None:
         self._cache = cache
-        self._clock = clock
+        self._day = local_day
+        self._clock = local_day.clock
         self._sync = sync
         self._list_sources = list_sources
 
@@ -131,8 +132,15 @@ class ViewsCollaborator:
     async def summarize(
         self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
     ) -> list[dict[str, Any]]:
+        day = self._day
         try:
-            return await self._cache.summarize(dimensions, source=source, is_task=is_task)
+            return await self._cache.summarize(
+                dimensions,
+                day_start=day.start_of(day.today()),
+                zone=day.zone_name,
+                source=source,
+                is_task=is_task,
+            )
         except ValueError as exc:
             raise ValidationError(field="group_by", reason=str(exc)) from exc
 
@@ -157,9 +165,11 @@ class ViewsCollaborator:
             "by_source": {k: asdict(v) for k, v in by_source.items()},
             "by_project": {k: asdict(v) for k, v in by_project.items()},
             "created_per_day": await self._cache.daily_counts(
-                "created_at", since=since, source=source
+                "created_at", since=since, zone=self._day.zone_name, source=source
             ),
-            "done_per_day": await self._cache.daily_counts("done_at", since=since, source=source),
+            "done_per_day": await self._cache.daily_counts(
+                "done_at", since=since, zone=self._day.zone_name, source=source
+            ),
         }
 
     async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:
@@ -274,7 +284,7 @@ class ViewsCollaborator:
         parsed = parse_search_query(text)
         if not parsed.has_filters:
             return text, source, filters
-        syntax = parsed.to_filters(self._clock(), stale_days=_STALE_DAYS)
+        syntax = parsed.to_filters(self._day, stale_days=_STALE_DAYS)
         merged = syntax.merge(filters) if filters is not None else syntax
         return parsed.text, source or parsed.source, merged
 
@@ -335,10 +345,10 @@ class ViewsCollaborator:
         )
 
     async def today(self, *, source: str | None = None) -> TodayBuckets:
-        now = self._clock()
-        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        tomorrow = start + timedelta(days=1)
-        yesterday = start - timedelta(days=1)
+        today = self._day.today()
+        start = self._day.start_of(today)
+        tomorrow = self._day.start_of(today + timedelta(days=1))
+        yesterday = self._day.start_of(today - timedelta(days=1))
         overdue = await self.find_items(
             ItemQuery(
                 is_task=True,

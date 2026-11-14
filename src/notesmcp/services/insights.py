@@ -12,7 +12,6 @@ from datetime import datetime, timedelta
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import ItemTally
-from notesmcp.core.clock import start_of_day
 from notesmcp.core.models import ItemQuery
 from notesmcp.services.types import WriteService
 
@@ -80,8 +79,9 @@ class DashboardAggregates:
 async def dashboard_aggregates(
     svc: WriteService, *, source: str | None, now: datetime, window_days: int
 ) -> DashboardAggregates:
-    """Everything the dashboard counts, without materialising items."""
-    since = start_of_day(now - timedelta(days=window_days))
+    """Everything the dashboard counts, without materialising items; days are local days."""
+    day = svc.local_day
+    since = day.start_of(day.date_of(now) - timedelta(days=window_days))
     if isinstance(svc, AggregatorService):
         cache = svc.cache
         by_source = await cache.tally_by("source", source=source)
@@ -91,8 +91,12 @@ async def dashboard_aggregates(
             projects=await cache.tally_by("project_id", source=source),
             tags=await cache.tag_counts(source=source, include_archived=False),
             by_source=by_source,
-            created_daily=await cache.daily_counts("created_at", since=since, source=source),
-            completed_daily=await cache.daily_counts("done_at", since=since, source=source),
+            created_daily=await cache.daily_counts(
+                "created_at", since=since, zone=day.zone_name, source=source
+            ),
+            completed_daily=await cache.daily_counts(
+                "done_at", since=since, zone=day.zone_name, source=source
+            ),
         )
 
     agg = DashboardAggregates()
@@ -118,9 +122,9 @@ async def dashboard_aggregates(
             g[3] += int(item.done)
         for tag_id in item.tag_ids or ():
             tags[str(tag_id)] += 1
-        created[item.created_at.date().isoformat()] += 1
+        created[day.date_of(item.created_at).isoformat()] += 1
         if item.done_at is not None:
-            completed[item.done_at.date().isoformat()] += 1
+            completed[day.date_of(item.done_at).isoformat()] += 1
     agg.projects = {k: ItemTally(*v) for k, v in projects.items()}
     agg.by_source = {k: ItemTally(*v) for k, v in sources.items()}
     agg.tags = dict(tags)

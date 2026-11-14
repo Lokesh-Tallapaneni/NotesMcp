@@ -1,21 +1,28 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from notesmcp.core.dates import parse_when
+from notesmcp.core.clock import LocalDay, load_zone
+from notesmcp.core.dates import parse_when, require_when
+from notesmcp.core.errors import ValidationError
+
+UTC_DAY = LocalDay(clock=lambda: datetime(2026, 5, 17, 12, 0, tzinfo=UTC))
+IST = load_zone("Asia/Kolkata")
+# 01:30 on 14 Nov in India, still 13 Nov in UTC.
+IST_AFTER_MIDNIGHT = LocalDay(zone=IST, clock=lambda: datetime(2026, 11, 13, 20, 0, tzinfo=UTC))
 
 
 def test_none_returns_none() -> None:
-    assert parse_when(None) is None
+    assert parse_when(None, day=UTC_DAY) is None
 
 
 def test_iso_pass_through() -> None:
-    out = parse_when("2026-05-18T09:00:00+00:00")
+    out = parse_when("2026-05-18T09:00:00+00:00", day=UTC_DAY)
     assert out == datetime(2026, 5, 18, 9, 0, tzinfo=UTC)
 
 
 def test_natural_language() -> None:
-    out = parse_when("tomorrow 9am", relative_to=datetime(2026, 5, 17, 12, 0, tzinfo=UTC))
+    out = parse_when("tomorrow 9am", day=UTC_DAY)
     assert out is not None
     assert out.date() == datetime(2026, 5, 18).date()
     assert out.hour == 9
@@ -23,4 +30,44 @@ def test_natural_language() -> None:
 
 def test_invalid_raises() -> None:
     with pytest.raises(ValueError):
-        parse_when("clearly not a date string")
+        parse_when("clearly not a date string", day=UTC_DAY)
+
+
+def test_require_when_reports_the_field() -> None:
+    with pytest.raises(ValidationError, match="until"):
+        require_when("until", "clearly not a date string", day=UTC_DAY)
+
+
+def test_plain_date_in_utc_is_utc_midnight_as_before() -> None:
+    out = parse_when("2026-11-20", day=UTC_DAY)
+    assert out is not None and out.isoformat() == "2026-11-20T00:00:00+00:00"
+
+
+def test_plain_date_is_local_midnight_in_the_configured_zone() -> None:
+    out = parse_when("2026-11-20", day=IST_AFTER_MIDNIGHT)
+    assert out is not None
+    assert out.isoformat() == "2026-11-20T00:00:00+05:30"
+    assert out == datetime(2026, 11, 19, 18, 30, tzinfo=UTC)
+
+
+def test_naive_date_time_is_wall_time_in_the_configured_zone() -> None:
+    out = parse_when("2026-11-20T09:00", day=IST_AFTER_MIDNIGHT)
+    assert out == datetime(2026, 11, 20, 3, 30, tzinfo=UTC)
+
+
+def test_an_explicit_offset_is_kept_as_given() -> None:
+    out = parse_when("2026-11-20T09:00:00-05:00", day=IST_AFTER_MIDNIGHT)
+    assert out is not None and out.utcoffset() == timedelta(hours=-5)
+    assert out.tzinfo == timezone(timedelta(hours=-5))
+
+
+def test_words_resolve_against_the_local_day() -> None:
+    # It is already the 14th in India, so tomorrow is the 15th even though UTC says the 13th.
+    out = parse_when("tomorrow 9am", day=IST_AFTER_MIDNIGHT)
+    assert out is not None
+    assert out.isoformat() == "2026-11-15T09:00:00+05:30"
+
+
+def test_today_in_words_is_the_local_date() -> None:
+    out = parse_when("today", day=IST_AFTER_MIDNIGHT)
+    assert out is not None and out.date().isoformat() == "2026-11-14"

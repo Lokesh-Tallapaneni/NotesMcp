@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
@@ -23,7 +23,7 @@ MAX_STATUS_IDS = 100
 
 async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> dict[str, Any]:
     """Every task with the status, project and dependency facts the Tasks page groups by."""
-    now = datetime.now(UTC)
+    now = agg.local_day.now()
     rows = await agg.cache.find_item_rows(
         is_task=True,
         done=None if include_done else False,
@@ -47,7 +47,7 @@ async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> d
         if it["due_at"] is None:
             counts["no_due"] += 1
         due = parse_time(it["due_at"])
-        if due is not None and due.date() == now.date() and not it["done"]:
+        if due is not None and due.astimezone(now.tzinfo).date() == now.date() and not it["done"]:
             counts["due_today"] += 1
     done_total = await agg.cache.count_items(is_task=True, done=True, include_archived=False)
     return {
@@ -55,7 +55,7 @@ async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> d
         "counts": dict(counts),
         "done_total": done_total,
         "truncated": len(rows) >= TASK_ROW_CAP,
-        "now": now.isoformat(),
+        "now": now.astimezone(UTC).isoformat(),
     }
 
 
@@ -67,7 +67,7 @@ async def task_statuses(agg: AggregatorService, ids: list[str]) -> dict[str, dic
     if not rows:
         return {}
     graph = await agg.relationship_graph()
-    now = datetime.now(UTC)
+    now = agg.local_day.now()
     out: dict[str, dict[str, Any]] = {}
     for row in rows:
         item_id = str(row["id"])

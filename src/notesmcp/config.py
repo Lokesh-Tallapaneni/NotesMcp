@@ -10,6 +10,7 @@ from platformdirs import user_data_dir
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from notesmcp.core.clock import load_zone
 from notesmcp.core.models import SourceName
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,9 @@ class Settings(BaseSettings):
     postgres_pool_min: int = 1
     postgres_pool_max: int = 10
     display_timezone: str = Field(default_factory=_default_timezone)
+    # IANA zone that decides the server's calendar day: today, overdue, due today, week starts,
+    # per-day counts and what a plain date such as 2026-11-20 means. Timestamps stay UTC.
+    timezone: str = "UTC"
     web_host: str = "127.0.0.1"
     web_port: int = 8765
     # Per-run bounds for provider syncs. A run that reaches either limit stops cleanly, reports
@@ -186,6 +190,12 @@ class Settings(BaseSettings):
         if not 1 <= v <= 65535:
             raise ValueError(f"web_port must be 1..65535, got {v}")
         return v
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, v: str) -> str:
+        # ConfigError is not a ValueError, so pydantic lets it through unwrapped.
+        return load_zone(v).key
 
     @model_validator(mode="after")
     def _attachments_beside_database(self) -> Settings:

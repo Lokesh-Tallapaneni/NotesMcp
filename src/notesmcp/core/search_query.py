@@ -10,8 +10,9 @@ from __future__ import annotations
 import difflib
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import timedelta
 
+from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import ItemQuery
 
@@ -57,11 +58,12 @@ class ParsedQuery:
             or self.due
         )
 
-    def to_filters(self, now: datetime, *, stale_days: int = 14) -> ItemQuery:
-        """The structured part of the query as search filters, with dates relative to ``now``."""
+    def to_filters(self, day: LocalDay, *, stale_days: int = 14) -> ItemQuery:
+        """The structured part of the query as search filters; ``due:today|week`` are local days."""
         flags = self.flags
         due = self.due
-        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        now = day.clock()
+        today = day.today()
         window = due in {"today", "week"}
         filters = ItemQuery(
             project_name=self.project,
@@ -74,8 +76,10 @@ class ParsedQuery:
             item_type=self.type,
             state=self.state,
             overdue_before=now if "overdue" in flags or due == "overdue" else None,
-            due_from=day if window else None,
-            due_until=day + timedelta(days=1 if due == "today" else 7) if window else None,
+            due_from=day.start_of(today) if window else None,
+            due_until=(
+                day.start_of(today + timedelta(days=1 if due == "today" else 7)) if window else None
+            ),
             no_due=due == "none",
             snoozed_after=now if "snoozed" in flags else None,
         )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_item_id, as_project_id
@@ -23,9 +24,9 @@ def parse_expected(value: str | None) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
-def _parse_due(due: str | None) -> datetime | None:
+def _parse_due(due: str | None, day: LocalDay) -> datetime | None:
     try:
-        return parse_when(due)
+        return parse_when(due, day=day)
     except ValueError as exc:
         raise ValidationError(field="due", reason=str(exc)) from exc
 
@@ -60,7 +61,7 @@ async def update_item_fields(
     # a tag-only edit against a remote item raises ReadOnlyError, and on
     # ItemService it bumps updated_at spuriously (breaks order_by=updated).
     # Parse before changing anything so a bad date cannot leave an edit half applied.
-    parsed_due = None if clear_due else _parse_due(due)
+    parsed_due = None if clear_due else _parse_due(due, svc.local_day)
     expected = parse_expected(expected_updated_at)
     if expected is not None:
         # Verify against the current row up front so a stale caller changes nothing at all.

@@ -269,15 +269,6 @@ def test_source_state_maps_every_health_light(health: str, state: str) -> None:
     assert source_state(health) == state
 
 
-def test_start_of_day_keeps_the_timezone_and_drops_the_time() -> None:
-    from datetime import UTC, datetime
-
-    from notesmcp.core.clock import start_of_day
-
-    moment = datetime(2031, 5, 6, 17, 45, 12, 999, tzinfo=UTC)
-    assert start_of_day(moment) == datetime(2031, 5, 6, tzinfo=UTC)
-
-
 async def test_require_item_and_project_return_the_row_or_say_not_found(
     agg: AggregatorService,
 ) -> None:

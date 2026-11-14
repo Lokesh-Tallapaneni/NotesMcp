@@ -166,10 +166,11 @@ def serialize_sync_result(result: SyncResult) -> SyncResultResponse:
     )
 
 
-def serialize_relationships(rels: ItemRelationships) -> RelationshipsResponse:
-    """Wire shape for an item's relationships (hierarchy + dependency explanation)."""
+def serialize_relationships(rels: ItemRelationships, *, now: datetime) -> RelationshipsResponse:
+    """Wire shape for an item's relationships (hierarchy + dependency explanation).
 
-    today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    ``now`` is ``LocalDay.now()``: a node is overdue once its due day is before today there.
+    """
 
     def status(n: Node) -> str:
         if n.is_placeholder:
@@ -177,8 +178,10 @@ def serialize_relationships(rels: ItemRelationships) -> RelationshipsResponse:
         if n.done:
             return "done"
         due = n.due_at
-        if due is not None and (due if due.tzinfo else due.replace(tzinfo=UTC)) < today:
-            return "overdue"
+        if due is not None:
+            aware = due if due.tzinfo else due.replace(tzinfo=UTC)
+            if aware.astimezone(now.tzinfo).date() < now.date():
+                return "overdue"
         return "open"
 
     def node(n: Node) -> RelationNodeResponse:

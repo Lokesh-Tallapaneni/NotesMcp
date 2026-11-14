@@ -9,49 +9,48 @@ unaffected.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 
 import dateparser
 
+from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
 
 
-def parse_when(
-    value: str | datetime | None,
-    *,
-    relative_to: datetime | None = None,
-) -> datetime | None:
-    """Parse an ISO string or natural-language date; passthrough datetime; return None for None."""
+def parse_when(value: str | datetime | None, *, day: LocalDay) -> datetime | None:
+    """Parse an ISO string or natural-language date; passthrough datetime; return None for None.
+
+    A value with a UTC offset keeps it. Anything without one is wall time in ``day``'s zone: a
+    plain date (``2026-11-20``) is local midnight, and words (``tomorrow 9am``) are read
+    relative to ``day``'s current local time.
+    """
     if value is None or isinstance(value, datetime):
         return value
     # Try ISO first — cheap and unambiguous.
     try:
         out = datetime.fromisoformat(value)
-        return out if out.tzinfo else out.replace(tzinfo=UTC)
+        return out if out.tzinfo else out.replace(tzinfo=day.zone)
     except ValueError:
         pass
     settings: dict[str, object] = {
         "RETURN_AS_TIMEZONE_AWARE": True,
-        "TIMEZONE": "UTC",
+        "TIMEZONE": day.zone_name,
         "PREFER_DATES_FROM": "future",
+        # dateparser reads a naive base as wall time in TIMEZONE.
+        "RELATIVE_BASE": day.now().replace(tzinfo=None),
     }
-    if relative_to is not None:
-        settings["RELATIVE_BASE"] = relative_to
     parsed: datetime | None = dateparser.parse(value, settings=settings)
     if parsed is None:
         raise ValueError(f"unrecognized date: {value!r}")
-    return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=day.zone)
+    return parsed.astimezone(day.zone)
 
 
-def require_when(
-    field: str,
-    raw: str,
-    *,
-    relative_to: datetime | None = None,
-) -> datetime:
+def require_when(field: str, raw: str, *, day: LocalDay) -> datetime:
     """Parse a required date input; raise ValidationError for empty/unparseable input."""
     try:
-        when = parse_when(raw, relative_to=relative_to)
+        when = parse_when(raw, day=day)
     except ValueError as e:
         raise ValidationError(field=field, reason="must be ISO 8601 or natural language") from e
     if when is None:

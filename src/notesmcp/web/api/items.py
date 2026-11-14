@@ -62,7 +62,7 @@ async def get_item(
     """Return an item plus its project name, tag names, and dependency edges."""
     view = await svc.get_item(as_item_id(item_id))
     relationships = (
-        serialize_relationships(await svc.item_relationships(view.item.id))
+        serialize_relationships(await svc.item_relationships(view.item.id), now=svc.local_day.now())
         if isinstance(svc, AggregatorService)
         else None
     )
@@ -167,7 +167,9 @@ async def get_item_relationships(
     item_id: str,
 ) -> RelationshipsResponse:
     """Hierarchy and dependency explanation for one item."""
-    return serialize_relationships(await agg.item_relationships(as_item_id(item_id)))
+    return serialize_relationships(
+        await agg.item_relationships(as_item_id(item_id)), now=agg.local_day.now()
+    )
 
 
 @router.post(
@@ -270,7 +272,7 @@ async def snooze(
     until: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Snooze an item until the parsed ``until`` timestamp."""
-    when = require_when("until", until)
+    when = require_when("until", until, day=svc.local_day)
     return serialize_item(await svc.snooze(as_item_id(item_id), when))
 
 

@@ -34,7 +34,7 @@ from notesmcp.aggregator.remote_search import RemoteSearchResult, remote_search
 from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
-from notesmcp.core.clock import Clock, utc_now
+from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import (
@@ -68,6 +68,7 @@ class AggregatorService:
         self._settings = settings
         self._credential_store = credential_store
         self._clock = clock
+        self._local_day = LocalDay(zone=load_zone(settings.timezone), clock=clock)
         self._locks = LockRegistry(sources)
         self._background_sync: BackgroundSync | None = None
         self._events = EventBus()
@@ -91,7 +92,7 @@ class AggregatorService:
         )
         self._views = ViewsCollaborator(
             cache=cache,
-            clock=clock,
+            local_day=self._local_day,
             sync=self._sync,
             list_sources=self.list_sources,
         )
@@ -109,6 +110,11 @@ class AggregatorService:
     @property
     def settings(self) -> Settings:
         return self._settings
+
+    @property
+    def local_day(self) -> LocalDay:
+        """Calendar days in the configured time zone, on this service's clock."""
+        return self._local_day
 
     @property
     def cache(self) -> UnifiedCache:

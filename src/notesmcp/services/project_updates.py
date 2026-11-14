@@ -44,7 +44,7 @@ async def set_target(agg: AggregatorService, project_id: str, target: str | None
         await agg.cache.set_project_target(project_id, None)
         return None
     try:
-        when = parse_when(target)
+        when = parse_when(target, day=agg.local_day)
     except ValueError as exc:
         raise ValidationError(field="target", reason=f"not a date I can read: {target!r}") from exc
     assert when is not None

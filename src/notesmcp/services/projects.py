@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
@@ -18,7 +18,7 @@ from notesmcp.services._shared import (
 async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any]:
     """One project's counts, the tasks holding it up, what is due next and its notes."""
     project = await require_project(agg, project_id)
-    now = datetime.now(UTC)
+    now = agg.local_day.now()
     rows = await agg.cache.find_item_rows(
         project_id=project_id, include_snoozed=True, limit=TASK_ROW_CAP, order_by="due", order="asc"
     )
@@ -52,7 +52,9 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
         },
         "counts": counts,
         "target_at": target_at,
-        "days_to_target": (target.date() - now.date()).days if target is not None else None,
+        "days_to_target": (
+            (target.astimezone(now.tzinfo).date() - now.date()).days if target is not None else None
+        ),
         "health": reported or computed,
         "health_reported": reported is not None,
         "updates": updates,
@@ -71,7 +73,10 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
 
 
 def _burnup(rows: list[dict[str, Any]], now: datetime, weeks: int = 4) -> list[dict[str, Any]]:
-    """Scope (tasks created by then) and done (tasks finished by then) at the end of each week."""
+    """Scope (tasks created by then) and done (tasks finished by then) at the end of each week.
+
+    ``now`` is ``LocalDay.now()``, so each point's date is a local date.
+    """
     tasks = [r for r in rows if r["is_task"]]
     points = []
     for back in range(weeks - 1, -1, -1):

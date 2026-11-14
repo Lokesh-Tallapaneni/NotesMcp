@@ -3,12 +3,29 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery  # noqa: F401
 
 # SQLite treats a negative LIMIT as "no limit": for sets that must be exact (assigned-to-me).
 NO_LIMIT = -1
+
+
+def utc_iso(moment: datetime) -> str:
+    """``moment`` as a UTC ISO string, the form timestamps are stored and compared in."""
+    if moment.tzinfo is None:
+        raise ValueError(f"naive datetime has no time zone: {moment.isoformat()}")
+    return moment.astimezone(UTC).isoformat()
+
+
+def instant(column: str) -> str:
+    """SQL for a timestamp column as an instant.
+
+    ``due_at`` and ``snoozed_until`` keep the offset the client sent, so comparing their text
+    against a UTC boundary would be off by that offset; ``julianday`` compares the instants.
+    """
+    return f"julianday({column})"
 
 
 def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str], list[Any]]:
@@ -39,7 +56,7 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
         )
     if filters.updated_before is not None:
         clauses.append(f"{p}updated_at < ?")
-        params.append(filters.updated_before.isoformat())
+        params.append(utc_iso(filters.updated_before))
     if filters.project_name:
         clauses.append(f"{p}project_id IN (SELECT id FROM projects WHERE name = ? COLLATE NOCASE)")
         params.append(filters.project_name)
@@ -68,19 +85,23 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
         )
         params.append(filters.state.lower())
     if filters.overdue_before is not None:
-        clauses.append(f"({p}done = 0 AND {p}due_at IS NOT NULL AND {p}due_at < ?)")
-        params.append(filters.overdue_before.isoformat())
+        clauses.append(
+            f"({p}done = 0 AND {p}due_at IS NOT NULL AND {instant(p + 'due_at')} < julianday(?))"
+        )
+        params.append(utc_iso(filters.overdue_before))
     if filters.due_from is not None:
-        clauses.append(f"{p}due_at >= ?")
-        params.append(filters.due_from.isoformat())
+        clauses.append(f"{instant(p + 'due_at')} >= julianday(?)")
+        params.append(utc_iso(filters.due_from))
     if filters.due_until is not None:
-        clauses.append(f"{p}due_at < ?")
-        params.append(filters.due_until.isoformat())
+        clauses.append(f"{instant(p + 'due_at')} < julianday(?)")
+        params.append(utc_iso(filters.due_until))
     if filters.no_due:
         clauses.append(f"{p}due_at IS NULL")
     if filters.snoozed_after is not None:
-        clauses.append(f"({p}snoozed_until IS NOT NULL AND {p}snoozed_until > ?)")
-        params.append(filters.snoozed_after.isoformat())
+        clauses.append(
+            f"({p}snoozed_until IS NOT NULL AND {instant(p + 'snoozed_until')} > julianday(?))"
+        )
+        params.append(utc_iso(filters.snoozed_after))
     return clauses, params
 
 

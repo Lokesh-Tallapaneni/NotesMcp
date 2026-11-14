@@ -45,6 +45,8 @@ Veloce framework app (`veloceframework`, FastAPI-style: `APIRouter`, `Depends`, 
 
 Source selection: `NOTESMCP_SOURCES` (comma list) wins; legacy `NOTESMCP_STORAGE_BACKEND` is mapped (`sqlite`/`postgres` → `local`, blob → concrete store) and setting both raises `ConfigError`. Config precedence: defaults → `config.toml` → `.env` → `NOTESMCP_*` env.
 
+Calendar days (today, overdue, due today, week starts, per-day counts, dates without an offset) are decided in `NOTESMCP_TIMEZONE` (default UTC) through `LocalDay` (`core/clock.py`; `agg.local_day` / `ItemService.local_day`, on the injectable clock). Don't compute days from `datetime.now(UTC)`: read models take `now = local_day.now()`, SQL gets UTC boundaries from `local_day.start_of(date)`, and `parse_when` / `require_when` need `day=`.
+
 Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s and `WakeRegistry`).
 
 ### Tests

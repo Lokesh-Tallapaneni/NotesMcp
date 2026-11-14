@@ -26,6 +26,7 @@ from typing import Annotated, cast
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer
 
+from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import TagId, as_project_id
@@ -677,8 +678,8 @@ class ItemQueryRequest(BaseModel):
     order: str = "desc"
     source: str | None = None
 
-    def to_domain(self) -> tuple[ItemQuery, str | None]:
-        """Build an ``ItemQuery`` + optional source name for aggregator calls."""
+    def to_domain(self, day: LocalDay) -> tuple[ItemQuery, str | None]:
+        """Build an ``ItemQuery`` + optional source name; dates are read in ``day``'s zone."""
         if self.order_by not in ORDER_BY_COLUMN:
             raise ValidationError(
                 field="order_by",
@@ -694,8 +695,8 @@ class ItemQueryRequest(BaseModel):
             tag_ids=frozenset(TagId(t) for t in self.tag_ids),
             is_task=self.is_task,
             done=self.done,
-            due_before=parse_when(self.due_before) if self.due_before else None,
-            due_after=parse_when(self.due_after) if self.due_after else None,
+            due_before=parse_when(self.due_before, day=day) if self.due_before else None,
+            due_after=parse_when(self.due_after, day=day) if self.due_after else None,
             include_snoozed=self.include_snoozed,
             include_archived=self.include_archived,
             ready_only=self.ready_only,
