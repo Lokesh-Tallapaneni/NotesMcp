@@ -189,7 +189,7 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
 @Composable
 private fun SwitchRow(label: String, hint: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Column(Modifier.weight(1f).padding(end = Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             AppText(label)
             AppText(hint, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
         }
