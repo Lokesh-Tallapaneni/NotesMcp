@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,14 +40,31 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 @Composable
-fun TasksRoute(viewModel: TasksViewModel, modifier: Modifier = Modifier) {
+fun TasksRoute(
+    viewModel: TasksViewModel,
+    onOpenItem: (String) -> Unit,
+    initialFilter: String?,
+    onFilterApplied: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
-    TasksScreen(state, viewModel::onEvent, modifier)
+    LaunchedEffect(initialFilter) {
+        if (initialFilter != null) {
+            viewModel.onEvent(TasksUiEvent.FilterChanged(initialFilter))
+            onFilterApplied()
+        }
+    }
+    TasksScreen(state, viewModel::onEvent, modifier, onOpenItem)
 }
 
 @Composable
-fun TasksScreen(state: TasksUiState, onEvent: (TasksUiEvent) -> Unit, modifier: Modifier = Modifier) {
+fun TasksScreen(
+    state: TasksUiState,
+    onEvent: (TasksUiEvent) -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenItem: (String) -> Unit = {}
+) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             when (state) {
@@ -58,14 +76,14 @@ fun TasksScreen(state: TasksUiState, onEvent: (TasksUiEvent) -> Unit, modifier: 
                     Title(null)
                     ErrorState(state.error, { onEvent(TasksUiEvent.Refresh) })
                 }
-                is TasksUiState.Content -> ContentBody(state, onEvent)
+                is TasksUiState.Content -> ContentBody(state, onEvent, onOpenItem)
             }
         }
     }
 }
 
 @Composable
-private fun ContentBody(state: TasksUiState.Content, onEvent: (TasksUiEvent) -> Unit) {
+private fun ContentBody(state: TasksUiState.Content, onEvent: (TasksUiEvent) -> Unit, onOpenItem: (String) -> Unit) {
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
             item(key = "title", contentType = "title") { Title(state) }
@@ -85,7 +103,9 @@ private fun ContentBody(state: TasksUiState.Content, onEvent: (TasksUiEvent) -> 
                 item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
             }
             items(state.rows, key = { it.id }, contentType = { "task" }) { task ->
-                ListRow(task.toRowContent(), onClick = {}, modifier = Modifier.padding(horizontal = Spacing.md))
+                ListRow(task.toRowContent(), onClick = {
+                    onOpenItem(task.id)
+                }, modifier = Modifier.padding(horizontal = Spacing.md))
             }
             item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
         }

@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,30 +8,56 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.notesmcp.android.data.repository.Resource
+import app.notesmcp.android.data.repository.asResource
+import app.notesmcp.android.data.repository.mapValue
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.connectFactory
+import app.notesmcp.android.di.resourceFactory
+import app.notesmcp.android.di.searchFactory
 import app.notesmcp.android.di.settingsFactory
 import app.notesmcp.android.di.tasksFactory
 import app.notesmcp.android.di.todayFactory
 import app.notesmcp.android.domain.model.Account
+import app.notesmcp.android.domain.model.JumpTarget
+import app.notesmcp.android.domain.task.UpcomingGroups
+import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
+import app.notesmcp.android.ui.feature.inbox.InboxRoute
+import app.notesmcp.android.ui.feature.insights.InsightsRoute
+import app.notesmcp.android.ui.feature.item.ItemRoute
+import app.notesmcp.android.ui.feature.lists.ActivityRoute
+import app.notesmcp.android.ui.feature.lists.AgentsRoute
+import app.notesmcp.android.ui.feature.lists.ArchiveRoute
+import app.notesmcp.android.ui.feature.lists.SourcesRoute
+import app.notesmcp.android.ui.feature.lists.TagsRoute
+import app.notesmcp.android.ui.feature.map.MapRoute
+import app.notesmcp.android.ui.feature.map.TreeRoute
+import app.notesmcp.android.ui.feature.notes.NotesRoute
+import app.notesmcp.android.ui.feature.projects.ProjectRoute
+import app.notesmcp.android.ui.feature.projects.ProjectsRoute
+import app.notesmcp.android.ui.feature.search.SearchRoute
+import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.SettingsRoute
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
 import app.notesmcp.android.ui.feature.tasks.TasksRoute
 import app.notesmcp.android.ui.feature.tasks.TasksViewModel
 import app.notesmcp.android.ui.feature.today.TodayRoute
 import app.notesmcp.android.ui.feature.today.TodayViewModel
+import app.notesmcp.android.ui.feature.upcoming.UpcomingRoute
 
 /**
  * Chooses between a blank frame (key store still opening), Connect (signed out, or the key was rejected and the
- * user chose to sign in again) and the app shell with its three screens.
+ * user chose to sign in again) and the app shell with its screens.
  */
 @Composable
 fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
@@ -56,6 +83,8 @@ fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
     }
 }
 
+private val PATH_TO_DESTINATION = Destination.entries.associateBy { "/" + it.name.lowercase() }
+
 @Composable
 private fun Shell(
     container: AppContainer,
@@ -65,28 +94,158 @@ private fun Shell(
     modifier: Modifier
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.TODAY) }
+    var stackText by rememberSaveable { mutableStateOf("") }
+    var pendingTagFilter by remember { mutableStateOf<String?>(null) }
+    val stack = stackText.lines().mapNotNull(DetailRoute::decode)
     val counts by container.countsRepository.observe().collectAsStateWithLifecycle(initialValue = null)
     val connection by container.connectivityMonitor.state.collectAsStateWithLifecycle()
-    val scope = "${account.serverUrl}:${account.prefix}"
+
+    fun open(route: DetailRoute) {
+        stackText = (stack.map { it.encode() } + route.encode()).joinToString("\n")
+    }
+
+    fun select(target: Destination) {
+        stackText = ""
+        destination = target
+    }
+
+    fun jump(target: JumpTarget) = when (target) {
+        is JumpTarget.Item -> open(DetailRoute.Item(target.id))
+        is JumpTarget.Project -> open(DetailRoute.Project(target.id))
+        is JumpTarget.Tag -> {
+            pendingTagFilter = "#${target.name}"
+            select(Destination.TASKS)
+        }
+        is JumpTarget.Screen -> PATH_TO_DESTINATION[target.path]?.let(::select) ?: Unit
+    }
+
+    BackHandler(enabled = stack.isNotEmpty()) {
+        stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
+    }
+
     AppShell(
         state = ShellState(destination, counts, connection, keyRejected),
-        onSelect = { destination = it },
+        onSelect = ::select,
         onSignIn = onSignIn,
         modifier = modifier
     ) {
-        when (destination) {
-            Destination.TODAY -> {
-                val vm: TodayViewModel = viewModel(key = "today:$scope", factory = container.todayFactory())
-                TodayRoute(vm)
-            }
-            Destination.TASKS -> {
-                val vm: TasksViewModel = viewModel(key = "tasks:$scope", factory = container.tasksFactory())
-                TasksRoute(vm)
-            }
-            Destination.SETTINGS -> {
-                val vm: SettingsViewModel = viewModel(key = "settings:$scope", factory = container.settingsFactory())
-                SettingsRoute(vm)
-            }
+        val scope = "${account.serverUrl}:${account.prefix}"
+        val detail = stack.lastOrNull()
+        if (detail != null) {
+            DetailScreen(container, scope, detail, onBack = {
+                stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
+            }, onOpen = ::open)
+        } else {
+            TopLevelScreen(
+                container = container,
+                account = account,
+                scope = scope,
+                destination = destination,
+                tagFilter = pendingTagFilter,
+                onTagFilterApplied = { pendingTagFilter = null },
+                onOpen = ::open,
+                onJump = ::jump
+            )
         }
     }
 }
+
+@Composable
+private fun DetailScreen(
+    container: AppContainer,
+    scope: String,
+    route: DetailRoute,
+    onBack: () -> Unit,
+    onOpen: (DetailRoute) -> Unit
+) {
+    val reads = container.readRepository
+    when (route) {
+        is DetailRoute.Item -> ItemRoute(
+            viewModel = resourceModel("item:${route.id}", scope, container, reads.item(route.id)),
+            onBack = onBack,
+            onOpenItem = { onOpen(DetailRoute.Item(it)) },
+            onOpenProject = { onOpen(DetailRoute.Project(it)) }
+        )
+        is DetailRoute.Project -> ProjectRoute(
+            viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
+            onBack = onBack,
+            onOpenItem = { onOpen(DetailRoute.Item(it)) }
+        )
+    }
+}
+
+@Composable
+private fun TopLevelScreen(
+    container: AppContainer,
+    account: Account,
+    scope: String,
+    destination: Destination,
+    tagFilter: String?,
+    onTagFilterApplied: () -> Unit,
+    onOpen: (DetailRoute) -> Unit,
+    onJump: (JumpTarget) -> Unit
+) {
+    val openItem: (String) -> Unit = { onOpen(DetailRoute.Item(it)) }
+    val reads = container.readRepository
+    val serverToday =
+        remember(account.serverTimezone) { ServerDay.today(container.clock.now(), account.serverTimezone) }
+    when (destination) {
+        Destination.TODAY -> {
+            val vm: TodayViewModel = viewModel(key = "today:$scope", factory = container.todayFactory())
+            TodayRoute(vm, openItem)
+        }
+        Destination.TASKS -> {
+            val vm: TasksViewModel = viewModel(key = "tasks:$scope", factory = container.tasksFactory())
+            TasksRoute(vm, openItem, tagFilter, onTagFilterApplied)
+        }
+        Destination.SETTINGS -> {
+            val vm: SettingsViewModel = viewModel(key = "settings:$scope", factory = container.settingsFactory())
+            SettingsRoute(vm)
+        }
+        Destination.SEARCH -> {
+            val vm: SearchViewModel = viewModel(key = "search:$scope", factory = container.searchFactory())
+            SearchRoute(vm, onJump)
+        }
+        Destination.NOTES -> NotesRoute(
+            resourceModel("notes", scope, container, reads.notes()),
+            serverToday,
+            openItem
+        )
+        Destination.INBOX -> InboxRoute(
+            resourceModel("inbox", scope, container, reads.inboxContent(container.todayRepository.asResource())),
+            openItem
+        )
+        Destination.UPCOMING -> UpcomingRoute(
+            resourceModel(
+                "upcoming",
+                scope,
+                container,
+                container.taskRepository.asResource().mapValue { UpcomingGroups.group(it, serverToday) }
+            ),
+            openItem
+        )
+        Destination.PROJECTS -> ProjectsRoute(
+            resourceModel("projects", scope, container, reads.projects()),
+            onOpen = { onOpen(DetailRoute.Project(it)) }
+        )
+        Destination.TREE -> TreeRoute(resourceModel("tree", scope, container, reads.graph()), openItem)
+        Destination.MAP -> MapRoute(resourceModel("map", scope, container, reads.graph()), openItem)
+        Destination.INSIGHTS -> InsightsRoute(resourceModel("insights", scope, container, reads.insights()))
+        Destination.TAGS -> TagsRoute(
+            resourceModel("tags", scope, container, reads.tags()),
+            onOpen = { onJump(JumpTarget.Tag(it)) }
+        )
+        Destination.ACTIVITY -> ActivityRoute(resourceModel("activity", scope, container, reads.activity()), openItem)
+        Destination.AGENTS -> AgentsRoute(resourceModel("agents", scope, container, reads.agents()))
+        Destination.SOURCES -> SourcesRoute(resourceModel("sources", scope, container, reads.sources()))
+        Destination.ARCHIVE -> ArchiveRoute(resourceModel("archive", scope, container, reads.archive()), openItem)
+    }
+}
+
+@Composable
+private fun <D> resourceModel(
+    name: String,
+    scope: String,
+    container: AppContainer,
+    resource: Resource<D>
+): ResourceViewModel<D> = viewModel(key = "$name:$scope", factory = container.resourceFactory(resource))

@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
@@ -16,6 +20,7 @@ import app.notesmcp.android.ui.common.StatusBanners
 import app.notesmcp.android.ui.common.WindowSize
 import app.notesmcp.android.ui.common.currentWindowSize
 import app.notesmcp.android.ui.designsystem.components.BottomNavBar
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.NavRail
 import app.notesmcp.android.ui.designsystem.components.Sidebar
@@ -30,8 +35,8 @@ data class ShellState(
 )
 
 /**
- * The frame around every top-level screen: a bottom bar on phones, a rail from 600 dp, a sidebar from 840 dp,
- * and the status banners above the content. Stateless; previews call it directly.
+ * The frame around every top-level screen: a bottom bar with a Menu on phones, a rail from 600 dp, a sidebar from
+ * 840 dp, and the status banners above the content. Stateless apart from whether the Menu sheet is open.
  */
 @Composable
 fun AppShell(
@@ -42,8 +47,14 @@ fun AppShell(
     windowSize: WindowSize = currentWindowSize(),
     content: @Composable () -> Unit
 ) {
-    val entries = navEntries(state.counts)
-    val onKey: (String) -> Unit = { onSelect(Destination.fromKey(it)) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    val all = navEntries(Destination.entries, state.counts)
+    val barDestinations = Destination.entries.filter { it.onPhoneBar }
+    val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry()
+    val onKey: (String) -> Unit = { key ->
+        if (key == Destination.MENU_KEY) menuOpen = true else onSelect(Destination.fromKey(key))
+    }
+    val phoneSelected = if (state.destination in barDestinations) state.destination.name else Destination.MENU_KEY
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             StatusBanners(state.connection, state.keyRejected, onSignIn)
@@ -54,26 +65,42 @@ fun AppShell(
         when (windowSize) {
             WindowSize.COMPACT -> Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) { body() }
-                BottomNavBar(entries, state.destination.name, onKey)
+                BottomNavBar(phoneEntries, phoneSelected, onKey)
             }
             WindowSize.MEDIUM -> Row(Modifier.fillMaxSize()) {
-                NavRail(entries, state.destination.name, onKey)
+                NavRail(all, state.destination.name, onKey)
                 Box(Modifier.weight(1f)) { body() }
             }
             WindowSize.EXPANDED -> Row(Modifier.fillMaxSize()) {
-                Sidebar(stringResource(R.string.app_name), entries, state.destination.name, onKey)
+                Sidebar(stringResource(R.string.app_name), all, state.destination.name, onKey)
                 Box(Modifier.weight(1f)) { body() }
             }
+        }
+        BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
+            MenuSheetContent(
+                entries = navEntries(Destination.entries.filter { !it.onPhoneBar }, state.counts),
+                selectedKey = state.destination.name,
+                onSelect = {
+                    menuOpen = false
+                    onSelect(Destination.fromKey(it))
+                }
+            )
         }
     }
 }
 
 @Composable
-private fun navEntries(counts: NavCounts?): List<NavEntry> = Destination.entries.map { destination ->
-    val count = when (destination) {
+private fun navEntries(destinations: List<Destination>, counts: NavCounts?): List<NavEntry> = destinations.map { d ->
+    val count = when (d) {
         Destination.TODAY -> counts?.today ?: 0
         Destination.TASKS -> counts?.tasks ?: 0
-        Destination.SETTINGS -> 0
+        Destination.NOTES -> counts?.notes ?: 0
+        Destination.INBOX -> counts?.inbox ?: 0
+        Destination.SOURCES -> counts?.sourcesAttention ?: 0
+        else -> 0
     }
-    NavEntry(destination.name, stringResource(destination.label), destination.icon, count)
+    NavEntry(d.name, stringResource(d.label), d.icon, count)
 }
+
+@Composable
+private fun menuEntry() = NavEntry(Destination.MENU_KEY, stringResource(R.string.nav_menu), R.drawable.ic_menu)

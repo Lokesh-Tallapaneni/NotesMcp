@@ -43,14 +43,19 @@ import java.util.Locale
 
 /** Stateful wrapper: collects the view model and keeps the data fresh while the screen is visible. */
 @Composable
-fun TodayRoute(viewModel: TodayViewModel, modifier: Modifier = Modifier) {
+fun TodayRoute(viewModel: TodayViewModel, onOpenItem: (String) -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
-    TodayScreen(state, viewModel::onEvent, modifier)
+    TodayScreen(state, viewModel::onEvent, modifier, onOpenItem)
 }
 
 @Composable
-fun TodayScreen(state: TodayUiState, onEvent: (TodayUiEvent) -> Unit, modifier: Modifier = Modifier) {
+fun TodayScreen(
+    state: TodayUiState,
+    onEvent: (TodayUiEvent) -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenItem: (String) -> Unit = {}
+) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             when (state) {
@@ -72,7 +77,9 @@ fun TodayScreen(state: TodayUiState, onEvent: (TodayUiEvent) -> Unit, modifier: 
                     }
                     item { FreshnessFooter(state.freshness) }
                 }
-                is TodayUiState.Content -> Refreshable(state.refreshing, onEvent) { contentItems(state, onEvent) }
+                is TodayUiState.Content -> Refreshable(state.refreshing, onEvent) {
+                    contentItems(state, onEvent, onOpenItem)
+                }
             }
         }
     }
@@ -89,7 +96,11 @@ private fun Refreshable(
     }
 }
 
-private fun LazyListScope.contentItems(state: TodayUiState.Content, onEvent: (TodayUiEvent) -> Unit) {
+private fun LazyListScope.contentItems(
+    state: TodayUiState.Content,
+    onEvent: (TodayUiEvent) -> Unit,
+    onOpenItem: (String) -> Unit
+) {
     item(key = "header", contentType = "header") { Header(state.date) }
     state.refreshError?.let { error ->
         item(key = "refresh-error", contentType = "banner") {
@@ -102,15 +113,16 @@ private fun LazyListScope.contentItems(state: TodayUiState.Content, onEvent: (To
             )
         }
     }
-    section("act", R.string.today_act_now, state.actNow, R.string.today_empty_act, showCount = true)
-    section("hold", R.string.today_holding, state.holdingUp, R.string.today_empty_hold)
-    section("week", R.string.today_rest_of_week, state.restOfWeek, R.string.today_empty_week)
+    section("act", R.string.today_act_now, state.actNow, R.string.today_empty_act, onOpenItem, showCount = true)
+    section("hold", R.string.today_holding, state.holdingUp, R.string.today_empty_hold, onOpenItem)
+    section("week", R.string.today_rest_of_week, state.restOfWeek, R.string.today_empty_week, onOpenItem)
     if (state.backFromSnooze.isNotEmpty()) {
         section(
             "snooze",
             R.string.today_back_from_snooze,
             state.backFromSnooze,
-            null
+            null,
+            onOpenItem
         )
     }
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
@@ -121,6 +133,7 @@ private fun LazyListScope.section(
     title: Int,
     tasks: List<TaskSummary>,
     emptyText: Int?,
+    onOpenItem: (String) -> Unit,
     showCount: Boolean = false
 ) {
     item(key = "$key-title", contentType = "section") { SectionTitle(title, if (showCount) tasks.size else null) }
@@ -135,7 +148,9 @@ private fun LazyListScope.section(
         }
     }
     items(tasks.size, key = { "$key-${tasks[it].id}" }, contentType = { "task" }) { index ->
-        ListRow(tasks[index].toRowContent(), onClick = {}, modifier = Modifier.padding(horizontal = Spacing.md))
+        ListRow(tasks[index].toRowContent(), onClick = {
+            onOpenItem(tasks[index].id)
+        }, modifier = Modifier.padding(horizontal = Spacing.md))
     }
 }
 

@@ -3,7 +3,10 @@ package app.notesmcp.android.di
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.notesmcp.android.data.repository.Resource
+import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
+import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
 import app.notesmcp.android.ui.feature.tasks.TasksViewModel
 import app.notesmcp.android.ui.feature.today.TodayViewModel
@@ -28,4 +31,18 @@ fun AppContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
 
 fun AppContainer.settingsFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { SettingsViewModel(sessionRepository, signOut, deviceTimezone = { ZoneId.systemDefault().id }) }
+}
+
+private const val DEFAULT_INTERVAL_MS = 300_000L
+
+/** A factory for any read-only screen: the saved answer first, refreshed while visible. */
+fun <D> AppContainer.resourceFactory(
+    resource: Resource<D>,
+    intervalMs: Long = DEFAULT_INTERVAL_MS
+): ViewModelProvider.Factory = viewModelFactory {
+    initializer { ResourceViewModel(resource, syncScheduler, clock, intervalMs) }
+}
+
+fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
+    initializer { SearchViewModel(searchRepository) }
 }

@@ -1,0 +1,148 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.flatMap
+import app.notesmcp.android.core.result.map
+import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.data.local.SnapshotDao
+import app.notesmcp.android.data.mapper.insights
+import app.notesmcp.android.data.mapper.overview
+import app.notesmcp.android.data.mapper.toDetail
+import app.notesmcp.android.data.mapper.toEntry
+import app.notesmcp.android.data.mapper.toGraph
+import app.notesmcp.android.data.mapper.toInbox
+import app.notesmcp.android.data.mapper.toNoteSummary
+import app.notesmcp.android.data.mapper.toSummaries
+import app.notesmcp.android.data.mapper.toSummary
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.dto.ActivityDto
+import app.notesmcp.android.data.remote.dto.AgentKeysDto
+import app.notesmcp.android.data.remote.dto.AgentRulesDto
+import app.notesmcp.android.data.remote.dto.GraphDto
+import app.notesmcp.android.data.remote.dto.InboxDto
+import app.notesmcp.android.data.remote.dto.InsightsRawDto
+import app.notesmcp.android.data.remote.dto.ItemDto
+import app.notesmcp.android.data.remote.dto.ItemPageDto
+import app.notesmcp.android.data.remote.dto.ItemViewDto
+import app.notesmcp.android.data.remote.dto.ProjectListDto
+import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.SourceListDto
+import app.notesmcp.android.data.remote.dto.TagListDto
+import app.notesmcp.android.domain.model.AgentsOverview
+import app.notesmcp.android.domain.model.ChangeEntry
+import app.notesmcp.android.domain.model.Graph
+import app.notesmcp.android.domain.model.Inbox
+import app.notesmcp.android.domain.model.InboxContent
+import app.notesmcp.android.domain.model.Insights
+import app.notesmcp.android.domain.model.ItemDetail
+import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.ProjectDetail
+import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.model.SourceSummary
+import app.notesmcp.android.domain.model.TagSummary
+import app.notesmcp.android.domain.model.TodayContent
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+private const val MAX_NOTE_PAGES = 10
+
+/**
+ * The saved, refreshable answers behind the read-only screens. Each function returns a [Resource] for one
+ * endpoint (and its arguments); screens never see DTOs.
+ */
+class ReadRepository(
+    private val api: NotesApi,
+    private val snapshots: SnapshotDao,
+    private val json: Json,
+    private val clock: AppClock
+) {
+    private fun <R, D> resource(
+        key: String,
+        serializer: KSerializer<R>,
+        fetch: suspend () -> AppResult<R>,
+        toDomain: (R) -> D
+    ): Resource<D> = CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain)
+
+    fun item(id: String): Resource<ItemDetail> =
+        resource("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)
+
+    /** Notes, newest first; follows the server's cursor for up to 1,000 notes. */
+    fun notes(): Resource<List<NoteSummary>> =
+        resource("notes", ItemPageDto.serializer(), {
+            allNotePages()
+        }) { page -> page.items.map { it.toNoteSummary() } }
+
+    fun archive(): Resource<List<NoteSummary>> =
+        resource("archive", ItemPageDto.serializer(), { api.archived() }) { page ->
+            page.items.filter { it.archived }.map { it.toNoteSummary() }
+        }
+
+    fun projects(): Resource<List<ProjectSummary>> =
+        resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)
+
+    fun project(id: String): Resource<ProjectDetail> =
+        resource("project:$id", ProjectViewDto.serializer(), { api.projectView(id) }, ProjectViewDto::toDetail)
+
+    fun tags(): Resource<List<TagSummary>> =
+        resource("tags", TagListDto.serializer(), { api.tags() }) { it.tags.map { tag -> tag.toSummary() } }
+
+    fun sources(): Resource<List<SourceSummary>> =
+        resource("sources", SourceListDto.serializer(), { api.sources() }) { it.sources.map { s -> s.toSummary() } }
+
+    fun inbox(): Resource<Inbox> = resource("inbox", InboxDto.serializer(), { api.inbox() }, InboxDto::toInbox)
+
+    fun activity(): Resource<List<ChangeEntry>> =
+        resource("activity", ActivityDto.serializer(), { api.activity() }) { it.events.map { e -> e.toEntry() } }
+
+    fun agents(): Resource<AgentsOverview> = resource(
+        "agents",
+        AgentsRaw.serializer(),
+        {
+            api.agentKeys().flatMap { keys -> api.agentRules().map { rules -> AgentsRaw(keys, rules) } }
+        }
+    ) { overview(it.keys, it.rules) }
+
+    fun graph(): Resource<Graph> = resource("graph", GraphDto.serializer(), { api.graph() }, GraphDto::toGraph)
+
+    fun insights(): Resource<Insights> = resource(
+        "insights",
+        InsightsRawDto.serializer(),
+        { api.stats().flatMap { stats -> api.projects().map { InsightsRawDto(stats, it) } } }
+    ) { insights(it.stats, it.projects) }
+
+    /** Agent changes, unhealthy sources and today's due tasks as one list (spec 9.2). */
+    fun inboxContent(today: Resource<TodayContent>): Resource<InboxContent> =
+        combineResources(inbox(), sources(), today) { inbox, sources, todayContent ->
+            InboxContent(
+                changes = inbox.changes,
+                sources = sources.filter {
+                    it.unconfigured ||
+                        it.error != null ||
+                        it.health == "red" ||
+                        it.health == "amber"
+                },
+                due = todayContent.actNow + todayContent.backFromSnooze
+            )
+        }
+
+    private suspend fun allNotePages(): AppResult<ItemPageDto> {
+        var cursor: String? = null
+        val items = mutableListOf<ItemDto>()
+        repeat(MAX_NOTE_PAGES) {
+            when (val result = api.notes(cursor)) {
+                is AppResult.Failure -> return result
+                is AppResult.Success -> {
+                    items += result.value.items
+                    cursor = result.value.nextCursor.takeIf { result.value.hasMore }
+                }
+            }
+            if (cursor == null) return AppResult.Success(ItemPageDto(items))
+        }
+        return AppResult.Success(ItemPageDto(items, truncated = true))
+    }
+}
+
+/** The two agent answers saved together. */
+@Serializable
+data class AgentsRaw(val keys: AgentKeysDto, val rules: AgentRulesDto)

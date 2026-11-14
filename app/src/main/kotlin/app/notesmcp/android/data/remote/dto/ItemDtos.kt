@@ -52,7 +52,7 @@ data class TaskRowDto(
     @SerialName("holds_up") val holdsUp: Int = 0,
     val tags: List<String> = emptyList(),
     val priority: String? = null,
-    @SerialName("updated_at") val updatedAt: String
+    @SerialName("updated_at") val updatedAt: String = ""
 )
 
 @Serializable

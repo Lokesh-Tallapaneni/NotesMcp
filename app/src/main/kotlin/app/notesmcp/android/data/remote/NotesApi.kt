@@ -1,13 +1,25 @@
 package app.notesmcp.android.data.remote
 
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.remote.dto.ActivityDto
+import app.notesmcp.android.data.remote.dto.AgentKeysDto
+import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.ApiHealthDto
+import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
+import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.HealthDto
+import app.notesmcp.android.data.remote.dto.HistoryDto
+import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
+import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
+import app.notesmcp.android.data.remote.dto.PaletteDto
+import app.notesmcp.android.data.remote.dto.PinsDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
+import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
+import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TodayDto
@@ -62,7 +74,69 @@ class NotesApi(private val client: ApiClient) {
     suspend fun sources(): AppResult<SourceListDto> =
         client.get("api/v1/sources", strategy = SourceListDto.serializer())
 
+    suspend fun itemView(id: String): AppResult<ItemViewDto> =
+        client.get("api/v1/items/$id/view", strategy = ItemViewDto.serializer())
+
+    suspend fun itemHistory(id: String): AppResult<HistoryDto> =
+        client.get("api/v1/items/$id/history", mapOf("limit" to "50"), HistoryDto.serializer())
+
+    suspend fun itemAttachments(id: String): AppResult<AttachmentsDto> =
+        client.get("api/v1/items/$id/attachments", strategy = AttachmentsDto.serializer())
+
+    suspend fun notes(cursor: String? = null): AppResult<ItemPageDto> {
+        val query = buildMap {
+            put("is_task", "false")
+            put("compact", "true")
+            put("order_by", "updated")
+            put("order", "desc")
+            put("limit", NOTES_PAGE.toString())
+            cursor?.let { put("cursor", it) }
+        }
+        return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
+    }
+
+    suspend fun archived(): AppResult<ItemPageDto> =
+        client.get(
+            "api/v1/queries/find-items",
+            mapOf("include_archived" to "true", "compact" to "true", "limit" to NOTES_PAGE.toString()),
+            ItemPageDto.serializer()
+        )
+
+    suspend fun projectView(id: String): AppResult<ProjectViewDto> =
+        client.get("api/v1/projects/$id/view", strategy = ProjectViewDto.serializer())
+
+    suspend fun inbox(): AppResult<InboxDto> =
+        client.get("api/v1/inbox/changes", mapOf("limit" to "100"), InboxDto.serializer())
+
+    suspend fun activity(): AppResult<ActivityDto> =
+        client.get("api/v1/activity/feed", mapOf("limit" to "50", "days" to "30"), ActivityDto.serializer())
+
+    suspend fun graph(): AppResult<GraphDto> = client.get("api/v1/graph", strategy = GraphDto.serializer())
+
+    suspend fun stats(): AppResult<StatsDto> =
+        client.get("api/v1/queries/stats", mapOf("days" to "14"), StatsDto.serializer())
+
+    suspend fun agentKeys(): AppResult<AgentKeysDto> =
+        client.get("api/v1/agents/connected-keys", strategy = AgentKeysDto.serializer())
+
+    suspend fun agentRules(): AppResult<AgentRulesDto> =
+        client.get("api/v1/agents/rules", strategy = AgentRulesDto.serializer())
+
+    suspend fun search(text: String): AppResult<ItemPageDto> =
+        client.post(
+            "api/v1/queries/search",
+            query = mapOf("text" to text, "compact" to "true", "limit" to SEARCH_PAGE.toString()),
+            strategy = ItemPageDto.serializer()
+        )
+
+    suspend fun palette(text: String): AppResult<PaletteDto> =
+        client.get("api/v1/palette", mapOf("q" to text), PaletteDto.serializer())
+
+    suspend fun pins(): AppResult<PinsDto> = client.get("api/v1/pins", strategy = PinsDto.serializer())
+
     companion object {
         const val PAGE_SIZE = 50
+        const val NOTES_PAGE = 100
+        const val SEARCH_PAGE = 50
     }
 }

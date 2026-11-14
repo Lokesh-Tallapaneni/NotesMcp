@@ -23,6 +23,9 @@ data class WhoamiDto(
 @Serializable
 data class SourceDto(
     val name: String,
+    val identity: String = "",
+    @SerialName("assigned_to_me") val assignedToMe: Int = 0,
+    @SerialName("last_sync_age_secs") val lastSyncAgeSecs: Long? = null,
     @SerialName("is_remote") val isRemote: Boolean = false,
     @SerialName("items_total") val itemsTotal: Int = 0,
     @SerialName("last_sync_at") val lastSyncAt: String? = null,

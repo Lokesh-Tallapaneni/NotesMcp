@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,7 +91,9 @@ fun NavRail(
     val colors = AppTheme.colors
     Row(modifier.fillMaxHeight().background(colors.sidebar)) {
         Column(
-            Modifier.width(Sizes.navRailWidth).fillMaxHeight().statusBarsPadding().padding(vertical = Spacing.md),
+            Modifier.width(
+                Sizes.navRailWidth
+            ).fillMaxHeight().statusBarsPadding().verticalScroll(rememberScrollState()).padding(vertical = Spacing.md),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
@@ -137,7 +141,9 @@ fun Sidebar(
     val colors = AppTheme.colors
     Row(modifier.fillMaxHeight().background(colors.sidebar)) {
         Column(
-            Modifier.width(Sizes.sidebarWidth).fillMaxHeight().statusBarsPadding().padding(Spacing.md),
+            Modifier.width(
+                Sizes.sidebarWidth
+            ).fillMaxHeight().statusBarsPadding().verticalScroll(rememberScrollState()).padding(Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
             AppText(

@@ -41,10 +41,10 @@ class ArchitectureTest {
     }
 
     @Test
-    fun `view models end with ViewModel and live in feature packages`() {
+    fun `view models end with ViewModel and live in a feature package or ui common if shared`() {
         val misplaced = Konsist.scopeFromProduction().classes()
             .withNameEndingWith("ViewModel")
-            .filter { it.packagee?.name?.contains(".ui.feature.") != true }
+            .filter { it.packagee?.name?.let { name -> ".ui.feature." in name || name.endsWith(".ui.common") } != true }
         assertTrue("misplaced view models: ${misplaced.map { it.name }}", misplaced.isEmpty())
     }
 }

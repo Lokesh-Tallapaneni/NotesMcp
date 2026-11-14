@@ -35,6 +35,10 @@ abstract class ItemDao {
     )
     abstract fun observeScopes(scopes: List<String>): Flow<List<ScopedItem>>
 
+    /** Saved items whose title contains [pattern] (a LIKE pattern, already escaped with backslash), newest first. */
+    @Query("SELECT * FROM items WHERE title LIKE :pattern ESCAPE '\\' ORDER BY updatedAt DESC LIMIT :limit")
+    abstract suspend fun searchTitles(pattern: String, limit: Int): List<ItemEntity>
+
     @Query("SELECT id FROM items WHERE pending = 1 AND id IN (:ids)")
     protected abstract suspend fun pendingAmong(ids: List<String>): List<String>
 
@@ -125,4 +129,23 @@ interface SyncStateDao {
 
     @Upsert
     suspend fun save(row: SyncStateEntity)
+}
+
+private const val KEPT_ITEM_SNAPSHOTS = 200
+
+@Dao
+interface SnapshotDao {
+    @Query("SELECT * FROM snapshots WHERE cacheKey = :cacheKey")
+    fun observe(cacheKey: String): Flow<SnapshotEntity?>
+
+    @Upsert
+    suspend fun save(row: SnapshotEntity)
+
+    /** Opened items are cached one by one; only the most recent ones are kept so the cache stays small. */
+    @Query(
+        "DELETE FROM snapshots WHERE cacheKey LIKE 'item:%' AND cacheKey NOT IN " +
+            "(SELECT cacheKey FROM snapshots WHERE cacheKey LIKE 'item:%' " +
+            "ORDER BY fetchedAt DESC LIMIT $KEPT_ITEM_SNAPSHOTS)"
+    )
+    suspend fun trimItemSnapshots()
 }

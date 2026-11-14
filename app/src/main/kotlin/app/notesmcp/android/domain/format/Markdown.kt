@@ -1,0 +1,135 @@
+package app.notesmcp.android.domain.format
+
+/** A block of a note body as the reader draws it. */
+sealed interface MarkdownBlock {
+    data class Heading(val level: Int, val text: String) : MarkdownBlock
+
+    data class Paragraph(val text: String) : MarkdownBlock
+
+    data class Bullet(val text: String, val depth: Int) : MarkdownBlock
+
+    data class Numbered(val number: Int, val text: String) : MarkdownBlock
+
+    data class Quote(val text: String) : MarkdownBlock
+
+    data class Code(val text: String) : MarkdownBlock
+
+    data object Rule : MarkdownBlock
+}
+
+/** A piece of text inside a block with its inline style. */
+data class MarkdownSpan(
+    val text: String,
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val code: Boolean = false,
+    val link: String? = null
+)
+
+private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
+private val BULLET = Regex("^(\\s*)[-*+]\\s+(.*)$")
+private val NUMBERED = Regex("^\\s*(\\d{1,9})[.)]\\s+(.*)$")
+private val RULE = Regex("^\\s*([-*_])\\s*(\\1\\s*){2,}$")
+private val INLINE =
+    Regex("(\\*\\*(.+?)\\*\\*)|(`([^`]+)`)|(\\[([^\\]]+)]\\(([^)\\s]+)\\))|(\\*([^*]+)\\*)|(_([^_]+)_)")
+private const val INDENT_WIDTH = 2
+private const val FENCE = "```"
+
+private const val BOLD_GROUP = 2
+private const val CODE_GROUP = 4
+private const val LINK_TEXT_GROUP = 6
+private const val LINK_URL_GROUP = 7
+private const val STAR_ITALIC_GROUP = 9
+private const val UNDERSCORE_ITALIC_GROUP = 11
+
+/** A small, safe Markdown reader: headings, lists, quotes, code and inline emphasis. Raw HTML is shown as text. */
+object Markdown {
+    fun blocks(body: String): List<MarkdownBlock> {
+        val parser = BlockParser()
+        body.lines().forEach(parser::feed)
+        return parser.finish()
+    }
+
+    /** Splits [text] into styled spans. Unmatched markers stay as plain text. */
+    fun spans(text: String): List<MarkdownSpan> {
+        val spans = mutableListOf<MarkdownSpan>()
+        var cursor = 0
+        INLINE.findAll(text).forEach { match ->
+            if (match.range.first > cursor) spans += MarkdownSpan(text.substring(cursor, match.range.first))
+            spans += spanOf(match.groupValues)
+            cursor = match.range.last + 1
+        }
+        if (cursor < text.length) spans += MarkdownSpan(text.substring(cursor))
+        return spans
+    }
+
+    private fun spanOf(groups: List<String>): MarkdownSpan = when {
+        groups[BOLD_GROUP].isNotEmpty() -> MarkdownSpan(groups[BOLD_GROUP], bold = true)
+        groups[CODE_GROUP].isNotEmpty() -> MarkdownSpan(groups[CODE_GROUP], code = true)
+        groups[LINK_TEXT_GROUP].isNotEmpty() -> MarkdownSpan(groups[LINK_TEXT_GROUP], link = groups[LINK_URL_GROUP])
+        groups[STAR_ITALIC_GROUP].isNotEmpty() -> MarkdownSpan(groups[STAR_ITALIC_GROUP], italic = true)
+        else -> MarkdownSpan(groups[UNDERSCORE_ITALIC_GROUP], italic = true)
+    }
+}
+
+/** Reads a body line by line, keeping the paragraph and code fence being built. */
+private class BlockParser {
+    private val blocks = mutableListOf<MarkdownBlock>()
+    private val paragraph = mutableListOf<String>()
+    private var code: MutableList<String>? = null
+
+    fun feed(raw: String) {
+        val open = code
+        if (open != null) {
+            if (raw.trimStart().startsWith(FENCE)) closeCode(open) else open += raw
+        } else {
+            feedText(raw.trimEnd())
+        }
+    }
+
+    fun finish(): List<MarkdownBlock> {
+        code?.let { closeCode(it) }
+        flushParagraph()
+        return blocks
+    }
+
+    private fun feedText(line: String) {
+        when {
+            line.trimStart().startsWith(FENCE) -> {
+                flushParagraph()
+                code = mutableListOf()
+            }
+            line.isBlank() -> flushParagraph()
+            RULE.matches(line) -> addBlock(MarkdownBlock.Rule)
+            else -> {
+                val block = lineBlock(line)
+                if (block != null) addBlock(block) else paragraph += line.trim()
+            }
+        }
+    }
+
+    private fun closeCode(lines: List<String>) {
+        blocks += MarkdownBlock.Code(lines.joinToString("\n"))
+        code = null
+    }
+
+    private fun addBlock(block: MarkdownBlock) {
+        flushParagraph()
+        blocks += block
+    }
+
+    private fun flushParagraph() {
+        if (paragraph.isNotEmpty()) blocks += MarkdownBlock.Paragraph(paragraph.joinToString(" "))
+        paragraph.clear()
+    }
+
+    private fun lineBlock(line: String): MarkdownBlock? =
+        HEADING.matchEntire(line)?.let { MarkdownBlock.Heading(it.groupValues[1].length, it.groupValues[2].trim()) }
+            ?: BULLET.matchEntire(line)?.let {
+                MarkdownBlock.Bullet(it.groupValues[2].trim(), it.groupValues[1].length / INDENT_WIDTH)
+            }
+            ?: NUMBERED.matchEntire(line)?.let {
+                MarkdownBlock.Numbered(it.groupValues[1].toInt(), it.groupValues[2].trim())
+            }
+            ?: if (line.startsWith(">")) MarkdownBlock.Quote(line.removePrefix(">").trim()) else null
+}

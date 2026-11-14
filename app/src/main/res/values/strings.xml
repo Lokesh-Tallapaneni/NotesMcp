@@ -134,4 +134,128 @@
     <!-- Accessibility -->
     <string name="a11y_loading">Loading</string>
     <string name="a11y_connection_status">Connection status</string>
+
+    <!-- M2: navigation -->
+    <string name="nav_inbox">Inbox</string>
+    <string name="nav_notes">Notes</string>
+    <string name="nav_upcoming">Upcoming</string>
+    <string name="nav_projects">Projects</string>
+    <string name="nav_tree">Tree</string>
+    <string name="nav_map">Map</string>
+    <string name="nav_insights">Insights</string>
+    <string name="nav_tags">Tags</string>
+    <string name="nav_activity">Activity</string>
+    <string name="nav_agents">Agents</string>
+    <string name="nav_sources">Sources</string>
+    <string name="nav_archive">Archive</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_menu">Menu</string>
+    <string name="a11y_back">Back</string>
+
+    <!-- Notes -->
+    <string name="notes_title">Notes</string>
+    <string name="notes_filter_placeholder">Filter notes</string>
+    <string name="notes_empty">No notes yet.</string>
+    <string name="notes_no_match">No notes match.</string>
+    <string name="notes_group_today">Today</string>
+    <string name="notes_group_week">This week</string>
+    <string name="notes_group_earlier">Earlier</string>
+
+    <!-- Item page -->
+    <string name="item_title">Item</string>
+    <string name="item_note">Note</string>
+    <string name="item_archived">Archived</string>
+    <string name="item_details">Details</string>
+    <string name="item_project">Project</string>
+    <string name="item_open_project">Open project</string>
+    <string name="item_due">Due</string>
+    <string name="item_snoozed_until">Snoozed until</string>
+    <string name="item_priority">Priority</string>
+    <string name="item_tags">Tags</string>
+    <string name="item_created">Created</string>
+    <string name="item_updated">Updated</string>
+    <string name="item_external">Link</string>
+    <string name="item_progress">%1$d of %2$d done</string>
+    <string name="item_subtasks">Subtasks</string>
+    <string name="item_waits_on">Waits on</string>
+    <string name="item_holds_up">Holds up</string>
+    <string name="item_links">Links</string>
+    <string name="item_linked_from">Linked from</string>
+    <string name="item_body_truncated">Only the start of this note is saved here. Open it online to read the rest.</string>
+    <string name="item_last_change">Last change: %1$s, %2$s, %3$s</string>
+
+    <!-- Projects -->
+    <string name="projects_title">Projects</string>
+    <string name="projects_empty">No projects yet.</string>
+    <string name="project_title">Project</string>
+    <string name="project_health">Health</string>
+    <string name="project_target">Target</string>
+    <string name="project_updates">Updates</string>
+    <string name="project_no_tasks">No tasks in this project.</string>
+    <plurals name="project_days_to_target">
+        <item quantity="one">%1$d day left</item>
+        <item quantity="other">%1$d days left</item>
+    </plurals>
+
+    <!-- Tags, sources, archive, activity, inbox, agents -->
+    <string name="tags_title">Tags</string>
+    <string name="tags_empty">No tags yet.</string>
+    <string name="sources_title">Sources</string>
+    <string name="sources_items">%1$d items</string>
+    <string name="sources_ok">Syncing</string>
+    <string name="sources_local">Live</string>
+    <string name="sources_stale">Stale</string>
+    <string name="sources_failing">Sync failing</string>
+    <string name="sources_needs_setup">Needs setup</string>
+    <string name="archive_title">Archive</string>
+    <string name="archive_empty">Nothing archived.</string>
+    <string name="activity_title">Activity</string>
+    <string name="activity_empty">No changes yet.</string>
+    <string name="diff_changed">%1$s: %2$s → %3$s</string>
+    <string name="diff_set">%1$s: %2$s</string>
+    <string name="change_refused">This change was refused.</string>
+    <string name="inbox_title">Inbox</string>
+    <string name="inbox_tab_all">All</string>
+    <string name="inbox_tab_changes">Agent changes</string>
+    <string name="inbox_tab_sources">Sources</string>
+    <string name="inbox_tab_due">Due</string>
+    <string name="inbox_empty">Nothing waiting for you.</string>
+    <string name="agents_title">Agents</string>
+    <string name="agents_pending">Changes waiting for review</string>
+    <string name="agents_changes_week">Changes this week</string>
+    <string name="agents_keys">Connected keys</string>
+    <string name="agents_rules">Review rules</string>
+    <string name="agents_rule_on">On</string>
+    <string name="agents_rule_off">Off</string>
+    <string name="agents_changes">%1$d today, %2$d this week</string>
+    <string name="agents_last_used">last used %1$s</string>
+
+    <!-- Insights, map, tree, upcoming -->
+    <string name="insights_title">Insights</string>
+    <string name="insights_total">Total</string>
+    <string name="insights_open">Open</string>
+    <string name="insights_done">Done</string>
+    <string name="insights_created">Created</string>
+    <string name="insights_chart">Created vs done · last 14 days</string>
+    <string name="insights_chart_description">Created versus done per day: %1$d created and %2$d done in the last 14 days.</string>
+    <string name="insights_no_activity">No activity in the last 14 days.</string>
+    <string name="insights_by_project">Open work by project</string>
+    <string name="insights_project_counts">%1$d open · %2$d done</string>
+    <string name="map_title">Map</string>
+    <string name="map_empty">No task is waiting on another.</string>
+    <string name="map_holds_up">holds up %1$d</string>
+    <string name="tree_title">Tree</string>
+    <string name="tree_empty">No tasks yet.</string>
+    <string name="upcoming_title">Upcoming</string>
+    <string name="upcoming_empty">Nothing is due soon.</string>
+    <string name="upcoming_later">Later</string>
+
+    <!-- Search and Jump -->
+    <string name="search_title">Search</string>
+    <string name="search_placeholder">Search or jump</string>
+    <string name="search_hint">Type to search your tasks and notes, or jump to a screen.</string>
+    <string name="search_jump">Jump to</string>
+    <string name="search_results">Results</string>
+    <string name="search_none">Nothing found.</string>
+    <string name="search_from_saved">From saved data. Connect to search everything.</string>
 </resources>

@@ -17,10 +17,13 @@ import app.notesmcp.android.data.remote.createHttpClient
 import app.notesmcp.android.data.repository.CandidateApiFactory
 import app.notesmcp.android.data.repository.CountsRepository
 import app.notesmcp.android.data.repository.DefaultCountsRepository
+import app.notesmcp.android.data.repository.DefaultSearchRepository
 import app.notesmcp.android.data.repository.DefaultSessionRepository
 import app.notesmcp.android.data.repository.DefaultTaskRepository
 import app.notesmcp.android.data.repository.DefaultTodayRepository
 import app.notesmcp.android.data.repository.LocalDataWiper
+import app.notesmcp.android.data.repository.ReadRepository
+import app.notesmcp.android.data.repository.SearchRepository
 import app.notesmcp.android.data.repository.SessionConnection
 import app.notesmcp.android.data.repository.SessionRepository
 import app.notesmcp.android.data.repository.SignOut
@@ -108,6 +111,14 @@ class AppContainer(context: Context) {
     }
 
     val signOut: SignOut by lazy { SignOut(sessionRepository, wiper) }
+
+    val readRepository: ReadRepository by lazy {
+        ReadRepository(notesApi, database.snapshotDao(), ApiClient.defaultJson, clock)
+    }
+
+    val searchRepository: SearchRepository by lazy {
+        DefaultSearchRepository(notesApi, database.itemDao(), readRepository.notes(), connectivity)
+    }
 
     private val mutableReady = MutableStateFlow(false)
 

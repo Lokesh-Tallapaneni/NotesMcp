@@ -56,9 +56,10 @@ class ApiClient(
     suspend fun <T> post(
         path: String,
         bodyJson: String = "{}",
+        query: Map<String, String> = emptyMap(),
         strategy: DeserializationStrategy<T>
     ): AppResult<T> = execute(strategy) { base ->
-        Request.Builder().url(url(base, path, emptyMap())).post(bodyJson.toRequestBody(JSON_MEDIA)).auth(true).build()
+        Request.Builder().url(url(base, path, query)).post(bodyJson.toRequestBody(JSON_MEDIA)).auth(true).build()
     }
 
     private fun Request.Builder.auth(authenticated: Boolean): Request.Builder {

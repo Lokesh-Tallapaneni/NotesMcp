@@ -1,0 +1,121 @@
+package app.notesmcp.android.ui.common
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.notesmcp.android.R
+import app.notesmcp.android.ui.designsystem.components.AppIcon
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.Banner
+import app.notesmcp.android.ui.designsystem.components.BannerTone
+import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
+import app.notesmcp.android.ui.designsystem.components.TouchTarget
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+
+/** The title row of a screen; [onBack] adds a back arrow for screens opened from another screen. */
+@Composable
+fun PageHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, subtitle: String? = null) {
+    val back = stringResource(R.string.a11y_back)
+    Row(
+        modifier.fillMaxWidth().padding(start = Spacing.sm, end = Spacing.lg, top = Spacing.lg),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            TouchTarget(onBack, Modifier.semantics { contentDescription = back }) {
+                AppIcon(R.drawable.ic_chevron_left, tint = AppTheme.colors.ink, size = Spacing.xl)
+            }
+        } else {
+            Box(Modifier.padding(start = Spacing.sm))
+        }
+        Column(Modifier.weight(1f)) {
+            if (subtitle != null) AppText(subtitle, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
+            AppText(title, style = AppTheme.type.pageTitleCompact, maxLines = 2)
+        }
+    }
+}
+
+/**
+ * The frame every read-only screen shares: header, loading skeleton, error with Try again, pull to refresh,
+ * an inline notice for refresh problems, the content, and the "Updated" footer.
+ */
+@Composable
+fun <D> ResourceScreen(
+    state: ResourceState<D>,
+    title: String,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    subtitle: ((D) -> String?)? = null,
+    content: LazyListScope.(D) -> Unit
+) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
+            when (state) {
+                ResourceState.Loading -> {
+                    PageHeader(title, onBack = onBack)
+                    LoadingRows(Modifier.padding(top = Spacing.lg))
+                }
+                is ResourceState.Error -> {
+                    PageHeader(title, onBack = onBack)
+                    ErrorState(state.error, onRefresh)
+                }
+                is ResourceState.Content -> {
+                    PullToRefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) {
+                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
+                            item(key = "header", contentType = "header") {
+                                PageHeader(title, onBack = onBack, subtitle = subtitle?.invoke(state.value))
+                            }
+                            state.refreshError?.let { error ->
+                                item(key = "refresh-error", contentType = "banner") {
+                                    Banner(
+                                        message = error.message(),
+                                        tone = BannerTone.ERROR,
+                                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                                        actionLabel = stringResource(R.string.banner_action_retry),
+                                        onAction = onRefresh
+                                    )
+                                }
+                            }
+                            content(state.value)
+                            item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Stateful wrapper: collects a [ResourceViewModel] and keeps it fresh while the screen is visible. */
+@Composable
+fun <D> ResourceRoute(
+    viewModel: ResourceViewModel<D>,
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    subtitle: ((D) -> String?)? = null,
+    content: LazyListScope.(D) -> Unit
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    WhileVisible(viewModel) { viewModel.keepFresh() }
+    ResourceScreen(state, title, viewModel::refreshNow, modifier, onBack, subtitle, content)
+}

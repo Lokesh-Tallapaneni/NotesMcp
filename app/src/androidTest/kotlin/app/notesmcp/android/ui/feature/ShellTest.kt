@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.domain.model.NavCounts
@@ -29,13 +30,14 @@ class ShellTest {
 
     private fun shell(
         size: WindowSize,
+        destination: Destination = Destination.TASKS,
         connection: ConnectionState = ConnectionState.ONLINE,
         keyRejected: Boolean = false,
         counts: NavCounts? = NavCounts(inbox = 1, tasks = 23, notes = 2, today = 4, sourcesAttention = 0)
     ) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
             AppShell(
-                state = ShellState(Destination.TASKS, counts, connection, keyRejected),
+                state = ShellState(destination, counts, connection, keyRejected),
                 onSelect = { selected += it },
                 onSignIn = { signIns++ },
                 windowSize = size
@@ -43,25 +45,51 @@ class ShellTest {
         }
     }
 
-    private fun assertAllDestinationsAndContent(size: WindowSize) {
-        shell(size)
-        rule.onNodeWithText("Today").assertIsDisplayed()
-        rule.onNodeWithText("Tasks").assertIsDisplayed()
-        rule.onNodeWithText("Settings").assertIsDisplayed()
+    @Test
+    fun compactBarShowsTheFourMainDestinationsAndMenu() {
+        shell(WindowSize.COMPACT)
+        listOf("Today", "Inbox", "Tasks", "Notes", "Menu").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
         rule.onNodeWithText("content").assertIsDisplayed()
     }
 
     @Test
-    fun compactShowsEveryDestination() = assertAllDestinationsAndContent(WindowSize.COMPACT)
+    fun theMenuSheetHoldsEverythingElse() {
+        shell(WindowSize.COMPACT)
+        rule.onNodeWithText("Menu").performClick()
+        listOf("Upcoming", "Projects", "Tags", "Activity", "Agents", "Sources", "Archive", "Search", "Settings")
+            .forEach { rule.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+    }
 
     @Test
-    fun mediumShowsEveryDestination() = assertAllDestinationsAndContent(WindowSize.MEDIUM)
+    fun choosingFromTheMenuReportsItAndClosesTheSheet() {
+        shell(WindowSize.COMPACT)
+        rule.onNodeWithText("Menu").performClick()
+        rule.onNodeWithText("Archive").performScrollTo().performClick()
+        assertEquals(listOf(Destination.ARCHIVE), selected)
+    }
 
     @Test
-    fun expandedShowsEveryDestination() = assertAllDestinationsAndContent(WindowSize.EXPANDED)
+    fun aScreenOutsideTheBarHighlightsMenu() {
+        shell(WindowSize.COMPACT, destination = Destination.ARCHIVE)
+        rule.onNodeWithText("Menu").assertIsSelected()
+    }
 
     @Test
-    fun compactHasTheBottomBarWithBadges() {
+    fun mediumRailListsEveryDestination() {
+        shell(WindowSize.MEDIUM)
+        Destination.entries.forEach { rule.onNodeWithText(label(it)).performScrollTo().assertIsDisplayed() }
+        rule.onNodeWithText("content").assertIsDisplayed()
+    }
+
+    @Test
+    fun expandedSidebarListsEveryDestinationWithTheBrand() {
+        shell(WindowSize.EXPANDED)
+        rule.onNodeWithText("NotesMCP").assertIsDisplayed()
+        Destination.entries.forEach { rule.onNodeWithText(label(it)).performScrollTo().assertIsDisplayed() }
+    }
+
+    @Test
+    fun compactHasBadgesOnTheBar() {
         shell(WindowSize.COMPACT)
         rule.onNodeWithText("23").assertIsDisplayed()
         rule.onNodeWithText("4").assertIsDisplayed()
@@ -74,17 +102,10 @@ class ShellTest {
     }
 
     @Test
-    fun tappingADestinationReportsIt() {
+    fun tappingARailDestinationReportsIt() {
         shell(WindowSize.MEDIUM)
-        rule.onNodeWithText("Settings").performClick()
+        rule.onNodeWithText("Settings").performScrollTo().performClick()
         assertEquals(listOf(Destination.SETTINGS), selected)
-    }
-
-    @Test
-    fun expandedShowsTheBrandAndCountsInTheSidebar() {
-        shell(WindowSize.EXPANDED)
-        rule.onNodeWithText("NotesMCP").assertIsDisplayed()
-        rule.onNodeWithText("23").assertIsDisplayed()
     }
 
     @Test
@@ -119,4 +140,7 @@ class ShellTest {
         shell(WindowSize.COMPACT, counts = NavCounts(0, 0, 0, 0, 0))
         rule.onNodeWithText("0").assertDoesNotExist()
     }
+
+    private fun label(destination: Destination): String =
+        destination.name.lowercase().replaceFirstChar { it.uppercase() }
 }

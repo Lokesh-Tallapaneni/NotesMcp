@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** The screens that keep themselves fresh while visible. */
+/** The screens that keep themselves fresh while visible, with the extra work each one does. */
 enum class RefreshTarget { TODAY, TASKS }
 
 private const val TODAY_INTERVAL_MS = 60_000L
@@ -20,8 +20,8 @@ private const val TASKS_INTERVAL_MS = 300_000L
 
 /**
  * The one place that decides when data is refreshed (spec 7.2). A visible screen calls [keepFresh]; it refreshes
- * at once and then on a timer, but only while the server is reachable, and straight away when it becomes
- * reachable again. Screens never choose the cadence.
+ * at once and then on a timer, but only while the server is reachable and the key is accepted, and straight away
+ * when that becomes true again. Screens never choose the cadence.
  */
 class SyncScheduler(
     private val connectivity: ConnectivityMonitor,
@@ -32,19 +32,30 @@ class SyncScheduler(
 ) {
     /** Suspends until cancelled (when the screen is no longer visible); each refresh result goes to [onResult]. */
     suspend fun keepFresh(target: RefreshTarget, onResult: (AppResult<Unit>) -> Unit) {
+        keepFresh(intervalFor(target), { refresh(target) }, onResult)
+    }
+
+    /** The same loop for any refresh action, with its own interval. */
+    suspend fun keepFresh(
+        intervalMs: Long,
+        refresh: suspend () -> AppResult<Unit>,
+        onResult: (AppResult<Unit>) -> Unit
+    ) {
         combine(connectivity.state, keyRejected) { state, rejected -> state == ConnectionState.ONLINE && !rejected }
             .distinctUntilChanged()
             .collectLatest { canSync ->
                 if (!canSync) return@collectLatest
                 while (true) {
-                    onResult(refresh(target))
-                    delay(intervalFor(target))
+                    onResult(refresh())
+                    delay(intervalMs)
                 }
             }
     }
 
     /** Pull-to-refresh and the Retry buttons. */
     suspend fun refreshNow(target: RefreshTarget): AppResult<Unit> = refresh(target)
+
+    suspend fun refreshNow(refresh: suspend () -> AppResult<Unit>): AppResult<Unit> = refresh()
 
     private suspend fun refresh(target: RefreshTarget): AppResult<Unit> {
         val result = when (target) {

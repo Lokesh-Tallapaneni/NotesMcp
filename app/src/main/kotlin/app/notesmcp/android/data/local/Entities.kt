@@ -72,3 +72,10 @@ data class ScopedItem(
     @Relation(parentColumn = "id", entityColumn = "itemId") val status: ItemStatusEntity?,
     @Relation(parentColumn = "id", entityColumn = "itemId") val tags: List<ItemTagEntity>
 )
+
+/**
+ * The last answer of a read-only endpoint, kept as the server's JSON so the screen can be drawn offline.
+ * [cacheKey] names the endpoint and its arguments, for example "notes" or "item:01ABC".
+ */
+@Entity(tableName = "snapshots")
+data class SnapshotEntity(@PrimaryKey val cacheKey: String, val json: String, val fetchedAt: Long)

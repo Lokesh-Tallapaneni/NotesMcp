@@ -1,0 +1,189 @@
+package app.notesmcp.android.domain.model
+
+/** A note or task in a plain list: Notes, Archive, Search. [preview] is the first line of the body. */
+data class NoteSummary(
+    val id: String,
+    val title: String,
+    val preview: String,
+    val updatedAt: String,
+    val source: String,
+    val isTask: Boolean,
+    val done: Boolean,
+    val archived: Boolean
+)
+
+data class ChangeInfo(val op: String, val actor: String, val at: String)
+
+data class RelatedItem(
+    val id: String,
+    val title: String,
+    val done: Boolean,
+    val source: String,
+    val status: TaskStatus?
+)
+
+data class LinkInfo(val id: String, val title: String, val type: String, val source: String)
+
+data class Progress(val done: Int, val total: Int, val overdue: Int)
+
+/** Everything the item page shows. */
+data class ItemDetail(
+    val id: String,
+    val title: String,
+    val body: String,
+    val bodyTruncated: Boolean,
+    val isTask: Boolean,
+    val done: Boolean,
+    val status: TaskStatus?,
+    val daysOverdue: Int,
+    val priority: Priority?,
+    val dueAt: String?,
+    val snoozedUntil: String?,
+    val projectId: String?,
+    val projectName: String?,
+    val tags: List<String>,
+    val source: String,
+    val externalUrl: String,
+    val createdAt: String,
+    val updatedAt: String,
+    val archived: Boolean,
+    val placeholder: Boolean,
+    val lastChange: ChangeInfo?,
+    val children: List<RelatedItem>,
+    val waitsOn: List<RelatedItem>,
+    val holdsUp: List<RelatedItem>,
+    val progress: Progress?,
+    val links: List<LinkInfo>,
+    val backlinks: List<LinkInfo>
+)
+
+data class ProjectSummary(val id: String, val name: String, val archived: Boolean)
+
+data class ProjectUpdate(
+    val id: String,
+    val author: String,
+    val body: String,
+    val health: String?,
+    val createdAt: String
+)
+
+data class ProjectDetail(
+    val id: String,
+    val name: String,
+    val archived: Boolean,
+    val done: Int,
+    val total: Int,
+    val overdue: Int,
+    val waiting: Int,
+    val health: String?,
+    val healthReported: Boolean,
+    val targetAt: String?,
+    val daysToTarget: Int?,
+    val updates: List<ProjectUpdate>,
+    val tasks: List<TaskSummary>,
+    val notes: List<NoteSummary>
+)
+
+data class TagSummary(val name: String, val itemCount: Int)
+
+data class SourceSummary(
+    val name: String,
+    val identity: String,
+    val isRemote: Boolean,
+    val itemsTotal: Int,
+    val health: String,
+    val error: String?,
+    val unconfigured: Boolean,
+    val lastSyncAgeSecs: Long?
+)
+
+/** One field of a change, as words: "title: A → B". */
+data class DiffLine(val field: String, val from: String?, val to: String?)
+
+data class ChangeEntry(
+    val id: Long,
+    val itemId: String,
+    val itemTitle: String,
+    val source: String,
+    val op: String,
+    val actor: String,
+    val at: String,
+    val diff: List<DiffLine>,
+    val isAgent: Boolean,
+    val review: String?,
+    val refused: Boolean,
+    val needed: String?
+)
+
+data class Inbox(val count: Int, val changes: List<ChangeEntry>)
+
+data class AgentKey(
+    val prefix: String,
+    val label: String,
+    val scope: KeyScope?,
+    val changesToday: Int,
+    val changesWeek: Int,
+    val lastUsedAt: String?,
+    val expiresAt: String?
+)
+
+data class AgentRule(val rule: String, val label: String, val enabled: Boolean)
+
+data class AgentsOverview(
+    val keys: List<AgentKey>,
+    val rules: List<AgentRule>,
+    val pendingReview: Int,
+    val changesWeek: Int
+)
+
+data class GraphNode(
+    val id: String,
+    val title: String,
+    val status: TaskStatus?,
+    val parentId: String?,
+    val dueAt: String?,
+    val daysOverdue: Int,
+    val waitingOn: Int,
+    val source: String
+)
+
+/** The dependency map: tasks and which task blocks which. */
+data class Graph(val nodes: List<GraphNode>, val blocks: List<Pair<String, String>>)
+
+data class ProjectStat(val projectName: String, val open: Int, val done: Int, val total: Int)
+
+data class DayCount(val day: String, val created: Int, val done: Int)
+
+data class Insights(val total: Int, val byProject: List<ProjectStat>, val days: List<DayCount>)
+
+data class PaletteEntry(val kind: String, val id: String?, val label: String, val sub: String, val href: String)
+
+/** Where choosing a Jump entry goes. Commands (admin actions such as syncing) are not offered on the phone. */
+sealed interface JumpTarget {
+    data class Item(val id: String) : JumpTarget
+
+    data class Project(val id: String) : JumpTarget
+
+    data class Tag(val name: String) : JumpTarget
+
+    /** A top-level screen, named by its web path such as "/tasks". */
+    data class Screen(val path: String) : JumpTarget
+
+    companion object {
+        fun from(entry: PaletteEntry): JumpTarget? = when (entry.kind) {
+            "item", "note" -> entry.id?.let { Item(it) }
+            "project" -> entry.id?.let { Project(it) }
+            "tag" -> Tag(entry.label.removePrefix("#"))
+            "scope" -> entry.href.takeIf { it.startsWith("/") }?.let { Screen(it) }
+            else -> null
+        }
+    }
+}
+
+/** The results of a search: matching items, Jump entries, and whether they came from saved data. */
+data class SearchResults(val items: List<NoteSummary>, val jump: List<PaletteEntry>, val fromSavedData: Boolean)
+
+/** What the Inbox merges: agent changes to review, sources needing attention, and due or woken tasks. */
+data class InboxContent(val changes: List<ChangeEntry>, val sources: List<SourceSummary>, val due: List<TaskSummary>)
+
+enum class InboxTab { ALL, CHANGES, SOURCES, DUE }
