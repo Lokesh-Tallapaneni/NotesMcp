@@ -101,3 +101,13 @@ def test_a_refused_write_to_a_real_item_is_still_recorded_in_the_activity_feed(
     client.post(f"/api/v1/items/{item}/archive", json={}, headers=viewer)
     feed = client.get("/api/v1/activity/feed", headers=H).json()["events"]
     assert [e for e in feed if e.get("item_id") == item and "refused" in e.get("op", "")]
+
+
+def test_a_refused_write_carries_the_request_id_so_it_can_be_traced(client: TestClient) -> None:  # noqa: F811
+    item = _task(client)
+    viewer = _key(client, "person", "read", "viewer")
+    client.post(f"/api/v1/items/{item}/archive", json={}, headers=viewer)
+    cache = client.app.state.service.cache
+    rows = asyncio.run(cache.list_item_changes(item))
+    refused = [r for r in rows if str(r["op"]).startswith("refused:")]
+    assert refused and all(r["request_id"] for r in refused)

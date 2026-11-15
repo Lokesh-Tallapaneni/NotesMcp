@@ -64,7 +64,7 @@ async def _log_refusal(request: Request, exc: ScopeError) -> None:
             op=f"refused:{op}:{exc.needed}",
             actor_prefix=actor.prefix,
             actor_label=actor.label,
-            request_id=None,
+            request_id=str(rid) if (rid := request.state.get("request_id")) else None,
             by_agent=is_agent(actor),
         )
     except Exception:
