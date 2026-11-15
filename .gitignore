@@ -22,3 +22,6 @@ captures/
 scripts/
 __pycache__/
 *.pyc
+
+# Local end-to-end scenario matrices and test reports (working notes)
+docs/e2e/
