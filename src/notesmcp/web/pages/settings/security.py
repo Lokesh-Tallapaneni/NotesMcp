@@ -219,7 +219,7 @@ def settings_error(request: Request, msg: str, *, status_code: int = 400) -> Res
 _error = settings_error
 
 
-@router.get("/settings/login")
+@router.get("/settings/login", exclude_middleware=["ratelimit"])
 async def login_get(request: Request) -> Any:
     next_path = _safe_next_path(request.query_params.get("next"))
     return app_state.templates(request).TemplateResponse(
