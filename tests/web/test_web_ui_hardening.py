@@ -107,3 +107,13 @@ def test_buttons_and_links_with_the_btn_class_weigh_the_same() -> None:
 
 def test_forced_colours_are_handled() -> None:
     assert "@media (forced-colors: active)" in _text(STATIC / "ds.css")
+
+
+def test_status_mark_glyphs_follow_the_theme() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert ds.count("var(--surface") >= 2
+
+
+def test_status_marks_have_no_hard_coded_white() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert 'stroke="#fff"' not in ds and 'fill="#fff"' not in ds

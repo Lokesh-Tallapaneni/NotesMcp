@@ -61,9 +61,9 @@
     waiting:
       '<circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="9" r="2.2" fill="currentColor"/>',
     overdue:
-      '<path d="M9 1.5 16.5 9 9 16.5 1.5 9z" fill="currentColor"/><path d="M9 5v5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="12.4" r="1" fill="#fff"/>',
+      '<path d="M9 1.5 16.5 9 9 16.5 1.5 9z" fill="currentColor"/><path d="M9 5v5" style="stroke:var(--surface,#fff)" stroke-width="1.8" stroke-linecap="round"/><circle cx="9" cy="12.4" r="1" style="fill:var(--surface,#fff)"/>',
     done:
-      '<circle cx="9" cy="9" r="8" fill="currentColor"/><path d="m5.4 9.2 2.4 2.4 4.8-5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<circle cx="9" cy="9" r="8" fill="currentColor"/><path d="m5.4 9.2 2.4 2.4 4.8-5" fill="none" style="stroke:var(--surface,#fff)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     placeholder:
       '<circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2.5 2.5"/>',
   };
