@@ -59,6 +59,7 @@ async def _purge(
     agg: AggregatorService, item_ids: list[str], *, actor_label: str | None
 ) -> PurgeResult:
     deleted, skipped, files = await agg.cache.delete_archived_items(item_ids)
+    await agg.cache.dismiss_changes_for_items(deleted)
     actor = current_actor()
     for item_id in deleted:
         await agg.cache.record_item_change(

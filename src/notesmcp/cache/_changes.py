@@ -134,6 +134,18 @@ class ChangesMixin:
         )
         return cur.rowcount > 0
 
+    async def dismiss_changes_for_items(self, item_ids: list[str]) -> None:
+        """Close the review of changes to items that no longer exist (there is nothing to keep)."""
+        if not item_ids:
+            return
+        conn = self._require_conn()
+        marks = ",".join("?" * len(item_ids))
+        await conn.execute(
+            "UPDATE item_changes SET reviewed_at = ?, review_state = 'dismissed' "
+            f"WHERE reviewed_at IS NULL AND item_id IN ({marks})",
+            (datetime.now(UTC).isoformat(), *item_ids),
+        )
+
     async def list_changes(
         self, *, limit: int = 50, offset: int = 0, since: datetime | None = None
     ) -> list[dict[str, Any]]:
