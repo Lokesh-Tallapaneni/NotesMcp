@@ -57,6 +57,7 @@ import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TodayContent
 import app.notesmcp.android.domain.model.TodayExtras
+import app.notesmcp.android.domain.model.dueEntries
 import app.notesmcp.android.domain.task.SavedView
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -166,7 +167,7 @@ class ReadRepository(
                         it.health == "red" ||
                         it.health == "amber"
                 },
-                due = todayContent.actNow + todayContent.backFromSnooze
+                due = dueEntries(todayContent.actNow, todayContent.backFromSnooze)
             )
         }
 

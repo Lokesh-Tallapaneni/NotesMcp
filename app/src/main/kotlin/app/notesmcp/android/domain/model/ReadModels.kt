@@ -198,6 +198,10 @@ data class InboxContent(val changes: List<ChangeEntry>, val sources: List<Source
 
 enum class InboxTab { ALL, CHANGES, SOURCES, DUE }
 
+/** Tasks due now plus tasks woken from snooze, each task once: one that is both is listed a single time. */
+fun dueEntries(actNow: List<TaskSummary>, backFromSnooze: List<TaskSummary>): List<TaskSummary> =
+    (actNow + backFromSnooze).distinctBy { it.id }
+
 /** Open work for one project, as the Today table shows it. Progress is done over open plus done. */
 data class ProjectLoad(val project: String, val open: Int, val overdue: Int, val waiting: Int, val done: Int) {
     val progress: Float get() = if (open + done == 0) 0f else done.toFloat() / (open + done)
