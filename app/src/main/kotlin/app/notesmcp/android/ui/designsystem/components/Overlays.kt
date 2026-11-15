@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.designsystem.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -169,6 +172,7 @@ fun BottomSheet(
     var present by remember { mutableStateOf(visible) }
     if (visible) present = true
     if (!present) return
+    BackHandler(enabled = visible, onBack = onDismiss)
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible = visible, enter = fadeIn(Motion.feedback()), exit = fadeOut(Motion.feedback())) {
             Box(
@@ -197,6 +201,7 @@ fun BottomSheet(
                     .background(colors.surface)
                     .border(Sizes.hairline, colors.line, Radii.sheetTop)
                     .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(Spacing.lg),
                 verticalArrangement = Arrangement.spacedBy(Spacing.md)
             ) {
