@@ -85,7 +85,7 @@ class ApiClientTest {
         assertEquals(3, api.projects().getOrNull()?.projects?.size)
         val request = server.takeRequest()
         assertEquals("POST", request.method)
-        assertEquals("{}", request.body.readUtf8())
+        assertEquals("""{"limit":500,"offset":0}""", request.body.readUtf8())
     }
 
     @Test

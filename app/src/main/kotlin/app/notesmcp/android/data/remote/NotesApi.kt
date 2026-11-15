@@ -101,11 +101,46 @@ class NotesApi(private val client: ApiClient) {
         return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
     }
 
-    suspend fun projects(): AppResult<ProjectListDto> =
-        client.post("api/v1/projects/list", strategy = ProjectListDto.serializer())
+    /** Every project: the server answers in windows, so keep asking while it names a next offset. */
+    suspend fun projects(): AppResult<ProjectListDto> = allPages(
+        fetch = { offset ->
+            client.post(
+                "api/v1/projects/list",
+                """{"limit":$LIST_PAGE,"offset":$offset}""",
+                strategy = ProjectListDto.serializer()
+            )
+        },
+        nextOffset = { it.nextOffset },
+        join = { all, page -> all.copy(projects = all.projects + page.projects, nextOffset = page.nextOffset) }
+    )
 
-    suspend fun tags(): AppResult<TagListDto> =
-        client.post("api/v1/tags/list", strategy = TagListDto.serializer())
+    suspend fun tags(): AppResult<TagListDto> = allPages(
+        fetch = { offset ->
+            client.post("api/v1/tags/list", """{"offset":$offset}""", strategy = TagListDto.serializer())
+        },
+        nextOffset = { it.nextOffset },
+        join = { all, page -> all.copy(tags = all.tags + page.tags, nextOffset = page.nextOffset) }
+    )
+
+    private suspend fun <D> allPages(
+        fetch: suspend (Int) -> AppResult<D>,
+        nextOffset: (D) -> Int?,
+        join: (D, D) -> D
+    ): AppResult<D> {
+        var merged: D? = null
+        var offset = 0
+        repeat(MAX_LIST_PAGES) {
+            when (val page = fetch(offset)) {
+                is AppResult.Failure -> return page
+                is AppResult.Success -> {
+                    val all = merged?.let { join(it, page.value) } ?: page.value
+                    merged = all
+                    offset = nextOffset(page.value) ?: return AppResult.Success(all)
+                }
+            }
+        }
+        return AppResult.Success(checkNotNull(merged))
+    }
 
     suspend fun sources(): AppResult<SourceListDto> =
         client.get("api/v1/sources", strategy = SourceListDto.serializer())
@@ -145,7 +180,7 @@ class NotesApi(private val client: ApiClient) {
         client.get("api/v1/projects/$id/view", strategy = ProjectViewDto.serializer())
 
     suspend fun inbox(): AppResult<InboxDto> =
-        client.get("api/v1/inbox/changes", mapOf("limit" to "100"), InboxDto.serializer())
+        client.get("api/v1/inbox/changes", mapOf("limit" to INBOX_PAGE.toString()), InboxDto.serializer())
 
     suspend fun activity(): AppResult<ActivityDto> =
         client.get("api/v1/activity/feed", mapOf("limit" to "50", "days" to "30"), ActivityDto.serializer())
@@ -322,6 +357,11 @@ class NotesApi(private val client: ApiClient) {
         const val PAGE_SIZE = 50
         const val NOTES_PAGE = 100
         const val SEARCH_PAGE = 50
+
+        /** The most changes the server returns in one answer; the Inbox asks for all of them. */
+        const val INBOX_PAGE = 500
+        private const val LIST_PAGE = 500
+        private const val MAX_LIST_PAGES = 20
     }
 }
 

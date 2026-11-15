@@ -91,13 +91,21 @@ data class ProjectDto(
 )
 
 @Serializable
-data class ProjectListDto(val projects: List<ProjectDto>, val total: Int = 0)
+data class ProjectListDto(
+    val projects: List<ProjectDto>,
+    val total: Int = 0,
+    @SerialName("next_offset") val nextOffset: Int? = null
+)
 
 @Serializable
 data class TagDto(val name: String, @SerialName("item_count") val itemCount: Int = 0)
 
 @Serializable
-data class TagListDto(val tags: List<TagDto>, val total: Int = 0)
+data class TagListDto(
+    val tags: List<TagDto>,
+    val total: Int = 0,
+    @SerialName("next_offset") val nextOffset: Int? = null
+)
 
 /** The sidebar counters shown as badges. */
 @Serializable

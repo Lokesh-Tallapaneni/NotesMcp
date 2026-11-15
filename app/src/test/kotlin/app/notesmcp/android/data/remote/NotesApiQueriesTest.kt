@@ -1,0 +1,95 @@
+package app.notesmcp.android.data.remote
+
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.result.AppResult
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class NotesApiQueriesTest {
+    private lateinit var server: MockWebServer
+    private lateinit var api: NotesApi
+
+    private val dispatchers = object : AppDispatchers {
+        override val main: CoroutineDispatcher = Dispatchers.Unconfined
+        override val io: CoroutineDispatcher = Dispatchers.Unconfined
+        override val default: CoroutineDispatcher = Dispatchers.Unconfined
+    }
+
+    @Before
+    fun setUp() {
+        server = MockWebServer().apply { start() }
+        val connection = object : Connection {
+            override fun baseUrl(): String = server.url("/").toString()
+
+            override fun apiKey(): String = "nmcp_abc.secret"
+        }
+        api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers))
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    @Test
+    fun `the inbox asks for as many changes as the server will give, not a fixed hundred`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(Fixtures.load("inbox_changes")))
+        assertTrue(api.inbox() is AppResult.Success)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/inbox/changes", request.requestUrl!!.encodedPath)
+        assertEquals("500", request.requestUrl!!.queryParameter("limit"))
+    }
+
+    private fun project(id: String) =
+        """{"id":"$id","name":"P$id","created_at":"x","updated_at":"x"}"""
+
+    @Test
+    fun `projects are read page after page until the server stops naming a next offset`() = runTest {
+        server.enqueue(
+            MockResponse().setBody("""{"projects":[${project("1")},${project("2")}],"total":3,"next_offset":2}""")
+        )
+        server.enqueue(MockResponse().setBody("""{"projects":[${project("3")}],"total":3}"""))
+        val all = (api.projects() as AppResult.Success).value
+        assertEquals(listOf("1", "2", "3"), all.projects.map { it.id })
+        assertTrue(server.takeRequest().body.readUtf8().contains("\"offset\":0"))
+        assertTrue(server.takeRequest().body.readUtf8().contains("\"offset\":2"))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `a single page of projects is one request`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"projects":[${project("1")}],"total":1}"""))
+        assertEquals(1, (api.projects() as AppResult.Success).value.projects.size)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `tags are read past the first window of two hundred`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"tags":[{"name":"a","item_count":3}],"total":2,"next_offset":200}"""))
+        server.enqueue(MockResponse().setBody("""{"tags":[{"name":"b","item_count":1}],"total":2}"""))
+        assertEquals(listOf("a", "b"), (api.tags() as AppResult.Success).value.tags.map { it.name })
+        server.takeRequest()
+        assertTrue(server.takeRequest().body.readUtf8().contains("\"offset\":200"))
+    }
+
+    @Test
+    fun `a failure on a later page is reported, not hidden behind the first page`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"projects":[${project("1")}],"total":2,"next_offset":1}"""))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("{}"))
+        assertTrue(api.projects() is AppResult.Failure)
+    }
+
+    @Test
+    fun `the inbox page size matches the server's ceiling`() {
+        assertEquals(500, NotesApi.INBOX_PAGE)
+    }
+}
