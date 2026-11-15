@@ -104,7 +104,13 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
             for e in recent
         ],
         "back_from_snooze": [
-            {"id": str(r["id"]), "title": r["title"], "source": r["source"]} for r in snoozed_back
+            {
+                "id": str(r["id"]),
+                "title": r["title"],
+                "source": r["source"],
+                "done": bool(r["done"]),
+            }
+            for r in snoozed_back
         ],
         "pinned_notes": await _pinned_notes(agg),
     }
