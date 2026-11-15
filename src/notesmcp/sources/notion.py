@@ -34,7 +34,7 @@ from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, Valid
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
-from notesmcp.sources._helpers import RemoteLabelEditor, resolve_or_mint
+from notesmcp.sources._helpers import RemoteLabelEditor, remove_deleted_upstream, resolve_or_mint
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -159,6 +159,8 @@ class NotionSource(BaseSource):
                 if budget.exhausted:
                     state.partial = True
                     break
+            if not state.partial:  # a run cut short by its budget stays bounded and prunes nothing
+                state.deleted += await self._remove_deleted_pages()
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
@@ -435,6 +437,19 @@ class NotionSource(BaseSource):
                 )
                 if first:
                     self._database_title = str(first)
+
+    async def _remove_deleted_pages(self) -> int:
+        """Remove cached pages the database no longer lists; returns how many went.
+
+        A database query leaves out trashed pages, and an unfiltered one lists every live page,
+        so a cached page missing from it was deleted in Notion.
+        """
+        listed: set[str] = set()
+        async for page_set in self._client.iter_database_pages(self._database_id):
+            listed.update(str(page["id"]) for page in page_set)
+        return await remove_deleted_upstream(
+            self._cache, source=self.name, present_external_ids=listed
+        )
 
     async def _upsert_page(self, page: dict[str, Any], identity: str | None) -> None:
         external_id = str(page["id"])

@@ -125,3 +125,73 @@ async def test_handle_webhook_malformed_json(cache: UnifiedCache) -> None:
     result = await src.handle_webhook(headers=headers, body=body, secret=None)
     assert result["accepted"] is False
     assert "json" in result["detail"].lower()
+
+
+async def _cached_issue(cache: UnifiedCache, number: int = 42) -> None:
+    await cache.upsert_item(
+        id=f"01GH0000000000000000000{number:03d}",
+        source="github",
+        external_id=f"owner/repo#{number}",
+        title="Hi",
+    )
+
+
+async def _github_ids(cache: UnifiedCache) -> set[str]:
+    rows = await cache.find_item_rows(source="github", include_archived=True)
+    return {str(r["external_id"]) for r in rows}
+
+
+def _deliver(action: str, *, number: int = 42) -> bytes:
+    return json.dumps({**_ISSUE_PAYLOAD, "action": action, "issue": {"number": number}}).encode()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["deleted", "transferred"])
+async def test_a_signed_delete_webhook_removes_the_issue(cache: UnifiedCache, action: str) -> None:
+    await _cached_issue(cache, 42)
+    await _cached_issue(cache, 43)
+    body = _deliver(action)
+    headers = {"X-GitHub-Event": "issues", "X-Hub-Signature-256": _sign("s3cret", body)}
+    result = await _make_source(cache).handle_webhook(headers=headers, body=body, secret="s3cret")
+    assert result["accepted"] is True
+    assert result["triggered_sync"] is False
+    assert await _github_ids(cache) == {"owner/repo#43"}
+
+
+@pytest.mark.asyncio
+async def test_an_unsigned_delete_webhook_removes_nothing(cache: UnifiedCache) -> None:
+    await _cached_issue(cache)
+    result = await _make_source(cache).handle_webhook(
+        headers={"X-GitHub-Event": "issues"}, body=_deliver("deleted"), secret=None
+    )
+    assert result["triggered_sync"] is True
+    assert await _github_ids(cache) == {"owner/repo#42"}
+
+
+@pytest.mark.asyncio
+async def test_a_badly_signed_delete_webhook_removes_nothing(cache: UnifiedCache) -> None:
+    await _cached_issue(cache)
+    headers = {"X-GitHub-Event": "issues", "X-Hub-Signature-256": "sha256=deadbeef"}
+    result = await _make_source(cache).handle_webhook(
+        headers=headers, body=_deliver("deleted"), secret="s3cret"
+    )
+    assert result["accepted"] is False
+    assert await _github_ids(cache) == {"owner/repo#42"}
+
+
+@pytest.mark.asyncio
+async def test_other_issue_actions_do_not_delete(cache: UnifiedCache) -> None:
+    await _cached_issue(cache)
+    body = _deliver("closed")
+    headers = {"X-GitHub-Event": "issues", "X-Hub-Signature-256": _sign("s3cret", body)}
+    result = await _make_source(cache).handle_webhook(headers=headers, body=body, secret="s3cret")
+    assert result["triggered_sync"] is True
+    assert await _github_ids(cache) == {"owner/repo#42"}
+
+
+@pytest.mark.asyncio
+async def test_deleting_an_uncached_issue_is_harmless(cache: UnifiedCache) -> None:
+    body = _deliver("deleted", number=999)
+    headers = {"X-GitHub-Event": "issues", "X-Hub-Signature-256": _sign("s3cret", body)}
+    result = await _make_source(cache).handle_webhook(headers=headers, body=body, secret="s3cret")
+    assert result["accepted"] is True

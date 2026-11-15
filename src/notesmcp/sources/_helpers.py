@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable, Iterable
 from typing import TYPE_CHECKING
 
@@ -11,6 +12,9 @@ from notesmcp.core.ids import new_item_id, new_tag_id
 
 if TYPE_CHECKING:
     from notesmcp.cache.unified import UnifiedCache
+
+
+logger = logging.getLogger(__name__)
 
 
 LabelReader = Callable[[str], Awaitable[list[str]]]
@@ -81,3 +85,31 @@ async def sync_tags(cache: UnifiedCache, item_id: str, names: Iterable[str]) -> 
         tag_id = str(existing["id"]) if existing else str(new_tag_id())
         await cache.upsert_tag(id=tag_id, name=name)
         await cache.add_item_tag(item_id=item_id, tag_id=tag_id)
+
+
+async def remove_deleted_upstream(
+    cache: UnifiedCache, *, source: str, present_external_ids: Iterable[str]
+) -> int:
+    """Remove cached items the source no longer lists; returns how many went.
+
+    Call only after a sync that listed everything the source holds, never an incremental one:
+    there a missing item is just unchanged.
+    """
+    gone, _files = await cache.remove_items_missing_upstream(
+        source=source, present_external_ids={str(i) for i in present_external_ids}
+    )
+    if gone:
+        logger.info("items_deleted_upstream", extra={"source": source, "count": len(gone)})
+    return len(gone)
+
+
+async def remove_reported_deleted(
+    cache: UnifiedCache, *, source: str, external_ids: Iterable[str]
+) -> int:
+    """Remove cached items the source itself reported as deleted; returns how many went."""
+    gone, _files = await cache.remove_items_by_external_id(
+        source=source, external_ids={str(i) for i in external_ids}
+    )
+    if gone:
+        logger.info("items_deleted_upstream", extra={"source": source, "count": len(gone)})
+    return len(gone)

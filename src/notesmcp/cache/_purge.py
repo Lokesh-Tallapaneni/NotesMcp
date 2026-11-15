@@ -82,3 +82,48 @@ class PurgeMixin:
             params.append(archived_before.isoformat())
         async with conn.execute(sql, params) as cur:
             return [str(r["id"]) async for r in cur]
+
+    async def remove_items_missing_upstream(
+        self, *, source: str, present_external_ids: set[str]
+    ) -> tuple[list[str], list[str]]:
+        """Drop cached items of ``source`` whose upstream copy is gone; returns (ids, file names).
+
+        Only for a sync that listed everything the source holds: an item with an external id that
+        is not in ``present_external_ids`` was deleted upstream. Items never pushed (no external
+        id) and the ``local`` source are never touched.
+        """
+        if source == "local":
+            return [], []
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT id, external_id FROM items "
+            "WHERE source = ? AND external_id IS NOT NULL AND is_placeholder = 0",
+            (source,),
+        ) as cur:
+            gone = [
+                str(r["id"]) async for r in cur if str(r["external_id"]) not in present_external_ids
+            ]
+        files: list[str] = []
+        for item_id in gone:
+            files.extend(await self._remove_item(item_id))
+        return gone, files
+
+    async def remove_items_by_external_id(
+        self, *, source: str, external_ids: set[str]
+    ) -> tuple[list[str], list[str]]:
+        """Drop cached items of ``source`` that the source reported deleted; (ids, file names)."""
+        if source == "local" or not external_ids:
+            return [], []
+        conn = self._require_conn()
+        gone: list[str] = []
+        for external_id in sorted(external_ids):
+            async with conn.execute(
+                "SELECT id FROM items WHERE source = ? AND external_id = ?", (source, external_id)
+            ) as cur:
+                row = await cur.fetchone()
+            if row is not None:
+                gone.append(str(row["id"]))
+        files: list[str] = []
+        for item_id in gone:
+            files.extend(await self._remove_item(item_id))
+        return gone, files

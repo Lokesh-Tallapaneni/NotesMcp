@@ -21,7 +21,7 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.core.errors import AdapterError
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.sources._helpers import resolve_or_mint
+from notesmcp.sources._helpers import remove_deleted_upstream, resolve_or_mint
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import ms_since, parse_iso
 from notesmcp.sources.base import BaseSource
@@ -205,9 +205,17 @@ class BlobSource(BaseSource):
             data = await self._store.download()
             if data is not None:
                 payload = _parse_payload(data)
-                for raw in payload.get("items", []) or []:
+                listed = payload.get("items")
+                for raw in listed or []:
                     await self._upsert_item(raw)
                     state.upserted += 1
+                if isinstance(listed, list):
+                    # The file holds every item, so one that is gone from it was deleted.
+                    state.deleted += await remove_deleted_upstream(
+                        self._cache,
+                        source=self.name,
+                        present_external_ids=(str(raw["id"]) for raw in listed),
+                    )
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error

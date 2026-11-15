@@ -32,7 +32,7 @@ from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
-from notesmcp.sources._helpers import resolve_or_mint, sync_tags
+from notesmcp.sources._helpers import remove_reported_deleted, resolve_or_mint, sync_tags
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -41,6 +41,9 @@ from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
     from notesmcp.config import Settings
+
+# Issue webhook actions after which the issue no longer exists under its old number.
+_GONE_ACTIONS = frozenset({"deleted", "transferred"})
 
 logger = logging.getLogger(__name__)
 
@@ -256,6 +259,15 @@ class GitHubSource(BaseSource):
             )
         external_id = f"{full_name}#{number}"
         action = payload.get("action") if isinstance(payload.get("action"), str) else "<unknown>"
+        # Only a signed delivery may delete: an unsigned one could be anyone's.
+        if secret and event == "issues" and action in _GONE_ACTIONS:
+            await remove_reported_deleted(self._cache, source="github", external_ids=[external_id])
+            return WebhookResult(
+                accepted=True,
+                triggered_sync=False,
+                changed_item_ids=[external_id],
+                detail=f"event={event} action={action}: removed",
+            )
         return WebhookResult(
             accepted=True,
             triggered_sync=True,

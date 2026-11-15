@@ -214,3 +214,66 @@ async def test_blob_sync_reuses_existing_id_on_re_sync(cache: UnifiedCache) -> N
     assert len(rows2) == 1
     assert rows2[0]["id"] == first_id
     assert rows2[0]["title"] == "v2"
+
+
+async def _blob_ids(cache: UnifiedCache) -> set[str]:
+    rows = await cache.find_item_rows(source="blob", include_archived=True)
+    return {str(r["external_id"]) for r in rows}
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_removes_items_deleted_from_the_file(cache: UnifiedCache) -> None:
+    both = FakeBlobStore(_payload([_item_row(id="A"), _item_row(id="B")]))
+    await BlobSource(cache=cache, settings=Settings(), store=both).sync(since=None, identity=None)
+    one = FakeBlobStore(_payload([_item_row(id="B")]))
+    result = await BlobSource(cache=cache, settings=Settings(), store=one).sync(
+        since=None, identity=None
+    )
+    assert result.items_deleted == 1
+    assert await _blob_ids(cache) == {"B"}
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_of_an_empty_file_removes_everything_it_held(cache: UnifiedCache) -> None:
+    full = FakeBlobStore(_payload([_item_row(id="A")]))
+    await BlobSource(cache=cache, settings=Settings(), store=full).sync(since=None, identity=None)
+    empty = FakeBlobStore(_payload([]))
+    await BlobSource(cache=cache, settings=Settings(), store=empty).sync(since=None, identity=None)
+    assert await _blob_ids(cache) == set()
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_keeps_items_when_the_file_is_missing(cache: UnifiedCache) -> None:
+    full = FakeBlobStore(_payload([_item_row(id="A")]))
+    await BlobSource(cache=cache, settings=Settings(), store=full).sync(since=None, identity=None)
+    absent = FakeBlobStore(None)
+    result = await BlobSource(cache=cache, settings=Settings(), store=absent).sync(
+        since=None, identity=None
+    )
+    assert result.items_deleted == 0
+    assert await _blob_ids(cache) == {"A"}
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_keeps_items_when_the_download_fails(cache: UnifiedCache) -> None:
+    from notesmcp.core.errors import AdapterError
+
+    full = FakeBlobStore(_payload([_item_row(id="A")]))
+    await BlobSource(cache=cache, settings=Settings(), store=full).sync(since=None, identity=None)
+    broken = FakeBlobStore(None, raise_on_download=AdapterError(backend="fake", message="down"))
+    result = await BlobSource(cache=cache, settings=Settings(), store=broken).sync(
+        since=None, identity=None
+    )
+    assert result.outcome == "failed"
+    assert await _blob_ids(cache) == {"A"}
+
+
+@pytest.mark.asyncio
+async def test_blob_sync_never_touches_another_sources_items(cache: UnifiedCache) -> None:
+    await cache.upsert_item(
+        id="01LOCAL0000000000000000001", source="local", external_id=None, title="mine"
+    )
+    empty = FakeBlobStore(_payload([]))
+    await BlobSource(cache=cache, settings=Settings(), store=empty).sync(since=None, identity=None)
+    rows = await cache.find_item_rows(source="local", include_archived=True)
+    assert len(rows) == 1

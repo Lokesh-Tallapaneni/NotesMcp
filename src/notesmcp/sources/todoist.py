@@ -35,7 +35,12 @@ from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, Valid
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
-from notesmcp.sources._helpers import RemoteLabelEditor, resolve_or_mint, sync_tags
+from notesmcp.sources._helpers import (
+    RemoteLabelEditor,
+    remove_reported_deleted,
+    resolve_or_mint,
+    sync_tags,
+)
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
 from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
@@ -116,6 +121,7 @@ class TodoistSource(BaseSource):
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         async with track_sync(self.name, logger) as state:
             await self._ensure_open()
+            state.deleted += await self._remove_deleted_tasks()
             resp = await self._client.sync(sync_token="*", resource_types=_RESOURCE_TYPES)
             # Projects first: tasks reference projects by id, so the mapping
             # has to exist before any _upsert_task runs.
@@ -129,6 +135,32 @@ class TodoistSource(BaseSource):
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
         return state.result
+
+    async def _remove_deleted_tasks(self) -> int:
+        """Remove cached tasks Todoist reports deleted since the last sync; returns how many.
+
+        A full sync lists only active tasks, so a missing task may just be completed; deletions
+        are only reported by a sync from the previous token (``is_deleted``). The token is kept
+        per source, taken before the full sync so a task deleted in between is seen next time.
+        """
+        key = f"{self.name}:sync_token"
+        token = await self._cache.get_sync_checkpoint(key)
+        delta = await self._client.sync(sync_token=token or "*", resource_types=["items"])
+        new_token = delta.get("sync_token")
+        removed = 0
+        if token is not None:
+            removed = await remove_reported_deleted(
+                self._cache,
+                source=self.name,
+                external_ids=(
+                    str(task["id"])
+                    for task in delta.get("items", []) or []
+                    if task.get("is_deleted")
+                ),
+            )
+        if isinstance(new_token, str) and new_token:
+            await self._cache.set_sync_checkpoint(key, new_token)
+        return removed
 
     async def sync_status(self) -> SourceStatus:
         items_cached = await self._cache.count_items(source=self.name)

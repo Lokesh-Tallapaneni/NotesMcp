@@ -35,7 +35,12 @@ from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, Valid
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
-from notesmcp.sources._helpers import RemoteLabelEditor, resolve_or_mint, sync_tags
+from notesmcp.sources._helpers import (
+    RemoteLabelEditor,
+    remove_deleted_upstream,
+    resolve_or_mint,
+    sync_tags,
+)
 from notesmcp.sources._html import html_to_markdown
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
@@ -50,6 +55,8 @@ logger = logging.getLogger(__name__)
 
 _BACKEND = SourceName.AZURE.value
 _DEFAULT_DONE_STATES = frozenset({"Closed", "Done", "Resolved", "Completed"})
+# Azure refuses a WIQL result above 20,000 work items; a listing that hits this cap is incomplete.
+_WIQL_LISTING_CAP = 20_000
 
 # Azure DevOps attachment URLs always include this segment followed by a GUID.
 _ATTACHMENT_GUID = re.compile(
@@ -197,6 +204,8 @@ class AzureSource(BaseSource):
                     more = True
                     break
             state.partial = more
+            if not state.partial:  # a run cut short by its budget stays bounded and prunes nothing
+                state.deleted += await self._remove_deleted_workitems()
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
@@ -406,6 +415,21 @@ class AzureSource(BaseSource):
         # Prefer 'Closed' when the project's process keeps it; otherwise pick a
         # deterministic discovered state so the write path stays reproducible.
         self._default_done_state = "Closed" if "Closed" in done else sorted(done)[0]
+
+    async def _remove_deleted_workitems(self) -> int:
+        """Remove cached work items the project no longer lists; returns how many went.
+
+        WIQL leaves out deleted work items (they sit in the recycle bin), so an id the project
+        no longer lists is gone. A listing that reaches Azure's cap may be cut short, so it is
+        never used to remove anything.
+        """
+        listed = await self._client.wiql(self._build_wiql(None), top=_WIQL_LISTING_CAP)
+        if len(listed) >= _WIQL_LISTING_CAP:
+            logger.warning("azure_listing_capped", extra={"source": self.name})
+            return 0
+        return await remove_deleted_upstream(
+            self._cache, source=self.name, present_external_ids=(str(i) for i in listed)
+        )
 
     def _build_wiql(self, since: str | None) -> str:
         # Mirrors the legacy adapter's query so behavior stays consistent.
