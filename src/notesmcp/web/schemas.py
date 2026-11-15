@@ -71,6 +71,8 @@ class ItemResponse(BaseModel):
     parent_id: str | None = None
     # True when a compact listing cut the body down to a preview.
     body_truncated: bool = False
+    # Tag names, sorted. Present on list and search results; null where only tag_ids are given.
+    tag_names: list[str] | None = None
 
 
 class ProjectResponse(BaseModel):
