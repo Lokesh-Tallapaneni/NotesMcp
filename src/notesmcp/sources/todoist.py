@@ -292,6 +292,7 @@ class TodoistSource(BaseSource):
             body=str(task.get("description") or ""),
             is_task=True,
             done=bool(task.get("checked") or task.get("completed_at")),
+            due_at=_due_at(task),
             project_id=project_id,
             assigned_to_me=assigned,
             created_at=parse_iso(task.get("added_at")),
@@ -391,6 +392,15 @@ class TodoistSource(BaseSource):
             )
             fresh[td_id] = internal
         self._project_id_map = fresh
+
+
+def _due_at(task: dict[str, Any]) -> datetime | None:
+    """The task's due date or time; a date or time with no zone is read as UTC."""
+    due = task.get("due")
+    parsed = parse_iso(due.get("date")) if isinstance(due, dict) else None
+    if parsed is None:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _extract_task_metadata(task: dict[str, Any]) -> dict[str, Any]:

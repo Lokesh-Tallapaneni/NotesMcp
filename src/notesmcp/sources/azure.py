@@ -443,6 +443,7 @@ class AzureSource(BaseSource):
             body=body,
             is_task=True,
             done=done,
+            due_at=parse_iso(fields.get("Microsoft.VSTS.Scheduling.DueDate")),
             project_id=project_id,
             assigned_to_me=assigned,
             created_at=parse_iso(fields.get("System.CreatedDate")),
