@@ -35,7 +35,8 @@ def test_the_export_is_a_json_download_with_every_item_including_archived(
 
 
 def test_pins_and_dependencies_are_included(client: TestClient) -> None:  # noqa: F811
-    a, b = _make(client, "Blocker"), _make(client, "Blocked")
+    a = _make(client, "Blocker", is_task=True)
+    b = _make(client, "Blocked", is_task=True)
     client.post(f"/api/v1/items/{a}/pin", json={}, headers=H)
     client.post("/api/v1/dependencies/add", json={"blocker_id": a, "blocked_id": b}, headers=H)
     body = json.loads(client.get("/api/v1/export", headers=H).body)

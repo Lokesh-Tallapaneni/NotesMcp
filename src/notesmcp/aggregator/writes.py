@@ -768,6 +768,7 @@ class WritesCollaborator:
                 blocker_row = await self._cache.get_item_row(bid)
                 if (
                     blocker_row is not None
+                    and bool(blocker_row["is_task"])
                     and not bool(blocker_row["done"])
                     and not bool(blocker_row["archived"])
                 ):
@@ -1058,10 +1059,17 @@ class WritesCollaborator:
         # Both items must exist; either being remote is fine for reads but
         # the edge itself is recorded locally and only meaningful for local
         # items. Match ItemService: existence-check both sides.
-        if await self._cache.get_item_row(str(blocker_id)) is None:
+        blocker = await self._cache.get_item_row(str(blocker_id))
+        if blocker is None:
             raise NotFoundError(f"item not found: {blocker_id}")
         if await self._cache.get_item_row(str(blocked_id)) is None:
             raise NotFoundError(f"item not found: {blocked_id}")
+        if not bool(blocker["is_task"]):
+            raise ValidationError(
+                field="blocker_id",
+                reason="A note cannot block a task because a note can never be marked done. "
+                "Turn it into a task first.",
+            )
         await self._cache.add_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
 
     async def refresh_wikilinks(self, item_id: str, body: str) -> None:
