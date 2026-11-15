@@ -31,6 +31,9 @@ sealed interface ItemAction {
 
     data class SetDue(val due: String) : ItemAction
 
+    /** Ticks or unticks the checkbox on the body's 0-based [line]. */
+    data class TickBodyTask(val line: Int, val checked: Boolean) : ItemAction
+
     data object ClearDue : ItemAction
 
     data class Comment(val body: String) : ItemAction
@@ -49,6 +52,6 @@ sealed interface ItemAction {
 /** Whether the Notes list can look different after this action. */
 fun ItemAction.touchesNotes(): Boolean = when (this) {
     ItemAction.Pin, ItemAction.Unpin, ItemAction.Archive, ItemAction.Restore -> true
-    is ItemAction.Rename, is ItemAction.EditBody -> true
+    is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.TickBodyTask -> true
     else -> false
 }

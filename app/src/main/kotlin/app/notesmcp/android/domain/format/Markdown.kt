@@ -8,6 +8,9 @@ sealed interface MarkdownBlock {
 
     data class Bullet(val text: String, val depth: Int) : MarkdownBlock
 
+    /** A checkbox item; [line] is its 0-based line in the body, which is how the server is told to tick it. */
+    data class Task(val text: String, val checked: Boolean, val depth: Int, val line: Int) : MarkdownBlock
+
     data class Numbered(val number: Int, val text: String) : MarkdownBlock
 
     data class Quote(val text: String) : MarkdownBlock
@@ -28,6 +31,7 @@ data class MarkdownSpan(
 
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
 private val BULLET = Regex("^(\\s*)[-*+]\\s+(.*)$")
+private val TASK = Regex("^(\\s*)[-*+]\\s+\\[([ xX])]\\s+(.*)$")
 private val NUMBERED = Regex("^\\s*(\\d{1,9})[.)]\\s+(.*)$")
 private val RULE = Regex("^\\s*([-*_])\\s*(\\1\\s*){2,}$")
 private val INLINE =
@@ -58,6 +62,7 @@ object Markdown {
             is MarkdownBlock.Heading -> block.text
             is MarkdownBlock.Paragraph -> block.text
             is MarkdownBlock.Bullet -> block.text
+            is MarkdownBlock.Task -> block.text
             is MarkdownBlock.Numbered -> block.text
             is MarkdownBlock.Quote -> block.text
             else -> ""
@@ -92,8 +97,10 @@ private class BlockParser {
     private val blocks = mutableListOf<MarkdownBlock>()
     private val paragraph = mutableListOf<String>()
     private var code: MutableList<String>? = null
+    private var lineNumber = -1
 
     fun feed(raw: String) {
+        lineNumber++
         val open = code
         if (open != null) {
             if (raw.trimStart().startsWith(FENCE)) closeCode(open) else open += raw
@@ -140,6 +147,10 @@ private class BlockParser {
 
     private fun lineBlock(line: String): MarkdownBlock? =
         HEADING.matchEntire(line)?.let { MarkdownBlock.Heading(it.groupValues[1].length, it.groupValues[2].trim()) }
+            ?: TASK.matchEntire(line)?.let {
+                val (indent, mark, text) = it.destructured
+                MarkdownBlock.Task(text.trim(), mark.isNotBlank(), indent.length / INDENT_WIDTH, lineNumber)
+            }
             ?: BULLET.matchEntire(line)?.let {
                 MarkdownBlock.Bullet(it.groupValues[2].trim(), it.groupValues[1].length / INDENT_WIDTH)
             }

@@ -38,6 +38,6 @@ private fun ItemAction.doneLabel(): Int = when (this) {
     is ItemAction.Comment -> R.string.notice_done_comment
     is ItemAction.AddLink, is ItemAction.AddWaitsOn -> R.string.notice_done_added
     is ItemAction.RemoveLink, is ItemAction.RemoveWaitsOn -> R.string.notice_done_removed
-    is ItemAction.SetPriority, is ItemAction.Rename, is ItemAction.EditBody,
+    is ItemAction.SetPriority, is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.TickBodyTask,
     is ItemAction.SetDue, ItemAction.ClearDue -> R.string.notice_done_saved
 }

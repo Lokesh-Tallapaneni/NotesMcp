@@ -68,6 +68,7 @@ class DefaultItemEditor(
         is ItemAction.SetDue -> api.editItem(itemId, ItemPatchDto(due = action.due))
         ItemAction.ClearDue -> api.editItem(itemId, ItemPatchDto(clearDue = true))
         is ItemAction.Comment -> api.addComment(itemId, action.body)
+        is ItemAction.TickBodyTask -> api.tickBodyTask(itemId, action.line, action.checked)
         is ItemAction.AddLink -> api.addLink(itemId, action.toId)
         is ItemAction.RemoveLink -> api.removeLink(itemId, action.toId)
         is ItemAction.AddWaitsOn -> api.addDependency(action.blockerId, itemId)

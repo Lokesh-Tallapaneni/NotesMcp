@@ -16,6 +16,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.ui.common.Checklist
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.SectionHeader
@@ -41,12 +42,15 @@ class ItemExtras(
     val history: List<ChangeInfo>,
     /** Null when the item lives on this server only: comments exist for items from connected sources. */
     val comments: List<ItemComment>?,
-    val canEdit: Boolean,
-    val onExplain: () -> Unit,
+    /** Ticking a box in the body is an online edit, so it follows the same availability as the buttons. */
+    val checklist: Checklist,
     val onRemoveLink: (String) -> Unit,
     val onRemoveWait: (String) -> Unit,
     val onAddComment: () -> Unit
-)
+) {
+    val canEdit: Boolean get() = checklist.available
+    val onExplain: () -> Unit get() = checklist.onExplain
+}
 
 fun LazyListScope.historySection(history: List<ChangeInfo>) {
     if (history.isEmpty()) return

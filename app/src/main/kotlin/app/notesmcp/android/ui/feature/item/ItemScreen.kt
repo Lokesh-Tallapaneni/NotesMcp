@@ -26,6 +26,7 @@ import app.notesmcp.android.domain.model.LinkInfo
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.RelatedItem
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.ui.common.Checklist
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.MarkdownView
 import app.notesmcp.android.ui.common.MutedText
@@ -77,8 +78,11 @@ fun ItemRoute(
     val extras = ItemExtras(
         history = (historyState as? ResourceState.Content)?.value.orEmpty(),
         comments = if (onProvider) (commentState as? ResourceState.Content)?.value.orEmpty() else null,
-        canEdit = actionState.canWrite && actionState.online && !actionState.busy,
-        onExplain = { actions.onEvent(ItemActionsEvent.TappedUnavailable) },
+        checklist = Checklist(
+            available = actionState.canWrite && actionState.online && !actionState.busy,
+            onExplain = { actions.onEvent(ItemActionsEvent.TappedUnavailable) },
+            onTick = { line, checked -> actions.onEvent(ItemActionsEvent.Run(ItemAction.TickBodyTask(line, checked))) }
+        ),
         onRemoveLink = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveLink(it))) },
         onRemoveWait = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveWaitsOn(it))) },
         onAddComment = { sheet = ItemSheet.COMMENT }
@@ -112,7 +116,9 @@ fun LazyListScope.itemContent(
     item(key = "headline", contentType = "headline") { Headline(detail) }
     item(key = "actions", contentType = "actions") { actionBar() }
     if (detail.body.isNotBlank()) {
-        item(key = "body", contentType = "body") { MarkdownView(detail.body, Modifier.padding(top = Spacing.md)) }
+        item(key = "body", contentType = "body") {
+            MarkdownView(detail.body, Modifier.padding(top = Spacing.md), extras.checklist)
+        }
         if (detail.bodyTruncated) item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
     }
     item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }

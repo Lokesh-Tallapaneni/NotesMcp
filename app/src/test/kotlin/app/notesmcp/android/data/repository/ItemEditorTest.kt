@@ -173,4 +173,15 @@ class ItemEditorTest {
         assertTrue(editor.perform("me", ItemAction.AddWaitsOn("me")).errorOrNull() is AppError.Validation)
         assertEquals(1, server.requestCount)
     }
+
+    @Test
+    fun `ticking a body checkbox sends the line and the new state and a bad line is a validation error`() = runTest {
+        reply(200, Fixtures.load("item_done"))
+        assertEquals(AppResult.Success(Unit), editor.perform("n1", ItemAction.TickBodyTask(4, true)))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/items/n1/body/task", request.path)
+        assertEquals("""{"line":4,"checked":true}""", request.body.readUtf8())
+        reply(422, Fixtures.load("error_422_validation"))
+        assertTrue(editor.perform("n1", ItemAction.TickBodyTask(99, false)).errorOrNull() is AppError.Validation)
+    }
 }

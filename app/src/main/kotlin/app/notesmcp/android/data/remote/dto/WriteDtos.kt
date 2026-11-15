@@ -82,3 +82,6 @@ data class RuleRequestDto(val rule: String, val enabled: Boolean)
 
 @Serializable
 data class SourceNameRequestDto(val name: String)
+
+@Serializable
+data class BodyTaskRequestDto(val line: Int, val checked: Boolean)

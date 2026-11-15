@@ -7,6 +7,7 @@ import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.ApiHealthDto
 import app.notesmcp.android.data.remote.dto.AttachmentsDto
+import app.notesmcp.android.data.remote.dto.BodyTaskRequestDto
 import app.notesmcp.android.data.remote.dto.CommentRequestDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
@@ -222,6 +223,12 @@ class NotesApi(private val client: ApiClient) {
         ApiClient.defaultJson.encodeToString(ItemPatchDto.serializer(), patch),
         JsonElement.serializer()
     ).map { }
+
+    suspend fun tickBodyTask(itemId: String, line: Int, checked: Boolean): AppResult<Unit> = postJson(
+        "items/$itemId/body/task",
+        BodyTaskRequestDto.serializer(),
+        BodyTaskRequestDto(line, checked)
+    )
 
     suspend fun addComment(itemId: String, body: String): AppResult<Unit> =
         postJson("items/$itemId/comments", CommentRequestDto.serializer(), CommentRequestDto(body))

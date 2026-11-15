@@ -25,6 +25,39 @@ class ReadLogicTest {
 
     // ---- Notes
     @Test
+    fun `checkbox lines become task blocks that remember their body line`() {
+        val body = listOf(
+            "# Plan",
+            "",
+            "- [x] Draw the flow",
+            "- [ ] Review with finance",
+            "  - [X] nested done",
+            "- plain bullet",
+            "",
+            "```",
+            "- [ ] in code",
+            "```",
+            "- [ ] last"
+        ).joinToString("\n")
+        val tasks = Markdown.blocks(body).filterIsInstance<MarkdownBlock.Task>()
+        assertEquals(
+            listOf(
+                MarkdownBlock.Task("Draw the flow", true, 0, 2),
+                MarkdownBlock.Task("Review with finance", false, 0, 3),
+                MarkdownBlock.Task("nested done", true, 1, 4),
+                MarkdownBlock.Task("last", false, 0, 10)
+            ),
+            tasks
+        )
+    }
+
+    @Test
+    fun `a checkbox line is previewed as its text and a plain bullet is still a bullet`() {
+        assertEquals("Draw the flow", Markdown.preview("- [ ] Draw the flow", 40))
+        assertEquals(MarkdownBlock.Bullet("plain", 0), Markdown.blocks("- plain").single())
+    }
+
+    @Test
     fun `pinned notes come first whatever their age`() {
         val today = LocalDate.of(2026, 11, 14)
         val old = note("old", "Old", "2026-01-01T09:00:00+00:00").copy(pinned = true)
