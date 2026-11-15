@@ -120,10 +120,27 @@
   var VIEWS = { mcp: mcp, sources: sources, access: access, keys: keys, master: master, data: data, appearance: appearance };
   function show(t) {
     tab = t; say("");
-    document.querySelectorAll("#tabs .tab").forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-tab") === t ? "true" : "false"); });
+    document.querySelectorAll("#tabs .tab").forEach(function (b) {
+      var on = b.getAttribute("data-tab") === t;
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      b.tabIndex = on ? 0 : -1; // roving tabindex: one Tab stop, arrow keys move between tabs
+      if (on) pane.setAttribute("aria-labelledby", b.id);
+    });
     pane.innerHTML = '<div class="skeleton" style="width:40%"></div>';
     return VIEWS[t]();
   }
+
+  $("tabs").addEventListener("keydown", function (e) {
+    var keys = ["ArrowRight", "ArrowLeft", "Home", "End"];
+    if (keys.indexOf(e.key) < 0) return;
+    var tabs = Array.prototype.slice.call(document.querySelectorAll("#tabs .tab"));
+    var at = tabs.indexOf(document.activeElement);
+    if (at < 0) return;
+    var next = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (at + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    e.preventDefault();
+    tabs[next].focus();
+    show(tabs[next].getAttribute("data-tab"));
+  });
 
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-tab]");

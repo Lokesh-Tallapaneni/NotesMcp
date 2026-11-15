@@ -49,7 +49,7 @@
     var drag = movable(i) ? ' draggable="true"' : "";
     var tip = movable(i) ? i.title : i.title + " (synced: change its date at the source)";
     var tone = i.status === "waiting" ? " wait" : i.status === "overdue" ? " over" : "";
-    return '<a class="cal-chip' + tone + (movable(i) ? "" : " locked") + '" href="/item/' + i.id + '" data-id="' + i.id + '"' + drag + ' title="' + NM.esc(tip) + '">' + NM.status(i.status || "open") + "<span>" + NM.esc(i.title) + "</span></a>";
+    return '<a class="cal-chip' + tone + (movable(i) ? "" : " locked") + '" href="/item/' + encodeURIComponent(i.id) + '" data-id="' + i.id + '"' + drag + ' title="' + NM.esc(tip) + '">' + NM.status(i.status || "open") + "<span>" + NM.esc(i.title) + "</span></a>";
   }
 
   function reschedule(id, day) {
@@ -85,7 +85,7 @@
   }
 
   function row(i) {
-    return '<div class="row" style="padding:8px 14px">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + i.id + '">' + NM.esc(i.title) + '</a><div class="meta">' + NM.srcTag(i.source, "") + '</div></div><span class="nums">' + NM.esc(NM.day(i.due_at)) + "</span></div>";
+    return '<div class="row" style="padding:8px 14px">' + NM.status(i.status === "waiting" ? "waiting" : "open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.esc(i.title) + '</a><div class="meta">' + NM.srcTag(i.source, "") + '</div></div><span class="nums">' + NM.esc(NM.day(i.due_at)) + "</span></div>";
   }
 
   function nextDays() {
@@ -97,7 +97,7 @@
 
   function banner() {
     if (!state.overdue.length) return "";
-    return '<div class="agent-note" style="margin:0 0 16px;background:var(--signal-soft);flex-wrap:wrap;align-items:center" role="status"><b style="color:var(--signal)">Overdue · ' + state.overdue.length + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip" style="color:var(--ink);text-decoration:none" href="/item/' + i.id + '">' + NM.esc(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + " more" : "") + "</div>";
+    return '<div class="agent-note" style="margin:0 0 16px;background:var(--signal-soft);flex-wrap:wrap;align-items:center" role="status"><b style="color:var(--signal)">Overdue · ' + state.overdue.length + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip" style="color:var(--ink);text-decoration:none" href="/item/' + encodeURIComponent(i.id) + '">' + NM.esc(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + " more" : "") + "</div>";
   }
 
   function title() {

@@ -33,7 +33,7 @@
   function hitRow(i) {
     var info = hitInfo(i), late = info && info.status === "overdue";
     var right = i.due_at ? '<span class="nums meta' + (late ? " due-over" : "") + '">' + NM.esc(NM.day(i.due_at)) + "</span>" : i.is_task ? '<span class="nums meta">No date</span>' : "";
-    return '<div class="row" style="padding:12px 4px;align-items:flex-start;border-bottom:1px solid var(--line)">' + NM.itemIcon(i, info) + '<div class="grow"><a class="title" href="/item/' + i.id + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta" style="margin-top:2px">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
+    return '<div class="row" style="padding:12px 4px;align-items:flex-start;border-bottom:1px solid var(--line)">' + NM.itemIcon(i, info) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + marked(i.title || "(untitled)", i.snippet) + "</a>" + bodySnippet(i) + '<div class="meta" style="margin-top:2px">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
   }
   function section(label, list) {
     return list.length ? '<h2 class="h2" style="margin:24px 0 4px">' + label + ' <span class="meta">' + list.length + "</span></h2>" + list.map(hitRow).join("") : "";
@@ -54,7 +54,7 @@
     var body = "";
     if (searchIn !== "remote" && shown.length) {
       var top = shown[0], rest = shown.slice(1);
-      body += '<div class="panel" style="padding:16px 20px;margin-bottom:8px"><div class="meta">Top result</div><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><span style="display:inline-flex;vertical-align:middle;margin-right:8px">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title" style="font-size:20px;line-height:28px;font-weight:600" href="/item/' + top.id + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta" style="margin-top:4px">' + NM.srcTag(top.source, "") + (top.due_at ? " · due " + NM.esc(NM.day(top.due_at)) : "") + '</div></div><a class="btn" href="/item/' + top.id + '">Open</a></div></div>';
+      body += '<div class="panel" style="padding:16px 20px;margin-bottom:8px"><div class="meta">Top result</div><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><span style="display:inline-flex;vertical-align:middle;margin-right:8px">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title" style="font-size:20px;line-height:28px;font-weight:600" href="/item/' + encodeURIComponent(top.id) + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta" style="margin-top:4px">' + NM.srcTag(top.source, "") + (top.due_at ? " · due " + NM.esc(NM.day(top.due_at)) : "") + '</div></div><a class="btn" href="/item/' + encodeURIComponent(top.id) + '">Open</a></div></div>';
       var t = rest.filter(function (i) { return i.is_task; }), n = rest.filter(function (i) { return !i.is_task; });
       body += section("Tasks", t) + section("Notes", n);
     }
@@ -106,16 +106,16 @@
       var t = r[0], n = r[1], entries = [];
       function add(cat, html) { entries.push({ cat: cat, html: html }); }
       r[2].changes.forEach(function (c) {
-        add("agent", '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + c.item_id + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">Accept</button><button class="btn" data-revert="' + c.id + '">Revert</button></div></div>');
+        add("agent", '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">Accept</button><button class="btn" data-revert="' + c.id + '">Revert</button></div></div>');
       });
       n.sources.filter(function (s) { return s.state === "setup" || s.state === "failing" || s.state === "stale"; }).forEach(function (s) {
         add("sources", '<div class="row" style="padding:12px 14px">' + NM.status(s.state === "failing" ? "overdue" : "waiting") + '<div class="grow"><div class="title">' + NM.esc(NM.srcName(s.name)) + " " + ({ setup: "needs setup", failing: "stopped syncing", stale: "is stale" }[s.state]) + '</div><div class="meta">Open Sources to fix it.</div></div><a class="btn" href="/sources">Open Sources</a></div>');
       });
       t.act_now.forEach(function (x) {
-        add("due", '<div class="row" style="padding:12px 14px">' + NM.status(x.status) + '<div class="grow"><a class="title" href="/item/' + x.id + '">' + NM.esc(x.title) + '</a><div class="meta">' + (x.status === "overdue" ? '<span class="due-over">' + x.days_overdue + " days overdue</span>" : "Due today") + " · " + NM.srcTag(x.source, x.ref) + '</div></div><button class="btn" data-done="' + x.id + '">Complete</button></div>');
+        add("due", '<div class="row" style="padding:12px 14px">' + NM.status(x.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(x.id) + '">' + NM.esc(x.title) + '</a><div class="meta">' + (x.status === "overdue" ? '<span class="due-over">' + x.days_overdue + " days overdue</span>" : "Due today") + " · " + NM.srcTag(x.source, x.ref) + '</div></div><button class="btn" data-done="' + x.id + '">Complete</button></div>');
       });
       t.back_from_snooze.forEach(function (x) {
-        add("due", '<div class="row" style="padding:12px 14px">' + NM.status("open") + '<div class="grow"><a class="title" href="/item/' + x.id + '">Back from snooze: ' + NM.esc(x.title) + "</a></div></div>");
+        add("due", '<div class="row" style="padding:12px 14px">' + NM.status("open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(x.id) + '">Back from snooze: ' + NM.esc(x.title) + "</a></div></div>");
       });
       var TABS = [["all", "All"], ["agent", "Agent changes"], ["sources", "Sources"], ["due", "Due"]];
       var counts = {};
@@ -165,7 +165,12 @@
       }).join("") + '</div><p class="meta" style="margin-top:8px">A change an agent is not allowed to make is refused and shown in Activity. You are never held.</p><p id="rules-err" class="due-over" role="alert"></p></section>';
       $("top").innerHTML = banner + tiles + rulesCard;
       host.innerHTML = '<div class="section-head" style="padding:16px 14px 8px"><h2 class="h2">Keys and sessions</h2><span class="meta">' + k.keys.length + " active keys</span></div>" + table + reg + talk;
-    }).catch(fail);
+    }).catch(function (e) {
+      if (e.status !== 403) return fail(e);
+      // This page manages agents, which needs an admin key: say so instead of leaving it loading.
+      $("top").innerHTML = "";
+      host.innerHTML = '<div class="empty">This page needs an admin key. Your key can read and write items but cannot manage agents. Use an admin key from <a class="link" href="/settings?tab=keys">Settings</a>.</div>';
+    });
   }
 
   /* ---------------- welcome ---------------- */

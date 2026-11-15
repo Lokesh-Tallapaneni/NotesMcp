@@ -225,6 +225,7 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
     <span class="marker">// {{ keys|length }} total</span>
   </div>
   {% if keys %}
+  <div class="ak-scroll" style="overflow-x:auto;max-width:100%">
   <table class="ak-list">
     <thead>
       <tr>
@@ -271,6 +272,7 @@ table.ak-list .actions button:hover{background:var(--red);color:var(--ink-0)}
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <div class="empty-row">No API keys minted yet.</div>
   {% endif %}

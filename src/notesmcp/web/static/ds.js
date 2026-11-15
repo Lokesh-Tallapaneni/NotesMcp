@@ -22,9 +22,10 @@
     }
     return fetch(path, init).then(function (r) {
       return r.text().then(function (t) {
-        var data = t ? JSON.parse(t) : null;
-        if (!r.ok) {
-          var e = new Error((data && (data.message || data.detail)) || "HTTP " + r.status);
+        var data = null;
+        try { data = t ? JSON.parse(t) : null; } catch (_) { data = undefined; }
+        if (!r.ok || data === undefined) {
+          var e = new Error(NM.errorText(r.status, data));
           e.status = r.status;
           e.code = data && data.code;
           throw e;
@@ -32,6 +33,27 @@
         return data;
       });
     });
+  };
+
+  /* Plain wording for a failed request: the server's own words when it gave some, else a sentence by status. */
+  NM.errorText = function (status, data) {
+    var code = data && data.code;
+    if (code === "missing_api_key" || code === "invalid_api_key" || code === "no_api_keys") {
+      return "This page needs a valid API key, or to be opened on the server's own computer.";
+    }
+    var own = data && (data.message || (typeof data.detail === "string" ? data.detail : ""));
+    if (own) return own;
+    if (data === undefined && status >= 200 && status < 300) return "The server sent an answer this page could not read.";
+    if (status === 401) return "You are not signed in, or the key was refused.";
+    if (status === 403) return "This key is not allowed to do that.";
+    if (status === 404) return "That could not be found.";
+    if (status === 429) return "Too many requests. Wait a moment and try again.";
+    if (status >= 500) return "The server had a problem. Try again in a moment.";
+    return "Something went wrong (code " + status + ").";
+  };
+
+  NM.overdueLabel = function (days) {
+    return days === 1 ? "1 day overdue" : days + " days overdue";
   };
 
   var SHAPES = {
@@ -174,10 +196,17 @@
       toastEl.appendChild(b);
     }
     toastEl.classList.add("show");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () {
-      toastEl.classList.remove("show");
-    }, undo ? 7000 : 3500);
+    var wait = undo ? 10000 : 4500;
+    function arm() {
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () {
+        toastEl.classList.remove("show");
+      }, wait);
+    }
+    // The message stays while the pointer or keyboard focus is on it, so there is time to reach Undo.
+    toastEl.onmouseenter = toastEl.onfocusin = function () { clearTimeout(toastTimer); };
+    toastEl.onmouseleave = toastEl.onfocusout = arm;
+    arm();
   };
 
   /* Debounced live refresh: on tab focus and on a timer, never faster than every 20 s. */
@@ -358,7 +387,10 @@
         if (dot) dot.hidden = !d.sources_attention;
         renderSources(d.sources);
       })
-      .catch(function () {});
+      .catch(function () {
+        var s = document.getElementById("side-sources");
+        if (s && !s.children.length) s.innerHTML = '<p class="meta" style="padding:0 12px">Could not load sources.</p>';
+      });
   };
 
   /* --- quick add: read dates and #tags as you type; click a highlight to undo it ---------------- */
@@ -392,7 +424,7 @@
     if (!dlg || typeof dlg.showModal !== "function") return;
     var form = dlg.querySelector("form");
     var err = dlg.querySelector("[data-err]");
-    var chipsEl = document.getElementById("ni-chips"), ignored = [], parsed = null, seq = 0;
+    var chipsEl = document.getElementById("ni-chips"), ignored = [], parsed = null, seq = 0, createdItem = null; // createdItem: made already if a later step failed, so Create never makes a second
     function paintChips() {
       var mine = ++seq, p = NM.parseCapture(form.elements.title.value, ignored);
       parsed = { title: p.title, tags: p.tags, due: null };
@@ -415,12 +447,14 @@
     function open() {
       err.textContent = "";
       form.reset();
-      ignored = []; parsed = null; chipsEl.innerHTML = ""; chipsEl.hidden = true;
+      ignored = []; parsed = null; createdItem = null; chipsEl.innerHTML = ""; chipsEl.hidden = true;
       dlg.showModal();
       form.elements.title.focus();
     }
-    document.querySelectorAll("[data-new-item]").forEach(function (b) {
-      b.addEventListener("click", open);
+    // One listener for the page, so a button drawn after load (an empty-state "New task") works too.
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest && e.target.closest("[data-new-item]");
+      if (b) open(e);
     });
     dlg.querySelector("[data-cancel]").addEventListener("click", function () {
       dlg.close();
@@ -436,8 +470,9 @@
       if (p.tags.length) body.tags = p.tags;
       var level = p.priority;
       var withDue = p.dateWord && parsed && parsed.due ? Promise.resolve(parsed.due) : Promise.resolve(null);
-      withDue.then(function (due) { return NM.api("/api/v1/items", { body: body }).then(function (made) { return due ? NM.api("/api/v1/items/" + made.id, { method: "PATCH", body: { due: due } }).then(function () { return made; }) : made; }).then(function (made) { return level ? NM.api("/api/v1/items/" + made.id + "/priority", { body: { level: level } }).then(function () { return made; }) : made; }); })
+      withDue.then(function (due) { return (createdItem ? Promise.resolve(createdItem) : NM.api("/api/v1/items", { body: body }).then(function (m) { createdItem = m; return m; })).then(function (made) { return due ? NM.api("/api/v1/items/" + made.id, { method: "PATCH", body: { due: due } }).then(function () { return made; }) : made; }).then(function (made) { return level ? NM.api("/api/v1/items/" + made.id + "/priority", { body: { level: level } }).then(function () { return made; }) : made; }); })
         .then(function (item) {
+          createdItem = null;
           dlg.close();
           NM.toast('Created "' + item.title + '"', function () {
             NM.api("/api/v1/items/" + item.id + "/archive", { method: "POST", body: {} }).then(NM.refreshNav);
@@ -486,7 +521,7 @@
         }).catch(function () { preview.innerHTML = '<p class="muted">No preview.</p>'; });
         return;
       }
-      var due = v.status === "overdue" ? '<span class="pill due-over">' + v.days_overdue + " days overdue</span>" : v.item.due_at ? '<span class="pill">Due ' + NM.esc(NM.day(v.item.due_at)) + "</span>" : "";
+      var due = v.status === "overdue" ? '<span class="pill due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : v.item.due_at ? '<span class="pill">Due ' + NM.esc(NM.day(v.item.due_at)) + "</span>" : "";
       var body = NM.plainText(v.item.body, 180);
       preview.innerHTML = '<div class="meta">Preview</div><div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + (v.item.is_task ? NM.status(v.status) : "") + '<b style="font-size:16px">' + NM.esc(v.item.title) + "</b></div>" + due + (body ? '<p style="margin:10px 0">' + NM.esc(body) + "</p>" : "") +
         '<dl class="meta" style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:10px 0 0"><dt>Source</dt><dd style="margin:0;text-align:right">' + NM.esc(NM.srcName(v.source)) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd style=\"margin:0;text-align:right\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd style=\"margin:0;text-align:right\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
@@ -500,10 +535,12 @@
         if (grp !== last) { last = grp; head = '<li role="presentation" class="pal-group">' + (GROUPS[grp] || grp) + "</li>"; }
         var icon = it.kind === "item" ? NM.status(infos[it.id] ? infos[it.id].status : "open") : it.kind === "note" ? NM.noteIcon() : "";
         var sub = it.kind === "item" || it.kind === "note" ? NM.srcName(it.sub || "") : it.sub || "";
-        return head + '<li role="option" class="pal-row" data-i="' + i + '" aria-selected="' + (i === active) + '">' + icon + '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + NM.esc(it.label) + '</span><span class="meta">' + NM.esc(sub) + "</span></li>";
+        return head + '<li role="option" class="pal-row" id="pal-opt-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '">' + icon + '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + NM.esc(it.label) + '</span><span class="meta">' + NM.esc(sub) + "</span></li>";
       }).join("");
       var cur = list.querySelector('[aria-selected="true"]');
       if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+      // Tells a screen reader which option is highlighted while focus stays in the box.
+      if (cur) input.setAttribute("aria-activedescendant", cur.id); else input.removeAttribute("aria-activedescendant");
       showPreview(items[active]);
     }
     function query() {
@@ -559,7 +596,7 @@
       var i = v.item, r = v.relationships || {}, bits = [];
       if (v.project_name) bits.push(NM.esc(v.project_name));
       bits.push(NM.srcTag(v.source, v.external_id || ""));
-      var due = v.status === "overdue" ? '<span class="due-over">' + v.days_overdue + " days overdue</span>" : i.due_at ? "Due " + NM.esc(NM.day(i.due_at)) : "";
+      var due = v.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : i.due_at ? "Due " + NM.esc(NM.day(i.due_at)) : "";
       var waits = (r.waits_on || []).length ? '<div style="color:var(--wait)">Waits on ' + r.waits_on.slice(0, 3).map(function (n) { return NM.esc(n.title); }).join(", ") + "</div>" : "";
       if (!card) { card = document.createElement("div"); card.className = "menu hover-card"; card.setAttribute("role", "tooltip"); card.id = "hover-card"; document.body.appendChild(card); card.addEventListener("mouseenter", function () { over = true; }); card.addEventListener("mouseleave", function () { over = false; hide(); }); }
       card.innerHTML = '<div style="display:flex;gap:8px;align-items:center">' + (i.is_task ? NM.status(v.status) : "") + "<b>" + NM.esc(i.title) + '</b></div><div class="meta" style="margin:4px 0">' + bits.join(" · ") + "</div>" + waits + (due ? '<div class="meta">' + due + "</div>" : "");
@@ -630,11 +667,25 @@
     var side = document.getElementById("side");
     var scrim = document.getElementById("scrim");
     var menu = document.getElementById("menu-btn");
+    var narrow = window.matchMedia ? window.matchMedia("(max-width: 860px)") : { matches: false };
+    // A closed off-canvas menu is not reachable: it would otherwise add many invisible Tab stops.
+    function syncInert() {
+      if (side) side.inert = narrow.matches && !side.classList.contains("open");
+    }
     function toggle(open) {
       side.classList.toggle("open", open);
       scrim.classList.toggle("open", open);
       menu.setAttribute("aria-expanded", open ? "true" : "false");
+      syncInert();
+      if (open) {
+        var first = side.querySelector("a, button");
+        if (first) first.focus();
+      } else if (document.activeElement && side.contains(document.activeElement)) {
+        menu.focus();
+      }
     }
+    syncInert();
+    if (narrow.addEventListener) narrow.addEventListener("change", syncInert);
     if (menu) {
       menu.addEventListener("click", function () {
         toggle(!side.classList.contains("open"));

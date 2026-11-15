@@ -107,6 +107,42 @@ body.v3 textarea {
   font: inherit;
   color: inherit;
 }
+/* A button and a link that are both ".btn" weigh the same. */
+body.v3 button.btn {
+  font-weight: 500;
+}
+/* Shared small pill (tags, due labels, scope). It used to be styled only on the item page. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 12px;
+}
+/* The remove cross on a pill is at least 24 by 24 so it can be hit. */
+.pill button {
+  min-width: 24px;
+  min-height: 24px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--ink-3);
+}
+@media (forced-colors: active) {
+  .pill,
+  .toast,
+  .panel {
+    border: 1px solid CanvasText;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: auto;
+    forced-color-adjust: auto;
+  }
+}
 body.v3 :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
@@ -869,6 +905,7 @@ table.grid th.num {
   position: fixed;
   left: 50%;
   bottom: 24px;
+  max-width: calc(100vw - 24px);
   transform: translate(-50%, 16px);
   display: flex;
   align-items: center;
@@ -937,6 +974,10 @@ table.grid th.num {
   display: none;
 }
 @media (max-width: 860px) {
+  /* Above the tab bar, which is 56px tall plus the home-indicator inset. */
+  .toast {
+    bottom: calc(56px + env(safe-area-inset-bottom) + 16px);
+  }
   .tabbar {
     display: flex;
     position: fixed;

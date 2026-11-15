@@ -11,7 +11,7 @@
     return '<div style="padding:14px 18px;border-right:1px solid var(--line)"><div class="meta">' + label + '</div><div class="nums ' + (cls || "") + '" style="font-size:28px;line-height:36px;font-weight:600">' + value + (sub ? ' <span class="meta" style="font-size:13px;font-weight:400">' + sub + "</span>" : "") + "</div></div>";
   }
   function line(t, detail) {
-    return '<div class="row" style="min-height:48px">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + t.id + '">' + NM.esc(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
+    return '<div class="row" style="min-height:48px">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
   }
   function burnup(points) {
     var W = 520, H = 200, left = 34, base = H - 28, top = 14, max = Math.max.apply(null, points.map(function (p) { return p.scope; }).concat([1]));
@@ -42,7 +42,7 @@
       return line(t, due + (t.waiting_on ? " · waits on " + t.waiting_on : ""));
     }).join("") : '<div class="empty">Nothing open in this project.</div>';
     $("blocking").innerHTML = d.blocking.length ? d.blocking.map(function (t) { return line(t, "holds up " + t.holds_up); }).join("") : '<div class="empty">Nothing is blocking anything here.</div>';
-    $("next").innerHTML = d.next_due.length ? d.next_due.map(function (t) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/item/' + t.id + '">' + NM.esc(t.title) + '</a><span class="meta">' + NM.esc(NM.day(t.due_at)) + "</span></div>"; }).join("") : '<div class="empty">No dated tasks.</div>';
+    $("next").innerHTML = d.next_due.length ? d.next_due.map(function (t) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><span class="meta">' + NM.esc(NM.day(t.due_at)) + "</span></div>"; }).join("") : '<div class="empty">No dated tasks.</div>';
     $("notes").innerHTML = d.notes.length ? d.notes.map(function (n) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/notes?note=' + n.id + '">' + NM.esc(n.title || "(untitled)") + "</a></div>"; }).join("") : '<div class="empty">No notes in this project.</div>';
   }
   function load() {

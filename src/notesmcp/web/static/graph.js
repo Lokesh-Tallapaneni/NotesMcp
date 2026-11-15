@@ -52,7 +52,7 @@
       var prog = t.total ? '<div style="display:flex;gap:8px;align-items:center"><div class="bar" style="width:100px"><i class="pos" style="width:' + Math.round(t.done / t.total * 100) + '%"></i></div><span class="nums meta">' + t.done + " / " + t.total + "</span></div>" : "";
       var bl = L.blockers[n.id] || [], hd = L.holds[n.id] || [];
       var rel = (bl.length ? "<div>Waits on " + names(bl) + "</div>" : "") + (hd.length ? "<div>Holds up " + names(hd) + "</div>" : "");
-      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div style="display:flex;align-items:center;gap:6px">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + n.id + '">' + NM.esc(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + "</div></td><td>" + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta">' + rel + "</td><td>" + NM.srcTag(n.source, n.ref) + "</td></tr>";
+      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div style="display:flex;align-items:center;gap:6px">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.esc(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + "</div></td><td>" + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta">' + rel + "</td><td>" + NM.srcTag(n.source, n.ref) + "</td></tr>";
     }
     function walk(n, depth) {
       if (keep && !keep[n.id]) return "";
@@ -85,7 +85,7 @@
   }
   function listView(related, blockers, L) {
     var rows = related.filter(function (n) { return (blockers[n.id] || []).length; }).map(function (n) {
-      return "<tr><td>" + NM.status(n.status) + ' <a class="title" href="/item/' + n.id + '">' + NM.esc(n.title) + '</a></td><td class="meta">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + b + '">' + NM.esc(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
+      return "<tr><td>" + NM.status(n.status) + ' <a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.esc(n.title) + '</a></td><td class="meta">waits on</td><td>' + (blockers[n.id] || []).map(function (b) { return '<a class="link" href="/item/' + encodeURIComponent(b) + '">' + NM.esc(L.map[b].title) + "</a>"; }).join(", ") + "</td></tr>";
     }).join("");
     return '<div class="panel"><table class="grid"><thead><tr><th>Item</th><th></th><th>Must finish first</th></tr></thead><tbody>' + rows + "</tbody></table></div>" + (narrow ? '<p class="meta" style="margin-top:12px">The graph view needs a wider screen.</p>' : "");
   }
@@ -127,7 +127,7 @@
     var banner = "";
     if (chain.length > 1) {
       var pieces = chain.map(function (n, idx) {
-        var chip = '<a class="btn" style="gap:6px;text-decoration:none" href="/item/' + n.id + '">' + NM.status(n.status) + NM.esc(n.title) + (n.status === "overdue" ? ' <span class="meta due-over">' + n.days_overdue + " days</span>" : "") + "</a>";
+        var chip = '<a class="btn" style="gap:6px;text-decoration:none" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(n.status) + NM.esc(n.title) + (n.status === "overdue" ? ' <span class="meta due-over">' + n.days_overdue + " days</span>" : "") + "</a>";
         return chip + (idx < chain.length - 1 ? '<span class="meta">' + (idx === chain.length - 2 ? "stuck on" : "waits on") + "</span>" : "");
       });
       banner = '<div class="panel" style="padding:14px 16px;margin-bottom:16px;border-color:var(--signal)"><div style="color:var(--signal);font-weight:600;font-size:16px;margin-bottom:10px">Longest wait · ' + chain.length + ' steps</div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' + pieces.join("") + "</div></div>";
@@ -145,7 +145,7 @@
         var t = n.title.length > 23 ? n.title.slice(0, 22) + "…" : n.title;
         var l2 = n.status === "overdue" ? n.days_overdue + " days overdue" : n.waiting_on ? "Waits on " + n.waiting_on : n.due_at ? NM.day(n.due_at) : "No due date";
         var l3 = (L.holds[n.id] || []).length ? "Holds up " + L.holds[n.id].length : "";
-        boxes += '<a href="/item/' + n.id + '"><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="8" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +
+        boxes += '<a href="/item/' + encodeURIComponent(n.id) + '"><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="8" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +
           NM.status(n.status).replace("<svg ", '<svg x="' + (x + 12) + '" y="' + (y + 12) + '" width="16" height="16" ') +
           '<text x="' + (x + 34) + '" y="' + (y + 26) + '" font-size="14" font-weight="500" fill="var(--ink)">' + NM.esc(t) + "</text>" +
           '<text x="' + (x + 14) + '" y="' + (y + 48) + '" font-size="12" fill="' + (n.status === "overdue" ? "var(--signal)" : "var(--ink-2)") + '">' + NM.esc(l2) + "</text>" +

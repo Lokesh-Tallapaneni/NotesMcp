@@ -155,7 +155,7 @@
     var host = document.getElementById("peek");
     if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; return; }
     host.innerHTML =
-      '<div style="display:flex;justify-content:space-between"><span class="muted">Peek</span><a class="link" href="/item/' + t.id + '">Open full page</a></div>' +
+      '<div style="display:flex;justify-content:space-between"><span class="muted">Peek</span><a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a></div>' +
       '<h2 class="h2" style="display:flex;gap:8px;align-items:center;margin-top:10px">' + NM.status(t.status) + NM.esc(t.title) + "</h2>" +
       "<dl><dt>Status</dt><dd>" + ({ overdue: t.days_overdue + " days overdue", waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
@@ -168,7 +168,7 @@
       function list(title, nodes) {
         if (!nodes.length) return "";
         return "<h3 style='margin:12px 0 4px;font-size:13px;color:var(--ink)'>" + title + "</h3>" + nodes.map(function (n) {
-          return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0">' + NM.status(n.done ? "done" : "waiting") + '<a class="link" href="/item/' + n.id + '">' + NM.esc(n.title) + "</a></div>";
+          return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0">' + NM.status(n.done ? "done" : "waiting") + '<a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.esc(n.title) + "</a></div>";
         }).join("");
       }
       el.innerHTML = list("Waits on", r.waits_on) + list("Holds up", r.holds_up) || "No dependencies.";
