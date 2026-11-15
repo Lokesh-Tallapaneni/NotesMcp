@@ -52,6 +52,7 @@ import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TodayDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.data.remote.dto.WhoamiDto
+import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
 import kotlinx.serialization.SerializationStrategy
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
@@ -286,10 +287,10 @@ class NotesApi(private val client: ApiClient) {
         client.delete("api/v1/saved-views/$id", JsonElement.serializer()).map { }
 
     suspend fun addLink(fromId: String, toId: String): AppResult<Unit> =
-        postJson("links", LinkRequestDto.serializer(), LinkRequestDto(fromId, toId, LINK_REFERENCES))
+        postJson("links", LinkRequestDto.serializer(), LinkRequestDto(fromId, toId, DEFAULT_LINK_TYPE))
 
-    suspend fun removeLink(fromId: String, toId: String): AppResult<Unit> =
-        postJson("links/remove", LinkRequestDto.serializer(), LinkRequestDto(fromId, toId, LINK_REFERENCES))
+    suspend fun removeLink(fromId: String, toId: String, type: String): AppResult<Unit> =
+        postJson("links/remove", LinkRequestDto.serializer(), LinkRequestDto(fromId, toId, type))
 
     /** [blockerId] must be finished before [blockedId] can be. */
     suspend fun addDependency(blockerId: String, blockedId: String): AppResult<Unit> =
@@ -331,7 +332,6 @@ class NotesApi(private val client: ApiClient) {
 
     companion object {
         const val PAGE_SIZE = 50
-        private const val LINK_REFERENCES = "references"
         const val NOTES_PAGE = 100
         const val SEARCH_PAGE = 50
     }

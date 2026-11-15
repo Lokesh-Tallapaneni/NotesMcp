@@ -24,6 +24,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.ItemAttachment
@@ -119,7 +120,10 @@ fun ItemRoute(
             onTick = { line, checked -> actions.onEvent(ItemActionsEvent.Run(ItemAction.TickBodyTask(line, checked))) }
         ),
         relations = RelationEdits(
-            removeLink = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveLink(it))) },
+            removeLink = { id ->
+                val type = detail?.links?.firstOrNull { it.id == id }?.type ?: DEFAULT_LINK_TYPE
+                actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveLink(id, type)))
+            },
             removeWait = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveWaitsOn(it))) },
             removeTag = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveTag(it))) }
         ),

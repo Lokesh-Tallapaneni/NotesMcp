@@ -56,7 +56,8 @@ sealed interface ItemAction {
 
     data class RemoveTag(val name: String) : ItemAction
 
-    data class RemoveLink(val toId: String) : ItemAction
+    /** [type] is the link's own type: the server removes only a link of exactly that type. */
+    data class RemoveLink(val toId: String, val type: String = DEFAULT_LINK_TYPE) : ItemAction
 
     /** This item can only be finished after [blockerId]. */
     data class AddWaitsOn(val blockerId: String) : ItemAction
@@ -74,3 +75,6 @@ fun ItemAction.touchesNotes(): Boolean = when (this) {
 
 /** The server accepts attachments up to 5 MiB. */
 const val MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+
+/** The type of a link made by hand in the app and of a plain [[wiki link]]. */
+const val DEFAULT_LINK_TYPE = "references"

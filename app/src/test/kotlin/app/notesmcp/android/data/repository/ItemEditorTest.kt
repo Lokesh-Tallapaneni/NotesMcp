@@ -188,6 +188,22 @@ class ItemEditorTest {
     }
 
     @Test
+    fun `removing a link sends the link's own type so a link of another type is really removed`() = runTest {
+        reply(200, "{\"removed\": true}")
+        reply(200, "{\"removed\": true}")
+        editor.perform("me", ItemAction.RemoveLink("other", "mentions"))
+        editor.perform("me", ItemAction.RemoveLink("other"))
+        assertEquals(
+            """{"from_item_id":"me","to_item_id":"other","link_type":"mentions"}""",
+            server.takeRequest().body.readUtf8()
+        )
+        assertEquals(
+            """{"from_item_id":"me","to_item_id":"other","link_type":"references"}""",
+            server.takeRequest().body.readUtf8()
+        )
+    }
+
+    @Test
     fun `a cycle is reported and linking an item to itself is refused before any request`() = runTest {
         reply(409, Fixtures.load("error_409_cycle"))
         assertEquals(AppError.Cycle, editor.perform("me", ItemAction.AddWaitsOn("blocker")).errorOrNull())

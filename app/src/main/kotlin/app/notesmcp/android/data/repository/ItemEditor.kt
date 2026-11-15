@@ -98,7 +98,7 @@ class DefaultItemEditor(
             Base64.getEncoder().encodeToString(action.bytes)
         )
         is ItemAction.DeleteAttachment -> api.deleteAttachment(action.id)
-        is ItemAction.RemoveLink -> api.removeLink(itemId, action.toId)
+        is ItemAction.RemoveLink -> api.removeLink(itemId, action.toId, action.type)
         is ItemAction.AddWaitsOn -> api.addDependency(action.blockerId, itemId)
         is ItemAction.RemoveWaitsOn -> api.removeDependency(action.blockerId, itemId)
         is ItemAction.MoveToProject -> api.editItem(itemId, projectPatch(action.projectId))
