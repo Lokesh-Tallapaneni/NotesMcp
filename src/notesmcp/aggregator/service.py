@@ -35,7 +35,7 @@ from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
-from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
+from notesmcp.core.errors import AdapterError, NotConfiguredError, NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import (
     DEFAULT_LINK_TYPE,
@@ -149,9 +149,9 @@ class AggregatorService:
         return self._sources.get(name)
 
     def require_source(self, name: str) -> SourceProvider:
-        """Return the registered source, or raise AdapterError if unknown."""
+        """Return the registered source, or raise NotConfiguredError (400) if there is none."""
         if name not in self._sources:
-            raise AdapterError(backend=name, message=f"{name} source not configured")
+            raise NotConfiguredError(name)
         return self._sources[name]
 
     async def close_adapter(self) -> None:

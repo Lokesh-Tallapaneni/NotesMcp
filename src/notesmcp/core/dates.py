@@ -52,7 +52,12 @@ _NEXT_WEEKDAY = re.compile(
 )
 
 
+# A "+" in a URL query decodes to a space, so "...T00:00:00+05:30" reaches us as "...T00:00:00 05:30".
+_SPACE_BEFORE_OFFSET = re.compile(r"(T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?) (\d{2}:\d{2})$")
+
+
 def _read_when(value: str, day: LocalDay) -> datetime:
+    value = _SPACE_BEFORE_OFFSET.sub(r"\1+\2", value.strip())
     # Try ISO first — cheap and unambiguous.
     try:
         out = datetime.fromisoformat(value)

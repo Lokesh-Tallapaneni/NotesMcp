@@ -206,3 +206,17 @@ def test_an_untagged_search_hit_has_no_tag_ids(client: TestClient) -> None:  # n
     item = _make(client, "Findable giraffe note")
     hits = client.get(f"{P}/queries/search", params={"text": "giraffe"}, headers=H).json()["items"]
     assert [h["tag_ids"] for h in hits if h["id"] == item] == [[]]
+
+
+# --- a source that is not configured is a 400, not a 503 -----------------------------------
+
+
+def test_syncing_an_unconfigured_source_is_a_clear_400(client: TestClient) -> None:  # noqa: F811
+    r = client.post(f"{P}/sources/azure/sync", json={}, headers=H)
+    assert r.status_code == 400
+    assert r.json()["code"] == "source_not_configured"
+
+
+def test_syncing_the_local_source_still_works(client: TestClient) -> None:  # noqa: F811
+    r = client.post(f"{P}/sources/sync-source", json={"name": "local"}, headers=H)
+    assert r.status_code == 200

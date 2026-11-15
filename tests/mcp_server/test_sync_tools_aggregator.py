@@ -19,7 +19,7 @@ from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.aggregator.service import AggregatorService
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import NotConfiguredError
 from notesmcp.credentials.store import CredentialStore
 from notesmcp.web.api.backends import HANDLERS
 
@@ -159,6 +159,7 @@ async def test_sync_status_routes_through_aggregator(
 async def test_sync_raises_when_source_not_configured(
     svc_without_remote_sources: AggregatorService, name: str
 ) -> None:
-    with pytest.raises(AdapterError) as ei:
+    with pytest.raises(NotConfiguredError) as ei:
         await _SYNC_OPS[name](svc_without_remote_sources)
-    assert ei.value.backend == name
+    assert ei.value.source == name
+    assert ei.value.status == 400

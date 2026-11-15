@@ -123,3 +123,18 @@ def test_other_phrases_and_dates_still_read_as_before() -> None:
 def test_an_abbreviated_weekday_with_next_means_the_upcoming_one(text: str, iso: str) -> None:
     when = _parse(text, day=LocalDay(clock=_FixedClock()))
     assert when is not None and when.date().isoformat() == iso
+
+
+@_pytest.mark.parametrize(
+    "text",
+    ["2026-11-16T00:00:00 05:30", "2026-11-16T09:15 05:30", "2026-11-16T00:00:00+05:30"],
+)
+def test_an_offset_whose_plus_became_a_space_is_read(text: str) -> None:
+    when = _parse(text, day=LocalDay(clock=_FixedClock()))
+    assert when is not None and when.utcoffset() is not None
+    assert when.utcoffset().total_seconds() == 5.5 * 3600  # type: ignore[union-attr]
+
+
+def test_a_space_between_date_and_time_is_not_mistaken_for_an_offset() -> None:
+    with _pytest.raises(ValueError):
+        _parse("2026-11-16 99:99", day=LocalDay(clock=_FixedClock()))
