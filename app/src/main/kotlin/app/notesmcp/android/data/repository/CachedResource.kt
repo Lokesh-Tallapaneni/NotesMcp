@@ -26,8 +26,9 @@ interface Resource<D> {
 
 /**
  * Fetches [R] from the server, saves its JSON under [cacheKey] and exposes it as the domain type [D].
- * A failed refresh leaves the saved answer untouched. A saved answer that no longer parses is treated as empty
- * so the next refresh replaces it.
+ * A failed refresh leaves the saved answer untouched, except that a [forgetWhenGone] answer (one thing, such
+ * as an item) is dropped when the server says that thing no longer exists. A saved answer that no longer
+ * parses is treated as empty so the next refresh replaces it.
  */
 class CachedResource<R, D>(
     private val cacheKey: String,
@@ -36,14 +37,21 @@ class CachedResource<R, D>(
     private val json: Json,
     private val clock: AppClock,
     private val fetch: suspend () -> AppResult<R>,
-    private val toDomain: (R) -> D
+    private val toDomain: (R) -> D,
+    private val forgetWhenGone: Boolean = false
 ) : Resource<D> {
     override fun observe(): Flow<Cached<D>?> = snapshots.observe(cacheKey).map { row ->
         row?.let { decode(it) }
     }
 
     override suspend fun refresh(): AppResult<Unit> = when (val result = fetch()) {
-        is AppResult.Failure -> result
+        is AppResult.Failure -> result.also {
+            if (forgetWhenGone &&
+                it.error == AppError.NotFound
+            ) {
+                snapshots.delete(cacheKey)
+            }
+        }
         is AppResult.Success -> save(result.value)
     }
 

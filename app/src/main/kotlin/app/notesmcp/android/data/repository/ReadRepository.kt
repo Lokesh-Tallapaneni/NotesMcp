@@ -83,8 +83,16 @@ class ReadRepository(
         toDomain: (R) -> D
     ): Resource<D> = CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain)
 
+    /** One thing by id: its saved copy is dropped when the server says it no longer exists. */
+    private fun <R, D> oneThing(
+        key: String,
+        serializer: KSerializer<R>,
+        fetch: suspend () -> AppResult<R>,
+        toDomain: (R) -> D
+    ): Resource<D> = CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain, forgetWhenGone = true)
+
     fun item(id: String): Resource<ItemDetail> =
-        resource("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)
+        oneThing("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)
 
     /** The workload table, chart, week numbers and recent edits that sit under the Today lists. */
     fun todayExtras(): Resource<TodayExtras> =
@@ -127,7 +135,7 @@ class ReadRepository(
         resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)
 
     fun project(id: String): Resource<ProjectDetail> =
-        resource("project:$id", ProjectViewDto.serializer(), { api.projectView(id) }, ProjectViewDto::toDetail)
+        oneThing("project:$id", ProjectViewDto.serializer(), { api.projectView(id) }, ProjectViewDto::toDetail)
 
     fun tags(): Resource<List<TagSummary>> =
         resource("tags", TagListDto.serializer(), { api.tags() }) { it.tags.map { tag -> tag.toSummary() } }

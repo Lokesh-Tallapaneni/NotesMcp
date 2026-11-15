@@ -187,6 +187,9 @@ interface SnapshotDao {
     @Upsert
     suspend fun save(row: SnapshotEntity)
 
+    @Query("DELETE FROM snapshots WHERE cacheKey = :cacheKey")
+    suspend fun delete(cacheKey: String)
+
     /** Opened items are cached one by one; only the most recent ones are kept so the cache stays small. */
     @Query(
         "DELETE FROM snapshots WHERE cacheKey LIKE 'item:%' AND cacheKey NOT IN " +
