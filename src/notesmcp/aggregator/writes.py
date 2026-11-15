@@ -248,6 +248,8 @@ async def _record_change(
         after = await _item_state(self, item_id)
         if after is not None:
             diff = {k: [before[k], after[k]] for k in after if before.get(k) != after[k]} or None
+        if diff is None:
+            return  # nothing a person could review changed, so there is nothing to log
     actor = current_actor()
     await self._cache.record_item_change(
         item_id=item_id,
@@ -758,6 +760,8 @@ class WritesCollaborator:
         row = await self._require_item(str(item_id))
         if not bool(row["is_task"]):
             raise ValidationError(field="is_task", reason="item is a note, not a task")
+        if bool(row["done"]):
+            return await self._enrich(row_to_item(row))  # already done: keep its done time
         if not force:
             unresolved: list[ItemId] = []
             for bid in await self._cache.list_blockers(item_id=str(item_id)):
