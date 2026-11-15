@@ -9,7 +9,7 @@ from veloce import APIRouter, Depends, RedirectResponse, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.security.session import COOKIE_NAME
-from notesmcp.services.settings import RotationRefused, rotate_master_key
+from notesmcp.services.settings import ENV_ROTATION_MESSAGE, RotationRefused, rotate_master_key
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pages.settings.security import _current_master_key, settings_error
@@ -20,6 +20,7 @@ _PAGE_REFUSALS = {
     "current_mismatch": ("Current master key did not match.", 401),
     "empty_or_unconfirmed": ("New master key empty or does not match confirmation.", 400),
     "identical": ("New master key is identical to the current one.", 400),
+    "from_environment": (ENV_ROTATION_MESSAGE, 409),
 }
 
 router = APIRouter(tags=["settings", "master-key"])
@@ -66,7 +67,12 @@ async def master_key_post(
     }
     try:
         master_key = await rotate_master_key(
-            store, existing=existing, current=current, new_key=new_key, confirm=confirm
+            store,
+            existing=existing,
+            current=current,
+            new_key=new_key,
+            confirm=confirm,
+            source=str(getattr(mk_obj, "source", "file")),
         )
     except RotationRefused as refused:
         ctx["error"], status = _PAGE_REFUSALS[refused.kind]

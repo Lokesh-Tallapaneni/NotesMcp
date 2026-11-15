@@ -15,21 +15,34 @@ from notesmcp.security.settings_store import AppSettings
 logger = logging.getLogger(__name__)
 
 
+# Shown when a rotation is refused because the environment supplies the key.
+ENV_ROTATION_MESSAGE = (
+    "The master key is set by the NOTESMCP_MASTER_KEY environment variable, so it cannot be "
+    "changed here. Change the variable, restart, and enter your source credentials again."
+)
+
+
 class RotationRefused(Exception):
     """A master-key rotation request that must not proceed; ``kind`` says why."""
 
     def __init__(self, kind: str) -> None:
         super().__init__(kind)
-        self.kind = kind  # current_mismatch | empty_or_unconfirmed | identical
+        self.kind = kind  # current_mismatch | empty_or_unconfirmed | identical | from_environment
 
     @property
     def field(self) -> str:
         """The form field the refusal is about."""
-        return "current" if self.kind == "current_mismatch" else "new_key"
+        return "current" if self.kind in {"current_mismatch", "from_environment"} else "new_key"
 
 
-def check_rotation(existing: str | None, *, current: str, new_key: str, confirm: str) -> str:
+def check_rotation(
+    existing: str | None, *, current: str, new_key: str, confirm: str, source: str = "file"
+) -> str:
     """Validate a rotation request and return the cleaned new key."""
+    if source == "env":
+        # The variable wins at every start, so a rotated key would be ignored and the stored
+        # credentials could no longer be read.
+        raise RotationRefused("from_environment")
     if not existing or not hmac.compare_digest(current.strip().encode(), existing.encode()):
         raise RotationRefused("current_mismatch")
     new_key, confirm = new_key.strip(), confirm.strip()
@@ -41,10 +54,18 @@ def check_rotation(existing: str | None, *, current: str, new_key: str, confirm:
 
 
 async def rotate_master_key(
-    store: CredentialStore, *, existing: str | None, current: str, new_key: str, confirm: str
+    store: CredentialStore,
+    *,
+    existing: str | None,
+    current: str,
+    new_key: str,
+    confirm: str,
+    source: str = "file",
 ) -> MasterKey:
     """Re-encrypt every credential under a new key, persist it, and return the new key."""
-    cleaned = check_rotation(existing, current=current, new_key=new_key, confirm=confirm)
+    cleaned = check_rotation(
+        existing, current=current, new_key=new_key, confirm=confirm, source=source
+    )
     rotated = await store.rotate_master_key(new_key=cleaned)
     path = rotate_to(new_key=cleaned)
     logger.info(

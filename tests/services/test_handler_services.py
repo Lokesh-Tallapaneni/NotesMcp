@@ -303,3 +303,19 @@ async def test_a_paged_listing_knows_whether_another_page_exists(agg: Aggregator
     first = await _find(agg, limit=2)
     last = await _find(agg, limit=2, offset=2)
     assert first.has_more is True and last.has_more is False
+
+
+def test_a_master_key_from_the_environment_cannot_be_rotated_and_the_reason_helps() -> None:
+    with pytest.raises(settings.RotationRefused) as err:
+        settings.check_rotation("old", current="old", new_key="new", confirm="new", source="env")
+    assert err.value.kind == "from_environment"
+    assert err.value.field == "current"
+    assert "NOTESMCP_MASTER_KEY" in settings.ENV_ROTATION_MESSAGE
+
+
+@pytest.mark.parametrize("source", ["file", "auto"])
+def test_a_master_key_from_a_file_can_still_be_rotated(source: str) -> None:
+    result = settings.check_rotation(
+        "old", current="old", new_key="new", confirm="new", source=source
+    )
+    assert result == "new"

@@ -18,7 +18,12 @@ from notesmcp.core.errors import ConfigError, ValidationError
 from notesmcp.security.scope import KINDS
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
-from notesmcp.services.settings import RotationRefused, build_security_settings, rotate_master_key
+from notesmcp.services.settings import (
+    ENV_ROTATION_MESSAGE,
+    RotationRefused,
+    build_security_settings,
+    rotate_master_key,
+)
 from notesmcp.web import state as app_state
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.pages.settings.security import _current_master_key
@@ -32,6 +37,7 @@ _ROTATION_REASONS = {
     "current_mismatch": "current master key did not match",
     "empty_or_unconfirmed": "empty or does not match the confirmation",
     "identical": "identical to the current key",
+    "from_environment": ENV_ROTATION_MESSAGE,
 }
 
 _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
@@ -263,6 +269,7 @@ async def settings_master_key_rotate(
             current=current,
             new_key=new_key,
             confirm=confirm,
+            source=str(getattr(app_state.master_key(request), "source", "file")),
         )
     except RotationRefused as refused:
         raise ValidationError(
