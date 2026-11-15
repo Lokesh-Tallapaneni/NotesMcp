@@ -38,6 +38,10 @@ private val INLINE =
     Regex("(\\*\\*(.+?)\\*\\*)|(`([^`]+)`)|(\\[([^\\]]+)]\\(([^)\\s]+)\\))|(\\*([^*]+)\\*)|(_([^_]+)_)")
 private const val INDENT_WIDTH = 2
 private const val FENCE = "```"
+private const val TILDE_FENCE = "~~~"
+private const val CODE_INDENT = 4
+
+private fun String.opensFence() = trimStart().let { it.startsWith(FENCE) || it.startsWith(TILDE_FENCE) }
 
 private const val BOLD_GROUP = 2
 private const val CODE_GROUP = 4
@@ -56,7 +60,7 @@ object Markdown {
 
     /** The first line of a body as plain text for a list row: no heading, bullet or emphasis markers. */
     fun preview(body: String, maxLength: Int): String {
-        val line = body.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith(FENCE) }
+        val line = body.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.opensFence() }
             ?: return ""
         val text = when (val block = blocks(line).firstOrNull()) {
             is MarkdownBlock.Heading -> block.text
@@ -103,7 +107,7 @@ private class BlockParser {
         lineNumber++
         val open = code
         if (open != null) {
-            if (raw.trimStart().startsWith(FENCE)) closeCode(open) else open += raw
+            if (raw.opensFence()) closeCode(open) else open += raw
         } else {
             feedText(raw.trimEnd())
         }
@@ -117,7 +121,7 @@ private class BlockParser {
 
     private fun feedText(line: String) {
         when {
-            line.trimStart().startsWith(FENCE) -> {
+            line.opensFence() -> {
                 flushParagraph()
                 code = mutableListOf()
             }
@@ -145,9 +149,20 @@ private class BlockParser {
         paragraph.clear()
     }
 
+    /** Four spaces after a paragraph break, outside any list, is code: its checkbox-looking text is not a task. */
+    private fun isIndentedCode(line: String): Boolean {
+        val indent = line.takeWhile { it == ' ' || it == '	' }.sumOf { if (it == '	') CODE_INDENT else 1 }
+        val last = blocks.lastOrNull()
+        val inList = paragraph.isNotEmpty() ||
+            last is MarkdownBlock.Task ||
+            last is MarkdownBlock.Bullet ||
+            last is MarkdownBlock.Numbered
+        return indent >= CODE_INDENT && !inList
+    }
+
     private fun lineBlock(line: String): MarkdownBlock? =
         HEADING.matchEntire(line)?.let { MarkdownBlock.Heading(it.groupValues[1].length, it.groupValues[2].trim()) }
-            ?: TASK.matchEntire(line)?.let {
+            ?: TASK.matchEntire(line)?.takeUnless { isIndentedCode(line) }?.let {
                 val (indent, mark, text) = it.destructured
                 MarkdownBlock.Task(text.trim(), mark.isNotBlank(), indent.length / INDENT_WIDTH, lineNumber)
             }
