@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import app.notesmcp.android.R
@@ -23,7 +24,16 @@ fun Guarded(available: Boolean, onTapUnavailable: () -> Unit, content: @Composab
     }
     val reason = stringResource(R.string.a11y_unavailable)
     val explain = stringResource(R.string.a11y_explain_unavailable)
-    Box(Modifier.semantics(mergeDescendants = true) { stateDescription = reason }) {
+    Box(
+        Modifier.semantics(mergeDescendants = true) {
+            stateDescription = reason
+            // Set here, on the merged node, so a screen reader offers it however the children merge.
+            onClick(label = explain) {
+                onTapUnavailable()
+                true
+            }
+        }
+    ) {
         content()
         // A dimmed button swallows taps, so this layer on top carries the tap that explains why.
         Box(

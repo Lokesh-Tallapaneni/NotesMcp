@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -112,22 +113,24 @@ class ControlSemanticsTest {
     }
 
     @Test
-    fun buttonsAndChipsGrowWithLargeTextInsteadOfClipping() {
+    fun aChipGrowsWithLargeTextInsteadOfClipping() {
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                Chip("Overdue tasks this week", trailing = "12")
-            }
-        }
-        val normal = rule.onNodeWithText("Overdue tasks this week").getUnclippedBoundsInRoot().height.value
-        rule.setContent {
-            AppTheme(dark = false, reduceMotion = true) {
-                CompositionLocalProvider(LocalDensity provides Density(2f, fontScale = 2f)) {
-                    Chip("Overdue tasks this week", trailing = "12")
+                Column {
+                    Chip("Normal text chip", trailing = "12")
+                    CompositionLocalProvider(LocalDensity provides Density(2f, fontScale = 2f)) {
+                        Chip("Large text chip", trailing = "12")
+                    }
                 }
             }
         }
-        val large = rule.onNodeWithText("Overdue tasks this week").getUnclippedBoundsInRoot().height.value
+        val normal = rule.onNodeWithText("Normal text chip").getUnclippedBoundsInRoot().height
+        val large = rule.onNodeWithText("Large text chip").getUnclippedBoundsInRoot().height
         assertTrue("text at 200% is taller than at 100%", large > normal)
+    }
+
+    @Test
+    fun aButtonKeepsItsMinimumHeightAtLargeText() {
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
                 CompositionLocalProvider(LocalDensity provides Density(2f, fontScale = 2f)) {
