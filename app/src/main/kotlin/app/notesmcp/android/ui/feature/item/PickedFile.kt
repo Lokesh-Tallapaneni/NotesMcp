@@ -4,7 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -18,6 +20,21 @@ sealed interface PickedFile {
 }
 
 private const val FALLBACK_NAME = "attachment"
+private const val CHUNK_BYTES = 8 * 1024
+
+/** At most [limit] bytes from the stream. InputStream.readNBytes(int) needs Android 13 and the app supports 8. */
+internal fun InputStream.readUpTo(limit: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val chunk = ByteArray(CHUNK_BYTES)
+    var remaining = limit
+    while (remaining > 0) {
+        val read = read(chunk, 0, minOf(chunk.size, remaining))
+        if (read < 0) break
+        out.write(chunk, 0, read)
+        remaining -= read
+    }
+    return out.toByteArray()
+}
 
 /** Reads the chosen file off the main thread, refusing anything over the 5 MiB the server accepts. */
 suspend fun readPicked(context: Context, uri: Uri): PickedFile = withContext(Dispatchers.IO) {
@@ -28,7 +45,7 @@ suspend fun readPicked(context: Context, uri: Uri): PickedFile = withContext(Dis
         } ?: FALLBACK_NAME
         val stream = resolver.openInputStream(uri) ?: return@withContext PickedFile.Unreadable
         stream.use {
-            val bytes = it.readNBytes(MAX_ATTACHMENT_BYTES + 1)
+            val bytes = it.readUpTo(MAX_ATTACHMENT_BYTES + 1)
             if (bytes.size > MAX_ATTACHMENT_BYTES) PickedFile.TooBig else PickedFile.Ready(name, bytes)
         }
     } catch (_: IOException) {
