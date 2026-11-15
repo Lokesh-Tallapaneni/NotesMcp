@@ -61,3 +61,24 @@ def test_redaction_changes_only_secrets(text: str, expected: str) -> None:
     from notesmcp.logging_setup import redact_secrets
 
     assert redact_secrets(text) == expected
+
+
+def test_the_text_format_keeps_the_structured_fields(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(level="INFO", fmt="text")
+    logging.getLogger("notesmcp.test4").info("synced", extra={"request_id": "r42", "backend": "gh"})
+    line = capsys.readouterr().err.strip().splitlines()[-1]
+    assert line.endswith("synced request_id=r42 backend=gh")
+
+
+def test_a_text_line_without_extra_fields_is_unchanged(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(level="INFO", fmt="text")
+    logging.getLogger("notesmcp.test5").info("plain")
+    line = capsys.readouterr().err.strip().splitlines()[-1]
+    assert line.endswith("notesmcp.test5 plain")
+
+
+def test_a_secret_in_a_structured_field_is_not_printed(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(level="INFO", fmt="text")
+    logging.getLogger("notesmcp.test6").info("call", extra={"url": "/ws?token=nmcp_ab.SECRETXYZ"})
+    err = capsys.readouterr().err
+    assert "SECRETXYZ" not in err

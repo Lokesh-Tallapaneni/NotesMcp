@@ -21,6 +21,7 @@ import sys
 from typing import Literal
 
 _RESERVED = {
+    "asctime",
     "name",
     "msg",
     "args",
@@ -63,6 +64,9 @@ class _RedactSecrets(logging.Filter):
         cleaned = redact_secrets(message)
         if cleaned != message:
             record.msg, record.args = cleaned, None
+        for key, value in list(record.__dict__.items()):
+            if key not in _RESERVED and isinstance(value, str):
+                setattr(record, key, redact_secrets(value))
         return True
 
 
@@ -86,6 +90,19 @@ class _JsonFormatter(logging.Formatter):
         return json.dumps(payload, default=str)
 
 
+class _TextFormatter(logging.Formatter):
+    """One readable line, with the structured ``extra`` fields (request_id, item_id...) after it."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        line = super().format(record)
+        extras = " ".join(
+            f"{key}={value}"
+            for key, value in record.__dict__.items()
+            if key not in _RESERVED and not key.startswith("_")
+        )
+        return f"{line} {extras}" if extras else line
+
+
 def configure_logging(*, level: str = "INFO", fmt: Literal["text", "json"] = "text") -> None:
     """Configure root logger with text or JSON output on stderr."""
     global _installed_handler
@@ -98,7 +115,7 @@ def configure_logging(*, level: str = "INFO", fmt: Literal["text", "json"] = "te
     if fmt == "json":
         handler.setFormatter(_JsonFormatter())
     else:
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-7s %(name)s %(message)s"))
+        handler.setFormatter(_TextFormatter("%(asctime)s %(levelname)-7s %(name)s %(message)s"))
     root.addHandler(handler)
     root.setLevel(level)
     _installed_handler = handler
