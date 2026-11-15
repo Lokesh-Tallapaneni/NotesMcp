@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.moveTargets
 import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
@@ -418,7 +419,7 @@ private fun ProjectAndTagSheets(
                 fillWidth = true
             )
         }
-        projects.filter { !it.archived && it.id != detail.projectId }.take(MAX_PROJECT_CHOICES).forEach { project ->
+        moveTargets(projects, detail.projectId).forEach { project ->
             AppButton(
                 project.name,
                 { run(ItemAction.MoveToProject(project.id)) },
@@ -438,5 +439,3 @@ private fun ProjectAndTagSheets(
         )
     }
 }
-
-private const val MAX_PROJECT_CHOICES = 12

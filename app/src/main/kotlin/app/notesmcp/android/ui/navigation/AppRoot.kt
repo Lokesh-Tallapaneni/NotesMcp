@@ -117,8 +117,13 @@ private fun Shell(
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
     var quickAddSession by rememberSaveable { mutableStateOf(0) }
     val shared by container.sharedText.collectAsStateWithLifecycle()
-    LaunchedEffect(shared) {
-        if (shared != null) quickAddOpen = true
+    LaunchedEffect(shared, account.canWrite) {
+        if (opensQuickAdd(shared, account.canWrite)) {
+            quickAddOpen = true
+        } else if (shared != null) {
+            // A key that cannot write has nowhere to put the text, so it is dropped rather than left waiting.
+            container.sharedText.value = null
+        }
     }
     val stack = stackText.lines().mapNotNull(DetailRoute::decode)
     val counts by container.countsRepository.observe().collectAsStateWithLifecycle(initialValue = null)
@@ -197,6 +202,9 @@ private fun QuickAdd(container: AppContainer, scope: String, session: Int, visib
 }
 
 private const val MAX_SHARED_TEXT = 2000
+
+/** Text shared into the app opens quick add only when the key may create things. */
+internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite
 
 @Composable
 private fun DetailScreen(
