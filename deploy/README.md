@@ -8,6 +8,7 @@ plus the web UI. Single owner, not multi-tenant.
 | Setting | Effect |
 |---|---|
 | `NOTESMCP_REQUIRE_AUTH=1` | Every `/api`, `/mcp` and `/metrics` call needs an API key, loopback included. |
+| `NOTESMCP_ALLOWED_HOSTS=<name,...>` | Extra `Host` names a keyless loopback caller may use (a local reverse proxy that forwards the public name). Without a key, requests whose `Host` is not `localhost`, `127.0.0.1` or `::1` are refused with `browser_request_refused`, which stops a web page reaching the API through DNS rebinding. |
 | `NOTESMCP_TRUSTED_PROXIES=<ip,...>` | Forwarded headers are believed only from these proxy addresses. Without it, any request carrying `X-Forwarded-For`, `Forwarded` or `X-Real-IP` is treated as remote. |
 | `NOTESMCP_WEB_HOST=0.0.0.0` | Listen on all interfaces. The server **refuses to start** on a non-loopback address until an API key exists. |
 | `NOTESMCP_MCP_TOOLSET=core` | Publish the ~20 everyday MCP tools instead of the full catalogue (`search` publishes three discovery tools). Cuts the context each agent session spends on tool schemas. |

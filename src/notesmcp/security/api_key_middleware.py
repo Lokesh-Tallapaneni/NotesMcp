@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Final
 from veloce import JSONResponse, Request, Response
 
 from notesmcp.security.api_keys import APIKey, has_any_active_key, verify
+from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
 from notesmcp.security.scope import Actor, acting_as
 from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
 
@@ -219,6 +220,16 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
                     status_code=403,
                 )
             token = _extract_token(request)
+            if token is None:
+                # No key is presented, so the loopback trust alone is being used: a page in the
+                # user's own browser must not be able to use it.
+                reason = host_refusal(request.headers)
+                if reason is None and request.method in _STATE_CHANGING_METHODS:
+                    reason = cross_site_refusal(request.headers)
+                if reason is not None:
+                    return JSONResponse(
+                        {"code": "browser_request_refused", "message": reason}, status_code=403
+                    )
             actor = Actor(prefix="local", label="local", scope="admin", kind="person")
             if token is not None:
                 key = await verify(cache, token=token)
