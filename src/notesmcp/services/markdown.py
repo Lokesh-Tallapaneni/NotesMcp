@@ -87,7 +87,7 @@ def _rewrite_internal(text: str) -> str:
 
 
 _INTERNAL_REF = re.compile(r"^(?:item|project):[0-9A-Z]{26}$")
-_TASK_LINE = re.compile(r"^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])")
+_TASK_LINE = re.compile(r"^((?:\s*>)*\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])(\])")
 
 
 def _enable_task_checkboxes(tokens: list[Token]) -> None:
@@ -167,12 +167,24 @@ def render_markdown(text: str, wikilinks: Mapping[str, Sequence[str]] | None = N
     return str(_MD.renderer.render(tokens, _MD.options, {}))
 
 
+def task_lines(body: str) -> frozenset[int]:
+    """The 0-based source lines that hold a real task checkbox (not code or quoted text)."""
+    tokens = _MD.parse(_rewrite_internal(body))
+    return frozenset(
+        token.map[0]
+        for token in tokens
+        if token.type == "list_item_open"
+        and "task-list-item" in str(token.attrGet("class"))
+        and token.map is not None
+    )
+
+
 def toggle_task_line(body: str, line: int, checked: bool) -> str:
     """Return ``body`` with the task checkbox on 0-based source ``line`` set to ``checked``."""
     lines = body.split("\n")
     if not 0 <= line < len(lines):
         raise ValidationError(field="line", reason=f"out of range: {line}")
-    match = _TASK_LINE.match(lines[line])
+    match = _TASK_LINE.match(lines[line]) if line in task_lines(body) else None
     if match is None:
         raise ValidationError(field="line", reason=f"{line} is not a task item; reload the page")
     mark = "x" if checked else " "

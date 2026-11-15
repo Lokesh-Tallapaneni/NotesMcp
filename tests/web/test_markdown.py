@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from notesmcp.core.errors import ValidationError
@@ -57,3 +59,33 @@ def test_toggle_task_line_rewrites_only_that_line(line: int, checked: bool, expe
 def test_toggle_task_line_rejects_non_task_or_out_of_range(line: int) -> None:
     with pytest.raises(ValidationError):
         toggle_task_line("plain\n- [ ] a", line, True)
+
+
+def test_a_task_inside_a_quote_can_be_ticked() -> None:
+    body = "> - [ ] quoted\n> - [x] done one"
+    assert toggle_task_line(body, 0, True) == "> - [x] quoted\n> - [x] done one"
+    assert toggle_task_line(body, 1, False) == "> - [ ] quoted\n> - [ ] done one"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "```\n- [ ] in a fence\n```",
+        "    - [ ] indented code",
+        "text\n\n    - [ ] indented code",
+    ],
+)
+def test_a_checkbox_shaped_line_in_code_is_never_rewritten(body: str) -> None:
+    line = next(i for i, text in enumerate(body.split("\n")) if "[ ]" in text)
+    with pytest.raises(ValidationError):
+        toggle_task_line(body, line, True)
+
+
+def test_every_checkbox_the_page_offers_can_be_ticked() -> None:
+    from notesmcp.services.markdown import task_lines
+
+    body = "intro\n\n- [ ] a\n  1. [x] b\n\n> - [ ] c\n\n```\n- [ ] code\n```"
+    offered = {int(n) for n in re.findall(r'data-task-line="(\d+)"', render_markdown(body))}
+    assert offered == task_lines(body)
+    for line in offered:
+        toggle_task_line(body, line, True)
