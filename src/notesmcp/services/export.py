@@ -18,14 +18,15 @@ def _clean(row: dict[str, Any]) -> dict[str, Any]:
 
 
 async def build_export(agg: AggregatorService) -> dict[str, Any]:
-    """Items (archived included), projects, tags, dependencies, pins and priorities."""
+    """Items (archived too, with tag ids), projects, tags, dependencies, pins and priorities."""
     items = await agg.cache.find_item_rows(
         include_archived=True, include_snoozed=True, limit=NO_LIMIT
     )
     _, edges = await agg.cache.load_relationship_rows()
+    tag_ids = await agg.cache.get_tag_ids_for_items([str(r["id"]) for r in items])
     return {
         "exported_at": datetime.now(UTC).isoformat(),
-        "items": [_clean(r) for r in items],
+        "items": [{**_clean(r), "tag_ids": sorted(tag_ids.get(str(r["id"]), ()))} for r in items],
         "projects": [_clean(p) for p in await agg.cache.list_project_rows()],
         "tags": [_clean(t) for t in await agg.cache.list_tag_rows()],
         "dependencies": [list(edge) for edge in edges],

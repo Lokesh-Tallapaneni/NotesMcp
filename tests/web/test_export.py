@@ -60,3 +60,21 @@ def test_a_read_key_can_export(client: TestClient) -> None:  # noqa: F811
     token = asyncio.run(ak.mint(client.app.state.service.cache, label="viewer", scope="read")).token
     r = client.get("/api/v1/export", headers={**H, "Authorization": f"Bearer {token}"})
     assert r.status_code == 200
+
+
+def test_each_exported_item_lists_the_tags_it_carries(client: TestClient) -> None:  # noqa: F811
+    tagged = _make(client, "Tagged", tags=["ops", "urgent"])
+    plain = _make(client, "Plain")
+    body = json.loads(client.get("/api/v1/export", headers=H).body)
+    names = {t["id"]: t["name"] for t in body["tags"]}
+    by_id = {i["id"]: i for i in body["items"]}
+    assert sorted(names[t] for t in by_id[tagged]["tag_ids"]) == ["ops", "urgent"]
+    assert by_id[plain]["tag_ids"] == []
+
+
+def test_an_exported_tag_id_always_names_an_exported_tag(client: TestClient) -> None:  # noqa: F811
+    _make(client, "One", tags=["a", "b"])
+    _make(client, "Two", tags=["b"])
+    body = json.loads(client.get("/api/v1/export", headers=H).body)
+    known = {t["id"] for t in body["tags"]}
+    assert all(set(i["tag_ids"]) <= known for i in body["items"])
