@@ -179,3 +179,47 @@ def test_mcp_settings_report_the_toolset_and_ready_to_paste_configs(
 def test_mcp_settings_need_a_session(client: TestClient) -> None:
     gated = client.get("/api/v1/settings/mcp", follow_redirects=False)
     assert gated.status_code in {303, 401, 403}
+
+
+def _healthy_and_counted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    calls: list[str] = []
+
+    async def healthy(name: str, creds: dict, *, cache: object) -> HealthCheck:
+        calls.append(name)
+        return HealthCheck(healthy=True, latency_ms=3, exc_class=None)
+
+    monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", healthy)
+    return calls
+
+
+def _bearer(client: TestClient, scope: str) -> dict[str, str]:
+    import asyncio
+
+    from notesmcp.security import api_keys as ak
+
+    cache = client.app.state.service.cache
+    minted = asyncio.run(ak.mint(cache, label=f"{scope}-key", scope=scope, kind="person"))
+    return {"Authorization": f"Bearer {minted.token}"}
+
+
+def test_saving_a_source_with_a_key_below_admin_is_refused_before_anything_is_tried(
+    authed_client_unlocked: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _healthy_and_counted(monkeypatch)
+    headers = _bearer(authed_client_unlocked, "write")
+    r = authed_client_unlocked.post(
+        "/api/v1/settings/sources/local", json={"values": {}}, headers=headers
+    )
+    assert r.status_code == 403 and r.json()["code"] == "insufficient_scope"
+    assert calls == [], "the provider must not be called for a key that may not save"
+
+
+def test_saving_a_source_with_an_admin_key_still_works(
+    authed_client_unlocked: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _healthy_and_counted(monkeypatch)
+    headers = _bearer(authed_client_unlocked, "admin")
+    r = authed_client_unlocked.post(
+        "/api/v1/settings/sources/local", json={"values": {}}, headers=headers
+    )
+    assert r.status_code == 200 and calls == ["local"]

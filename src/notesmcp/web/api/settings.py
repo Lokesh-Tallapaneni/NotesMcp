@@ -15,7 +15,7 @@ from veloce import APIRouter, Body, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, ValidationError
-from notesmcp.security.scope import KINDS
+from notesmcp.security.scope import KINDS, require_scope
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
 from notesmcp.services.settings import (
@@ -82,6 +82,7 @@ async def settings_save_source(
     values: Annotated[dict[str, str], Body(embed=True)],
 ) -> dict[str, Any]:
     """Test the credentials against the provider, store them, and rebuild the source."""
+    require_scope("admin")  # before anything is tested or stored, not after
     sources = dict(svc.iter_sources())
     store = svc.credential_store
     if name not in sources:
