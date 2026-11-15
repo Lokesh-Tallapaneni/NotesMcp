@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
 private const val DISABLED_ALPHA = 0.5f
@@ -53,7 +54,8 @@ fun Modifier.pressOffset(pressed: Boolean): Modifier {
 
 /**
  * Wraps [content] in a tap target of at least 48 dp while the visible control can be smaller.
- * Everything tappable goes through this so the touch-size rule cannot be forgotten.
+ * Everything tappable goes through this so the touch-size rule cannot be forgotten; it also draws the focus ring
+ * unless the caller draws its own ([showFocusRing] = false).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -68,12 +70,14 @@ fun TouchTarget(
     toggleState: ToggleableState? = null,
     selected: Boolean? = null,
     description: String? = null,
+    showFocusRing: Boolean = true,
     content: @Composable () -> Unit
 ) {
     Box(
         modifier = modifier
             .heightIn(min = Sizes.touchTarget)
             .widthIn(min = Sizes.touchTarget)
+            .then(if (showFocusRing) Modifier.focusRing(interactionSource, Radii.control) else Modifier)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
