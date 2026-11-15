@@ -371,6 +371,12 @@
     <string name="notes_group_pinned">Pinned</string>
     <string name="action_rename">Rename</string>
     <string name="notice_done_renamed">Renamed.</string>
+    <string name="notice_done_created">Created.</string>
+    <string name="projects_new">New project</string>
+    <string name="projects_new_title">New project</string>
+    <string name="tags_new">New tag</string>
+    <string name="tags_new_title">New tag</string>
+    <string name="tag_name_label">Tag name</string>
     <string name="notice_done_merged">Merged.</string>
     <string name="notice_done_deleted">Deleted.</string>
     <string name="project_rename_title">Rename project</string>
@@ -378,7 +384,6 @@
     <string name="project_archive_title">Archive this project?</string>
     <string name="project_archive_message">"%1$s" will be archived. Its tasks and notes stay where they are.</string>
     <string name="tag_rename_title">Rename tag</string>
-    <string name="tag_name_label">Name</string>
     <string name="tag_merge">Merge into another tag</string>
     <string name="tag_merge_title">Merge #%1$s into</string>
     <string name="tag_merge_label">Existing tag</string>

@@ -45,19 +45,47 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 @Composable
 fun ProjectsRoute(
     viewModel: ResourceViewModel<List<ProjectSummary>>,
+    catalog: CatalogActionsViewModel,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ResourceRoute(viewModel, stringResource(R.string.projects_title), modifier) { projects ->
-        if (projects.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.projects_empty)) }
-        items(projects.size, key = { projects[it].id }, contentType = { "project" }) { index ->
-            val project = projects[index]
-            ListRow(
-                RowContent(project.name, ItemStatus.OPEN),
-                { onOpen(project.id) },
-                Modifier.padding(horizontal = Spacing.md)
-            )
+    val catalogState by catalog.state.collectAsStateWithLifecycle()
+    var naming by rememberSaveable { mutableStateOf(false) }
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.projects_title)) { projects ->
+            item(key = "new", contentType = "actions") {
+                Guarded(catalogState.available, { catalog.onEvent(CatalogEvent.TappedUnavailable) }) {
+                    AppButton(
+                        stringResource(R.string.projects_new),
+                        { naming = true },
+                        Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                        enabled = catalogState.available
+                    )
+                }
+            }
+            if (projects.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.projects_empty)) }
+            items(projects.size, key = { projects[it].id }, contentType = { "project" }) { index ->
+                val project = projects[index]
+                ListRow(
+                    RowContent(project.name, ItemStatus.OPEN),
+                    { onOpen(project.id) },
+                    Modifier.padding(horizontal = Spacing.md)
+                )
+            }
         }
+        CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+    if (naming) {
+        NameDialog(
+            title = stringResource(R.string.projects_new_title),
+            label = stringResource(R.string.project_name_label),
+            initial = "",
+            onSave = { name ->
+                naming = false
+                catalog.onEvent(CatalogEvent.Run(CatalogAction.CreateProject(name)))
+            },
+            onDismiss = { naming = false }
+        )
     }
 }
 

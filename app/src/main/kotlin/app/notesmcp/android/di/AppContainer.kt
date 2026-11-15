@@ -217,6 +217,7 @@ class AppContainer(context: Context) {
 
     private suspend fun refreshAfterCatalog(action: CatalogAction) {
         when (action) {
+            is CatalogAction.CreateProject -> readRepository.projects().refresh()
             is CatalogAction.RenameProject, is CatalogAction.ArchiveProject -> {
                 readRepository.projects().refresh()
                 if (action is CatalogAction.RenameProject) readRepository.project(action.projectId).refresh()

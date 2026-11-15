@@ -319,6 +319,7 @@ private fun TopLevelScreen(
         )
         Destination.PROJECTS -> ProjectsRoute(
             resourceModel("projects", scope, container, reads.projects()),
+            catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
             onOpen = { onOpen(DetailRoute.Project(it)) }
         )
         Destination.TREE -> TreeRoute(resourceModel("tree", scope, container, reads.graph()), openItem)

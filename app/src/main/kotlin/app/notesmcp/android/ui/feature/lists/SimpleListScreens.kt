@@ -65,6 +65,16 @@ fun TagsRoute(
     var dialog by rememberSaveable { mutableStateOf(TagDialog.NONE) }
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.tags_title)) { tags ->
+            item(key = "new", contentType = "actions") {
+                Guarded(catalogState.available, { catalog.onEvent(CatalogEvent.TappedUnavailable) }) {
+                    AppButton(
+                        stringResource(R.string.tags_new),
+                        { dialog = TagDialog.CREATE },
+                        Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                        enabled = catalogState.available
+                    )
+                }
+            }
             if (tags.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.tags_empty)) }
             items(tags.size, key = { tags[it].name }, contentType = { "tag" }) { index ->
                 val tag = tags[index]
@@ -79,13 +89,25 @@ fun TagsRoute(
         TagMenu(managing, catalogState, catalog::onEvent, { managing = null }) { dialog = it }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
+    if (dialog == TagDialog.CREATE) {
+        NameDialog(
+            stringResource(R.string.tags_new_title),
+            stringResource(R.string.tag_name_label),
+            "",
+            onSave = { name ->
+                dialog = TagDialog.NONE
+                catalog.onEvent(CatalogEvent.Run(CatalogAction.CreateTag(name)))
+            },
+            onDismiss = { dialog = TagDialog.NONE }
+        )
+    }
     TagDialogs(managing, dialog, {
         dialog = TagDialog.NONE
         managing = null
     }, catalog::onEvent)
 }
 
-private enum class TagDialog { NONE, RENAME, MERGE, DELETE }
+private enum class TagDialog { NONE, CREATE, RENAME, MERGE, DELETE }
 
 @Composable
 private fun TagMenu(
@@ -123,7 +145,7 @@ private fun TagMenu(
 private fun TagDialogs(tag: String?, dialog: TagDialog, close: () -> Unit, onEvent: (CatalogEvent) -> Unit) {
     if (tag == null) return
     when (dialog) {
-        TagDialog.NONE -> Unit
+        TagDialog.NONE, TagDialog.CREATE -> Unit
         TagDialog.RENAME -> NameDialog(
             stringResource(R.string.tag_rename_title),
             stringResource(R.string.tag_name_label),

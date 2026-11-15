@@ -3,7 +3,9 @@ package app.notesmcp.android.data.repository
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.task.SavedViews
 
@@ -42,6 +44,10 @@ class DefaultCatalogEditor(
             action == CatalogAction.EmptyArchive
 
     private fun invalid(action: CatalogAction): AppError? = when {
+        action is CatalogAction.CreateProject && action.name.isBlank() ->
+            AppError.Validation("name", "must not be empty")
+        action is CatalogAction.CreateTag && action.name.removePrefix("#").isBlank() ->
+            AppError.Validation("name", "must not be empty")
         action is CatalogAction.RenameProject && action.name.isBlank() ->
             AppError.Validation("name", "must not be empty")
         action is CatalogAction.RenameTag && action.newName.isBlank() ->
@@ -53,6 +59,9 @@ class DefaultCatalogEditor(
     }
 
     private suspend fun send(action: CatalogAction): AppResult<Unit> = when (action) {
+        is CatalogAction.CreateProject ->
+            api.createProject(CreateProjectRequestDto(action.name.trim(), action.idempotencyKey)).map { }
+        is CatalogAction.CreateTag -> api.createTag(action.name.trim().removePrefix("#")).map { }
         is CatalogAction.RenameProject -> api.renameProject(action.projectId, action.name.trim())
         is CatalogAction.ArchiveProject -> api.archiveProject(action.projectId)
         is CatalogAction.RenameTag -> api.manageTag("rename", action.name, action.newName.trim().removePrefix("#"))

@@ -64,6 +64,7 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
 }
 
 private fun CatalogAction.doneLabel(): Int = when (this) {
+    is CatalogAction.CreateProject, is CatalogAction.CreateTag -> R.string.notice_done_created
     is CatalogAction.RenameProject, is CatalogAction.RenameTag -> R.string.notice_done_renamed
     is CatalogAction.ArchiveProject -> R.string.notice_done_archive
     is CatalogAction.MergeTag -> R.string.notice_done_merged

@@ -4,6 +4,13 @@ import app.notesmcp.android.domain.task.TaskQuery
 
 /** A change to a project, tag, saved view, agent rule or source. Rules and sync need an admin key. */
 sealed interface CatalogAction {
+    /** A new top-level project. The key lets the server recognise a repeat of the same request. */
+    data class CreateProject(val name: String, val idempotencyKey: String = java.util.UUID.randomUUID().toString()) :
+        CatalogAction
+
+    /** A new, unused tag. */
+    data class CreateTag(val name: String) : CatalogAction
+
     data class RenameProject(val projectId: String, val name: String) : CatalogAction
 
     data class ArchiveProject(val projectId: String) : CatalogAction

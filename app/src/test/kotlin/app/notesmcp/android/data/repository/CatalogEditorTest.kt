@@ -215,4 +215,55 @@ class CatalogEditorTest {
         assertEquals(denied, editor.perform(CatalogAction.EmptyArchive).errorOrNull())
         assertEquals(0, server.requestCount)
     }
+
+    @Test
+    fun `a new project is created with its name and a key the server can recognise`() = runTest {
+        reply(200, Fixtures.load("project_create"))
+        val action = CatalogAction.CreateProject("  Launch plan  ", idempotencyKey = "key-1")
+        assertEquals(AppResult.Success(Unit), editor.perform(action))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/projects/create", request.path)
+        assertEquals("""{"name":"Launch plan","idempotency_key":"key-1"}""", request.body.readUtf8())
+        assertEquals(listOf<CatalogAction>(action), refreshed)
+    }
+
+    @Test
+    fun `a new tag is created without a leading hash`() = runTest {
+        reply(200, Fixtures.load("tag_create"))
+        assertEquals(AppResult.Success(Unit), editor.perform(CatalogAction.CreateTag(" #urgent ")))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/tags/create", request.path)
+        assertEquals("""{"name":"urgent"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `a blank name is refused before any request`() = runTest {
+        assertTrue(editor.perform(CatalogAction.CreateProject("   ")).errorOrNull() is AppError.Validation)
+        assertTrue(editor.perform(CatalogAction.CreateTag("#")).errorOrNull() is AppError.Validation)
+        assertEquals(0, server.requestCount)
+        assertTrue(refreshed.isEmpty())
+    }
+
+    @Test
+    fun `creating needs a write key and a connection`() = runTest {
+        canWrite = false
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY),
+            editor.perform(CatalogAction.CreateProject("x")).errorOrNull()
+        )
+        canWrite = true
+        online = false
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE),
+            editor.perform(CatalogAction.CreateTag("x")).errorOrNull()
+        )
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a refused create is reported and the lists are not refreshed`() = runTest {
+        reply(422, Fixtures.load("error_422_tag_blank"))
+        assertTrue(editor.perform(CatalogAction.CreateTag("x")).errorOrNull() is AppError.Validation)
+        assertTrue(refreshed.isEmpty())
+    }
 }
