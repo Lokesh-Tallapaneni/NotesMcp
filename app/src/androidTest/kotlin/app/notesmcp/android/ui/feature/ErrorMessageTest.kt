@@ -36,4 +36,40 @@ class ErrorMessageTest {
         show(AppError.Refused("nope", "This address is not allowed"))
         rule.onNodeWithText("This address is not allowed").assertExists()
     }
+
+    private fun says(error: AppError, phrase: String) {
+        show(error)
+        rule.onNodeWithText(phrase, substring = true, ignoreCase = true).assertExists()
+    }
+
+    @Test
+    fun aRejectedKeyTellsYouToSignInWithANewOne() = says(AppError.Unauthorized, "sign in with a new one")
+
+    @Test
+    fun aMissingScopeTellsYouWhatToSignInWith() = says(AppError.Forbidden("admin"), "sign in with a key that has it")
+
+    @Test
+    fun aWaitLoopTellsYouToRemoveOne() = says(AppError.Cycle, "Remove one of the waits")
+
+    @Test
+    fun aSyncedItemTellsYouWhereToChangeIt() = says(AppError.ReadOnlyItem, "Change it in that source")
+
+    @Test
+    fun aMissingItemTellsYouToRefresh() = says(AppError.NotFound, "pull down to refresh")
+
+    @Test
+    fun aViewOnlyKeyTellsYouWhatWouldWork() = says(
+        AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY),
+        "Sign in with a key that can write"
+    )
+
+    @Test
+    fun anAdminOnlyActionTellsYouWhereToGetOne() = says(
+        AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED),
+        "Sign in with one from Settings"
+    )
+
+    @Test
+    fun anUnreadableAnswerSuggestsAnUpdateOrAWrongAddress() =
+        says(AppError.BadResponse("x"), "may not be a NotesMCP address")
 }

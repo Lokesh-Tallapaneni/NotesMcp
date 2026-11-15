@@ -78,10 +78,10 @@
     <string name="error_load_title">Could not load this</string>
     <string name="error_offline_no_data">You\'re offline and nothing has been saved yet.</string>
     <string name="error_server">The server had a problem. Try again in a moment.</string>
-    <string name="error_unauthorized">Your key was rejected. Sign in again.</string>
-    <string name="error_forbidden">This key can\'t do that. It needs %1$s access.</string>
+    <string name="error_unauthorized">The server no longer accepts your key. Open Settings and sign in with a new one.</string>
+    <string name="error_forbidden">This key is not allowed to do that. It needs %1$s access; sign in with a key that has it.</string>
     <string name="error_rate_limited">Too many requests. Try again in %1$d s.</string>
-    <string name="error_bad_response">The server sent something the app doesn\'t understand.</string>
+    <string name="error_bad_response">The server sent something the app doesn\'t understand. It may need an update, or this may not be a NotesMCP address.</string>
     <string name="error_unknown">Something went wrong. Try again.</string>
     <string name="action_try_again">Try again</string>
 
@@ -307,13 +307,13 @@
         <item quantity="one">It still waits on %1$d unfinished item.</item>
         <item quantity="other">It still waits on %1$d unfinished items.</item>
     </plurals>
-    <string name="error_cycle">That would make the items wait on each other.</string>
-    <string name="error_read_only_item">This item can\'t be changed from here.</string>
-    <string name="error_not_found">This no longer exists.</string>
+    <string name="error_cycle">That would make the items wait on each other. Remove one of the waits first.</string>
+    <string name="error_read_only_item">This item belongs to a connected source and can\'t be changed from here. Change it in that source.</string>
+    <string name="error_not_found">This no longer exists. It may have been deleted somewhere else; pull down to refresh.</string>
     <string name="error_route_missing">The server needs an update for this feature.</string>
     <string name="error_needs_connection">You\'re offline. This needs a connection.</string>
-    <string name="error_view_only_key">This key can only view. It can\'t change anything.</string>
-    <string name="error_admin_only">This needs an admin key.</string>
+    <string name="error_view_only_key">This key can only view. Sign in with a key that can write to change things.</string>
+    <string name="error_admin_only">This needs an admin key. Sign in with one from Settings.</string>
     <string name="error_pending_item">This item has not been sent yet. Edit it from Waiting to send.</string>
     <string name="action_complete">Complete</string>
     <string name="action_reopen">Reopen</string>
