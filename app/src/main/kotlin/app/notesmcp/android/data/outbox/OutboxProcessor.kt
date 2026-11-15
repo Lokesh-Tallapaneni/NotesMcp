@@ -69,6 +69,10 @@ class OutboxProcessor(
         var earliestRetry: Long? = null
         for (queued in outbox.pendingInOrder()) {
             val current = outbox.get(queued.id)
+            // Strict order: an earlier action waiting to retry holds every later one back.
+            if (current != null && current.state == OutboxState.PENDING.name && notYetDue(current)) {
+                return ProcessOutcome(false, retryAfterMs = earliest(earliestRetry, current.nextAttemptAt!! - now()))
+            }
             if (current == null || !isReady(current)) {
                 earliestRetry = earliest(earliestRetry, current?.nextAttemptAt?.let { it - now() })
                 continue

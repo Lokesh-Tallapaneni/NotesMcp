@@ -441,6 +441,42 @@ class OutboxTest {
         assertEquals(before, requests.size)
     }
 
+    @Test
+    fun aLaterActionWaitsBehindAnEarlierOneThatIsWaitingToRetry() = runBlocking {
+        repository.createItem(item("first"))
+        repository.createItem(item("second"))
+        db.outboxDao().update(rows()[0].copy(nextAttemptAt = now.plusSeconds(60).toEpochMilli()))
+        on("/api/v1/items") { ok(itemJson("S1")) }
+        val outcome = processor.processAll()
+        assertTrue("nothing is sent while the first is waiting", creates().isEmpty())
+        assertFalse(outcome.finished)
+        assertTrue((outcome.retryAfterMs ?: 0L) in 1L..60_000L)
+    }
+
+    @Test
+    fun onceTheRetryTimeHasPassedBothAreSentInOrder() = runBlocking {
+        repository.createItem(item("first"))
+        repository.createItem(item("second"))
+        db.outboxDao().update(rows()[0].copy(nextAttemptAt = now.plusSeconds(60).toEpochMilli()))
+        on("/api/v1/items") { ok(itemJson("S1")) }
+        processor.processAll()
+        now = now.plusSeconds(61)
+        assertTrue(processor.processAll().finished)
+        val titles = creates().map { bodies[it] }
+        assertEquals(2, titles.size)
+        assertTrue(titles[0].contains("first") && titles[1].contains("second"))
+    }
+
+    @Test
+    fun anActionThatNeedsAttentionDoesNotHoldLaterOnesBack() = runBlocking {
+        repository.createItem(item("stuck"))
+        repository.createItem(item("fine"))
+        db.outboxDao().update(rows()[0].copy(state = OutboxState.NEEDS_ATTENTION.name))
+        on("/api/v1/items") { ok(itemJson("S2")) }
+        processor.processAll()
+        assertEquals(1, creates().size)
+    }
+
     // ---- never lost, never duplicated
     @Test
     fun aKilledSendIsPickedUpAgainWithTheSameKey() = runBlocking {
