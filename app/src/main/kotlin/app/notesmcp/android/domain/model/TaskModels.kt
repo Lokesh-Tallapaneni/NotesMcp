@@ -38,7 +38,8 @@ data class TaskSummary(
     val priority: Priority?,
     val waitingOn: Int,
     val holdsUp: Int,
-    val pending: Boolean
+    val pending: Boolean,
+    val assignedToMe: Boolean = false
 )
 
 /** The groups of the Today screen, in server order. */

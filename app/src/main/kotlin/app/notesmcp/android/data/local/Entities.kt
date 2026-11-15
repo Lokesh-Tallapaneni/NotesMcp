@@ -20,7 +20,9 @@ data class ItemEntity(
     val priority: String?,
     val updatedAt: String,
     val pending: Boolean,
-    val syncedAt: Long
+    val syncedAt: Long,
+    /** Whether the server says this task is assigned to the signed-in key's person. */
+    val assignedToMe: Boolean = false
 )
 
 @Entity(tableName = "item_status")

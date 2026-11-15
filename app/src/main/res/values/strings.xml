@@ -448,4 +448,5 @@
     <string name="item_add_tag">Add a tag</string>
     <string name="item_tag_label">Tag</string>
     <string name="item_remove_tag">Remove tag #%1$s</string>
+    <string name="tasks_assigned_to_me">Assigned to me</string>
 </resources>

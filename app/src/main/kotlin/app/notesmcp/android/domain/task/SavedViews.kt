@@ -11,7 +11,8 @@ object SavedViews {
         text = state["q"].orEmpty(),
         showDone = state["showDone"] == "true",
         group = TaskGroup.entries.firstOrNull { it.wire == state["group"] } ?: TaskGroup.NONE,
-        order = TaskOrder.entries.firstOrNull { it.wire == state["order"] } ?: TaskOrder.DEFAULT
+        order = TaskOrder.entries.firstOrNull { it.wire == state["order"] } ?: TaskOrder.DEFAULT,
+        mine = state["mine"] == "true"
     )
 
     /** Only choices that differ from the defaults are stored, as the web does. */
@@ -21,5 +22,6 @@ object SavedViews {
         if (query.showDone) put("showDone", "true")
         if (query.group != TaskGroup.NONE) put("group", query.group.wire)
         if (query.order != TaskOrder.DEFAULT) put("order", query.order.wire)
+        if (query.mine) put("mine", "true")
     }
 }

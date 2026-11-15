@@ -47,6 +47,23 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun migratingFromThreeToFourKeepsItemsAndDefaultsAssignedToMeToFalse() {
+        helper.createDatabase(TEST_DB, 3).use { db ->
+            db.execSQL(
+                "INSERT INTO items (id, title, isTask, done, source, updatedAt, pending, syncedAt) " +
+                    "VALUES ('a', 'Kept', 1, 0, 'local', 'x', 0, 1)"
+            )
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 4, true, MIGRATION_3_4).use { db ->
+            db.query("SELECT title, assignedToMe FROM items WHERE id = 'a'").use {
+                it.moveToFirst()
+                assertEquals("Kept", it.getString(0))
+                assertEquals(0, it.getInt(1))
+            }
+        }
+    }
+
     private companion object {
         const val TEST_DB = "migration-test"
     }

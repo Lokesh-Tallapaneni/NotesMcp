@@ -32,7 +32,8 @@ fun TaskRowDto.toSyncedItem(syncedAt: Long): AppResult<SyncedItem> {
         priority = priority,
         updatedAt = updatedAt,
         pending = false,
-        syncedAt = syncedAt
+        syncedAt = syncedAt,
+        assignedToMe = assignedToMe
     )
     val statusRow = ItemStatusEntity(id, parsed.name, daysOverdue, waitingOn, holdsUp)
     return AppResult.Success(SyncedItem(item, statusRow, tags))
@@ -81,7 +82,8 @@ private fun summary(item: ItemEntity, status: ItemStatusEntity?, tags: List<Item
         priority = Priority.parse(item.priority),
         waitingOn = status?.waitingOn ?: 0,
         holdsUp = status?.holdsUp ?: 0,
-        pending = item.pending
+        pending = item.pending,
+        assignedToMe = item.assignedToMe
     )
 }
 

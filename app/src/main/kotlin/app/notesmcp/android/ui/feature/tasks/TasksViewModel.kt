@@ -56,6 +56,7 @@ class TasksViewModel(
             is TasksUiEvent.SelectTab -> query.update { it.copy(tab = event.tab) }
             is TasksUiEvent.FilterChanged -> query.update { it.copy(text = event.text) }
             is TasksUiEvent.ShowDoneChanged -> query.update { it.copy(showDone = event.show) }
+            is TasksUiEvent.MineChanged -> query.update { it.copy(mine = event.mine) }
             is TasksUiEvent.GroupChanged -> query.update { it.copy(group = event.group) }
             is TasksUiEvent.OrderChanged -> query.update { it.copy(order = event.order) }
             is TasksUiEvent.ViewApplied -> query.value = event.query

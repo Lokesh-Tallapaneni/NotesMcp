@@ -96,4 +96,20 @@ class TaskSectionsTest {
         val ordered = TaskFilters.apply(tasks, TaskQuery(showDone = true, order = TaskOrder.TITLE), today)
         assertEquals(listOf("b", "c", "a"), ordered.map { it.id })
     }
+
+    @Test
+    fun `assigned to me keeps only tasks assigned to the signed in person`() {
+        val tasks = listOf(task("a").copy(assignedToMe = true), task("b"), task("c").copy(assignedToMe = true))
+        val mine = TaskFilters.apply(tasks, TaskQuery(mine = true), today)
+        assertEquals(listOf("a", "c"), mine.map { it.id })
+        assertEquals(3, TaskFilters.apply(tasks, TaskQuery(), today).size)
+    }
+
+    @Test
+    fun `mine is saved with a view and read back`() {
+        val query = TaskQuery(mine = true)
+        assertEquals("true", SavedViews.stateOf(query)["mine"])
+        assertEquals(query, SavedViews.queryOf(SavedViews.stateOf(query)))
+        assertEquals(false, SavedViews.queryOf(mapOf("tab" to "all")).mine)
+    }
 }

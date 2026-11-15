@@ -27,7 +27,9 @@ data class TaskQuery(
     val text: String = "",
     val showDone: Boolean = false,
     val group: TaskGroup = TaskGroup.NONE,
-    val order: TaskOrder = TaskOrder.DEFAULT
+    val order: TaskOrder = TaskOrder.DEFAULT,
+    /** Only tasks assigned to the signed-in person. */
+    val mine: Boolean = false
 )
 
 /** Counts shown in the header ("N open · N done"). */
@@ -38,7 +40,11 @@ object TaskFilters {
     /** Tasks for [query]. Done tasks follow the open ones, and only appear on All open with Show done on. */
     fun apply(tasks: List<TaskSummary>, query: TaskQuery, today: LocalDate): List<TaskSummary> {
         val tokens = tokensOf(query.text)
-        val matching = tasks.filter { inTab(it, query.tab, today, query.showDone) && matches(it, tokens) }
+        val matching = tasks.filter {
+            inTab(it, query.tab, today, query.showDone) &&
+                matches(it, tokens) &&
+                (!query.mine || it.assignedToMe)
+        }
         return ordered(matching, query.order).sortedBy { it.done }
     }
 

@@ -44,6 +44,8 @@ sealed interface TasksUiEvent {
 
     data class ShowDoneChanged(val show: Boolean) : TasksUiEvent
 
+    data class MineChanged(val mine: Boolean) : TasksUiEvent
+
     data class GroupChanged(val group: TaskGroup) : TasksUiEvent
 
     data class OrderChanged(val order: TaskOrder) : TasksUiEvent
