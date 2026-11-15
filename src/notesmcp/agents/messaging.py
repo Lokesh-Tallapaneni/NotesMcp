@@ -180,13 +180,16 @@ async def send(
     if len(body_bytes) > MAX_BODY_BYTES:
         raise ValidationError(
             field="body",
-            reason=f"message_too_large; cap={MAX_BODY_BYTES} bytes",
+            reason=f"message_too_large: that message is too large (limit {MAX_BODY_BYTES} bytes).",
         )
 
     if not await _agent_exists(cache, to_prefix):
         raise ValidationError(
             field="to_prefix",
-            reason=f"unknown_recipient: {to_prefix!r} has not registered",
+            reason=(
+                f"unknown_recipient: no agent with the prefix {to_prefix!r} has registered yet, "
+                "so the message cannot be delivered."
+            ),
         )
 
     pending = await _count_unacked_for_pair(cache, to_prefix=to_prefix, from_prefix=from_prefix)

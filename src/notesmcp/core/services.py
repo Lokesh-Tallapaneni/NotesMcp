@@ -181,7 +181,12 @@ class ItemService:
     async def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
         current = await self._adapter.get_item(item_id)
         if not current.is_task:
-            raise ValidationError(field="is_task", reason="item is a note, not a task")
+            raise ValidationError(
+                field="is_task",
+                reason=(
+                    "Only tasks can be marked done. This item is a note; turn it into a task first."
+                ),
+            )
         if not force:
             unresolved_list: list[ItemId] = []
             for bid in await self._adapter.list_blockers(item_id):

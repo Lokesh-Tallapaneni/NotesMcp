@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from notesmcp.core.clock import LocalDay
-from notesmcp.core.dates import parse_when
+from notesmcp.core.dates import DATE_HELP, parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId, as_item_id, as_project_id
 from notesmcp.core.models import Item, normalize_tag_name
@@ -28,7 +28,7 @@ def _parse_due(due: str | None, day: LocalDay) -> datetime | None:
     try:
         return parse_when(due, day=day)
     except ValueError as exc:
-        raise ValidationError(field="due", reason=str(exc)) from exc
+        raise ValidationError(field="due", reason=DATE_HELP) from exc
 
 
 async def _check_before_applying(

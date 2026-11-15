@@ -205,7 +205,7 @@ async def test_oversize_body_rejected(cache: UnifiedCache, wake: WakeRegistry) -
     big = "x" * (MAX_BODY_BYTES + 1)
     with pytest.raises(ValidationError) as ei:
         await send(cache, wake, from_prefix="a", to_prefix="b", body=big)
-    assert "message_too_large" in str(ei.value)
+    assert "message_too_large" in str(ei.value) and "too large" in str(ei.value)
 
 
 # 11 --------------------------------------------------------------------------

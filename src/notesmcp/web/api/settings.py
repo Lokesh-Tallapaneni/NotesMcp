@@ -102,7 +102,11 @@ async def settings_save_source(
         raise ValidationError(field="credentials", reason=f"{type(exc).__name__}: {exc}") from exc
     if not health.healthy:
         raise ValidationError(
-            field="credentials", reason=f"provider health check failed: {health.exc_class}"
+            field="credentials",
+            reason=(
+                f"The provider did not accept these credentials ({health.exc_class}). "
+                "Check them and try again."
+            ),
         )
     for key, value in submitted.items():
         if value is not None:

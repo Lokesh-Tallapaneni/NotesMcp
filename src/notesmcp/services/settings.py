@@ -94,7 +94,10 @@ def build_security_settings(
     if ips and not ip_allowed(client_ip, ips):
         raise ValidationError(
             field="allowed_ips",
-            reason=f"this list would lock you out (you are {client_ip or 'unknown'})",
+            reason=(
+                "This list would lock you out: your own address "
+                f"({client_ip or 'unknown'}) is not in it. Add it first."
+            ),
         )
     return AppSettings(
         allowed_origins=tuple(o.strip() for o in allowed_origins if o.strip()),

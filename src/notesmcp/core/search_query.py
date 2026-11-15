@@ -97,6 +97,10 @@ def _hint(value: str, allowed: frozenset[str]) -> str:
     return f"; did you mean '{close[0]}'?" if close else ""
 
 
+def _list(values: frozenset[str]) -> str:
+    return ", ".join(sorted(values))
+
+
 def _unquote(value: str) -> str:
     return value[1:-1] if len(value) >= 2 and value[0] == value[-1] == '"' else value
 
@@ -119,14 +123,20 @@ def parse_search_query(raw: str) -> ParsedQuery:
                 if value.lower() not in _FLAGS:
                     raise ValidationError(
                         field="query",
-                        reason=f"is:{value} is not one of {sorted(_FLAGS)}{_hint(value, _FLAGS)}",
+                        reason=(
+                            f"is:{value} is not a search filter. "
+                            f"Try one of: {_list(_FLAGS)}{_hint(value, _FLAGS)}"
+                        ),
                     )
                 flags.add(value.lower())
             elif key == "due":
                 if value.lower() not in _DUE:
                     raise ValidationError(
                         field="query",
-                        reason=f"due:{value} is not one of {sorted(_DUE)}{_hint(value, _DUE)}",
+                        reason=(
+                            f"due:{value} is not a due filter. "
+                            f"Try one of: {_list(_DUE)}{_hint(value, _DUE)}"
+                        ),
                     )
                 values["due"] = value.lower()
             elif key == "tag":

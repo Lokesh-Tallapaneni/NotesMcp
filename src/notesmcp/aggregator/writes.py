@@ -769,7 +769,12 @@ class WritesCollaborator:
     async def mark_done(self, item_id: ItemId, *, force: bool = False) -> Item:
         row = await self._require_item(str(item_id))
         if not bool(row["is_task"]):
-            raise ValidationError(field="is_task", reason="item is a note, not a task")
+            raise ValidationError(
+                field="is_task",
+                reason=(
+                    "Only tasks can be marked done. This item is a note; turn it into a task first."
+                ),
+            )
         if bool(row["done"]):
             return await self._enrich(row_to_item(row))  # already done: keep its done time
         if not force:

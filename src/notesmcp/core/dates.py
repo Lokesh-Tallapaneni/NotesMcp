@@ -37,8 +37,12 @@ def parse_when(
     except ValueError as error:
         if field is None:
             raise
-        raise ValidationError(field=field, reason="must be ISO 8601 or natural language") from error
+        raise ValidationError(field=field, reason=DATE_HELP) from error
 
+
+DATE_HELP = (
+    'Use a date such as 2026-12-01, or words such as "tomorrow 9am", "in 3 days" or "next friday".'
+)
 
 # dateparser reads a bare weekday ("friday") but not "next friday" or "this friday".
 _NEXT_WEEKDAY = re.compile(
@@ -75,9 +79,9 @@ def require_when(field: str, raw: str, *, day: LocalDay) -> datetime:
     try:
         when = parse_when(raw, day=day)
     except ValueError as e:
-        raise ValidationError(field=field, reason="must be ISO 8601 or natural language") from e
+        raise ValidationError(field=field, reason=DATE_HELP) from e
     if when is None:
-        raise ValidationError(field=field, reason="must be ISO 8601 or natural language")
+        raise ValidationError(field=field, reason=DATE_HELP)
     return when
 
 
