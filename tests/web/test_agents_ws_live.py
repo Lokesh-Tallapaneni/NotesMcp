@@ -172,3 +172,38 @@ async def test_loopback_without_token_is_local_identity(
         await _send_to(server, sender_token=other.token, to_prefix="__local__")
         frame = json.loads(await asyncio.wait_for(ws.recv(), _RECV_TIMEOUT))
         assert frame["from_prefix"] == other.prefix
+
+
+async def test_a_web_page_on_another_site_cannot_open_the_keyless_socket(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    server, _ = live
+    refused = (4403, "browser_request_refused")
+    assert await _server_close_frame(server, headers={"Origin": "http://evil.example"}) == refused
+    assert await _server_close_frame(server, headers={"Sec-Fetch-Site": "cross-site"}) == refused
+
+
+async def test_the_servers_own_page_can_open_the_keyless_socket(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    server, _ = live
+    own = {"Origin": f"http://{server.authority}"}
+    async with connect(_ws_url(server), additional_headers=own) as ws:
+        await ws.ping()
+
+
+async def test_a_local_client_with_no_browser_headers_still_connects(
+    live: tuple[LiveServer, AggregatorService],
+) -> None:
+    server, _ = live
+    async with connect(_ws_url(server)) as ws:
+        await ws.ping()
+
+
+async def test_requiring_auth_closes_the_keyless_socket_even_on_loopback(
+    live: tuple[LiveServer, AggregatorService], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, svc = live
+    await ak.mint(svc.cache, label="exists")
+    monkeypatch.setenv("NOTESMCP_REQUIRE_AUTH", "1")
+    assert await _server_close_frame(server) == (4001, "missing_api_key")

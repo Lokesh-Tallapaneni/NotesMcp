@@ -13,7 +13,8 @@ Auth model matches ``build_api_key_gate`` (the HTTP middleware does not run
 on WebSocket upgrades, so this handler repeats the trust decisions and shares
 its loopback check, including the ``NOTESMCP_TRUST_PROXY_HEADERS`` XFF rule):
 
-- loopback caller without a token → identity ``__local__``
+- loopback caller without a token → identity ``__local__`` (not from a web page on another
+  site, and not when ``NOTESMCP_REQUIRE_AUTH`` is set)
 - loopback caller with a token → verified identity (real prefix)
 - non-loopback caller: token required; invalid/missing token → close 4001
 
@@ -36,6 +37,8 @@ from notesmcp.agents.messaging import (
 from notesmcp.aggregator import MAX_SSE_SUBSCRIBERS
 from notesmcp.security.api_key_middleware import is_loopback_peer
 from notesmcp.security.api_keys import has_any_active_key, verify
+from notesmcp.security.browser_guard import cross_site_refusal, host_refusal
+from notesmcp.security.trust import TrustPolicy
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.types import WriteService
 from notesmcp.web import state as app_state
@@ -45,6 +48,7 @@ logger = logging.getLogger(__name__)
 # Match the SSE / MCP error taxonomy; used in the 4001 close payload.
 _CLOSE_INVALID_TOKEN: Final[int] = 4001
 _CLOSE_NO_KEYS: Final[int] = 4003
+_CLOSE_BROWSER_REFUSED: Final[int] = 4403
 # RFC 6455 1013 "Try Again Later" — server temporarily overloaded. Used
 # when the aggregator's subscriber pool is full so the client backs off
 # rather than reconnect-storming.
@@ -94,9 +98,14 @@ async def agents_ws(ws: WebSocket) -> None:
             await ws.close(code=_CLOSE_INVALID_TOKEN, reason="invalid_api_key")
             return
         prefix = key.prefix
-    elif loopback:
-        # Same trust model as the HTTP gate — loopback callers without a key
-        # fall back to the reserved identity.
+    elif loopback and not TrustPolicy.from_env().require_auth:
+        # Same trust model as the HTTP gate — loopback callers without a key fall back to the
+        # reserved identity, unless a web page is the one asking (browsers always send Origin).
+        reason = host_refusal(ws.headers) or cross_site_refusal(ws.headers)
+        if reason is not None:
+            await ws.accept()
+            await ws.close(code=_CLOSE_BROWSER_REFUSED, reason="browser_request_refused")
+            return
         prefix = LOOPBACK_PREFIX
     else:
         await ws.accept()
