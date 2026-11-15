@@ -40,6 +40,8 @@ class SettingsViewModelTest {
         override suspend fun connect(a: String, k: String, i: Boolean, p: ConnectProgress): ConnectOutcome =
             error("not used")
 
+        override suspend fun refreshIdentity() {}
+
         override fun forget() {
             order += "forget"
             mutable.value = null

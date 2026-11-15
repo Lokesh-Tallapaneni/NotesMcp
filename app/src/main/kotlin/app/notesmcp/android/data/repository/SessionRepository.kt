@@ -34,6 +34,12 @@ interface SessionRepository {
         progress: ConnectProgress
     ): ConnectOutcome
 
+    /**
+     * Asks the server again what the stored key may do (its scope can change after sign-in), and notes a key the
+     * server now refuses. An unreachable server changes nothing.
+     */
+    suspend fun refreshIdentity()
+
     /** Forgets the key and the address. The caller wipes local data. */
     fun forget()
 }
@@ -93,6 +99,21 @@ class DefaultSessionRepository(
                 mutableKeyRejected.value = false
                 ConnectOutcome.Connected(account)
             }
+        }
+    }
+
+    override suspend fun refreshIdentity() {
+        val stored = store.read() ?: return
+        val api = candidateApi.create(SessionConnection(store))
+        when (val result = ConnectionTest(api).run { }) {
+            is ConnectionTestResult.Passed -> {
+                val account = result.identity.toAccount(stored.serverUrl)
+                if (account == mutableAccount.value) return
+                store.save(account.toStored(stored.apiKey, stored.allowInsecure))
+                mutableAccount.value = account
+            }
+            is ConnectionTestResult.Stopped ->
+                if (result.failure == ConnectFailure.KeyRejected) markKeyRejected()
         }
     }
 

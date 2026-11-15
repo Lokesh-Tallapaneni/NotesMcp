@@ -57,6 +57,7 @@ import app.notesmcp.android.data.sync.SyncEngine
 import app.notesmcp.android.data.sync.SyncScheduler
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.touchesComments
 import app.notesmcp.android.domain.edit.touchesNotes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -257,6 +258,7 @@ class AppContainer(context: Context) {
     private suspend fun refreshAfterEdit(itemId: String, action: ItemAction) {
         readRepository.item(itemId).refresh()
         readRepository.itemHistory(itemId).refresh()
+        if (action.touchesComments()) readRepository.itemComments(itemId).refresh()
         if (action is ItemAction.AddAttachment || action is ItemAction.DeleteAttachment) {
             readRepository.itemAttachments(itemId).refresh()
         }
@@ -297,9 +299,15 @@ class AppContainer(context: Context) {
         reminderScheduler.apply(settings.remindersEnabled.value)
         outboxKick.kick()
         appScope.launch {
-            connectivity.state.collect { if (it == ConnectionState.ONLINE) outboxKick.kick() }
+            connectivity.state.collect {
+                if (it == ConnectionState.ONLINE) {
+                    outboxKick.kick()
+                    sessionRepository.refreshIdentity()
+                }
+            }
         }
         appScope.launch { kickWhenKeyAccepted(sessionRepository.keyRejected, outboxKick) }
+        appScope.launch { sessionRepository.refreshIdentity() }
     }
 
     /** For background work that may start before the key store and database are open. */

@@ -123,6 +123,48 @@ class SessionRepositoryTest {
     }
 
     @Test
+    fun `a scope the server changed after sign in is picked up by a refresh`() = runTest {
+        healthyServer()
+        val repository = repository()
+        repository.connect(baseUrl(), "nmcp_abcd1234.secret", false) { steps += it }
+        assertEquals(KeyScope.WRITE, repository.account.value?.scope)
+        routes["/api/v1/agents/whoami"] = json(
+            """{"prefix":"abcd1234","display_name":"Phone","registered":true,"scope":"read","kind":"person"}"""
+        )
+        repository.refreshIdentity()
+        assertEquals(KeyScope.READ, repository.account.value?.scope)
+        assertEquals("READ", store.session?.scope)
+    }
+
+    @Test
+    fun `a refresh that finds the key refused marks it rejected and keeps the account`() = runTest {
+        healthyServer()
+        val repository = repository()
+        repository.connect(baseUrl(), "nmcp_abcd1234.secret", false) { steps += it }
+        routes["/api/v1/health"] = MockResponse().setResponseCode(401).setBody(Fixtures.load("error_401_revoked_key"))
+        repository.refreshIdentity()
+        assertTrue(repository.keyRejected.value)
+        assertEquals(KeyScope.WRITE, repository.account.value?.scope)
+    }
+
+    @Test
+    fun `a refresh while the server cannot be reached changes nothing`() = runTest {
+        healthyServer()
+        val repository = repository()
+        repository.connect(baseUrl(), "nmcp_abcd1234.secret", false) { steps += it }
+        server.shutdown()
+        repository.refreshIdentity()
+        assertFalse(repository.keyRejected.value)
+        assertEquals(KeyScope.WRITE, repository.account.value?.scope)
+    }
+
+    @Test
+    fun `a refresh with nobody signed in does nothing`() = runTest {
+        repository().refreshIdentity()
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun `a server that does not report kind connects with unknown kind`() = runTest {
         healthyServer()
         routes["/api/v1/agents/whoami"] = json("""{"prefix":"abcd1234","display_name":null,"registered":false}""")

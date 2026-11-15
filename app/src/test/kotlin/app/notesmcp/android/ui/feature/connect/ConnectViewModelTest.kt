@@ -48,6 +48,8 @@ class ConnectViewModelTest {
             return script(progress)
         }
 
+        override suspend fun refreshIdentity() {}
+
         override fun forget() = Unit
     }
 

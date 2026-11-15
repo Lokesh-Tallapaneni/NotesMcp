@@ -65,6 +65,9 @@ sealed interface ItemAction {
     data class RemoveWaitsOn(val blockerId: String) : ItemAction
 }
 
+/** Whether the item's comment thread can look different after this action. */
+fun ItemAction.touchesComments(): Boolean = this is ItemAction.Comment
+
 /** Whether the Notes list can look different after this action. */
 fun ItemAction.touchesNotes(): Boolean = when (this) {
     ItemAction.Pin, ItemAction.Unpin, ItemAction.Archive, ItemAction.Restore -> true
