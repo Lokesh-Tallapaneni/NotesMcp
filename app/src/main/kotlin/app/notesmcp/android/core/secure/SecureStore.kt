@@ -9,7 +9,8 @@ data class StoredSession(
     val scope: String?,
     val kind: String?,
     val serverTimezone: String?,
-    val allowInsecure: Boolean
+    val allowInsecure: Boolean,
+    val idempotencyDays: Int? = null
 ) {
     /** Never prints the key, so a log line or crash report cannot leak it. */
     override fun toString(): String = "StoredSession(serverUrl=$serverUrl, prefix=$prefix, scope=$scope, kind=$kind)"

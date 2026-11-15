@@ -20,6 +20,7 @@ import app.notesmcp.android.data.outbox.DefaultOutboxRepository
 import app.notesmcp.android.data.outbox.OutboxEnvironment
 import app.notesmcp.android.data.outbox.OutboxProcessor
 import app.notesmcp.android.data.outbox.OutboxRepository
+import app.notesmcp.android.data.outbox.OutboxWindow
 import app.notesmcp.android.data.outbox.Transactor
 import app.notesmcp.android.data.outbox.WorkManagerOutboxKick
 import app.notesmcp.android.data.outbox.kickWhenKeyAccepted
@@ -157,7 +158,8 @@ class AppContainer(context: Context) {
             clock = clock,
             json = ApiClient.defaultJson,
             onUnauthorized = { sessionRepository.markKeyRejected() },
-            afterItemSent = { refreshAfterSend() }
+            afterItemSent = { refreshAfterSend() },
+            staleAfter = { OutboxWindow.staleAfter(sessionRepository.account.value?.idempotencyDays) }
         )
     }
 

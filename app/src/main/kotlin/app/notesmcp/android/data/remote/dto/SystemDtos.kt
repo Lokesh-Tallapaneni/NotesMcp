@@ -55,7 +55,9 @@ data class ApiHealthDto(
     val status: String,
     val database: String,
     val sources: kotlinx.serialization.json.JsonElement,
-    @SerialName("not_configured") val notConfigured: kotlinx.serialization.json.JsonElement
+    @SerialName("not_configured") val notConfigured: kotlinx.serialization.json.JsonElement,
+    /** How long the server remembers a create's idempotency key; absent on servers without it. */
+    @SerialName("idempotency_ttl_days") val idempotencyTtlDays: Int? = null
 )
 
 /** One entry of the connected-keys list, used to learn scope on servers whose whoami lacks it. */

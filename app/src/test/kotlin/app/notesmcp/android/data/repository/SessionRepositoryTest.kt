@@ -104,6 +104,25 @@ class SessionRepositoryTest {
     }
 
     @Test
+    fun `the idempotency window the server reports is kept with the account`() = runTest {
+        healthyServer()
+        routes["/api/v1/health"] = json(
+            """{"status":"ready","database":"ok","sources":{},"not_configured":[],"idempotency_ttl_days":30}"""
+        )
+        val account = (connect() as ConnectOutcome.Connected).account
+        assertEquals(30, account.idempotencyDays)
+        assertEquals(30, store.session?.idempotencyDays)
+    }
+
+    @Test
+    fun `a server that does not report a window leaves it unknown`() = runTest {
+        healthyServer()
+        val account = (connect() as ConnectOutcome.Connected).account
+        assertNull(account.idempotencyDays)
+        assertNull(store.session?.idempotencyDays)
+    }
+
+    @Test
     fun `a server that does not report kind connects with unknown kind`() = runTest {
         healthyServer()
         routes["/api/v1/agents/whoami"] = json("""{"prefix":"abcd1234","display_name":null,"registered":false}""")

@@ -104,7 +104,7 @@ class DefaultSessionRepository(
 }
 
 private fun ConnectedIdentity.toAccount(serverUrl: String) =
-    Account(serverUrl, prefix, displayName, scope, kind, serverTimezone)
+    Account(serverUrl, prefix, displayName, scope, kind, serverTimezone, idempotencyDays)
 
 private fun StoredSession.toAccount() = Account(
     serverUrl = serverUrl,
@@ -112,7 +112,8 @@ private fun StoredSession.toAccount() = Account(
     displayName = displayName,
     scope = KeyScope.parse(scope),
     kind = KeyKind.parse(kind),
-    serverTimezone = serverTimezone
+    serverTimezone = serverTimezone,
+    idempotencyDays = idempotencyDays
 )
 
 private fun Account.toStored(key: String, allowInsecure: Boolean) = StoredSession(
@@ -123,5 +124,6 @@ private fun Account.toStored(key: String, allowInsecure: Boolean) = StoredSessio
     scope = scope?.name,
     kind = kind?.name,
     serverTimezone = serverTimezone,
-    allowInsecure = allowInsecure
+    allowInsecure = allowInsecure,
+    idempotencyDays = idempotencyDays
 )

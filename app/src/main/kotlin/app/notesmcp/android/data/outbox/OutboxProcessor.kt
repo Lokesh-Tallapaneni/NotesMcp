@@ -57,7 +57,8 @@ class OutboxProcessor(
     private val clock: AppClock,
     private val json: Json,
     private val onUnauthorized: () -> Unit,
-    private val afterItemSent: suspend () -> Unit
+    private val afterItemSent: suspend () -> Unit,
+    private val staleAfter: () -> Duration = { STALE_AFTER }
 ) {
     private val runLock = Mutex()
 
@@ -104,7 +105,7 @@ class OutboxProcessor(
     private suspend fun send(row: OutboxEntity): Step {
         val sentLongAgo = row.firstSentAt != null &&
             row.serverId == null &&
-            Duration.ofMillis(now() - row.firstSentAt) > STALE_AFTER
+            Duration.ofMillis(now() - row.firstSentAt) > staleAfter()
         if (sentLongAgo) return needsAttention(row, Problem.MaybeExists)
         return when (OutboxType.valueOf(row.type)) {
             OutboxType.CREATE_ITEM -> sendItem(row)

@@ -40,7 +40,8 @@ data class ConnectedIdentity(
     val displayName: String?,
     val scope: KeyScope?,
     val kind: KeyKind?,
-    val serverTimezone: String?
+    val serverTimezone: String?,
+    val idempotencyDays: Int? = null
 )
 
 sealed interface ConnectionTestResult {
@@ -55,7 +56,10 @@ sealed interface ConnectionTestResult {
  */
 class ConnectionTest(private val api: NotesApi) {
     suspend fun run(progress: ConnectProgress): ConnectionTestResult {
-        checkServerAndKey(progress)?.let { return it }
+        val idempotencyDays = when (val probe = checkServerAndKey(progress)) {
+            is Probe.Stopped -> return probe.result
+            is Probe.Passed -> probe.idempotencyDays
+        }
         val who = when (val result = api.whoami()) {
             is AppResult.Failure -> return stopped(result.error)
             is AppResult.Success -> result.value
@@ -66,17 +70,24 @@ class ConnectionTest(private val api: NotesApi) {
         if (kind == KeyKind.AGENT) return ConnectionTestResult.Stopped(ConnectFailure.AgentKey)
         progress.onStepDone(ConnectStep.REQUIREMENTS)
         return ConnectionTestResult.Passed(
-            ConnectedIdentity(who.prefix, who.displayName, scope, kind, serverTimezone())
+            ConnectedIdentity(who.prefix, who.displayName, scope, kind, serverTimezone(), idempotencyDays)
         )
     }
 
     /** Steps 1 and 2. Returns why it stopped, or null when both passed. */
-    private suspend fun checkServerAndKey(progress: ConnectProgress): ConnectionTestResult.Stopped? {
-        api.health().stopOnFailure()?.let { return it }
+    private suspend fun checkServerAndKey(progress: ConnectProgress): Probe {
+        api.health().stopOnFailure()?.let { return Probe.Stopped(it) }
         progress.onStepDone(ConnectStep.REACHABLE)
-        api.apiHealth().stopOnFailure()?.let { return it }
+        val health = api.apiHealth()
+        health.stopOnFailure()?.let { return Probe.Stopped(it) }
         progress.onStepDone(ConnectStep.KEY)
-        return null
+        return Probe.Passed((health as? AppResult.Success)?.value?.idempotencyTtlDays)
+    }
+
+    private sealed interface Probe {
+        data class Stopped(val result: ConnectionTestResult.Stopped) : Probe
+
+        data class Passed(val idempotencyDays: Int?) : Probe
     }
 
     /** Older servers: the connected-keys list has the scope, matched by prefix. Unknown stays null. */

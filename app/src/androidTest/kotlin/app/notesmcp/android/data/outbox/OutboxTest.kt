@@ -47,6 +47,7 @@ import org.junit.runner.RunWith
 class OutboxTest {
     private lateinit var db: AppDatabase
     private lateinit var server: MockWebServer
+    private lateinit var remembering: OutboxProcessor
     private lateinit var repository: DefaultOutboxRepository
     private lateinit var processor: OutboxProcessor
     private val handlers = mutableListOf<(RecordedRequest) -> MockResponse?>()
@@ -101,6 +102,16 @@ class OutboxTest {
             kick = OutboxKick { kicks++ }
         )
         processor = OutboxProcessor(api, db.outboxDao(), db.itemDao(), clock, json, { unauthorized++ }, { sent++ })
+        remembering = OutboxProcessor(
+            api,
+            db.outboxDao(),
+            db.itemDao(),
+            clock,
+            json,
+            { unauthorized++ },
+            { sent++ },
+            staleAfter = { OutboxWindow.staleAfter(30) }
+        )
     }
 
     @After
@@ -495,6 +506,27 @@ class OutboxTest {
         val queued = row()
         db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(21)).toEpochMilli()))
         processor.processAll()
+        assertEquals(0, requests.size)
+        assertEquals(Problem.MaybeExists, repository.actions.first().single().problem)
+    }
+
+    @Test
+    fun aServerThatRemembersKeysGetsAnOldCreateResentWithTheSameKey() = runBlocking {
+        repository.createItem(item("a"))
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
+        on("/api/v1/items") { ok(itemJson("S1")) }
+        assertTrue(remembering.processAll().finished)
+        assertEquals(queued.idempotencyKey, idempotencyKeyOf(creates().single()))
+        assertTrue(rows().isEmpty())
+    }
+
+    @Test
+    fun evenARememberingServerIsNotTrustedPastItsWindow() = runBlocking {
+        repository.createItem(item("a"))
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofDays(40)).toEpochMilli()))
+        remembering.processAll()
         assertEquals(0, requests.size)
         assertEquals(Problem.MaybeExists, repository.actions.first().single().problem)
     }

@@ -30,7 +30,9 @@ data class Account(
     val displayName: String?,
     val scope: KeyScope?,
     val kind: KeyKind?,
-    val serverTimezone: String?
+    val serverTimezone: String?,
+    /** How many days the server remembers a create's key, so a queued create can be resent inside that window. */
+    val idempotencyDays: Int? = null
 ) {
     /** Unknown scope is treated as read-only until the server says otherwise, so the app never over-offers. */
     val canWrite: Boolean get() = scope?.allows(KeyScope.WRITE) == true
