@@ -391,6 +391,7 @@
     <string name="today_recent">Recent changes</string>
     <string name="reminder_channel">Task reminders</string>
     <string name="reminder_due_now">Due now</string>
+    <string name="reminder_public_title">A task is due</string>
     <string name="lock_title">NotesMCP is locked</string>
     <string name="lock_body">Use your screen lock to open it.</string>
     <string name="lock_unlock">Unlock</string>

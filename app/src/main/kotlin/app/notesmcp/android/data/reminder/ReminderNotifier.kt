@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.reminder
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -29,15 +30,7 @@ class ReminderNotifier(private val context: Context) {
         )
         val manager = NotificationManagerCompat.from(context)
         reminders.forEach { reminder ->
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_today)
-                .setContentTitle(reminder.title)
-                .setContentText(context.getString(R.string.reminder_due_now))
-                .setContentIntent(open)
-                .setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .build()
-            manager.notify(reminder.key.hashCode(), notification)
+            manager.notify(reminder.key.hashCode(), reminderNotification(context, reminder, open))
         }
         return true
     }
@@ -50,4 +43,24 @@ class ReminderNotifier(private val context: Context) {
         )
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
+}
+
+/** On a secure lock screen the task's title is hidden: the public version says only that something is due. */
+internal fun reminderNotification(context: Context, reminder: Reminder, open: PendingIntent): Notification {
+    val dueNow = context.getString(R.string.reminder_due_now)
+    val public = NotificationCompat.Builder(context, CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_today)
+        .setContentTitle(context.getString(R.string.reminder_public_title))
+        .setContentText(dueNow)
+        .build()
+    return NotificationCompat.Builder(context, CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_today)
+        .setContentTitle(reminder.title)
+        .setContentText(dueNow)
+        .setContentIntent(open)
+        .setAutoCancel(true)
+        .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setPublicVersion(public)
+        .build()
 }
