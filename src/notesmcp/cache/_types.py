@@ -31,6 +31,8 @@ def instant(column: str) -> str:
 def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str], list[Any]]:
     """``AND`` clauses and parameters; ``prefix`` qualifies columns (``"items."``)."""
     p = prefix
+    # Inside a subquery a bare ``id`` is the subquery table's own column, so name the outer row.
+    outer_id = f"{p}id" if p else "items.id"
     clauses: list[str] = []
     params: list[Any] = []
     if filters.is_task is not None:
@@ -47,12 +49,12 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
     if filters.ready_only:
         clauses.append(
             "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
-            f"WHERE d.blocked_id = {p}id AND (b.done = 0 OR b.archived = 1))"
+            f"WHERE d.blocked_id = {outer_id} AND (b.done = 0 OR b.archived = 1))"
         )
     if filters.blocked:
         clauses.append(
             "EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
-            f"WHERE d.blocked_id = {p}id AND b.done = 0 AND b.archived = 0)"
+            f"WHERE d.blocked_id = {outer_id} AND b.done = 0 AND b.archived = 0)"
         )
     if filters.updated_before is not None:
         clauses.append(f"{p}updated_at < ?")
@@ -63,7 +65,7 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
     for tag in filters.tags:
         clauses.append(
             "EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id "
-            f"WHERE it.item_id = {p}id AND t.name = ? COLLATE NOCASE)"
+            f"WHERE it.item_id = {outer_id} AND t.name = ? COLLATE NOCASE)"
         )
         params.append(tag)
     if filters.assignee:
