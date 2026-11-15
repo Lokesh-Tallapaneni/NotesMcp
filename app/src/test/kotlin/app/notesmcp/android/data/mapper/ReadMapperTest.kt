@@ -208,4 +208,13 @@ class ReadMapperTest {
         assertEquals(true, second.showDone)
         assertEquals(TaskGroup.DUE, second.group)
     }
+
+    @Test
+    fun `a list that carries tag names puts them on the note and an older server's list leaves them empty`() {
+        val withNames = parse("find_items_with_tag_names", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
+        assertEquals(listOf("alpha", "zeta"), withNames[0].tags)
+        assertEquals(emptyList<String>(), withNames[1].tags)
+        val older = parse("find_items_notes_compact", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
+        assertTrue(older.all { it.tags.isEmpty() })
+    }
 }

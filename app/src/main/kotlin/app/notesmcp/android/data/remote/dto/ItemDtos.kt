@@ -16,6 +16,8 @@ data class ItemDto(
     @SerialName("snoozed_until") val snoozedUntil: String? = null,
     @SerialName("project_id") val projectId: String? = null,
     @SerialName("tag_ids") val tagIds: List<String> = emptyList(),
+    /** Present on list and search results from servers that send it; null elsewhere or on older servers. */
+    @SerialName("tag_names") val tagNames: List<String>? = null,
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String,
     val archived: Boolean = false,

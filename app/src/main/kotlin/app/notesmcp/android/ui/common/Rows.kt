@@ -87,7 +87,12 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
         note.done -> ItemStatus.DONE
         else -> ItemStatus.OPEN
     }
-    val meta = listOfNotNull(note.preview.takeIf { it.isNotBlank() }, date.takeIf { it.isNotBlank() })
+    val tags = note.tags.joinToString(" ") { "#$it" }
+    val meta = listOfNotNull(
+        note.preview.takeIf { it.isNotBlank() },
+        tags.takeIf { it.isNotBlank() },
+        date.takeIf { it.isNotBlank() }
+    )
     ListRow(
         RowContent(
             note.title,

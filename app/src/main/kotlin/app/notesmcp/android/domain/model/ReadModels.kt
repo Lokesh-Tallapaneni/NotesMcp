@@ -13,7 +13,9 @@ data class NoteSummary(
     /** Created on this phone and not sent yet. */
     val pending: Boolean = false,
     /** Pinned notes are listed first, whatever their age. */
-    val pinned: Boolean = false
+    val pinned: Boolean = false,
+    /** Empty when the server does not send names (older servers) or the note has none. */
+    val tags: List<String> = emptyList()
 )
 
 data class ChangeInfo(val op: String, val actor: String, val at: String)

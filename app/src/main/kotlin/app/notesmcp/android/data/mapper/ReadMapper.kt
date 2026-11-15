@@ -80,7 +80,8 @@ fun ItemDto.toNoteSummary(): NoteSummary = NoteSummary(
     source = source,
     isTask = isTask,
     done = done,
-    archived = archived
+    archived = archived,
+    tags = tagNames.orEmpty()
 )
 
 fun TaskRowDto.toTaskSummary(): TaskSummary = TaskSummary(
