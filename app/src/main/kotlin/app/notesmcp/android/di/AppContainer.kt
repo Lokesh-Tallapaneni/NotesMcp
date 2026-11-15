@@ -220,6 +220,10 @@ class AppContainer(context: Context) {
             }
             is CatalogAction.SaveView, is CatalogAction.DeleteView -> readRepository.savedViews().refresh()
             is CatalogAction.SetRule -> readRepository.agents().refresh()
+            is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> {
+                readRepository.archive().refresh()
+                countsRepository.refresh()
+            }
             is CatalogAction.SyncSource, CatalogAction.SyncAll -> {
                 readRepository.sources().refresh()
                 taskRepository.refresh()

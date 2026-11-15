@@ -184,4 +184,18 @@ class ItemEditorTest {
         reply(422, Fixtures.load("error_422_validation"))
         assertTrue(editor.perform("n1", ItemAction.TickBodyTask(99, false)).errorOrNull() is AppError.Validation)
     }
+
+    @Test
+    fun `moving sends the project id or clear_project and tags are added or removed with a patch`() = runTest {
+        repeat(4) { reply(200, Fixtures.load("item_patch_due")) }
+        editor.perform("me", ItemAction.MoveToProject("p1"))
+        editor.perform("me", ItemAction.MoveToProject(null))
+        editor.perform("me", ItemAction.AddTag(" #Ops "))
+        editor.perform("me", ItemAction.RemoveTag("old"))
+        assertEquals("""{"project_id":"p1"}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"clear_project":true}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"add_tags":["Ops"]}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"remove_tags":["old"]}""", server.takeRequest().body.readUtf8())
+        assertTrue(editor.perform("me", ItemAction.AddTag(" # ")).errorOrNull() is AppError.Validation)
+    }
 }

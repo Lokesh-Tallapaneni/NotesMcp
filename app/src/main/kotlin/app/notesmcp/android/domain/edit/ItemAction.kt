@@ -41,6 +41,13 @@ sealed interface ItemAction {
     /** This item points at [toId] (a "references" link). */
     data class AddLink(val toId: String) : ItemAction
 
+    /** Moves the item into [projectId]; null takes it out of any project. */
+    data class MoveToProject(val projectId: String?) : ItemAction
+
+    data class AddTag(val name: String) : ItemAction
+
+    data class RemoveTag(val name: String) : ItemAction
+
     data class RemoveLink(val toId: String) : ItemAction
 
     /** This item can only be finished after [blockerId]. */
@@ -53,5 +60,6 @@ sealed interface ItemAction {
 fun ItemAction.touchesNotes(): Boolean = when (this) {
     ItemAction.Pin, ItemAction.Unpin, ItemAction.Archive, ItemAction.Restore -> true
     is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.TickBodyTask -> true
+    is ItemAction.MoveToProject, is ItemAction.AddTag, is ItemAction.RemoveTag -> true
     else -> false
 }

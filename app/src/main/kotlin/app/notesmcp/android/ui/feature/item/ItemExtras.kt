@@ -46,7 +46,8 @@ class ItemExtras(
     val checklist: Checklist,
     val onRemoveLink: (String) -> Unit,
     val onRemoveWait: (String) -> Unit,
-    val onAddComment: () -> Unit
+    val onAddComment: () -> Unit,
+    val onRemoveTag: (String) -> Unit
 ) {
     val canEdit: Boolean get() = checklist.available
     val onExplain: () -> Unit get() = checklist.onExplain

@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.item
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,10 +26,12 @@ import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.LinkInfo
 import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RelatedItem
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.ui.common.Checklist
 import app.notesmcp.android.ui.common.FieldRow
+import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.MarkdownView
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
@@ -40,6 +44,7 @@ import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.common.toItemStatus
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
@@ -58,6 +63,7 @@ fun ItemRoute(
     viewModel: ResourceViewModel<ItemDetail>,
     actions: ItemActionsViewModel,
     history: ResourceViewModel<List<ChangeInfo>>,
+    projects: ResourceViewModel<List<ProjectSummary>>,
     comments: ResourceViewModel<List<ItemComment>>,
     picker: SearchViewModel,
     clock: () -> ClockContext,
@@ -71,6 +77,9 @@ fun ItemRoute(
     var sheet by rememberSaveable { mutableStateOf(ItemSheet.NONE) }
     val historyState by history.state.collectAsStateWithLifecycle()
     val commentState by comments.state.collectAsStateWithLifecycle()
+    val projectState by projects.state.collectAsStateWithLifecycle()
+    val projectList = (projectState as? ResourceState.Content)?.value.orEmpty()
+    WhileVisible(projects) { projects.keepFresh() }
     val detail = (resource as? ResourceState.Content)?.value
     val onProvider = detail != null && detail.source != "local"
     WhileVisible(history) { history.keepFresh() }
@@ -85,7 +94,8 @@ fun ItemRoute(
         ),
         onRemoveLink = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveLink(it))) },
         onRemoveWait = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveWaitsOn(it))) },
-        onAddComment = { sheet = ItemSheet.COMMENT }
+        onAddComment = { sheet = ItemSheet.COMMENT },
+        onRemoveTag = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveTag(it))) }
     )
     Box(modifier) {
         ResourceRoute(
@@ -101,6 +111,7 @@ fun ItemRoute(
         detail?.let {
             ItemActionSheets(it, actionState, clock(), sheet, { next -> sheet = next }, actions::onEvent)
             ItemPickers(it, sheet, picker, { next -> sheet = next }, actions::onEvent)
+            ProjectAndTagSheets(it, projectList, sheet, { next -> sheet = next }, actions::onEvent)
         }
         ActionToast(actionState.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
     }
@@ -123,21 +134,8 @@ fun LazyListScope.itemContent(
     }
     item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }
     item(key = "details", contentType = "details") { Details(detail, onOpenProject) }
-    detail.progress?.let { progress ->
-        item(key = "progress") {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ProgressBar(progress.done.toFloat() / progress.total, Modifier.weight(1f))
-                AppText(
-                    stringResource(R.string.item_progress, progress.done, progress.total),
-                    modifier = Modifier.padding(start = Spacing.md),
-                    style = AppTheme.type.number
-                )
-            }
-        }
-    }
+    tagRemovers(detail, extras)
+    progressRow(detail)
     related("children", R.string.item_subtasks, detail.children, onOpenItem)
     related("waits", R.string.item_waits_on, detail.waitsOn, onOpenItem, extras, extras.onRemoveWait)
     related("holds", R.string.item_holds_up, detail.holdsUp, onOpenItem)
@@ -148,6 +146,23 @@ fun LazyListScope.itemContent(
     detail.lastChange?.let { change ->
         item(key = "last-change") {
             MutedText(stringResource(R.string.item_last_change, change.actor, opLabel(change.op), dateTime(change.at)))
+        }
+    }
+}
+
+private fun LazyListScope.progressRow(detail: ItemDetail) {
+    val progress = detail.progress ?: return
+    item(key = "progress") {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProgressBar(progress.done.toFloat() / progress.total, Modifier.weight(1f))
+            AppText(
+                stringResource(R.string.item_progress, progress.done, progress.total),
+                modifier = Modifier.padding(start = Spacing.md),
+                style = AppTheme.type.number
+            )
         }
     }
 }
@@ -318,3 +333,72 @@ private fun ItemPickers(
         )
     }
 }
+
+private fun LazyListScope.tagRemovers(detail: ItemDetail, extras: ItemExtras) {
+    if (detail.tags.isEmpty()) return
+    item(key = "tag-remove", contentType = "actions") {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            detail.tags.forEach { tag ->
+                Guarded(extras.canEdit, extras.onExplain) {
+                    AppButton(
+                        stringResource(R.string.item_remove_tag, tag),
+                        { extras.onRemoveTag(tag) },
+                        style = ButtonStyle.QUIET,
+                        enabled = extras.canEdit
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Move to a project (or out of any) and add a tag: the two edits that need a choice or a word. */
+@Composable
+private fun ProjectAndTagSheets(
+    detail: ItemDetail,
+    projects: List<ProjectSummary>,
+    sheet: ItemSheet,
+    open: (ItemSheet) -> Unit,
+    onEvent: (ItemActionsEvent) -> Unit
+) {
+    val close = { open(ItemSheet.NONE) }
+    val run = { action: ItemAction ->
+        close()
+        onEvent(ItemActionsEvent.Run(action))
+    }
+    BottomSheet(visible = sheet == ItemSheet.MOVE, onDismiss = close) {
+        AppText(stringResource(R.string.item_move), style = AppTheme.type.dialogTitle)
+        if (detail.projectId != null) {
+            AppButton(
+                stringResource(R.string.item_no_project),
+                { run(ItemAction.MoveToProject(null)) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
+            )
+        }
+        projects.filter { !it.archived && it.id != detail.projectId }.take(MAX_PROJECT_CHOICES).forEach { project ->
+            AppButton(
+                project.name,
+                { run(ItemAction.MoveToProject(project.id)) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
+            )
+        }
+    }
+    if (sheet == ItemSheet.TAG) {
+        NameDialog(
+            title = stringResource(R.string.item_add_tag),
+            label = stringResource(R.string.item_tag_label),
+            initial = "",
+            onSave = { run(ItemAction.AddTag(it)) },
+            onDismiss = close
+        )
+    }
+}
+
+private const val MAX_PROJECT_CHOICES = 12

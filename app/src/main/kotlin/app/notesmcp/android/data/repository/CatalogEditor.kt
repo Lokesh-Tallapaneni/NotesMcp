@@ -35,7 +35,11 @@ class DefaultCatalogEditor(
     }
 
     private fun needsAdmin(action: CatalogAction) =
-        action is CatalogAction.SetRule || action is CatalogAction.SyncSource || action == CatalogAction.SyncAll
+        action is CatalogAction.SetRule ||
+            action is CatalogAction.SyncSource ||
+            action == CatalogAction.SyncAll ||
+            action is CatalogAction.DeleteForever ||
+            action == CatalogAction.EmptyArchive
 
     private fun invalid(action: CatalogAction): AppError? = when {
         action is CatalogAction.RenameProject && action.name.isBlank() ->
@@ -43,6 +47,7 @@ class DefaultCatalogEditor(
         action is CatalogAction.RenameTag && action.newName.isBlank() ->
             AppError.Validation("name", "must not be empty")
         action is CatalogAction.MergeTag && action.into.isBlank() -> AppError.Validation("name", "must not be empty")
+        action is CatalogAction.DeleteForever && action.ids.isEmpty() -> AppError.Validation("ids", "nothing selected")
         action is CatalogAction.SaveView && action.name.isBlank() -> AppError.Validation("name", "must not be empty")
         else -> null
     }
@@ -58,5 +63,7 @@ class DefaultCatalogEditor(
         is CatalogAction.SetRule -> api.setRule(action.rule, action.enabled)
         is CatalogAction.SyncSource -> api.syncSource(action.name)
         CatalogAction.SyncAll -> api.syncAllSources()
+        is CatalogAction.DeleteForever -> api.deleteArchived(action.ids)
+        CatalogAction.EmptyArchive -> api.emptyArchive()
     }
 }

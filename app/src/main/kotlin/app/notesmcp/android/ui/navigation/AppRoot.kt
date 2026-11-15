@@ -221,6 +221,7 @@ private fun DetailScreen(
                     factory = container.itemActionsFactory(route.id)
                 ),
                 history = resourceModel("history:${route.id}", scope, container, reads.itemHistory(route.id)),
+                projects = resourceModel("projects", scope, container, reads.projects()),
                 comments = resourceModel("comments:${route.id}", scope, container, reads.itemComments(route.id)),
                 picker = viewModel(key = "picker:$scope:${route.id}", factory = container.searchFactory()),
                 clock = { container.serverClock() },
@@ -329,7 +330,11 @@ private fun TopLevelScreen(
             resourceModel("sources", scope, container, reads.sources()),
             catalog = viewModel(key = "catalog-admin:$scope", factory = container.catalogActionsFactory())
         )
-        Destination.ARCHIVE -> ArchiveRoute(resourceModel("archive", scope, container, reads.archive()), openItem)
+        Destination.ARCHIVE -> ArchiveRoute(
+            resourceModel("archive", scope, container, reads.archive()),
+            catalog = viewModel(key = "catalog-admin:$scope", factory = container.catalogActionsFactory()),
+            onOpen = openItem
+        )
     }
 }
 

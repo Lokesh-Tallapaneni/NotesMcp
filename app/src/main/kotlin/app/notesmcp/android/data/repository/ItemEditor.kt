@@ -39,6 +39,8 @@ class DefaultItemEditor(
     private fun invalid(itemId: String, action: ItemAction): AppError? = when {
         action is ItemAction.Rename && action.title.isBlank() -> AppError.Validation("title", "must not be empty")
         action is ItemAction.Comment && action.body.isBlank() -> AppError.Validation("body", "must not be empty")
+        action is ItemAction.AddTag && action.name.trim().removePrefix("#").isBlank() ->
+            AppError.Validation("tag", "must not be empty")
         action is ItemAction.AddLink && action.toId == itemId -> AppError.Validation("link", "cannot link to itself")
         action is ItemAction.AddWaitsOn && action.blockerId == itemId ->
             AppError.Validation("dependency", "cannot wait on itself")
@@ -69,9 +71,22 @@ class DefaultItemEditor(
         ItemAction.ClearDue -> api.editItem(itemId, ItemPatchDto(clearDue = true))
         is ItemAction.Comment -> api.addComment(itemId, action.body)
         is ItemAction.TickBodyTask -> api.tickBodyTask(itemId, action.line, action.checked)
+        else -> sendRelation(itemId, action)
+    }
+
+    /** Links, dependencies, project and tags: the edits that change how an item relates to others. */
+    private suspend fun sendRelation(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
         is ItemAction.AddLink -> api.addLink(itemId, action.toId)
         is ItemAction.RemoveLink -> api.removeLink(itemId, action.toId)
         is ItemAction.AddWaitsOn -> api.addDependency(action.blockerId, itemId)
         is ItemAction.RemoveWaitsOn -> api.removeDependency(action.blockerId, itemId)
+        is ItemAction.MoveToProject -> api.editItem(itemId, projectPatch(action.projectId))
+        is ItemAction.AddTag ->
+            api.editItem(itemId, ItemPatchDto(addTags = listOf(action.name.trim().removePrefix("#"))))
+        is ItemAction.RemoveTag -> api.editItem(itemId, ItemPatchDto(removeTags = listOf(action.name)))
+        else -> AppResult.Failure(AppError.Validation(null, "unsupported action"))
     }
+
+    private fun projectPatch(projectId: String?) =
+        if (projectId == null) ItemPatchDto(clearProject = true) else ItemPatchDto(projectId = projectId)
 }

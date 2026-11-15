@@ -45,6 +45,10 @@ data class ItemPatchDto(
     val body: String? = null,
     val due: String? = null,
     @SerialName("clear_due") val clearDue: Boolean? = null,
+    @SerialName("project_id") val projectId: String? = null,
+    @SerialName("clear_project") val clearProject: Boolean? = null,
+    @SerialName("add_tags") val addTags: List<String>? = null,
+    @SerialName("remove_tags") val removeTags: List<String>? = null,
     @SerialName("expected_updated_at") val expectedUpdatedAt: String? = null
 )
 
@@ -85,3 +89,9 @@ data class SourceNameRequestDto(val name: String)
 
 @Serializable
 data class BodyTaskRequestDto(val line: Int, val checked: Boolean)
+
+@Serializable
+data class DeleteForeverRequestDto(val ids: List<String>)
+
+@Serializable
+data class EmptyArchiveRequestDto(val confirm: String)

@@ -70,5 +70,6 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.DeleteTag, is CatalogAction.DeleteView -> R.string.notice_done_deleted
     is CatalogAction.SaveView -> R.string.notice_done_view_saved
     is CatalogAction.SetRule -> R.string.notice_done_saved
+    is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> R.string.notice_done_deleted
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
 }

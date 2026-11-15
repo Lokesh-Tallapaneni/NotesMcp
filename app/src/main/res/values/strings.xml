@@ -439,4 +439,13 @@
     <string name="notice_done_synced">Sync finished.</string>
     <string name="sources_sync_all">Sync all sources</string>
     <string name="sources_sync_now">Sync now</string>
+    <string name="archive_empty_title">Empty the archive</string>
+    <string name="archive_delete_title">Delete for good?</string>
+    <string name="archive_delete_message">This cannot be undone. It is removed from every device.</string>
+    <string name="archive_delete_confirm">Delete for good</string>
+    <string name="item_move">Move to a project</string>
+    <string name="item_no_project">No project</string>
+    <string name="item_add_tag">Add a tag</string>
+    <string name="item_tag_label">Tag</string>
+    <string name="item_remove_tag">Remove tag #%1$s</string>
 </resources>

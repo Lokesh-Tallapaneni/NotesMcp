@@ -241,13 +241,72 @@ private fun sourceState(source: SourceSummary) = when {
 @Composable
 fun ArchiveRoute(
     viewModel: ResourceViewModel<List<NoteSummary>>,
+    catalog: CatalogActionsViewModel,
     onOpen: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ResourceRoute(viewModel, stringResource(R.string.archive_title), modifier) { items ->
-        if (items.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.archive_empty)) }
-        items(items.size, key = { items[it].id }, contentType = { "archived" }) { index ->
-            NoteRow(items[index], onClick = { onOpen(items[index].id) })
+    val state by catalog.state.collectAsStateWithLifecycle()
+    var confirming by rememberSaveable { mutableStateOf<String?>(null) }
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.archive_title)) { items ->
+            archiveRows(items, state, catalog::onEvent, onOpen) { confirming = it }
+        }
+        CatalogToast(state.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+    confirming?.let { target ->
+        val all = target == ALL_ARCHIVED
+        ConfirmDialog(
+            title = stringResource(if (all) R.string.archive_empty_title else R.string.archive_delete_title),
+            message = stringResource(R.string.archive_delete_message),
+            confirmLabel = stringResource(R.string.archive_delete_confirm),
+            onConfirm = {
+                confirming = null
+                val action = if (all) CatalogAction.EmptyArchive else CatalogAction.DeleteForever(listOf(target))
+                catalog.onEvent(CatalogEvent.Run(action))
+            },
+            onDismiss = { confirming = null },
+            cancelLabel = stringResource(R.string.action_cancel),
+            danger = true
+        )
+    }
+}
+
+private const val ALL_ARCHIVED = "*"
+
+private fun LazyListScope.archiveRows(
+    items: List<NoteSummary>,
+    state: CatalogUiState,
+    onCatalog: (CatalogEvent) -> Unit,
+    onOpen: (String) -> Unit,
+    askDelete: (String) -> Unit
+) {
+    val explain = { onCatalog(CatalogEvent.TappedAdminOnly) }
+    if (items.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.archive_empty)) }
+    if (items.isNotEmpty()) {
+        item(key = "empty-all", contentType = "actions") {
+            Guarded(state.adminAvailable, explain) {
+                AppButton(
+                    stringResource(R.string.archive_empty_title),
+                    { askDelete(ALL_ARCHIVED) },
+                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    style = ButtonStyle.DANGER,
+                    enabled = state.adminAvailable
+                )
+            }
+        }
+    }
+    items(items.size, key = { items[it].id }, contentType = { "archived" }) { index ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            NoteRow(items[index], onClick = { onOpen(items[index].id) }, modifier = Modifier.weight(1f))
+            Guarded(state.adminAvailable, explain) {
+                AppButton(
+                    stringResource(R.string.action_delete),
+                    { askDelete(items[index].id) },
+                    Modifier.padding(end = Spacing.md),
+                    style = ButtonStyle.QUIET,
+                    enabled = state.adminAvailable
+                )
+            }
         }
     }
 }

@@ -14,9 +14,11 @@ import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.data.remote.dto.CreateTagRequestDto
+import app.notesmcp.android.data.remote.dto.DeleteForeverRequestDto
 import app.notesmcp.android.data.remote.dto.DependencyRequestDto
 import app.notesmcp.android.data.remote.dto.DoneRequestDto
 import app.notesmcp.android.data.remote.dto.DueRequestDto
+import app.notesmcp.android.data.remote.dto.EmptyArchiveRequestDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.HealthDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
@@ -291,6 +293,12 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun syncSource(name: String): AppResult<Unit> =
         postJson("sources/sync-source", SourceNameRequestDto.serializer(), SourceNameRequestDto(name))
+
+    suspend fun deleteArchived(ids: List<String>): AppResult<Unit> =
+        postJson("archive/delete", DeleteForeverRequestDto.serializer(), DeleteForeverRequestDto(ids))
+
+    suspend fun emptyArchive(): AppResult<Unit> =
+        postJson("archive/empty", EmptyArchiveRequestDto.serializer(), EmptyArchiveRequestDto("EMPTY ARCHIVE"))
 
     suspend fun syncAllSources(): AppResult<Unit> = action("sources/sync-all/wait")
 

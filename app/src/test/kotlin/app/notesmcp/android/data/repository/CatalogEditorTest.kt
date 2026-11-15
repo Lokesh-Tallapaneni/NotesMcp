@@ -191,4 +191,28 @@ class CatalogEditorTest {
         reply(403, Fixtures.load("error_403_scope_admin_needed"))
         assertEquals(AppError.Forbidden("admin"), editor.perform(CatalogAction.SyncAll).errorOrNull())
     }
+
+    @Test
+    fun `an admin deletes archived items for good or empties the archive with the confirmation phrase`() = runTest {
+        reply(200, Fixtures.load("archive_delete"))
+        reply(200, Fixtures.load("archive_delete"))
+        assertEquals(AppResult.Success(Unit), editor.perform(CatalogAction.DeleteForever(listOf("a", "b"))))
+        assertEquals(AppResult.Success(Unit), editor.perform(CatalogAction.EmptyArchive))
+        val one = server.takeRequest()
+        assertEquals("/api/v1/archive/delete", one.path)
+        assertEquals("""{"ids":["a","b"]}""", one.body.readUtf8())
+        val all = server.takeRequest()
+        assertEquals("/api/v1/archive/empty", all.path)
+        assertEquals("""{"confirm":"EMPTY ARCHIVE"}""", all.body.readUtf8())
+    }
+
+    @Test
+    fun `permanent delete is refused for a key that is not admin and for an empty selection`() = runTest {
+        assertTrue(editor.perform(CatalogAction.DeleteForever(emptyList())).errorOrNull() is AppError.Validation)
+        admin = false
+        val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
+        assertEquals(denied, editor.perform(CatalogAction.DeleteForever(listOf("a"))).errorOrNull())
+        assertEquals(denied, editor.perform(CatalogAction.EmptyArchive).errorOrNull())
+        assertEquals(0, server.requestCount)
+    }
 }

@@ -20,6 +20,12 @@ sealed interface CatalogAction {
 
     data class DeleteView(val id: String) : CatalogAction
 
+    /** Admin only: delete archived items for good. */
+    data class DeleteForever(val ids: List<String>) : CatalogAction
+
+    /** Admin only: delete everything in the archive. */
+    data object EmptyArchive : CatalogAction
+
     /** Admin only: switch an agent review rule on or off. */
     data class SetRule(val rule: String, val enabled: Boolean) : CatalogAction
 
