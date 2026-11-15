@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
@@ -145,35 +147,38 @@ private fun Shell(
         stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
     }
 
-    AppShell(
-        state = ShellState(destination, counts, connection, keyRejected),
-        onSelect = ::select,
-        onSignIn = onSignIn,
-        modifier = modifier,
-        onQuickAdd = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
-    ) {
-        val scope = "${account.serverUrl}:${account.prefix}"
-        val detail = stack.lastOrNull()
-        if (detail != null) {
-            DetailScreen(container, scope, detail, onBack = {
-                stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
-            }, onOpen = ::open)
-        } else {
-            TopLevelScreen(
-                container = container,
-                account = account,
-                scope = scope,
-                destination = destination,
-                tagFilter = pendingTagFilter,
-                onTagFilterApplied = { pendingTagFilter = null },
-                onOpen = ::open,
-                onJump = ::jump
-            )
-        }
-        QuickAdd(container, scope, quickAddSession, quickAddOpen) {
-            quickAddOpen = false
-            quickAddSession++
-            container.sharedText.value = null
+    val openQuickAdd: (() -> Unit)? = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
+    CompositionLocalProvider(LocalQuickAdd provides openQuickAdd) {
+        AppShell(
+            state = ShellState(destination, counts, connection, keyRejected),
+            onSelect = ::select,
+            onSignIn = onSignIn,
+            modifier = modifier,
+            onQuickAdd = openQuickAdd
+        ) {
+            val scope = "${account.serverUrl}:${account.prefix}"
+            val detail = stack.lastOrNull()
+            if (detail != null) {
+                DetailScreen(container, scope, detail, onBack = {
+                    stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
+                }, onOpen = ::open)
+            } else {
+                TopLevelScreen(
+                    container = container,
+                    account = account,
+                    scope = scope,
+                    destination = destination,
+                    tagFilter = pendingTagFilter,
+                    onTagFilterApplied = { pendingTagFilter = null },
+                    onOpen = ::open,
+                    onJump = ::jump
+                )
+            }
+            QuickAdd(container, scope, quickAddSession, quickAddOpen) {
+                quickAddOpen = false
+                quickAddSession++
+                container.sharedText.value = null
+            }
         }
     }
 }

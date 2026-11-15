@@ -29,6 +29,7 @@ import app.notesmcp.android.domain.model.TodayExtras
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
+import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.WhileVisible
@@ -108,7 +109,9 @@ fun TodayScreen(
                     item {
                         EmptyState(
                             title = stringResource(R.string.today_empty_all_title),
-                            body = stringResource(R.string.today_empty_all_body)
+                            body = stringResource(R.string.today_empty_all_body),
+                            actionLabel = stringResource(R.string.empty_add_task),
+                            onAction = LocalQuickAdd.current
                         )
                     }
                     item { FreshnessFooter(state.freshness) }

@@ -30,6 +30,7 @@ import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
+import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
@@ -313,7 +314,9 @@ private fun EmptyRows(hasAnyTasks: Boolean) {
     } else {
         EmptyState(
             stringResource(R.string.tasks_empty_fresh_title),
-            body = stringResource(R.string.tasks_empty_fresh_body)
+            body = stringResource(R.string.tasks_empty_fresh_body),
+            actionLabel = stringResource(R.string.empty_add_task),
+            onAction = LocalQuickAdd.current
         )
     }
 }

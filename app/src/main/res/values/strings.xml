@@ -372,6 +372,8 @@
     <string name="action_rename">Rename</string>
     <string name="notice_done_renamed">Renamed.</string>
     <string name="notice_done_created">Created.</string>
+    <string name="empty_add_task">Add a task</string>
+    <string name="empty_add_note">Add a note</string>
     <string name="projects_new">New project</string>
     <string name="projects_new_title">New project</string>
     <string name="tags_new">New tag</string>

@@ -13,12 +13,14 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.note.NoteGroup
 import app.notesmcp.android.domain.note.NoteGroups
+import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.designsystem.components.AppTextField
+import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.LocalDate
 
@@ -54,7 +56,15 @@ fun LazyListScope.notesContent(
     val shown = NoteGroups.filter(notes, filter)
     if (shown.isEmpty()) {
         item(key = "empty", contentType = "empty") {
-            MutedText(stringResource(if (notes.isEmpty()) R.string.notes_empty else R.string.notes_no_match))
+            if (notes.isEmpty()) {
+                EmptyState(
+                    stringResource(R.string.notes_empty),
+                    actionLabel = stringResource(R.string.empty_add_note),
+                    onAction = LocalQuickAdd.current
+                )
+            } else {
+                MutedText(stringResource(R.string.notes_no_match))
+            }
         }
         return
     }
