@@ -288,6 +288,7 @@ class WritesCollaborator:
         self._locks = locks
         self._sync = sync
         self._idempotency_ttl = idempotency_ttl
+        self._review_lock = asyncio.Lock()
 
     # --- row-write helpers ---------------------------------------------
 
@@ -687,6 +688,16 @@ class WritesCollaborator:
         await self._write_local_row(merged)
 
     async def revert_change(self, change_id: int) -> None:
+        """Undo one logged change; reviews run one at a time so a change is never applied twice."""
+        async with self._review_lock:
+            await self._revert_change(change_id)
+
+    async def accept_change(self, change_id: int) -> None:
+        """Mark an agent's change as seen and kept."""
+        async with self._review_lock:
+            await self._accept_change(change_id)
+
+    async def _revert_change(self, change_id: int) -> None:
         """Undo one logged change by restoring the values it replaced.
 
         Refused when the item no longer holds the values the change produced (someone edited it
@@ -714,8 +725,7 @@ class WritesCollaborator:
             await self._apply_inverse(item_id, diff)
         await self._cache.mark_change_reviewed(change_id, "reverted")
 
-    async def accept_change(self, change_id: int) -> None:
-        """Mark an agent's change as seen and kept."""
+    async def _accept_change(self, change_id: int) -> None:
         change = await self._cache.get_change(change_id)
         if change is None:
             raise NotFoundError(f"change not found: {change_id}")
