@@ -1388,3 +1388,41 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     padding-inline: 6px;
   }
 }
+
+/* --- legacy settings pages -----------------------------------------------------------------
+   Access control, API keys, master key and the save result pages were written against the
+   older stylesheet. Inside .legacy-page its token names resolve to the current theme, so those
+   pages follow light/dark and the type scale without a second palette. The legacy names for
+   backgrounds (--ink-0..3) collide with ds text tokens, so text reads the --ds-* copies. */
+:root { --ds-ink-2: var(--ink-2); --ds-ink-3: var(--ink-3); }
+.legacy-page {
+  --font-display: var(--font-ui);
+  --font-body: var(--font-ui);
+  --fs-caption: 12px;
+  --fs-heading: 20px;
+  --reveal: var(--ease);
+  --ink-0: var(--bg);
+  --ink-1: var(--surface);
+  --ink-2: var(--sidebar);
+  --ink-3: var(--selected);
+  --rule: var(--line);
+  --rule-bright: var(--line-strong);
+  --text-0: var(--ink);
+  --text-1: var(--ds-ink-2);
+  --text-2: var(--ds-ink-3);
+  --text-3: var(--ds-ink-3);
+  --amber: var(--ds-ink-2);
+  --amber-dim: var(--ds-ink-3);
+  --cyan: var(--ds-ink-2);
+  --red: var(--signal);
+  --green: var(--positive);
+  --chip-error-bg: var(--signal-soft);
+  --chip-local-bg: var(--selected);
+  --bg-1: var(--surface);
+  --bg-2: var(--sidebar);
+  max-width: 980px;
+  margin: 0 auto;
+  color: var(--ink);
+  font-family: var(--font-ui);
+}
+.legacy-page code { overflow-wrap: anywhere; }

@@ -487,8 +487,10 @@ def create_app(
     # schemes collapse to an empty string. Templates render `{{ url|safe_url }}`
     # into href attributes to close XSS via `javascript:foo()`.
     from notesmcp.services.markdown import safe_url
+    from notesmcp.web.pages._render import ASSET_VERSION
 
     app.state.templates.env.filters["safe_url"] = safe_url
+    app.state.templates.env.globals["asset_v"] = ASSET_VERSION
     from notesmcp.services.dates import format_human_date
 
     display_tz = app.state.settings.display_timezone

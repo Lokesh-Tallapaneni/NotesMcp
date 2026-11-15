@@ -1,6 +1,9 @@
-{% extends "base.html" %}
+{% extends "shell.html" %}
+{% set nav = "settings" %}
+{% set view_title = "Settings" %}
 {% block title %}Save failed — NotesMCP{% endblock %}
 {% block content %}
+<div class="legacy-page">
 <style>
 .status-strip{
   display:flex;flex-direction:column;
@@ -8,8 +11,6 @@
   border:1px solid var(--red);
   background:var(--ink-1);
   margin:40px 0 24px;
-  opacity:0;transform:translateY(8px);
-  animation:sectionIn .55s var(--reveal) forwards;
 }
 .status-strip__head{
   display:flex;align-items:center;gap:14px;
@@ -96,5 +97,6 @@
     <span>no rollback needed</span>
     <a href="/settings">← back to settings</a>
   </div>
+</div>
 </div>
 {% endblock %}

@@ -1,6 +1,9 @@
-{% extends "base.html" %}
+{% extends "shell.html" %}
+{% set nav = "settings" %}
+{% set view_title = "Settings" %}
 {% block title %}Saved — NotesMCP{% endblock %}
 {% block content %}
+<div class="legacy-page">
 <style>
 .commit-strip{
   display:flex;flex-direction:column;
@@ -8,8 +11,6 @@
   border:1px solid var(--green);
   background:var(--ink-1);
   margin:40px 0 24px;
-  opacity:0;transform:translateY(8px);
-  animation:sectionIn .55s var(--reveal) forwards;
 }
 .commit-strip__head{
   display:flex;align-items:center;gap:14px;
@@ -130,7 +131,6 @@
   color:var(--ink-0);
   border-color:var(--amber);
   border-bottom-color:var(--amber);
-  box-shadow:0 0 14px rgba(247,181,0,.35);
 }
 </style>
 
@@ -163,5 +163,6 @@
     <span>you can configure another source</span>
     <a class="primary" href="/settings">← back to settings</a>
   </div>
+</div>
 </div>
 {% endblock %}
