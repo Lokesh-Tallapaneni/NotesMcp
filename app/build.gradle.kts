@@ -108,6 +108,8 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.biometric)
+    // biometric 1.1.0 brings fragment 1.2.5, which rejects Activity Result request codes (file picker, permissions).
+    implementation(libs.androidx.fragment)
     implementation(libs.okhttp)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
