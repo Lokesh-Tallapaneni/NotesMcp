@@ -1,11 +1,19 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.domain.model.NavCounts
@@ -16,6 +24,7 @@ import app.notesmcp.android.ui.navigation.AppShell
 import app.notesmcp.android.ui.navigation.Destination
 import app.notesmcp.android.ui.navigation.ShellState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,22 +42,27 @@ class ShellTest {
         destination: Destination = Destination.TASKS,
         connection: ConnectionState = ConnectionState.ONLINE,
         keyRejected: Boolean = false,
-        counts: NavCounts? = NavCounts(inbox = 1, tasks = 23, notes = 2, today = 4, sourcesAttention = 0)
+        counts: NavCounts? = NavCounts(inbox = 1, tasks = 23, notes = 2, today = 4, sourcesAttention = 0),
+        sideInsets: WindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp)
     ) = rule.setContent {
         AppTheme(dark = false, reduceMotion = true) {
             AppShell(
                 state = ShellState(destination, counts, connection, keyRejected),
                 onSelect = { selected += it },
                 onSignIn = { signIns++ },
-                windowSize = size
+                windowSize = size,
+                onQuickAdd = {},
+                sideInsets = sideInsets
             ) { AppText("content") }
         }
     }
 
     @Test
-    fun compactBarShowsTheFourMainDestinationsAndMenu() {
+    fun compactBarShowsTheMainDestinationsMapAndMenu() {
         shell(WindowSize.COMPACT)
-        listOf("Today", "Inbox", "Tasks", "Notes", "Menu").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+        listOf("Today", "Inbox", "Tasks", "Notes", "Map", "Menu").forEach {
+            rule.onNodeWithText(it).assertIsDisplayed()
+        }
         rule.onNodeWithText("content").assertIsDisplayed()
     }
 
@@ -58,6 +72,35 @@ class ShellTest {
         rule.onNodeWithText("Menu").performClick()
         listOf("Upcoming", "Projects", "Tags", "Activity", "Agents", "Sources", "Archive", "Search", "Settings")
             .forEach { rule.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+    }
+
+    private val cutout = WindowInsets(left = 48.dp, top = 0.dp, right = 48.dp, bottom = 0.dp)
+
+    @Test
+    fun contentAndThePlusButtonStayClearOfASideCutout() {
+        shell(WindowSize.COMPACT, sideInsets = cutout)
+        val root = rule.onRoot().getUnclippedBoundsInRoot()
+        val content = rule.onNodeWithText("content").getUnclippedBoundsInRoot()
+        val plus = rule.onNodeWithContentDescription("New item").getUnclippedBoundsInRoot()
+        assertTrue("content starts after the left cutout", content.left >= 48.dp)
+        assertTrue("the + button ends before the right cutout", plus.right <= root.width - 48.dp)
+    }
+
+    @Test
+    fun withoutAnyInsetsTheContentStartsAtTheEdge() {
+        shell(WindowSize.COMPACT)
+        val root = rule.onRoot().getUnclippedBoundsInRoot()
+        val content = rule.onNodeWithText("content").getUnclippedBoundsInRoot()
+        val plus = rule.onNodeWithContentDescription("New item").getUnclippedBoundsInRoot()
+        assertTrue(content.left < 48.dp)
+        assertTrue(plus.right > root.width - 48.dp)
+    }
+
+    @Test
+    fun theMapIsOnTheBarSoTheMenuDoesNotRepeatIt() {
+        shell(WindowSize.COMPACT)
+        rule.onNodeWithText("Menu").performClick()
+        rule.onAllNodesWithText("Map").assertCountEquals(1)
     }
 
     @Test

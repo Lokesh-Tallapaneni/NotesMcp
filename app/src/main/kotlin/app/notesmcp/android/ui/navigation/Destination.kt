@@ -13,7 +13,7 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int, va
     UPCOMING(R.string.nav_upcoming, R.drawable.ic_upcoming),
     PROJECTS(R.string.nav_projects, R.drawable.ic_projects),
     TREE(R.string.nav_tree, R.drawable.ic_tree),
-    MAP(R.string.nav_map, R.drawable.ic_map),
+    MAP(R.string.nav_map, R.drawable.ic_map, onPhoneBar = true),
     INSIGHTS(R.string.nav_insights, R.drawable.ic_insights),
     TAGS(R.string.nav_tags, R.drawable.ic_tags),
     ACTIVITY(R.string.nav_activity, R.drawable.ic_activity),

@@ -4,9 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -54,6 +59,7 @@ fun AppShell(
     modifier: Modifier = Modifier,
     windowSize: WindowSize = currentWindowSize(),
     onQuickAdd: (() -> Unit)? = null,
+    sideInsets: WindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     content: @Composable () -> Unit
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
@@ -82,7 +88,7 @@ fun AppShell(
         }
     }
     CompositionLocalProvider(LocalSheetTracker provides sheets) {
-        Box(modifier.fillMaxSize().background(AppTheme.colors.bg)) {
+        Box(modifier.fillMaxSize().background(AppTheme.colors.bg).windowInsetsPadding(sideInsets)) {
             when (windowSize) {
                 WindowSize.COMPACT -> Column(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f)) { body() }
