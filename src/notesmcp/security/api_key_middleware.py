@@ -57,12 +57,15 @@ _MCP_PREFIX: Final[str] = "/mcp/"
 
 
 _METRICS_PATH: Final[str] = "/metrics"
+# The generated API description lists every route and parameter; it is gated like the API itself.
+_DOC_PATHS: Final[frozenset[str]] = frozenset({"/openapi.json", "/docs", "/redoc"})
 
 
 def _is_gated_path(path: str) -> bool:
     return (
         path.startswith(_API_PREFIX)
         or path in {_MCP_EXACT, _METRICS_PATH}
+        or path in _DOC_PATHS
         or path.startswith(_MCP_PREFIX)
     )
 
