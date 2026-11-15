@@ -149,7 +149,7 @@ private fun Steps(state: ConnectUiState) {
 @Composable
 private fun InsecureOverride(checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-        AppCheckbox(checked, onChange)
+        AppCheckbox(checked, onChange, label = stringResource(R.string.connect_allow_http))
         AppText(stringResource(R.string.connect_allow_http), modifier = Modifier.weight(1f))
     }
 }

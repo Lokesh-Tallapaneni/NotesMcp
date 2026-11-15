@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -47,7 +51,8 @@ fun AppSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    label: String? = null
 ) {
     val colors = AppTheme.colors
     val track by animateColorAsState(if (checked) colors.ink else colors.lineStrong, Motion.feedback(), label = "track")
@@ -57,7 +62,14 @@ fun AppSwitch(
         animationSpec = Motion.movement(reduced = AppTheme.reduceMotion),
         label = "knob"
     )
-    TouchTarget({ onCheckedChange(!checked) }, modifier, enabled, Role.Switch) {
+    TouchTarget(
+        { onCheckedChange(!checked) },
+        modifier,
+        enabled,
+        Role.Switch,
+        toggleState = ToggleableState(checked),
+        description = label
+    ) {
         Box(
             Modifier
                 .disabledLook(enabled)
@@ -76,17 +88,25 @@ fun AppSwitch(
     }
 }
 
-/** Square checkbox with a drawn tick. */
+/** Square checkbox with a drawn tick. [label] is what TalkBack reads for it, with checked or not checked. */
 @Composable
 fun AppCheckbox(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    label: String? = null
 ) {
     val colors = AppTheme.colors
     val fill by animateColorAsState(if (checked) colors.ink else colors.surface, Motion.feedback(), label = "box")
-    TouchTarget({ onCheckedChange(!checked) }, modifier, enabled, Role.Checkbox) {
+    TouchTarget(
+        { onCheckedChange(!checked) },
+        modifier,
+        enabled,
+        Role.Checkbox,
+        toggleState = ToggleableState(checked),
+        description = label
+    ) {
         Box(
             Modifier
                 .disabledLook(enabled)
@@ -101,16 +121,17 @@ fun AppCheckbox(
     }
 }
 
-/** Round radio button. */
+/** Round radio button. [label] is what TalkBack reads for it, with selected or not selected. */
 @Composable
 fun AppRadio(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    label: String? = null
 ) {
     val colors = AppTheme.colors
-    TouchTarget(onClick, modifier, enabled, Role.RadioButton) {
+    TouchTarget(onClick, modifier, enabled, Role.RadioButton, selected = selected, description = label) {
         Box(
             Modifier
                 .disabledLook(enabled)
@@ -168,7 +189,7 @@ fun AppTextField(
                     Modifier
                         .disabledLook(enabled)
                         .fillMaxWidth()
-                        .height(if (singleLine) Sizes.control else Sizes.control * 3)
+                        .heightIn(min = if (singleLine) Sizes.control else Sizes.control * 3)
                         .clip(Radii.control)
                         .background(colors.surface)
                         .border(if (focused) Sizes.focusRing else Sizes.hairline, borderColor, Radii.control)
@@ -179,7 +200,11 @@ fun AppTextField(
                     inner()
                 }
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().semantics {
+                // TalkBack reads the label with the text, and the error as a field error.
+                (label ?: placeholder.ifBlank { null })?.let { contentDescription = it }
+                error?.let { error(it) }
+            }
         )
         if (error != null) AppText(error, style = AppTheme.type.secondary, color = colors.signal)
     }

@@ -18,8 +18,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -61,6 +65,9 @@ fun TouchTarget(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     onLongClick: (() -> Unit)? = null,
     onLongClickLabel: String? = null,
+    toggleState: ToggleableState? = null,
+    selected: Boolean? = null,
+    description: String? = null,
     content: @Composable () -> Unit
 ) {
     Box(
@@ -76,7 +83,12 @@ fun TouchTarget(
                 onLongClick = onLongClick,
                 onLongClickLabel = onLongClickLabel
             )
-            .semantics { if (!enabled) disabled() },
+            .semantics {
+                if (!enabled) disabled()
+                toggleState?.let { toggleableState = it }
+                selected?.let { this.selected = it }
+                description?.let { contentDescription = it }
+            },
         contentAlignment = Alignment.Center
     ) { content() }
 }

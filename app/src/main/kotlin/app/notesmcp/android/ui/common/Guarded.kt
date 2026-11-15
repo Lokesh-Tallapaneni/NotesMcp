@@ -22,13 +22,18 @@ fun Guarded(available: Boolean, onTapUnavailable: () -> Unit, content: @Composab
         return
     }
     val reason = stringResource(R.string.a11y_unavailable)
+    val explain = stringResource(R.string.a11y_explain_unavailable)
     Box(Modifier.semantics(mergeDescendants = true) { stateDescription = reason }) {
         content()
         // A dimmed button swallows taps, so this layer on top carries the tap that explains why.
         Box(
             Modifier
                 .matchParentSize()
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = explain
+                ) {
                     onTapUnavailable()
                 }
         )

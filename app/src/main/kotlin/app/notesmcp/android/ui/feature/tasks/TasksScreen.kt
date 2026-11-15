@@ -280,14 +280,22 @@ private fun Controls(
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppText(stringResource(R.string.tasks_show_done), modifier = Modifier.weight(1f))
-            AppSwitch(state.query.showDone, { onEvent(TasksUiEvent.ShowDoneChanged(it)) })
+            AppSwitch(
+                state.query.showDone,
+                { onEvent(TasksUiEvent.ShowDoneChanged(it)) },
+                label = stringResource(R.string.tasks_show_done)
+            )
         }
         Row(
             Modifier.fillMaxWidth().padding(top = Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppText(stringResource(R.string.tasks_assigned_to_me), modifier = Modifier.weight(1f))
-            AppSwitch(state.query.mine, { onEvent(TasksUiEvent.MineChanged(it)) })
+            AppSwitch(
+                state.query.mine,
+                { onEvent(TasksUiEvent.MineChanged(it)) },
+                label = stringResource(R.string.tasks_assigned_to_me)
+            )
         }
         AppButton(
             stringResource(R.string.tasks_view_title),

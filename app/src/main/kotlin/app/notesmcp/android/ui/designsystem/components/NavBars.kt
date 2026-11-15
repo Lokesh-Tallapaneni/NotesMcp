@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -168,7 +169,7 @@ private fun SidebarRow(entry: NavEntry, selected: Boolean, onClick: () -> Unit) 
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(Sizes.control)
+                .heightIn(min = Sizes.control)
                 .clip(Radii.control)
                 .background(if (selected) colors.selected else colors.sidebar)
                 .padding(horizontal = Spacing.sm),

@@ -193,6 +193,6 @@ private fun SwitchRow(label: String, hint: String, checked: Boolean, enabled: Bo
             AppText(label)
             AppText(hint, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
         }
-        AppSwitch(checked, onChange, enabled = enabled)
+        AppSwitch(checked, onChange, enabled = enabled, label = label)
     }
 }

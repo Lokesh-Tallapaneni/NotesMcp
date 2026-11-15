@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -72,10 +73,12 @@ fun Chip(
         label = "chipFill"
     )
     val text = if (selected || pressed) colors.onInk else colors.ink
+    // The count sits on ink when selected, where the quiet grey would be unreadable.
+    val trailingColor = if (selected || pressed) colors.onInk else colors.ink3
     val body: @Composable () -> Unit = {
         Row(
             modifier = Modifier
-                .height(Sizes.touchTarget - 16.dp)
+                .heightIn(min = Sizes.touchTarget - 16.dp)
                 .clip(Radii.control)
                 .background(fill)
                 .border(Sizes.hairline, colors.lineCtl, Radii.control)
@@ -84,7 +87,7 @@ fun Chip(
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppText(label, style = AppTheme.type.secondary, color = text, maxLines = 1)
-            if (trailing != null) AppText(trailing, style = AppTheme.type.secondary, color = colors.ink3)
+            if (trailing != null) AppText(trailing, style = AppTheme.type.secondary, color = trailingColor)
         }
     }
     if (onClick ==

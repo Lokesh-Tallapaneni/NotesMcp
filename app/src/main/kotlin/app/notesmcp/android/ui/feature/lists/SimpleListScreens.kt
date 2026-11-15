@@ -384,7 +384,8 @@ private fun RuleRow(rule: AgentRule, state: CatalogUiState, onCatalog: (CatalogE
             AppSwitch(
                 checked = rule.enabled,
                 onCheckedChange = { onCatalog(CatalogEvent.Run(CatalogAction.SetRule(rule.rule, it))) },
-                enabled = state.adminAvailable
+                enabled = state.adminAvailable,
+                label = rule.label
             )
         }
     }

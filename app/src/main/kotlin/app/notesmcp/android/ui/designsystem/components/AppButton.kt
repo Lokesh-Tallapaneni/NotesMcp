@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -71,7 +71,7 @@ fun AppButton(
             modifier = Modifier
                 .pressOffset(pressed)
                 .disabledLook(enabled && !loading)
-                .height(Sizes.control)
+                .heightIn(min = Sizes.control)
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .defaultMinSize(minWidth = 64.dp)
                 .focusRing(source, Radii.control)
