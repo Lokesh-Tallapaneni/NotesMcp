@@ -21,6 +21,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import require_when
 from notesmcp.core.ids import as_item_id, as_project_id
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
+from notesmcp.security.scope import require_scope
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.item_updates import parse_expected, update_item_fields
@@ -406,6 +407,7 @@ async def update_item(
     order so the returned item reflects every mutation; each delegates to the
     existing service method, so there is no duplicated business logic.
     """
+    require_scope("write")  # an edit that names no field would otherwise reach no guarded call
     item = await update_item_fields(
         svc,
         item_id,

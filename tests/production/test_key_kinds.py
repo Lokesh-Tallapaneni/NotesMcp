@@ -197,3 +197,25 @@ async def test_upgrading_marks_old_keys_as_agents_and_old_changes_by_the_old_rul
         assert await upgraded.count_unreviewed_changes() == 2
     finally:
         await upgraded.close()
+
+
+def test_a_read_key_cannot_send_an_edit_even_when_it_names_no_field(client: TestClient) -> None:  # noqa: F811
+    made = client.post("/api/v1/items", json={"title": "t", "is_task": True}, headers=HEADERS)
+    item = str(made.json()["id"])
+    viewer = _key(client, "person", scope="read", label="viewer")
+    assert client.patch(f"/api/v1/items/{item}", json={}, headers=viewer).status_code == 403
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": "x"}, headers=viewer).status_code
+        == 403
+    )
+
+
+def test_a_write_key_can_still_send_an_edit(client: TestClient) -> None:  # noqa: F811
+    made = client.post("/api/v1/items", json={"title": "t", "is_task": True}, headers=HEADERS)
+    item = str(made.json()["id"])
+    editor = _key(client, "person", scope="write", label="editor")
+    assert client.patch(f"/api/v1/items/{item}", json={}, headers=editor).status_code == 200
+    assert (
+        client.patch(f"/api/v1/items/{item}", json={"title": "x"}, headers=editor).status_code
+        == 200
+    )
