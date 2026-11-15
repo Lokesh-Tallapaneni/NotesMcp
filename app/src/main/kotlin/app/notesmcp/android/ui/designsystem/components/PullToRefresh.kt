@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,11 +28,13 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val TRIGGER_DISTANCE = 72.dp
@@ -40,6 +44,8 @@ private const val SPIN_MS = 900
 private const val FULL_TURN = 360f
 private const val ARC_SWEEP = 270f
 private const val SETTLE_MS = 180
+
+const val REFRESH_RING_TAG = "refresh-ring"
 
 /**
  * Pull down on a scrolled-to-top list to refresh it. A ring follows the finger and spins while [refreshing].
@@ -56,6 +62,7 @@ fun PullToRefreshBox(
     val trigger = with(LocalDensity.current) { TRIGGER_DISTANCE.toPx() }
     val pull = remember { Animatable(0f) }
     val reduce = AppTheme.reduceMotion
+    val refreshingNow by rememberUpdatedState(refreshing)
 
     LaunchedEffect(refreshing) {
         pull.animateTo(if (refreshing) trigger else 0f, tween(SETTLE_MS))
@@ -81,6 +88,11 @@ fun PullToRefreshBox(
                     pull.value >= trigger
                 ) {
                     onRefresh()
+                    // A refresh that fails before `refreshing` ever turns on would leave the ring held open.
+                    scope.launch {
+                        delay(SETTLE_MS.toLong())
+                        if (!refreshingNow) pull.animateTo(0f, tween(SETTLE_MS))
+                    }
                 } else if (!refreshing) {
                     pull.animateTo(0f, tween(SETTLE_MS))
                 }
@@ -102,6 +114,7 @@ fun PullToRefreshBox(
                 progress = (pull.value / trigger).coerceIn(0f, 1f),
                 spinning = refreshing,
                 modifier = Modifier
+                    .testTag(REFRESH_RING_TAG)
                     .align(Alignment.TopCenter)
                     .offset {
                         IntOffset(0, (pull.value.coerceAtMost(trigger) / 2 - INDICATOR_SIZE.toPx() / 2).roundToInt())
