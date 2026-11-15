@@ -316,6 +316,8 @@ class HealthResponse(BaseModel):
     database: str
     sources: dict[str, str]
     not_configured: list[str]
+    # How long a create's idempotency key is remembered; clients may resend within this window.
+    idempotency_ttl_days: int | None = None
 
 
 class SummaryRowResponse(BaseModel):

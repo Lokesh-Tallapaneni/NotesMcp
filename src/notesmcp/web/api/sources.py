@@ -83,7 +83,8 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 )
 async def health(agg: _Agg) -> HealthResponse:
     """Database and per-source health."""
-    return HealthResponse(**asdict(await service.health_report(agg)))
+    report = asdict(await service.health_report(agg))
+    return HealthResponse(**report, idempotency_ttl_days=agg.settings.idempotency_ttl_days)
 
 
 @router.get("/backend-status")
