@@ -71,3 +71,39 @@ def test_words_resolve_against_the_local_day() -> None:
 def test_today_in_words_is_the_local_date() -> None:
     out = parse_when("today", day=IST_AFTER_MIDNIGHT)
     assert out is not None and out.date().isoformat() == "2026-11-14"
+
+
+import pytest as _pytest  # noqa: E402
+
+from notesmcp.core.clock import LocalDay  # noqa: E402
+from notesmcp.core.dates import parse_when as _parse  # noqa: E402
+
+
+class _FixedClock:
+    """Sunday 15 November 2026, noon UTC."""
+
+    def __call__(self):  # type: ignore[no-untyped-def]
+        from datetime import UTC, datetime
+
+        return datetime(2026, 11, 15, 12, 0, tzinfo=UTC)
+
+
+@_pytest.mark.parametrize(
+    "text",
+    ["friday", "next friday", "this friday", "Next Friday", "next FRIDAY"],
+)
+def test_a_weekday_with_next_or_this_means_the_upcoming_one(text: str) -> None:
+    when = _parse(text, day=LocalDay(clock=_FixedClock()))
+    assert when is not None and when.date().isoformat() == "2026-11-20"
+
+
+@_pytest.mark.parametrize("text", ["next fridayish", "nextfriday", "next", "next someday"])
+def test_text_that_only_looks_like_it_is_still_refused(text: str) -> None:
+    with _pytest.raises(ValueError):
+        _parse(text, day=LocalDay(clock=_FixedClock()))
+
+
+def test_other_phrases_and_dates_still_read_as_before() -> None:
+    day = LocalDay(clock=_FixedClock())
+    assert _parse("tomorrow 9am", day=day).date().isoformat() == "2026-11-16"  # type: ignore[union-attr]
+    assert _parse("2026-12-01", day=day).date().isoformat() == "2026-12-01"  # type: ignore[union-attr]

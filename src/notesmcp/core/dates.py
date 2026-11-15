@@ -9,6 +9,7 @@ unaffected.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
 import dateparser
@@ -39,6 +40,13 @@ def parse_when(
         raise ValidationError(field=field, reason="must be ISO 8601 or natural language") from error
 
 
+# dateparser reads a bare weekday ("friday") but not "next friday" or "this friday".
+_NEXT_WEEKDAY = re.compile(
+    r"^(?:next|this)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+    re.IGNORECASE,
+)
+
+
 def _read_when(value: str, day: LocalDay) -> datetime:
     # Try ISO first — cheap and unambiguous.
     try:
@@ -46,6 +54,7 @@ def _read_when(value: str, day: LocalDay) -> datetime:
         return out if out.tzinfo else out.replace(tzinfo=day.zone)
     except ValueError:
         pass
+    value = _NEXT_WEEKDAY.sub(r"\1", value.strip())  # the upcoming such day, as a bare name reads
     settings: dict[str, object] = {
         "RETURN_AS_TIMEZONE_AWARE": True,
         "TIMEZONE": day.zone_name,
