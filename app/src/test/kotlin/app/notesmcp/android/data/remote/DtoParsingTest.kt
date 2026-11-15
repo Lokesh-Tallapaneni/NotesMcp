@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.remote
 
+import app.notesmcp.android.data.mapper.toSyncedItem
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
@@ -111,5 +112,22 @@ class DtoParsingTest {
         val change = ApiClient.defaultJson.decodeFromString(InboxDto.serializer(), json).changes.single()
         assertEquals("Plan", change.itemTitle)
         assertEquals("local", change.source)
+    }
+
+    @Test
+    fun `a task that was finished while snoozed stays done when it comes back in the woken list`() {
+        val json = """{"date":"2026-11-15","back_from_snooze":[
+            {"id":"a","title":"Finished while snoozed","source":"local","done":true},
+            {"id":"b","title":"Still open","source":"local","done":false}]}"""
+        val today = ApiClient.defaultJson.decodeFromString(TodayDto.serializer(), json)
+        val synced = today.backFromSnooze.map { it.toSyncedItem(1L).item.done }
+        assertEquals(listOf(true, false), synced)
+    }
+
+    @Test
+    fun `an older server that sends no done flag is read as not done, as before`() {
+        val json = """{"date":"2026-11-15","back_from_snooze":[{"id":"a","title":"Old shape","source":"local"}]}"""
+        val today = ApiClient.defaultJson.decodeFromString(TodayDto.serializer(), json)
+        assertEquals(false, today.backFromSnooze.single().toSyncedItem(1L).item.done)
     }
 }
