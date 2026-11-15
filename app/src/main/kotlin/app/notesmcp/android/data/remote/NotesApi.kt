@@ -267,21 +267,9 @@ class NotesApi(private val client: ApiClient) {
     suspend fun savedViews(): AppResult<SavedViewsDto> =
         client.get("api/v1/saved-views", strategy = SavedViewsDto.serializer())
 
-    /** [state] values are strings except `showDone`, which the server stores as a boolean. */
-    suspend fun createSavedView(name: String, state: Map<String, String>): AppResult<Unit> {
-        val body = buildJsonObject {
-            put("name", name)
-            put(
-                "state",
-                buildJsonObject {
-                    state.forEach { (key, value) ->
-                        if (key == "showDone") put(key, value == "true") else put(key, value)
-                    }
-                }
-            )
-        }
-        return client.post("api/v1/saved-views", body.toString(), strategy = JsonElement.serializer()).map { }
-    }
+    /** [state] values are strings except the two switches, which the server stores as booleans. */
+    suspend fun createSavedView(name: String, state: Map<String, String>): AppResult<Unit> =
+        client.post("api/v1/saved-views", savedViewBody(name, state), strategy = JsonElement.serializer()).map { }
 
     suspend fun deleteSavedView(id: String): AppResult<Unit> =
         client.delete("api/v1/saved-views/$id", JsonElement.serializer()).map { }
@@ -336,3 +324,18 @@ class NotesApi(private val client: ApiClient) {
         const val SEARCH_PAGE = 50
     }
 }
+
+private val SWITCH_KEYS = setOf("showDone", "mine")
+
+/** The request body for a new saved view; the server refuses a switch sent as text. */
+internal fun savedViewBody(name: String, state: Map<String, String>): String = buildJsonObject {
+    put("name", name)
+    put(
+        "state",
+        buildJsonObject {
+            state.forEach { (key, value) ->
+                if (key in SWITCH_KEYS) put(key, value == "true") else put(key, value)
+            }
+        }
+    )
+}.toString()
