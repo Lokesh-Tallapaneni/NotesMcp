@@ -4,6 +4,7 @@ import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import java.time.LocalDate
+import java.time.ZoneId
 
 /** Open tasks with a due date, split into overdue, one group per coming day, and later. */
 data class Upcoming(
@@ -17,9 +18,13 @@ data class Upcoming(
 private const val WINDOW_DAYS = 14L
 
 object UpcomingGroups {
-    /** [today] is the server's day. Done tasks and tasks without a readable due date are left out. */
-    fun group(tasks: List<TaskSummary>, today: LocalDate): Upcoming {
-        val dated = tasks.filter { !it.done }.mapNotNull { task -> dueDay(task.dueAt)?.let { it to task } }
+    /**
+     * [today] is the server's day, read in [zone] when given. Done tasks and tasks without a readable due date
+     * are left out.
+     */
+    fun group(tasks: List<TaskSummary>, today: LocalDate, zone: ZoneId? = null): Upcoming {
+        val dated = tasks.filter { !it.done }
+            .mapNotNull { task -> dueDay(task.dueAt, zone)?.let { it to task } }
         val overdue = dated.filter { (day, task) -> task.status == TaskStatus.OVERDUE || day.isBefore(today) }
             .map { it.second }
         val rest = dated.filter { (day, task) -> task.status != TaskStatus.OVERDUE && !day.isBefore(today) }
@@ -29,6 +34,6 @@ object UpcomingGroups {
             .toSortedMap()
             .map { (day, list) -> day to list }
         val later = rest.filter { (day, _) -> !day.isBefore(limit) }.sortedBy { it.first }.map { it.second }
-        return Upcoming(overdue.sortedBy { dueDay(it.dueAt) }, days, later)
+        return Upcoming(overdue.sortedBy { dueDay(it.dueAt, zone) }, days, later)
     }
 }

@@ -311,7 +311,9 @@ private fun TopLevelScreen(
                 "upcoming",
                 scope,
                 container,
-                container.taskRepository.asResource().mapValue { UpcomingGroups.group(it, serverToday) }
+                container.taskRepository.asResource().mapValue {
+                    UpcomingGroups.group(it, serverToday, ServerDay.zoneOf(account.serverTimezone))
+                }
             ),
             openItem
         )

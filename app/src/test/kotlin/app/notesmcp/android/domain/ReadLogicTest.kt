@@ -142,6 +142,17 @@ class ReadLogicTest {
         assertEquals(listOf("late"), upcoming.overdue.map { it.id })
     }
 
+    @Test
+    fun `upcoming reads a due time in the servers zone, so near midnight it agrees with the server`() {
+        val india = java.time.ZoneId.of("Asia/Kolkata")
+        // 20:00 on the 12th in New York is 06:30 on the 13th in India, which is today there.
+        val tasks = listOf(task("edge", dueAt = "2026-11-12T20:00:00-05:00"))
+        assertEquals(listOf("edge"), UpcomingGroups.group(tasks, today.minusDays(0), null).overdue.map { it.id })
+        val inIndia = UpcomingGroups.group(tasks, today, india)
+        assertTrue(inIndia.overdue.isEmpty())
+        assertEquals(listOf(today), inIndia.days.map { it.first })
+    }
+
     // ---- Markdown
     @Test
     fun `markdown blocks`() {
