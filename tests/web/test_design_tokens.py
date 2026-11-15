@@ -92,3 +92,27 @@ def test_type_scale_matches_the_board(selector: str, size: str, line: str) -> No
 def test_body_text_is_13_over_20_in_the_ui_font() -> None:
     body = CSS[CSS.index("body.v3 {") : CSS.index("}", CSS.index("body.v3 {"))]
     assert "font: 400 13px/20px var(--font-ui)" in body
+
+
+def _luminance(hex_colour: str) -> float:
+    channels = [int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(a: str, b: str) -> float:
+    high, low = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+@pytest.mark.parametrize(("theme", "tokens"), [("light", LIGHT), ("dark", DARK)])
+def test_waiting_chips_are_readable_in_both_themes(theme: str, tokens: dict[str, str]) -> None:
+    assert "--wait-soft" in tokens, f"--wait-soft is missing from the {theme} theme"
+    assert _contrast(tokens["--ink"], tokens["--wait-soft"]) >= 4.5
+
+
+@pytest.mark.parametrize(("theme", "tokens"), [("light", LIGHT), ("dark", DARK)])
+def test_every_soft_background_keeps_body_text_readable(theme: str, tokens: dict[str, str]) -> None:
+    for name, value in tokens.items():
+        if name.endswith("-soft") and value.startswith("#"):
+            assert _contrast(tokens["--ink"], value) >= 4.5, f"{name} in {theme}"
