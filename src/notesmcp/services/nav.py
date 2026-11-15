@@ -19,9 +19,13 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
     today = day.today()
     start = day.start_of(today)
     tomorrow = day.start_of(today + timedelta(days=1))
-    tasks = await agg.cache.count_items(is_task=True, done=False, include_archived=False)
-    notes = await agg.cache.count_items(is_task=False, include_archived=False)
-    due_today = await agg.cache.count_item_rows(is_task=True, done=False, due_before=tomorrow)
+    # Each badge counts through the same filters as the list it opens: the Tasks and Today pages
+    # list snoozed tasks, the Notes list hides snoozed notes, and none show archived projects.
+    tasks = await agg.cache.count_item_rows(is_task=True, done=False, include_snoozed=True)
+    notes = await agg.cache.count_item_rows(is_task=False)
+    due_today = await agg.cache.count_item_rows(
+        is_task=True, done=False, due_before=tomorrow, include_snoozed=True
+    )
     sources = [
         {
             "name": c.name,
