@@ -762,7 +762,11 @@ class WritesCollaborator:
             unresolved: list[ItemId] = []
             for bid in await self._cache.list_blockers(item_id=str(item_id)):
                 blocker_row = await self._cache.get_item_row(bid)
-                if blocker_row is not None and not bool(blocker_row["done"]):
+                if (
+                    blocker_row is not None
+                    and not bool(blocker_row["done"])
+                    and not bool(blocker_row["archived"])
+                ):
                     unresolved.append(ItemId(bid))
             if unresolved:
                 raise BlockedByDependenciesError(blocker_ids=tuple(unresolved))

@@ -91,13 +91,19 @@ class RelationshipsMixin:
         now: datetime,
         origin: str = "user",
     ) -> None:
-        """Insert a link. Raises ValueError on self-link. Idempotent on duplicates."""
+        """Insert a link. Raises ValueError on self-link. Idempotent on duplicates.
+
+        A link made on purpose (origin ``user``) takes over an existing automatic one for the
+        same pair, so a later body edit that drops the ``[[wiki link]]`` does not delete it.
+        """
         if from_item_id == to_item_id:
             raise ValueError("cannot link an item to itself")
         conn = self._require_conn()
         await conn.execute(
-            "INSERT OR IGNORE INTO item_links "
-            "(from_item_id, to_item_id, link_type, created_at, origin) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO item_links "
+            "(from_item_id, to_item_id, link_type, created_at, origin) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(from_item_id, to_item_id, link_type) "
+            "DO UPDATE SET origin = excluded.origin WHERE excluded.origin = 'user'",
             (from_item_id, to_item_id, link_type.value, now.isoformat(), origin),
         )
 
