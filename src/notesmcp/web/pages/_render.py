@@ -32,7 +32,7 @@ def _asset_version() -> str:
 
 
 class _LazyAssetVersion:
-    """Renders as the current asset version, so any template can cache-bust without a context entry."""
+    """Renders as the current asset version, so any template can cache-bust without context."""
 
     def __str__(self) -> str:
         return _asset_version()
