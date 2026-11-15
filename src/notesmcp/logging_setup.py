@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from typing import Literal
 
@@ -43,6 +44,27 @@ _RESERVED = {
     "message",
     "taskName",
 }
+
+# An API key in a URL query (a WebSocket cannot send headers, so it passes ?token=) or written out.
+_QUERY_SECRET = re.compile(r"(?i)([?&](?:token|api_key|apikey|key)=)[^&\s\"']+")
+_KEY_SECRET = re.compile(r"(nmcp_[A-Za-z0-9_-]+\.)[A-Za-z0-9_-]+")
+
+
+def redact_secrets(text: str) -> str:
+    """``text`` with any API-key secret blanked; the key prefix stays so a log can name the key."""
+    return _KEY_SECRET.sub(r"\g<1>***", _QUERY_SECRET.sub(r"\g<1>***", text))
+
+
+class _RedactSecrets(logging.Filter):
+    """Keeps keys out of every log line, whichever library wrote it (uvicorn logs URLs)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        cleaned = redact_secrets(message)
+        if cleaned != message:
+            record.msg, record.args = cleaned, None
+        return True
+
 
 # Tracks the handler we installed so re-calls replace only our own handler.
 _installed_handler: logging.Handler | None = None
@@ -72,6 +94,7 @@ def configure_logging(*, level: str = "INFO", fmt: Literal["text", "json"] = "te
     if _installed_handler is not None and _installed_handler in root.handlers:
         root.removeHandler(_installed_handler)
     handler = logging.StreamHandler(sys.stderr)
+    handler.addFilter(_RedactSecrets())
     if fmt == "json":
         handler.setFormatter(_JsonFormatter())
     else:

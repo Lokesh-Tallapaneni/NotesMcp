@@ -23,3 +23,41 @@ def test_json_format_includes_extra(capsys: pytest.CaptureFixture[str]) -> None:
     assert payload["message"] == "ping"
     assert payload["request_id"] == "r1"
     assert payload["duration_ms"] == 12
+
+
+SECRET = "S3cretValue-abc_123"
+
+
+def test_a_websocket_url_token_never_reaches_the_log(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(level="INFO", fmt="text")
+    line = (
+        f'127.0.0.1:62440 - "WebSocket /api/v1/agents/ws?token=nmcp_ab12cd34.{SECRET}" [accepted]'
+    )
+    logging.getLogger("uvicorn.error").info(line)
+    err = capsys.readouterr().err
+    assert SECRET not in err
+    assert "/api/v1/agents/ws?token=***" in err
+
+
+def test_a_key_in_a_json_log_is_redacted_too(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(level="INFO", fmt="json")
+    logging.getLogger("notesmcp.test3").info("bad key nmcp_ab12cd34.%s refused", SECRET)
+    err = capsys.readouterr().err
+    assert SECRET not in err
+    assert "nmcp_ab12cd34.***" in err
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("GET /x?a=1&token=abc&b=2", "GET /x?a=1&token=***&b=2"),
+        ("GET /x?api_key=zzz", "GET /x?api_key=***"),
+        ("GET /api/v1/items?limit=5", "GET /api/v1/items?limit=5"),
+        ("nothing secret here", "nothing secret here"),
+        ("key nmcp_pre.sec", "key nmcp_pre.***"),
+    ],
+)
+def test_redaction_changes_only_secrets(text: str, expected: str) -> None:
+    from notesmcp.logging_setup import redact_secrets
+
+    assert redact_secrets(text) == expected
