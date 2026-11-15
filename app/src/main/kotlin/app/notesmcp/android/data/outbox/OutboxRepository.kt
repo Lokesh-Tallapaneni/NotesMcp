@@ -2,6 +2,7 @@ package app.notesmcp.android.data.outbox
 
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.map
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.IdGenerator
 import app.notesmcp.android.data.local.ItemDao
@@ -261,9 +262,21 @@ class DefaultOutboxRepository(
         }
     }
 
-    /** The id of an item the server already has under this action's title, created since it was first sent. */
+    /** The id the server already has for this action (an item created since it was first sent, or the name). */
     private suspend fun findOnServer(row: OutboxEntity): AppResult<String?> {
         val since = row.firstSentAt ?: return AppResult.Success(null)
+        return when (OutboxType.valueOf(row.type)) {
+            OutboxType.CREATE_ITEM -> findItem(row, since)
+            OutboxType.CREATE_PROJECT -> findNamed(row) { name ->
+                api.projects().map { list -> list.projects.firstOrNull { sameName(it.name, name) }?.id }
+            }
+            OutboxType.CREATE_TAG -> findNamed(row) { name ->
+                api.tags().map { list -> list.tags.firstOrNull { sameName(it.name, name) }?.name }
+            }
+        }
+    }
+
+    private suspend fun findItem(row: OutboxEntity, since: Long): AppResult<String?> {
         val title = json.decodeFromString(ItemPayload.serializer(), row.payload).title
         return when (val found = api.createdAfter(Instant.ofEpochMilli(since).toString())) {
             is AppResult.Failure -> found
@@ -271,7 +284,26 @@ class DefaultOutboxRepository(
         }
     }
 
+    private suspend fun findNamed(
+        row: OutboxEntity,
+        lookup: suspend (String) -> AppResult<String?>
+    ): AppResult<String?> = lookup(json.decodeFromString(NamePayload.serializer(), row.payload).name)
+
+    /** The server keeps tag names lower-case with hyphens, so a name matches ignoring case, spaces and hyphens. */
+    private fun sameName(server: String, queued: String): Boolean = server.trim().replace(' ', '-')
+        .equals(queued.trim().replace(' ', '-'), ignoreCase = true)
+
+    /** Found on the server: an item with follow-ups still has to send them, so it goes back to the queue. */
     private suspend fun markFoundOnServer(row: OutboxEntity, serverId: String) {
+        val hasFollowUps = row.type == OutboxType.CREATE_ITEM.name &&
+            json.decodeFromString(ListSerializer(FollowUp.serializer()), row.followUps).isNotEmpty()
+        if (hasFollowUps) {
+            outbox.update(
+                row.copy(state = OutboxState.PENDING.name, serverId = serverId, lastError = null, nextAttemptAt = null)
+            )
+            kick.kick()
+            return
+        }
         transactor.run {
             outbox.update(row.copy(state = OutboxState.DONE.name, serverId = serverId, lastError = null))
             items.discardPending(row.localRef)

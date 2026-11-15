@@ -510,6 +510,57 @@ class OutboxTest {
         assertEquals(1, rows().size)
     }
 
+    @Test
+    fun checkOnAnItemFoundOnTheServerStillSendsItsFollowUps() = runBlocking {
+        repository.createItem(item("Buy milk", due = "2026-11-20T17:00:00+00:00", priority = Priority.HIGH))
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
+        processor.processAll()
+        on("/api/v1/queries/find-items", "GET") {
+            ok("""{"items":[${itemJson("FOUND", "Buy milk")}],"has_more":false}""")
+        }
+        val id = repository.actions.first().single().id
+        assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
+        val after = row()
+        assertEquals("FOUND", after.serverId)
+        assertEquals("the follow-ups are still to be sent, not dropped", OutboxState.PENDING.name, after.state)
+    }
+
+    @Test
+    fun checkWorksOnAQueuedProjectAndFindsItByName() = runBlocking {
+        repository.createProject("Launch")
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
+        on("/api/v1/projects/list") {
+            ok("""{"projects":[{"id":"PROJ1","name":"launch","created_at":"x","updated_at":"x"}],"total":1}""")
+        }
+        val id = repository.actions.first().single().id
+        assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
+        assertTrue(rows().isEmpty())
+    }
+
+    @Test
+    fun checkOnAQueuedProjectThatIsNotThereSaysSo() = runBlocking {
+        repository.createProject("Launch")
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
+        on("/api/v1/projects/list") { ok("""{"projects":[],"total":0}""") }
+        val id = repository.actions.first().single().id
+        assertEquals(CheckOutcome.NOT_FOUND, (repository.check(id) as AppResult.Success).value)
+        assertEquals(1, rows().size)
+    }
+
+    @Test
+    fun checkWorksOnAQueuedTagIgnoringCaseAndSpaces() = runBlocking {
+        repository.createTag("Work Stuff")
+        val queued = row()
+        db.outboxDao().update(queued.copy(firstSentAt = now.minus(Duration.ofHours(30)).toEpochMilli()))
+        on("/api/v1/tags/list") { ok("""{"tags":[{"name":"work-stuff","item_count":2}],"total":1}""") }
+        val id = repository.actions.first().single().id
+        assertEquals(CheckOutcome.FOUND_ON_SERVER, (repository.check(id) as AppResult.Success).value)
+        assertTrue(rows().isEmpty())
+    }
+
     // ---- projects and tags
     @Test
     fun aTaskQueuedUnderAQueuedProjectGetsTheRealProjectId() = runBlocking {
