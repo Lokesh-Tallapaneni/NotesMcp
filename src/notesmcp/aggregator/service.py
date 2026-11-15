@@ -35,7 +35,7 @@ from notesmcp.aggregator.sync import SyncCollaborator
 from notesmcp.aggregator.views import AgentContext, AgentContextCounts, ViewsCollaborator
 from notesmcp.aggregator.writes import WritesCollaborator
 from notesmcp.core.clock import Clock, LocalDay, load_zone, utc_now
-from notesmcp.core.errors import AdapterError, NotConfiguredError, NotFoundError, ValidationError
+from notesmcp.core.errors import NotConfiguredError, NotFoundError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId
 from notesmcp.core.models import (
     DEFAULT_LINK_TYPE,
