@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import parse_when
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.ids import as_item_id, as_project_id
-from notesmcp.core.models import Item
+from notesmcp.core.ids import ItemId, as_item_id, as_project_id
+from notesmcp.core.models import Item, normalize_tag_name
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.types import WriteService
 
@@ -29,6 +29,23 @@ def _parse_due(due: str | None, day: LocalDay) -> datetime | None:
         return parse_when(due, day=day)
     except ValueError as exc:
         raise ValidationError(field="due", reason=str(exc)) from exc
+
+
+async def _check_before_applying(
+    svc: WriteService,
+    item_id: ItemId,
+    *,
+    project_id: str | None,
+    parent_id: str | None,
+    tags: list[str],
+) -> None:
+    """Refuse an edit whose tags, project or parent are invalid before any field is applied."""
+    for tag in tags:
+        normalize_tag_name(tag)
+    if project_id and (project := as_project_id(project_id)) is not None:
+        await svc.get_project(project)
+    if parent_id:
+        await require_aggregator(svc, what="parent_id").check_parent(item_id, as_item_id(parent_id))
 
 
 async def update_item_fields(
@@ -63,6 +80,13 @@ async def update_item_fields(
     # Parse before changing anything so a bad date cannot leave an edit half applied.
     parsed_due = None if clear_due else _parse_due(due, svc.local_day)
     expected = parse_expected(expected_updated_at)
+    await _check_before_applying(
+        svc,
+        iid,
+        project_id=project_id,
+        parent_id=parent_id,
+        tags=[*(add_tags or []), *(remove_tags or [])],
+    )
     if expected is not None:
         # Verify against the current row up front so a stale caller changes nothing at all.
         agg = require_aggregator(svc, what="expected_updated_at")

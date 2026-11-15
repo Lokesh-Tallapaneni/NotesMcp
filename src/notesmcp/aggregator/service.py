@@ -501,6 +501,8 @@ class AggregatorService:
 
     get_project = Delegate("_writes", WritesCollaborator.get_project)
 
+    check_parent = Delegate("_writes", WritesCollaborator.check_parent)
+
     # --- backwards-compat aggregate reads ------------------------------
 
     async def backend_info(self) -> dict[str, Any]:

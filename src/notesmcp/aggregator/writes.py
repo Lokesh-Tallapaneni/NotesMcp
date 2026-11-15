@@ -1069,6 +1069,13 @@ class WritesCollaborator:
 
     async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
         """Set or clear an item's parent. Rejects self-parenting and parent cycles."""
+        await self.check_parent(item_id, parent_id)
+        await self._cache.set_item_parent(
+            item_id=str(item_id), parent_id=str(parent_id) if parent_id else None
+        )
+
+    async def check_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
+        """Raise unless ``parent_id`` can become ``item_id``'s parent; changes nothing."""
         if await self._cache.get_item_row(str(item_id)) is None:
             raise NotFoundError(f"item not found: {item_id}")
         if parent_id is not None:
@@ -1084,9 +1091,6 @@ class WritesCollaborator:
                 raise ValidationError(
                     field="parent_id", reason="parent would create a cycle in the hierarchy"
                 )
-        await self._cache.set_item_parent(
-            item_id=str(item_id), parent_id=str(parent_id) if parent_id else None
-        )
 
     async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
         await self._cache.remove_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
