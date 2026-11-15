@@ -44,6 +44,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_REPO_FULL = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+
 _BASE_URL = "https://api.github.com"
 
 
@@ -415,6 +417,12 @@ class GitHubSource(BaseSource):
 
     # Internal helpers ---------------------------------------------------
 
+    def _repo_is_configured(self, repo_full: str) -> bool:
+        """Whether ``owner/repo`` sits under a configured owner or is a configured repository."""
+        owner = repo_full.split("/", 1)[0].lower()
+        wanted = repo_full.lower()
+        return any(entry.lower() in {owner, wanted} for entry in self._parse_owners())
+
     def _parse_owners(self) -> list[str]:
         return [o.strip() for o in self._owners_raw.split(",") if o.strip()]
 
@@ -636,8 +644,17 @@ class GitHubSource(BaseSource):
     async def import_remote(self, external_id: str) -> str:
         """Fetch one issue (``owner/repo#N``) and store it like a synced item; returns its id."""
         repo_full, _, number = external_id.partition("#")
-        if "/" not in repo_full or not number.isdigit():
-            raise ValidationError(field="external_id", reason="expected owner/repo#number")
+        if not _REPO_FULL.fullmatch(repo_full) or not number.isdigit():
+            raise ValidationError(
+                field="external_id",
+                reason="Use the form owner/repo#number, for example acme/site#42.",
+            )
+        if not self._repo_is_configured(repo_full):
+            raise ValidationError(
+                field="external_id",
+                reason=f"{repo_full} is not one of the GitHub owners or repositories "
+                "this server is set up to read.",
+            )
         async with self._http() as http:
             resp = await self._get(http, f"/repos/{repo_full}/issues/{number}")
             if resp.status_code == 404:
