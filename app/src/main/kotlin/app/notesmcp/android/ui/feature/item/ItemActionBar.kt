@@ -208,13 +208,16 @@ private fun EditDialog(detail: ItemDetail, onClose: () -> Unit, onSave: (ItemAct
     }
 }
 
-/** The server takes the title and the body as separate edits; the body edit is sent only when the body changed. */
-private fun editFor(detail: ItemDetail, title: String, body: String): ItemAction =
-    if (body != detail.body && !detail.bodyTruncated) {
-        ItemAction.EditBody(body, detail.updatedAt)
-    } else {
-        ItemAction.Rename(title, detail.updatedAt)
+/** Only what changed is sent; a changed title and body travel together so neither is dropped. */
+internal fun editFor(detail: ItemDetail, title: String, body: String): ItemAction {
+    val bodyChanged = body != detail.body && !detail.bodyTruncated
+    val titleChanged = title != detail.title
+    return when {
+        bodyChanged && titleChanged -> ItemAction.EditTitleAndBody(title, body, detail.updatedAt)
+        bodyChanged -> ItemAction.EditBody(body, detail.updatedAt)
+        else -> ItemAction.Rename(title, detail.updatedAt)
     }
+}
 
 @Composable
 private fun SheetTitle(text: String) {

@@ -85,6 +85,27 @@ class ItemEditorTest {
     }
 
     @Test
+    fun `a title and body edited together go out as one request carrying both`() = runTest {
+        reply(200, Fixtures.load("item_done"))
+        val result = editor.perform("item1", ItemAction.EditTitleAndBody(" New title ", "New body", "v1"))
+        assertEquals(AppResult.Success(Unit), result)
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals(
+            """{"title":"New title","body":"New body","expected_updated_at":"v1"}""",
+            request.body.readUtf8()
+        )
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `a combined edit with a blank title is refused before any request`() = runTest {
+        val error = editor.perform("item1", ItemAction.EditTitleAndBody("  ", "New body", "v1")).errorOrNull()
+        assertTrue(error is AppError.Validation)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun `completing something that waits on others reports how many`() = runTest {
         reply(409, Fixtures.load("error_409_blocked_by_dependencies"))
         assertEquals(AppError.Blocked(1), editor.perform("item1", ItemAction.Complete()).errorOrNull())

@@ -40,6 +40,8 @@ class DefaultItemEditor(
 
     private fun invalid(itemId: String, action: ItemAction): AppError? = when {
         action is ItemAction.Rename && action.title.isBlank() -> AppError.Validation("title", "must not be empty")
+        action is ItemAction.EditTitleAndBody && action.title.isBlank() ->
+            AppError.Validation("title", "must not be empty")
         action is ItemAction.Comment && action.body.isBlank() -> AppError.Validation("body", "must not be empty")
         action is ItemAction.AddAttachment && action.bytes.size > MAX_ATTACHMENT_BYTES ->
             AppError.Validation("file", "larger than 5 MB")
@@ -72,6 +74,14 @@ class DefaultItemEditor(
             )
         is ItemAction.EditBody ->
             api.editItem(itemId, ItemPatchDto(body = action.body, expectedUpdatedAt = action.expectedUpdatedAt))
+        is ItemAction.EditTitleAndBody -> api.editItem(
+            itemId,
+            ItemPatchDto(
+                title = action.title.trim(),
+                body = action.body,
+                expectedUpdatedAt = action.expectedUpdatedAt
+            )
+        )
         is ItemAction.SetDue -> api.editItem(itemId, ItemPatchDto(due = action.due))
         ItemAction.ClearDue -> api.editItem(itemId, ItemPatchDto(clearDue = true))
         is ItemAction.Comment -> api.addComment(itemId, action.body)

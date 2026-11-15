@@ -43,6 +43,7 @@ private fun ItemAction.doneLabel(): Int = when (this) {
     is ItemAction.MoveToProject -> R.string.notice_done_saved
     is ItemAction.RemoveTag -> R.string.notice_done_removed
     is ItemAction.RemoveLink, is ItemAction.RemoveWaitsOn -> R.string.notice_done_removed
-    is ItemAction.SetPriority, is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.TickBodyTask,
+    is ItemAction.SetPriority, is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody,
+    is ItemAction.TickBodyTask,
     is ItemAction.SetDue, ItemAction.ClearDue -> R.string.notice_done_saved
 }

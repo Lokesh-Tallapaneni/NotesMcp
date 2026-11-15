@@ -29,6 +29,9 @@ sealed interface ItemAction {
 
     data class EditBody(val body: String, val expectedUpdatedAt: String?) : ItemAction
 
+    /** A title and a body changed together; they go in one request so neither edit is lost. */
+    data class EditTitleAndBody(val title: String, val body: String, val expectedUpdatedAt: String?) : ItemAction
+
     data class SetDue(val due: String) : ItemAction
 
     /** Ticks or unticks the checkbox on the body's 0-based [line]. */
@@ -64,7 +67,7 @@ sealed interface ItemAction {
 /** Whether the Notes list can look different after this action. */
 fun ItemAction.touchesNotes(): Boolean = when (this) {
     ItemAction.Pin, ItemAction.Unpin, ItemAction.Archive, ItemAction.Restore -> true
-    is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.TickBodyTask -> true
+    is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody, is ItemAction.TickBodyTask -> true
     is ItemAction.MoveToProject, is ItemAction.AddTag, is ItemAction.RemoveTag -> true
     else -> false
 }
