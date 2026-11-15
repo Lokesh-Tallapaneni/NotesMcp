@@ -16,6 +16,8 @@ ORDERS = {"default", "due", "priority", "title"}
 
 def _clean_state(raw: dict[str, Any]) -> dict[str, Any]:
     """Keep only the choices the Tasks page understands, and reject values it does not."""
+    if not isinstance(raw, dict):
+        raise ValidationError(field="state", reason="must be an object")
     state: dict[str, Any] = {}
     for key, allowed in (("tab", TABS), ("group", GROUPS), ("order", ORDERS)):
         if key in raw:

@@ -104,3 +104,19 @@ def test_a_read_only_key_can_list_but_not_change_views(client: TestClient) -> No
     )
     assert client.delete(f"/api/v1/saved-views/{made}", headers=reader).status_code == 403
     assert len(_views(client)) == 1
+
+
+@pytest.mark.parametrize("state", [[1], "tab=today", 5, None])
+def test_a_state_that_is_not_an_object_is_refused_and_nothing_is_stored(
+    client: TestClient,  # noqa: F811
+    state: object,
+) -> None:
+    r = client.post("/api/v1/saved-views", json={"name": "Bad", "state": state}, headers=H)
+    assert r.status_code == 422
+    assert _views(client) == []
+
+
+def test_an_empty_object_state_is_still_a_valid_view(client: TestClient) -> None:  # noqa: F811
+    r = client.post("/api/v1/saved-views", json={"name": "Everything", "state": {}}, headers=H)
+    assert r.status_code == 200
+    assert _views(client)[0]["state"] == {}
