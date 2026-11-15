@@ -46,10 +46,11 @@ async def list_tags(
     """List tags with item counts, paginated in windows of 200."""
     tags = await svc.list_tags()
     offset = clip_offset(offset)
-    page = paged_window(tags, offset, _LIST_TAGS_PAGE_SIZE)
     counts = await tag_counts(svc, include_archived=True)
+    # Rank every tag before paging, so the busiest tags are on the first page.
+    ranked = sorted(tags, key=lambda t: counts.get(str(t.id), 0), reverse=True)
+    page = paged_window(ranked, offset, _LIST_TAGS_PAGE_SIZE)
     out = [TagCountResponse(name=t.name, item_count=counts.get(str(t.id), 0)) for t in page.window]
-    out.sort(key=lambda x: x.item_count, reverse=True)
     return TagsListResponse(
         tags=out,
         truncated=page.truncated,
