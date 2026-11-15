@@ -1236,12 +1236,26 @@ class WritesCollaborator:
             )
         return row_to_project(updated)
 
+    async def _require_acyclic_parent(self, project_id: str, parent_id: str) -> None:
+        """The new parent must exist and not be the project itself or one of its descendants."""
+        seen: set[str] = set()
+        cursor: str | None = parent_id
+        while cursor is not None and cursor not in seen:
+            if cursor == project_id:
+                raise ValidationError(
+                    field="parent_id",
+                    reason="a project cannot sit inside itself or its own sub-projects",
+                )
+            seen.add(cursor)
+            row = await self._cache.get_project_row(cursor)
+            if row is None:
+                raise NotFoundError(f"project not found: {cursor}")
+            cursor = str(row["parent_id"]) if row["parent_id"] else None
+
     async def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
         row = await self._require_local_project(str(project_id))
         if new_parent_id is not None:
-            parent = await self._cache.get_project_row(str(new_parent_id))
-            if parent is None:
-                raise NotFoundError(f"project not found: {new_parent_id}")
+            await self._require_acyclic_parent(str(project_id), str(new_parent_id))
         now = self._clock()
         await self._cache.upsert_project(
             id=str(row["id"]),
