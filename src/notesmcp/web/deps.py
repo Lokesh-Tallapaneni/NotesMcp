@@ -25,6 +25,7 @@ from veloce import Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError
+from notesmcp.security.scope import current_actor
 from notesmcp.services.guards import NotAggregatorError
 from notesmcp.services.types import WriteService
 from notesmcp.web import state as app_state
@@ -55,6 +56,9 @@ def get_aggregator(request: Request) -> AggregatorService:
     return svc
 
 
+_UNKEYED_ACTORS = frozenset({"local", "anonymous"})
+
+
 def get_identity(request: Request) -> str:
     """Return the calling identity's key prefix, or LOOPBACK_PREFIX for local access.
 
@@ -66,6 +70,12 @@ def get_identity(request: Request) -> str:
     from notesmcp.agents.messaging import LOOPBACK_PREFIX
 
     prefix = getattr(request.state, "api_key_prefix", None)
+    if not prefix:
+        # The MCP bridge builds a fresh request per tool call, so request.state is empty there;
+        # the actor the gate set travels with the task and still names the calling key.
+        actor = current_actor()
+        if actor is not None and actor.prefix not in _UNKEYED_ACTORS:
+            prefix = actor.prefix
     return str(prefix) if prefix else LOOPBACK_PREFIX
 
 
