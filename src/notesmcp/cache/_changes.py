@@ -190,7 +190,8 @@ class ChangesMixin:
             async with conn.execute(
                 "SELECT c.* FROM item_changes c JOIN ("
                 "SELECT item_id, MAX(id) AS mid FROM item_changes "
-                f"WHERE item_id IN ({placeholders}) GROUP BY item_id) m ON m.mid = c.id",
+                f"WHERE item_id IN ({placeholders}) AND op NOT LIKE 'refused:%' "
+                "GROUP BY item_id) m ON m.mid = c.id",
                 chunk,
             ) as cur:
                 async for row in cur:

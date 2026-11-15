@@ -134,6 +134,8 @@ _LOGGED_OPS = frozenset(
         "update_item",
         "set_body",
         "archive_item",
+        "restore_item",
+        "unsnooze",
         "mark_done",
         "mark_undone",
         "snooze",

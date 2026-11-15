@@ -57,6 +57,8 @@ async def _log_refusal(request: Request, exc: ScopeError) -> None:
     if not isinstance(service, AggregatorService):
         return
     try:
+        if await service.cache.get_item_row(item_id) is None:
+            return  # a refusal on an id that does not exist would only pad the change log
         await service.cache.record_item_change(
             item_id=item_id,
             op=f"refused:{op}:{exc.needed}",
