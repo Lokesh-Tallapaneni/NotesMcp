@@ -117,3 +117,9 @@ def test_status_mark_glyphs_follow_the_theme() -> None:
 def test_status_marks_have_no_hard_coded_white() -> None:
     ds = _text(STATIC / "ds.js")
     assert 'stroke="#fff"' not in ds and 'fill="#fff"' not in ds
+
+
+def test_graph_page_controls_wrap_on_narrow_screens() -> None:
+    page = _text(STATIC.parent / "templates" / "graphpage.html")
+    assert '<div style="display:flex;gap:8px;flex-wrap:wrap">' in page
+    assert '<div style="display:flex;gap:8px">' not in page
