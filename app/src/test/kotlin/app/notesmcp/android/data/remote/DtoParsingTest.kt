@@ -1,5 +1,7 @@
 package app.notesmcp.android.data.remote
 
+import app.notesmcp.android.data.remote.dto.ActivityDto
+import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
@@ -83,5 +85,31 @@ class DtoParsingTest {
         assertTrue(today.backFromSnooze.isNotEmpty())
         assertEquals("local", today.actNow.first().source)
         assertTrue(today.backFromSnooze.all { it.id.isNotBlank() && it.title.isNotBlank() })
+    }
+
+    @Test
+    fun `a change to an item that no longer exists still decodes, with the defaults for its title and source`() {
+        val json = """{"count":1,"changes":[{"id":7,"item_id":"gone","item_title":null,"source":null,
+            "op":"update_item","actor":"bot","at":"2026-11-15T10:00:00+00:00","diff":null}]}"""
+        val inbox = ApiClient.defaultJson.decodeFromString(InboxDto.serializer(), json)
+        assertEquals("", inbox.changes.single().itemTitle)
+        assertEquals("local", inbox.changes.single().source)
+    }
+
+    @Test
+    fun `an activity feed with one purged item does not lose the other rows`() {
+        val json = """{"has_more":false,"events":[
+            {"id":1,"item_id":"a","item_title":"Kept","source":"local","op":"add_item"},
+            {"id":2,"item_id":"b","item_title":null,"source":null,"op":"refused:archive_item:write","refused":true}]}"""
+        val feed = ApiClient.defaultJson.decodeFromString(ActivityDto.serializer(), json)
+        assertEquals(listOf("Kept", ""), feed.events.map { it.itemTitle })
+    }
+
+    @Test
+    fun `a missing field and a plain value still decode as before`() {
+        val json = """{"count":1,"changes":[{"id":3,"item_id":"x","item_title":"Plan","op":"set_due"}]}"""
+        val change = ApiClient.defaultJson.decodeFromString(InboxDto.serializer(), json).changes.single()
+        assertEquals("Plan", change.itemTitle)
+        assertEquals("local", change.source)
     }
 }

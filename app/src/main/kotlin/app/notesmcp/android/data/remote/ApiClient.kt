@@ -132,6 +132,8 @@ class ApiClient(
         val defaultJson = Json {
             ignoreUnknownKeys = true
             explicitNulls = false
+            // A null where the app has a default (a purged item's title) uses the default, not a crash.
+            coerceInputValues = true
         }
     }
 }
