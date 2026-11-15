@@ -8,6 +8,7 @@ import app.notesmcp.android.data.local.ItemDao
 import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.mapper.insights
 import app.notesmcp.android.data.mapper.overview
+import app.notesmcp.android.data.mapper.toAttachments
 import app.notesmcp.android.data.mapper.toChanges
 import app.notesmcp.android.data.mapper.toComments
 import app.notesmcp.android.data.mapper.toDetail
@@ -23,6 +24,7 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
+import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.HistoryDto
@@ -45,6 +47,7 @@ import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.Inbox
 import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.Insights
+import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.NoteSummary
@@ -95,6 +98,11 @@ class ReadRepository(
 
     fun itemHistory(id: String): Resource<List<ChangeInfo>> =
         resource("history:$id", HistoryDto.serializer(), { api.itemHistory(id) }, HistoryDto::toChanges)
+
+    fun itemAttachments(id: String): Resource<List<ItemAttachment>> =
+        resource("attachments:$id", AttachmentsDto.serializer(), {
+            api.itemAttachments(id)
+        }, AttachmentsDto::toAttachments)
 
     fun itemComments(id: String): Resource<List<ItemComment>> =
         resource("comments:$id", CommentsDto.serializer(), { api.itemComments(id) }, CommentsDto::toComments)

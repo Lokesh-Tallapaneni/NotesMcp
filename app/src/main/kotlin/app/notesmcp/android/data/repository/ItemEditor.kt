@@ -7,6 +7,8 @@ import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
+import java.util.Base64
 
 /** Changes to items that exist on the server (spec section 8). Everything here is online only and needs a write key. */
 interface ItemEditor {
@@ -39,6 +41,9 @@ class DefaultItemEditor(
     private fun invalid(itemId: String, action: ItemAction): AppError? = when {
         action is ItemAction.Rename && action.title.isBlank() -> AppError.Validation("title", "must not be empty")
         action is ItemAction.Comment && action.body.isBlank() -> AppError.Validation("body", "must not be empty")
+        action is ItemAction.AddAttachment && action.bytes.size > MAX_ATTACHMENT_BYTES ->
+            AppError.Validation("file", "larger than 5 MB")
+        action is ItemAction.AddAttachment && action.fileName.isBlank() -> AppError.Validation("file", "needs a name")
         action is ItemAction.AddTag && action.name.trim().removePrefix("#").isBlank() ->
             AppError.Validation("tag", "must not be empty")
         action is ItemAction.AddLink && action.toId == itemId -> AppError.Validation("link", "cannot link to itself")
@@ -77,6 +82,12 @@ class DefaultItemEditor(
     /** Links, dependencies, project and tags: the edits that change how an item relates to others. */
     private suspend fun sendRelation(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
         is ItemAction.AddLink -> api.addLink(itemId, action.toId)
+        is ItemAction.AddAttachment -> api.uploadAttachment(
+            itemId,
+            action.fileName,
+            Base64.getEncoder().encodeToString(action.bytes)
+        )
+        is ItemAction.DeleteAttachment -> api.deleteAttachment(action.id)
         is ItemAction.RemoveLink -> api.removeLink(itemId, action.toId)
         is ItemAction.AddWaitsOn -> api.addDependency(action.blockerId, itemId)
         is ItemAction.RemoveWaitsOn -> api.removeDependency(action.blockerId, itemId)

@@ -95,3 +95,9 @@ data class DeleteForeverRequestDto(val ids: List<String>)
 
 @Serializable
 data class EmptyArchiveRequestDto(val confirm: String)
+
+@Serializable
+data class AttachmentUploadDto(
+    @SerialName("file_name") val fileName: String,
+    @SerialName("content_base64") val contentBase64: String
+)

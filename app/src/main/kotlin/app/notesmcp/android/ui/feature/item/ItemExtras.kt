@@ -14,6 +14,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.ChangeInfo
+import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.ui.common.Checklist
@@ -44,14 +45,22 @@ class ItemExtras(
     val comments: List<ItemComment>?,
     /** Ticking a box in the body is an online edit, so it follows the same availability as the buttons. */
     val checklist: Checklist,
-    val onRemoveLink: (String) -> Unit,
-    val onRemoveWait: (String) -> Unit,
+    val relations: RelationEdits,
     val onAddComment: () -> Unit,
-    val onRemoveTag: (String) -> Unit
+    val files: AttachmentEdits
 ) {
     val canEdit: Boolean get() = checklist.available
     val onExplain: () -> Unit get() = checklist.onExplain
+    val onRemoveLink: (String) -> Unit get() = relations.removeLink
+    val onRemoveWait: (String) -> Unit get() = relations.removeWait
+    val onRemoveTag: (String) -> Unit get() = relations.removeTag
 }
+
+/** What removing a link, a dependency or a tag does. */
+class RelationEdits(val removeLink: (String) -> Unit, val removeWait: (String) -> Unit, val removeTag: (String) -> Unit)
+
+/** The files on the item and what attaching or deleting one does. */
+class AttachmentEdits(val list: List<ItemAttachment>, val onAttach: () -> Unit, val onDelete: (String) -> Unit)
 
 fun LazyListScope.historySection(history: List<ChangeInfo>) {
     if (history.isEmpty()) return
@@ -91,6 +100,51 @@ fun LazyListScope.commentsSection(extras: ItemExtras) {
         }
     }
 }
+
+fun LazyListScope.attachmentsSection(extras: ItemExtras) {
+    val files = extras.files
+    item(key = "attachments-title", contentType = "section") {
+        SectionHeader(stringResource(R.string.item_attachments), count = files.list.size.toString())
+    }
+    items(files.list.size, key = { "att-${files.list[it].id}" }, contentType = { "attachment" }) {
+        AttachmentRow(files.list[it], extras)
+    }
+    item(key = "attach", contentType = "actions") {
+        Guarded(extras.canEdit, extras.onExplain) {
+            AppButton(
+                stringResource(R.string.item_add_attachment),
+                files.onAttach,
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                enabled = extras.canEdit
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttachmentRow(file: ItemAttachment, extras: ItemExtras) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            AppText(file.name)
+            val kb = (file.sizeBytes / BYTES_PER_KB).coerceAtLeast(1).toInt()
+            AppText(
+                stringResource(R.string.attachment_size_kb, kb),
+                style = AppTheme.type.caption,
+                color = AppTheme.colors.ink3
+            )
+        }
+        Guarded(extras.canEdit, extras.onExplain) {
+            AppButton(
+                stringResource(R.string.action_remove),
+                { extras.files.onDelete(file.id) },
+                style = ButtonStyle.QUIET,
+                enabled = extras.canEdit
+            )
+        }
+    }
+}
+
+private const val BYTES_PER_KB = 1024
 
 /** A row from a relation list with a Remove button beside it (dimmed, and explaining itself, when not available). */
 @Composable

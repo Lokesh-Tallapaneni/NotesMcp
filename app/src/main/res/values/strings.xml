@@ -449,4 +449,9 @@
     <string name="item_tag_label">Tag</string>
     <string name="item_remove_tag">Remove tag #%1$s</string>
     <string name="tasks_assigned_to_me">Assigned to me</string>
+    <string name="item_attachments">Attachments</string>
+    <string name="item_add_attachment">Attach a file</string>
+    <string name="attachment_size_kb">%1$d KB</string>
+    <string name="attachment_too_big">That file is larger than 5 MB.</string>
+    <string name="attachment_unreadable">That file could not be read.</string>
 </resources>

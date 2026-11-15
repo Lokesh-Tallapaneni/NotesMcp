@@ -6,6 +6,7 @@ import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
 import app.notesmcp.android.data.remote.dto.ApiHealthDto
+import app.notesmcp.android.data.remote.dto.AttachmentUploadDto
 import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.BodyTaskRequestDto
 import app.notesmcp.android.data.remote.dto.CommentRequestDto
@@ -231,6 +232,15 @@ class NotesApi(private val client: ApiClient) {
         BodyTaskRequestDto.serializer(),
         BodyTaskRequestDto(line, checked)
     )
+
+    suspend fun uploadAttachment(itemId: String, fileName: String, contentBase64: String): AppResult<Unit> = postJson(
+        "items/$itemId/attachments",
+        AttachmentUploadDto.serializer(),
+        AttachmentUploadDto(fileName, contentBase64)
+    )
+
+    suspend fun deleteAttachment(id: String): AppResult<Unit> =
+        client.delete("api/v1/attachments/$id", JsonElement.serializer()).map { }
 
     suspend fun addComment(itemId: String, body: String): AppResult<Unit> =
         postJson("items/$itemId/comments", CommentRequestDto.serializer(), CommentRequestDto(body))

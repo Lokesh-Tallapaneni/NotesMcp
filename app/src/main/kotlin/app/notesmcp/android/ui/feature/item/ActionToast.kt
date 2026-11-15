@@ -16,6 +16,7 @@ fun ActionToast(notice: ActionNotice?, onEvent: (ItemActionsEvent) -> Unit, modi
         null -> null
         is ActionNotice.Done -> stringResource(notice.action.doneLabel())
         is ActionNotice.Failed -> notice.error.message()
+        is ActionNotice.Message -> stringResource(notice.messageRes)
         is ActionNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
     }
@@ -36,7 +37,9 @@ private fun ItemAction.doneLabel(): Int = when (this) {
     ItemAction.Pin -> R.string.notice_done_pin
     ItemAction.Unpin -> R.string.notice_done_unpin
     is ItemAction.Comment -> R.string.notice_done_comment
-    is ItemAction.AddLink, is ItemAction.AddWaitsOn, is ItemAction.AddTag -> R.string.notice_done_added
+    is ItemAction.AddLink, is ItemAction.AddWaitsOn, is ItemAction.AddTag, is ItemAction.AddAttachment ->
+        R.string.notice_done_added
+    is ItemAction.DeleteAttachment -> R.string.notice_done_removed
     is ItemAction.MoveToProject -> R.string.notice_done_saved
     is ItemAction.RemoveTag -> R.string.notice_done_removed
     is ItemAction.RemoveLink, is ItemAction.RemoveWaitsOn -> R.string.notice_done_removed

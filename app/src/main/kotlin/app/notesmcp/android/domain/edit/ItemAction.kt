@@ -46,6 +46,11 @@ sealed interface ItemAction {
 
     data class AddTag(val name: String) : ItemAction
 
+    /** Attaches a file (at most [MAX_ATTACHMENT_BYTES]). */
+    class AddAttachment(val fileName: String, val bytes: ByteArray) : ItemAction
+
+    data class DeleteAttachment(val id: String) : ItemAction
+
     data class RemoveTag(val name: String) : ItemAction
 
     data class RemoveLink(val toId: String) : ItemAction
@@ -63,3 +68,6 @@ fun ItemAction.touchesNotes(): Boolean = when (this) {
     is ItemAction.MoveToProject, is ItemAction.AddTag, is ItemAction.RemoveTag -> true
     else -> false
 }
+
+/** The server accepts attachments up to 5 MiB. */
+const val MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024

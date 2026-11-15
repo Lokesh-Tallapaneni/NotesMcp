@@ -18,6 +18,9 @@ data class NoteSummary(
 
 data class ChangeInfo(val op: String, val actor: String, val at: String)
 
+/** A file attached to an item. */
+data class ItemAttachment(val id: String, val name: String, val sizeBytes: Long)
+
 /** A comment on an item that comes from a connected source. */
 data class ItemComment(val author: String, val body: String, val at: String)
 

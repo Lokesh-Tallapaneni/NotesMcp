@@ -26,6 +26,8 @@ sealed interface ActionNotice {
     data class Failed(override val id: Long, val error: AppError) : ActionNotice
 
     data class Unavailable(override val id: Long, val offline: Boolean) : ActionNotice
+
+    data class Message(override val id: Long, val messageRes: Int) : ActionNotice
 }
 
 data class ItemActionsUiState(
@@ -43,6 +45,9 @@ sealed interface ItemActionsEvent {
 
     /** A control that is unavailable was tapped: say why instead of doing nothing. */
     data object TappedUnavailable : ItemActionsEvent
+
+    /** Shows a plain message, for problems found before any request (a file that is too big). */
+    data class ShowMessage(val messageRes: Int) : ItemActionsEvent
 
     data object ForceComplete : ItemActionsEvent
 
@@ -75,6 +80,8 @@ class ItemActionsViewModel(
         when (event) {
             is ItemActionsEvent.Run -> run(event.action)
             ItemActionsEvent.TappedUnavailable -> local.update { it.copy(notice = unavailableNotice()) }
+            is ItemActionsEvent.ShowMessage ->
+                local.update { it.copy(notice = ActionNotice.Message(nextNoticeId++, event.messageRes)) }
             ItemActionsEvent.ForceComplete -> {
                 local.update { it.copy(forceCompleteOffered = false) }
                 run(ItemAction.Complete(force = true))

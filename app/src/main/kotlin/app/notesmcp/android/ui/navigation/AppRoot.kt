@@ -223,7 +223,13 @@ private fun DetailScreen(
                 history = resourceModel("history:${route.id}", scope, container, reads.itemHistory(route.id)),
                 projects = resourceModel("projects", scope, container, reads.projects()),
                 comments = resourceModel("comments:${route.id}", scope, container, reads.itemComments(route.id)),
-                picker = viewModel(key = "picker:$scope:${route.id}", factory = container.searchFactory()),
+                attachments = resourceModel(
+                    "attachments:${route.id}",
+                    scope,
+                    container,
+                    reads.itemAttachments(route.id)
+                ),
+                search = viewModel(key = "picker:$scope:${route.id}", factory = container.searchFactory()),
                 clock = { container.serverClock() },
                 onBack = onBack,
                 onOpenItem = { onOpen(DetailRoute.Item(it)) },

@@ -1,5 +1,7 @@
 package app.notesmcp.android.ui.feature.item
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,16 +14,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.ChangeInfo
+import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.LinkInfo
@@ -56,6 +61,7 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.projects.NameDialog
 import app.notesmcp.android.ui.feature.search.SearchViewModel
+import kotlinx.coroutines.launch
 
 /** Opens an item (task or note) and everything around it: status, body, details, relations and links. */
 @Composable
@@ -65,7 +71,8 @@ fun ItemRoute(
     history: ResourceViewModel<List<ChangeInfo>>,
     projects: ResourceViewModel<List<ProjectSummary>>,
     comments: ResourceViewModel<List<ItemComment>>,
-    picker: SearchViewModel,
+    attachments: ResourceViewModel<List<ItemAttachment>>,
+    search: SearchViewModel,
     clock: () -> ClockContext,
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
@@ -78,6 +85,25 @@ fun ItemRoute(
     val historyState by history.state.collectAsStateWithLifecycle()
     val commentState by comments.state.collectAsStateWithLifecycle()
     val projectState by projects.state.collectAsStateWithLifecycle()
+    val attachmentState by attachments.state.collectAsStateWithLifecycle()
+    WhileVisible(attachments) { attachments.keepFresh() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                when (val file = readPicked(context, uri)) {
+                    is PickedFile.Ready -> actions.onEvent(
+                        ItemActionsEvent.Run(ItemAction.AddAttachment(file.name, file.bytes))
+                    )
+                    PickedFile.TooBig -> actions.onEvent(ItemActionsEvent.ShowMessage(R.string.attachment_too_big))
+                    PickedFile.Unreadable -> actions.onEvent(
+                        ItemActionsEvent.ShowMessage(R.string.attachment_unreadable)
+                    )
+                }
+            }
+        }
+    }
     val projectList = (projectState as? ResourceState.Content)?.value.orEmpty()
     WhileVisible(projects) { projects.keepFresh() }
     val detail = (resource as? ResourceState.Content)?.value
@@ -92,10 +118,17 @@ fun ItemRoute(
             onExplain = { actions.onEvent(ItemActionsEvent.TappedUnavailable) },
             onTick = { line, checked -> actions.onEvent(ItemActionsEvent.Run(ItemAction.TickBodyTask(line, checked))) }
         ),
-        onRemoveLink = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveLink(it))) },
-        onRemoveWait = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveWaitsOn(it))) },
+        relations = RelationEdits(
+            removeLink = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveLink(it))) },
+            removeWait = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveWaitsOn(it))) },
+            removeTag = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveTag(it))) }
+        ),
         onAddComment = { sheet = ItemSheet.COMMENT },
-        onRemoveTag = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveTag(it))) }
+        files = AttachmentEdits(
+            list = (attachmentState as? ResourceState.Content)?.value.orEmpty(),
+            onAttach = { picker.launch("*/*") },
+            onDelete = { actions.onEvent(ItemActionsEvent.Run(ItemAction.DeleteAttachment(it))) }
+        )
     )
     Box(modifier) {
         ResourceRoute(
@@ -110,7 +143,7 @@ fun ItemRoute(
         }
         detail?.let {
             ItemActionSheets(it, actionState, clock(), sheet, { next -> sheet = next }, actions::onEvent)
-            ItemPickers(it, sheet, picker, { next -> sheet = next }, actions::onEvent)
+            ItemPickers(it, sheet, search, { next -> sheet = next }, actions::onEvent)
             ProjectAndTagSheets(it, projectList, sheet, { next -> sheet = next }, actions::onEvent)
         }
         ActionToast(actionState.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
@@ -141,6 +174,7 @@ fun LazyListScope.itemContent(
     related("holds", R.string.item_holds_up, detail.holdsUp, onOpenItem)
     links("links", R.string.item_links, detail.links, onOpenItem, extras, extras.onRemoveLink)
     links("backlinks", R.string.item_linked_from, detail.backlinks, onOpenItem)
+    attachmentsSection(extras)
     commentsSection(extras)
     historySection(extras.history)
     detail.lastChange?.let { change ->

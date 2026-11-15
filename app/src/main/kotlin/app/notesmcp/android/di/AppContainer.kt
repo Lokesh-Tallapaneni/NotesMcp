@@ -254,6 +254,9 @@ class AppContainer(context: Context) {
     private suspend fun refreshAfterEdit(itemId: String, action: ItemAction) {
         readRepository.item(itemId).refresh()
         readRepository.itemHistory(itemId).refresh()
+        if (action is ItemAction.AddAttachment || action is ItemAction.DeleteAttachment) {
+            readRepository.itemAttachments(itemId).refresh()
+        }
         taskRepository.refresh()
         todayRepository.refresh()
         countsRepository.refresh()

@@ -124,7 +124,9 @@ fun TasksScreen(
                     Title(null)
                     ErrorState(state.error, { onEvent(TasksUiEvent.Refresh) })
                 }
-                is TasksUiState.Content -> ContentBody(state, onEvent, onOpenItem, batch, onBatch, { sheet = it }) {
+                is TasksUiState.Content -> ContentBody(state, onEvent, onOpenItem, batch, onBatch, {
+                    sheet = it
+                }, viewSheet?.views.orEmpty()) {
                     viewOpen = true
                 }
             }
@@ -158,6 +160,7 @@ private fun ContentBody(
     batch: BatchUiState,
     onBatch: (BatchEvent) -> Unit,
     onOpenSheet: (BatchSheet) -> Unit,
+    views: List<SavedView>,
     onOpenView: () -> Unit
 ) {
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
@@ -165,7 +168,7 @@ private fun ContentBody(
             item(key = "title", contentType = "title") {
                 if (batch.selecting) BatchBar(batch, onBatch, onOpenSheet) else Title(state)
             }
-            item(key = "controls", contentType = "controls") { Controls(state, onEvent, onOpenView) }
+            item(key = "controls", contentType = "controls") { Controls(state, onEvent, views, onOpenView) }
             state.refreshError?.let { error ->
                 item(key = "refresh-error", contentType = "banner") {
                     Banner(
@@ -238,13 +241,32 @@ private fun Title(state: TasksUiState.Content?) {
     }
 }
 
+/** Saved views sit beside the built-in tabs; their keys cannot clash with a tab's name. */
+private const val VIEW_PREFIX = "view:"
+
 @Composable
-private fun Controls(state: TasksUiState.Content, onEvent: (TasksUiEvent) -> Unit, onOpenView: () -> Unit) {
+private fun Controls(
+    state: TasksUiState.Content,
+    onEvent: (TasksUiEvent) -> Unit,
+    views: List<SavedView>,
+    onOpenView: () -> Unit
+) {
     Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+        val viewTabs = views.map { TabItem(VIEW_PREFIX + it.id, it.name, null) }
+        val activeView = views.firstOrNull { it.query == state.query }
         TabStrip(
-            tabs = state.tabs.map { TabItem(it.tab.name, stringResource(it.tab.label()), it.count) },
-            selectedKey = state.query.tab.name,
-            onSelect = { onEvent(TasksUiEvent.SelectTab(TaskTab.valueOf(it))) }
+            tabs = state.tabs.map { TabItem(it.tab.name, stringResource(it.tab.label()), it.count) } + viewTabs,
+            selectedKey = activeView?.let { VIEW_PREFIX + it.id } ?: state.query.tab.name,
+            onSelect = { key ->
+                val view = views.firstOrNull { VIEW_PREFIX + it.id == key }
+                if (view !=
+                    null
+                ) {
+                    onEvent(TasksUiEvent.ViewApplied(view.query))
+                } else {
+                    onEvent(TasksUiEvent.SelectTab(TaskTab.valueOf(key)))
+                }
+            }
         )
         AppTextField(
             value = state.query.text,

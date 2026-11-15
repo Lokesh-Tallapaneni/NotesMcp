@@ -9,6 +9,7 @@ import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
 import app.notesmcp.android.domain.model.Priority
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -197,5 +198,30 @@ class ItemEditorTest {
         assertEquals("""{"add_tags":["Ops"]}""", server.takeRequest().body.readUtf8())
         assertEquals("""{"remove_tags":["old"]}""", server.takeRequest().body.readUtf8())
         assertTrue(editor.perform("me", ItemAction.AddTag(" # ")).errorOrNull() is AppError.Validation)
+    }
+
+    @Test
+    fun `an attachment is sent as base64 under its name and deleting one uses its id`() = runTest {
+        reply(200, Fixtures.load("item_attachments_text"))
+        reply(200, "{\"ok\": true}")
+        val file = ItemAction.AddAttachment("note.txt", "hi".toByteArray())
+        assertEquals(AppResult.Success(Unit), editor.perform("me", file))
+        assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.DeleteAttachment("att1")))
+        val upload = server.takeRequest()
+        assertEquals("/api/v1/items/me/attachments", upload.path)
+        assertEquals("""{"file_name":"note.txt","content_base64":"aGk="}""", upload.body.readUtf8())
+        val delete = server.takeRequest()
+        assertEquals("DELETE", delete.method)
+        assertEquals("/api/v1/attachments/att1", delete.path)
+    }
+
+    @Test
+    fun `a file over 5 MB or without a name is refused before any request`() = runTest {
+        val big = ItemAction.AddAttachment("big.bin", ByteArray(MAX_ATTACHMENT_BYTES + 1))
+        assertTrue(editor.perform("me", big).errorOrNull() is AppError.Validation)
+        assertTrue(
+            editor.perform("me", ItemAction.AddAttachment(" ", ByteArray(1))).errorOrNull() is AppError.Validation
+        )
+        assertEquals(0, server.requestCount)
     }
 }

@@ -3,6 +3,7 @@ package app.notesmcp.android.data.mapper
 import app.notesmcp.android.data.remote.dto.ActivityEventDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
+import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.ChangeEventDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.GraphDto
@@ -32,6 +33,7 @@ import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
 import app.notesmcp.android.domain.model.Inbox
 import app.notesmcp.android.domain.model.Insights
+import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.KeyScope
@@ -275,3 +277,6 @@ fun CommentsDto.toComments(): List<ItemComment> =
     comments.map { ItemComment(it.author.ifBlank { it.actor }, it.body, it.createdAt) }
 
 fun HistoryDto.toChanges(): List<ChangeInfo> = changes.map { ChangeInfo(it.op, it.actor, it.at) }
+
+fun AttachmentsDto.toAttachments(): List<ItemAttachment> =
+    attachments.map { ItemAttachment(it.id, it.fileName, it.sizeBytes) }
