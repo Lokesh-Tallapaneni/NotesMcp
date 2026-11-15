@@ -17,15 +17,29 @@ from notesmcp.core.clock import LocalDay
 from notesmcp.core.errors import ValidationError
 
 
-def parse_when(value: str | datetime | None, *, day: LocalDay) -> datetime | None:
+def parse_when(
+    value: str | datetime | None, *, day: LocalDay, field: str | None = None
+) -> datetime | None:
     """Parse an ISO string or natural-language date; passthrough datetime; return None for None.
 
     A value with a UTC offset keeps it. Anything without one is wall time in ``day``'s zone: a
     plain date (``2026-11-20``) is local midnight, and words (``tomorrow 9am``) are read
     relative to ``day``'s current local time.
+
+    An unreadable value raises ``ValueError``, or ``ValidationError`` naming ``field`` when one
+    is given (callers that answer a request pass it, so a bad date is a 422 and not a 500).
     """
     if value is None or isinstance(value, datetime):
         return value
+    try:
+        return _read_when(value, day)
+    except ValueError as error:
+        if field is None:
+            raise
+        raise ValidationError(field=field, reason="must be ISO 8601 or natural language") from error
+
+
+def _read_when(value: str, day: LocalDay) -> datetime:
     # Try ISO first — cheap and unambiguous.
     try:
         out = datetime.fromisoformat(value)

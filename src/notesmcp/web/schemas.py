@@ -663,7 +663,12 @@ class ItemQueryRequest(BaseModel):
     against the domain's allowed literals so a bad value raises a
     ``ValidationError`` with the same message the ``find_items`` GET route
     produces.
+
+    Unknown fields are refused: a misspelt filter (``tag`` for ``tag_ids``) would otherwise be
+    dropped and the bulk action would run on every item.
     """
+
+    model_config = ConfigDict(extra="forbid")
 
     project_id: str | None = None
     tag_ids: list[str] = []
@@ -697,8 +702,12 @@ class ItemQueryRequest(BaseModel):
             tag_ids=frozenset(TagId(t) for t in self.tag_ids),
             is_task=self.is_task,
             done=self.done,
-            due_before=parse_when(self.due_before, day=day) if self.due_before else None,
-            due_after=parse_when(self.due_after, day=day) if self.due_after else None,
+            due_before=parse_when(self.due_before, day=day, field="due_before")
+            if self.due_before
+            else None,
+            due_after=parse_when(self.due_after, day=day, field="due_after")
+            if self.due_after
+            else None,
             include_snoozed=self.include_snoozed,
             include_archived=self.include_archived,
             ready_only=self.ready_only,

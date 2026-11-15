@@ -27,7 +27,7 @@ async def set_due(
     """Set or clear an item's due date."""
     # parse_when(None) → None is the documented clear-due semantics
     return serialize_item(
-        await svc.set_due(as_item_id(item_id), parse_when(due, day=svc.local_day))
+        await svc.set_due(as_item_id(item_id), parse_when(due, day=svc.local_day, field="due"))
     )
 
 
