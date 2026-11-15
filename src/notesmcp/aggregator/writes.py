@@ -23,6 +23,7 @@ from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
     AdapterError,
+    AlreadyReviewedError,
     BlockedByDependenciesError,
     ConflictError,
     NotFoundError,
@@ -692,7 +693,7 @@ class WritesCollaborator:
             raise NotFoundError(f"change not found: {change_id}")
         ensure_may_review(change)
         if change["reviewed_at"] is not None:
-            raise ConflictError("this change was already reviewed")
+            raise AlreadyReviewedError("this change was already reviewed")
         diff = json.loads(change["diff"]) if change["diff"] else None
         if not diff:
             raise ValidationError(field="change", reason="this change cannot be reverted")
@@ -716,7 +717,7 @@ class WritesCollaborator:
             raise NotFoundError(f"change not found: {change_id}")
         ensure_may_review(change)
         if not await self._cache.mark_change_reviewed(change_id, "accepted"):
-            raise ConflictError("this change was already reviewed")
+            raise AlreadyReviewedError("this change was already reviewed")
 
     async def _apply_inverse(self, item_id: ItemId, diff: dict[str, Any]) -> None:
         core = {k: diff[k][0] for k in ("title", "body", "is_task") if k in diff}

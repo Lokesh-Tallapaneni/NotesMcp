@@ -13,6 +13,7 @@ from __future__ import annotations
 from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.errors import (
     AdapterError,
+    AlreadyReviewedError,
     BlockedByDependenciesError,
     ConfigError,
     ConflictError,
@@ -64,6 +65,7 @@ __all__ = [
     "ORDER_BY_COLUMN",
     "ORDER_DIRECTION",
     "AdapterError",
+    "AlreadyReviewedError",
     "BlockedByDependenciesError",
     "ConfigError",
     "ConflictError",

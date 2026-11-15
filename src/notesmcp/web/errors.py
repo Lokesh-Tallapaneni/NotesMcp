@@ -10,6 +10,7 @@ from veloce import JSONResponse, Request, Response, Veloce
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import (
     AdapterError,
+    AlreadyReviewedError,
     BlockedByDependenciesError,
     ConflictError,
     CycleError,
@@ -79,6 +80,7 @@ _DOMAIN_ERRORS: tuple[tuple[type[Any], Callable[[Any], dict[str, Any]]], ...] = 
     (NotFoundError, lambda exc: {}),
     (ValidationError, lambda exc: {"field": exc.field, "reason": exc.reason}),
     (ConflictError, lambda exc: {}),
+    (AlreadyReviewedError, lambda exc: {}),
     (CycleError, lambda exc: {}),
     (BlockedByDependenciesError, lambda exc: {"blocker_ids": list(exc.blocker_ids)}),
     (AdapterError, _adapter_details),

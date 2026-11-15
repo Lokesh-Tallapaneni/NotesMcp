@@ -42,6 +42,12 @@ class ConflictError(NotesMCPError):
     status: ClassVar[int] = 409
 
 
+class AlreadyReviewedError(ConflictError):
+    """The change was accepted or reverted already; clients can treat it as done."""
+
+    code: ClassVar[str] = "already_reviewed"
+
+
 class ValidationError(NotesMCPError):
     """Boundary validation failed for a specific field."""
 
