@@ -38,6 +38,7 @@ import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 
 /** Everything waiting for you, in one list with filter tabs, and Accept / Revert on agent changes (spec 9.2). */
 @Composable
@@ -202,6 +203,6 @@ private fun LazyListScope.dueSection(due: List<TaskSummary>, onOpen: (String) ->
     item(key = "due-title") { SectionHeader(stringResource(R.string.inbox_tab_due), count = due.size.toString()) }
     items(due.size, key = { "d-${due[it].id}" }, contentType = { "task" }) { index ->
         val task = due[index]
-        ListRow(task.toRowContent(), { onOpen(task.id) }, Modifier.padding(horizontal = Spacing.md))
+        ListRow(task.toRowContent(), { onOpen(task.id) }, rowMotion().padding(horizontal = Spacing.md))
     }
 }

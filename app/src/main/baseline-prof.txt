@@ -1,0 +1,17 @@
+# Hand-written startup profile: everything the first screen touches is compiled ahead of time.
+# Not measured against a generated profile; a macrobenchmark run would replace it.
+HSPLapp/notesmcp/android/NotesApp;->**(**)**
+HSPLapp/notesmcp/android/MainActivity;->**(**)**
+HSPLapp/notesmcp/android/di/**;->**(**)**
+HSPLapp/notesmcp/android/core/**;->**(**)**
+HSPLapp/notesmcp/android/ui/navigation/**;->**(**)**
+HSPLapp/notesmcp/android/ui/common/**;->**(**)**
+HSPLapp/notesmcp/android/ui/designsystem/**;->**(**)**
+HSPLapp/notesmcp/android/ui/feature/today/**;->**(**)**
+HSPLapp/notesmcp/android/ui/feature/tasks/**;->**(**)**
+HSPLapp/notesmcp/android/data/local/**;->**(**)**
+HSPLapp/notesmcp/android/data/repository/**;->**(**)**
+Lapp/notesmcp/android/NotesApp;
+Lapp/notesmcp/android/MainActivity;
+Lapp/notesmcp/android/di/AppContainer;
+Lapp/notesmcp/android/ui/navigation/AppRootKt;

@@ -44,6 +44,7 @@ import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
 import app.notesmcp.android.ui.feature.tasks.BatchBar
@@ -232,7 +233,7 @@ private fun LazyListScope.section(
                     onOpenItem(id)
                 }
             },
-            modifier = Modifier.padding(horizontal = Spacing.md),
+            modifier = rowMotion().padding(horizontal = Spacing.md),
             onLongClick = if (selectable) {
                 { selection?.onEvent(BatchEvent.Toggle(id)) }
             } else {

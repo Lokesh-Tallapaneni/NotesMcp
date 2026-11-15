@@ -4,6 +4,10 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
 
 /**
  * Durations and the one easing curve. Frequency decides motion: tab switches, typing and scrolling are not
@@ -24,3 +28,14 @@ object Motion {
     fun <T> movement(millis: Int = BASE, reduced: Boolean): FiniteAnimationSpec<T> =
         if (reduced) snap() else tween(millis, easing = easing)
 }
+
+/**
+ * Rows fade in, fade out and slide to their new place when a list changes (a task completed, snoozed or added).
+ * With reduced motion they only fade: opacity is feedback, movement is not.
+ */
+@Composable
+fun LazyItemScope.rowMotion(): Modifier = Modifier.animateItem(
+    fadeInSpec = Motion.feedback(Motion.BASE),
+    placementSpec = if (AppTheme.reduceMotion) null else Motion.movement(Motion.BASE, reduced = false),
+    fadeOutSpec = Motion.feedback(Motion.FAST)
+)

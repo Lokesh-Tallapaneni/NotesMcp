@@ -91,12 +91,17 @@ fun ListRow(
         ) {
             StatusIcon(content.status)
             Column(Modifier.weight(1f)) {
+                val titleColor by animateColorAsState(
+                    if (content.done) colors.ink3 else colors.ink,
+                    Motion.feedback(Motion.BASE),
+                    label = "titleColor"
+                )
                 AppText(
                     content.title,
                     style = AppTheme.type.bodyStrong.copy(
                         textDecoration = if (content.done) TextDecoration.LineThrough else TextDecoration.None
                     ),
-                    color = if (content.done) colors.ink3 else colors.ink,
+                    color = titleColor,
                     maxLines = 1
                 )
                 if (content.meta.isNotEmpty()) {

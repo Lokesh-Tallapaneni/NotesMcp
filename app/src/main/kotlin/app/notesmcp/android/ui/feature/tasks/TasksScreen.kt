@@ -50,6 +50,7 @@ import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
@@ -211,7 +212,7 @@ private fun LazyListScope.taskSections(
                         onOpenItem(task.id)
                     }
                 },
-                modifier = Modifier.padding(horizontal = Spacing.md),
+                modifier = rowMotion().padding(horizontal = Spacing.md),
                 onLongClick = if (selectable) {
                     { onBatch(BatchEvent.Toggle(task.id)) }
                 } else {
