@@ -54,10 +54,11 @@ class SyncEngine(
             is AppResult.Success -> {
                 val now = clock.now().toEpochMilli()
                 val today = result.value
+                val woken = today.backFromSnooze.map { it.toSyncedItem(now) }
                 val groups = mapOf(
                     SyncScope.TODAY_ACT_NOW to rows(today.actNow, now),
                     SyncScope.TODAY_REST_OF_WEEK to rows(today.restOfWeek, now),
-                    SyncScope.TODAY_BACK_FROM_SNOOZE to rows(today.backFromSnooze, now)
+                    SyncScope.TODAY_BACK_FROM_SNOOZE to AppResult.Success(woken)
                 )
                 val failed = groups.values.firstNotNullOfOrNull { it as? AppResult.Failure }
                 if (failed != null) {

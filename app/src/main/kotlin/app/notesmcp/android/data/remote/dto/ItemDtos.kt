@@ -74,7 +74,8 @@ data class TodayDto(
     @SerialName("act_now") val actNow: List<TaskRowDto> = emptyList(),
     @SerialName("holding_up") val holdingUp: List<SlimTaskDto> = emptyList(),
     @SerialName("rest_of_week") val restOfWeek: List<TaskRowDto> = emptyList(),
-    @SerialName("back_from_snooze") val backFromSnooze: List<TaskRowDto> = emptyList()
+    /** Rows here name only the task (id, title, source): the server sends no status or due date for them. */
+    @SerialName("back_from_snooze") val backFromSnooze: List<SlimTaskDto> = emptyList()
 )
 
 @Serializable

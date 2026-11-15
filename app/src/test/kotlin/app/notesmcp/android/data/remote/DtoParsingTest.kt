@@ -73,4 +73,15 @@ class DtoParsingTest {
         assertEquals("backend", parse("tags_list", TagListDto.serializer()).tags.first().name)
         assertEquals("local", parse("sources", SourceListDto.serializer()).sources.first().name)
     }
+
+    @Test
+    fun `today parses when tasks are back from snooze and those rows carry only an id title and source`() {
+        val today = ApiClient.defaultJson.decodeFromString(
+            TodayDto.serializer(),
+            Fixtures.load("today_view_back_from_snooze")
+        )
+        assertTrue(today.backFromSnooze.isNotEmpty())
+        assertEquals("local", today.actNow.first().source)
+        assertTrue(today.backFromSnooze.all { it.id.isNotBlank() && it.title.isNotBlank() })
+    }
 }
