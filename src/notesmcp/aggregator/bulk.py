@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import BlockedByDependenciesError, ReadOnlyError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId
-from notesmcp.core.models import ItemQuery
+from notesmcp.core.models import Item, ItemQuery
 from notesmcp.security.scope import guard_methods
 
 if TYPE_CHECKING:
@@ -75,12 +75,14 @@ class BulkCollaborator:
     async def bulk_complete(
         self, *, query: ItemQuery, force: bool = False, source: str | None = None
     ) -> BulkResult:
-        """Mark every matching task done (items blocked by open dependencies are skipped)."""
+        """Mark every matching task done; notes and tasks blocked by open blockers are skipped."""
 
         async def op(item_id: ItemId) -> None:
             await self._writes.mark_done(item_id, force=force)
 
-        return await self._run_bulk(query, op, source=source)
+        return await self._run_bulk(
+            query, op, source=source, ineligible=lambda item: None if item.is_task else "not_a_task"
+        )
 
     async def bulk_move(
         self, *, query: ItemQuery, project_id: ProjectId | None, source: str | None = None
@@ -143,7 +145,9 @@ class BulkCollaborator:
         op: Callable[[ItemId], Awaitable[None]],
         *,
         source: str | None = None,
+        ineligible: Callable[[Item], str | None] | None = None,
     ) -> BulkResult:
+        """Run ``op`` on every match; ``ineligible`` gives the reason to skip an item untried."""
         t0 = self._clock()
         # Override the caller's limit: the default `ItemQuery.limit=100` would
         # otherwise silently truncate matches and the bulk op would report
@@ -160,6 +164,14 @@ class BulkCollaborator:
         skipped = 0
         skipped_items: list[BulkSkip] = []
         for item in matches:
+            reason = ineligible(item) if ineligible is not None else None
+            if reason is not None:
+                skipped += 1
+                if len(skipped_items) < BULK_SKIPPED_REPORT_CAP:
+                    skipped_items.append(
+                        BulkSkip(item_id=str(item.id), source=item.source, reason=reason)
+                    )
+                continue
             try:
                 await op(item.id)
             except ReadOnlyError as e:

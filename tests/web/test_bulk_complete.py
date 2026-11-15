@@ -1,0 +1,62 @@
+"""Completing in bulk finishes the tasks it can and reports why it skipped the rest."""
+
+from __future__ import annotations
+
+from veloce import TestClient
+
+from tests.web.conftest import client  # noqa: F401
+
+H = {"X-Requested-With": "NotesMCP"}
+
+
+def _make(client: TestClient, title: str, *, task: bool = True) -> str:  # noqa: F811
+    body = {"title": title, "is_task": task}
+    return str(client.post("/api/v1/items", json=body, headers=H).json()["id"])
+
+
+def _done(client: TestClient, item_id: str) -> bool:  # noqa: F811
+    view = client.get(f"/api/v1/items/{item_id}/view", headers=H).json()
+    return bool(view.get("item", view)["done"])
+
+
+def _complete_all(client: TestClient, query: dict[str, object]):  # noqa: F811
+    return client.post("/api/v1/bulk/apply", json={"action": "complete", "query": query}, headers=H)
+
+
+def test_a_note_in_the_set_is_skipped_and_every_task_is_still_completed(
+    client: TestClient,  # noqa: F811
+) -> None:
+    first = _make(client, "task one")
+    note = _make(client, "just a note", task=False)
+    second = _make(client, "task two")
+    response = _complete_all(client, {})
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["matched"], body["applied"], body["skipped"]) == (3, 2, 1)
+    assert body["skipped_items"] == [{"item_id": note, "source": "local", "reason": "not_a_task"}]
+    assert _done(client, first) and _done(client, second)
+    assert not _done(client, note)
+
+
+def test_a_set_of_only_notes_completes_nothing_and_is_not_an_error(
+    client: TestClient,  # noqa: F811
+) -> None:
+    _make(client, "note a", task=False)
+    _make(client, "note b", task=False)
+    response = _complete_all(client, {"is_task": False})
+    assert response.status_code == 200
+    assert response.json()["applied"] == 0
+    assert response.json()["skipped"] == 2
+
+
+def test_a_blocked_task_is_still_skipped_as_blocked(client: TestClient) -> None:  # noqa: F811
+    blocker = _make(client, "an open note that blocks", task=False)
+    blocked = _make(client, "blocked")
+    added = client.post(
+        "/api/v1/dependencies/add", json={"blocker_id": blocker, "blocked_id": blocked}, headers=H
+    )
+    assert added.status_code == 200
+    body = _complete_all(client, {}).json()
+    reasons = {s["item_id"]: s["reason"] for s in body["skipped_items"]}
+    assert reasons == {blocker: "not_a_task", blocked: "blocked"}
+    assert not _done(client, blocked)
