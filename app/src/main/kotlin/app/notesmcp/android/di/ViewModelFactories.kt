@@ -120,7 +120,8 @@ fun AppContainer.catalogActionsFactory(): ViewModelProvider.Factory = viewModelF
         CatalogActionsViewModel(
             editor = catalogEditor,
             canWrite = sessionRepository.account.map { it?.canWrite == true },
-            online = connectivity.state.map { it == ConnectionState.ONLINE }
+            online = connectivity.state.map { it == ConnectionState.ONLINE },
+            canAdmin = sessionRepository.account.map { it?.canAdmin == true }
         )
     }
 }

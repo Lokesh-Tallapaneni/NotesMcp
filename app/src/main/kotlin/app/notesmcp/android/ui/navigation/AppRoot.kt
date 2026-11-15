@@ -321,8 +321,14 @@ private fun TopLevelScreen(
             onOpen = { onJump(JumpTarget.Tag(it)) }
         )
         Destination.ACTIVITY -> ActivityRoute(resourceModel("activity", scope, container, reads.activity()), openItem)
-        Destination.AGENTS -> AgentsRoute(resourceModel("agents", scope, container, reads.agents()))
-        Destination.SOURCES -> SourcesRoute(resourceModel("sources", scope, container, reads.sources()))
+        Destination.AGENTS -> AgentsRoute(
+            resourceModel("agents", scope, container, reads.agents()),
+            catalog = viewModel(key = "catalog-admin:$scope", factory = container.catalogActionsFactory())
+        )
+        Destination.SOURCES -> SourcesRoute(
+            resourceModel("sources", scope, container, reads.sources()),
+            catalog = viewModel(key = "catalog-admin:$scope", factory = container.catalogActionsFactory())
+        )
         Destination.ARCHIVE -> ArchiveRoute(resourceModel("archive", scope, container, reads.archive()), openItem)
     }
 }

@@ -52,6 +52,7 @@ fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifi
         null -> ""
         is CatalogNotice.Done -> stringResource(notice.action.doneLabel())
         is CatalogNotice.Failed -> notice.error.message()
+        is CatalogNotice.NeedsAdmin -> stringResource(R.string.error_admin_only)
         is CatalogNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
     }
@@ -68,4 +69,6 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.MergeTag -> R.string.notice_done_merged
     is CatalogAction.DeleteTag, is CatalogAction.DeleteView -> R.string.notice_done_deleted
     is CatalogAction.SaveView -> R.string.notice_done_view_saved
+    is CatalogAction.SetRule -> R.string.notice_done_saved
+    is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
 }

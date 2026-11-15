@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.model.AgentKey
+import app.notesmcp.android.domain.model.AgentRule
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.KeyScope
@@ -33,6 +36,7 @@ import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppSwitch
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
@@ -157,24 +161,69 @@ private fun TagDialogs(tag: String?, dialog: TagDialog, close: () -> Unit, onEve
 
 /** Where items come from and whether each source is healthy. Words as well as colour for the state. */
 @Composable
-fun SourcesRoute(viewModel: ResourceViewModel<List<SourceSummary>>, modifier: Modifier = Modifier) {
-    ResourceRoute(viewModel, stringResource(R.string.sources_title), modifier) { sources ->
-        items(sources.size, key = { sources[it].name }, contentType = { "source" }) { index ->
-            val source = sources[index]
-            val state = sourceState(source)
-            ListRow(
-                RowContent(
-                    title = source.name,
-                    status = if (state.ok) ItemStatus.DONE else ItemStatus.OVERDUE,
-                    meta = listOfNotNull(
-                        stringResource(state.label),
-                        stringResource(R.string.sources_items, source.itemsTotal),
-                        source.error
-                    )
-                ),
-                onClick = {},
-                modifier = Modifier.padding(horizontal = Spacing.md)
+fun SourcesRoute(
+    viewModel: ResourceViewModel<List<SourceSummary>>,
+    catalog: CatalogActionsViewModel,
+    modifier: Modifier = Modifier
+) {
+    val catalogState by catalog.state.collectAsStateWithLifecycle()
+    val onCatalog = catalog::onEvent
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.sources_title)) { sources ->
+            sourceRows(sources, catalogState, onCatalog)
+        }
+        CatalogToast(catalogState.notice, onCatalog, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+private fun LazyListScope.sourceRows(
+    sources: List<SourceSummary>,
+    catalogState: CatalogUiState,
+    onCatalog: (CatalogEvent) -> Unit
+) {
+    val explain = { onCatalog(CatalogEvent.TappedAdminOnly) }
+    item(key = "sync-all", contentType = "actions") {
+        Guarded(catalogState.adminAvailable, explain) {
+            AppButton(
+                stringResource(R.string.sources_sync_all),
+                { onCatalog(CatalogEvent.Run(CatalogAction.SyncAll)) },
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                enabled = catalogState.adminAvailable
             )
+        }
+    }
+    items(sources.size, key = { sources[it].name }, contentType = { "source" }) { index ->
+        SourceRow(sources[index], catalogState, onCatalog)
+    }
+}
+
+@Composable
+private fun SourceRow(source: SourceSummary, catalogState: CatalogUiState, onCatalog: (CatalogEvent) -> Unit) {
+    val state = sourceState(source)
+    Column {
+        ListRow(
+            RowContent(
+                title = source.name,
+                status = if (state.ok) ItemStatus.DONE else ItemStatus.OVERDUE,
+                meta = listOfNotNull(
+                    stringResource(state.label),
+                    stringResource(R.string.sources_items, source.itemsTotal),
+                    source.error
+                )
+            ),
+            onClick = {},
+            modifier = Modifier.padding(horizontal = Spacing.md)
+        )
+        if (source.isRemote) {
+            Guarded(catalogState.adminAvailable, { onCatalog(CatalogEvent.TappedAdminOnly) }) {
+                AppButton(
+                    stringResource(R.string.sources_sync_now),
+                    { onCatalog(CatalogEvent.Run(CatalogAction.SyncSource(source.name))) },
+                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                    style = ButtonStyle.QUIET,
+                    enabled = catalogState.adminAvailable
+                )
+            }
         }
     }
 }
@@ -219,8 +268,26 @@ fun ActivityRoute(
 
 /** Which keys have connected, what each may do, and the rules that hold agent changes for review. */
 @Composable
-fun AgentsRoute(viewModel: ResourceViewModel<AgentsOverview>, modifier: Modifier = Modifier) {
-    ResourceRoute(viewModel, stringResource(R.string.agents_title), modifier) { overview ->
+fun AgentsRoute(
+    viewModel: ResourceViewModel<AgentsOverview>,
+    catalog: CatalogActionsViewModel,
+    modifier: Modifier = Modifier
+) {
+    val catalogState by catalog.state.collectAsStateWithLifecycle()
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.agents_title)) { overview ->
+            agentContent(overview, catalogState, catalog::onEvent)
+        }
+        CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+private fun LazyListScope.agentContent(
+    overview: AgentsOverview,
+    catalogState: CatalogUiState,
+    onCatalog: (CatalogEvent) -> Unit
+) {
+    run {
         item(key = "summary") {
             FieldRow(stringResource(R.string.agents_pending), overview.pendingReview.toString())
             FieldRow(stringResource(R.string.agents_changes_week), overview.changesWeek.toString())
@@ -229,40 +296,12 @@ fun AgentsRoute(viewModel: ResourceViewModel<AgentsOverview>, modifier: Modifier
             SectionHeader(stringResource(R.string.agents_keys), count = overview.keys.size.toString())
         }
         items(overview.keys.size, key = { "k-${overview.keys[it].prefix}" }, contentType = { "key" }) { index ->
-            val key = overview.keys[index]
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppText(
-                        key.label.ifBlank {
-                            key.prefix
-                        },
-                        modifier = Modifier.weight(1f),
-                        style = AppTheme.type.bodyStrong
-                    )
-                    AppText(key.prefix, style = AppTheme.type.mono, color = AppTheme.colors.ink3)
-                }
-                MutedText(
-                    listOfNotNull(
-                        stringResource(key.scope.label()),
-                        stringResource(R.string.agents_changes, key.changesToday, key.changesWeek),
-                        key.lastUsedAt?.let { stringResource(R.string.agents_last_used, dateTime(it)) }
-                    ).joinToString(" · ")
-                )
-            }
+            AgentKeyRow(overview.keys[index])
         }
         item(key = "rules-title") { SectionHeader(stringResource(R.string.agents_rules)) }
         items(overview.rules.size, key = { "r-${overview.rules[it].rule}" }, contentType = { "rule" }) { index ->
             val rule = overview.rules[index]
-            FieldRow(
-                rule.label,
-                stringResource(if (rule.enabled) R.string.agents_rule_on else R.string.agents_rule_off)
-            )
+            RuleRow(rule, catalogState, onCatalog)
         }
     }
 }
@@ -272,4 +311,42 @@ private fun KeyScope?.label(): Int = when (this) {
     KeyScope.WRITE -> R.string.settings_scope_write
     KeyScope.ADMIN -> R.string.settings_scope_admin
     null -> R.string.settings_scope_unknown
+}
+
+/** A review rule with a switch. Only an admin key can change it; others see it dimmed and are told why. */
+@Composable
+private fun RuleRow(rule: AgentRule, state: CatalogUiState, onCatalog: (CatalogEvent) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppText(rule.label, modifier = Modifier.weight(1f).padding(end = Spacing.md))
+        Guarded(state.adminAvailable, { onCatalog(CatalogEvent.TappedAdminOnly) }) {
+            AppSwitch(
+                checked = rule.enabled,
+                onCheckedChange = { onCatalog(CatalogEvent.Run(CatalogAction.SetRule(rule.rule, it))) },
+                enabled = state.adminAvailable
+            )
+        }
+    }
+}
+
+@Composable
+private fun AgentKeyRow(key: AgentKey) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+            AppText(key.label.ifBlank { key.prefix }, modifier = Modifier.weight(1f), style = AppTheme.type.bodyStrong)
+            AppText(key.prefix, style = AppTheme.type.mono, color = AppTheme.colors.ink3)
+        }
+        MutedText(
+            listOfNotNull(
+                stringResource(key.scope.label()),
+                stringResource(R.string.agents_changes, key.changesToday, key.changesWeek),
+                key.lastUsedAt?.let { stringResource(R.string.agents_last_used, dateTime(it)) }
+            ).joinToString(" · ")
+        )
+    }
 }

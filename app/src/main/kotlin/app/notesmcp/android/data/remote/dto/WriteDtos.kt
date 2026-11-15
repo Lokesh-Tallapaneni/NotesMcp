@@ -76,3 +76,9 @@ data class DependencyRequestDto(
     @SerialName("blocker_id") val blockerId: String,
     @SerialName("blocked_id") val blockedId: String
 )
+
+@Serializable
+data class RuleRequestDto(val rule: String, val enabled: Boolean)
+
+@Serializable
+data class SourceNameRequestDto(val name: String)

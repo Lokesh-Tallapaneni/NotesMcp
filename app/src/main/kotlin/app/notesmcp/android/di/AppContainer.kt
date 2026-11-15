@@ -206,7 +206,8 @@ class AppContainer(context: Context) {
             api = notesApi,
             canWrite = { sessionRepository.account.value?.canWrite == true },
             isOnline = { connectivity.isOnline },
-            afterWrite = { action -> refreshAfterCatalog(action) }
+            afterWrite = { action -> refreshAfterCatalog(action) },
+            canAdmin = { sessionRepository.account.value?.canAdmin == true }
         )
     }
 
@@ -218,6 +219,11 @@ class AppContainer(context: Context) {
                 todayRepository.refresh()
             }
             is CatalogAction.SaveView, is CatalogAction.DeleteView -> readRepository.savedViews().refresh()
+            is CatalogAction.SetRule -> readRepository.agents().refresh()
+            is CatalogAction.SyncSource, CatalogAction.SyncAll -> {
+                readRepository.sources().refresh()
+                taskRepository.refresh()
+            }
             else -> readRepository.tags().refresh()
         }
         taskRepository.refresh()

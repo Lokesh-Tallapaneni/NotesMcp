@@ -36,9 +36,11 @@ import app.notesmcp.android.data.remote.dto.ProjectIdRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.RenameProjectRequestDto
+import app.notesmcp.android.data.remote.dto.RuleRequestDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SnoozeRequestDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
+import app.notesmcp.android.data.remote.dto.SourceNameRequestDto
 import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TagCreatedDto
 import app.notesmcp.android.data.remote.dto.TagListDto
@@ -276,6 +278,14 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun removeDependency(blockerId: String, blockedId: String): AppResult<Unit> =
         postJson("dependencies/remove", DependencyRequestDto.serializer(), DependencyRequestDto(blockerId, blockedId))
+
+    suspend fun setRule(rule: String, enabled: Boolean): AppResult<Unit> =
+        postJson("agents/rules", RuleRequestDto.serializer(), RuleRequestDto(rule, enabled))
+
+    suspend fun syncSource(name: String): AppResult<Unit> =
+        postJson("sources/sync-source", SourceNameRequestDto.serializer(), SourceNameRequestDto(name))
+
+    suspend fun syncAllSources(): AppResult<Unit> = action("sources/sync-all/wait")
 
     private suspend fun action(path: String): AppResult<Unit> =
         client.post("api/v1/$path", strategy = JsonElement.serializer()).map { }

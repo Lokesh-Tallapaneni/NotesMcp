@@ -32,6 +32,7 @@ class CatalogActionsViewModelTest {
     private val editor = FakeEditor()
     private val canWrite = MutableStateFlow(true)
     private val online = MutableStateFlow(true)
+    private val admin = MutableStateFlow(false)
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -40,7 +41,7 @@ class CatalogActionsViewModelTest {
     fun tearDown() = Dispatchers.resetMain()
 
     private fun TestScope.model(): CatalogActionsViewModel {
-        val model = CatalogActionsViewModel(editor, canWrite, online)
+        val model = CatalogActionsViewModel(editor, canWrite, online, admin)
         backgroundScope.launch { model.state.collect { } }
         runCurrent()
         return model
@@ -90,5 +91,28 @@ class CatalogActionsViewModelTest {
         canWrite.value = false
         runCurrent()
         assertFalse(model.state.value.available)
+    }
+
+    @Test
+    fun `admin controls are available only to an admin key that is online`() = runTest {
+        val model = model()
+        assertFalse(model.state.value.adminAvailable)
+        admin.value = true
+        runCurrent()
+        assertTrue(model.state.value.adminAvailable)
+        online.value = false
+        runCurrent()
+        assertFalse(model.state.value.adminAvailable)
+    }
+
+    @Test
+    fun `tapping an admin control with a write key that is not admin says it needs admin`() = runTest {
+        val model = model()
+        model.onEvent(CatalogEvent.TappedAdminOnly)
+        assertTrue(model.state.value.notice is CatalogNotice.NeedsAdmin)
+        canWrite.value = false
+        runCurrent()
+        model.onEvent(CatalogEvent.TappedAdminOnly)
+        assertTrue(model.state.value.notice is CatalogNotice.Unavailable)
     }
 }

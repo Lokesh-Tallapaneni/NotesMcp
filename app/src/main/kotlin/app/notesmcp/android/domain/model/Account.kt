@@ -35,5 +35,8 @@ data class Account(
     /** Unknown scope is treated as read-only until the server says otherwise, so the app never over-offers. */
     val canWrite: Boolean get() = scope?.allows(KeyScope.WRITE) == true
 
+    /** Agent rules and Sources sync need an admin key (spec 8.1). */
+    val canAdmin: Boolean get() = scope?.allows(KeyScope.ADMIN) == true
+
     val treatedAsAgent: Boolean get() = kind == null
 }

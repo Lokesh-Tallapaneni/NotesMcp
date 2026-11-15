@@ -16,21 +16,26 @@ class DefaultCatalogEditor(
     private val api: NotesApi,
     private val canWrite: () -> Boolean,
     private val isOnline: () -> Boolean,
-    private val afterWrite: suspend (CatalogAction) -> Unit
+    private val afterWrite: suspend (CatalogAction) -> Unit,
+    private val canAdmin: () -> Boolean = { false }
 ) : CatalogEditor {
     override suspend fun perform(action: CatalogAction): AppResult<Unit> {
-        val refusal = refusal() ?: invalid(action)
+        val refusal = refusal(action) ?: invalid(action)
         if (refusal != null) return AppResult.Failure(refusal)
         val result = send(action)
         if (result.errorOrNull() == null) afterWrite(action)
         return result
     }
 
-    private fun refusal(): AppError? = when {
+    private fun refusal(action: CatalogAction): AppError? = when {
         !canWrite() -> AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY)
+        needsAdmin(action) && !canAdmin() -> AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
         !isOnline() -> AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE)
         else -> null
     }
+
+    private fun needsAdmin(action: CatalogAction) =
+        action is CatalogAction.SetRule || action is CatalogAction.SyncSource || action == CatalogAction.SyncAll
 
     private fun invalid(action: CatalogAction): AppError? = when {
         action is CatalogAction.RenameProject && action.name.isBlank() ->
@@ -50,5 +55,8 @@ class DefaultCatalogEditor(
         is CatalogAction.DeleteTag -> api.manageTag("delete", action.name, null)
         is CatalogAction.SaveView -> api.createSavedView(action.name.trim(), SavedViews.stateOf(action.query))
         is CatalogAction.DeleteView -> api.deleteSavedView(action.id)
+        is CatalogAction.SetRule -> api.setRule(action.rule, action.enabled)
+        is CatalogAction.SyncSource -> api.syncSource(action.name)
+        CatalogAction.SyncAll -> api.syncAllSources()
     }
 }

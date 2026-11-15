@@ -29,6 +29,7 @@ class CatalogEditorTest {
     private lateinit var server: MockWebServer
     private var canWrite = true
     private var online = true
+    private var admin = true
     private val refreshed = mutableListOf<CatalogAction>()
     private lateinit var editor: CatalogEditor
 
@@ -50,7 +51,8 @@ class CatalogEditorTest {
             api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers)),
             canWrite = { canWrite },
             isOnline = { online },
-            afterWrite = { refreshed += it }
+            afterWrite = { refreshed += it },
+            canAdmin = { admin }
         )
     }
 
@@ -155,5 +157,38 @@ class CatalogEditorTest {
         val duplicate = editor.perform(CatalogAction.SaveView("Same", TaskQuery())).errorOrNull()
         assertTrue(duplicate is AppError.Conflict)
         assertTrue(editor.perform(CatalogAction.SaveView(" ", TaskQuery())).errorOrNull() is AppError.Validation)
+    }
+
+    @Test
+    fun `an admin key switches a rule and syncs one source or all`() = runTest {
+        reply(200, Fixtures.load("agents_rules"))
+        reply(200, "{\"ok\": true}")
+        reply(200, Fixtures.load("sources_sync_all_wait"))
+        assertEquals(AppResult.Success(Unit), editor.perform(CatalogAction.SetRule("hold_deletes", true)))
+        assertEquals(AppResult.Success(Unit), editor.perform(CatalogAction.SyncSource("github")))
+        assertEquals(AppResult.Success(Unit), editor.perform(CatalogAction.SyncAll))
+        val rule = server.takeRequest()
+        assertEquals("/api/v1/agents/rules", rule.path)
+        assertEquals("""{"rule":"hold_deletes","enabled":true}""", rule.body.readUtf8())
+        val one = server.takeRequest()
+        assertEquals("/api/v1/sources/sync-source", one.path)
+        assertEquals("""{"name":"github"}""", one.body.readUtf8())
+        assertEquals("/api/v1/sources/sync-all/wait", server.takeRequest().path)
+    }
+
+    @Test
+    fun `a write key without admin is refused for rules and sync before any request`() = runTest {
+        admin = false
+        val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
+        assertEquals(denied, editor.perform(CatalogAction.SetRule("hold_deletes", true)).errorOrNull())
+        assertEquals(denied, editor.perform(CatalogAction.SyncSource("github")).errorOrNull())
+        assertEquals(denied, editor.perform(CatalogAction.SyncAll).errorOrNull())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `the server refusing a non admin key is reported as a scope problem`() = runTest {
+        reply(403, Fixtures.load("error_403_scope_admin_needed"))
+        assertEquals(AppError.Forbidden("admin"), editor.perform(CatalogAction.SyncAll).errorOrNull())
     }
 }

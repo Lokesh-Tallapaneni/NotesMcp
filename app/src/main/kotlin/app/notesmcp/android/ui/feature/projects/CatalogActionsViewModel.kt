@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -25,15 +26,22 @@ sealed interface CatalogNotice {
     data class Failed(override val id: Long, val error: AppError) : CatalogNotice
 
     data class Unavailable(override val id: Long, val offline: Boolean) : CatalogNotice
+
+    /** The key can write but not administer. */
+    data class NeedsAdmin(override val id: Long) : CatalogNotice
 }
 
 data class CatalogUiState(
     val canWrite: Boolean = false,
+    val canAdmin: Boolean = false,
     val online: Boolean = true,
     val busy: Boolean = false,
     val notice: CatalogNotice? = null
 ) {
     val available: Boolean get() = canWrite && online && !busy
+
+    /** Rules and sync: an admin key on top of the usual. */
+    val adminAvailable: Boolean get() = available && canAdmin
 }
 
 sealed interface CatalogEvent {
@@ -41,23 +49,31 @@ sealed interface CatalogEvent {
 
     data object TappedUnavailable : CatalogEvent
 
+    /** An admin-only control was tapped: say why when the key cannot administer. */
+    data object TappedAdminOnly : CatalogEvent
+
     data class DismissNotice(val id: Long) : CatalogEvent
 }
 
 /** Rename, archive and merge on projects and tags. */
-class CatalogActionsViewModel(private val editor: CatalogEditor, canWrite: Flow<Boolean>, online: Flow<Boolean>) :
-    ViewModel() {
+class CatalogActionsViewModel(
+    private val editor: CatalogEditor,
+    canWrite: Flow<Boolean>,
+    online: Flow<Boolean>,
+    canAdmin: Flow<Boolean> = flowOf(false)
+) : ViewModel() {
     private val local = MutableStateFlow(CatalogUiState())
     private var nextNoticeId = 0L
 
-    val state: StateFlow<CatalogUiState> = combine(local, canWrite, online) { current, write, up ->
-        current.copy(canWrite = write, online = up)
+    val state: StateFlow<CatalogUiState> = combine(local, canWrite, online, canAdmin) { current, write, up, admin ->
+        current.copy(canWrite = write, online = up, canAdmin = admin)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), CatalogUiState())
 
     fun onEvent(event: CatalogEvent) {
         when (event) {
             is CatalogEvent.Run -> run(event.action)
             CatalogEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
+            CatalogEvent.TappedAdminOnly -> local.update { it.copy(notice = adminOrUnavailable(state.value)) }
             is CatalogEvent.DismissNotice ->
                 local.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
         }
@@ -67,6 +83,9 @@ class CatalogActionsViewModel(private val editor: CatalogEditor, canWrite: Flow<
         val current = state.value
         return CatalogNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
     }
+
+    private fun adminOrUnavailable(current: CatalogUiState): CatalogNotice =
+        if (current.canWrite && !current.canAdmin) CatalogNotice.NeedsAdmin(nextNoticeId++) else unavailable()
 
     private fun run(action: CatalogAction) {
         val current = state.value

@@ -2,7 +2,7 @@ package app.notesmcp.android.domain.edit
 
 import app.notesmcp.android.domain.task.TaskQuery
 
-/** A change to a project or a tag (not to one item). Online only, and the key must be able to write. */
+/** A change to a project, tag, saved view, agent rule or source. Rules and sync need an admin key. */
 sealed interface CatalogAction {
     data class RenameProject(val projectId: String, val name: String) : CatalogAction
 
@@ -19,4 +19,13 @@ sealed interface CatalogAction {
     data class SaveView(val name: String, val query: TaskQuery) : CatalogAction
 
     data class DeleteView(val id: String) : CatalogAction
+
+    /** Admin only: switch an agent review rule on or off. */
+    data class SetRule(val rule: String, val enabled: Boolean) : CatalogAction
+
+    /** Admin only: sync one connected source now. */
+    data class SyncSource(val name: String) : CatalogAction
+
+    /** Admin only: sync every connected source now. */
+    data object SyncAll : CatalogAction
 }
