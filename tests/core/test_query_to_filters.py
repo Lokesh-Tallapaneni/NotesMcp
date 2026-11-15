@@ -68,8 +68,12 @@ def test_due_today_and_week_follow_the_configured_zone(
     assert week.due_until == local_midnight + timedelta(days=7)
 
 
-def test_overdue_and_no_due_and_snoozed_are_relative_to_now() -> None:
-    assert _f("due:overdue").overdue_before == NOW == _f("is:overdue").overdue_before
+def test_overdue_means_the_due_day_has_passed_not_just_the_due_time() -> None:
+    assert _f("due:overdue").overdue_before == MIDNIGHT == _f("is:overdue").overdue_before
+    assert _f("due:today").overdue_before is None
+
+
+def test_no_due_and_snoozed_are_relative_to_now() -> None:
     assert _f("due:none").no_due is True
     assert _f("is:snoozed").snoozed_after == NOW
 

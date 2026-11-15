@@ -75,7 +75,8 @@ class ParsedQuery:
             assignee=None if (self.assignee or "me").lower() == "me" else self.assignee,
             item_type=self.type,
             state=self.state,
-            overdue_before=now if "overdue" in flags or due == "overdue" else None,
+            # Overdue means the due DAY has passed (like the task status), not just the due time.
+            overdue_before=day.start_of(today) if "overdue" in flags or due == "overdue" else None,
             due_from=day.start_of(today) if window else None,
             due_until=(
                 day.start_of(today + timedelta(days=1 if due == "today" else 7)) if window else None
