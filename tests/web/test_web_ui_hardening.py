@@ -123,3 +123,15 @@ def test_graph_page_controls_wrap_on_narrow_screens() -> None:
     page = _text(STATIC.parent / "templates" / "graphpage.html")
     assert '<div style="display:flex;gap:8px;flex-wrap:wrap">' in page
     assert '<div style="display:flex;gap:8px">' not in page
+
+
+def test_agents_forbidden_state_replaces_the_loading_subtitle() -> None:
+    misc = _text(STATIC / "misc.js")
+    forbidden = misc[misc.index("e.status !== 403") :]
+    assert '$("sub").textContent = "Managing agents needs an admin key."' in forbidden
+
+
+def test_welcome_grid_cannot_be_wider_than_the_screen() -> None:
+    css = _text(STATIC / "ds.css")
+    block = css[css.index(".welcome-grid {") :].split("}", 1)[0]
+    assert "grid-template-columns: minmax(0, 1fr)" in block

@@ -169,6 +169,7 @@
       if (e.status !== 403) return fail(e);
       // This page manages agents, which needs an admin key: say so instead of leaving it loading.
       $("top").innerHTML = "";
+      $("sub").textContent = "Managing agents needs an admin key.";
       host.innerHTML = '<div class="empty">This page needs an admin key. Your key can read and write items but cannot manage agents. Use an admin key from <a class="link" href="/settings?tab=keys">Settings</a>.</div>';
     });
   }
