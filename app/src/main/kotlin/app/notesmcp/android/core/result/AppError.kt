@@ -26,6 +26,9 @@ sealed interface AppError {
     /** 409: the server refused a conflicting change. */
     data class Conflict(val message: String) : AppError
 
+    /** 409 already_reviewed: someone reviewed this change first, so there is nothing left to do. */
+    data object AlreadyReviewed : AppError
+
     /** 409: the item waits on [blockerCount] unfinished items; completing it needs force. */
     data class Blocked(val blockerCount: Int) : AppError
 

@@ -75,6 +75,12 @@ class ErrorMapperTest {
     }
 
     @Test
+    fun `409 already reviewed is its own error and a plain 409 stays a conflict`() {
+        assertEquals(AppError.AlreadyReviewed, map(409, "error_409_already_reviewed"))
+        assertTrue(map(409, "error_409_stale_edit") is AppError.Conflict)
+    }
+
+    @Test
     fun `400 read_only is an item that cannot be changed from here`() {
         assertEquals(AppError.ReadOnlyItem, map(400, "error_400_read_only_comment"))
     }

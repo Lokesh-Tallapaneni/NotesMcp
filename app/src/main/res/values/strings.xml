@@ -299,6 +299,7 @@
     <string name="pending_item_locked">It was already sent once, so it can no longer be edited here.</string>
     <string name="settings_sign_out_pending">%1$d items are still waiting to send. They will be lost.</string>
     <string name="shortcut_new_item">New item</string>
+    <string name="error_already_reviewed">This change was already reviewed.</string>
     <string name="error_conflict">This changed somewhere else. Your edit was not saved; the latest version is shown.</string>
     <plurals name="error_blocked">
         <item quantity="one">It still waits on %1$d unfinished item.</item>

@@ -41,6 +41,7 @@ object ErrorMapper {
         "blocked_by_dependencies" ->
             AppError.Blocked((body.details["blocker_ids"] as? JsonArray)?.size ?: 0)
         "cycle_detected" -> AppError.Cycle
+        "already_reviewed" -> AppError.AlreadyReviewed
         else -> AppError.Conflict(body.message)
     }
 

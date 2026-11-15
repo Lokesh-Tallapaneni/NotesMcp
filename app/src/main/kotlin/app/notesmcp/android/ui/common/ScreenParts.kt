@@ -45,6 +45,7 @@ fun AppError.message(): String = when (this) {
     is AppError.Conflict -> stringResource(R.string.error_conflict)
     is AppError.Blocked -> pluralStringResource(R.plurals.error_blocked, blockerCount, blockerCount)
     AppError.Cycle -> stringResource(R.string.error_cycle)
+    AppError.AlreadyReviewed -> stringResource(R.string.error_already_reviewed)
     AppError.ReadOnlyItem -> stringResource(R.string.error_read_only_item)
     AppError.NotFound -> stringResource(R.string.error_not_found)
     AppError.RouteMissing -> stringResource(R.string.error_route_missing)

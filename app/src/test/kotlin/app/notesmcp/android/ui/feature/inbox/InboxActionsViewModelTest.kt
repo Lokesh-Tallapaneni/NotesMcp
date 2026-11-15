@@ -78,10 +78,19 @@ class InboxActionsViewModelTest {
 
     @Test
     fun `already reviewed elsewhere reads as done not as an error`() = runTest {
-        reviewer.result = AppResult.Failure(AppError.Conflict("already reviewed"))
+        reviewer.result = AppResult.Failure(AppError.AlreadyReviewed)
         val model = model()
         model.onEvent(InboxActionsEvent.Accept(1))
         assertTrue(model.state.value.notice is ReviewNotice.Accepted)
+    }
+
+    @Test
+    fun `a revert the server refuses because the item changed is shown as a failure not as reverted`() = runTest {
+        val refused = AppError.Conflict("title changed since this edit; revert it by hand")
+        reviewer.result = AppResult.Failure(refused)
+        val model = model()
+        model.onEvent(InboxActionsEvent.Revert(1))
+        assertEquals(refused, (model.state.value.notice as ReviewNotice.Failed).error)
     }
 
     @Test

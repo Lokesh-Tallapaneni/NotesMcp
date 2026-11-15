@@ -105,7 +105,7 @@ class InboxActionsViewModel(
         is AppResult.Failure -> when (result.error) {
             AppError.Offline -> ReviewNotice.Unavailable(nextNoticeId++, offline = true)
             // Reviewed from somewhere else in the meantime: the list refreshes and nothing is wrong.
-            is AppError.Conflict -> done(nextNoticeId++)
+            AppError.AlreadyReviewed -> done(nextNoticeId++)
             else -> ReviewNotice.Failed(nextNoticeId++, result.error)
         }
     }

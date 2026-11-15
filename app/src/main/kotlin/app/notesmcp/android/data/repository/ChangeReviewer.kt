@@ -40,7 +40,8 @@ class DefaultChangeReviewer(
         if (refusal != null) return AppResult.Failure(refusal)
         val result = call()
         // Already reviewed elsewhere is not a failure for the user: the list is simply refreshed.
-        if (result.errorOrNull() == null || result.errorOrNull() is AppError.Conflict) afterReview(reverted)
+        val error = result.errorOrNull()
+        if (error == null || error is AppError.AlreadyReviewed || error is AppError.Conflict) afterReview(reverted)
         return result
     }
 }
