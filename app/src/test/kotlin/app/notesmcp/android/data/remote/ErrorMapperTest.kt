@@ -81,6 +81,36 @@ class ErrorMapperTest {
     }
 
     @Test
+    fun `an answer from the web framework still gives a readable reason`() {
+        val framework = ErrorMapper.fromResponse(
+            422,
+            """{"detail":[{"loc":["body","title"],"msg":"Field required","type":"missing"}]}""",
+            null
+        )
+        assertEquals(AppError.Validation(null, "Field required"), framework)
+        val text = ErrorMapper.fromResponse(400, """{"detail":"Bad request body"}""", null)
+        assertEquals(AppError.Validation(null, "Bad request body"), text)
+    }
+
+    @Test
+    fun `an answer with only an error field still gives a readable refusal`() {
+        val gate = ErrorMapper.fromResponse(403, """{"error":"This address is not allowed"}""", null)
+        assertEquals(AppError.Refused("", "This address is not allowed"), gate)
+    }
+
+    @Test
+    fun `an answer with no usable body gives an empty message the screen replaces with plain words`() {
+        assertEquals(AppError.Refused("", ""), ErrorMapper.fromResponse(403, "", null))
+        assertEquals(AppError.Validation(null, ""), ErrorMapper.fromResponse(422, "not json", null))
+    }
+
+    @Test
+    fun `a normal coded answer is read exactly as before`() {
+        val coded = ErrorMapper.fromResponse(403, """{"code":"nope","message":"Not for you","details":{}}""", null)
+        assertEquals(AppError.Refused("nope", "Not for you"), coded)
+    }
+
+    @Test
     fun `400 read_only is an item that cannot be changed from here`() {
         assertEquals(AppError.ReadOnlyItem, map(400, "error_400_read_only_comment"))
     }

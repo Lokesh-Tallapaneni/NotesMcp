@@ -58,11 +58,22 @@ object ErrorMapper {
     }
 
     private fun parseBody(body: String): ErrorBodyDto = try {
-        lenientJson.decodeFromString(ErrorBodyDto.serializer(), body)
+        lenientJson.decodeFromString(ErrorBodyDto.serializer(), body).let { it.copy(message = readableMessage(it)) }
     } catch (_: SerializationException) {
         ErrorBodyDto()
     } catch (_: IllegalArgumentException) {
         ErrorBodyDto()
+    }
+
+    /** The message the server gave, whichever of its three shapes carried it. */
+    private fun readableMessage(body: ErrorBodyDto): String =
+        body.message.ifBlank { body.error.orEmpty() }.ifBlank { detailText(body.detail) }
+
+    private fun detailText(detail: kotlinx.serialization.json.JsonElement?): String = when (detail) {
+        is JsonPrimitive -> detail.contentOrNull.orEmpty()
+        is JsonArray -> detail.firstNotNullOfOrNull { (it as? kotlinx.serialization.json.JsonObject)?.get("msg") }
+            .let { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }
+        else -> ""
     }
 
     private const val HTTP_BAD_REQUEST = 400

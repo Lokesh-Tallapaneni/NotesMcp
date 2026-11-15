@@ -42,7 +42,11 @@ data class SourceListDto(val sources: List<SourceDto>)
 data class ErrorBodyDto(
     val code: String = "",
     val message: String = "",
-    val details: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
+    val details: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
+    /** Some answers (the address gate, proxies) send `{"error": "..."}` instead of a code and message. */
+    val error: String? = null,
+    /** The web framework's own validation answer: `{"detail": [{"msg": "..."}]}` or `{"detail": "..."}`. */
+    val detail: kotlinx.serialization.json.JsonElement? = null
 )
 
 /** The keyed health answer. Every field is required: a 200 without them is not a NotesMCP server. */

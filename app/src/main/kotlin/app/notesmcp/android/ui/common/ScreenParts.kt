@@ -49,8 +49,8 @@ fun AppError.message(): String = when (this) {
     AppError.ReadOnlyItem -> stringResource(R.string.error_read_only_item)
     AppError.NotFound -> stringResource(R.string.error_not_found)
     AppError.RouteMissing -> stringResource(R.string.error_route_missing)
-    is AppError.Refused -> message
-    is AppError.Validation -> reason
+    is AppError.Refused -> message.ifBlank { stringResource(R.string.error_refused) }
+    is AppError.Validation -> reason.ifBlank { stringResource(R.string.error_validation) }
     is AppError.NotAllowed -> stringResource(
         when (reason) {
             AppError.NotAllowed.Reason.OFFLINE -> R.string.error_needs_connection
