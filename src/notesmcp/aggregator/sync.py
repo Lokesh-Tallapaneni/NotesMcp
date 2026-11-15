@@ -251,6 +251,10 @@ class SyncCollaborator:
                     "source_sync_failed",
                     extra={"source": name, "duration_ms": duration_ms},
                 )
+                # Without this the source's own status says "no error" and its card stays green.
+                note = getattr(source, "note_sync_failure", None)
+                if callable(note):
+                    note(f"{type(exc).__name__}: {exc}")
                 return SyncResult(
                     items_upserted=0,
                     items_deleted=0,

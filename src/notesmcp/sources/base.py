@@ -11,6 +11,11 @@ class BaseSource:
     """Shared source behaviour. Subclasses set ``name`` and override what they support."""
 
     name: str
+    _last_error: str | None = None
+
+    def note_sync_failure(self, error: str) -> None:
+        """Remember an error raised out of ``sync`` so the source shows as failing, not healthy."""
+        self._last_error = error
 
     async def handle_webhook(
         self,
