@@ -10,17 +10,21 @@ object SavedViews {
         tab = TaskTab.entries.firstOrNull { it.wire == state["tab"] } ?: TaskTab.ALL_OPEN,
         text = state["q"].orEmpty(),
         showDone = state["showDone"] == "true",
-        group = TaskGroup.entries.firstOrNull { it.wire == state["group"] } ?: TaskGroup.NONE,
+        group = groupOf(state["group"]),
         order = TaskOrder.entries.firstOrNull { it.wire == state["order"] } ?: TaskOrder.DEFAULT,
         mine = state["mine"] == "true"
     )
 
-    /** Only choices that differ from the defaults are stored, as the web does. */
+    /** A view with no group was saved by something that groups by project unless told otherwise (the web). */
+    private fun groupOf(wire: String?): TaskGroup =
+        if (wire == null) TaskGroup.PROJECT else TaskGroup.entries.firstOrNull { it.wire == wire } ?: TaskGroup.NONE
+
+    /** The grouping is always stored, so "none" is a choice and not the same as "not set". */
     fun stateOf(query: TaskQuery): Map<String, String> = buildMap {
         put("tab", query.tab.wire)
         if (query.text.isNotBlank()) put("q", query.text.trim())
         if (query.showDone) put("showDone", "true")
-        if (query.group != TaskGroup.NONE) put("group", query.group.wire)
+        put("group", query.group.wire)
         if (query.order != TaskOrder.DEFAULT) put("order", query.order.wire)
         if (query.mine) put("mine", "true")
     }

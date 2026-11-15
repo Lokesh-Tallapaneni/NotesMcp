@@ -22,19 +22,31 @@ class SavedViewsTest {
 
     @Test
     fun `unknown or missing values fall back to the defaults`() {
-        assertEquals(TaskQuery(), SavedViews.queryOf(emptyMap()))
+        assertEquals(TaskQuery(group = TaskGroup.PROJECT), SavedViews.queryOf(emptyMap()))
         val odd = mapOf("tab" to "someday", "group" to "mood", "order" to "random")
         assertEquals(TaskQuery(), SavedViews.queryOf(odd))
     }
 
     @Test
-    fun `saving stores only what differs from the defaults and the tab`() {
-        assertEquals(mapOf("tab" to "all"), SavedViews.stateOf(TaskQuery()))
+    fun `saving stores the tab and the grouping, and only the other choices that differ from the defaults`() {
+        assertEquals(mapOf("tab" to "all", "group" to "none"), SavedViews.stateOf(TaskQuery()))
         val query = TaskQuery(TaskTab.WAITING, " #ops ", true, TaskGroup.DUE, TaskOrder.TITLE)
         assertEquals(
             mapOf("tab" to "waiting", "q" to "#ops", "showDone" to "true", "group" to "due", "order" to "title"),
             SavedViews.stateOf(query)
         )
+    }
+
+    @Test
+    fun `a view saved with no grouping stays ungrouped when it is opened again`() {
+        val saved = SavedViews.stateOf(TaskQuery(group = TaskGroup.NONE))
+        assertEquals("none", saved["group"])
+        assertEquals(TaskGroup.NONE, SavedViews.queryOf(saved).group)
+    }
+
+    @Test
+    fun `a view from the web that never set a grouping opens grouped by project like the web does`() {
+        assertEquals(TaskGroup.PROJECT, SavedViews.queryOf(mapOf("tab" to "overdue")).group)
     }
 
     @Test
