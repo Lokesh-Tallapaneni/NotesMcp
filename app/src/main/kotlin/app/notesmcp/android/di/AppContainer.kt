@@ -22,6 +22,7 @@ import app.notesmcp.android.data.outbox.OutboxProcessor
 import app.notesmcp.android.data.outbox.OutboxRepository
 import app.notesmcp.android.data.outbox.Transactor
 import app.notesmcp.android.data.outbox.WorkManagerOutboxKick
+import app.notesmcp.android.data.outbox.kickWhenKeyAccepted
 import app.notesmcp.android.data.reminder.ReminderNotifier
 import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
@@ -296,6 +297,7 @@ class AppContainer(context: Context) {
         appScope.launch {
             connectivity.state.collect { if (it == ConnectionState.ONLINE) outboxKick.kick() }
         }
+        appScope.launch { kickWhenKeyAccepted(sessionRepository.keyRejected, outboxKick) }
     }
 
     /** For background work that may start before the key store and database are open. */

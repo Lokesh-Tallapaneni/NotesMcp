@@ -332,3 +332,12 @@ class DefaultOutboxRepository(
         )
     }
 }
+
+/** Sends the queue again when a rejected key is replaced by one the server accepts (spec 5.3). */
+suspend fun kickWhenKeyAccepted(keyRejected: Flow<Boolean>, kick: OutboxKick) {
+    var wasRejected = false
+    keyRejected.collect { rejected ->
+        if (wasRejected && !rejected) kick.kick()
+        wasRejected = rejected
+    }
+}
