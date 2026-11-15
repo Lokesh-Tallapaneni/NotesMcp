@@ -38,11 +38,10 @@ from notesmcp.operations.serialization import (
     serialize_source_status,
     serialize_sync_result,
 )
-from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
 from notesmcp.services.pagination import clip_limit, clip_offset
 from notesmcp.web.api.events import _spawn_bg
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import get_aggregator, needs_scope
 from notesmcp.web.schemas import (
     BackendStatusResponse,
     ErrorResponse,
@@ -143,13 +142,12 @@ async def azure_attachment(agg: _Agg, attachment_id: str) -> Response:
     )
 
 
-@router.post("/sync-all")
+@router.post("/sync-all", dependencies=[needs_scope("admin")])
 async def api_sync_all(request: Request, agg: _Agg) -> Response:
     """Fan-out sync across every source, fire-and-forget (returns 202).
 
     No response body → no pydantic model.
     """
-    require_scope("admin")
     _spawn_bg(request.app, agg.sync_all())
     return Response(status_code=202)
 
@@ -193,14 +191,13 @@ async def _await_briefly(task: asyncio.Task[Any], wait_secs: float) -> Any | Non
 
 
 # HTTP-only (folded into `sync` on the MCP surface).
-@router.post("/sync-source")
+@router.post("/sync-source", dependencies=[needs_scope("admin")])
 async def sync_source(
     request: Request,
     agg: _Agg,
     name: Annotated[str, Body(embed=True)],
 ) -> SyncResultResponse:
     """Start a sync for one source; returns its result if quick, else outcome ``running``."""
-    require_scope("admin")
     agg.require_source(name)
     task = _spawn_bg(request.app, agg.sync_source(name))
     result = await _await_briefly(task, SYNC_INLINE_WAIT_SECS)
@@ -208,10 +205,9 @@ async def sync_source(
 
 
 # HTTP-only (folded into `sync` on the MCP surface).
-@router.post("/sync-all/wait")
+@router.post("/sync-all/wait", dependencies=[needs_scope("admin")])
 async def sync_all(request: Request, agg: _Agg) -> SyncResultsMapResponse:
     """Fan-out sync across every configured remote source; slow syncs finish in the background."""
-    require_scope("admin")
     task = _spawn_bg(request.app, agg.sync_all())
     results = await _await_briefly(task, SYNC_INLINE_WAIT_SECS)
     if results is None:
@@ -295,6 +291,7 @@ async def sources(
 
 @router.post(
     "/sync",
+    dependencies=[needs_scope("admin")],
     expose_as_mcp_tool=True,
     mcp_description=(
         "Trigger a sync. Pass source='all' (default) to fan out across every "

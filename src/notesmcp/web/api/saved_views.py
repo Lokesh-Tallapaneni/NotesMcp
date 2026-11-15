@@ -7,9 +7,8 @@ from typing import Annotated, Any
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.security.scope import require_scope
 from notesmcp.services import saved_views as service
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import get_aggregator, needs_scope
 
 router = APIRouter(prefix="/saved-views", tags=["views"])
 
@@ -22,21 +21,19 @@ async def list_views(agg: _Agg) -> dict[str, list[dict[str, Any]]]:
     return {"views": await service.list_views(agg)}
 
 
-@router.post("")
+@router.post("", dependencies=[needs_scope("write")])
 async def create_view(
     agg: _Agg,
     name: Annotated[str, Body(embed=True)],
     state: Annotated[dict[str, Any], Body(embed=True)],
 ) -> dict[str, Any]:
     """Save the current filters and grouping under a name."""
-    require_scope("write")
     return await service.create_view(agg, name, state)
 
 
-@router.delete("/{view_id}")
+@router.delete("/{view_id}", dependencies=[needs_scope("write")])
 async def delete_view(agg: _Agg, view_id: str) -> dict[str, bool]:
     """Remove a saved view."""
-    require_scope("write")
     await service.delete_view(agg, view_id)
     return {"ok": True}
 

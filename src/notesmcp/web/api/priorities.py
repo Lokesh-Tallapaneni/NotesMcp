@@ -7,9 +7,8 @@ from typing import Annotated
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.security.scope import require_scope
 from notesmcp.services import priorities as service
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import get_aggregator, needs_scope
 
 router = APIRouter(prefix="/priorities", tags=["priorities"])
 items_router = APIRouter(prefix="/items", tags=["priorities"])
@@ -24,12 +23,11 @@ async def list_priorities(agg: _Agg) -> dict[str, dict[str, str]]:
     return {"priorities": await service.all_priorities(agg)}
 
 
-@items_router.post("/{item_id}/priority")
+@items_router.post("/{item_id}/priority", dependencies=[needs_scope("write")])
 async def set_priority(
     agg: _Agg, item_id: str, level: Annotated[str, Body(embed=True)]
 ) -> dict[str, str | None]:
     """Set the priority to urgent, high, medium or low; ``none`` clears it."""
-    require_scope("write")
     return {"priority": await service.set_priority(agg, item_id, level)}
 
 

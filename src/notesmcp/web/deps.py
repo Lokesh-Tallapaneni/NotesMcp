@@ -19,13 +19,13 @@ The agent-messaging trio (``get_identity``, ``get_cache_and_wake``,
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from veloce import Request
+from veloce import Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import AdapterError
-from notesmcp.security.scope import current_actor
+from notesmcp.security.scope import current_actor, require_scope
 from notesmcp.services.guards import NotAggregatorError
 from notesmcp.services.types import WriteService
 from notesmcp.web import state as app_state
@@ -34,6 +34,20 @@ if TYPE_CHECKING:
     from notesmcp.agents.messaging import EventPublisher
     from notesmcp.agents.wake_registry import WakeRegistry
     from notesmcp.cache.unified import UnifiedCache
+
+
+def needs_scope(scope: str) -> Any:
+    """Route or router dependency: refuse the call unless the key holds at least ``scope``.
+
+    Declared next to the route (``dependencies=[needs_scope("admin")]``) so the check runs before
+    the body is parsed and a handler cannot forget it.
+    """
+
+    def check() -> None:
+        require_scope(scope)
+
+    check.__name__ = f"needs_{scope}_scope"
+    return Depends(check)
 
 
 def get_service(request: Request) -> WriteService:
@@ -109,4 +123,5 @@ __all__ = [
     "get_event_publisher",
     "get_identity",
     "get_service",
+    "needs_scope",
 ]

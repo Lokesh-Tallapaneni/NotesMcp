@@ -8,9 +8,9 @@ from urllib.parse import quote
 from veloce import APIRouter, Body, Depends, Response
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.security.scope import current_actor, require_scope
+from notesmcp.security.scope import current_actor
 from notesmcp.services import attachments as service
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import get_aggregator, needs_scope
 
 router = APIRouter(prefix="/attachments", tags=["attachments"])
 items_router = APIRouter(prefix="/items", tags=["attachments"])
@@ -25,7 +25,7 @@ async def list_item_attachments(agg: _Agg, item_id: str) -> dict[str, Any]:
     return {"attachments": await service.list_for_item(agg, item_id)}
 
 
-@items_router.post("/{item_id}/attachments")
+@items_router.post("/{item_id}/attachments", dependencies=[needs_scope("write")])
 async def upload_attachment(
     agg: _Agg,
     item_id: str,
@@ -33,7 +33,6 @@ async def upload_attachment(
     content_base64: Annotated[str, Body(embed=True)],
 ) -> dict[str, Any]:
     """Attach a file (base64 in JSON, up to 5 MiB) to an item."""
-    require_scope("write")
     actor = current_actor()
     return await service.store(
         agg,
@@ -62,10 +61,9 @@ async def serve_attachment(agg: _Agg, attachment_id: str) -> Response:
     )
 
 
-@router.delete("/{attachment_id}")
+@router.delete("/{attachment_id}", dependencies=[needs_scope("write")])
 async def delete_attachment(agg: _Agg, attachment_id: str) -> dict[str, bool]:
     """Remove an attachment and its stored file."""
-    require_scope("write")
     await service.remove(agg, attachment_id)
     return {"ok": True}
 

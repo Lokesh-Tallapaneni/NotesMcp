@@ -44,9 +44,15 @@ from notesmcp.agents.messaging import (
 )
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
-from notesmcp.security.scope import current_actor, is_agent, require_scope
+from notesmcp.security.scope import current_actor, is_agent
 from notesmcp.services import agents as service
-from notesmcp.web.deps import get_aggregator, get_cache_and_wake, get_event_publisher, get_identity
+from notesmcp.web.deps import (
+    get_aggregator,
+    get_cache_and_wake,
+    get_event_publisher,
+    get_identity,
+    needs_scope,
+)
 from notesmcp.web.schemas import (
     AgentBroadcastResponse,
     AgentDrainResponse,
@@ -316,10 +322,9 @@ async def agent_list_messages(
     )
 
 
-@router.get("/thread")
+@router.get("/thread", dependencies=[needs_scope("admin")])
 async def agent_thread(request: Request, limit: int = 50) -> AgentMessagesHistoryResponse:
     """The newest messages between all agents, for the Agents page (admin only; not an MCP tool)."""
-    require_scope("admin")
     cache, _ = get_cache_and_wake(request)
     msgs = await msg_recent_messages(cache, limit=limit)
     return AgentMessagesHistoryResponse(

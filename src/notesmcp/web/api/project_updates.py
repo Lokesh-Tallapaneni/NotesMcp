@@ -7,9 +7,9 @@ from typing import Annotated, Any
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.security.scope import current_actor, require_scope
+from notesmcp.security.scope import current_actor
 from notesmcp.services import project_updates as service
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import get_aggregator, needs_scope
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -24,7 +24,7 @@ async def list_updates(
     return {"updates": await service.list_updates(agg, project_id, limit)}
 
 
-@router.post("/{project_id}/updates")
+@router.post("/{project_id}/updates", dependencies=[needs_scope("write")])
 async def post_update(
     agg: _Agg,
     project_id: str,
@@ -32,18 +32,16 @@ async def post_update(
     health: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> dict[str, Any]:
     """Post a status update, optionally marking the project on track / at risk / off track."""
-    require_scope("write")
     actor = current_actor()
     author = actor.label if actor is not None else "web"
     return await service.post_update(agg, project_id, body=body, health=health, author=author)
 
 
-@router.post("/{project_id}/target")
+@router.post("/{project_id}/target", dependencies=[needs_scope("write")])
 async def set_target(
     agg: _Agg, project_id: str, target: Annotated[str | None, Body(None, embed=True)] = None
 ) -> dict[str, str | None]:
     """Set the project's target date (a date or plain words); null clears it."""
-    require_scope("write")
     return {"target_at": await service.set_target(agg, project_id, target)}
 
 

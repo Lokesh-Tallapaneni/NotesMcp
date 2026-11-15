@@ -7,9 +7,8 @@ from typing import Annotated, Any
 from veloce import APIRouter, Body, Depends
 
 from notesmcp.aggregator import AggregatorService
-from notesmcp.security.scope import require_scope
 from notesmcp.services import agent_rules as service
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import get_aggregator, needs_scope
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
@@ -22,14 +21,13 @@ async def list_rules(agg: _Agg) -> dict[str, Any]:
     return await service.rule_listing(agg)
 
 
-@router.post("/rules")
+@router.post("/rules", dependencies=[needs_scope("admin")])
 async def set_rule(
     agg: _Agg,
     rule: Annotated[str, Body(embed=True)],
     enabled: Annotated[bool, Body(embed=True)],
 ) -> dict[str, Any]:
     """Switch one rule on or off (admin only)."""
-    require_scope("admin")
     return await service.set_rule(agg, rule, enabled)
 
 
