@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import aiosqlite
 
+from notesmcp.cache._search import reindex_tag_items
+
 
 class CatalogMixin:
     """Project and tag rows, and the item-tag links."""
@@ -121,6 +123,7 @@ class CatalogMixin:
     async def rename_tag(self, tag_id: str, new_name: str) -> None:
         async with self.transaction() as conn:
             await conn.execute("UPDATE tags SET name = ? WHERE id = ?", (new_name, tag_id))
+            await reindex_tag_items(conn, tag_id)
 
     async def merge_tag(self, source_id: str, target_id: str) -> None:
         """Move every item of ``source_id`` onto ``target_id`` and delete ``source_id``."""
@@ -130,6 +133,7 @@ class CatalogMixin:
             )
             await conn.execute("DELETE FROM item_tags WHERE tag_id = ?", (source_id,))
             await conn.execute("DELETE FROM tags WHERE id = ?", (source_id,))
+            await reindex_tag_items(conn, target_id)
 
     async def delete_tag(self, tag_id: str) -> None:
         async with self.transaction() as conn:

@@ -58,6 +58,16 @@ FROM items i
 """
 
 
+async def reindex_tag_items(conn: aiosqlite.Connection, tag_id: str) -> None:
+    """Rebuild the index rows of every item carrying ``tag_id`` (a tag renamed or moved onto)."""
+    owned = "SELECT item_id FROM item_tags WHERE tag_id = ?"
+    await conn.execute(
+        f"DELETE FROM items_search WHERE rowid IN (SELECT rowid FROM items WHERE id IN ({owned}))",
+        (tag_id,),
+    )
+    await conn.execute(f"{_REINDEX_SQL} WHERE i.id IN ({owned})", (tag_id,))
+
+
 _MARK_OPEN, _MARK_CLOSE = "\x02", "\x03"
 _LINK = re.compile(r"!?\[([^\]\x02\x03]*)\]\([^)]*\)")
 _TASK_BOX = re.compile(r"\[[ xX]\]\s*")

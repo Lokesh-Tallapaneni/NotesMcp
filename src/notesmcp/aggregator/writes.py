@@ -1286,6 +1286,8 @@ class WritesCollaborator:
     ) -> dict[str, Any]:
         """Rename, merge or delete a local tag. Tags used by synced items belong to the provider."""
         row = await self._cache.get_tag_by_name(name)
+        if row is None and name.strip():
+            row = await self._cache.get_tag_by_name(normalize_tag_name(name))
         if row is None:
             raise NotFoundError(f"tag not found: {name!r}")
         tag_id = str(row["id"])
@@ -1299,10 +1301,10 @@ class WritesCollaborator:
             return {"action": action, "name": name}
         if not new_name or not new_name.strip():
             raise ValidationError(field="new_name", reason=f"required for action={action}")
-        new_name = new_name.strip()
+        new_name = normalize_tag_name(new_name)
         existing = await self._cache.get_tag_by_name(new_name)
         if action == "rename":
-            if existing is not None:
+            if existing is not None and str(existing["id"]) != tag_id:
                 raise ConflictError(f"tag {new_name!r} already exists; use action=merge")
             await self._cache.rename_tag(tag_id, new_name)
         elif action == "merge":
