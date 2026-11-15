@@ -49,11 +49,14 @@ _RESERVED = {
 # An API key in a URL query (a WebSocket cannot send headers, so it passes ?token=) or written out.
 _QUERY_SECRET = re.compile(r"(?i)([?&](?:token|api_key|apikey|key)=)[^&\s\"']+")
 _KEY_SECRET = re.compile(r"(nmcp_[A-Za-z0-9_-]+\.)[A-Za-z0-9_-]+")
+# Search and filter text in a URL query is the user's own words about their notes.
+_QUERY_TEXT = re.compile(r"(?i)([?&](?:q|text|query|search|title)=)[^&\s\"']+")
 
 
 def redact_secrets(text: str) -> str:
-    """``text`` with any API-key secret blanked; the key prefix stays so a log can name the key."""
-    return _KEY_SECRET.sub(r"\g<1>***", _QUERY_SECRET.sub(r"\g<1>***", text))
+    """``text`` with API-key secrets and search text blanked; the key prefix stays in the log."""
+    blanked = _QUERY_TEXT.sub(r"\g<1>[redacted]", _QUERY_SECRET.sub(r"\g<1>***", text))
+    return _KEY_SECRET.sub(r"\g<1>***", blanked)
 
 
 class _RedactSecrets(logging.Filter):
@@ -67,6 +70,19 @@ class _RedactSecrets(logging.Filter):
         for key, value in list(record.__dict__.items()):
             if key not in _RESERVED and isinstance(value, str):
                 setattr(record, key, redact_secrets(value))
+        return True
+
+
+class _RequestContext(logging.Filter):
+    """Stamps the id of the request being served on every record written during it."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if "request_id" not in record.__dict__:
+            from notesmcp.security.scope import current_request_id
+
+            request_id = current_request_id()
+            if request_id:
+                record.request_id = request_id
         return True
 
 
@@ -111,6 +127,7 @@ def configure_logging(*, level: str = "INFO", fmt: Literal["text", "json"] = "te
     if _installed_handler is not None and _installed_handler in root.handlers:
         root.removeHandler(_installed_handler)
     handler = logging.StreamHandler(sys.stderr)
+    handler.addFilter(_RequestContext())
     handler.addFilter(_RedactSecrets())
     if fmt == "json":
         handler.setFormatter(_JsonFormatter())

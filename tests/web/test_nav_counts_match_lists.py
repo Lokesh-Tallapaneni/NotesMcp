@@ -61,10 +61,18 @@ def test_a_snoozed_note_is_not_counted_because_the_notes_list_hides_it(
     assert _counts(client)["notes"] == _listed_notes(client) == 1
 
 
-def test_a_snoozed_overdue_task_counts_toward_today(client: TestClient) -> None:  # noqa: F811
+def test_a_snoozed_overdue_task_stays_off_today_until_it_wakes(client: TestClient) -> None:  # noqa: F811
     item = _make(client, "late and snoozed")
     due = (datetime.now(UTC) - timedelta(days=2)).isoformat()
     client.patch(f"/api/v1/items/{item}", json={"due": due}, headers=H)
     _snooze(client, item)
+    today = client.get("/api/v1/today/view", headers=H).json()
+    assert _counts(client)["today"] == len(today["act_now"]) == 0
+
+
+def test_an_overdue_task_that_is_not_snoozed_counts_toward_today(client: TestClient) -> None:  # noqa: F811
+    item = _make(client, "late")
+    due = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+    client.patch(f"/api/v1/items/{item}", json={"due": due}, headers=H)
     today = client.get("/api/v1/today/view", headers=H).json()
     assert _counts(client)["today"] == len(today["act_now"]) == 1

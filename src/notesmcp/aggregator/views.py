@@ -127,7 +127,8 @@ class ViewsCollaborator:
     async def items_by_ids(self, ids: list[str]) -> list[Item]:
         """Items for ``ids`` in the order given; unknown ids are skipped."""
         rows = {str(r["id"]): r for r in await self._cache.get_item_rows_by_ids(ids)}
-        return [row_to_item(rows[i]) for i in ids if i in rows]
+        tagged = await self._items_with_tags([rows[i] for i in ids if i in rows])
+        return tagged
 
     async def summarize(
         self, dimensions: list[str], *, source: str | None = None, is_task: bool | None = None
@@ -316,7 +317,11 @@ class ViewsCollaborator:
         pairs = await self._cache.search_items_with_snippets(
             text, limit=limit, offset=offset, source=source, filters=filters
         )
-        return [SearchHit(item=row_to_item(r), snippet=snip) for r, snip in pairs]
+        tagged = await self._items_with_tags([row for row, _ in pairs])
+        return [
+            SearchHit(item=item, snippet=snip)
+            for item, (_, snip) in zip(tagged, pairs, strict=True)
+        ]
 
     async def review(self, since: datetime) -> ReviewBuckets:
         # Each bucket is its own bounded SQL query instead of one 10k-row scan filtered in Python.

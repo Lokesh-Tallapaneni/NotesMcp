@@ -52,6 +52,7 @@ from notesmcp.core.models import (
 from notesmcp.core.relationships import Graph, Node, would_create_parent_cycle
 from notesmcp.core.wikilinks import extract_wikilink_titles
 from notesmcp.security.scope import (
+    ScopeError,
     current_actor,
     current_request_id,
     guard_methods,
@@ -227,6 +228,31 @@ async def _snapshot_before(
     return await _item_state(self, item_id) if item_id else None
 
 
+async def _record_refusal(
+    self: WritesCollaborator,
+    op: str,
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+    refusal: ScopeError,
+) -> None:
+    """Log that a key was refused an item write, over MCP as well as HTTP."""
+    actor = refusal.actor
+    if actor is None or op not in _LOGGED_OPS or op == "add_item":
+        return
+    item_id = _logged_item_id(op, args, kwargs, None)
+    if not item_id or await self._cache.get_item_row(item_id) is None:
+        return  # a refusal on an id that does not exist would only pad the change log
+    await self._cache.record_item_change(
+        item_id=item_id,
+        op=f"refused:{op}:{refusal.needed}",
+        actor_prefix=actor.prefix,
+        actor_label=actor.label,
+        request_id=current_request_id(),
+        by_agent=is_agent(actor),
+    )
+    refusal.logged = True
+
+
 async def _record_change(
     self: WritesCollaborator,
     op: str,
@@ -238,6 +264,8 @@ async def _record_change(
     """After a successful item write, log which key made it and what it changed."""
     if op not in _LOGGED_OPS:
         return
+    if op in {"add_dependency", "remove_dependency"} and result is False:
+        return  # the edge was already as asked, so nothing changed to log
     item_id = _logged_item_id(op, args, kwargs, result)
     if not item_id:
         return
@@ -268,6 +296,7 @@ async def _record_change(
     skip=frozenset({"refresh_wikilinks"}),
     after=_record_change,
     before=_snapshot_before,
+    on_refused=_record_refusal,
 )
 class WritesCollaborator:
     """All item / project / tag / link / dependency mutations plus row writers."""
@@ -730,6 +759,10 @@ class WritesCollaborator:
         if change is None:
             raise NotFoundError(f"change not found: {change_id}")
         ensure_may_review(change)
+        if str(change["op"]).startswith("refused:") or not change["diff"]:
+            raise ConflictError(
+                "this entry records a refused request, not a queued change; nothing to accept"
+            )
         if not await self._cache.mark_change_reviewed(change_id, "accepted"):
             raise AlreadyReviewedError("this change was already reviewed")
 
@@ -1070,7 +1103,7 @@ class WritesCollaborator:
             )
         return await self._enrich(row_to_item(updated))
 
-    async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
+    async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> bool:
         # Both items must exist; either being remote is fine for reads but
         # the edge itself is recorded locally and only meaningful for local
         # items. Match ItemService: existence-check both sides.
@@ -1085,7 +1118,9 @@ class WritesCollaborator:
                 reason="A note cannot block a task because a note can never be marked done. "
                 "Turn it into a task first.",
             )
-        await self._cache.add_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
+        return await self._cache.add_dependency(
+            blocker_id=str(blocker_id), blocked_id=str(blocked_id)
+        )
 
     async def refresh_wikilinks(self, item_id: str, body: str) -> None:
         """Record ``[[Title]]`` mentions as ``references`` links owned by the wikilink origin."""
@@ -1125,8 +1160,10 @@ class WritesCollaborator:
                     field="parent_id", reason="parent would create a cycle in the hierarchy"
                 )
 
-    async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
-        await self._cache.remove_dependency(blocker_id=str(blocker_id), blocked_id=str(blocked_id))
+    async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> bool:
+        return await self._cache.remove_dependency(
+            blocker_id=str(blocker_id), blocked_id=str(blocked_id)
+        )
 
     # --- cross-source links --------------------------------------------
 
@@ -1172,6 +1209,8 @@ class WritesCollaborator:
 
     async def list_links(self, item_id: str) -> dict[str, list[dict[str, Any]]]:
         """All links touching `item_id`, enriched with the other item's title and source."""
+        if await self._cache.get_item_row(item_id) is None:
+            raise NotFoundError(f"item not found: {item_id}")
         outgoing_rows = await self._cache.list_links_from(item_id)
         incoming_rows = await self._cache.list_links_to(item_id)
         outgoing: list[dict[str, Any]] = []
@@ -1349,6 +1388,7 @@ class WritesCollaborator:
             )
         if action == "delete":
             await self._cache.delete_tag(tag_id)
+            await self._log_tag_change(action, tag_id)
             return {"action": action, "name": name}
         if not new_name or not new_name.strip():
             raise ValidationError(field="new_name", reason=f"required for action={action}")
@@ -1366,7 +1406,20 @@ class WritesCollaborator:
             await self._cache.merge_tag(tag_id, str(existing["id"]))
         else:
             raise ValidationError(field="action", reason="must be rename, merge or delete")
+        await self._log_tag_change(action, tag_id)
         return {"action": action, "name": name, "new_name": new_name}
+
+    async def _log_tag_change(self, action: str, tag_id: str) -> None:
+        """One Activity entry for the whole tag change, not one per item that carries the tag."""
+        actor = current_actor()
+        await self._cache.record_item_change(
+            item_id=f"tag:{tag_id}",
+            op=f"{action}_tag",
+            actor_prefix=actor.prefix if actor else "system",
+            actor_label=actor.label if actor else "system",
+            request_id=current_request_id(),
+            by_agent=is_agent(actor),
+        )
 
     async def create_tag(self, name: str) -> tuple[Tag, bool]:
         """Create an unused local tag; returns (tag, created), created False if it existed."""

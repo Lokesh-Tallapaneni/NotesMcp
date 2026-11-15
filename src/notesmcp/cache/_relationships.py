@@ -32,16 +32,18 @@ class RelationshipsMixin:
 
     async def add_dependency(
         self, *, blocker_id: str, blocked_id: str, origin: str = "user"
-    ) -> None:
+    ) -> bool:
+        """Record the edge; True if it is new, False if it was already there."""
         if blocker_id == blocked_id:
             raise CycleError("item cannot block itself")
         if await self.has_dep_cycle(blocker_id=blocker_id, blocked_id=blocked_id):
             raise CycleError(f"dependency {blocker_id}->{blocked_id} would create cycle")
         conn = self._require_conn()
-        await conn.execute(
+        cur = await conn.execute(
             "INSERT OR IGNORE INTO dependencies (blocker_id, blocked_id, origin) VALUES (?, ?, ?)",
             (blocker_id, blocked_id, origin),
         )
+        return cur.rowcount > 0
 
     async def has_dep_cycle(self, *, blocker_id: str, blocked_id: str) -> bool:
         """True if adding `blocker_id -> blocked_id` would close a cycle."""
@@ -61,12 +63,14 @@ class RelationshipsMixin:
                 stack.extend([row["blocked_id"] async for row in cur])
         return False
 
-    async def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> None:
+    async def remove_dependency(self, *, blocker_id: str, blocked_id: str) -> bool:
+        """Drop the edge; True if there was one to drop."""
         conn = self._require_conn()
-        await conn.execute(
+        cur = await conn.execute(
             "DELETE FROM dependencies WHERE blocker_id = ? AND blocked_id = ?",
             (blocker_id, blocked_id),
         )
+        return cur.rowcount > 0
 
     async def list_blockers(self, *, item_id: str) -> list[str]:
         conn = self._require_conn()

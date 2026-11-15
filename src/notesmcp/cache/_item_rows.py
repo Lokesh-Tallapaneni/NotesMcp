@@ -123,7 +123,7 @@ class ItemRowsMixin:
         if ready_only:
             wheres.append(
                 "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
-                "WHERE d.blocked_id = items.id AND (b.done = 0 OR b.archived = 1))"
+                "WHERE d.blocked_id = items.id AND b.done = 0 AND b.archived = 0)"
             )
         named = ItemQuery(
             project_name=project_name,

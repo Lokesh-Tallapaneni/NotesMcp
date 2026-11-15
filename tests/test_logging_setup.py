@@ -55,6 +55,9 @@ def test_a_key_in_a_json_log_is_redacted_too(capsys: pytest.CaptureFixture[str])
         ("GET /api/v1/items?limit=5", "GET /api/v1/items?limit=5"),
         ("nothing secret here", "nothing secret here"),
         ("key nmcp_pre.sec", "key nmcp_pre.***"),
+        ("GET /search?q=salary+review&limit=5", "GET /search?q=[redacted]&limit=5"),
+        ("GET /queries/search?text=my%20note", "GET /queries/search?text=[redacted]"),
+        ("GET /api/v1/items?query_count=3", "GET /api/v1/items?query_count=3"),
     ],
 )
 def test_redaction_changes_only_secrets(text: str, expected: str) -> None:
@@ -82,3 +85,25 @@ def test_a_secret_in_a_structured_field_is_not_printed(capsys: pytest.CaptureFix
     logging.getLogger("notesmcp.test6").info("call", extra={"url": "/ws?token=nmcp_ab.SECRETXYZ"})
     err = capsys.readouterr().err
     assert "SECRETXYZ" not in err
+
+
+def test_log_lines_written_while_serving_a_request_carry_its_id(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import asyncio
+
+    from veloce import TestClient
+
+    from notesmcp.web.app import create_app
+    from tests.web.conftest import _build_aggregator
+
+    configure_logging(level="INFO", fmt="text")
+    client = TestClient(create_app(service=asyncio.run(_build_aggregator())))
+    client.get("/api/v1/items/NOPE", headers={"X-Request-ID": "probe-42"})
+    assert "request_id=probe-42" in capsys.readouterr().err
+
+
+def test_lines_outside_a_request_have_no_request_id(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(level="INFO", fmt="text")
+    logging.getLogger("notesmcp.test5").info("background work")
+    assert "request_id" not in capsys.readouterr().err

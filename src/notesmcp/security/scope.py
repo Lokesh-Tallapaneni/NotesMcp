@@ -46,6 +46,7 @@ class ScopeError(NotesMCPError):
         self.needed = needed
         self.actual = actual
         self.actor = actor
+        self.logged = False  # set once the refusal has been written to the change log
         super().__init__(f"this key has scope '{actual}' but the operation needs '{needed}'")
 
 
@@ -125,10 +126,16 @@ def _guarded(
     needed: str,
     after: Callable[..., Awaitable[None]] | None,
     before: Callable[..., Awaitable[Any]] | None = None,
+    on_refused: Callable[..., Awaitable[None]] | None = None,
 ) -> F:
     @functools.wraps(fn)
     async def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
-        require_scope(needed)
+        try:
+            require_scope(needed)
+        except ScopeError as refusal:
+            if on_refused is not None:
+                await on_refused(self, fn.__name__, args, kwargs, refusal)
+            raise
         snapshot = await before(self, fn.__name__, args, kwargs) if before is not None else None
         result = await fn(self, *args, **kwargs)
         if after is not None:
@@ -145,12 +152,14 @@ def guard_methods(
     skip: frozenset[str] = frozenset(),
     after: Callable[..., Awaitable[None]] | None = None,
     before: Callable[..., Awaitable[Any]] | None = None,
+    on_refused: Callable[..., Awaitable[None]] | None = None,
 ) -> Callable[[type], type]:
     """Class decorator: every public coroutine method requires ``needed`` unless listed.
 
     ``read_only`` methods stay open to any scope; ``skip`` methods are left unwrapped (internal
     helpers called from already-authorised methods). ``before`` runs first and its return value
-    is handed to ``after``, which runs after a successful call.
+    is handed to ``after``, which runs after a successful call; ``on_refused`` runs when the
+    caller's scope is too low, so a refusal can be logged whichever transport carried the call.
     """
 
     def decorate(cls: type) -> type:
@@ -158,7 +167,7 @@ def guard_methods(
             if name.startswith("_") or name in read_only or name in skip:
                 continue
             if inspect.iscoroutinefunction(fn):
-                setattr(cls, name, _guarded(fn, needed, after, before))
+                setattr(cls, name, _guarded(fn, needed, after, before, on_refused))
         return cls
 
     return decorate

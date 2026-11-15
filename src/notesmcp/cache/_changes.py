@@ -155,8 +155,11 @@ class ChangesMixin:
         if since is not None:
             where, params = "WHERE c.at >= ?", [since.isoformat()]
         async with conn.execute(
-            "SELECT c.*, i.title AS item_title, i.source AS item_source FROM item_changes c "
-            f"LEFT JOIN items i ON i.id = c.item_id {where} ORDER BY c.id DESC LIMIT ? OFFSET ?",
+            "SELECT c.*, COALESCE(i.title, 'Tag ' || t.name) AS item_title, "
+            "i.source AS item_source FROM item_changes c "
+            "LEFT JOIN items i ON i.id = c.item_id "
+            f"LEFT JOIN tags t ON c.item_id = 'tag:' || t.id {where} "
+            "ORDER BY c.id DESC LIMIT ? OFFSET ?",
             (*params, limit, offset),
         ) as cur:
             return [dict(r) async for r in cur]

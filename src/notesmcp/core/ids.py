@@ -39,5 +39,5 @@ def as_item_id(value: str) -> ItemId:
 
 
 def as_project_id(value: str | None) -> ProjectId | None:
-    """Tag an optional wire ``str`` as a ``ProjectId`` (passes ``None`` through)."""
-    return ProjectId(value) if value is not None else None
+    """Tag an optional wire ``str`` as a ``ProjectId``; ``None`` and ``""`` mean no project."""
+    return ProjectId(value) if value else None

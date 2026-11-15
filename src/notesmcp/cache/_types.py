@@ -49,7 +49,7 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
     if filters.ready_only:
         clauses.append(
             "NOT EXISTS (SELECT 1 FROM dependencies d JOIN items b ON b.id = d.blocker_id "
-            f"WHERE d.blocked_id = {outer_id} AND (b.done = 0 OR b.archived = 1))"
+            f"WHERE d.blocked_id = {outer_id} AND b.done = 0 AND b.archived = 0)"
         )
     if filters.blocked:
         clauses.append(

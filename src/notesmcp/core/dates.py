@@ -46,7 +46,8 @@ DATE_HELP = (
 
 # dateparser reads a bare weekday ("friday") but not "next friday" or "this friday".
 _NEXT_WEEKDAY = re.compile(
-    r"^(?:next|this)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
+    r"^(?:next|this)\s+(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|"
+    r"fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b",
     re.IGNORECASE,
 )
 

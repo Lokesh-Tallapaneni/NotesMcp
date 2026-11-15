@@ -29,7 +29,7 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
     projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
 
     open_rows = await agg.cache.find_item_rows(
-        is_task=True, done=False, limit=NO_LIMIT, include_snoozed=True, order_by="due", order="asc"
+        is_task=True, done=False, limit=NO_LIMIT, order_by="due", order="asc"
     )
     tags = await tag_names(agg, [str(r["id"]) for r in open_rows])
     priorities = await agg.cache.get_priorities([str(r["id"]) for r in open_rows])
@@ -75,11 +75,12 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
         by_project[name]["done"] += tally.done
 
     recent = await agg.recent_activity(limit=6)
-    snoozed_back = await agg.cache.find_item_rows(
-        snoozed_between=(start, tomorrow),
-        include_snoozed=True,
-        limit=BACK_FROM_SNOOZE_SHOWN,
+    listed = {str(r["id"]) for r in act_now}
+    woken = await agg.cache.find_item_rows(
+        snoozed_between=(start, tomorrow), include_snoozed=True, limit=NO_LIMIT
     )
+    # A task already under "act now" is not listed a second time as a snooze return.
+    snoozed_back = [r for r in woken if str(r["id"]) not in listed][:BACK_FROM_SNOOZE_SHOWN]
     return {
         "date": today.isoformat(),
         "act_now": act_now,

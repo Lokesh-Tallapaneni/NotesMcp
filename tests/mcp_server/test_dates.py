@@ -90,14 +90,16 @@ class _FixedClock:
 
 @_pytest.mark.parametrize(
     "text",
-    ["friday", "next friday", "this friday", "Next Friday", "next FRIDAY"],
+    ["friday", "next friday", "this friday", "Next Friday", "next FRIDAY", "next fri", "this fri"],
 )
 def test_a_weekday_with_next_or_this_means_the_upcoming_one(text: str) -> None:
     when = _parse(text, day=LocalDay(clock=_FixedClock()))
     assert when is not None and when.date().isoformat() == "2026-11-20"
 
 
-@_pytest.mark.parametrize("text", ["next fridayish", "nextfriday", "next", "next someday"])
+@_pytest.mark.parametrize(
+    "text", ["next fridayish", "nextfriday", "next", "next someday", "next frid"]
+)
 def test_text_that_only_looks_like_it_is_still_refused(text: str) -> None:
     with _pytest.raises(ValueError):
         _parse(text, day=LocalDay(clock=_FixedClock()))
@@ -107,3 +109,17 @@ def test_other_phrases_and_dates_still_read_as_before() -> None:
     day = LocalDay(clock=_FixedClock())
     assert _parse("tomorrow 9am", day=day).date().isoformat() == "2026-11-16"  # type: ignore[union-attr]
     assert _parse("2026-12-01", day=day).date().isoformat() == "2026-12-01"  # type: ignore[union-attr]
+
+
+@_pytest.mark.parametrize(
+    ("text", "iso"),
+    [
+        ("next thu", "2026-11-19"),
+        ("this Mon", "2026-11-16"),
+        ("next tues", "2026-11-17"),
+        ("next sun", "2026-11-22"),
+    ],
+)
+def test_an_abbreviated_weekday_with_next_means_the_upcoming_one(text: str, iso: str) -> None:
+    when = _parse(text, day=LocalDay(clock=_FixedClock()))
+    assert when is not None and when.date().isoformat() == iso

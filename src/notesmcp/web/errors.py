@@ -49,7 +49,7 @@ async def _log_refusal(request: Request, exc: ScopeError) -> None:
     """Record that a key was refused a write to an item, so the Activity page can show it."""
     actor = exc.actor
     match = _ITEM_PATH.match(request.url.path)
-    if actor is None or match is None or request.method == "GET":
+    if exc.logged or actor is None or match is None or request.method == "GET":
         return
     item_id, verb = match.group(1), match.group(2)
     op = _REFUSED_VERBS.get(verb or "", "update_item" if verb is None else verb)

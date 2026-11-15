@@ -40,7 +40,9 @@ def needs_scope(scope: str) -> Any:
     """Route or router dependency: refuse the call unless the key holds at least ``scope``.
 
     Declared next to the route (``dependencies=[needs_scope("admin")]``) so the check runs before
-    the body is parsed and a handler cannot forget it.
+    the body is parsed and a handler cannot forget it. Not for MCP tools: a route with
+    dependencies runs its handler over MCP without the calling key, so a tool calls
+    ``require_scope`` itself.
     """
 
     def check() -> None:

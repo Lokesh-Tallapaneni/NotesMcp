@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.services._shared import BACK_FROM_SNOOZE_SHOWN
 from notesmcp.services.sources import source_state
 
@@ -19,13 +20,11 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
     today = day.today()
     start = day.start_of(today)
     tomorrow = day.start_of(today + timedelta(days=1))
-    # Each badge counts through the same filters as the list it opens: the Tasks and Today pages
-    # list snoozed tasks, the Notes list hides snoozed notes, and none show archived projects.
+    # Each badge counts through the same filters as the list it opens: the Tasks page lists snoozed
+    # tasks, Today and the Notes list hide them until they wake, and none show archived projects.
     tasks = await agg.cache.count_item_rows(is_task=True, done=False, include_snoozed=True)
     notes = await agg.cache.count_item_rows(is_task=False)
-    due_today = await agg.cache.count_item_rows(
-        is_task=True, done=False, due_before=tomorrow, include_snoozed=True
-    )
+    due_today = await agg.cache.count_item_rows(is_task=True, done=False, due_before=tomorrow)
     sources = [
         {
             "name": c.name,
@@ -51,13 +50,17 @@ async def _inbox_count(
     agg: AggregatorService, start: datetime, tomorrow: datetime, sources_attention: int
 ) -> int:
     """What the Inbox page lists: agent changes, source problems, due items, snooze returns."""
-    act_now = await agg.cache.count_item_rows(
-        is_task=True, done=False, due_before=tomorrow, include_snoozed=True
+    act_now = await agg.cache.find_item_rows(
+        is_task=True, done=False, due_before=tomorrow, limit=NO_LIMIT
     )
-    back = await agg.cache.count_item_rows(snoozed_between=(start, tomorrow), include_snoozed=True)
+    listed = {str(r["id"]) for r in act_now}
+    woken = await agg.cache.find_item_rows(
+        snoozed_between=(start, tomorrow), include_snoozed=True, limit=NO_LIMIT
+    )
+    back = sum(1 for r in woken if str(r["id"]) not in listed)
     return (
         await agg.cache.count_unreviewed_changes()
         + sources_attention
-        + act_now
+        + len(act_now)
         + min(back, BACK_FROM_SNOOZE_SHOWN)
     )

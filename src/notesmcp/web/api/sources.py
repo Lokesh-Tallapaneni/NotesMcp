@@ -38,6 +38,7 @@ from notesmcp.operations.serialization import (
     serialize_source_status,
     serialize_sync_result,
 )
+from notesmcp.security.scope import require_scope
 from notesmcp.services import sources as service
 from notesmcp.services.pagination import clip_limit, clip_offset
 from notesmcp.web.api.events import _spawn_bg
@@ -291,7 +292,6 @@ async def sources(
 
 @router.post(
     "/sync",
-    dependencies=[needs_scope("admin")],
     expose_as_mcp_tool=True,
     mcp_description=(
         "Trigger a sync. Pass source='all' (default) to fan out across every "
@@ -312,6 +312,9 @@ async def sync(
     a name syncs just that one. (Kept None-tolerant because Veloce does not
     propagate the Body default into the MCP tool schema.)
     """
+    # An MCP tool checks scope in its body: a route that declares dependencies runs its handler
+    # over MCP without the calling key, so `needs_scope` must not be used on an MCP tool.
+    require_scope("admin")
     if source in (None, "", "all"):
         return await sync_all(request, agg)
     assert source is not None  # narrowed by the branch above
