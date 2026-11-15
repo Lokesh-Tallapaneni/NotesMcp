@@ -113,7 +113,8 @@ private fun LazyListScope.changeSection(
                     stringResource(R.string.inbox_accept_all),
                     { onReview(InboxActionsEvent.AcceptAll) },
                     Modifier.padding(horizontal = Spacing.lg),
-                    enabled = available
+                    enabled = available,
+                    loading = review.busy
                 )
             }
         }

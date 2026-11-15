@@ -58,7 +58,11 @@ fun ItemActionBar(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
-            if (detail.isTask) TaskButtons(detail, available, onEvent, run) { onOpenSheet(ItemSheet.SNOOZE) }
+            if (detail.isTask) {
+                TaskButtons(detail, available, state.busy, onEvent, run) {
+                    onOpenSheet(ItemSheet.SNOOZE)
+                }
+            }
             Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
                 if (detail.archived) {
                     AppButton(stringResource(R.string.action_restore), { run(ItemAction.Restore) }, enabled = available)
@@ -100,6 +104,7 @@ fun ItemActionSheets(
 private fun TaskButtons(
     detail: ItemDetail,
     available: Boolean,
+    busy: Boolean,
     onEvent: (ItemActionsEvent) -> Unit,
     run: (ItemAction) -> Unit,
     openSnooze: () -> Unit
@@ -112,7 +117,8 @@ private fun TaskButtons(
                 stringResource(R.string.action_complete),
                 { run(ItemAction.Complete()) },
                 style = ButtonStyle.PRIMARY,
-                enabled = available
+                enabled = available,
+                loading = busy
             )
         }
     }

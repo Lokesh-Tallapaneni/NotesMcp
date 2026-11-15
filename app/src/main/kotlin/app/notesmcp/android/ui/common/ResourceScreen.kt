@@ -1,5 +1,8 @@
 package app.notesmcp.android.ui.common
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -27,6 +31,7 @@ import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
@@ -78,7 +83,7 @@ fun <D> ResourceScreen(
                     PageHeader(title, onBack = onBack)
                     ErrorState(state.error, onRefresh)
                 }
-                is ResourceState.Content -> {
+                is ResourceState.Content -> FadeIn {
                     PullToRefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) {
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
                             item(key = "header", contentType = "header") {
@@ -118,4 +123,11 @@ fun <D> ResourceRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
     ResourceScreen(state, title, viewModel::refreshNow, modifier, onBack, subtitle, content)
+}
+
+/** Content eases in when it replaces the loading rows (opacity only, so it stays with animations removed). */
+@Composable
+private fun FadeIn(content: @Composable () -> Unit) {
+    val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+    AnimatedVisibility(visibleState = visible, enter = fadeIn(Motion.feedback(Motion.BASE))) { content() }
 }

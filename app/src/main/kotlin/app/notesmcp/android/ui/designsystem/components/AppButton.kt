@@ -37,7 +37,8 @@ fun AppButton(
     style: ButtonStyle = ButtonStyle.DEFAULT,
     enabled: Boolean = true,
     iconRes: Int? = null,
-    fillWidth: Boolean = false
+    fillWidth: Boolean = false,
+    loading: Boolean = false
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -65,11 +66,11 @@ fun AppButton(
         ButtonStyle.DANGER -> colors.signal
         ButtonStyle.DEFAULT -> colors.lineCtl
     }
-    TouchTarget(onClick, modifier, enabled, Role.Button, source) {
+    TouchTarget(onClick, modifier, enabled && !loading, Role.Button, source) {
         Row(
             modifier = Modifier
                 .pressOffset(pressed)
-                .disabledLook(enabled)
+                .disabledLook(enabled && !loading)
                 .height(Sizes.control)
                 .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
                 .defaultMinSize(minWidth = 64.dp)
@@ -81,7 +82,11 @@ fun AppButton(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (iconRes != null) AppIcon(iconRes, tint = content)
+            if (loading) {
+                Spinner(color = content)
+            } else if (iconRes != null) {
+                AppIcon(iconRes, tint = content)
+            }
             AppText(label, style = AppTheme.type.button, color = content, maxLines = 1)
         }
     }

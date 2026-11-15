@@ -454,4 +454,5 @@
     <string name="attachment_size_kb">%1$d KB</string>
     <string name="attachment_too_big">That file is larger than 5 MB.</string>
     <string name="attachment_unreadable">That file could not be read.</string>
+    <string name="a11y_working">Working</string>
 </resources>

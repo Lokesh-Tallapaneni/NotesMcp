@@ -59,7 +59,8 @@ fun BatchBar(
                     stringResource(R.string.action_complete),
                     { run(ItemAction.Complete()) },
                     style = ButtonStyle.PRIMARY,
-                    enabled = available
+                    enabled = available,
+                    loading = state.busy
                 )
             }
             Guarded(available, explain) {

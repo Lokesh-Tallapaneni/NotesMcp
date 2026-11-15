@@ -1,10 +1,12 @@
 package app.notesmcp.android.ui.designsystem.components
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,18 +16,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -122,6 +131,36 @@ fun Skeleton(modifier: Modifier = Modifier, height: Dp = 16.dp) {
             .background(AppTheme.colors.selected)
     )
 }
+
+/**
+ * A small turning ring for work in progress. It keeps turning when animations are removed (a busy signal is
+ * feedback, not decoration) but more slowly, and reads out as "Working".
+ */
+@Composable
+fun Spinner(modifier: Modifier = Modifier, size: Dp = SPINNER_SIZE, color: Color = AppTheme.colors.ink) {
+    val turn by rememberInfiniteTransition(label = "spinner").animateFloat(
+        initialValue = 0f,
+        targetValue = FULL_TURN,
+        animationSpec = infiniteRepeatable(
+            tween(if (AppTheme.reduceMotion) SPINNER_SLOW_MS else SPINNER_MS, easing = LinearEasing)
+        ),
+        label = "spinnerTurn"
+    )
+    val description = stringResource(R.string.a11y_working)
+    Canvas(modifier.size(size).semantics { contentDescription = description }) {
+        val stroke = Stroke(width = size.toPx() / SPINNER_STROKE_DIVISOR, cap = StrokeCap.Round)
+        drawArc(color.copy(alpha = SPINNER_TRACK_ALPHA), 0f, FULL_TURN, false, style = stroke)
+        drawArc(color, turn, SPINNER_ARC, false, style = stroke)
+    }
+}
+
+private val SPINNER_SIZE = 18.dp
+private const val SPINNER_MS = 900
+private const val SPINNER_SLOW_MS = 1800
+private const val FULL_TURN = 360f
+private const val SPINNER_ARC = 100f
+private const val SPINNER_STROKE_DIVISOR = 8f
+private const val SPINNER_TRACK_ALPHA = 0.2f
 
 /** Thin progress bar; [fraction] null means unknown and shows a full muted bar. */
 @Composable

@@ -79,7 +79,8 @@ fun ConnectScreen(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit, modi
                 modifier = Modifier.fillMaxWidth(),
                 style = ButtonStyle.PRIMARY,
                 enabled = !state.working,
-                fillWidth = true
+                fillWidth = true,
+                loading = state.working
             )
         }
     }

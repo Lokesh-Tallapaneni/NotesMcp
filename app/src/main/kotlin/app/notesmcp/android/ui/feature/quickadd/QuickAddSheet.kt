@@ -83,7 +83,8 @@ fun ColumnScope.QuickAddContent(state: QuickAddUiState, onEvent: (QuickAddEvent)
         modifier = Modifier.fillMaxWidth(),
         style = ButtonStyle.PRIMARY,
         enabled = !state.saving && state.parsed.title.isNotBlank(),
-        fillWidth = true
+        fillWidth = true,
+        loading = state.saving
     )
 }
 
