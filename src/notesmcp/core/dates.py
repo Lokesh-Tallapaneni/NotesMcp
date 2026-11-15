@@ -52,7 +52,7 @@ _NEXT_WEEKDAY = re.compile(
 )
 
 
-# A "+" in a URL query decodes to a space, so "...T00:00:00+05:30" reaches us as "...T00:00:00 05:30".
+# A "+" in a URL query decodes to a space: "...T00:00:00+05:30" arrives as "...T00:00:00 05:30".
 _SPACE_BEFORE_OFFSET = re.compile(r"(T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?) (\d{2}:\d{2})$")
 
 

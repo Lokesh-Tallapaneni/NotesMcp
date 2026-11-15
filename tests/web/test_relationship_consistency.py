@@ -179,9 +179,11 @@ def test_accepting_a_refused_request_entry_is_a_conflict(client: TestClient) -> 
             request_id=None,
             by_agent=True,
         )
-        async with cache.connect() as conn:
-            async with conn.execute("SELECT MAX(id) AS id FROM item_changes") as cur:
-                return int((await cur.fetchone())["id"])
+        async with (
+            cache.connect() as conn,
+            conn.execute("SELECT MAX(id) AS id FROM item_changes") as cur,
+        ):
+            return int((await cur.fetchone())["id"])
 
     import asyncio
 
