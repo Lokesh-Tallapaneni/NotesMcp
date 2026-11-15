@@ -53,6 +53,7 @@ import app.notesmcp.android.ui.feature.tasks.BatchSheet
 import app.notesmcp.android.ui.feature.tasks.BatchSheets
 import app.notesmcp.android.ui.feature.tasks.BatchToast
 import app.notesmcp.android.ui.feature.tasks.BatchUiState
+import app.notesmcp.android.ui.feature.tasks.ClearSelectionWhenRowsChange
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -71,6 +72,7 @@ fun TodayRoute(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
+    ClearSelectionWhenRowsChange(Unit, batch::onEvent)
     val extrasState by extras.state.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
     WhileVisible(extras) { extras.keepFresh() }

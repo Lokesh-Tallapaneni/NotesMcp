@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -29,6 +32,17 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.item.labelRes
+
+/**
+ * The selection belongs to the rows in view: it is dropped when [key] (what decides which rows are shown) changes
+ * and when the screen is left, so an action never reaches a row that is no longer on screen.
+ */
+@Composable
+fun ClearSelectionWhenRowsChange(key: Any?, onEvent: (BatchEvent) -> Unit) {
+    val clear = rememberUpdatedState { onEvent(BatchEvent.ClearSelection) }
+    LaunchedEffect(key) { clear.value() }
+    DisposableEffect(Unit) { onDispose { clear.value() } }
+}
 
 /** Which batch sheet is open; drawn by the screen, outside the scrolling list. */
 enum class BatchSheet { NONE, SNOOZE, PRIORITY }

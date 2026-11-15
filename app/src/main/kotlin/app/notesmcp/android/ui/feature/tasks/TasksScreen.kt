@@ -80,6 +80,7 @@ fun TasksRoute(
         }
     }
     val batchState by batch.state.collectAsStateWithLifecycle()
+    ClearSelectionWhenRowsChange((state as? TasksUiState.Content)?.query, batch::onEvent)
     val viewsState by views.state.collectAsStateWithLifecycle()
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     WhileVisible(views) { views.keepFresh() }
