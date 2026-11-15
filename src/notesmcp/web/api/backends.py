@@ -24,6 +24,7 @@ from notesmcp.core.errors import AdapterError
 from notesmcp.core.ports import SyncService
 from notesmcp.core.services import ItemService
 from notesmcp.operations.serialization import serialize_source_status
+from notesmcp.security.scope import require_scope
 from notesmcp.web.deps import WriteService, get_service
 from notesmcp.web.schemas import (
     AdapterSyncStatusResponse,
@@ -107,6 +108,7 @@ def _result_to_payload(result: SyncResult, *, include_counts: bool) -> BackendSy
 async def _sync(
     svc: WriteService, name: str, adapter_cls: type, error_msg: str
 ) -> BackendSyncResponse:
+    require_scope("admin")  # the same bar as /sources/sync-source
     sync_svc = _as_sync_service(svc, name, adapter_cls, error_msg)
     if isinstance(svc, AggregatorService):
         svc.require_source(name)
