@@ -50,3 +50,18 @@ def test_the_hash_prefix_still_finds_tags(client: TestClient) -> None:  # noqa: 
     client.post("/api/v1/items", json={"title": "x", "tags": ["payments"]}, headers=H)
     labels = [i["label"] for i in _feed(client, "#pay")]
     assert "#payments" in labels
+
+
+def test_a_project_entry_carries_the_projects_id(client: TestClient) -> None:  # noqa: F811
+    made = client.post("/api/v1/projects/create", json={"name": "Payments revamp"}, headers=H)
+    project = made.json()["id"]
+    for query in ("pay", "project:pay"):
+        entries = client.get("/api/v1/palette", params={"q": query}, headers=H).json()["items"]
+        projects = [e for e in entries if e["kind"] == "project"]
+        assert projects and projects[0]["id"] == project
+
+
+def test_other_entries_are_unchanged_by_the_project_id(client: TestClient) -> None:  # noqa: F811
+    client.post("/api/v1/items", json={"title": "Pay the invoice", "is_task": True}, headers=H)
+    entries = client.get("/api/v1/palette", params={"q": "invoice"}, headers=H).json()["items"]
+    assert any(e["kind"] in {"item", "note"} and e.get("id") for e in entries)

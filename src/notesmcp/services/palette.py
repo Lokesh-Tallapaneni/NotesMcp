@@ -123,6 +123,7 @@ async def palette_entries(svc: WriteService, q: str) -> list[dict[str, str]]:
                 items.append(
                     {
                         "kind": "project",
+                        "id": str(p.id),
                         "label": p.name,
                         "sub": "",
                         "href": "/search?" + urlencode({"q": "project:" + p.name}),
@@ -162,6 +163,7 @@ async def palette_entries(svc: WriteService, q: str) -> list[dict[str, str]]:
                     items.append(
                         {
                             "kind": "project",
+                            "id": str(p.id),
                             "label": p.name,
                             "sub": "",
                             "href": "/search?" + urlencode({"q": "project:" + p.name}),
