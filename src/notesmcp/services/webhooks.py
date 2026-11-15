@@ -57,6 +57,11 @@ def remember_delivery(source: str, delivery_id: str) -> bool:
     return False
 
 
+def delivery_seen(source: str, delivery_id: str) -> bool:
+    """Whether this delivery id was already accepted; records nothing."""
+    return f"{source}:{delivery_id}" in _DELIVERIES_SEEN
+
+
 def _delivery_id(headers: Mapping[str, str]) -> str | None:
     return next((headers[h] for h in _DELIVERY_HEADERS if headers.get(h)), None)
 
@@ -93,11 +98,15 @@ async def process_webhook(
         raise WebhookRefused("source_unconfigured", f"source {source!r} unconfigured", 503)
     await _require_secret_when_declared(agg, source)
     delivery_id = _delivery_id(headers)
-    if delivery_id and remember_delivery(source, delivery_id):
+    if delivery_id and delivery_seen(source, delivery_id):
         return WebhookOutcome(detail="delivery id already seen", replay=True)
     result = await agg.handle_webhook_for(source, headers=dict(headers), body=body)
     if not result["accepted"]:
         raise WebhookRefused("webhook_rejected", result["detail"], 400)
+    # Only a delivery the source accepted (signature checked) is remembered, so a forged request
+    # carrying a guessed id cannot make the real delivery look like a replay.
+    if delivery_id:
+        remember_delivery(source, delivery_id)
     return WebhookOutcome(
         detail=result["detail"],
         triggered_sync=bool(result["triggered_sync"]),
