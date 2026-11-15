@@ -91,6 +91,42 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `retry asks again for the same words and shows the new answer`() = runTest {
+        search.result = AppResult.Failure(AppError.RateLimited(10))
+        val state = observe()
+        viewModel.onTextChanged("pay")
+        advanceTimeBy(400)
+        runCurrent()
+        assertTrue(state() is SearchUiState.Error)
+        search.result = AppResult.Success(SearchResults(listOf(note), emptyList(), false))
+        viewModel.retry()
+        runCurrent()
+        assertEquals(listOf("pay", "pay"), search.queries)
+        assertEquals(listOf(note), (state() as SearchUiState.Results).results.items)
+    }
+
+    @Test
+    fun `typing the same words again does not search again`() = runTest {
+        observe()
+        viewModel.onTextChanged("pay")
+        advanceTimeBy(400)
+        runCurrent()
+        viewModel.onTextChanged("pay ")
+        advanceTimeBy(400)
+        runCurrent()
+        assertEquals(listOf("pay"), search.queries)
+    }
+
+    @Test
+    fun `retry with nothing typed stays idle and searches nothing`() = runTest {
+        val state = observe()
+        viewModel.retry()
+        runCurrent()
+        assertEquals(SearchUiState.Idle, state())
+        assertTrue(search.queries.isEmpty())
+    }
+
+    @Test
     fun `clearing the box goes back to idle without a search`() = runTest {
         val state = observe()
         viewModel.onTextChanged("pay")

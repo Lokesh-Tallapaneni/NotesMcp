@@ -34,7 +34,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 fun SearchRoute(viewModel: SearchViewModel, onJump: (JumpTarget) -> Unit, modifier: Modifier = Modifier) {
     val text by viewModel.text.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
-    SearchScreen(text, state, viewModel::onTextChanged, onJump, modifier)
+    SearchScreen(text, state, viewModel::onTextChanged, onJump, modifier, viewModel::retry)
 }
 
 @Composable
@@ -43,7 +43,8 @@ fun SearchScreen(
     state: SearchUiState,
     onTextChanged: (String) -> Unit,
     onJump: (JumpTarget) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetry: () -> Unit = {}
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
@@ -58,7 +59,7 @@ fun SearchScreen(
             when (state) {
                 SearchUiState.Idle -> MutedText(stringResource(R.string.search_hint))
                 SearchUiState.Loading -> LoadingRows(rows = 3)
-                is SearchUiState.Error -> ErrorState(state.error, { onTextChanged(text) })
+                is SearchUiState.Error -> ErrorState(state.error, onRetry)
                 is SearchUiState.Results -> Results(state, onJump)
             }
         }

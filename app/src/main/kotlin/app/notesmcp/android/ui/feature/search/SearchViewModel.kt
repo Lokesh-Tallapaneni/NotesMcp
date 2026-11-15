@@ -11,12 +11,14 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 
 private const val DEBOUNCE_MS = 300L
 private const val STOP_TIMEOUT_MS = 5_000L
@@ -38,10 +40,12 @@ class SearchViewModel(private val repository: SearchRepository) : ViewModel() {
     private val mutableText = MutableStateFlow("")
     val text: StateFlow<String> = mutableText
 
-    val state: StateFlow<SearchUiState> = mutableText
-        .debounce(DEBOUNCE_MS)
-        .map { it.trim() }
-        .distinctUntilChanged()
+    private val retries = MutableStateFlow(0)
+
+    val state: StateFlow<SearchUiState> = combine(
+        mutableText.debounce(DEBOUNCE_MS).map { it.trim() }.distinctUntilChanged(),
+        retries
+    ) { query, _ -> query }
         .flatMapLatest { query ->
             flow {
                 if (query.isEmpty()) {
@@ -61,5 +65,10 @@ class SearchViewModel(private val repository: SearchRepository) : ViewModel() {
 
     fun onTextChanged(value: String) {
         mutableText.value = value
+    }
+
+    /** Asks again for the same text (the same words do not start a new search on their own). */
+    fun retry() {
+        retries.update { it + 1 }
     }
 }
