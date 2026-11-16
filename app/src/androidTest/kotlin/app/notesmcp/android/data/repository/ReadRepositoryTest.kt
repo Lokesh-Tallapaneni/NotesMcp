@@ -128,6 +128,31 @@ class ReadRepositoryTest {
     }
 
     @Test
+    fun anItemTheServerNoLongerHasIsForgotten() = runBlocking {
+        val path = "/api/v1/items/01M7B38CR2SH15KW7PQAS8DZZC/view"
+        val item = reads.item("01M7B38CR2SH15KW7PQAS8DZZC")
+        routes[path] = ok(fixture("item_view_overdue"))
+        item.refresh()
+        assertNotNull(item.observe().first())
+        routes[path] = MockResponse().setResponseCode(404)
+            .setBody("""{"code":"not_found","message":"item not found","details":{}}""")
+        val result = item.refresh()
+        assertEquals(AppError.NotFound, (result as AppResult.Failure).error)
+        assertNull(item.observe().first())
+    }
+
+    @Test
+    fun anItemSurvivesAServerErrorOnRefresh() = runBlocking {
+        val path = "/api/v1/items/01M7B38CR2SH15KW7PQAS8DZZC/view"
+        val item = reads.item("01M7B38CR2SH15KW7PQAS8DZZC")
+        routes[path] = ok(fixture("item_view_overdue"))
+        item.refresh()
+        routes[path] = MockResponse().setResponseCode(503)
+        item.refresh()
+        assertNotNull(item.observe().first())
+    }
+
+    @Test
     fun aSavedAnswerThatNoLongerParsesReadsAsEmptyInsteadOfCrashing() = runBlocking {
         db.snapshotDao().save(SnapshotEntity("sources", "{not json", 1L))
         assertNull(reads.sources().observe().first())

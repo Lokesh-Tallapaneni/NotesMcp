@@ -11,6 +11,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.notesmcp.android.core.lock.BiometricGate
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.lock.LockGate
 import app.notesmcp.android.ui.lock.LockScreen
 import app.notesmcp.android.ui.navigation.AppRoot
 import kotlinx.coroutines.launch
@@ -28,7 +29,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             AppTheme {
                 val locked by container.appLock.locked.collectAsStateWithLifecycle()
-                if (locked) LockScreen(onUnlock = ::askToUnlock) else AppRoot(container)
+                LockGate(locked, lockScreen = { LockScreen(onUnlock = ::askToUnlock) }, app = { AppRoot(container) })
             }
         }
     }
