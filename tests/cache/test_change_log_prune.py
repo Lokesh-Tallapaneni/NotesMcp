@@ -1,0 +1,62 @@
+"""The change log drops entries older than 90 days, and keeps newer ones."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from notesmcp.cache.unified import UnifiedCache
+
+
+@pytest.fixture
+async def cache() -> AsyncIterator[UnifiedCache]:
+    c = UnifiedCache(path=":memory:")
+    await c.open()
+    await c.migrate()
+    yield c
+    await c.close()
+
+
+async def _log(cache: UnifiedCache, item: str) -> None:
+    await cache.record_item_change(
+        item_id=item,
+        op="update_item",
+        actor_prefix="k",
+        actor_label="k",
+        request_id=None,
+        by_agent=False,
+    )
+
+
+async def _backdate(cache: UnifiedCache, item: str, days: int) -> None:
+    async with cache.connect() as conn:
+        await conn.execute(
+            "UPDATE item_changes SET at = ? WHERE item_id = ?",
+            ((datetime.now(UTC) - timedelta(days=days)).isoformat(), item),
+        )
+
+
+async def _items(cache: UnifiedCache) -> set[str]:
+    async with cache.connect() as conn, conn.execute("SELECT item_id FROM item_changes") as cur:
+        return {str(r["item_id"]) async for r in cur}
+
+
+async def test_old_entries_go_on_the_next_prune_and_recent_ones_stay(cache: UnifiedCache) -> None:
+    await _log(cache, "old")
+    await _log(cache, "recent")
+    await _backdate(cache, "old", 91)
+    await _backdate(cache, "recent", 89)
+    for n in range(200):  # a prune runs every 200th write
+        await _log(cache, f"filler{n}")
+    kept = await _items(cache)
+    assert "old" not in kept
+    assert "recent" in kept
+
+
+async def test_nothing_is_pruned_before_the_200th_write(cache: UnifiedCache) -> None:
+    await _log(cache, "old")
+    await _backdate(cache, "old", 400)
+    await _log(cache, "next")
+    assert "old" in await _items(cache)
