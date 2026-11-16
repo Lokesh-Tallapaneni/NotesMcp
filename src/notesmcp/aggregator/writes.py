@@ -788,8 +788,10 @@ class WritesCollaborator:
             await self.set_project(item_id, ProjectId(old_project) if old_project else None)
         if "snoozed_until" in diff:
             old_snooze = diff["snoozed_until"][0]
-            if old_snooze:
-                await self.snooze(item_id, datetime.fromisoformat(old_snooze))
+            restored = datetime.fromisoformat(old_snooze) if old_snooze else None
+            # A snooze that has run out since is the same as none: it cannot be set again.
+            if restored is not None and restored > self._clock():
+                await self.snooze(item_id, restored)
             else:
                 await self.unsnooze(item_id)
         if "tags" in diff:

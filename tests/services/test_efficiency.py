@@ -140,7 +140,11 @@ async def test_completed_counts_split_this_week_from_last_week(agg: AggregatorSe
 async def test_a_task_completed_last_week_counts_only_in_last_week(agg: AggregatorService) -> None:
     item = await agg.add_item(title="old win", is_task=True)
     await agg.mark_done(item.id)
-    long_ago = (datetime.now(UTC) - timedelta(days=8)).isoformat()
+    # Midday on the Saturday of last week, whichever weekday the test runs on (8 days back is two
+    # weeks ago when it runs on a Monday).
+    today_utc = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
+    monday = today_utc - timedelta(days=today_utc.weekday())
+    long_ago = (monday - timedelta(days=2)).isoformat()
     conn = agg.cache._require_conn()
     await conn.execute("UPDATE items SET done_at = ? WHERE id = ?", (long_ago, str(item.id)))
     view = await today.today_view(agg)
