@@ -198,3 +198,70 @@ async def test_get_work_items_batches_over_200() -> None:
         results = await c.get_work_items(ids)
         assert call_count == 2
         assert len(results) == 2  # one item per chunk response
+
+
+# ---------------------------------------------------------------------------
+# A 2xx sign-in page (expired PAT) is a failure, not a success
+# ---------------------------------------------------------------------------
+
+_SIGN_IN_HTML = "<html><body>Sign in to your account</body></html>"
+
+
+async def test_patch_answered_203_html_raises_adapter_error() -> None:
+    with respx.mock(base_url=_BASE) as mock:
+        c = _opened_client(mock)
+        mock.patch("/wit/workitems/42").mock(
+            return_value=httpx.Response(
+                203, text=_SIGN_IN_HTML, headers={"Content-Type": "text/html"}
+            )
+        )
+        await c.open()
+        with pytest.raises(AdapterError, match="sign-in page"):
+            await c.patch_json_patch("/wit/workitems/42", ops=[])
+
+
+async def test_get_answered_200_html_raises_adapter_error() -> None:
+    with respx.mock(base_url=_BASE) as mock:
+        c = _opened_client(mock)
+        mock.get("/wit/workitems").mock(
+            return_value=httpx.Response(
+                200, text=_SIGN_IN_HTML, headers={"Content-Type": "text/html; charset=utf-8"}
+            )
+        )
+        await c.open()
+        with pytest.raises(AdapterError, match="sign-in page"):
+            await c.get("/wit/workitems")
+
+
+async def test_attachment_download_keeps_non_json_body() -> None:
+    with respx.mock(base_url=_BASE) as mock:
+        c = _opened_client(mock)
+        mock.get("/wit/attachments/abc").mock(
+            return_value=httpx.Response(
+                200, content=b"<html>user file</html>", headers={"Content-Type": "text/html"}
+            )
+        )
+        await c.open()
+        resp = await c.get("/wit/attachments/abc")
+        assert resp.content == b"<html>user file</html>"
+
+
+async def test_patch_answered_200_json_is_returned() -> None:
+    with respx.mock(base_url=_BASE) as mock:
+        c = _opened_client(mock)
+        mock.patch("/wit/workitems/42").mock(return_value=httpx.Response(200, json={"id": 42}))
+        await c.open()
+        resp = await c.patch_json_patch("/wit/workitems/42", ops=[])
+        assert resp.json() == {"id": 42}
+
+
+async def test_auth_probe_203_raises_config_error() -> None:
+    with respx.mock(base_url=_BASE) as mock:
+        mock.get("/wit/fields").mock(
+            return_value=httpx.Response(
+                203, text=_SIGN_IN_HTML, headers={"Content-Type": "text/html"}
+            )
+        )
+        c = _AzureClient(org="myorg", project="myproj", token="expired")
+        with pytest.raises(ConfigError, match="expired"):
+            await c.open()

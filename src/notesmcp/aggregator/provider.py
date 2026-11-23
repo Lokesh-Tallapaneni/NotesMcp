@@ -53,6 +53,8 @@ class SourceStatus:
     ratelimit_resets_at: datetime | None
     last_error: str | None
     next_retry_after: datetime | None
+    # Conditions that did not fail the sync but leave the cache incomplete.
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +76,8 @@ class HealthCheck:
     healthy: bool
     latency_ms: int
     exc_class: str | None
+    # Accepted, but something the source needs is missing (a column, a scope).
+    warnings: tuple[str, ...] = ()
 
 
 class SourceProvider(Protocol):

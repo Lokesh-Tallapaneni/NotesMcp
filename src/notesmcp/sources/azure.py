@@ -57,6 +57,12 @@ _BACKEND = SourceName.AZURE.value
 _DEFAULT_DONE_STATES = frozenset({"Closed", "Done", "Resolved", "Completed"})
 # Azure refuses a WIQL result above 20,000 work items; a listing that hits this cap is incomplete.
 _WIQL_LISTING_CAP = 20_000
+# Newest first: the date a work item reached its done state.
+_DONE_DATE_FIELDS = (
+    "Microsoft.VSTS.Common.ClosedDate",
+    "Microsoft.VSTS.Common.ResolvedDate",
+    "Microsoft.VSTS.Common.StateChangeDate",
+)
 
 # Azure DevOps attachment URLs always include this segment followed by a GUID.
 _ATTACHMENT_GUID = re.compile(
@@ -164,6 +170,7 @@ class AzureSource(BaseSource):
             request_timeout=settings.azure_request_timeout,
         )
         self._opened = False
+        self._client_open = False
         self._done_states: frozenset[str] = _DEFAULT_DONE_STATES
         # Write-path state: only set once the probe in _load_done_states succeeds.
         # Left None on probe failure so mark_done raises loudly instead of falling
@@ -171,6 +178,7 @@ class AzureSource(BaseSource):
         self._default_done_state: str | None = None
         self._last_sync_at: datetime | None = None
         self._last_error: str | None = None
+        self._prune_skipped = False
         self._projects = _ProjectIdCache(cache=cache, source=self.name)
         # Defense-in-depth for read-modify-write tag ops (see Todoist).
         self._tags = RemoteLabelEditor(
@@ -221,6 +229,14 @@ class AzureSource(BaseSource):
             ratelimit_resets_at=delta_seconds_to_wallclock(self._client.ratelimit_resets_at),
             last_error=self._last_error,
             next_retry_after=None,
+            warnings=(
+                (
+                    f"deleted work items were not removed: the project lists "
+                    f"{_WIQL_LISTING_CAP}+ work items, above Azure's query cap",
+                )
+                if self._prune_skipped
+                else ()
+            ),
         )
 
     @property
@@ -396,25 +412,34 @@ class AzureSource(BaseSource):
     async def _ensure_open(self) -> None:
         if self._opened:
             return
-        await self._client.open()
-        self._opened = True
-        await self._load_done_states()
+        if not self._client_open:
+            await self._client.open()
+            self._client_open = True
+        # Opened only once discovery answered, so a transient failure is retried next call.
+        self._opened = await self._load_done_states()
 
-    async def _load_done_states(self) -> None:
+    async def _load_done_states(self) -> bool:
+        """Discover the Task Completed states; False when Azure did not answer (retry later)."""
         try:
             resp = await self._client.get("/wit/workitemtypes/Task/states")
         except (AdapterError, httpx.HTTPError):
-            return
+            logger.warning("azure_state_discovery_failed", extra={"source": self.name})
+            return False
         if resp.status_code != 200:
-            return
+            logger.warning(
+                "azure_state_discovery_failed",
+                extra={"source": self.name, "status": resp.status_code},
+            )
+            return False
         states = resp.json().get("value", [])
         done = {s["name"] for s in states if s.get("category") == "Completed"}
         if not done:
-            return
+            return True
         self._done_states = frozenset(done)
         # Prefer 'Closed' when the project's process keeps it; otherwise pick a
         # deterministic discovered state so the write path stays reproducible.
         self._default_done_state = "Closed" if "Closed" in done else sorted(done)[0]
+        return True
 
     async def _remove_deleted_workitems(self) -> int:
         """Remove cached work items the project no longer lists; returns how many went.
@@ -424,7 +449,8 @@ class AzureSource(BaseSource):
         never used to remove anything.
         """
         listed = await self._client.wiql(self._build_wiql(None), top=_WIQL_LISTING_CAP)
-        if len(listed) >= _WIQL_LISTING_CAP:
+        self._prune_skipped = len(listed) >= _WIQL_LISTING_CAP
+        if self._prune_skipped:
             logger.warning("azure_listing_capped", extra={"source": self.name})
             return 0
         return await remove_deleted_upstream(
@@ -442,10 +468,16 @@ class AzureSource(BaseSource):
     async def _upsert_workitem(self, wi: dict[str, Any], identity: str | None) -> None:
         az_id = int(wi["id"])
         external_id = str(az_id)
-        item_id = await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
+        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        item_id = (
+            str(existing["id"])
+            if existing
+            else await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
+        )
         fields = wi.get("fields", {}) or {}
         state = str(fields.get("System.State") or "")
         done = state in self._done_states
+        done_at = _done_at(fields, existing) if done else None
         assigned = _assigned_to_identity(fields, identity)
         # Azure descriptions are HTML; normalise to markdown so the body
         # renders consistently with every other source. Attachment URLs
@@ -467,6 +499,7 @@ class AzureSource(BaseSource):
             body=body,
             is_task=True,
             done=done,
+            done_at=done_at,
             due_at=parse_iso(fields.get("Microsoft.VSTS.Scheduling.DueDate")),
             project_id=project_id,
             assigned_to_me=assigned,
@@ -540,7 +573,7 @@ class AzureSource(BaseSource):
         items = await self._client.get_work_items([int(external_id)])
         if not items:
             raise NotFoundError(f"azure work item not found: {external_id}")
-        await self._upsert_workitem(items[0], None)
+        await self._upsert_workitem(items[0], self.identity or None)
         row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
         assert row is not None
         return str(row["id"])
@@ -681,6 +714,17 @@ def _browser_url(org: str, project: str, az_id: int) -> str:
     if not org or not project:
         return ""
     return f"https://dev.azure.com/{org}/{project}/_workitems/edit/{az_id}"
+
+
+def _done_at(fields: dict[str, Any], existing: Mapping[str, Any] | None) -> datetime | None:
+    """When a done work item was completed: Azure's own date, else the one already cached."""
+    for field in _DONE_DATE_FIELDS:
+        when = parse_iso(fields.get(field))
+        if when is not None:
+            return when
+    if existing is not None and existing.get("done"):
+        return parse_iso(existing.get("done_at"))
+    return None
 
 
 def _assigned_to_identity(fields: dict[str, Any], identity: str | None) -> bool:

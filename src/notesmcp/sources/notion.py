@@ -6,18 +6,24 @@ Bypasses the legacy `_Cache` (which targets the now-deprecated `nt_items` table)
 and writes straight to the unified `items` table.
 
 Property names follow the legacy adapter's convention: title is the first
-property whose `type == "title"` (default "Name"); `Body`, `Done`, `Due` are
-hardcoded. Assignment is detected dynamically — any property whose
-`type == "people"` may carry the identity, so databases that add a People
-property after the fact participate without code changes; databases without
-one degrade to `assigned_to_me=False`.
+property whose `type == "title"` (default "Name"); `Body` and `Due` prefer the
+conventional name, then the first property of their type. Done is a checkbox
+named Done/Complete/Completed or a Status property with a "Done" option or a
+"Complete" group; any other checkbox never means done. Assignment is
+detected dynamically — any property whose `type == "people"` may carry
+the identity, so databases that add a People property after the fact
+participate without code changes; databases without one degrade to
+`assigned_to_me=False`.
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, ClassVar
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime, tzinfo
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -34,7 +40,12 @@ from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, Valid
 from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
-from notesmcp.sources._helpers import RemoteLabelEditor, remove_deleted_upstream, resolve_or_mint
+from notesmcp.sources._helpers import (
+    RemoteLabelEditor,
+    remove_deleted_upstream,
+    resolve_or_mint,
+    sync_tags,
+)
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -47,6 +58,37 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _BACKEND = SourceName.NOTION.value
+_DONE_CHECKBOX_NAMES = ("done", "complete", "completed")
+_DONE_HINT = (
+    "add a 'Done' checkbox, or a Status property with a 'Done' option, to the Notion database"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _DoneProperty:
+    """The database property that records completion, and how to read and write it."""
+
+    name: str
+    kind: Literal["checkbox", "status"]
+    done_options: frozenset[str] = frozenset()
+    done_option: str | None = None
+    open_option: str | None = None
+
+    def is_done(self, prop: Mapping[str, Any]) -> bool:
+        if self.kind == "checkbox":
+            return bool(prop.get("checkbox"))
+        return str((prop.get("status") or {}).get("name") or "") in self.done_options
+
+    def value(self, done: bool) -> dict[str, Any]:
+        if self.kind == "checkbox":
+            return {"checkbox": done}
+        option = self.done_option if done else self.open_option
+        if option is None:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"notion status {self.name!r} has no open option to reopen an item",
+            )
+        return {"status": {"name": option}}
 
 
 class NotionSource(BaseSource):
@@ -95,9 +137,12 @@ class NotionSource(BaseSource):
             request_timeout=settings.notion_request_timeout,
         )
         self._opened = False
+        self._client_open = False
+        self._zone: tzinfo = ZoneInfo(settings.display_timezone)
         self._title_prop: str = "Name"
         self._body_prop: str = "Body"
-        self._done_prop: str = "Done"
+        self._done: _DoneProperty | None = None
+        self._schema_warnings: tuple[str, ...] = ()
         self._due_prop: str = "Due"
         # Conventional names; the schema-discovery in _ensure_open will
         # override these with the actual property names of the configured
@@ -115,6 +160,9 @@ class NotionSource(BaseSource):
         # Defense-in-depth for read-modify-write tag ops (see Todoist).
         self._tags = RemoteLabelEditor(
             read=self._read_tags, write=self._write_tags, ensure_open=self._ensure_open
+        )
+        self._people = RemoteLabelEditor(
+            read=self._read_people, write=self._write_people, ensure_open=self._ensure_open
         )
         # Database title resolved from /v1/databases/{id} on first open. Falls
         # back to the database id so the projects panel always shows something.
@@ -177,6 +225,7 @@ class NotionSource(BaseSource):
             ratelimit_resets_at=resets_at,
             last_error=self._last_error,
             next_retry_after=None,
+            warnings=self._schema_warnings,
         )
 
     @property
@@ -207,16 +256,21 @@ class NotionSource(BaseSource):
                 latency_ms=ms_since(t0),
                 exc_class=type(e).__name__,
             )
-        return HealthCheck(healthy=True, latency_ms=ms_since(t0), exc_class=None)
+        return HealthCheck(
+            healthy=True,
+            latency_ms=ms_since(t0),
+            exc_class=None,
+            warnings=self._schema_warnings,
+        )
 
     # Remote writes ------------------------------------------------------
 
     async def mark_done(self, *, external_id: str, external_url: str | None) -> None:
-        """Set the Notion page's "Done" checkbox property to True."""
+        """Tick the done checkbox, or set the Status to its done option."""
         await self._patch_done(external_id, True)
 
     async def mark_undone(self, *, external_id: str, external_url: str | None) -> None:
-        """Set the Notion page's "Done" checkbox property to False."""
+        """Untick the done checkbox, or set the Status to its first to-do option."""
         await self._patch_done(external_id, False)
 
     async def set_body(self, *, external_id: str, external_url: str | None, body: str) -> None:
@@ -256,17 +310,33 @@ class NotionSource(BaseSource):
     async def set_assignee(
         self, *, external_id: str, external_url: str | None, assignee: str | None
     ) -> None:
-        """Set a single person on the "Assignee" people property; empty clears.
+        """Add a person to the people property, keeping the others; empty clears everyone.
 
-        ``assignee`` is a Notion user id (UUID). The page's database must
-        carry a property named ``Assignee`` of type ``people`` — Notion's
-        property names are not first-class enums; we use a conventional name.
+        ``assignee`` is a Notion user id (UUID). Only an explicit empty value replaces the
+        list, so assigning yourself never unassigns a teammate.
         """
-        await self._ensure_open()
         value = (assignee or "").strip()
-        people = [{"object": "user", "id": value}] if value else []
-        payload = {"properties": {self._assignee_prop: {"people": people}}}
-        await self._patch_page(external_id, payload, hint_property=self._assignee_prop)
+        if value:
+            await self._people.add(external_id, value)
+            return
+        await self._ensure_open()
+        await self._write_people(external_id, [])
+
+    async def _read_people(self, page_id: str) -> list[str]:
+        await self._ensure_open()
+        resp = await self._client.get(f"/v1/pages/{page_id}")
+        self._client.require_ok(resp, "notion page fetch")
+        props = (resp.json() or {}).get("properties") or {}
+        people = (props.get(self._assignee_prop) or {}).get("people") or []
+        return [str(p["id"]) for p in people if isinstance(p, dict) and p.get("id")]
+
+    async def _write_people(self, page_id: str, ids: list[str]) -> None:
+        people = [{"object": "user", "id": i} for i in ids]
+        await self._patch_page(
+            page_id,
+            {"properties": {self._assignee_prop: {"people": people}}},
+            hint_property=self._assignee_prop,
+        )
 
     async def set_remote_status(
         self, *, external_id: str, external_url: str | None, status: str
@@ -328,8 +398,7 @@ class NotionSource(BaseSource):
         self._client.require_ok(resp, "notion page fetch")
         props = (resp.json() or {}).get("properties") or {}
         tags_prop = props.get(self._tags_prop) or {}
-        opts = tags_prop.get("multi_select") or []
-        return [str(o.get("name")) for o in opts if isinstance(o, dict) and o.get("name")]
+        return _multi_select_names(tags_prop)
 
     async def close(self) -> None:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""
@@ -337,8 +406,13 @@ class NotionSource(BaseSource):
 
     async def _patch_done(self, external_id: str, done: bool) -> None:
         await self._ensure_open()
-        payload = {"properties": {self._done_prop: {"checkbox": done}}}
-        await self._patch_page(external_id, payload)
+        if self._done is None:
+            raise AdapterError(
+                backend=_BACKEND,
+                message=f"notion database has no done property: {_DONE_HINT}",
+            )
+        payload = {"properties": {self._done.name: self._done.value(done)}}
+        await self._patch_page(external_id, payload, hint_property=self._done.name)
 
     async def _raw_patch_page(self, external_id: str, payload: dict[str, Any]) -> int:
         """Send a PATCH to a page and return the raw status code without raising.
@@ -387,21 +461,32 @@ class NotionSource(BaseSource):
     async def _ensure_open(self) -> None:
         if self._opened:
             return
-        await self._client.open()
-        self._opened = True
+        if not self._client_open:
+            await self._client.open()
+            self._client_open = True
         # Discover property names from the database schema so writes target
         # the user's actual properties rather than the hardcoded defaults.
         # Prefer the conventional name before falling back to first-of-type:
         # Notion does not guarantee property order, and databases with two
         # rich_text columns (e.g. "Body" + "Notes") could otherwise route
         # writes into the wrong column non-deterministically.
+        # Opened only after the schema was read, so a failed read is retried next call.
         resp = await self._client.get(f"/v1/databases/{self._database_id}")
-        if resp.status_code == 200:
-            payload = resp.json()
+        payload = self._client.parse_json(
+            resp,
+            what="database schema",
+            status_map={
+                404: ConfigError(
+                    f"notion database {self._database_id!r} not found or not shared "
+                    "with the integration"
+                )
+            },
+        )
+        if isinstance(payload, dict):
             props = payload.get("properties", {})
             self._title_prop = _discover_prop(props, "title", self._title_prop)
             self._body_prop = _discover_prop(props, "rich_text", self._body_prop)
-            self._done_prop = _discover_prop(props, "checkbox", self._done_prop)
+            self._done = _discover_done(props)
             self._due_prop = _discover_prop(props, "date", self._due_prop)
             # Write-path properties for the new ops (assignee / status /
             # labels). Same conventional-name-first-then-first-of-type policy
@@ -437,6 +522,8 @@ class NotionSource(BaseSource):
                 )
                 if first:
                     self._database_title = str(first)
+            self._schema_warnings = _schema_warnings(props, self._done)
+        self._opened = True
 
     async def _remove_deleted_pages(self) -> int:
         """Remove cached pages the database no longer lists; returns how many went.
@@ -453,12 +540,18 @@ class NotionSource(BaseSource):
 
     async def _upsert_page(self, page: dict[str, Any], identity: str | None) -> None:
         external_id = str(page["id"])
-        item_id = await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
+        existing = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
+        item_id = (
+            str(existing["id"])
+            if existing
+            else await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
+        )
         props = page.get("properties", {}) or {}
         title = _plain_title(props.get(self._title_prop, {}))
         body = _plain_rich_text(props.get(self._body_prop, {}))
-        done = bool((props.get(self._done_prop) or {}).get("checkbox"))
-        due_at = _parse_due(props.get(self._due_prop, {}))
+        done = self._done is not None and self._done.is_done(props.get(self._done.name) or {})
+        done_at = _done_at(page, existing) if done else None
+        due_at = _parse_due(props.get(self._due_prop, {}), self._zone)
         assigned = _assigned_to_identity(props, identity)
         project_id = await self._project_row_id()
         await self._cache.upsert_item(
@@ -470,6 +563,7 @@ class NotionSource(BaseSource):
             body=body,
             is_task=True,
             done=done,
+            done_at=done_at,
             due_at=due_at,
             project_id=project_id,
             assigned_to_me=assigned,
@@ -477,6 +571,7 @@ class NotionSource(BaseSource):
             created_at=parse_iso(page.get("created_time")),
             updated_at=parse_iso(page.get("last_edited_time")),
         )
+        await sync_tags(self._cache, item_id, _multi_select_names(props.get(self._tags_prop) or {}))
         await apply_relations(
             self._cache,
             source=self.name,
@@ -561,7 +656,7 @@ class NotionSource(BaseSource):
             what="page fetch",
             status_map={404: NotFoundError(f"notion page not found: {external_id}")},
         )
-        await self._upsert_page(page, None)
+        await self._upsert_page(page, self.identity or None)
         row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
         assert row is not None
         return str(row["id"])
@@ -590,6 +685,73 @@ def _discover_prop(props: dict[str, Any], prop_type: str, preferred_name: str) -
         if isinstance(spec, dict) and spec.get("type") == prop_type:
             return name
     return preferred_name
+
+
+def _discover_done(props: Mapping[str, Any]) -> _DoneProperty | None:
+    """The done property: a checkbox named Done/Complete(d), else a Status with done options."""
+    checkboxes = {
+        name.casefold(): name
+        for name, spec in props.items()
+        if isinstance(spec, dict) and spec.get("type") == "checkbox"
+    }
+    for wanted in _DONE_CHECKBOX_NAMES:
+        if wanted in checkboxes:
+            return _DoneProperty(name=checkboxes[wanted], kind="checkbox")
+    statuses = sorted(
+        (n for n, spec in props.items() if isinstance(spec, dict) and spec.get("type") == "status"),
+        key=lambda n: n != "Status",
+    )
+    for name in statuses:
+        found = _status_done(name, props[name].get("status") or {})
+        if found is not None:
+            return found
+    return None
+
+
+def _status_done(name: str, status: Mapping[str, Any]) -> _DoneProperty | None:
+    """Done options are those in the "Complete" group plus any option named "Done"."""
+    by_id = {
+        o.get("id"): str(o["name"])
+        for o in status.get("options") or []
+        if isinstance(o, dict) and o.get("name")
+    }
+    names = list(by_id.values())
+    groups = {
+        str(g.get("name") or "").casefold(): [
+            by_id[i] for i in g.get("option_ids") or [] if i in by_id
+        ]
+        for g in status.get("groups") or []
+        if isinstance(g, dict)
+    }
+    done = [*groups.get("complete", []), *(n for n in names if n.casefold() == "done")]
+    if not done:
+        return None
+    open_options = groups.get("to-do") or [n for n in names if n not in done]
+    return _DoneProperty(
+        name=name,
+        kind="status",
+        done_options=frozenset(done),
+        done_option=next((n for n in done if n.casefold() == "done"), done[0]),
+        open_option=open_options[0] if open_options else None,
+    )
+
+
+def _has_type(props: Mapping[str, Any], prop_type: str) -> bool:
+    return any(isinstance(s, dict) and s.get("type") == prop_type for s in props.values())
+
+
+def _schema_warnings(props: Mapping[str, Any], done: _DoneProperty | None) -> tuple[str, ...]:
+    """One line per column the database lacks, naming what to add."""
+    warnings: list[str] = []
+    if done is None:
+        warnings.append(f"no done column: {_DONE_HINT}")
+    if not _has_type(props, "date"):
+        warnings.append("no due date column: add a Date property named 'Due'")
+    if not _has_type(props, "people"):
+        warnings.append("no assignee column: add a Person property named 'Assignee'")
+    if not _has_type(props, "rich_text"):
+        warnings.append("no body column: add a Text property named 'Body'")
+    return tuple(warnings)
 
 
 def _relation_prop(props: dict[str, Any], configured: str | None, conventional: str) -> str | None:
@@ -644,12 +806,28 @@ def _run_text(run: dict[str, Any]) -> str:
     return str(run.get("text", {}).get("content", ""))
 
 
-def _parse_due(prop: dict[str, Any]) -> datetime | None:
+def _parse_due(prop: dict[str, Any], zone: tzinfo) -> datetime | None:
+    """Due as an aware datetime; a date or naive time is wall time in the page zone or ``zone``."""
     date = prop.get("date")
     if not date:
         return None
-    start = date.get("start")
-    return parse_iso(start) if start else None
+    parsed = parse_iso(date.get("start"))
+    if parsed is None or parsed.tzinfo is not None:
+        return parsed
+    page_zone = date.get("time_zone")
+    return parsed.replace(tzinfo=ZoneInfo(page_zone) if page_zone else zone)
+
+
+def _done_at(page: Mapping[str, Any], existing: Mapping[str, Any] | None) -> datetime | None:
+    """Notion keeps no completion time: keep the cached one, else the page's last edit."""
+    if existing is not None and existing.get("done") and existing.get("done_at"):
+        return parse_iso(existing["done_at"])
+    return parse_iso(page.get("last_edited_time"))
+
+
+def _multi_select_names(prop: Mapping[str, Any]) -> list[str]:
+    opts = prop.get("multi_select") or []
+    return [str(o["name"]) for o in opts if isinstance(o, dict) and o.get("name")]
 
 
 def _assigned_to_identity(props: dict[str, Any], identity: str | None) -> bool:

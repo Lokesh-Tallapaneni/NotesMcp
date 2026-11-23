@@ -62,6 +62,9 @@ async def test_set_assignee_sets_people_property(cache: UnifiedCache) -> None:
     src = _make_source(cache)
     with respx.mock(base_url="https://api.notion.com", assert_all_called=False) as mock:
         _ok_db_probe(mock)
+        mock.get(f"/v1/pages/{_PAGE_ID}").mock(
+            return_value=Response(200, json={"properties": {"Assignee": {"people": []}}})
+        )
         route = mock.patch(f"/v1/pages/{_PAGE_ID}").mock(return_value=Response(200, json={}))
         await src.set_assignee(external_id=_PAGE_ID, external_url=None, assignee="user-uuid")
     body = json.loads(route.calls.last.request.content)
