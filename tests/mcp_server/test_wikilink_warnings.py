@@ -1,0 +1,29 @@
+"""A [[Title]] that cannot be linked comes back as a warning instead of vanishing."""
+
+from __future__ import annotations
+
+from tests.mcp_server._helpers import make_server, make_service, mcp_call
+
+
+async def test_a_missing_title_is_a_warning() -> None:
+    server = await make_server(await make_service())
+    out = await mcp_call(server, "add_item", title="n", body="see [[Nowhere]]")
+    assert out["warnings"] == ["[[Nowhere]] was not linked: no item has that title"]
+
+
+async def test_an_ambiguous_title_is_a_warning() -> None:
+    server = await make_server(await make_service())
+    await mcp_call(server, "add_item", title="Plan")
+    await mcp_call(server, "add_item", title="plan")
+    note = await mcp_call(server, "add_item", title="n")
+    out = await mcp_call(server, "update_item", item_id=note["id"], body="see [[Plan]]")
+    assert len(out["warnings"]) == 1 and "2 items have that title" in out["warnings"][0]
+
+
+async def test_a_unique_title_links_without_a_warning() -> None:
+    server = await make_server(await make_service())
+    await mcp_call(server, "add_item", title="Plan")
+    out = await mcp_call(server, "add_item", title="n", body="see [[Plan]]")
+    assert out["warnings"] == []
+    links = await mcp_call(server, "list_links", item_id=out["id"])
+    assert [link["item_title"] for link in links["outgoing"]] == ["Plan"]

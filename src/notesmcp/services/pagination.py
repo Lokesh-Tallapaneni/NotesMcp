@@ -28,8 +28,10 @@ MAX_LIMIT: Final = 500
 
 
 def clip_limit(limit: int) -> int:
-    """Clamp an operator-supplied limit to ``[1, MAX_LIMIT]``."""
-    return max(1, min(limit, MAX_LIMIT))
+    """Clip an operator-supplied limit to ``MAX_LIMIT``; below 1 is a validation error."""
+    if limit < 1:
+        raise ValidationError(field="limit", reason="must be at least 1")
+    return min(limit, MAX_LIMIT)
 
 
 def clip_offset(offset: int) -> int:

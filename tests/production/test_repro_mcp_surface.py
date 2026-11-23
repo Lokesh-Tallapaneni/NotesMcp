@@ -41,7 +41,7 @@ def test_p7_core_toolset_is_a_small_curated_subset(client: TestClient) -> None:
     full = _list_tools(client, "full")
     names_full = {t["name"] for t in full}
     assert names_full >= CORE_TOOLS, f"unknown core tools: {CORE_TOOLS - names_full}"
-    assert 12 <= len(CORE_TOOLS) <= 22
+    assert 12 <= len(CORE_TOOLS) <= 26
 
 
 def test_p7_core_listing_is_much_smaller_than_full(client: TestClient) -> None:
@@ -56,6 +56,33 @@ def test_p7_core_listing_is_much_smaller_than_full(client: TestClient) -> None:
     core_tools = _list_tools(core_client, "core")
     assert {t["name"] for t in core_tools} == CORE_TOOLS
     assert _size(core_tools) < full_size * 0.75  # measured: about two thirds of full
+
+
+def test_core_instructions_and_descriptions_name_only_published_tools(
+    client: TestClient,
+) -> None:
+    from notesmcp.agents.mcp_instructions import INSTRUCTIONS
+
+    full = {t["name"] for t in _list_tools(client, "full")}
+    texts = {"instructions": INSTRUCTIONS}
+    texts.update({n: d for n, d in _descriptions(client).items() if n in CORE_TOOLS})
+    for where, text in texts.items():
+        named = {m for m in re.findall(r"`([a-z_]+)", text) if m in full}
+        assert named <= CORE_TOOLS, f"{where} names unpublished tools {named - CORE_TOOLS}"
+
+
+def test_core_has_the_everyday_state_tools() -> None:
+    assert {"unsnooze", "archive_item", "restore_item", "agent_whoami"} <= CORE_TOOLS
+
+
+def _descriptions(client: TestClient) -> dict[str, str]:
+    import asyncio
+
+    from notesmcp.web.app import create_app
+    from tests.web.conftest import _build_aggregator
+
+    core_client = TestClient(create_app(service=asyncio.run(_build_aggregator())))
+    return {t["name"]: t.get("description", "") for t in _list_tools(core_client, "core")}
 
 
 def test_p7_search_toolset_publishes_only_the_discovery_tools() -> None:

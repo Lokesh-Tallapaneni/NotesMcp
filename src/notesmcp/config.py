@@ -107,6 +107,9 @@ class Settings(BaseSettings):
     # How many MCP tools to publish: "full" (all), "core" (~20 daily-driver tools) or "search"
     # (three discovery tools). Smaller sets cost agents far less context per session.
     mcp_toolset: Literal["full", "core", "search"] = "full"
+    # The API key a stdio session acts as (its prefix, scope and kind); without one a stdio
+    # session is a write-scope agent with its own per-process prefix.
+    api_key: str | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["text", "json"] = "text"
     github_token: str | None = None

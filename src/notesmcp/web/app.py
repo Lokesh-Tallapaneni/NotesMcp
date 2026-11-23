@@ -32,6 +32,7 @@ from veloce.observability import instrument_access_log
 from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.credentials.master_key import MasterKey
+from notesmcp.mcp_surface import install_argument_check
 from notesmcp.security.api_key_middleware import (
     build_api_key_gate,
     is_loopback_peer,
@@ -454,6 +455,7 @@ def _mount_routers(app: Veloce, service: WriteService) -> None:
     ``/settings``, ``/api/v1/settings`` and ``/api/v1/agents/ws`` unmounted (404).
     """
     register_error_handlers(app)
+    install_argument_check(app)
     app.include_router(routes_main.router)
     if isinstance(service, AggregatorService):
         app.include_router(routes_settings.router)

@@ -142,3 +142,72 @@ def test_hold_synced_edits_holds_agents_on_synced_items_only(client: TestClient)
     assert asyncio.run(attempt(synced=True, actor=phone)) is False
     _set(client, "hold_synced_edits", False)
     assert asyncio.run(attempt(synced=True, actor=AGENT)) is False
+
+
+def _synced_item(client: TestClient) -> str:  # noqa: F811
+    cache = client.app.state.service.cache
+    asyncio.run(
+        cache.upsert_item(
+            id="gh-1",
+            source="github",
+            external_id="acme/web#1",
+            title="Synced issue",
+            body="",
+            is_task=True,
+            done=False,
+            done_at=None,
+            due_at=None,
+            snoozed_until=None,
+            project_id=None,
+            assigned_to_me=False,
+            archived=False,
+        )
+    )
+    return "gh-1"
+
+
+def _held(client: TestClient, coro) -> str | None:  # noqa: F811
+    try:
+        _as_agent(client, coro)
+    except HeldByRuleError as exc:
+        return exc.rule
+    except Exception as exc:
+        return type(exc).__name__
+    return None
+
+
+def test_hold_synced_edits_also_holds_remote_only_writes(client: TestClient) -> None:  # noqa: F811
+    svc = client.app.state.service
+    item = ItemId(_synced_item(client))
+    _set(client, "hold_synced_edits", True)
+    assert _held(client, svc.add_comment(item, "hi")) == "hold_synced_edits"
+    assert _held(client, svc.set_remote_status(item, "closed")) == "hold_synced_edits"
+    assert _held(client, svc.add_remote_label(item, "bug")) == "hold_synced_edits"
+    assert _held(client, svc.remove_remote_label(item, "bug")) == "hold_synced_edits"
+
+
+def test_remote_only_writes_reach_the_provider_when_the_rule_is_off(client: TestClient) -> None:  # noqa: F811
+    svc = client.app.state.service
+    item = ItemId(_synced_item(client))
+    # No github source is configured here, so reaching the provider ends in read_only.
+    assert _held(client, svc.add_comment(item, "hi")) == "ReadOnlyError"
+    assert _held(client, svc.set_remote_status(item, "closed")) == "ReadOnlyError"
+
+
+def test_hold_deletes_covers_tag_delete_and_project_archive(client: TestClient) -> None:  # noqa: F811
+    svc = client.app.state.service
+    client.post("/api/v1/items", json={"title": "t", "tags": ["old"]}, headers=H)
+    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=H).json()["id"]
+    _set(client, "hold_deletes", True)
+    assert _held(client, svc.manage_tag("delete", "old")) == "hold_deletes"
+    assert _held(client, svc.archive_project(project)) == "hold_deletes"
+    tags = {t["name"] for t in client.post("/api/v1/tags/list", json={}, headers=H).json()["tags"]}
+    assert "old" in tags
+
+
+def test_tag_delete_and_project_archive_pass_with_the_rule_off(client: TestClient) -> None:  # noqa: F811
+    svc = client.app.state.service
+    client.post("/api/v1/items", json={"title": "t", "tags": ["old"]}, headers=H)
+    project = client.post("/api/v1/projects/create", json={"name": "P"}, headers=H).json()["id"]
+    assert _held(client, svc.manage_tag("delete", "old")) is None
+    assert _held(client, svc.archive_project(project)) is None

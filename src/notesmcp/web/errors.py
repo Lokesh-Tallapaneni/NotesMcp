@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from veloce import JSONResponse, Request, Response, Veloce
+from veloce.exceptions import TooManyRequests
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import (
@@ -19,6 +20,7 @@ from notesmcp.core.errors import (
     NotFoundError,
     ReadOnlyError,
     ReviewNotAllowedError,
+    StaleWriteError,
     ValidationError,
 )
 from notesmcp.security.errors import Forbidden, SessionExpired
@@ -48,10 +50,12 @@ _ITEM_PATH = re.compile(r"^/api/v1/items/([^/]+)(?:/([^/]+))?/?$")
 async def _log_refusal(request: Request, exc: ScopeError) -> None:
     """Record that a key was refused a write to an item, so the Activity page can show it."""
     actor = exc.actor
-    match = _ITEM_PATH.match(request.url.path)
+    match = _ITEM_PATH.match(request.url.path or "")
     if exc.logged or actor is None or match is None or request.method == "GET":
         return
-    item_id, verb = match.group(1), match.group(2)
+    # Over MCP the replayed request carries the route template as its path; the id is a param.
+    item_id = str(request.path_params.get("item_id") or match.group(1))
+    verb = match.group(2)
     op = _REFUSED_VERBS.get(verb or "", "update_item" if verb is None else verb)
     service = app_state.service(request.app)
     if not isinstance(service, AggregatorService):
@@ -82,6 +86,10 @@ _DOMAIN_ERRORS: tuple[tuple[type[Any], Callable[[Any], dict[str, Any]]], ...] = 
     (NotFoundError, lambda exc: {}),
     (ValidationError, lambda exc: {"field": exc.field, "reason": exc.reason}),
     (ConflictError, lambda exc: {}),
+    (
+        StaleWriteError,
+        lambda exc: {"item_id": exc.item_id, "current_updated_at": exc.current_updated_at},
+    ),
     (AlreadyReviewedError, lambda exc: {}),
     (CycleError, lambda exc: {}),
     (BlockedByDependenciesError, lambda exc: {"blocker_ids": list(exc.blocker_ids)}),
@@ -122,6 +130,19 @@ def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(NotAggregatorError)
     async def _na(request: Request, exc: NotAggregatorError) -> JSONResponse:
         return JSONResponse(_payload("not_aggregator", str(exc)), status_code=400)
+
+    @app.exception_handler(TooManyRequests)
+    async def _rate_limited(request: Request, exc: TooManyRequests) -> JSONResponse:
+        # The limiter adds Retry-After itself; the body names it too so an MCP caller sees it.
+        retry_after = (exc.headers or {}).get("Retry-After")
+        return JSONResponse(
+            _payload(
+                "rate_limited",
+                "Too many requests from this client; wait and retry.",
+                {"retry_after": int(retry_after)} if retry_after else {},
+            ),
+            status_code=429,
+        )
 
     @app.exception_handler(UnknownSourceError)
     async def _us(request: Request, exc: UnknownSourceError) -> JSONResponse:

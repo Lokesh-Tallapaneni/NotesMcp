@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import DATE_HELP, parse_when
@@ -22,6 +23,17 @@ def parse_expected(value: str | None) -> datetime | None:
     except ValueError as exc:
         raise ValidationError(field="expected_updated_at", reason="must be ISO 8601") from exc
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def with_expected(svc: WriteService, value: str | None) -> tuple[Any, dict[str, Any]]:
+    """The service to call and the ``expected_updated_at`` keyword for a guarded write.
+
+    Only the aggregator checks ``expected_updated_at``; asking for it elsewhere is refused.
+    """
+    expected = parse_expected(value)
+    if expected is None:
+        return svc, {}
+    return require_aggregator(svc, what="expected_updated_at"), {"expected_updated_at": expected}
 
 
 def _parse_due(due: str | None, day: LocalDay) -> datetime | None:

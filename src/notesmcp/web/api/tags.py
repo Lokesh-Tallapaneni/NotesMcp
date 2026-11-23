@@ -30,12 +30,13 @@ _LIST_TAGS_PAGE_SIZE = 200
     expose_as_mcp_tool=True,
     mcp_description=(
         "List tags with their item counts. Returns "
-        "{tags: [{name, item_count}, ...], truncated, total, next_offset} "
+        "{tags: [{id, name, item_count}, ...], truncated, total, next_offset} "
         "sorted by count desc. `total` is the pre-slice tag count; "
         "`next_offset` is the offset to pass on the next call when truncated "
         "(null when there are no more pages). Page size 200. Example: pick the "
         "top 3 tags to feature on a dashboard → call list_tags with default "
-        "offset, take the first three entries in the response."
+        "offset, take the first three entries in the response. Pass an `id` to "
+        "find_items(tag_ids=[...]), or the name to find_items(tags=[...])."
     ),
 )
 async def list_tags(
@@ -49,7 +50,10 @@ async def list_tags(
     # Rank every tag before paging, so the busiest tags are on the first page.
     ranked = sorted(tags, key=lambda t: counts.get(str(t.id), 0), reverse=True)
     page = paged_window(ranked, offset, _LIST_TAGS_PAGE_SIZE)
-    out = [TagCountResponse(name=t.name, item_count=counts.get(str(t.id), 0)) for t in page.window]
+    out = [
+        TagCountResponse(id=str(t.id), name=t.name, item_count=counts.get(str(t.id), 0))
+        for t in page.window
+    ]
     return TagsListResponse(
         tags=out,
         truncated=page.truncated,

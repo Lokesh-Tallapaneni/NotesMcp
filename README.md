@@ -349,6 +349,25 @@ Edit `claude_desktop_config.json`:
 }
 ```
 
+### Who a stdio session is
+
+A stdio session is not the owner. Without a key it acts as a write-scope **agent** with its own
+prefix, `stdio-<id>`, unique to that process: its edits go through the Inbox review and your agent
+rules, admin tools such as `sync` are refused, and two sessions can message each other. To give a
+session a specific identity, mint a key (Settings, or `notesmcp --mint-key`) and pass it:
+
+```json
+{
+  "mcpServers": {
+    "notesmcp": { "command": "notesmcp", "env": { "NOTESMCP_API_KEY": "nmcp_..." } }
+  }
+}
+```
+
+The session then has that key's prefix, scope and kind (a `person` key is not reviewed), checked
+on every call as over HTTP; an invalid key stops the server at start, and a key revoked during the
+session answers each call with `invalid_api_key`.
+
 ## Web view
 
 ```bash
@@ -431,8 +450,8 @@ remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (def
 ## MCP tool sets and errors
 
 Every tool schema is loaded into each agent session (the full set is about 70 KB). Set
-`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (19 everyday tools, about a third
-smaller) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; a few KB).
+`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (26 everyday tools, including
+every tool the server instructions name; about a third smaller) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; a few KB).
 List tools accept `compact=true` for a short body preview, and `find_items` pages with
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
@@ -441,8 +460,8 @@ Every error has one shape, `{"code", "message", "details"}`:
 | Code | HTTP | Meaning |
 |---|---|---|
 | `not_found` | 404 | no such item, project or message |
-| `validation` | 422 | bad input; `details` names the field |
-| `conflict` | 409 | the item changed since you read it (`expected_updated_at`) or a uniqueness rule |
+| `validation` | 422 | bad input, including an unknown or missing argument; `details` names the field |
+| `conflict` | 409 | the item changed since you read it (`expected_updated_at`; `details.current_updated_at` is the value to re-read against) or a uniqueness rule |
 | `cycle_detected` | 409 | the dependency or parent would form a loop |
 | `blocked_by_dependencies` | 409 | the task has open blockers; `details.blocker_ids` |
 | `read_only` | 400 | the item lives in a source that does not allow this write |
@@ -452,12 +471,14 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `adapter_error` | 503 | the provider or database failed |
 | `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
 | `already_reviewed` | 409 | the change was accepted or reverted already (a revert refused because the item changed since is a plain `conflict`) |
+| `held_by_rule` | 403 | one of your agent rules held an agent's change; `details.rule` names it |
 | `review_not_allowed` | 403 | an agent tried to accept or revert its own change, review with a non-admin key, or accept all |
 | `browser_request_refused` | 403 | a keyless loopback request whose `Host` is not this machine, or a write a browser marks as cross-site (`NOTESMCP_ALLOWED_HOSTS` adds hosts) |
 | `csrf_blocked` | 403 | a cookie-bearing browser request without `X-Requested-With: NotesMCP` or a JSON body |
 | `no_api_keys` | 401 | remote caller and no key has been minted yet |
 | `missing_api_key` | 401 | no `Authorization: Bearer nmcp_...` header |
 | `invalid_api_key` | 401 | unknown, revoked or expired key |
+| `rate_limited` | 429 | too many requests from this client; `details.retry_after` is the wait in seconds |
 
 ## Working with item IDs
 

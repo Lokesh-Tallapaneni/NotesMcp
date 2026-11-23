@@ -118,16 +118,19 @@ def serialize_source_card(card: SourceCard) -> SourceCardResponse:
     )
 
 
-def serialize_agent_context(ctx: AgentContext) -> AgentContextResponse:
+def serialize_agent_context(ctx: AgentContext, *, compact: bool = False) -> AgentContextResponse:
+    def items(bucket: tuple[Item, ...]) -> list[ItemResponse]:
+        return [serialize_item(i, compact=compact) for i in bucket]
+
     return AgentContextResponse(
         generated_at=ctx.generated_at,
-        overdue=[serialize_item(i) for i in ctx.overdue],
-        due_today=[serialize_item(i) for i in ctx.due_today],
-        snoozed_waking_today=[serialize_item(i) for i in ctx.snoozed_waking_today],
-        recently_done=[serialize_item(i) for i in ctx.recently_done],
-        inbox=[serialize_item(i) for i in ctx.inbox],
-        assigned_to_me=[serialize_item(i) for i in ctx.assigned_to_me],
-        stale=[serialize_item(i) for i in ctx.stale],
+        overdue=items(ctx.overdue),
+        due_today=items(ctx.due_today),
+        snoozed_waking_today=items(ctx.snoozed_waking_today),
+        recently_done=items(ctx.recently_done),
+        inbox=items(ctx.inbox),
+        assigned_to_me=items(ctx.assigned_to_me),
+        stale=items(ctx.stale),
         sources=[serialize_source_card(c) for c in ctx.sources],
         counts=AgentContextCountsResponse(
             overdue=ctx.counts.overdue,
@@ -155,6 +158,7 @@ def serialize_bulk_result(result: BulkResult) -> BulkResultResponse:
             for s in result.skipped_items
         ],
         duration_ms=result.duration_ms,
+        applied_ids=list(result.applied_ids),
     )
 
 

@@ -11,6 +11,7 @@ from notesmcp.core.dates import require_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import as_project_id
 from notesmcp.operations.serialization import serialize_bulk_result
+from notesmcp.services.guards import require_source
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import (
     BulkArchiveRequest,
@@ -87,9 +88,12 @@ async def bulk_tag(
         "- action=complete: mark matching tasks done (blocked ones are skipped)\n"
         "- action=move: needs project_id (null moves them to the inbox)\n"
         "- action=set_due: needs until (null clears the due date)\n"
-        "Remote (read-only) items are skipped per-item with reason='read_only'. "
-        "Returns {matched, applied, skipped, skipped_items, duration_ms}. "
-        "Example: {action: 'tag', query: {is_task: true}, add: ['triage']}."
+        "At most 1000 items per call: set query.limit to take only the first N matches (in "
+        "query order); without it more than 1000 matches is refused. An item that cannot be "
+        "changed is skipped and the rest still apply: reason read_only (provider item), "
+        "blocked, not_a_task, held_by_rule (one of your agent rules), conflict or not_found. "
+        "Returns {matched, applied, applied_ids, skipped, skipped_items (first 50), "
+        "duration_ms}. Example: {action: 'tag', query: {is_task: true}, add: ['triage']}."
     ),
 )
 async def bulk_apply(
@@ -105,29 +109,37 @@ async def bulk_apply(
 ) -> BulkResultResponse:
     """Consolidated bulk action (bulk_archive/snooze/tag stay HTTP-only)."""
     q, source = query.to_domain(svc.local_day)
+    require_source(svc, source)
+    limit = q.limit if "limit" in query.model_fields_set else None
     if action == "archive":
-        result = await svc.bulk_archive(query=q, source=source)
+        result = await svc.bulk_archive(query=q, source=source, limit=limit)
     elif action == "snooze":
         if not until:
             raise ValidationError(field="until", reason="required for action=snooze")
         result = await svc.bulk_snooze(
-            query=q, until=require_when("until", until, day=svc.local_day), source=source
+            query=q,
+            until=require_when("until", until, day=svc.local_day),
+            source=source,
+            limit=limit,
         )
     elif action == "complete":
-        result = await svc.bulk_complete(query=q, source=source)
+        result = await svc.bulk_complete(query=q, source=source, limit=limit)
     elif action == "move":
-        result = await svc.bulk_move(query=q, project_id=as_project_id(project_id), source=source)
+        result = await svc.bulk_move(
+            query=q, project_id=as_project_id(project_id), source=source, limit=limit
+        )
     elif action == "set_due":
         result = await svc.bulk_set_due(
             query=q,
             due=require_when("until", until, day=svc.local_day) if until else None,
             source=source,
+            limit=limit,
         )
     else:  # action == "tag" — Literal narrows the exhaustive set.
         if not add and not remove:
             raise ValidationError(field="add/remove", reason="at least one required for action=tag")
         result = await svc.bulk_tag(
-            query=q, add=tuple(add or ()), remove=tuple(remove or ()), source=source
+            query=q, add=tuple(add or ()), remove=tuple(remove or ()), source=source, limit=limit
         )
     return serialize_bulk_result(result)
 

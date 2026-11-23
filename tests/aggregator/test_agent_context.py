@@ -160,7 +160,7 @@ async def test_caps_respected(svc) -> None:
 
 
 @pytest.mark.asyncio
-async def test_counts_match_lists(svc) -> None:
+async def test_counts_are_full_bucket_sizes(svc) -> None:
     yesterday = datetime.now(UTC) - timedelta(days=1)
     start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     await svc._cache.upsert_item(
@@ -196,9 +196,11 @@ async def test_counts_match_lists(svc) -> None:
         assigned_to_me=False,
     )
     ctx = await svc.agent_context()
-    assert ctx.counts.overdue == len(ctx.overdue)
-    assert ctx.counts.due_today == len(ctx.due_today)
-    assert ctx.counts.inbox == len(ctx.inbox)
+    assert ctx.counts.overdue == len(ctx.overdue) == 1
+    assert ctx.counts.due_today == len(ctx.due_today) == 1
+    # Counts are full bucket sizes: the overdue and due-today tasks are in the inbox too,
+    # though the de-duplicated inbox list shows only the loose note.
+    assert ctx.counts.inbox == 3 and [i.title for i in ctx.inbox] == ["inbox-loose"]
     assert ctx.counts.assigned_to_me == len(ctx.assigned_to_me)
     assert ctx.counts.stale == len(ctx.stale)
 

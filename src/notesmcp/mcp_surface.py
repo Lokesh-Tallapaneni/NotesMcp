@@ -5,29 +5,54 @@ Every tool's schema and description is loaded into every agent session, so the f
 ``NOTESMCP_MCP_TOOLSET`` setting picks how much to publish:
 
 * ``full``   every tool (default, unchanged).
-* ``core``   the ~20 tools an agent uses day to day.
+* ``core``   the 26 tools an agent uses day to day, including every tool the server
+             instructions name (so the primer never points at an unpublished tool).
 * ``search`` three discovery tools (``search_tools`` / ``describe_tools`` / ``run_tools``) and
              nothing else; the agent looks up the rest on demand.
 """
 
 from __future__ import annotations
 
-from typing import Any, Final
+import logging
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final
 
+from veloce import JSONResponse, Request, Response, Veloce
+from veloce._handler_plan import K_PARAM_MARKER, MK_BODY, build_plan
+from veloce.contrib.mcp.plan_bridge import build_input_schema
+
+from notesmcp.agents.ulid import new_ulid
 from notesmcp.config import Settings
 from notesmcp.core.errors import (
     AdapterError,
+    AlreadyReviewedError,
     BlockedByDependenciesError,
+    ConfigError,
     ConflictError,
     CycleError,
+    HeldByRuleError,
     NotConfiguredError,
     NotFoundError,
     ReadOnlyError,
     ReviewNotAllowedError,
     ValidationError,
 )
+from notesmcp.security.api_keys import verify
+from notesmcp.security.scope import Actor, acting_as
 
-__all__ = ["CORE_TOOLS", "ERROR_CODES", "mcp_mount_options"]
+if TYPE_CHECKING:
+    from notesmcp.cache.unified import UnifiedCache
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "CORE_TOOLS",
+    "ERROR_CODES",
+    "install_argument_check",
+    "mcp_mount_options",
+    "stdio_identity",
+]
 
 CORE_TOOLS: Final[frozenset[str]] = frozenset(
     {
@@ -38,6 +63,9 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
         "search",
         "complete_item",
         "snooze",
+        "unsnooze",
+        "archive_item",
+        "restore_item",
         "today",
         "agent_context",
         "get_item_relationships",
@@ -47,9 +75,13 @@ CORE_TOOLS: Final[frozenset[str]] = frozenset(
         "list_tags",
         "sources",
         "agent_register",
+        "agent_whoami",
+        "agent_list_agents",
         "agent_send",
         "agent_recv",
         "agent_ack",
+        "agent_drain_inbox",
+        "agent_list_messages",
     }
 )
 
@@ -69,16 +101,117 @@ ERROR_CODES: Final[dict[str, int]] = {
             ReadOnlyError,
             NotConfiguredError,
             ReviewNotAllowedError,
+            HeldByRuleError,
+            AlreadyReviewedError,
         )
     },
     "not_aggregator": 400,
     "unknown_source": 404,
+    "rate_limited": 429,
     "insufficient_scope": 403,
     "csrf_blocked": 403,
     "no_api_keys": 401,
     "missing_api_key": 401,
     "invalid_api_key": 401,
 }
+
+
+@dataclass(frozen=True, slots=True)
+class _RouteArguments:
+    accepted: frozenset[str]
+    required: tuple[str, ...]
+    has_body: bool
+
+
+def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
+    """Accepted argument names per (method, path), as the MCP input schema advertises them."""
+    table: dict[tuple[str, str], _RouteArguments] = {}
+    for method, path, info in app.iter_routes(include_hidden=True):
+        try:
+            plan = info.handler_plan or build_plan(
+                info.handler, path_params=frozenset(info.param_names)
+            )
+            schema = build_input_schema(plan, {}, info.path_template)
+        except TypeError:
+            continue  # variadic handlers have no fixed argument list to check
+        has_body = any(s.kind == K_PARAM_MARKER and s.marker_kind == MK_BODY for s in plan.slots)
+        table[(method, info.path_template or path)] = _RouteArguments(
+            frozenset(schema.get("properties", {})), tuple(schema.get("required", ())), has_body
+        )
+    return table
+
+
+def install_argument_check(app: Veloce) -> None:
+    """Refuse unknown arguments: every MCP tool argument, and every key of a REST JSON body."""
+    table: dict[tuple[str, str], _RouteArguments] = {}
+
+    @app.before_request
+    async def _reject_unknown_arguments(request: Request) -> None:
+        if not table:
+            table.update(_route_arguments(app))
+        route = table.get((request.method, str(request.url_rule or "")))
+        if route is None:
+            return
+        if request.is_mcp:
+            supplied = request._json if isinstance(request._json, dict) else {}
+        elif route.has_body and "json" in (request.headers.get("content-type") or ""):
+            body = await request.json()
+            supplied = body if isinstance(body, dict) else {}
+        else:
+            return
+        missing = [name for name in route.required if name not in supplied]
+        if request.is_mcp and missing:
+            raise ValidationError(field=missing[0], reason="required argument is missing")
+        unknown = sorted(set(supplied) - route.accepted)
+        if unknown:
+            raise ValidationError(
+                field=unknown[0],
+                reason=f"unknown argument {', '.join(unknown)}; accepted: "
+                f"{', '.join(sorted(route.accepted)) or 'none'}",
+            )
+
+
+async def stdio_identity(
+    app: Veloce, cache: UnifiedCache, settings: Settings
+) -> AbstractContextManager[None]:
+    """Who a stdio session acts as, held for the whole session.
+
+    With ``NOTESMCP_API_KEY`` the session is that key: its prefix, scope and kind, re-checked on
+    every tool call so a revoked or expired key stops working mid-session as it would over HTTP.
+    Without one it is a write-scope agent (its changes go through review and the agent rules)
+    whose prefix, ``stdio-<id>``, is unique to this process so two sessions can tell each other
+    apart.
+    """
+    token = settings.api_key
+    if not token:
+        actor = Actor(
+            prefix=f"stdio-{new_ulid()[-8:].lower()}",
+            label="stdio session",
+            scope="write",
+            kind="agent",
+        )
+        logger.info("stdio_identity", extra={"prefix": actor.prefix, "keyed": False})
+        return acting_as(actor)
+    key = await verify(cache, token=token)
+    if key is None:
+        raise ConfigError("NOTESMCP_API_KEY is not a valid key (unknown, revoked or expired)")
+
+    @app.before_request
+    async def _key_still_valid(request: Request) -> Response | None:
+        if not request.is_mcp or await verify(cache, token=token) is not None:
+            return None
+        logger.warning("stdio_key_refused", extra={"prefix": key.prefix})
+        return JSONResponse(
+            {
+                "code": "invalid_api_key",
+                "message": "NOTESMCP_API_KEY was revoked or has expired.",
+                "details": {},
+            },
+            status_code=401,
+        )
+
+    logger.info("stdio_identity", extra={"prefix": key.prefix, "keyed": True})
+    return acting_as(Actor(prefix=key.prefix, label=key.label, scope=key.scope, kind=key.kind))
 
 
 def mcp_mount_options(settings: Settings) -> dict[str, Any]:

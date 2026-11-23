@@ -340,3 +340,60 @@ async def test_tag_mirror_drift_logged_and_raised(
     assert gh.calls == [("add_remote_label", {"external_id": "42", "label": "bug"})]
     # Drift must have been logged (structured event name).
     assert any("tag_mirror_drift" in rec.message for rec in caplog.records), caplog.records
+
+
+@pytest.mark.asyncio
+async def test_a_retried_comment_with_the_same_key_posts_once(cache: UnifiedCache) -> None:
+    gh = _Source("github")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    assert len(gh.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_comment_key_reused_with_another_body_is_refused(cache: UnifiedCache) -> None:
+    from notesmcp.core.errors import ConflictError
+
+    gh = _Source("github")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    with pytest.raises(ConflictError):
+        await svc.add_comment("R1", "nope", idempotency_key="c1")  # type: ignore[arg-type]
+    await svc.add_comment("R1", "lgtm", idempotency_key="c2")  # type: ignore[arg-type]
+    assert len(gh.calls) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("op", "args"),
+    [
+        ("add_comment", ("hi",)),
+        ("set_assignee", ("me",)),
+        ("set_remote_status", ("closed",)),
+        ("add_remote_label", ("bug",)),
+        ("remove_remote_label", ("bug",)),
+    ],
+)
+async def test_a_provider_tool_on_a_local_item_says_it_is_local(
+    cache: UnifiedCache, op: str, args: tuple[str, ...]
+) -> None:
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
+    await _seed_local(cache)
+    with pytest.raises(ReadOnlyError) as ctx:
+        await getattr(svc, op)("L1", *args)
+    assert "local item" in str(ctx.value) and "remote items are read-only" not in str(ctx.value)
+    assert ctx.value.source == "local"
+
+
+@pytest.mark.asyncio
+async def test_a_remote_item_without_a_provider_keeps_the_read_only_wording(
+    cache: UnifiedCache,
+) -> None:
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
+    await _seed_remote(cache)
+    with pytest.raises(ReadOnlyError) as ctx:
+        await svc.add_comment("R1", "hi")  # type: ignore[arg-type]
+    assert "read-only" in str(ctx.value)

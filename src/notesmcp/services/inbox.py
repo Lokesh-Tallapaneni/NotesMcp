@@ -26,6 +26,13 @@ def _change_row(r: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def review_status(row: dict[str, Any]) -> str | None:
+    """Where an agent's change stands in the owner's review, or None when it is not reviewed."""
+    if not row["by_agent"] or not row["diff"] or str(row["op"]).startswith("refused:"):
+        return None
+    return str(row["review_state"]) if row["reviewed_at"] is not None else "pending"
+
+
 async def unreviewed_changes(agg: AggregatorService, limit: int) -> dict[str, Any]:
     """Unreviewed changes by API keys, newest first, each with the field-by-field diff."""
     rows = await agg.cache.list_unreviewed_changes(limit=max(1, min(limit, MAX_REVIEW_ROWS)))

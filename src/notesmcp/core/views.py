@@ -65,3 +65,5 @@ class ReviewBuckets:
     completed: tuple[Item, ...]
     still_open: tuple[Item, ...]
     stale: tuple[Item, ...]
+    # Exact bucket sizes when the lists above were cut short; None means the lists are whole.
+    totals: dict[str, int] | None = None
