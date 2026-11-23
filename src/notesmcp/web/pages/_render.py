@@ -31,6 +31,16 @@ def _asset_version() -> str:
     return str(int(max((_STATIC / name).stat().st_mtime for name in _ASSETS)))
 
 
+class _LazyAssetVersion:
+    """Renders as the current asset version, so any template can cache-bust without context."""
+
+    def __str__(self) -> str:
+        return _asset_version()
+
+
+ASSET_VERSION = _LazyAssetVersion()
+
+
 def render_page(request: Request, template: str, title: str, nav: str, **extra: Any) -> Response:
     """Render a page shell; every number on it is fetched from the JSON API."""
     resp: Response = app_state.templates(request).TemplateResponse(

@@ -29,7 +29,7 @@
   }
 
   function links(label, arr) {
-    return arr.length ? '<h3 class="meta" style="margin:16px 0 6px">' + label + " · " + arr.length + "</h3>" + arr.map(function (l) { return '<a class="pill" style="margin:0 6px 6px 0" href="/item/' + l.item_id + '">' + NM.esc(l.item_title || l.item_id) + "</a>"; }).join("") : "";
+    return arr.length ? '<h3 class="meta" style="margin:16px 0 6px">' + label + " · " + arr.length + "</h3>" + arr.map(function (l) { return '<a class="pill" style="margin:0 6px 6px 0" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.esc(l.item_title || l.item_id) + "</a>"; }).join("") : "";
   }
 
   function bar(v, id) {
@@ -38,7 +38,7 @@
     return '<div class="note-bar"><button type="button" class="btn quiet note-back" data-note-back aria-label="Back to notes">‹ Notes</button><span class="meta">' + NM.srcTag(v.source, "") + " · Markdown · edited " + NM.esc(NM.ago(i.updated_at)) + '</span><span class="meta">' + tags + '</span><span style="display:flex;gap:8px">' +
       '<button type="button" class="btn quiet" data-note-pin="' + id + '" aria-pressed="' + (state.pinned.indexOf(id) !== -1) + '">' + (state.pinned.indexOf(id) !== -1 ? "Unpin" : "Pin") + "</button>" +
       (local ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
-      '<a class="btn quiet" href="/item/' + id + '">Open page</a></span></div>';
+      '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';
   }
   function editor(v) {
     var i = v.item;

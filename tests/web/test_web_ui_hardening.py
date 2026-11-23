@@ -1,0 +1,137 @@
+"""Static guards for the dashboard scripts, styles and templates."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
+STATIC = WEB / "static"
+SCRIPTS = sorted(STATIC.glob("*.js"))
+OWN_SCRIPTS = [p for p in SCRIPTS if "min" not in p.name]
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("script", OWN_SCRIPTS, ids=lambda p: p.name)
+def test_an_item_link_never_puts_a_raw_id_in_the_address(script: Path) -> None:
+    raw = re.findall(
+        r"""href="/item/' \+ (?!encodeURIComponent)([A-Za-z_][\w.\[\]]*) \+""", _text(script)
+    )
+    assert raw == [], f"{script.name} builds an item link from an unescaped value: {raw}"
+
+
+def test_item_links_are_still_built_somewhere() -> None:
+    assert sum(_text(p).count("encodeURIComponent(") for p in OWN_SCRIPTS) > 20
+
+
+def test_a_failed_request_gets_a_plain_sentence_not_a_parser_error() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert "NM.errorText = function" in ds
+    assert "JSON.parse(t)" in ds and "catch (_)" in ds, (
+        "a non-JSON answer must not throw a SyntaxError"
+    )
+    for sentence in ("Too many requests", "The server had a problem", "not allowed to do that"):
+        assert sentence in ds
+
+
+def test_days_overdue_has_a_singular() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert "NM.overdueLabel" in ds and '"1 day overdue"' in ds
+    assert 'days_overdue + " days overdue' not in ds
+
+
+def test_new_item_buttons_drawn_after_load_still_work() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert 'document.querySelectorAll("[data-new-item]")' not in ds
+    assert 'e.target.closest("[data-new-item]")' in ds
+
+
+def test_create_does_not_make_a_second_item_after_a_failed_follow_up() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert "createdItem" in ds
+    assert ds.count("createdItem = null") >= 2, "the guard resets on open and on success"
+    assert "createdItem ? Promise.resolve(createdItem)" in ds
+
+
+def test_the_palette_tells_a_screen_reader_which_option_is_active() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert "pal-opt-" in ds
+    assert "aria-activedescendant" in ds
+
+
+def test_the_closed_phone_menu_is_not_in_the_tab_order() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert "side.inert" in ds and "syncInert" in ds
+
+
+def test_the_toast_waits_while_it_is_hovered_or_focused_and_clears_the_tab_bar() -> None:
+    assert "onmouseenter" in _text(STATIC / "ds.js")
+    css = _text(STATIC / "ds.css")
+    assert re.search(r"\.toast\s*\{\s*bottom:\s*calc\(56px", css)
+
+
+def test_settings_tabs_are_complete_aria_tabs() -> None:
+    page = _text(WEB / "templates" / "settingspage.html")
+    assert page.count('role="tab"') == page.count('aria-controls="pane"') >= 7
+    assert 'role="tabpanel"' in page
+    pane_line = next(line for line in page.splitlines() if 'id="pane"' in line)
+    assert "aria-live" not in pane_line, "the whole pane must not be read out on every tab change"
+    script = _text(STATIC / "settings.js")
+    assert "ArrowRight" in script and "tabIndex" in script
+
+
+def test_the_agents_page_explains_a_missing_admin_key() -> None:
+    misc = _text(STATIC / "misc.js")
+    assert "needs an admin key" in misc and "e.status !== 403" in misc
+
+
+def test_the_api_keys_table_scrolls_instead_of_widening_the_page() -> None:
+    page = _text(WEB / "templates" / "settings" / "api_keys.html")
+    assert re.search(r'overflow-x:auto[^>]*>\s*<table class="ak-list">', page)
+
+
+def test_the_pill_style_is_shared_and_its_remove_target_is_big_enough() -> None:
+    css = _text(STATIC / "ds.css")
+    assert re.search(r"\.pill button\s*\{[^}]*min-width:\s*24px[^}]*min-height:\s*24px", css, re.S)
+    assert not re.search(r"^\.pill\s*\{", _text(WEB / "templates" / "itempage.html"), re.M)
+
+
+def test_buttons_and_links_with_the_btn_class_weigh_the_same() -> None:
+    assert re.search(r"body\.v3 button\.btn\s*\{\s*font-weight:\s*500", _text(STATIC / "ds.css"))
+
+
+def test_forced_colours_are_handled() -> None:
+    assert "@media (forced-colors: active)" in _text(STATIC / "ds.css")
+
+
+def test_status_mark_glyphs_follow_the_theme() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert ds.count("var(--surface") >= 2
+
+
+def test_status_marks_have_no_hard_coded_white() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert 'stroke="#fff"' not in ds and 'fill="#fff"' not in ds
+
+
+def test_graph_page_controls_wrap_on_narrow_screens() -> None:
+    page = _text(STATIC.parent / "templates" / "graphpage.html")
+    assert '<div style="display:flex;gap:8px;flex-wrap:wrap">' in page
+    assert '<div style="display:flex;gap:8px">' not in page
+
+
+def test_agents_forbidden_state_replaces_the_loading_subtitle() -> None:
+    misc = _text(STATIC / "misc.js")
+    forbidden = misc[misc.index("e.status !== 403") :]
+    assert '$("sub").textContent = "Managing agents needs an admin key."' in forbidden
+
+
+def test_welcome_grid_cannot_be_wider_than_the_screen() -> None:
+    css = _text(STATIC / "ds.css")
+    block = css[css.index(".welcome-grid {") :].split("}", 1)[0]
+    assert "grid-template-columns: minmax(0, 1fr)" in block

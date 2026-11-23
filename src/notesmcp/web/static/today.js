@@ -17,7 +17,7 @@
       ? '<div style="display:flex;gap:8px"><button class="btn" data-act="done" data-id="' + t.id + '">Complete</button><button class="btn quiet" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>'
       : "";
     return (
-      '<div class="row">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + t.id + '">' + NM.esc(t.title) + '</a><div class="meta">' + meta.join(" · ") + "</div></div>" + btns + "</div>"
+      '<div class="row">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">' + meta.join(" · ") + "</div></div>" + btns + "</div>"
     );
   }
 
@@ -47,7 +47,7 @@
     var chain = d.holding_up.slice().reverse();
     if (chain.length > 1) {
       $("hold").innerHTML = '<div class="chain">' + chain.map(function (n, i) {
-        return (i ? '<span class="muted">waits on</span>' : "") + '<a class="chip" href="/item/' + n.id + '">' + NM.status(i === chain.length - 1 ? "overdue" : "waiting") + NM.esc(n.title) + "</a>";
+        return (i ? '<span class="muted">waits on</span>' : "") + '<a class="chip" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(i === chain.length - 1 ? "overdue" : "waiting") + NM.esc(n.title) + "</a>";
       }).join("") + "</div><p class=\"muted\">" + (chain.length - 1) + " item" + (chain.length === 2 ? " is" : "s are") + " queued behind <b>" + NM.esc(chain[chain.length - 1].title) + "</b>.</p>";
     } else $("hold").innerHTML = empty("Nothing is waiting on anything else.");
 
@@ -76,11 +76,11 @@
       '<div><div class="meta">Overdue</div><div class="n ' + (d.week.overdue ? "due-over" : "") + '">' + d.week.overdue + '</div><div class="meta">need you</div></div>';
 
     $("recent").innerHTML = d.recent.length ? d.recent.map(function (e) {
-      return '<div class="row" style="min-height:48px"><span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓" }[e.kind] || "·") + '</span><div class="grow"><a class="title" href="/item/' + e.item_id + '">' + NM.esc(e.title) + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
+      return '<div class="row" style="min-height:48px"><span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓" }[e.kind] || "·") + '</span><div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.esc(e.title) + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
     }).join("") : empty("No changes yet.");
 
     $("snz").innerHTML = d.back_from_snooze.length ? d.back_from_snooze.map(function (t) {
-      return '<div class="row" style="min-height:44px">' + NM.status("open") + '<a class="title grow" href="/item/' + t.id + '">' + NM.esc(t.title) + "</a></div>";
+      return '<div class="row" style="min-height:44px">' + NM.status("open") + '<a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + "</a></div>";
     }).join("") : empty("Nothing woke up today.");
 
     $("pin").innerHTML = d.pinned_notes.length ? d.pinned_notes.map(function (n) {

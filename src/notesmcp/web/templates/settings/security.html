@@ -1,6 +1,9 @@
-{% extends "base.html" %}
+{% extends "shell.html" %}
+{% set nav = "settings" %}
+{% set view_title = "Settings" %}
 {% block title %}Access control — NotesMCP{% endblock %}
 {% block content %}
+<div class="legacy-page">
 <style>
 /* ============================================================
    /SETTINGS/SECURITY — access-control parchment
@@ -10,8 +13,6 @@
   display:flex;align-items:baseline;justify-content:space-between;
   gap:24px;
   margin-bottom:22px;
-  opacity:0; transform:translateY(-6px);
-  animation:sectionIn .6s var(--reveal) forwards;
 }
 .ac-meta .breadcrumb{
   display:flex;align-items:baseline;gap:14px;
@@ -51,8 +52,6 @@
   grid-template-columns:1fr 1fr;
   border:1px solid var(--rule);
   background:var(--ink-1);
-  opacity:0;transform:translateY(8px);
-  animation:sectionIn .65s var(--reveal) .06s forwards;
 }
 @media (max-width:880px){.parchment{grid-template-columns:1fr}}
 
@@ -171,8 +170,7 @@
 .toggle-row input[type="checkbox"]:checked + .toggle-box{
   color:var(--amber);
   border-color:var(--amber);
-  background:rgba(247,181,0,.08);
-  box-shadow:0 0 12px rgba(247,181,0,.25);
+  background:var(--selected);
 }
 .toggle-row input[type="checkbox"]:checked + .toggle-box::before{content:"[X]"}
 .toggle-row input[type="checkbox"]:focus-visible + .toggle-box{
@@ -234,7 +232,6 @@
 .parchment-submit button:hover{
   background:var(--amber);
   color:var(--ink-0);
-  box-shadow:0 0 16px rgba(247,181,0,.4);
 }
 </style>
 
@@ -279,7 +276,7 @@
 }
 .ac-subnav__title{
   display:block;font-family:var(--font-display);font-size:15px;
-  font-weight:800;letter-spacing: 0;color:var(--ink-0);
+  font-weight:800;letter-spacing: 0;color:var(--text-0);
   margin-bottom:4px;
 }
 .ac-subnav__sub{
@@ -345,4 +342,5 @@
     <button type="submit">▸ Save access rules</button>
   </div>
 </form>
+</div>
 {% endblock %}

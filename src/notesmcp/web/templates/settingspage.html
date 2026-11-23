@@ -16,19 +16,19 @@
 </header>
 <div class="settings-layout">
 <div class="tabs" role="tablist" id="tabs" aria-label="Settings sections">
-  <button type="button" class="tab" role="tab" data-tab="mcp" aria-selected="true">MCP server</button>
-  <button type="button" class="tab" role="tab" data-tab="sources" aria-selected="false">Sources</button>
-  <button type="button" class="tab" role="tab" data-tab="access" aria-selected="false">Access</button>
-  <button type="button" class="tab" role="tab" data-tab="keys" aria-selected="false">API keys</button>
-  <button type="button" class="tab" role="tab" data-tab="master" aria-selected="false">Master key</button>
-  <button type="button" class="tab" role="tab" data-tab="data" aria-selected="false">Data</button>
-  <button type="button" class="tab" role="tab" data-tab="appearance" aria-selected="false">Appearance</button>
+  <button type="button" class="tab" role="tab" id="tab-mcp" data-tab="mcp" aria-selected="true" aria-controls="pane" tabindex="0">MCP server</button>
+  <button type="button" class="tab" role="tab" id="tab-sources" data-tab="sources" aria-selected="false" aria-controls="pane" tabindex="-1">Sources</button>
+  <button type="button" class="tab" role="tab" id="tab-access" data-tab="access" aria-selected="false" aria-controls="pane" tabindex="-1">Access</button>
+  <button type="button" class="tab" role="tab" id="tab-keys" data-tab="keys" aria-selected="false" aria-controls="pane" tabindex="-1">API keys</button>
+  <button type="button" class="tab" role="tab" id="tab-master" data-tab="master" aria-selected="false" aria-controls="pane" tabindex="-1">Master key</button>
+  <button type="button" class="tab" role="tab" id="tab-data" data-tab="data" aria-selected="false" aria-controls="pane" tabindex="-1">Data</button>
+  <button type="button" class="tab" role="tab" id="tab-appearance" data-tab="appearance" aria-selected="false" aria-controls="pane" tabindex="-1">Appearance</button>
 </div>
 <div class="settings-main">
 <dialog id="revoke-dialog" class="panel" aria-label="Revoke key" style="padding:20px;width:min(460px,94vw);color:var(--ink)"></dialog>
 <div id="err" class="due-over" role="alert" style="margin:12px 0 0"></div>
 <div id="ok" class="meta" role="status" style="margin:8px 0;color:var(--positive)"></div>
-<section id="pane" style="margin-top:16px;max-width:760px" aria-live="polite"></section>
+<section id="pane" role="tabpanel" aria-labelledby="tab-mcp" style="margin-top:16px;max-width:760px"></section>
 </div>
 </div>
 {% endblock %}

@@ -107,6 +107,42 @@ body.v3 textarea {
   font: inherit;
   color: inherit;
 }
+/* A button and a link that are both ".btn" weigh the same. */
+body.v3 button.btn {
+  font-weight: 500;
+}
+/* Shared small pill (tags, due labels, scope). It used to be styled only on the item page. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 12px;
+}
+/* The remove cross on a pill is at least 24 by 24 so it can be hit. */
+.pill button {
+  min-width: 24px;
+  min-height: 24px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--ink-3);
+}
+@media (forced-colors: active) {
+  .pill,
+  .toast,
+  .panel {
+    border: 1px solid CanvasText;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    appearance: auto;
+    forced-color-adjust: auto;
+  }
+}
 body.v3 :focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
@@ -869,6 +905,7 @@ table.grid th.num {
   position: fixed;
   left: 50%;
   bottom: 24px;
+  max-width: calc(100vw - 24px);
   transform: translate(-50%, 16px);
   display: flex;
   align-items: center;
@@ -937,6 +974,10 @@ table.grid th.num {
   display: none;
 }
 @media (max-width: 860px) {
+  /* Above the tab bar, which is 56px tall plus the home-indicator inset. */
+  .toast {
+    bottom: calc(56px + env(safe-area-inset-bottom) + 16px);
+  }
   .tabbar {
     display: flex;
     position: fixed;
@@ -1165,6 +1206,7 @@ dialog[open] {
 
 .welcome-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 32px;
 }
 @media (min-width: 1000px) {
@@ -1347,3 +1389,41 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     padding-inline: 6px;
   }
 }
+
+/* --- legacy settings pages -----------------------------------------------------------------
+   Access control, API keys, master key and the save result pages were written against the
+   older stylesheet. Inside .legacy-page its token names resolve to the current theme, so those
+   pages follow light/dark and the type scale without a second palette. The legacy names for
+   backgrounds (--ink-0..3) collide with ds text tokens, so text reads the --ds-* copies. */
+:root { --ds-ink-2: var(--ink-2); --ds-ink-3: var(--ink-3); }
+.legacy-page {
+  --font-display: var(--font-ui);
+  --font-body: var(--font-ui);
+  --fs-caption: 12px;
+  --fs-heading: 20px;
+  --reveal: var(--ease);
+  --ink-0: var(--bg);
+  --ink-1: var(--surface);
+  --ink-2: var(--sidebar);
+  --ink-3: var(--selected);
+  --rule: var(--line);
+  --rule-bright: var(--line-strong);
+  --text-0: var(--ink);
+  --text-1: var(--ds-ink-2);
+  --text-2: var(--ds-ink-3);
+  --text-3: var(--ds-ink-3);
+  --amber: var(--ds-ink-2);
+  --amber-dim: var(--ds-ink-3);
+  --cyan: var(--ds-ink-2);
+  --red: var(--signal);
+  --green: var(--positive);
+  --chip-error-bg: var(--signal-soft);
+  --chip-local-bg: var(--selected);
+  --bg-1: var(--surface);
+  --bg-2: var(--sidebar);
+  max-width: 980px;
+  margin: 0 auto;
+  color: var(--ink);
+  font-family: var(--font-ui);
+}
+.legacy-page code { overflow-wrap: anywhere; }
