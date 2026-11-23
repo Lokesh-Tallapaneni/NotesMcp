@@ -27,7 +27,8 @@ from notesmcp.aggregator.provider import (
     SyncResult,
     WebhookResult,
 )
-from notesmcp.cache.unified import UnifiedCache
+from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
@@ -99,9 +100,10 @@ class GitHubSource(BaseSource):
         ),
     )
 
-    def __init__(self, *, cache: UnifiedCache, settings: Settings) -> None:
+    def __init__(self, *, cache: UnifiedCache, settings: Settings, clock: Clock = utc_now) -> None:
         self._cache = cache
         self._settings = settings
+        self._clock = clock
         self._token = settings.github_token or ""
         self._login = settings.github_login or ""
         self._owners_raw = settings.github_owners or ""
@@ -112,6 +114,8 @@ class GitHubSource(BaseSource):
         self._ratelimit_resets_at: datetime | None = None
         self._projects = _ProjectIdCache(cache=cache, source="github")
         self._owner_kinds: dict[str, str] = {}
+        self._synced_repos: list[str] = []
+        self._failed_repos: dict[str, str] = {}
 
     @classmethod
     async def from_credentials(
@@ -127,21 +131,57 @@ class GitHubSource(BaseSource):
         return cls(cache=cache, settings=settings)
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
+        """Sync every configured repository; one failing owner or repo does not stop the rest.
+
+        Failures are named in ``last_error`` and make the run ``partial``. Only a complete run
+        with no failures purges items of repositories that are no longer configured.
+        """
         budget = SyncBudget.from_settings(self._settings)
+        synced: list[str] = []
+        failed: dict[str, str] = {}
+        cut_by_budget = False
         async with track_sync(self.name, logger) as state, self._http() as http:
             for owner_or_repo in self._parse_owners():
-                repos = await self._resolve_repos(http, owner_or_repo)
+                if cut_by_budget:
+                    break
+                try:
+                    repos = await self._resolve_repos(http, owner_or_repo)
+                except (AdapterError, httpx.HTTPError) as e:
+                    if self._rate_limit_exhausted():
+                        raise
+                    failed[owner_or_repo] = _describe(e)
+                    continue
                 for repo_full in repos:
                     # Always finish one page of work per run, so a tiny budget still progresses.
                     if budget.exhausted and budget.items > 0:
-                        state.partial = True  # untouched repos wait for the next run
+                        cut_by_budget = True  # untouched repos wait for the next run
                         break
-                    count, more = await self._sync_repo(http, repo_full, identity, since, budget)
+                    try:
+                        count, more = await self._sync_repo(
+                            http, repo_full, identity, since, budget
+                        )
+                    except (AdapterError, httpx.HTTPError) as e:
+                        if self._rate_limit_exhausted():
+                            raise
+                        failed[repo_full] = _describe(e)
+                        continue
+                    synced.append(repo_full)
                     state.upserted += count
-                    state.partial = state.partial or more
-        if state.result.outcome == "ok":
-            self._last_sync_at = datetime.now(UTC)
-        self._last_error = state.last_error
+                    cut_by_budget = cut_by_budget or more
+            if failed and not synced and not cut_by_budget:
+                raise AdapterError(backend="github", message=_failure_summary(failed))
+            state.partial = cut_by_budget or bool(failed)
+            if not state.partial:
+                state.deleted += await self._remove_unconfigured_items()
+        self._synced_repos = synced
+        self._failed_repos = failed
+        logger.info(
+            "github_repos_synced",
+            extra={"source": self.name, "repos": synced, "failed": sorted(failed)},
+        )
+        if state.result.outcome == "ok" or (failed and not cut_by_budget):
+            self._last_sync_at = self._clock()
+        self._last_error = state.last_error or (_failure_summary(failed) if failed else None)
         return state.result
 
     async def sync_status(self) -> SourceStatus:
@@ -165,9 +205,12 @@ class GitHubSource(BaseSource):
             "backend": "github",
             "identity": {"login": self._login},
             "is_remote": True,
+            "repos_synced": list(self._synced_repos),
+            "repos_failed": dict(self._failed_repos),
         }
 
     async def health_check(self) -> HealthCheck:
+        """Check the token, then that every configured owner or repository is visible to it."""
         t0 = datetime.now(UTC)
         try:
             async with self._http() as http:
@@ -178,6 +221,21 @@ class GitHubSource(BaseSource):
                         latency_ms=ms_since(t0),
                         exc_class=f"HTTP{resp.status_code}",
                     )
+                for entry in self._parse_owners():
+                    path = f"/repos/{entry}" if "/" in entry else f"/users/{entry}"
+                    resp = await http.get(path)
+                    if resp.status_code == 404:
+                        return HealthCheck(
+                            healthy=False,
+                            latency_ms=ms_since(t0),
+                            exc_class=f"HTTP404: {entry} not found or not visible to this token",
+                        )
+                    if resp.status_code >= 400:
+                        return HealthCheck(
+                            healthy=False,
+                            latency_ms=ms_since(t0),
+                            exc_class=f"HTTP{resp.status_code}: {entry}",
+                        )
         except httpx.HTTPError as e:
             return HealthCheck(
                 healthy=False,
@@ -209,7 +267,8 @@ class GitHubSource(BaseSource):
             signature = lookup.get("x-hub-signature-256", "")
             digest = hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
             expected = f"sha256={digest}"
-            if not hmac.compare_digest(signature, expected):
+            # Bytes, not str: compare_digest raises TypeError on a non-ASCII str.
+            if not hmac.compare_digest(signature.encode("utf-8"), expected.encode("ascii")):
                 return WebhookResult(
                     accepted=False,
                     triggered_sync=False,
@@ -306,14 +365,18 @@ class GitHubSource(BaseSource):
     async def set_assignee(
         self, *, external_id: str, external_url: str | None, assignee: str | None
     ) -> None:
-        """Replace the assignee set with a single login, or clear all assignees.
+        """Add ``assignee`` to the issue, keeping its other assignees; ``None`` clears them all.
 
-        GitHub treats this as a set operation: PATCH /issues/{n} with the full
-        ``assignees`` array. Pass ``assignee=None`` (or empty string) to remove
-        every assignee on the issue.
+        Adding uses ``POST /issues/{n}/assignees``, so co-assignees set on GitHub stay. Only an
+        explicit ``None`` (or blank) replaces the set, with an empty list.
         """
         login = (assignee or "").strip()
-        await self._patch_issue(external_id, external_url, {"assignees": [login] if login else []})
+        if not login:
+            await self._patch_issue(external_id, external_url, {"assignees": []})
+            return
+        owner, repo = _parse_owner_repo(external_url)
+        number = external_id.rsplit("#", 1)[1] if "#" in external_id else external_id
+        await self._post(f"/repos/{owner}/{repo}/issues/{number}/assignees", {"assignees": [login]})
 
     async def set_remote_status(
         self, *, external_id: str, external_url: str | None, status: str
@@ -387,11 +450,7 @@ class GitHubSource(BaseSource):
                     message=f"cannot reach GitHub: {type(e).__name__}",
                 ) from e
             self._record_rate_limit(resp)
-            if resp.status_code >= 400:
-                raise AdapterError(
-                    backend="github",
-                    message=f"github issue patch failed: {resp.status_code}",
-                )
+            _require_2xx(resp, "github issue patch")
 
     async def _post(self, path: str, payload: dict[str, Any]) -> None:
         async with self._http() as http:
@@ -403,11 +462,7 @@ class GitHubSource(BaseSource):
                     message=f"cannot reach GitHub: {type(e).__name__}",
                 ) from e
             self._record_rate_limit(resp)
-            if resp.status_code >= 400:
-                raise AdapterError(
-                    backend="github",
-                    message=f"github POST {path} failed: {resp.status_code}",
-                )
+            _require_2xx(resp, f"github POST {path}")
 
     async def _delete(self, path: str, *, allow_404: bool = False) -> None:
         async with self._http() as http:
@@ -421,11 +476,7 @@ class GitHubSource(BaseSource):
             self._record_rate_limit(resp)
             if resp.status_code == 404 and allow_404:
                 return
-            if resp.status_code >= 400:
-                raise AdapterError(
-                    backend="github",
-                    message=f"github DELETE {path} failed: {resp.status_code}",
-                )
+            _require_2xx(resp, f"github DELETE {path}")
 
     # Internal helpers ---------------------------------------------------
 
@@ -452,10 +503,10 @@ class GitHubSource(BaseSource):
         *,
         params: dict[str, Any] | None = None,
     ) -> httpx.Response:
-        if self._ratelimit_remaining == 0:
+        if self._rate_limit_exhausted():
             raise AdapterError(
                 backend="github",
-                message="rate limit exhausted; refusing further requests",
+                message=f"rate limit exhausted until {self._ratelimit_resets_at}",
             )
         resp = await http.get(path, params=params)
         self._record_rate_limit(resp)
@@ -502,10 +553,56 @@ class GitHubSource(BaseSource):
         return results
 
     async def _resolve_repos(self, http: httpx.AsyncClient, owner_or_repo: str) -> list[str]:
+        """The repositories of a configured entry, private ones included when the token sees them.
+
+        The token's own login lists through ``/user/repos`` (owned repos), an organisation through
+        ``/orgs/{org}/repos``; any other user only has the public ``/users/{owner}/repos``.
+        """
         if "/" in owner_or_repo:
             return [owner_or_repo]
-        body = await self._get_all(http, f"/users/{owner_or_repo}/repos", params={"per_page": 100})
+        params: dict[str, Any] = {"per_page": 100}
+        if self._login and owner_or_repo.lower() == self._login.lower():
+            path = "/user/repos"
+            params["affiliation"] = "owner"
+        elif await self._owner_kind(http, owner_or_repo) == "org":
+            path = f"/orgs/{owner_or_repo}/repos"
+            params["type"] = "all"
+        else:
+            path = f"/users/{owner_or_repo}/repos"
+        body = await self._get_all(http, path, params=params)
         return [str(r["full_name"]) for r in body if isinstance(r, dict) and r.get("full_name")]
+
+    async def _owner_kind(self, http: httpx.AsyncClient, owner: str) -> str:
+        """``org`` or ``user`` for an owner name, looked up once per process."""
+        kind = self._owner_kinds.get(owner)
+        if kind is None:
+            resp = await self._get(http, f"/users/{owner}")
+            if resp.status_code == 404:
+                raise AdapterError(
+                    backend="github",
+                    message=f"owner {owner} not found or not visible to this token",
+                )
+            if resp.status_code != 200:
+                raise AdapterError(
+                    backend="github", message=f"owner lookup failed for {owner}: {resp.status_code}"
+                )
+            kind = "org" if resp.json().get("type") == "Organization" else "user"
+            self._owner_kinds[owner] = kind
+        return kind
+
+    async def _remove_unconfigured_items(self) -> int:
+        """Drop cached issues of repositories no longer under a configured owner or repository."""
+        rows = await self._cache.find_item_rows(
+            source="github", include_archived=True, include_snoozed=True, limit=NO_LIMIT
+        )
+        stale = {
+            str(r["external_id"])
+            for r in rows
+            if r.get("external_id")
+            and "#" in str(r["external_id"])
+            and not self._repo_is_configured(str(r["external_id"]).rsplit("#", 1)[0])
+        }
+        return await remove_reported_deleted(self._cache, source="github", external_ids=stale)
 
     async def _sync_repo(
         self,
@@ -568,6 +665,7 @@ class GitHubSource(BaseSource):
         assigned = bool(identity and identity in {a.get("login") for a in assignees})
         project_id = await self._projects.ensure(external_id=repo_full, display_name=repo_full)
         meta = _extract_issue_metadata(issue)
+        done = issue.get("state") == "closed"
         await self._cache.upsert_item(
             id=item_id,
             source="github",
@@ -576,7 +674,8 @@ class GitHubSource(BaseSource):
             title=str(issue["title"]),
             body=str(issue.get("body") or ""),
             is_task=True,
-            done=issue.get("state") == "closed",
+            done=done,
+            done_at=await self._done_at(issue, external_id) if done else None,
             project_id=project_id,
             assigned_to_me=assigned,
             created_at=parse_iso(str(issue["created_at"])),
@@ -590,6 +689,14 @@ class GitHubSource(BaseSource):
             item_id=item_id,
             refs=await self._issue_relations(issue, repo_full, http),
         )
+
+    async def _done_at(self, issue: dict[str, Any], external_id: str) -> datetime | None:
+        """GitHub's ``closed_at``; without one, the completion time already stored is kept."""
+        closed_at = parse_iso(issue.get("closed_at"))
+        if closed_at is not None:
+            return closed_at
+        row = await self._cache.get_item_by_external(source="github", external_id=external_id)
+        return parse_iso(row.get("done_at")) if row else None
 
     async def list_comments(
         self, *, external_id: str, external_url: str | None, limit: int
@@ -627,12 +734,7 @@ class GitHubSource(BaseSource):
                 if "/" in owner:
                     qualifiers.append(f"repo:{owner}")
                     continue
-                kind = self._owner_kinds.get(owner)
-                if kind is None:
-                    resp = await self._get(http, f"/users/{owner}")
-                    kind = "org" if resp.json().get("type") == "Organization" else "user"
-                    self._owner_kinds[owner] = kind
-                qualifiers.append(f"{kind}:{owner}")
+                qualifiers.append(f"{await self._owner_kind(http, owner)}:{owner}")
             query = f"{text} is:issue {' '.join(qualifiers)}".strip()
             resp = await self._get(http, "/search/issues", params={"q": query, "per_page": limit})
             if resp.status_code != 200:
@@ -673,7 +775,9 @@ class GitHubSource(BaseSource):
                 raise NotFoundError(f"github issue not found: {external_id}")
             if resp.status_code != 200:
                 raise AdapterError(backend="github", message=f"fetch failed: {resp.status_code}")
-            await self._upsert_issue(resp.json(), None, repo_full=repo_full, http=http)
+            await self._upsert_issue(
+                resp.json(), self._login or None, repo_full=repo_full, http=http
+            )
         row = await self._cache.get_item_by_external(source="github", external_id=external_id)
         assert row is not None
         return str(row["id"])
@@ -740,6 +844,16 @@ class GitHubSource(BaseSource):
         ]
         await sync_tags(self._cache, item_id, names)
 
+    def _rate_limit_exhausted(self) -> bool:
+        """True while no requests are left and the reset time is unknown or still ahead."""
+        if self._ratelimit_remaining != 0:
+            return False
+        reset = self._ratelimit_resets_at
+        if reset is not None and self._clock() >= reset:
+            self._ratelimit_remaining = None
+            return False
+        return True
+
     def _record_rate_limit(self, resp: httpx.Response) -> None:
         remaining, resets_at = parse_github_rate_limit(resp.headers)
         if remaining is not None:
@@ -785,6 +899,23 @@ def _extract_issue_metadata(issue: dict[str, Any]) -> dict[str, Any]:
     else:
         meta["work_item_type"] = "Issue"
     return meta
+
+
+def _describe(exc: BaseException) -> str:
+    return f"{type(exc).__name__}: {exc}"
+
+
+def _failure_summary(failed: Mapping[str, str]) -> str:
+    """One line naming every owner or repository that failed and why."""
+    return "; ".join(f"{name}: {why}" for name, why in sorted(failed.items()))
+
+
+def _require_2xx(resp: httpx.Response, what: str) -> None:
+    """A write succeeded only on 2xx; a 3xx (renamed or transferred repository) is a failure."""
+    if not 200 <= resp.status_code < 300:
+        location = resp.headers.get("Location")
+        moved = f" (moved to {location})" if location and 300 <= resp.status_code < 400 else ""
+        raise AdapterError(backend="github", message=f"{what} failed: {resp.status_code}{moved}")
 
 
 def _parse_next_link(header: str | None) -> str | None:

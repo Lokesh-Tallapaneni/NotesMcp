@@ -195,3 +195,15 @@ async def test_deleting_an_uncached_issue_is_harmless(cache: UnifiedCache) -> No
     headers = {"X-GitHub-Event": "issues", "X-Hub-Signature-256": _sign("s3cret", body)}
     result = await _make_source(cache).handle_webhook(headers=headers, body=body, secret="s3cret")
     assert result["accepted"] is True
+
+
+@pytest.mark.asyncio
+async def test_handle_webhook_non_ascii_signature_is_refused_not_raised(
+    cache: UnifiedCache,
+) -> None:
+    src = _make_source(cache)
+    body = json.dumps(_ISSUE_PAYLOAD).encode()
+    headers = {"X-GitHub-Event": "issues", "X-Hub-Signature-256": "sha256=\u00e9\u00e9"}
+    result = await src.handle_webhook(headers=headers, body=body, secret="s3cret")
+    assert result["accepted"] is False
+    assert "signature" in result["detail"].lower()
