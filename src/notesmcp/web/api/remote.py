@@ -26,16 +26,18 @@ router = APIRouter(prefix="/items", tags=["remote"])
     mcp_description=(
         "Append a comment to a remote item (github / todoist / azure / notion). "
         "Local items reject as read-only. Comments are append-only and not "
-        "mirrored in the local cache."
+        "mirrored in the local cache. Pass idempotency_key so a retried call does not post "
+        "the comment twice (same key with a different body is refused with 409)."
     ),
 )
 async def add_comment(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
     item_id: str,
     body: Annotated[str, Body(embed=True)],
+    idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> OkResponse:
-    """Add a comment to the remote item."""
-    await svc.add_comment(as_item_id(item_id), body)
+    """Add a comment to the remote item; a repeated ``idempotency_key`` posts nothing new."""
+    await svc.add_comment(as_item_id(item_id), body, idempotency_key=idempotency_key)
     return OkResponse()
 
 

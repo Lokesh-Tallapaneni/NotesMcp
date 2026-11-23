@@ -48,6 +48,18 @@ class AlreadyReviewedError(ConflictError):
     code: ClassVar[str] = "already_reviewed"
 
 
+class StaleWriteError(ConflictError):
+    """The item changed since the caller read it (``expected_updated_at`` no longer matches)."""
+
+    def __init__(self, *, item_id: str, current_updated_at: str | None) -> None:
+        self.item_id = item_id
+        self.current_updated_at = current_updated_at
+        super().__init__(
+            f"item {item_id} changed since you read it "
+            f"(updated_at is {current_updated_at or 'unknown'}); re-read and retry"
+        )
+
+
 class ValidationError(NotesMCPError):
     """Boundary validation failed for a specific field."""
 
@@ -200,6 +212,7 @@ __all__ = [
     "RateLimitFloorReached",
     "ReadOnlyError",
     "ReviewNotAllowedError",
+    "StaleWriteError",
     "ToolError",
     "ValidationError",
 ]

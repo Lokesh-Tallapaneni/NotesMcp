@@ -19,6 +19,7 @@ from notesmcp.core.errors import (
     NotFoundError,
     ReadOnlyError,
     ReviewNotAllowedError,
+    StaleWriteError,
     ValidationError,
 )
 from notesmcp.security.errors import Forbidden, SessionExpired
@@ -82,6 +83,10 @@ _DOMAIN_ERRORS: tuple[tuple[type[Any], Callable[[Any], dict[str, Any]]], ...] = 
     (NotFoundError, lambda exc: {}),
     (ValidationError, lambda exc: {"field": exc.field, "reason": exc.reason}),
     (ConflictError, lambda exc: {}),
+    (
+        StaleWriteError,
+        lambda exc: {"item_id": exc.item_id, "current_updated_at": exc.current_updated_at},
+    ),
     (AlreadyReviewedError, lambda exc: {}),
     (CycleError, lambda exc: {}),
     (BlockedByDependenciesError, lambda exc: {"blocker_ids": list(exc.blocker_ids)}),

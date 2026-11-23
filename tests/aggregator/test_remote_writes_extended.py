@@ -340,3 +340,27 @@ async def test_tag_mirror_drift_logged_and_raised(
     assert gh.calls == [("add_remote_label", {"external_id": "42", "label": "bug"})]
     # Drift must have been logged (structured event name).
     assert any("tag_mirror_drift" in rec.message for rec in caplog.records), caplog.records
+
+
+@pytest.mark.asyncio
+async def test_a_retried_comment_with_the_same_key_posts_once(cache: UnifiedCache) -> None:
+    gh = _Source("github")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    assert len(gh.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_comment_key_reused_with_another_body_is_refused(cache: UnifiedCache) -> None:
+    from notesmcp.core.errors import ConflictError
+
+    gh = _Source("github")
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False), "github": gh})
+    await _seed_remote(cache)
+    await svc.add_comment("R1", "lgtm", idempotency_key="c1")  # type: ignore[arg-type]
+    with pytest.raises(ConflictError):
+        await svc.add_comment("R1", "nope", idempotency_key="c1")  # type: ignore[arg-type]
+    await svc.add_comment("R1", "lgtm", idempotency_key="c2")  # type: ignore[arg-type]
+    assert len(gh.calls) == 2

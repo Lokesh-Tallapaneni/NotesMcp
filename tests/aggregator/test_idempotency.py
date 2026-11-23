@@ -224,3 +224,26 @@ async def test_purging_an_archived_item_forgets_its_key(svc: AggregatorService) 
 async def test_tags_given_as_a_generator_reach_the_item(svc: AggregatorService) -> None:
     item = await svc.add_item(title="g", tags=(t for t in ["x", "y"]), idempotency_key="gen")
     assert len(item.tag_ids) == 2
+
+
+async def test_keys_are_scoped_per_api_key(svc: AggregatorService) -> None:
+    from notesmcp.security.scope import Actor, acting_as
+
+    with acting_as(Actor(prefix="nmk_a", label="a", scope="write")):
+        first = await svc.add_item(title="A's note", idempotency_key="k1")
+    with acting_as(Actor(prefix="nmk_b", label="b", scope="write")):
+        other = await svc.add_item(title="B's note", idempotency_key="k1")
+    assert other.id != first.id and other.title == "B's note"
+
+
+async def test_the_same_api_key_still_replays_and_refuses_other_content(
+    svc: AggregatorService,
+) -> None:
+    from notesmcp.security.scope import Actor, acting_as
+
+    with acting_as(Actor(prefix="nmk_a", label="a", scope="write")):
+        first = await svc.add_item(title="A", idempotency_key="k1")
+        again = await svc.add_item(title="A", idempotency_key="k1")
+        with pytest.raises(ConflictError):
+            await svc.add_item(title="different", idempotency_key="k1")
+    assert again.id == first.id

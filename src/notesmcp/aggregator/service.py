@@ -346,8 +346,10 @@ class AggregatorService:
 
     set_body = Delegate("_writes", WritesCollaborator.set_body)
 
-    async def archive_item(self, item_id: ItemId) -> None:
-        await self._writes.archive_item(item_id)
+    async def archive_item(
+        self, item_id: ItemId, *, expected_updated_at: datetime | None = None
+    ) -> None:
+        await self._writes.archive_item(item_id, expected_updated_at=expected_updated_at)
 
     manage_tag = Delegate("_writes", WritesCollaborator.manage_tag)
     create_tag = Delegate("_writes", WritesCollaborator.create_tag)
@@ -358,8 +360,10 @@ class AggregatorService:
     async def accept_change(self, change_id: int) -> None:
         await self._writes.accept_change(change_id)
 
-    async def restore_item(self, item_id: ItemId) -> None:
-        await self._writes.restore_item(item_id)
+    async def restore_item(
+        self, item_id: ItemId, *, expected_updated_at: datetime | None = None
+    ) -> None:
+        await self._writes.restore_item(item_id, expected_updated_at=expected_updated_at)
 
     find_item_by_external = Delegate("_views", ViewsCollaborator.find_item_by_external)
 
@@ -397,8 +401,10 @@ class AggregatorService:
 
     set_due = Delegate("_writes", WritesCollaborator.set_due)
 
-    async def add_comment(self, item_id: ItemId, body: str) -> None:
-        await self._writes.add_comment(item_id, body)
+    async def add_comment(
+        self, item_id: ItemId, body: str, *, idempotency_key: str | None = None
+    ) -> None:
+        await self._writes.add_comment(item_id, body, idempotency_key=idempotency_key)
 
     set_assignee = Delegate("_writes", WritesCollaborator.set_assignee)
 
@@ -415,8 +421,16 @@ class AggregatorService:
 
     remove_tags = Delegate("_writes", WritesCollaborator.remove_tags)
 
-    async def add_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
-        await self._writes.add_dependency(blocker_id, blocked_id)
+    async def add_dependency(
+        self,
+        blocker_id: ItemId,
+        blocked_id: ItemId,
+        *,
+        expected_updated_at: datetime | None = None,
+    ) -> None:
+        await self._writes.add_dependency(
+            blocker_id, blocked_id, expected_updated_at=expected_updated_at
+        )
 
     items_by_ids = Delegate("_views", ViewsCollaborator.items_by_ids)
 
@@ -472,8 +486,16 @@ class AggregatorService:
 
     item_relationships = Delegate("_views", ViewsCollaborator.item_relationships)
 
-    async def remove_dependency(self, blocker_id: ItemId, blocked_id: ItemId) -> None:
-        await self._writes.remove_dependency(blocker_id, blocked_id)
+    async def remove_dependency(
+        self,
+        blocker_id: ItemId,
+        blocked_id: ItemId,
+        *,
+        expected_updated_at: datetime | None = None,
+    ) -> None:
+        await self._writes.remove_dependency(
+            blocker_id, blocked_id, expected_updated_at=expected_updated_at
+        )
 
     async def link_items(
         self,
