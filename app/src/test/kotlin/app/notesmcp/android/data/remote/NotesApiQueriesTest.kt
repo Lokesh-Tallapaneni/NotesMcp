@@ -49,6 +49,24 @@ class NotesApiQueriesTest {
         assertEquals("500", request.requestUrl!!.queryParameter("limit"))
     }
 
+    @Test
+    fun `the archive asks for archived items too, newest first, and follows the cursor`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"items":[],"has_more":false}"""))
+        assertTrue(api.archived("c2") is AppResult.Success)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("true", url.queryParameter("include_archived"))
+        assertEquals("c2", url.queryParameter("cursor"))
+        assertEquals("500", url.queryParameter("limit"))
+        assertEquals("updated", url.queryParameter("order_by"))
+    }
+
+    @Test
+    fun `the first archive page sends no cursor`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"items":[],"has_more":false}"""))
+        api.archived()
+        assertEquals(null, server.takeRequest().requestUrl!!.queryParameter("cursor"))
+    }
+
     private fun project(id: String) =
         """{"id":"$id","name":"P$id","created_at":"x","updated_at":"x"}"""
 

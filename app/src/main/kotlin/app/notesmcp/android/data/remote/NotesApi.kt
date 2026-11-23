@@ -169,12 +169,18 @@ class NotesApi(private val client: ApiClient) {
         return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
     }
 
-    suspend fun archived(): AppResult<ItemPageDto> =
-        client.get(
-            "api/v1/queries/find-items",
-            mapOf("include_archived" to "true", "compact" to "true", "limit" to NOTES_PAGE.toString()),
-            ItemPageDto.serializer()
-        )
+    /** One page of every item, archived ones included; the server has no archived-only filter. */
+    suspend fun archived(cursor: String? = null): AppResult<ItemPageDto> {
+        val query = buildMap {
+            put("include_archived", "true")
+            put("compact", "true")
+            put("order_by", "updated")
+            put("order", "desc")
+            put("limit", ARCHIVE_PAGE.toString())
+            cursor?.let { put("cursor", it) }
+        }
+        return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
+    }
 
     suspend fun projectView(id: String): AppResult<ProjectViewDto> =
         client.get("api/v1/projects/$id/view", strategy = ProjectViewDto.serializer())
@@ -357,6 +363,7 @@ class NotesApi(private val client: ApiClient) {
         const val PAGE_SIZE = 50
         const val NOTES_PAGE = 100
         const val SEARCH_PAGE = 50
+        const val ARCHIVE_PAGE = 500
 
         /** The most changes the server returns in one answer; the Inbox asks for all of them. */
         const val INBOX_PAGE = 500

@@ -64,6 +64,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private const val MAX_NOTE_PAGES = 10
+private const val MAX_ARCHIVE_PAGES = 20
 
 /**
  * The saved, refreshable answers behind the read-only screens. Each function returns a [Resource] for one
@@ -123,13 +124,14 @@ class ReadRepository(
     /** Notes, newest first; follows the server's cursor for up to 1,000 notes. */
     fun notes(): Resource<List<NoteSummary>> =
         resource("notes", ItemPageDto.serializer(), {
-            allNotePages()
+            collectPages(MAX_NOTE_PAGES, { api.notes(it) })
         }) { page -> page.items.map { it.toNoteSummary() } }
 
+    /** Archived items among everything, page after page, so a hundred recent active items cannot hide them. */
     fun archive(): Resource<List<NoteSummary>> =
-        resource("archive", ItemPageDto.serializer(), { api.archived() }) { page ->
-            page.items.filter { it.archived }.map { it.toNoteSummary() }
-        }
+        resource("archive", ItemPageDto.serializer(), {
+            collectPages(MAX_ARCHIVE_PAGES, { api.archived(it) }) { it.archived }
+        }) { page -> page.items.map { it.toNoteSummary() } }
 
     fun projects(): Resource<List<ProjectSummary>> =
         resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)
@@ -178,24 +180,32 @@ class ReadRepository(
                 due = dueEntries(todayContent.actNow, todayContent.backFromSnooze)
             )
         }
-
-    private suspend fun allNotePages(): AppResult<ItemPageDto> {
-        var cursor: String? = null
-        val items = mutableListOf<ItemDto>()
-        repeat(MAX_NOTE_PAGES) {
-            when (val result = api.notes(cursor)) {
-                is AppResult.Failure -> return result
-                is AppResult.Success -> {
-                    items += result.value.items
-                    cursor = result.value.nextCursor.takeIf { result.value.hasMore }
-                }
-            }
-            if (cursor == null) return AppResult.Success(ItemPageDto(items))
-        }
-        return AppResult.Success(ItemPageDto(items, truncated = true))
-    }
 }
 
 /** The two agent answers saved together. */
 @Serializable
 data class AgentsRaw(val keys: AgentKeysDto, val rules: AgentRulesDto)
+
+/**
+ * Follows the server's cursor for up to [maxPages] pages and keeps the items [keep] accepts. Reaching the limit with
+ * more to read marks the result truncated.
+ */
+internal suspend fun collectPages(
+    maxPages: Int,
+    fetch: suspend (cursor: String?) -> AppResult<ItemPageDto>,
+    keep: (ItemDto) -> Boolean = { true }
+): AppResult<ItemPageDto> {
+    var cursor: String? = null
+    val items = mutableListOf<ItemDto>()
+    repeat(maxPages) {
+        when (val result = fetch(cursor)) {
+            is AppResult.Failure -> return result
+            is AppResult.Success -> {
+                items += result.value.items.filter(keep)
+                cursor = result.value.nextCursor.takeIf { result.value.hasMore }
+            }
+        }
+        if (cursor == null) return AppResult.Success(ItemPageDto(items.distinctBy { it.id }))
+    }
+    return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, truncated = true))
+}
