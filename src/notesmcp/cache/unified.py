@@ -75,9 +75,10 @@ class UnifiedCache(
     _BACKEND: ClassVar[str] = _BACKEND
     _MIGRATIONS_DIR: ClassVar[Path] = _MIGRATIONS_DIR
 
-    def __init__(self, *, path: str) -> None:
+    def __init__(self, *, path: str, attachments_path: Path | None = None) -> None:
         super().__init__(path=Path(path))
         self._change_writes = 0
+        self.attachments_path = attachments_path
 
     async def open(self) -> None:
         await super().open()

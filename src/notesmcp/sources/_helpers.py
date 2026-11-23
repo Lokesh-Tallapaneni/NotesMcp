@@ -95,9 +95,10 @@ async def remove_deleted_upstream(
     Call only after a sync that listed everything the source holds, never an incremental one:
     there a missing item is just unchanged.
     """
-    gone, _files = await cache.remove_items_missing_upstream(
+    gone, files = await cache.remove_items_missing_upstream(
         source=source, present_external_ids={str(i) for i in present_external_ids}
     )
+    await delete_attachment_files(cache, files)
     if gone:
         logger.info("items_deleted_upstream", extra={"source": source, "count": len(gone)})
     return len(gone)
@@ -107,9 +108,22 @@ async def remove_reported_deleted(
     cache: UnifiedCache, *, source: str, external_ids: Iterable[str]
 ) -> int:
     """Remove cached items the source itself reported as deleted; returns how many went."""
-    gone, _files = await cache.remove_items_by_external_id(
+    gone, files = await cache.remove_items_by_external_id(
         source=source, external_ids={str(i) for i in external_ids}
     )
+    await delete_attachment_files(cache, files)
     if gone:
         logger.info("items_deleted_upstream", extra={"source": source, "count": len(gone)})
     return len(gone)
+
+
+async def delete_attachment_files(cache: UnifiedCache, names: Iterable[str]) -> None:
+    """Delete the stored files of attachments whose items were removed."""
+    names = list(names)
+    base = cache.attachments_path
+    if base is None:
+        if names:
+            logger.warning("attachment_files_left", extra={"count": len(names)})
+        return
+    for name in names:
+        await asyncio.to_thread((base / name).unlink, missing_ok=True)
