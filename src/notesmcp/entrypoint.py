@@ -41,7 +41,7 @@ from notesmcp.bootstrap import build_service
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
 from notesmcp.logging_setup import configure_logging
-from notesmcp.mcp_surface import mcp_mount_options
+from notesmcp.mcp_surface import mcp_mount_options, stdio_identity
 from notesmcp.security.startup import check_bind_safety
 from notesmcp.security.trust import TrustPolicy
 from notesmcp.web.app import create_app
@@ -177,7 +177,12 @@ async def _stdio_async() -> None:
     # registration.
     app = create_app(service=service, settings=settings, master_key=master_key)
     try:
-        await app.mount_mcp(transport="stdio", **mcp_mount_options(settings))
+        if not isinstance(service, AggregatorService):
+            await app.mount_mcp(transport="stdio", **mcp_mount_options(settings))
+            return
+        # Every tool call in this session runs as this actor (calls inherit the context).
+        with await stdio_identity(app, service.cache, settings):
+            await app.mount_mcp(transport="stdio", **mcp_mount_options(settings))
     finally:
         if isinstance(service, AggregatorService):
             await service.stop_background_sync()

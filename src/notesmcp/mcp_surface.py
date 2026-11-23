@@ -12,18 +12,22 @@ Every tool's schema and description is loaded into every agent session, so the f
 
 from __future__ import annotations
 
+import logging
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
-from veloce import Request, Veloce
+from veloce import JSONResponse, Request, Response, Veloce
 from veloce._handler_plan import K_PARAM_MARKER, MK_BODY, build_plan
 from veloce.contrib.mcp.plan_bridge import build_input_schema
 
+from notesmcp.agents.ulid import new_ulid
 from notesmcp.config import Settings
 from notesmcp.core.errors import (
     AdapterError,
     AlreadyReviewedError,
     BlockedByDependenciesError,
+    ConfigError,
     ConflictError,
     CycleError,
     HeldByRuleError,
@@ -33,8 +37,21 @@ from notesmcp.core.errors import (
     ReviewNotAllowedError,
     ValidationError,
 )
+from notesmcp.security.api_keys import verify
+from notesmcp.security.scope import Actor, acting_as
 
-__all__ = ["CORE_TOOLS", "ERROR_CODES", "install_argument_check", "mcp_mount_options"]
+if TYPE_CHECKING:
+    from notesmcp.cache.unified import UnifiedCache
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "CORE_TOOLS",
+    "ERROR_CODES",
+    "install_argument_check",
+    "mcp_mount_options",
+    "stdio_identity",
+]
 
 CORE_TOOLS: Final[frozenset[str]] = frozenset(
     {
@@ -143,6 +160,49 @@ def install_argument_check(app: Veloce) -> None:
                 reason=f"unknown argument {', '.join(unknown)}; accepted: "
                 f"{', '.join(sorted(route.accepted)) or 'none'}",
             )
+
+
+async def stdio_identity(
+    app: Veloce, cache: UnifiedCache, settings: Settings
+) -> AbstractContextManager[None]:
+    """Who a stdio session acts as, held for the whole session.
+
+    With ``NOTESMCP_API_KEY`` the session is that key: its prefix, scope and kind, re-checked on
+    every tool call so a revoked or expired key stops working mid-session as it would over HTTP.
+    Without one it is a write-scope agent (its changes go through review and the agent rules)
+    whose prefix, ``stdio-<id>``, is unique to this process so two sessions can tell each other
+    apart.
+    """
+    token = settings.api_key
+    if not token:
+        actor = Actor(
+            prefix=f"stdio-{new_ulid()[-8:].lower()}",
+            label="stdio session",
+            scope="write",
+            kind="agent",
+        )
+        logger.info("stdio_identity", extra={"prefix": actor.prefix, "keyed": False})
+        return acting_as(actor)
+    key = await verify(cache, token=token)
+    if key is None:
+        raise ConfigError("NOTESMCP_API_KEY is not a valid key (unknown, revoked or expired)")
+
+    @app.before_request
+    async def _key_still_valid(request: Request) -> Response | None:
+        if not request.is_mcp or await verify(cache, token=token) is not None:
+            return None
+        logger.warning("stdio_key_refused", extra={"prefix": key.prefix})
+        return JSONResponse(
+            {
+                "code": "invalid_api_key",
+                "message": "NOTESMCP_API_KEY was revoked or has expired.",
+                "details": {},
+            },
+            status_code=401,
+        )
+
+    logger.info("stdio_identity", extra={"prefix": key.prefix, "keyed": True})
+    return acting_as(Actor(prefix=key.prefix, label=key.label, scope=key.scope, kind=key.kind))
 
 
 def mcp_mount_options(settings: Settings) -> dict[str, Any]:

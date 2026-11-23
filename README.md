@@ -345,6 +345,25 @@ Edit `claude_desktop_config.json`:
 }
 ```
 
+### Who a stdio session is
+
+A stdio session is not the owner. Without a key it acts as a write-scope **agent** with its own
+prefix, `stdio-<id>`, unique to that process: its edits go through the Inbox review and your agent
+rules, admin tools such as `sync` are refused, and two sessions can message each other. To give a
+session a specific identity, mint a key (Settings, or `notesmcp --mint-key`) and pass it:
+
+```json
+{
+  "mcpServers": {
+    "notesmcp": { "command": "notesmcp", "env": { "NOTESMCP_API_KEY": "nmcp_..." } }
+  }
+}
+```
+
+The session then has that key's prefix, scope and kind (a `person` key is not reviewed), checked
+on every call as over HTTP; an invalid key stops the server at start, and a key revoked during the
+session answers each call with `invalid_api_key`.
+
 ## Web view
 
 ```bash
