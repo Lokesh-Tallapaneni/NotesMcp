@@ -57,7 +57,8 @@ class TodayViewModel(repository: TodayRepository, private val scheduler: SyncSch
         return when {
             lastUpdated == null && refreshState.error != null -> TodayUiState.Error(refreshState.error)
             lastUpdated == null -> TodayUiState.Loading
-            content.isEmpty -> TodayUiState.Empty(content.date, freshness, refreshState.refreshing)
+            content.isEmpty ->
+                TodayUiState.Empty(content.date, freshness, refreshState.refreshing, content.fromEarlierDay)
             else -> TodayUiState.Content(
                 date = content.date,
                 actNow = content.actNow,
@@ -66,7 +67,9 @@ class TodayViewModel(repository: TodayRepository, private val scheduler: SyncSch
                 backFromSnooze = content.backFromSnooze,
                 freshness = freshness,
                 refreshing = refreshState.refreshing,
-                refreshError = refreshState.error?.inlineNoticeOrNull()
+                refreshError = refreshState.error?.inlineNoticeOrNull(),
+                fromEarlierDay = content.fromEarlierDay,
+                extras = content.extras
             )
         }
     }

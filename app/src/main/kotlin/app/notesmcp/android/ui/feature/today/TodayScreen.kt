@@ -30,8 +30,6 @@ import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.LocalQuickAdd
-import app.notesmcp.android.ui.common.ResourceState
-import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.itemCountText
 import app.notesmcp.android.ui.common.message
@@ -65,7 +63,6 @@ import java.util.Locale
 @Composable
 fun TodayRoute(
     viewModel: TodayViewModel,
-    extras: ResourceViewModel<TodayExtras>,
     batch: BatchActionsViewModel,
     clock: () -> ClockContext,
     onOpenItem: (String) -> Unit,
@@ -74,11 +71,8 @@ fun TodayRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
     ClearSelectionWhenRowsChange(Unit, batch::onEvent)
-    val extrasState by extras.state.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
-    WhileVisible(extras) { extras.keepFresh() }
-    val loaded = (extrasState as? ResourceState.Content)?.value
-    TodayScreen(state, viewModel::onEvent, modifier, onOpenItem, batchState, batch::onEvent, clock, loaded)
+    TodayScreen(state, viewModel::onEvent, modifier, onOpenItem, batchState, batch::onEvent, clock)
 }
 
 @Composable
@@ -89,8 +83,7 @@ fun TodayScreen(
     onOpenItem: (String) -> Unit = {},
     batch: BatchUiState = BatchUiState(),
     onBatch: (BatchEvent) -> Unit = {},
-    clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
-    extras: TodayExtras? = null
+    clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) }
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -106,6 +99,7 @@ fun TodayScreen(
                 }
                 is TodayUiState.Empty -> Refreshable(state.refreshing, onEvent) {
                     item { Header(state.date) }
+                    if (state.fromEarlierDay) item { EarlierDayNotice() }
                     item {
                         EmptyState(
                             title = stringResource(R.string.today_empty_all_title),
@@ -117,13 +111,23 @@ fun TodayScreen(
                     item { FreshnessFooter(state.freshness) }
                 }
                 is TodayUiState.Content -> Refreshable(state.refreshing, onEvent) {
-                    contentItems(state, onEvent, onOpenItem, RowSelection(batch, onBatch) { sheet = it }, extras)
+                    contentItems(state, onEvent, onOpenItem, RowSelection(batch, onBatch) { sheet = it }, state.extras)
                 }
             }
             BatchToast(batch.notice, onBatch, Modifier.align(Alignment.BottomCenter))
         }
         BatchSheets(sheet, clock(), { sheet = BatchSheet.NONE }, onBatch)
     }
+}
+
+/** Shown while the saved lists are an earlier day's: they are not today's until a refresh succeeds. */
+@Composable
+private fun EarlierDayNotice() {
+    Banner(
+        message = stringResource(R.string.today_earlier_day),
+        tone = BannerTone.WARNING,
+        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+    )
 }
 
 @Composable
@@ -166,6 +170,7 @@ internal fun LazyListScope.contentItems(
             )
         }
     }
+    if (state.fromEarlierDay) item(key = "earlier-day", contentType = "banner") { EarlierDayNotice() }
     sections(state, onOpenItem, selection)
     extras?.let { todayExtraSections(it, onOpenItem) }
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }

@@ -49,8 +49,8 @@ import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TagCreatedDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
-import app.notesmcp.android.data.remote.dto.TodayDto
-import app.notesmcp.android.data.remote.dto.TodayExtrasDto
+import app.notesmcp.android.data.remote.dto.TodayAnswer
+import app.notesmcp.android.data.remote.dto.TodayAnswerReader
 import app.notesmcp.android.data.remote.dto.WhoamiDto
 import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
 import kotlinx.serialization.SerializationStrategy
@@ -75,11 +75,8 @@ class NotesApi(private val client: ApiClient) {
     suspend fun navCounts(): AppResult<NavCountsDto> =
         client.get("api/v1/nav/counts", strategy = NavCountsDto.serializer())
 
-    suspend fun today(): AppResult<TodayDto> =
-        client.get("api/v1/today/view", strategy = TodayDto.serializer())
-
-    suspend fun todayExtras(): AppResult<TodayExtrasDto> =
-        client.get("api/v1/today/view", strategy = TodayExtrasDto.serializer())
+    /** Today's lists and the extras beside them, from one request. */
+    suspend fun today(): AppResult<TodayAnswer> = client.get("api/v1/today/view", strategy = TodayAnswerReader)
 
     suspend fun tasks(includeDone: Boolean = false): AppResult<TaskListDto> =
         client.get(

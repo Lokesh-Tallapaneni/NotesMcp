@@ -122,6 +122,7 @@ class AppContainer(context: Context) {
         DefaultTodayRepository(
             database.itemDao(),
             database.syncStateDao(),
+            database.snapshotDao(),
             syncEngine,
             clock,
             serverTimezone = { sessionRepository.account.value?.serverTimezone }

@@ -40,6 +40,7 @@
     </plurals>
 
     <!-- Tasks -->
+    <string name="today_earlier_day">These lists are from an earlier day and have not been updated since. Pull down to get today\'s.</string>
     <string name="tasks_title">Tasks</string>
     <string name="tasks_tab_all_open">All open</string>
     <string name="tasks_tab_overdue">Overdue</string>

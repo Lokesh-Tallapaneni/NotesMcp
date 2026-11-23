@@ -46,7 +46,7 @@ class TodayExtrasTest {
         pending = false
     )
 
-    private fun content(restOfWeek: List<TaskSummary>) = TodayUiState.Content(
+    private fun content(restOfWeek: List<TaskSummary>, withExtras: TodayExtras? = null) = TodayUiState.Content(
         date = LocalDate.of(2026, 11, 23),
         actNow = listOf(task("a", "Act now task")),
         holdingUp = emptyList(),
@@ -54,7 +54,8 @@ class TodayExtrasTest {
         backFromSnooze = emptyList(),
         freshness = Freshness.MinutesAgo(1),
         refreshing = false,
-        refreshError = null
+        refreshError = null,
+        extras = withExtras
     )
 
     private val extras = TodayExtras(
@@ -68,7 +69,7 @@ class TodayExtrasTest {
     private fun show(restOfWeek: List<TaskSummary>, withExtras: TodayExtras? = extras) =
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                TodayScreen(content(restOfWeek), onEvent = {}, extras = withExtras)
+                TodayScreen(content(restOfWeek, withExtras), onEvent = {})
             }
         }
 
@@ -96,5 +97,21 @@ class TodayExtrasTest {
     fun todayWithoutTheExtrasStillShowsItsLists() {
         show(listOf(task("w1", "Due later this week")), withExtras = null)
         rule.onNodeWithText("Act now task").assertIsDisplayed()
+    }
+
+    @Test
+    fun listsFromAnEarlierDaySaySo() {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                TodayScreen(content(emptyList()).copy(fromEarlierDay = true), onEvent = {})
+            }
+        }
+        rule.onNodeWithText("These lists are from an earlier day", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun todaysListsHaveNoEarlierDayNotice() {
+        show(emptyList())
+        rule.onNodeWithText("These lists are from an earlier day", substring = true).assertDoesNotExist()
     }
 }

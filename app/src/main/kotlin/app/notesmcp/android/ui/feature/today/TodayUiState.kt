@@ -3,6 +3,7 @@ package app.notesmcp.android.ui.feature.today
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.TaskSummary
+import app.notesmcp.android.domain.model.TodayExtras
 import java.time.LocalDate
 
 /** Everything the Today screen can be showing. */
@@ -14,7 +15,12 @@ sealed interface TodayUiState {
     data class Error(val error: AppError) : TodayUiState
 
     /** Synced, and no group has anything in it. */
-    data class Empty(val date: LocalDate, val freshness: Freshness, val refreshing: Boolean) : TodayUiState
+    data class Empty(
+        val date: LocalDate,
+        val freshness: Freshness,
+        val refreshing: Boolean,
+        val fromEarlierDay: Boolean = false
+    ) : TodayUiState
 
     data class Content(
         val date: LocalDate,
@@ -25,7 +31,10 @@ sealed interface TodayUiState {
         val freshness: Freshness,
         val refreshing: Boolean,
         /** A refresh failed while saved data is on screen; the banner above covers plain offline. */
-        val refreshError: AppError?
+        val refreshError: AppError?,
+        /** The lists are an earlier day's (no refresh since midnight); the screen says so. */
+        val fromEarlierDay: Boolean = false,
+        val extras: TodayExtras? = null
     ) : TodayUiState
 }
 

@@ -15,6 +15,7 @@ import app.notesmcp.android.data.mapper.toSyncedItem
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
+import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.task.TaskListLimits
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -30,6 +31,9 @@ object SyncScope {
     const val TODAY_REST_OF_WEEK = "today.rest_of_week"
     const val TODAY_BACK_FROM_SNOOZE = "today.back_from_snooze"
     const val TASKS_ALL = "tasks.all"
+
+    /** Snapshot key of the day Today's lists are for and the extras from the same answer. */
+    const val TODAY_VIEW = "today.view"
 
     /** Snapshot key of the Tasks list's [TaskListLimits]. */
     const val TASKS_LIMITS = "tasks.limits"
@@ -63,7 +67,7 @@ class SyncEngine(
             is AppResult.Failure -> result
             is AppResult.Success -> {
                 val now = clock.now().toEpochMilli()
-                val today = result.value
+                val today = result.value.lists
                 val woken = today.backFromSnooze.map { it.toSyncedItem(now) }
                 val groups = mapOf(
                     SyncScope.TODAY_ACT_NOW to rows(today.actNow, now),
@@ -78,6 +82,8 @@ class SyncEngine(
                     items.replaceScopes(
                         resolved + (SyncScope.TODAY_HOLDING_UP to today.holdingUp.map { it.toSyncedItem(now) })
                     )
+                    val view = encodeTodayView(StoredToday(today.date, result.value.extras))
+                    snapshots.save(SnapshotEntity(SyncScope.TODAY_VIEW, view, now))
                     AppResult.Success(Unit)
                 }
             }
@@ -154,13 +160,23 @@ internal fun mergeTaskLists(open: TaskListDto, withDone: TaskListDto?): TaskList
 @Serializable
 private data class StoredLimits(val doneTotal: Int, val truncated: Boolean)
 
-private val limitsJson = Json { ignoreUnknownKeys = true }
+private val storedJson = Json { ignoreUnknownKeys = true }
 
 internal fun encodeLimits(limits: TaskListLimits): String =
-    limitsJson.encodeToString(StoredLimits.serializer(), StoredLimits(limits.doneTotal, limits.truncated))
+    storedJson.encodeToString(StoredLimits.serializer(), StoredLimits(limits.doneTotal, limits.truncated))
 
 /** Null for nothing stored; a row that does not parse is a bug in this file, so it is not hidden. */
 fun decodeLimits(json: String?): TaskListLimits? {
-    val stored = json?.let { limitsJson.decodeFromString(StoredLimits.serializer(), it) } ?: return null
+    val stored = json?.let { storedJson.decodeFromString(StoredLimits.serializer(), it) } ?: return null
     return TaskListLimits(stored.doneTotal, stored.truncated)
 }
+
+/** The day Today's lists were made for, as the server wrote it, and the extras from the same answer. */
+@Serializable
+data class StoredToday(val date: String, val extras: TodayExtrasDto)
+
+internal fun encodeTodayView(view: StoredToday): String = storedJson.encodeToString(StoredToday.serializer(), view)
+
+/** Null for nothing stored; a row that does not parse is a bug in this file, so it is not hidden. */
+fun decodeTodayView(json: String?): StoredToday? =
+    json?.let { storedJson.decodeFromString(StoredToday.serializer(), it) }

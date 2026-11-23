@@ -9,6 +9,8 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.TodayContent
+import app.notesmcp.android.domain.model.TodayExtras
+import app.notesmcp.android.domain.model.WeekNumbers
 import app.notesmcp.android.task
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -90,6 +92,32 @@ class TodayViewModelTest {
         assertEquals(2, content.restOfWeek.size)
         assertTrue(content.backFromSnooze.isEmpty())
         assertEquals(null, content.refreshError)
+    }
+
+    @Test
+    fun `lists saved on an earlier day are marked and keep their extras`() = runTest {
+        scenario.today.updated.value = FIXED_NOW_FOR_TEST
+        val extras = TodayExtras(emptyList(), emptyList(), WeekNumbers(1, 0, 0, 1), emptyList(), emptyList())
+        scenario.today.content.value = TodayContent(
+            FIXED_DAY.minusDays(1),
+            listOf(task("a")),
+            emptyList(),
+            emptyList(),
+            emptyList(),
+            extras = extras,
+            fromEarlierDay = true
+        )
+        val content = observe()() as TodayUiState.Content
+        assertTrue(content.fromEarlierDay)
+        assertEquals(FIXED_DAY.minusDays(1), content.date)
+        assertEquals(extras, content.extras)
+    }
+
+    @Test
+    fun `today's lists carry no earlier-day mark`() = runTest {
+        scenario.today.updated.value = FIXED_NOW_FOR_TEST
+        scenario.today.content.value = TodayContent(FIXED_DAY, listOf(task("a")), emptyList(), emptyList(), emptyList())
+        assertEquals(false, (observe()() as TodayUiState.Content).fromEarlierDay)
     }
 
     @Test

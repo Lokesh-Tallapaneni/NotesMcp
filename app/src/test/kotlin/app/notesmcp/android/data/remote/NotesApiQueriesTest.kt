@@ -81,6 +81,21 @@ class NotesApiQueriesTest {
         assertEquals(listOf("1", "2", "3"), (api.projects() as AppResult.Success).value.projects.map { it.id })
     }
 
+    @Test
+    fun `Today's lists and extras come from one request`() = runTest {
+        server.enqueue(MockResponse().setBody(Fixtures.load("today_view")))
+        val answer = (api.today() as AppResult.Success).value
+        assertEquals(1, server.requestCount)
+        assertTrue(answer.lists.date.isNotBlank())
+        assertTrue(answer.extras.byProject.isNotEmpty() || answer.extras.recent.isNotEmpty())
+    }
+
+    @Test
+    fun `a Today answer that is not an object is a bad answer`() = runTest {
+        server.enqueue(MockResponse().setBody("[]"))
+        assertTrue(api.today() is AppResult.Failure)
+    }
+
     private fun project(id: String) =
         """{"id":"$id","name":"P$id","created_at":"x","updated_at":"x"}"""
 

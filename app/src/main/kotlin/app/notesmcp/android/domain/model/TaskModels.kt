@@ -48,7 +48,11 @@ data class TodayContent(
     val actNow: List<TaskSummary>,
     val holdingUp: List<TaskSummary>,
     val restOfWeek: List<TaskSummary>,
-    val backFromSnooze: List<TaskSummary>
+    val backFromSnooze: List<TaskSummary>,
+    /** The workload, chart, week and recent edits from the same answer as the lists; null before the first one. */
+    val extras: TodayExtras? = null,
+    /** The lists were made for an earlier day than the server's today (the phone was offline past midnight). */
+    val fromEarlierDay: Boolean = false
 ) {
     val isEmpty: Boolean get() = actNow.isEmpty() &&
         holdingUp.isEmpty() &&

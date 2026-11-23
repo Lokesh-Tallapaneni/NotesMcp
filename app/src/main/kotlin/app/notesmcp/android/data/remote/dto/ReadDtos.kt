@@ -1,7 +1,12 @@
 package app.notesmcp.android.data.remote.dto
 
+import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -219,6 +224,23 @@ data class PinsDto(val ids: List<String> = emptyList())
 /** Two answers saved together: the Insights screen needs project names as well as the counts. */
 @Serializable
 data class InsightsRawDto(val stats: StatsDto, val projects: ProjectListDto)
+
+/** One `today/view` answer read as the task lists and the extras beside them, so the two always agree. */
+data class TodayAnswer(val lists: TodayDto, val extras: TodayExtrasDto)
+
+/** Decodes a single response body into both halves of [TodayAnswer]. */
+object TodayAnswerReader : DeserializationStrategy<TodayAnswer> {
+    override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): TodayAnswer {
+        val input = decoder as? JsonDecoder ?: throw SerializationException("today/view is read as JSON only")
+        val element = input.decodeJsonElement()
+        return TodayAnswer(
+            input.json.decodeFromJsonElement(TodayDto.serializer(), element),
+            input.json.decodeFromJsonElement(TodayExtrasDto.serializer(), element)
+        )
+    }
+}
 
 /** The parts of `today/view` that sit beside the task lists: workload, the 14-day chart, the week, recent edits. */
 @Serializable

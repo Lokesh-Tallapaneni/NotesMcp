@@ -13,7 +13,6 @@ import app.notesmcp.android.data.mapper.toChanges
 import app.notesmcp.android.data.mapper.toComments
 import app.notesmcp.android.data.mapper.toDetail
 import app.notesmcp.android.data.mapper.toEntry
-import app.notesmcp.android.data.mapper.toExtras
 import app.notesmcp.android.data.mapper.toGraph
 import app.notesmcp.android.data.mapper.toInbox
 import app.notesmcp.android.data.mapper.toNoteSummary
@@ -39,7 +38,6 @@ import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
-import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.model.AgentsOverview
 import app.notesmcp.android.domain.model.ChangeEntry
 import app.notesmcp.android.domain.model.ChangeInfo
@@ -56,7 +54,6 @@ import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TodayContent
-import app.notesmcp.android.domain.model.TodayExtras
 import app.notesmcp.android.domain.model.dueEntries
 import app.notesmcp.android.domain.task.SavedView
 import kotlinx.serialization.KSerializer
@@ -96,9 +93,6 @@ class ReadRepository(
         oneThing("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)
 
     /** The workload table, chart, week numbers and recent edits that sit under the Today lists. */
-    fun todayExtras(): Resource<TodayExtras> =
-        resource("today-extras", TodayExtrasDto.serializer(), { api.todayExtras() }, TodayExtrasDto::toExtras)
-
     /** The Tasks views saved on the server, so the phone shows the same ones as the web. */
     fun savedViews(): Resource<List<SavedView>> =
         resource("saved-views", SavedViewsDto.serializer(), { api.savedViews() }, SavedViewsDto::toViews)
