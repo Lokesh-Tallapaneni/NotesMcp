@@ -56,7 +56,8 @@ async def serve_attachment(agg: _Agg, attachment_id: str) -> Response:
             "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(row['file_name'])}",
             "Content-Security-Policy": "default-src 'none'; sandbox",
             "X-Content-Type-Options": "nosniff",
-            "Cache-Control": "private, max-age=3600",
+            # Not kept by the browser cache: the bytes must not outlive a sign-out.
+            "Cache-Control": "private, no-store",
         },
     )
 

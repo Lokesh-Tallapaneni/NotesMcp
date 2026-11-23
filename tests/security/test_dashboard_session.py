@@ -100,3 +100,61 @@ def test_signing_out_locks_the_dashboard_again(remote: TestClient) -> None:
     remote.post("/settings/logout", follow_redirects=False)
     remote.cookies.clear()
     assert remote.get(API, headers=H).status_code == 401
+
+
+# --- what the browser fetches on its own (img src, download links, EventSource) ------------------
+# These carry only the cookie: no key header and no same-origin marker.
+
+PIXEL_B64 = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/"
+    "PchI7wAAAABJRU5ErkJggg=="
+)
+
+
+def _attachment(remote: TestClient) -> str:
+    item = remote.post("/api/v1/items", json={"title": "with a picture"}, headers=H).json()
+    att = remote.post(
+        f"/api/v1/items/{item['id']}/attachments",
+        json={"file_name": "dot.png", "content_base64": PIXEL_B64},
+        headers=H,
+    )
+    assert att.status_code == 200, att.text
+    return str(att.json()["id"])
+
+
+def test_an_attachment_opens_with_the_cookie_alone_and_is_not_cached(remote: TestClient) -> None:
+    _sign_in(remote)
+    r = remote.get(f"/api/v1/attachments/{_attachment(remote)}/file")
+    assert r.status_code == 200
+    assert "no-store" in r.headers["cache-control"]
+    assert "max-age" not in r.headers["cache-control"]
+
+
+def test_an_attachment_is_refused_after_signing_out(remote: TestClient) -> None:
+    _sign_in(remote)
+    att = _attachment(remote)
+    remote.post("/settings/logout", follow_redirects=False)
+    remote.cookies.clear()
+    assert remote.get(f"/api/v1/attachments/{att}/file").status_code == 401
+
+
+def test_the_export_link_downloads_with_the_cookie_alone(remote: TestClient) -> None:
+    _sign_in(remote)
+    r = remote.get("/api/v1/export")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+    remote.cookies.clear()
+    assert remote.get("/api/v1/export").status_code == 401
+
+
+def test_the_event_stream_admits_the_cookie_alone(
+    remote: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.web.api import events
+
+    # A full subscriber table answers at once, so the gate decision is visible without streaming.
+    monkeypatch.setattr(events, "MAX_SSE_SUBSCRIBERS", 0)
+    assert remote.get("/api/v1/events").status_code == 401
+    _sign_in(remote)
+    r = remote.get("/api/v1/events")
+    assert r.status_code == 503 and r.json()["code"] == "too_many_subscribers"
