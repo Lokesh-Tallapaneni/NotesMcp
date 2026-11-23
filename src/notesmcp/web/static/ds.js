@@ -68,6 +68,11 @@
     return "Something went wrong (code " + status + ").";
   };
 
+  NM.uniqueKey = function () {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  };
+
   NM.overdueLabel = function (days) {
     return days === 1 ? "1 day overdue" : days + " days overdue";
   };
@@ -441,6 +446,8 @@
     var form = dlg.querySelector("form");
     var err = dlg.querySelector("[data-err]");
     var chipsEl = document.getElementById("ni-chips"), ignored = [], parsed = null, seq = 0, createdItem = null; // createdItem: made already if a later step failed, so Create never makes a second
+    // One key per opening: a double click or a retry after a lost answer returns the first item.
+    var submit = form.querySelector("[type=submit]"), createKey = null, busy = false;
     function paintChips() {
       var mine = ++seq, p = NM.parseCapture(form.elements.title.value, ignored);
       parsed = { title: p.title, tags: p.tags, due: null };
@@ -464,6 +471,7 @@
       err.textContent = "";
       form.reset();
       ignored = []; parsed = null; createdItem = null; chipsEl.innerHTML = ""; chipsEl.hidden = true;
+      createKey = NM.uniqueKey(); busy = false; submit.disabled = false;
       dlg.showModal();
       form.elements.title.focus();
     }
@@ -477,12 +485,14 @@
     });
     form.addEventListener("submit", function (e) {
       e.preventDefault();
+      if (busy) return;
       var title = form.elements.title.value.trim();
       if (!title) {
         err.textContent = "Give it a title.";
         return;
       }
-      var p = NM.parseCapture(title, ignored), body = { title: p.title || title, body: form.elements.body.value, is_task: form.elements.kind.value === "task" };
+      var p = NM.parseCapture(title, ignored), body = { title: p.title || title, body: form.elements.body.value, is_task: form.elements.kind.value === "task", idempotency_key: createKey };
+      busy = true; submit.disabled = true;
       if (p.tags.length) body.tags = p.tags;
       var level = p.priority;
       var withDue = p.dateWord && parsed && parsed.due ? Promise.resolve(parsed.due) : Promise.resolve(null);
@@ -498,7 +508,8 @@
         })
         .catch(function (e2) {
           err.textContent = e2.message;
-        });
+        })
+        .then(function () { busy = false; submit.disabled = false; });
     });
     document.addEventListener("keydown", function (e) {
       var t = e.target;

@@ -148,3 +148,12 @@ def test_a_refused_call_sends_the_browser_to_sign_in_once() -> None:
 def test_the_key_refusal_message_tells_the_user_how_to_sign_in() -> None:
     ds = _text(STATIC / "ds.js")
     assert "Sign in with the master key at /settings/login" in ds
+
+
+def test_new_item_sends_one_idempotency_key_per_dialog_and_blocks_a_second_submit() -> None:
+    ds = _text(STATIC / "ds.js")
+    dialog = ds[ds.index("function wireNewItem") : ds.index("function wirePalette")]
+    assert "idempotency_key: createKey" in dialog
+    assert "createKey = NM.uniqueKey()" in dialog.split("function open()")[1].split("}")[0]
+    assert "if (busy) return;" in dialog
+    assert "submit.disabled = true" in dialog and "submit.disabled = false" in dialog
