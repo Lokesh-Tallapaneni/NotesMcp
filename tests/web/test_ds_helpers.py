@@ -15,29 +15,13 @@ DS = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static"
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
-_HARNESS = r"""
-const fs = require("fs"), vm = require("vm");
-const listeners = {};
-const on = (name, fn) => { (listeners[name] = listeners[name] || []).push(fn); };
-const document = { addEventListener: on, querySelector: () => null, querySelectorAll: () => [],
-  getElementById: () => null, hidden: false };
-const window = { addEventListener: on, location: { pathname: "/notes", search: "?x=1" } };
-const ctx = { window, document, console, setTimeout, clearTimeout, setInterval, Promise, Date,
-  JSON, Math, crypto: globalThis.crypto, sessionStorage: { getItem: () => null, setItem() {} } };
-ctx.globalThis = ctx;
-vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.env.DS_PATH, "utf8"), ctx);
-const NM = window.NM;
-const run = vm.runInContext("(function (NM) { return (" + process.env.DS_EXPR + "); })", ctx);
-Promise.resolve(run(NM))
-  .then((out) => process.stdout.write(JSON.stringify(out === undefined ? null : out)));
-"""
+HARNESS = Path(__file__).with_name("ds_harness.js")
 
 
 def run_ds(expression: str) -> Any:
     """Evaluate ``expression`` with ``NM`` in scope after loading ds.js; returns its JSON."""
     done = subprocess.run(
-        ["node", "-e", _HARNESS],
+        ["node", str(HARNESS)],
         env={**os.environ, "DS_PATH": str(DS), "DS_EXPR": expression},
         capture_output=True,
         text=True,
@@ -212,3 +196,30 @@ def test_upcoming_reads_days_in_the_server_zone_not_the_browsers() -> None:
     text = (DS.parent / "upcoming.js").read_text(encoding="utf-8")
     assert "NM.serverZone()" in text and "NM.ymdIn(zone" in text
     assert "toISOString" not in text and "startOfDay(new Date())" not in text
+
+
+def test_a_second_toast_keeps_the_first_ones_undo() -> None:
+    out = run_ds(
+        "(() => { let undone = 0; NM.toast('Archived 2 tasks', () => undone++); NM.toast('Saved');"
+        " const stack = document.body.children[0];"
+        " const first = stack.children[0], button = first.children[1];"
+        " button.on_click(); return [stack.children.length, first.children[0].textContent,"
+        " button.textContent, undone]; })()"
+    )
+    assert out == [1, "Archived 2 tasks", "Undo", 1]
+
+
+def test_toasts_stop_at_three_and_drop_the_oldest() -> None:
+    out = run_ds(
+        "(() => { ['a', 'b', 'c', 'd'].forEach((m) => NM.toast(m));"
+        " return document.body.children[0].children.map((t) => t.children[0].textContent); })()"
+    )
+    assert out == ["b", "c", "d"]
+
+
+def test_a_toast_action_can_be_named() -> None:
+    out = run_ds(
+        "(() => { NM.toast('Session ended', () => {}, 'Sign in');"
+        " return document.body.children[0].children[0].children[1].textContent; })()"
+    )
+    assert out == "Sign in"

@@ -288,39 +288,37 @@
     return '<span class="src-tag" title="' + NM.esc(name) + '">' + NM.srcCode(name) + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
   };
 
-  /* Toast with undo (6-8 s, as the design asks). */
-  var toastEl, toastTimer;
-  NM.toast = function (msg, undo) {
-    if (!toastEl) {
-      toastEl = document.createElement("div");
-      toastEl.className = "toast";
-      toastEl.setAttribute("role", "status");
-      toastEl.setAttribute("aria-live", "polite");
-      document.body.appendChild(toastEl);
+  /* Toasts stack, so a second message never takes away the first one's Undo. ``label`` names the
+     action button (default "Undo"). At most TOAST_MAX stay; the oldest goes first. */
+  var toastStack, TOAST_MAX = 3;
+  NM.toast = function (msg, undo, label) {
+    if (!toastStack) {
+      toastStack = document.createElement("div");
+      toastStack.className = "toast-stack";
+      toastStack.setAttribute("role", "status");
+      toastStack.setAttribute("aria-live", "polite");
+      document.body.appendChild(toastStack);
     }
-    toastEl.innerHTML = "<span></span>";
-    toastEl.firstChild.textContent = msg;
+    var el = document.createElement("div"), timer = null;
+    el.className = "toast";
+    el.appendChild(document.createElement("span")).textContent = msg;
+    function remove() { clearTimeout(timer); el.classList.remove("show"); if (el.parentNode) el.parentNode.removeChild(el); }
     if (undo) {
       var b = document.createElement("button");
       b.className = "btn";
-      b.textContent = "Undo";
-      b.addEventListener("click", function () {
-        toastEl.classList.remove("show");
-        undo();
-      });
-      toastEl.appendChild(b);
+      b.textContent = label || "Undo";
+      b.addEventListener("click", function () { remove(); undo(); });
+      el.appendChild(b);
     }
-    toastEl.classList.add("show");
+    toastStack.appendChild(el);
+    void el.offsetWidth; // start from the hidden state so the entry animates
+    while (toastStack.children.length > TOAST_MAX) toastStack.removeChild(toastStack.firstChild);
+    el.classList.add("show");
     var wait = undo ? 10000 : 4500;
-    function arm() {
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(function () {
-        toastEl.classList.remove("show");
-      }, wait);
-    }
+    function arm() { clearTimeout(timer); timer = setTimeout(remove, wait); }
     // The message stays while the pointer or keyboard focus is on it, so there is time to reach Undo.
-    toastEl.onmouseenter = toastEl.onfocusin = function () { clearTimeout(toastTimer); };
-    toastEl.onmouseleave = toastEl.onfocusout = arm;
+    el.onmouseenter = el.onfocusin = function () { clearTimeout(timer); };
+    el.onmouseleave = el.onfocusout = arm;
     arm();
   };
 
