@@ -177,3 +177,25 @@ def test_activity_never_links_a_tag_change_to_an_item_page() -> None:
 def test_the_item_page_says_an_item_is_gone_instead_of_a_raw_error() -> None:
     item = _text(STATIC / "item.js")
     assert "e.status !== 404" in item and "This item no longer exists" in item
+
+
+def test_titles_are_isolated_from_the_text_around_them() -> None:
+    css = _text(STATIC / "ds.css")
+    rule = css[: css.index("unicode-bidi: plaintext")]
+    for selector in (".title,", ".t-title,", ".note-title,", ".cal-chip span,", ".link,"):
+        assert selector in rule[-600:], selector
+    assert 'id="title" dir="auto"' in _text(WEB / "templates" / "itempage.html")
+    assert 'id="note-title" dir="auto"' in _text(STATIC / "notes.js")
+
+
+def test_the_api_keys_table_scrolls_inside_its_panel_on_a_narrow_screen() -> None:
+    settings = _text(STATIC / "settings.js")
+    wrapped = '<div class="panel" style="overflow-x:auto"><table class="grid"><thead><tr><th>Key'
+    assert wrapped in settings
+
+
+def test_the_peeked_task_row_is_marked_current_not_selected_without_a_role() -> None:
+    tasks = _text(STATIC / "tasks.js")
+    assert "aria-current=\"' + (state.focus === t.id)" in tasks
+    assert "aria-selected=\"' + (state.focus" not in tasks
+    assert '.task[aria-current="true"]' in _text(STATIC / "ds.css")

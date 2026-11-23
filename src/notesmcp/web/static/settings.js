@@ -86,10 +86,10 @@
         '<fieldset id="mint-kind" style="border:0;padding:0;margin:0;display:grid;gap:2px;flex-basis:100%"><legend style="padding:0;margin-bottom:2px">Kind</legend>' +
         KIND_CHOICES.map(function (c) { return '<label style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + "><span><b>" + c[1] + "</b>: " + c[2] + "</span></label>"; }).join("") +
         '</fieldset><button class="btn primary" type="submit">Create key</button></form>';
-      html += d.keys.length ? '<table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
+      html += d.keys.length ? '<div class="panel" style="overflow-x:auto"><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
         var dead = k.revoked_at || k.expired;
         return "<tr" + (dead ? ' style="opacity:.55"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person" : "Agent") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? NM.esc(NM.day(k.expires_at)) : "never") + '</td><td style="text-align:right">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
-      }).join("") + "</tbody></table>" : '<div class="empty">No keys yet.</div>';
+      }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
       pane.innerHTML = html;
     }).catch(fail);
   }

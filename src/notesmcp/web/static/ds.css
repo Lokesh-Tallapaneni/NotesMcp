@@ -820,7 +820,7 @@ table.grid th.num {
 .task:hover {
   background: color-mix(in srgb, var(--selected) 40%, transparent);
 }
-.task[aria-selected="true"] {
+.task[aria-current="true"] {
   background: var(--selected);
 }
 .task .t-title {
@@ -855,6 +855,24 @@ table.grid th.num {
 }
 .bulkbar .btn:hover {
   background: color-mix(in srgb, var(--on-ink) 14%, transparent);
+}
+/* Titles come from people, agents and sources: each is isolated and takes its own direction, so a
+   right-to-left title or a stray bidi override cannot reorder the text around it. */
+.title,
+.t-title,
+.note-title,
+.note-row b,
+.cal-chip span,
+.chip,
+.pill,
+.link,
+.rel a,
+.hover-card b,
+.pal-row span,
+.hist b,
+#crumbs b,
+bdi {
+  unicode-bidi: plaintext;
 }
 .more-bar {
   display: flex;

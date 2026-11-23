@@ -102,7 +102,7 @@
 
   function row(t) {
     return (
-      '<div class="task" tabindex="0" data-id="' + t.id + '" aria-selected="' + (state.focus === t.id) + '">' +
+      '<div class="task" tabindex="0" data-id="' + t.id + '" aria-current="' + (state.focus === t.id) + '">' +
       '<input type="checkbox" aria-label="Select ' + NM.esc(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
       NM.status(t.status) +
       '<div style="min-width:0"><div class="t-title">' + NM.esc(t.title) + '</div><div class="meta">' + subline(t) + "</div></div>" +
