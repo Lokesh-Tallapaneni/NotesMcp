@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.services.attachments import sniff_image_type
 from notesmcp.services.dates import format_relative_time
 
@@ -110,6 +112,51 @@ async def health_report(agg: AggregatorService) -> HealthReport:
         database="ok",
         sources=states,
         not_configured=sorted(n for n, s in states.items() if s == "not_configured"),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class DisconnectResult:
+    """What disconnecting a source removed and what still configures it."""
+
+    removed_fields: list[str]
+    env_fields: list[str]
+    items_purged: int
+    items_kept: int
+
+
+def env_overrides(schema: CredentialSchema) -> list[str]:
+    """Fields whose ``NOTESMCP_*`` variable is set: the server uses it, not the saved value."""
+    return [f.key for f in schema.fields if os.environ.get(f.env_var)]
+
+
+async def disconnect_source(
+    agg: AggregatorService, schema: CredentialSchema, *, purge_items: bool = False
+) -> DisconnectResult:
+    """Forget a source's stored credentials and stop syncing it.
+
+    Cached items are kept by default: they stay readable and the source shows as not configured
+    until it is connected again. ``purge_items`` deletes them and their attachment files instead.
+    Fields set through environment variables cannot be removed here and keep the source configured.
+    """
+    from notesmcp.sources._helpers import delete_attachment_files
+
+    name = schema.source
+    removed = await agg.credential_store.delete_all(name)
+    await agg.rebuild_source(name)
+    purged: list[str] = []
+    if purge_items:
+        purged, files = await agg.cache.remove_source_items(name)
+        await agg.cache.dismiss_changes_for_items(purged)
+        await delete_attachment_files(agg.cache, files)
+    kept = await agg.cache.count_items(source=name)
+    env = env_overrides(schema)
+    logger.info(
+        "source_disconnected",
+        extra={"source": name, "purged": len(purged), "kept": kept, "env_fields": env},
+    )
+    return DisconnectResult(
+        removed_fields=removed, env_fields=env, items_purged=len(purged), items_kept=kept
     )
 
 

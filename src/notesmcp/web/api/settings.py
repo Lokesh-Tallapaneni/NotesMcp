@@ -15,9 +15,11 @@ from veloce import APIRouter, Body, Depends, Request
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConfigError, ValidationError
+from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.security.scope import KINDS, require_scope
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
+from notesmcp.services import sources as source_service
 from notesmcp.services.settings import (
     ENV_ROTATION_MESSAGE,
     RotationRefused,
@@ -80,21 +82,22 @@ async def settings_save_source(
     svc: _Agg,
     name: str,
     values: Annotated[dict[str, str], Body(embed=True)],
+    clear: Annotated[list[str] | None, Body(None, embed=True)] = None,
 ) -> dict[str, Any]:
-    """Test the credentials against the provider, store them, and rebuild the source."""
+    """Test the credentials against the provider, store them, and rebuild the source.
+
+    A blank value keeps the stored one; an optional field listed in ``clear`` is removed.
+    """
     require_scope("admin")  # before anything is tested or stored, not after
-    sources = dict(svc.iter_sources())
+    schema = _editable_schema(svc, name)
     store = svc.credential_store
-    if name not in sources:
-        raise ValidationError(field="name", reason=f"unknown source: {name}")
-    if store.is_locked:
-        raise ConfigError("Credential store locked: set NOTESMCP_MASTER_KEY to enable saves.")
-    schema = _schema_for(name, sources[name])
-    if schema is None:
-        raise ValidationError(field="name", reason=f"no credential schema for {name}")
+    to_clear = _fields_to_clear(schema, values, clear or [])
     submitted = {f.key: (values.get(f.key) or "").strip() or None for f in schema.fields}
     stored = await store.list_for(name)
-    merged = {f.key: submitted[f.key] or stored.get(f.key) for f in schema.fields}
+    merged = {
+        f.key: None if f.key in to_clear else submitted[f.key] or stored.get(f.key)
+        for f in schema.fields
+    }
     try:
         health = await key_service.trial_check(svc, name, merged)
     except Exception as exc:
@@ -111,8 +114,68 @@ async def settings_save_source(
     for key, value in submitted.items():
         if value is not None:
             await store.set(name, key, value)
+    for key in to_clear:
+        await store.delete(name, key)
     await svc.rebuild_source(name)
-    return {"ok": True, "latency_ms": health.latency_ms}
+    overrides = source_service.env_overrides(schema)
+    if overrides:
+        logger.warning("settings_env_overrides_saved", extra={"source": name, "fields": overrides})
+    return {
+        "ok": True,
+        "latency_ms": health.latency_ms,
+        "cleared": sorted(to_clear),
+        "env_overrides": [
+            {"field": key, "env_var": schema.field(key).env_var} for key in overrides
+        ],
+    }
+
+
+@router.post("/sources/{name}/disconnect")
+async def settings_disconnect_source(
+    svc: _Agg,
+    name: str,
+    purge_items: Annotated[bool, Body(embed=True)] = False,
+) -> dict[str, Any]:
+    """Remove a source's stored credentials; its cached items are kept unless purged."""
+    require_scope("admin")
+    schema = _editable_schema(svc, name)
+    result = await source_service.disconnect_source(svc, schema, purge_items=purge_items)
+    return {
+        "ok": True,
+        "removed_fields": result.removed_fields,
+        "items_purged": result.items_purged,
+        "items_kept": result.items_kept,
+        "configured": svc.is_configured(name),
+        "env_overrides": [
+            {"field": key, "env_var": schema.field(key).env_var} for key in result.env_fields
+        ],
+    }
+
+
+def _editable_schema(svc: AggregatorService, name: str) -> CredentialSchema:
+    sources = dict(svc.iter_sources())
+    if name not in sources:
+        raise ValidationError(field="name", reason=f"unknown source: {name}")
+    if svc.credential_store.is_locked:
+        raise ConfigError("Credential store locked: set NOTESMCP_MASTER_KEY to enable saves.")
+    schema = _schema_for(name, sources[name])
+    if schema is None:
+        raise ValidationError(field="name", reason=f"no credential schema for {name}")
+    return schema
+
+
+def _fields_to_clear(
+    schema: CredentialSchema, values: dict[str, str], clear: list[str]
+) -> set[str]:
+    keys = {f.key for f in schema.fields}
+    for key in clear:
+        if key not in keys:
+            raise ValidationError(field="clear", reason=f"unknown field: {key}")
+        if schema.field(key).required:
+            raise ValidationError(field="clear", reason=f"{key} is required and cannot be cleared")
+        if (values.get(key) or "").strip():
+            raise ValidationError(field="clear", reason=f"{key} has a value and is also cleared")
+    return set(clear)
 
 
 # --- MCP server -------------------------------------------------------------------------------

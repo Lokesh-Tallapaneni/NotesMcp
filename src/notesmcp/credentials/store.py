@@ -70,6 +70,17 @@ class CredentialStore:
         async with self._cache.connect() as conn:
             await conn.execute("DELETE FROM credentials WHERE source=? AND key=?", (source, key))
 
+    async def delete_all(self, source: str) -> list[str]:
+        """Remove every stored field of ``source``; returns the keys that were stored."""
+        self._require_key()
+        async with self._cache.connect() as conn:
+            async with conn.execute(
+                "SELECT key FROM credentials WHERE source=? ORDER BY key", (source,)
+            ) as cur:
+                keys = [str(r[0]) for r in await cur.fetchall()]
+            await conn.execute("DELETE FROM credentials WHERE source=?", (source,))
+        return keys
+
     async def list_for(self, source: str) -> dict[str, str]:
         mk = self._require_key()
         async with (

@@ -1,0 +1,180 @@
+"""Saving, clearing and disconnecting source credentials through the settings API."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Iterator
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.aggregator.provider import HealthCheck
+from notesmcp.aggregator.registry import build_sources
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
+from notesmcp.web.app import create_app
+from tests.web.conftest import _TEST_PASSPHRASE, _attach_csrf
+
+_GITHUB = {"token": "ghp_x", "login": "me", "owners": "me", "webhook_secret": "s3cret"}
+_ENV_VARS = (
+    "NOTESMCP_GITHUB_TOKEN",
+    "NOTESMCP_GITHUB_LOGIN",
+    "NOTESMCP_GITHUB_OWNERS",
+    "NOTESMCP_GITHUB_WEBHOOK_SECRET",
+)
+
+
+async def _service() -> AggregatorService:
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    await cache.migrate()
+    settings = Settings()
+    store = CredentialStore(cache=cache, master_key=_TEST_PASSPHRASE)
+    sources = await build_sources(
+        names=["local", "github"], cache=cache, settings=settings, credential_store=store
+    )
+    return AggregatorService(
+        cache=cache, sources=sources, settings=settings, credential_store=store
+    )
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    for var in _ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", _TEST_PASSPHRASE)
+
+    async def healthy(name: str, creds: dict, *, cache: object) -> HealthCheck:
+        return HealthCheck(healthy=True, latency_ms=1, exc_class=None)
+
+    monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", healthy)
+    svc = asyncio.run(_service())
+    c = TestClient(create_app(service=svc))
+    r = c.post("/settings/login", data={"passphrase": _TEST_PASSPHRASE}, follow_redirects=False)
+    assert r.status_code == 303
+    _attach_csrf(c, _TEST_PASSPHRASE)
+    yield c
+
+
+def _svc(client: TestClient) -> AggregatorService:
+    svc: AggregatorService = client.app.state.service
+    return svc
+
+
+def _stored(client: TestClient) -> dict[str, str]:
+    return asyncio.run(_svc(client).credential_store.list_for("github"))
+
+
+def _connect(client: TestClient) -> None:
+    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    assert r.status_code == 200, r.text
+
+
+def test_an_optional_field_can_be_cleared(client: TestClient) -> None:
+    _connect(client)
+    r = client.post(
+        "/api/v1/settings/sources/github", json={"values": {}, "clear": ["webhook_secret"]}
+    )
+    assert r.status_code == 200 and r.json()["cleared"] == ["webhook_secret"]
+    assert "webhook_secret" not in _stored(client)
+    assert _stored(client)["token"] == "ghp_x"
+
+
+def test_a_blank_field_without_clear_keeps_the_stored_value(client: TestClient) -> None:
+    _connect(client)
+    r = client.post("/api/v1/settings/sources/github", json={"values": {"webhook_secret": ""}})
+    assert r.status_code == 200 and r.json()["cleared"] == []
+    assert _stored(client)["webhook_secret"] == "s3cret"
+
+
+@pytest.mark.parametrize(
+    ("values", "clear", "reason"),
+    [
+        ({}, ["token"], "required"),
+        ({}, ["nope"], "unknown field"),
+        ({"webhook_secret": "new"}, ["webhook_secret"], "also cleared"),
+    ],
+)
+def test_clearing_is_refused_for_bad_fields_and_nothing_changes(
+    client: TestClient, values: dict, clear: list[str], reason: str
+) -> None:
+    _connect(client)
+    r = client.post("/api/v1/settings/sources/github", json={"values": values, "clear": clear})
+    assert r.status_code == 422 and reason in r.text
+    assert _stored(client) == _GITHUB
+
+
+def test_saving_warns_which_fields_an_environment_variable_overrides(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NOTESMCP_GITHUB_LOGIN", "someone-else")
+    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    assert r.status_code == 200
+    assert r.json()["env_overrides"] == [{"field": "login", "env_var": "NOTESMCP_GITHUB_LOGIN"}]
+
+
+def test_saving_without_environment_variables_reports_no_override(client: TestClient) -> None:
+    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    assert r.json()["env_overrides"] == []
+
+
+def _add_github_item(client: TestClient) -> None:
+    asyncio.run(
+        _svc(client).cache.upsert_item(id="g1", source="github", external_id="me/r#1", title="t")
+    )
+
+
+def test_disconnect_removes_credentials_and_keeps_items_by_default(client: TestClient) -> None:
+    _connect(client)
+    _add_github_item(client)
+    assert _svc(client).is_configured("github")
+
+    r = client.post("/api/v1/settings/sources/github/disconnect", json={})
+
+    assert r.status_code == 200
+    body = r.json()
+    assert body["removed_fields"] == sorted(_GITHUB)
+    assert (body["items_purged"], body["items_kept"], body["configured"]) == (0, 1, False)
+    assert _stored(client) == {}
+    assert not _svc(client).is_configured("github")
+    assert asyncio.run(_svc(client).cache.count_items(source="github")) == 1
+
+
+def test_disconnect_can_purge_the_cached_items(client: TestClient) -> None:
+    _connect(client)
+    _add_github_item(client)
+    r = client.post("/api/v1/settings/sources/github/disconnect", json={"purge_items": True})
+    assert (r.json()["items_purged"], r.json()["items_kept"]) == (1, 0)
+    assert asyncio.run(_svc(client).cache.count_items(source="github")) == 0
+
+
+def test_disconnect_reports_a_source_still_configured_from_the_environment(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _connect(client)
+    for var, value in zip(_ENV_VARS[:3], ("t", "me", "me"), strict=True):
+        monkeypatch.setenv(var, value)
+    body = client.post("/api/v1/settings/sources/github/disconnect", json={}).json()
+    assert body["configured"] is True
+    assert [o["field"] for o in body["env_overrides"]] == ["token", "login", "owners"]
+
+
+def test_disconnect_refuses_an_unknown_source(client: TestClient) -> None:
+    r = client.post("/api/v1/settings/sources/nope/disconnect", json={})
+    assert r.status_code == 422
+
+
+def test_disconnect_needs_an_admin_key(client: TestClient) -> None:
+    from notesmcp.security import api_keys as ak
+
+    _connect(client)
+    minted = asyncio.run(ak.mint(_svc(client).cache, label="w", scope="write", kind="person"))
+    r = client.post(
+        "/api/v1/settings/sources/github/disconnect",
+        json={},
+        headers={"Authorization": f"Bearer {minted.token}"},
+    )
+    assert r.status_code == 403
+    assert _stored(client) == _GITHUB

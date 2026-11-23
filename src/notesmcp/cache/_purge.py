@@ -108,6 +108,18 @@ class PurgeMixin:
             files.extend(await self._remove_item(item_id))
         return gone, files
 
+    async def remove_source_items(self, source: str) -> tuple[list[str], list[str]]:
+        """Drop every cached item of a remote ``source``; returns (ids, file names)."""
+        if source == "local":
+            return [], []
+        conn = self._require_conn()
+        async with conn.execute("SELECT id FROM items WHERE source = ?", (source,)) as cur:
+            gone = [str(r["id"]) async for r in cur]
+        files: list[str] = []
+        for item_id in gone:
+            files.extend(await self._remove_item(item_id))
+        return gone, files
+
     async def remove_items_by_external_id(
         self, *, source: str, external_ids: set[str]
     ) -> tuple[list[str], list[str]]:
