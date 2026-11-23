@@ -8,11 +8,11 @@ Personal task/notes system. Use it primarily through Claude (Code or Desktop) vi
 uv tool install .
 ```
 
-This installs three commands globally:
+This installs one command, `notesmcp`, whose mode is chosen by a flag:
 
-- `notesmcp` — the MCP server (run via your MCP client).
-- `notesmcp-web` — the local web view at http://127.0.0.1:8765.
-- `notesmcp-doctor` — prints config and migrates the DB.
+- `notesmcp` — the stdio MCP server (what your MCP client spawns).
+- `notesmcp --web` — the web app (dashboard, REST API, `/mcp` over HTTP) at http://127.0.0.1:8765.
+- `notesmcp --doctor` — prints the redacted config and migrates the DB.
 
 ## Configuration
 
@@ -24,6 +24,7 @@ Common values:
 - `NOTESMCP_TIMEZONE` (IANA name such as `Asia/Kolkata`; default `UTC`). The server's calendar day: what Today, overdue, due today, week starts and per-day counts mean, and what a date without an offset (`2026-11-20`, `tomorrow 9am`) refers to. Stored timestamps stay UTC or keep the offset a client sent. An unknown name stops startup; on Windows the `tzdata` package (a declared dependency) supplies the zone data. `GET /api/v1/nav/counts` reports it as `timezone`.
 - `NOTESMCP_DISPLAY_TIMEZONE` (default: `NOTESMCP_TIMEZONE` when that is set, otherwise auto-detect via `tzlocal`, falling back to UTC). Only formats dates in server-rendered pages; it does not change which day the server calls today.
 - `NOTESMCP_WEB_HOST` / `NOTESMCP_WEB_PORT` (defaults: `127.0.0.1` / `8765`).
+- `NOTESMCP_TRUSTED_PROXIES` / `NOTESMCP_COOKIE_SECURE` (`auto`, `on`, `off`): reverse-proxy settings, see `deploy/README.md`.
 - `NOTESMCP_LOG_LEVEL` (`DEBUG`/`INFO`/`WARNING`/`ERROR`; default `INFO`).
 - `NOTESMCP_LOG_FORMAT` (`text` or `json`; default `text`).
 - `NOTESMCP_IDEMPOTENCY_TTL_DAYS` (1 to 365; default `30`): how long an `idempotency_key` on item or project creation keeps returning the first result. Set it longer than the longest time a client queues creates offline before replaying them.
@@ -39,7 +40,7 @@ Quick start:
 ```bash
 NOTESMCP_MASTER_KEY=<some-strong-passphrase>  # required to unlock the credential UI
 NOTESMCP_SOURCES=local,github,notion,...      # which sources to wire up
-uv run notesmcp-web
+uv run notesmcp --web
 ```
 
 Then visit `http://127.0.0.1:8765/settings/login`, enter the passphrase, and fill in each source card. Hitting **Test & Save** runs the provider's health check before persisting — bad credentials are rejected inline, good ones are encrypted (Fernet + PBKDF2-SHA256 480k from your master key) and the affected source hot-reloads without a server restart.
@@ -52,12 +53,12 @@ Then visit `http://127.0.0.1:8765/settings/login`, enter the passphrase, and fil
 
 ### Push notifications (webhooks)
 
-Open dashboards subscribe to `GET /api/v1/events` (Server-Sent Events) and pulse the affected source tile whenever an assigned-to-me delta lands — no manual refresh required. Each provider posts to its own webhook endpoint:
+`GET /api/v1/events` is a Server-Sent Events stream of changes (a delivery that lands, a sync that finishes) for clients that want push; it needs a key, or a browser signed in to Settings. The dashboard itself does not open it: pages refresh on focus and on a timer. Each provider posts to its own webhook endpoint:
 
-- **GitHub** (reference implementation): in your repo's **Settings → Webhooks**, add `https://<your-dashboard>/webhooks/github`, content-type `application/json`, secret = the value you save under "Webhook secret" on `/settings/github` (or `NOTESMCP_GITHUB_WEBHOOK_SECRET`). Select the `Issues` and `Pull requests` events. Deliveries are HMAC-SHA256 verified; missing secrets log a warning and accept (useful for local testing). **Always configure a webhook secret for production. Without one, any caller can POST to your `/webhooks/github` endpoint.**
+- **GitHub** (reference implementation): in your repo's **Settings → Webhooks**, add `https://<your-dashboard>/webhooks/github`, content-type `application/json`, secret = the value you save under "Webhook secret" on `/settings/github` (or `NOTESMCP_GITHUB_WEBHOOK_SECRET`). Select the `Issues` and `Pull requests` events. Deliveries are HMAC-SHA256 verified. Without a secret the endpoint refuses every delivery with `503 webhook_secret_required`, so a webhook only works once the secret is set. A delivery id is remembered for 7 days, so a replay is ignored even after a restart.
 - **Notion / Azure DevOps / Todoist**: stubs in place; not wired yet. See `GitHubSource.handle_webhook` for the pattern.
 
-The dashboard at `/dashboard` and `/source/{name}` opens an EventSource connection automatically. SSE works through Cloudflare Tunnel, ngrok, or a reverse proxy that doesn't buffer `text/event-stream` (nginx: `proxy_buffering off` for the route). Public ingress is the operator's concern; this codebase only ships the receiver and event stream.
+SSE works through Cloudflare Tunnel, ngrok, or a reverse proxy that doesn't buffer `text/event-stream` (nginx: `proxy_buffering off` for `/api/v1/events`, as in `deploy/nginx.conf.example`). Public ingress is the operator's concern; this codebase only ships the receiver and event stream.
 
 ## Postgres / Supabase backend (not used by the server)
 
@@ -85,7 +86,7 @@ The Postgres backend works on Linux and macOS. **On Windows it is unsupported
 for the MCP stdio server** because `psycopg3` async requires Python's
 `SelectorEventLoop`, while the MCP SDK's stdio transport requires
 `ProactorEventLoop` for stdin handling — the two loop policies are mutually
-exclusive on Windows. The web view (`notesmcp-web`) works with Postgres on
+exclusive on Windows. The web app (`notesmcp --web`) works with Postgres on
 Windows because it doesn't read from stdin. If you need Postgres + MCP on
 Windows, run inside WSL2.
 
@@ -99,9 +100,9 @@ NOTESMCP_POSTGRES_POOL_MAX=10    # default
 ### Schema
 
 Migrations apply automatically the first time the adapter opens. Run
-`notesmcp-doctor` to verify the schema version landed and that the redacted
+`notesmcp --doctor` to verify the schema version landed and that the redacted
 config matches what you expect. The `NOTESMCP_POSTGRES_URL` is redacted in
-`notesmcp-doctor` output so passwords never leak.
+`notesmcp --doctor` output so passwords never leak.
 
 ### Validation
 
@@ -347,7 +348,7 @@ Edit `claude_desktop_config.json`:
 ## Web view
 
 ```bash
-notesmcp-web
+notesmcp --web
 ```
 
 Opens at http://127.0.0.1:8765, loopback only by default. To serve it to other devices (one central server, MCP over HTTP), follow `deploy/README.md`: API keys are required for remote callers, the server refuses a public bind with no key, and `NOTESMCP_REQUIRE_AUTH=1` / `NOTESMCP_TRUSTED_PROXIES` close the reverse-proxy gaps.
@@ -462,7 +463,7 @@ In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response in
 
 A single SQLite file at `NOTESMCP_SQLITE_PATH`. Back it up by copying the file when nothing is running (or copy `*.db` + `*.db-wal` + `*.db-shm` together).
 
-`notesmcp-doctor` prints the resolved config (with secret-named fields redacted) and runs migrations. It's the first thing to run when something looks off.
+`notesmcp --doctor` prints the resolved config (with secret-named fields redacted) and runs migrations. It's the first thing to run when something looks off.
 
 ## Architecture
 
@@ -482,9 +483,10 @@ After=network.target
 [Service]
 User=notesmcp
 WorkingDirectory=/opt/notesmcp
-Environment=NOTESMCP_MASTER_KEY_FILE=/etc/notesmcp/master.key
-Environment=NOTESMCP_TRUST_PROXY_HEADERS=1
-ExecStart=/usr/local/bin/uv run notesmcp-web
+# master.key is read from (or first written to) this directory.
+Environment=NOTESMCP_CONFIG_DIR=/etc/notesmcp
+Environment=NOTESMCP_TRUSTED_PROXIES=127.0.0.1
+ExecStart=/usr/local/bin/uv run notesmcp --web
 Restart=on-failure
 RestartSec=3
 # One worker: SQLite + WAL + per-source asyncio.Lock is not multi-worker safe.
@@ -493,7 +495,7 @@ RestartSec=3
 WantedBy=multi-user.target
 ```
 
-**Reverse proxy** (nginx / Caddy / Traefik) on the same box: set `NOTESMCP_TRUST_PROXY_HEADERS=1` so the API-key gate honours `X-Forwarded-For` when deciding loopback. Without this, every remote request looks like `127.0.0.1` and bypasses auth.
+**Reverse proxy** (nginx / Caddy / Traefik) on the same box: set `NOTESMCP_TRUSTED_PROXIES=127.0.0.1` (the proxy's address; `NOTESMCP_TRUST_PROXY_HEADERS=1` is the older same-box switch) so the server reads the visitor's address and `https` from the proxy's `X-Forwarded-For` / `X-Forwarded-Proto`. Without either, a request that carries forwarded headers is treated as remote: it needs an API key and is never mistaken for loopback, but every visitor shares the proxy's address for rate limits and the sign-in cookie is not marked `Secure` (unless `NOTESMCP_COOKIE_SECURE=on`). See `deploy/README.md`.
 
 **Backup** (SQLite WAL-safe — do NOT `cp` while running):
 
@@ -508,7 +510,7 @@ Restore is `cp /var/backups/notesmcp-YYYY-MM-DD.db "$NOTESMCP_SQLITE_PATH"` with
 **Signing out** of Settings revokes every browser session (sessions share an epoch stored in the database; the cookie is a signature, so revoking one means revoking all). Settings > Access > **Sign out everywhere** does the same on purpose, for example after losing a device; API keys are unaffected.
 
 - If you ALSO set `NOTESMCP_MASTER_KEY` in the environment, that always wins over the file. Rotating from the UI leaves the env var stale, so remove it first (or the app boots on the old key).
-- Run `notesmcp-doctor` after rotation — it verifies the key resolves and credentials decrypt.
+- Run `notesmcp --doctor` after rotation — it verifies the key resolves and credentials decrypt.
 
 **API key rotation** — mint a new key at `/settings/security/api-keys`, copy the secret shown once, update every MCP client / agent to use the new bearer, then revoke the old one from the same page. Keys are stored as `sha256(secret)` so a DB snapshot never leaks the raw token.
 

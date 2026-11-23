@@ -5,7 +5,7 @@ module.exports = {
     {
       name: "notesmcp-web",
       script: "uv",
-      args: "run notesmcp-web",
+      args: "run notesmcp --web",
       cwd: __dirname,
       interpreter: "none",
       autorestart: true,

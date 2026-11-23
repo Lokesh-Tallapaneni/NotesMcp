@@ -19,7 +19,7 @@ uv run pytest tests/core/test_services.py::test_name   # single test
 NOTESMCP_SKIP_POSTGRES=1 uv run pytest       # skip testcontainers Postgres tests (needs Docker; always set on Windows)
 ```
 
-Run the app (one binary, `notesmcp`, mode chosen by flag — there are no `notesmcp-web` / `notesmcp-doctor` scripts in `pyproject.toml`, despite what README and `ecosystem.config.cjs` still say):
+Run the app (one binary, `notesmcp`, mode chosen by flag — there are no `notesmcp-web` / `notesmcp-doctor` scripts in `pyproject.toml`):
 
 ```bash
 uv run notesmcp            # stdio MCP server (what MCP clients spawn)
