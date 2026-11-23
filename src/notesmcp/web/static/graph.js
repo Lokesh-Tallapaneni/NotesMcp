@@ -49,7 +49,7 @@
     function row(n, depth) {
       var c = kids[n.id] || [], t = tally(n);
       var toggle = c.length ? '<button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="' + n.id + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.esc(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span style="display:inline-block;width:30px"></span>';
-      var prog = t.total ? '<div style="display:flex;gap:8px;align-items:center"><div class="bar" style="width:100px"><i class="pos" style="width:' + Math.round(t.done / t.total * 100) + '%"></i></div><span class="nums meta">' + t.done + " / " + t.total + "</span></div>" : "";
+      var prog = t.total ? '<div style="display:flex;gap:8px;align-items:center"><div class="bar" style="width:100px" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.done / t.total * 100) + '%"></i></div><span class="nums meta">' + t.done + " / " + t.total + "</span></div>" : "";
       var bl = L.blockers[n.id] || [], hd = L.holds[n.id] || [];
       var rel = (bl.length ? "<div>Waits on " + names(bl) + "</div>" : "") + (hd.length ? "<div>Holds up " + names(hd) + "</div>" : "");
       return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div style="display:flex;align-items:center;gap:6px">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.esc(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + "</div></td><td>" + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta">' + rel + "</td><td>" + NM.srcTag(n.source, n.ref) + "</td></tr>";

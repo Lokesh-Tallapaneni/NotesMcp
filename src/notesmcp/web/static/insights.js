@@ -51,7 +51,7 @@
         if (e.is_agent) { a++; if (e.review === "accepted") accepted++; else if (e.review === "reverted") reverted++; else if (e.diff) waiting++; } else y++;
       });
       var max = Math.max(a, y, 1);
-      var row = function (label, n, color) { return '<div style="display:grid;grid-template-columns:90px 1fr 36px;gap:12px;align-items:center;padding:8px 0"><span>' + label + '</span><div class="bar"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></div><b class="num">' + n + "</b></div>"; };
+      var row = function (label, n, color) { return '<div style="display:grid;grid-template-columns:90px 1fr 36px;gap:12px;align-items:center;padding:8px 0"><span>' + label + '</span><div class="bar" aria-hidden="true"><i style="width:' + (n / max * 100) + "%;background:" + color + '"></i></div><b class="num">' + n + "</b></div>"; };
       $("who").innerHTML = row("Agents", a, "var(--agent)") + row("You", y, "var(--ink)") + '<p class="meta" style="margin-top:12px">Agent changes: ' + accepted + " accepted, " + waiting + " waiting for review, " + reverted + " reverted.</p>";
     }).catch(function (e) { $("who").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</div>"; });
   }
