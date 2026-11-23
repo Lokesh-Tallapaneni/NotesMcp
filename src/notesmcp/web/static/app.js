@@ -233,7 +233,7 @@
   async function post(url, body) {
     return fetch(url, {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
+      headers: {"Content-Type": "application/json", "X-Requested-With": "NotesMCP"},
       body: body ? JSON.stringify(body) : null
     });
   }

@@ -12,7 +12,8 @@
 
   NM.api = function (path, opts) {
     opts = opts || {};
-    var init = { method: opts.method || "GET", headers: { Accept: "application/json" } };
+    // The same-origin marker lets a cookie-signed-in browser make changes (a cross-site form cannot send it).
+    var init = { method: opts.method || "GET", headers: { Accept: "application/json", "X-Requested-With": "NotesMCP" } };
     var csrf = document.querySelector('meta[name="csrf"]');
     if (csrf && csrf.content) init.headers["x-csrf-token"] = csrf.content;
     if (opts.body !== undefined) {
