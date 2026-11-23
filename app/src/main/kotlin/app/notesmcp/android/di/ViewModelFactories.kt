@@ -90,6 +90,7 @@ fun AppContainer.itemActionsFactory(itemId: String): ViewModelProvider.Factory =
             canWrite = sessionRepository.account.map { it?.canWrite == true },
             online = connectivity.state.map { it == ConnectionState.ONLINE },
             pinned = pins.observe().map { it?.value?.contains(itemId) == true },
+            source = readRepository.item(itemId).observe().map { it?.value?.source },
             refreshPins = { pins.refresh() }
         )
     }

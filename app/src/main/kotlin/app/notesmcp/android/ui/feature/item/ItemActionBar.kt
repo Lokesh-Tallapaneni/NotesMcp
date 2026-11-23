@@ -52,6 +52,11 @@ fun ItemActionBar(
     modifier: Modifier = Modifier
 ) {
     val available = state.canWrite && state.online && !state.busy
+    // Archive, snooze and edits are refused for a provider's item, so they are dimmed and explain why.
+    val localAvailable = available && !state.providerItem
+    val explainLocal = {
+        onEvent(if (available) ItemActionsEvent.TappedReadOnly else ItemActionsEvent.TappedUnavailable)
+    }
     val run = { action: ItemAction -> onEvent(ItemActionsEvent.Run(action)) }
     Column(modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
         Row(
@@ -59,16 +64,17 @@ fun ItemActionBar(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             if (detail.isTask) {
-                TaskButtons(detail, available, state.busy, onEvent, run) {
+                TaskButtons(detail, ButtonsState(available, localAvailable, state.busy), onEvent, explainLocal, run) {
                     onOpenSheet(ItemSheet.SNOOZE)
                 }
             }
-            Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
-                if (detail.archived) {
-                    AppButton(stringResource(R.string.action_restore), { run(ItemAction.Restore) }, enabled = available)
+            Guarded(localAvailable, explainLocal) {
+                val (label, action) = if (detail.archived) {
+                    R.string.action_restore to ItemAction.Restore
                 } else {
-                    AppButton(stringResource(R.string.action_archive), { run(ItemAction.Archive) }, enabled = available)
+                    R.string.action_archive to ItemAction.Archive
                 }
+                AppButton(stringResource(label), { run(action) }, enabled = localAvailable)
             }
             Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
                 AppButton(stringResource(R.string.action_more), { onOpenSheet(ItemSheet.MORE) }, enabled = available)
@@ -87,7 +93,9 @@ fun ItemActionSheets(
     open: (ItemSheet) -> Unit,
     onEvent: (ItemActionsEvent) -> Unit
 ) {
-    ActionSheets(detail, state, clock, sheet, open) { action -> onEvent(ItemActionsEvent.Run(action)) }
+    ActionSheets(detail, state, clock, sheet, open, { onEvent(ItemActionsEvent.TappedReadOnly) }) { action ->
+        onEvent(ItemActionsEvent.Run(action))
+    }
     if (state.forceCompleteOffered) {
         ConfirmDialog(
             title = stringResource(R.string.force_complete_title),
@@ -100,15 +108,19 @@ fun ItemActionSheets(
     }
 }
 
+private data class ButtonsState(val available: Boolean, val localAvailable: Boolean, val busy: Boolean)
+
 @Composable
 private fun TaskButtons(
     detail: ItemDetail,
-    available: Boolean,
-    busy: Boolean,
+    buttons: ButtonsState,
     onEvent: (ItemActionsEvent) -> Unit,
+    explainLocal: () -> Unit,
     run: (ItemAction) -> Unit,
     openSnooze: () -> Unit
 ) {
+    val available = buttons.available
+    val busy = buttons.busy
     Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
         if (detail.done) {
             AppButton(stringResource(R.string.action_reopen), { run(ItemAction.Reopen) }, enabled = available)
@@ -123,11 +135,12 @@ private fun TaskButtons(
         }
     }
     if (detail.done) return
-    Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
+    val localAvailable = buttons.localAvailable
+    Guarded(localAvailable, explainLocal) {
         if (detail.snoozedUntil != null) {
-            AppButton(stringResource(R.string.action_unsnooze), { run(ItemAction.Unsnooze) }, enabled = available)
+            AppButton(stringResource(R.string.action_unsnooze), { run(ItemAction.Unsnooze) }, enabled = localAvailable)
         } else {
-            AppButton(stringResource(R.string.action_snooze), openSnooze, enabled = available)
+            AppButton(stringResource(R.string.action_snooze), openSnooze, enabled = localAvailable)
         }
     }
 }
@@ -139,9 +152,19 @@ private fun ActionSheets(
     clock: ClockContext,
     sheet: ItemSheet,
     open: (ItemSheet) -> Unit,
+    explainReadOnly: () -> Unit,
     run: (ItemAction) -> Unit
 ) {
     val close = { open(ItemSheet.NONE) }
+    // A provider's item cannot be edited, moved or tagged here: the choice explains that instead of opening.
+    val openLocal = { next: ItemSheet ->
+        if (state.providerItem) {
+            close()
+            explainReadOnly()
+        } else {
+            open(next)
+        }
+    }
     val choose = { action: ItemAction ->
         close()
         run(action)
@@ -165,10 +188,10 @@ private fun ActionSheets(
     }
     BottomSheet(visible = sheet == ItemSheet.MORE, onDismiss = close) {
         SheetTitle(stringResource(R.string.action_more))
-        ChoiceButton(stringResource(R.string.action_edit)) { open(ItemSheet.EDIT) }
+        ChoiceButton(stringResource(R.string.action_edit)) { openLocal(ItemSheet.EDIT) }
         ChoiceButton(stringResource(R.string.item_add_link)) { open(ItemSheet.PICK_LINK) }
-        ChoiceButton(stringResource(R.string.item_move)) { open(ItemSheet.MOVE) }
-        ChoiceButton(stringResource(R.string.item_add_tag)) { open(ItemSheet.TAG) }
+        ChoiceButton(stringResource(R.string.item_move)) { openLocal(ItemSheet.MOVE) }
+        ChoiceButton(stringResource(R.string.item_add_tag)) { openLocal(ItemSheet.TAG) }
         if (detail.isTask) ChoiceButton(stringResource(R.string.item_add_dependency)) { open(ItemSheet.PICK_WAITS) }
         ChoiceButton(stringResource(if (state.pinned) R.string.action_unpin else R.string.action_pin)) {
             choose(if (state.pinned) ItemAction.Unpin else ItemAction.Pin)

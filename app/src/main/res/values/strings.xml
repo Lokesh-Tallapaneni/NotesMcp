@@ -317,6 +317,7 @@
         <item quantity="other">It still waits on %1$d unfinished items.</item>
     </plurals>
     <string name="error_cycle">That would make the items wait on each other. Remove one of the waits first.</string>
+    <string name="item_read_only_source">This item comes from %1$s, which doesn\'t let it be changed from here. Change it in %1$s.</string>
     <string name="error_read_only_item">This item belongs to a connected source and can\'t be changed from here. Change it in that source.</string>
     <string name="error_not_found">This no longer exists. It may have been deleted somewhere else; pull down to refresh.</string>
     <string name="error_route_missing">The server needs an update for this feature.</string>

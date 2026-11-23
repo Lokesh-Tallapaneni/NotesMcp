@@ -36,6 +36,7 @@ class ItemActionsViewModelTest {
     private val online = MutableStateFlow(true)
     private val pinned = MutableStateFlow(false)
     private var pinRefreshes = 0
+    private val source = MutableStateFlow<String?>("local")
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -43,7 +44,7 @@ class ItemActionsViewModelTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun model() = ItemActionsViewModel("item1", editor, canWrite, online, pinned) { pinRefreshes++ }
+    private fun model() = ItemActionsViewModel("item1", editor, canWrite, online, pinned, source) { pinRefreshes++ }
 
     private suspend fun kotlinx.coroutines.test.TestScope.watch(model: ItemActionsViewModel) {
         backgroundScope.launch { model.state.collect { } }
@@ -58,6 +59,41 @@ class ItemActionsViewModelTest {
         val notice = model.state.value.notice
         assertTrue(notice is ActionNotice.Done && notice.action == ItemAction.Archive)
         assertFalse(model.state.value.busy)
+    }
+
+    @Test
+    fun `a provider's item is not archived and the notice names its source`() = runTest {
+        source.value = "github"
+        val model = model().also { watch(it) }
+        model.onEvent(ItemActionsEvent.Run(ItemAction.Archive))
+        assertTrue(editor.performed.isEmpty())
+        assertEquals(ActionNotice.ReadOnly(0, "github"), model.state.value.notice)
+        assertTrue(model.state.value.providerItem)
+    }
+
+    @Test
+    fun `a provider's item can still be completed`() = runTest {
+        source.value = "todoist"
+        val model = model().also { watch(it) }
+        model.onEvent(ItemActionsEvent.Run(ItemAction.Complete()))
+        assertEquals(listOf<ItemAction>(ItemAction.Complete()), editor.performed)
+    }
+
+    @Test
+    fun `a read only refusal from the server names the item's source`() = runTest {
+        source.value = "notion"
+        editor.result = AppResult.Failure(AppError.ReadOnlyItem)
+        val model = model().also { watch(it) }
+        model.onEvent(ItemActionsEvent.Run(ItemAction.SetDue("2026-11-30T17:00:00+00:00")))
+        assertEquals(ActionNotice.ReadOnly(0, "notion"), model.state.value.notice)
+    }
+
+    @Test
+    fun `a local item is not treated as read only`() = runTest {
+        val model = model().also { watch(it) }
+        assertFalse(model.state.value.providerItem)
+        model.onEvent(ItemActionsEvent.Run(ItemAction.Snooze("2026-11-30T09:00:00+00:00")))
+        assertEquals(1, editor.performed.size)
     }
 
     @Test

@@ -17,6 +17,7 @@ fun ActionToast(notice: ActionNotice?, onEvent: (ItemActionsEvent) -> Unit, modi
         is ActionNotice.Done -> stringResource(notice.action.doneLabel())
         is ActionNotice.Failed -> notice.error.message()
         is ActionNotice.Message -> stringResource(notice.messageRes)
+        is ActionNotice.ReadOnly -> stringResource(R.string.item_read_only_source, notice.source)
         is ActionNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
     }

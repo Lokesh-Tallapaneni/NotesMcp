@@ -65,6 +65,20 @@ sealed interface ItemAction {
     data class RemoveWaitsOn(val blockerId: String) : ItemAction
 }
 
+/** The source of items made in NotesMCP itself; items from any other source are synced from a provider. */
+const val LOCAL_SOURCE = "local"
+
+/**
+ * Whether the server allows this only on a local item: a synced provider item refuses it with `read_only`.
+ * Completing, due date, priority, comments, pins, links and dependencies go to the provider or stay local.
+ */
+fun ItemAction.needsLocalItem(): Boolean = when (this) {
+    ItemAction.Archive, ItemAction.Restore, is ItemAction.Snooze, ItemAction.Unsnooze -> true
+    is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody, is ItemAction.TickBodyTask -> true
+    is ItemAction.MoveToProject, is ItemAction.AddTag, is ItemAction.RemoveTag -> true
+    else -> false
+}
+
 /** Whether the item's comment thread can look different after this action. */
 fun ItemAction.touchesComments(): Boolean = this is ItemAction.Comment
 

@@ -6,6 +6,8 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.ItemEditor
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.LOCAL_SOURCE
+import app.notesmcp.android.domain.edit.needsLocalItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +30,9 @@ sealed interface ActionNotice {
     data class Unavailable(override val id: Long, val offline: Boolean) : ActionNotice
 
     data class Message(override val id: Long, val messageRes: Int) : ActionNotice
+
+    /** The item comes from [source], which does not let this be changed from here. */
+    data class ReadOnly(override val id: Long, val source: String) : ActionNotice
 }
 
 data class ItemActionsUiState(
@@ -37,14 +42,22 @@ data class ItemActionsUiState(
     val pinned: Boolean = false,
     val notice: ActionNotice? = null,
     /** The server refused a completion because the item waits on others; the user may force it. */
-    val forceCompleteOffered: Boolean = false
-)
+    val forceCompleteOffered: Boolean = false,
+    /** Where the item comes from, once the page has it. */
+    val source: String? = null
+) {
+    /** A provider's item: archive, snooze, edit, move and tags are refused by the server, so they are not offered. */
+    val providerItem: Boolean get() = source != null && source != LOCAL_SOURCE
+}
 
 sealed interface ItemActionsEvent {
     data class Run(val action: ItemAction) : ItemActionsEvent
 
     /** A control that is unavailable was tapped: say why instead of doing nothing. */
     data object TappedUnavailable : ItemActionsEvent
+
+    /** A control the item's source does not allow was tapped. */
+    data object TappedReadOnly : ItemActionsEvent
 
     /** Shows a plain message, for problems found before any request (a file that is too big). */
     data class ShowMessage(val messageRes: Int) : ItemActionsEvent
@@ -63,6 +76,7 @@ class ItemActionsViewModel(
     canWrite: Flow<Boolean>,
     online: Flow<Boolean>,
     pinned: Flow<Boolean>,
+    source: Flow<String?>,
     refreshPins: suspend () -> Unit
 ) : ViewModel() {
     init {
@@ -72,14 +86,16 @@ class ItemActionsViewModel(
     private val local = MutableStateFlow(ItemActionsUiState())
     private var nextNoticeId = 0L
 
-    val state: StateFlow<ItemActionsUiState> = combine(local, canWrite, online, pinned) { current, write, up, pin ->
-        current.copy(canWrite = write, online = up, pinned = pin)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ItemActionsUiState())
+    val state: StateFlow<ItemActionsUiState> =
+        combine(local, canWrite, online, pinned, source) { current, write, up, pin, from ->
+            current.copy(canWrite = write, online = up, pinned = pin, source = from)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ItemActionsUiState())
 
     fun onEvent(event: ItemActionsEvent) {
         when (event) {
             is ItemActionsEvent.Run -> run(event.action)
             ItemActionsEvent.TappedUnavailable -> local.update { it.copy(notice = unavailableNotice()) }
+            ItemActionsEvent.TappedReadOnly -> local.update { it.copy(notice = readOnlyNotice()) }
             is ItemActionsEvent.ShowMessage ->
                 local.update { it.copy(notice = ActionNotice.Message(nextNoticeId++, event.messageRes)) }
             ItemActionsEvent.ForceComplete -> {
@@ -97,10 +113,16 @@ class ItemActionsViewModel(
         return ActionNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
     }
 
+    private fun readOnlyNotice(): ActionNotice = ActionNotice.ReadOnly(nextNoticeId++, state.value.source.orEmpty())
+
     private fun run(action: ItemAction) {
         val current = state.value
         if (!current.canWrite || !current.online) {
             local.update { it.copy(notice = unavailableNotice()) }
+            return
+        }
+        if (current.providerItem && action.needsLocalItem()) {
+            local.update { it.copy(notice = readOnlyNotice()) }
             return
         }
         if (current.busy) return
@@ -112,12 +134,11 @@ class ItemActionsViewModel(
     }
 
     /** A request that could not reach the server reads as "needs a connection", like a control that was dimmed. */
-    private fun failureNotice(error: AppError): ActionNotice =
-        if (error == AppError.Offline) {
-            ActionNotice.Unavailable(nextNoticeId++, offline = true)
-        } else {
-            ActionNotice.Failed(nextNoticeId++, error)
-        }
+    private fun failureNotice(error: AppError): ActionNotice = when {
+        error == AppError.Offline -> ActionNotice.Unavailable(nextNoticeId++, offline = true)
+        error == AppError.ReadOnlyItem && state.value.source != null -> readOnlyNotice()
+        else -> ActionNotice.Failed(nextNoticeId++, error)
+    }
 
     private fun finished(state: ItemActionsUiState, action: ItemAction, result: AppResult<Unit>): ItemActionsUiState =
         when (result) {
