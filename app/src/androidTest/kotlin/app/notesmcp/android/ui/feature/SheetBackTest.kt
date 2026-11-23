@@ -3,6 +3,7 @@ package app.notesmcp.android.ui.feature
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -27,7 +28,7 @@ class SheetBackTest {
     private fun show(initiallyVisible: Boolean): (Boolean) -> Unit {
         lateinit var setVisible: (Boolean) -> Unit
         rule.setContent {
-            var visible by mutableStateOf(initiallyVisible)
+            var visible by remember { mutableStateOf(initiallyVisible) }
             setVisible = { visible = it }
             AppTheme(dark = false, reduceMotion = true) {
                 BottomSheet(visible = visible, onDismiss = { dismissals++ }) { AppText("Sheet content") }

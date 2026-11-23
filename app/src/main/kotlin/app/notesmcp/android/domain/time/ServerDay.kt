@@ -11,7 +11,7 @@ import java.time.ZoneOffset
  * does not say. A zone name the phone does not know is treated as UTC rather than crashing.
  */
 object ServerDay {
-    fun today(now: Instant, timezone: String?): LocalDate = LocalDate.ofInstant(now, zoneOf(timezone))
+    fun today(now: Instant, timezone: String?): LocalDate = now.atZone(zoneOf(timezone)).toLocalDate()
 
     /** The server's zone, or UTC when it did not report one or the name is unknown. */
     fun zoneOf(timezone: String?): ZoneId {
