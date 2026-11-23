@@ -16,12 +16,20 @@ _PROBE_URL = "https://api.dropboxapi.com/2/users/get_current_account"
 _DOWNLOAD_URL = "https://content.dropboxapi.com/2/files/download"
 _UPLOAD_URL = "https://content.dropboxapi.com/2/files/upload"
 
-_TOKEN = "t"
+_TOKEN_URL = "https://api.dropboxapi.com/oauth2/token"
 _PATH = "/notesmcp.json"
 
 
+def _new_store(path: str = _PATH) -> _DropboxStore:
+    return _DropboxStore(app_key="k", app_secret="s", refresh_token="r", path=path)
+
+
 def _make_store() -> _DropboxStore:
-    return _DropboxStore(token=_TOKEN, path=_PATH)
+    """A store whose token exchange succeeds; call inside an active respx mock."""
+    respx.post(_TOKEN_URL).mock(
+        return_value=Response(200, json={"access_token": "a", "expires_in": 14400})
+    )
+    return _new_store()
 
 
 @respx.mock
@@ -65,13 +73,48 @@ async def test_download_returns_bytes() -> None:
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_download_409_returns_none() -> None:
+async def test_download_path_not_found_returns_none() -> None:
     respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
-    respx.post(_DOWNLOAD_URL, name="download").mock(return_value=Response(409))
+    respx.post(_DOWNLOAD_URL, name="download").mock(
+        return_value=Response(
+            409,
+            json={
+                "error_summary": "path/not_found/..",
+                "error": {".tag": "path", "path": {".tag": "not_found"}},
+            },
+        )
+    )
     store = _make_store()
     await store.open()
     result = await store.download()
     assert result is None
+    await store.close()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        Response(
+            409,
+            json={
+                "error_summary": "path/restricted_content/",
+                "error": {".tag": "path", "path": {".tag": "restricted_content"}},
+            },
+        ),
+        Response(409, json={"error_summary": "unsupported_file/..", "error": {".tag": "x"}}),
+        Response(409, text="<html>conflict</html>"),
+        Response(409),
+    ],
+)
+@respx.mock
+@pytest.mark.asyncio
+async def test_download_other_409_is_a_failure_naming_the_cause(response: Response) -> None:
+    respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
+    respx.post(_DOWNLOAD_URL, name="download").mock(return_value=response)
+    store = _make_store()
+    await store.open()
+    with pytest.raises(AdapterError, match="409"):
+        await store.download()
     await store.close()
 
 
@@ -107,5 +150,5 @@ async def test_upload_posts_content() -> None:
 
 
 def test_satisfies_blob_store_protocol() -> None:
-    store = _DropboxStore(token="t", path="/x.json")
+    store = _new_store("/x.json")
     assert isinstance(store, _BlobStore)

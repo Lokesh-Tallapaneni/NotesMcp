@@ -42,17 +42,21 @@ def test_redact_hides_notion_token() -> None:
 
 def test_redact_hides_blob_secrets() -> None:
     d = {
-        "dropbox_token": "sl.secret_dropbox",
+        "dropbox_app_secret": "dropbox_secret",
+        "dropbox_refresh_token": "secret_dropbox_refresh",
         "dropbox_path": "/notesmcp.json",
         "s3_secret_access_key": "aws_secret_xyz",
         "s3_access_key_id": "AKIAXXXX",
-        "gdrive_token": "ya29.secret_gdrive",
+        "gdrive_client_secret": "secret_gdrive",
+        "gdrive_refresh_token": "secret_gdrive_refresh",
         "gdrive_file_id": "1BxiMVs0XRA5",
     }
     redacted = _redact(d)
-    assert redacted["dropbox_token"] == "***"
+    assert redacted["dropbox_app_secret"] == "***"
+    assert redacted["dropbox_refresh_token"] == "***"
     assert redacted["dropbox_path"] == "/notesmcp.json"
     assert redacted["s3_secret_access_key"] == "***"
     assert redacted["s3_access_key_id"] == "***"  # the schema marks it secret
-    assert redacted["gdrive_token"] == "***"
+    assert redacted["gdrive_client_secret"] == "***"
+    assert redacted["gdrive_refresh_token"] == "***"
     assert redacted["gdrive_file_id"] == "1BxiMVs0XRA5"

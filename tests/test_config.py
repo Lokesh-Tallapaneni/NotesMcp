@@ -334,14 +334,30 @@ def test_notion_vars_optional_for_other_backends(
 # --- Dropbox backend validation ---
 
 
-def test_dropbox_backend_requires_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_dropbox_backend_requires_the_refresh_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "dropbox")
-    monkeypatch.delenv("NOTESMCP_DROPBOX_TOKEN", raising=False)
+    monkeypatch.setenv("NOTESMCP_DROPBOX_APP_KEY", "k")
+    monkeypatch.setenv("NOTESMCP_DROPBOX_APP_SECRET", "s")
+    monkeypatch.delenv("NOTESMCP_DROPBOX_REFRESH_TOKEN", raising=False)
     from pydantic import ValidationError
 
-    with pytest.raises(ValidationError, match="NOTESMCP_DROPBOX_TOKEN"):
+    with pytest.raises(ValidationError, match="NOTESMCP_DROPBOX_REFRESH_TOKEN"):
         Settings()
+
+
+def test_dropbox_backend_loads_with_key_secret_and_refresh_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "dropbox")
+    monkeypatch.setenv("NOTESMCP_DROPBOX_APP_KEY", "k")
+    monkeypatch.setenv("NOTESMCP_DROPBOX_APP_SECRET", "s")
+    monkeypatch.setenv("NOTESMCP_DROPBOX_REFRESH_TOKEN", "r")
+    s = Settings()
+    assert (s.dropbox_app_key, s.dropbox_app_secret, s.dropbox_refresh_token) == ("k", "s", "r")
 
 
 # --- S3 backend validation ---
@@ -384,7 +400,9 @@ def test_gdrive_backend_requires_token_and_file_id(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "gdrive")
-    monkeypatch.setenv("NOTESMCP_GDRIVE_TOKEN", "ya29.xxx")
+    monkeypatch.setenv("NOTESMCP_GDRIVE_CLIENT_ID", "c")
+    monkeypatch.setenv("NOTESMCP_GDRIVE_CLIENT_SECRET", "s")
+    monkeypatch.setenv("NOTESMCP_GDRIVE_REFRESH_TOKEN", "r")
     monkeypatch.delenv("NOTESMCP_GDRIVE_FILE_ID", raising=False)
     from pydantic import ValidationError
 
@@ -400,14 +418,14 @@ def test_blob_vars_optional_for_other_backends(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "sqlite")
-    monkeypatch.delenv("NOTESMCP_DROPBOX_TOKEN", raising=False)
+    monkeypatch.delenv("NOTESMCP_DROPBOX_REFRESH_TOKEN", raising=False)
     monkeypatch.delenv("NOTESMCP_S3_BUCKET", raising=False)
-    monkeypatch.delenv("NOTESMCP_GDRIVE_TOKEN", raising=False)
+    monkeypatch.delenv("NOTESMCP_GDRIVE_REFRESH_TOKEN", raising=False)
     s = Settings()
     assert s.storage_backend == "sqlite"
-    assert s.dropbox_token is None
+    assert s.dropbox_refresh_token is None
     assert s.s3_bucket is None
-    assert s.gdrive_token is None
+    assert s.gdrive_refresh_token is None
 
 
 # --- Dashboard tunables ---

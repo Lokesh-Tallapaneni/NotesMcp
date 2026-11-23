@@ -88,7 +88,9 @@ def _dropbox(settings: Settings) -> StorageAdapter:
     return BlobAdapter.for_store(
         backend,
         cache_path=settings.blob_cache_path,
-        token=require_setting(settings, "dropbox_token", backend),
+        app_key=require_setting(settings, "dropbox_app_key", backend),
+        app_secret=require_setting(settings, "dropbox_app_secret", backend),
+        refresh_token=require_setting(settings, "dropbox_refresh_token", backend),
         path=settings.dropbox_path,
         request_timeout=settings.blob_request_timeout,
     )
@@ -117,7 +119,9 @@ def _gdrive(settings: Settings) -> StorageAdapter:
     return BlobAdapter.for_store(
         backend,
         cache_path=settings.blob_cache_path,
-        token=require_setting(settings, "gdrive_token", backend),
+        client_id=require_setting(settings, "gdrive_client_id", backend),
+        client_secret=require_setting(settings, "gdrive_client_secret", backend),
+        refresh_token=require_setting(settings, "gdrive_refresh_token", backend),
         file_id=require_setting(settings, "gdrive_file_id", backend),
         request_timeout=settings.blob_request_timeout,
     )
