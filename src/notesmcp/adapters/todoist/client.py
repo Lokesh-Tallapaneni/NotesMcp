@@ -12,6 +12,14 @@ logger = logging.getLogger(__name__)
 
 _BASE_URL = "https://api.todoist.com"
 _SYNC_PATH = "/api/v1/sync"
+_FULL_SYNC_TOKEN = "*"
+
+
+class SyncTokenRejected(AdapterError):
+    """Todoist answered 400 to an incremental sync: the stored sync token is no longer valid."""
+
+    def __init__(self) -> None:
+        super().__init__(backend="todoist", message="todoist rejected the stored sync token")
 
 
 class _TodoistClient(HttpClientBase):
@@ -113,7 +121,13 @@ class _TodoistClient(HttpClientBase):
             data["resource_types"] = json.dumps(resource_types)
         if commands is not None:
             data["commands"] = json.dumps(commands)
-        body = await self._json("POST", _SYNC_PATH, what="the sync endpoint", data=data)
+        # A 400 to an incremental sync means the token went stale; to "*" it is a real failure.
+        status_map: dict[int, Exception] | None = None
+        if sync_token not in (None, _FULL_SYNC_TOKEN):
+            status_map = {400: SyncTokenRejected()}
+        body = await self._json(
+            "POST", _SYNC_PATH, what="the sync endpoint", data=data, status_map=status_map
+        )
         if not isinstance(body, dict):
             raise AdapterError(
                 backend=self._BACKEND,

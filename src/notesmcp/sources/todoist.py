@@ -17,12 +17,13 @@ from __future__ import annotations
 
 import json
 import logging
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
 
-from notesmcp.adapters.todoist.client import _TodoistClient
+from notesmcp.adapters.todoist.client import SyncTokenRejected, _TodoistClient
 from notesmcp.aggregator.provider import (
     Comment,
     HealthCheck,
@@ -30,7 +31,7 @@ from notesmcp.aggregator.provider import (
     SourceStatus,
     SyncResult,
 )
-from notesmcp.cache.unified import UnifiedCache
+from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.models import SourceName
@@ -55,6 +56,16 @@ _BACKEND = SourceName.TODOIST.value
 # Pull projects alongside items so the dashboard's projects panel populates and
 # each task gets a project_id matching its Todoist project.
 _RESOURCE_TYPES = ["items", "projects"]
+
+
+@dataclass(slots=True)
+class _Delta:
+    """What an incremental sync from the stored token reported."""
+
+    deleted: int = 0
+    completed: list[dict[str, Any]] = field(default_factory=list)
+    # True when there was no usable token: completions since the last run are unknown.
+    from_scratch: bool = False
 
 
 class TodoistSource(BaseSource):
@@ -121,46 +132,92 @@ class TodoistSource(BaseSource):
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
         async with track_sync(self.name, logger) as state:
             await self._ensure_open()
-            state.deleted += await self._remove_deleted_tasks()
+            delta = await self._read_delta()
+            state.deleted += delta.deleted
             resp = await self._client.sync(sync_token="*", resource_types=_RESOURCE_TYPES)
             # Projects first: tasks reference projects by id, so the mapping
             # has to exist before any _upsert_task runs.
             await self._sync_projects(resp.get("projects", []) or [])
+            listed: set[str] = set()
             for task in resp.get("items", []) or []:
                 if task.get("is_deleted"):
                     continue
                 await self._upsert_task(task, identity)
+                listed.add(str(task["id"]))
                 state.upserted += 1
+            # A full sync lists active tasks only; completions come from the delta.
+            for task in delta.completed:
+                if str(task["id"]) in listed:
+                    continue
+                await self._upsert_task(task, identity)
+                listed.add(str(task["id"]))
+                state.upserted += 1
+            if delta.from_scratch:
+                upserted, deleted = await self._settle_unlisted(listed, identity)
+                state.upserted += upserted
+                state.deleted += deleted
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
         return state.result
 
-    async def _remove_deleted_tasks(self) -> int:
-        """Remove cached tasks Todoist reports deleted since the last sync; returns how many.
+    async def _read_delta(self) -> _Delta:
+        """Apply deletions Todoist reports since the last sync and return its completions.
 
-        A full sync lists only active tasks, so a missing task may just be completed; deletions
-        are only reported by a sync from the previous token (``is_deleted``). The token is kept
-        per source, taken before the full sync so a task deleted in between is seen next time.
+        A full sync lists only active tasks, so deletions (``is_deleted``) and completions
+        (``checked``) are only reported by a sync from the previous token. The token is kept
+        per source, taken before the full sync so a change in between is seen next time. A
+        rejected token is dropped and the run starts from scratch, once.
         """
         key = f"{self.name}:sync_token"
         token = await self._cache.get_sync_checkpoint(key)
-        delta = await self._client.sync(sync_token=token or "*", resource_types=["items"])
+        try:
+            delta = await self._client.sync(sync_token=token or "*", resource_types=["items"])
+        except SyncTokenRejected:
+            logger.warning("todoist_sync_token_rejected", extra={"source": self.name})
+            await self._cache.clear_sync_checkpoints(self.name)
+            token = None
+            delta = await self._client.sync(sync_token="*", resource_types=["items"])
         new_token = delta.get("sync_token")
-        removed = 0
-        if token is not None:
-            removed = await remove_reported_deleted(
-                self._cache,
-                source=self.name,
-                external_ids=(
-                    str(task["id"])
-                    for task in delta.get("items", []) or []
-                    if task.get("is_deleted")
-                ),
-            )
         if isinstance(new_token, str) and new_token:
             await self._cache.set_sync_checkpoint(key, new_token)
-        return removed
+        if token is None:
+            return _Delta(from_scratch=True)
+        items = [t for t in delta.get("items", []) or [] if isinstance(t, dict)]
+        removed = await remove_reported_deleted(
+            self._cache,
+            source=self.name,
+            external_ids=(str(t["id"]) for t in items if t.get("is_deleted")),
+        )
+        completed = [t for t in items if not t.get("is_deleted") and _is_done(t)]
+        return _Delta(deleted=removed, completed=completed)
+
+    async def _settle_unlisted(self, listed: set[str], identity: str | None) -> tuple[int, int]:
+        """Read each open cached task the full sync did not list: completed or deleted upstream.
+
+        Only needed without a usable sync token, when no delta says which. Returns
+        ``(upserted, deleted)``.
+        """
+        rows = await self._cache.find_item_rows(
+            source=self.name,
+            done=False,
+            include_archived=True,
+            include_snoozed=True,
+            limit=NO_LIMIT,
+        )
+        unlisted = [str(r["external_id"]) for r in rows if str(r["external_id"]) not in listed]
+        upserted = 0
+        gone: list[str] = []
+        for external_id in unlisted:
+            resp = await self._client.request("GET", f"/api/v1/tasks/{external_id}")
+            if resp.status_code == 404:
+                gone.append(external_id)
+                continue
+            task = self._client.parse_json(resp, what="task fetch")
+            await self._upsert_task(task, identity)
+            upserted += 1
+        deleted = await remove_reported_deleted(self._cache, source=self.name, external_ids=gone)
+        return upserted, deleted
 
     async def sync_status(self) -> SourceStatus:
         items_cached = await self._cache.count_items(source=self.name)
@@ -315,6 +372,14 @@ class TodoistSource(BaseSource):
         td_project_id = task.get("project_id")
         project_id = self._project_id_map.get(str(td_project_id)) if td_project_id else None
         meta = _extract_task_metadata(task)
+        done = _is_done(task)
+        done_at = parse_iso(task.get("completed_at")) if done else None
+        if done and done_at is None:
+            # Keep the completion time already recorded rather than clearing it.
+            existing = await self._cache.get_item_by_external(
+                source=self.name, external_id=external_id
+            )
+            done_at = parse_iso(existing.get("done_at")) if existing else None
         await self._cache.upsert_item(
             id=item_id,
             source=self.name,
@@ -323,7 +388,8 @@ class TodoistSource(BaseSource):
             title=str(task.get("content") or ""),
             body=str(task.get("description") or ""),
             is_task=True,
-            done=bool(task.get("checked") or task.get("completed_at")),
+            done=done,
+            done_at=done_at,
             due_at=_due_at(task),
             project_id=project_id,
             assigned_to_me=assigned,
@@ -424,6 +490,10 @@ class TodoistSource(BaseSource):
             )
             fresh[td_id] = internal
         self._project_id_map = fresh
+
+
+def _is_done(task: dict[str, Any]) -> bool:
+    return bool(task.get("checked") or task.get("completed_at"))
 
 
 def _due_at(task: dict[str, Any]) -> datetime | None:
