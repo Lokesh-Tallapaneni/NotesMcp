@@ -8,15 +8,15 @@ schema) and writes straight to the unified `items` table.
 Identity matching uses the Todoist `responsible_uid` against
 `settings.todoist_user_id`. On personal / non-shared projects Todoist returns
 `responsible_uid: null`, which is treated as "not assigned" rather than an
-error. A full sync (`sync_token="*"`) is issued every time — the SourceProvider
-contract treats `since` as advisory and the legacy `_Cache` was where
-incremental sync state lived; the unified flow re-syncs in full per call.
+error. Each run lists active tasks with a full sync (`sync_token="*"`); deletions
+and completions come from an incremental sync from the token stored per source.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -276,12 +276,23 @@ class TodoistSource(BaseSource):
     ) -> None:
         """Update the Todoist task's due_datetime (None to clear).
 
-        Clearing uses the documented null-clear semantics rather than the
-        natural-language `"no date"` parse — robust against NLP regressions.
+        A recurring task keeps its recurrence: the new date goes with the task's own
+        recurrence string through the sync API's ``item_update``. Clearing uses the documented
+        null-clear semantics rather than the natural-language `"no date"` parse.
         """
         await self._ensure_open()
         payload: dict[str, Any]
         if due_at is not None:
+            due = (await self._fetch_task(external_id)).get("due")
+            if isinstance(due, dict) and due.get("is_recurring") and due.get("string"):
+                new_due: dict[str, Any] = {
+                    "date": due_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "string": due["string"],
+                }
+                if due.get("lang"):
+                    new_due["lang"] = due["lang"]
+                await self._run_command("item_update", {"id": external_id, "due": new_due})
+                return
             payload = {"due_datetime": due_at.isoformat()}
         else:
             payload = {"due_date": None, "due_datetime": None, "due_string": None}
@@ -355,6 +366,23 @@ class TodoistSource(BaseSource):
             "POST", f"/api/v1/tasks/{task_id}", json={"labels": labels}
         )
         self._client.require_ok(resp, "todoist label update")
+
+    async def _fetch_task(self, external_id: str) -> dict[str, Any]:
+        resp = await self._client.request("GET", f"/api/v1/tasks/{external_id}")
+        task: dict[str, Any] = self._client.parse_json(
+            resp,
+            what="task fetch",
+            status_map={404: NotFoundError(f"todoist task not found: {external_id}")},
+        )
+        return task
+
+    async def _run_command(self, kind: str, args: dict[str, Any]) -> None:
+        """Run one sync API command; any status but ``ok`` raises ``AdapterError``."""
+        command_id = str(uuid.uuid4())
+        body = await self._client.sync(commands=[{"type": kind, "uuid": command_id, "args": args}])
+        status = (body.get("sync_status") or {}).get(command_id)
+        if status != "ok":
+            raise AdapterError(backend=_BACKEND, message=f"todoist {kind} failed: {status!r}")
 
     async def close(self) -> None:
         """Close the underlying API client. Called by AggregatorService.rebuild_source on swap."""
@@ -452,13 +480,8 @@ class TodoistSource(BaseSource):
     async def import_remote(self, external_id: str) -> str:
         """Fetch one task and store it like a synced one; returns its id."""
         await self._ensure_open()
-        resp = await self._client.request("GET", f"/api/v1/tasks/{external_id}")
-        task = self._client.parse_json(
-            resp,
-            what="task fetch",
-            status_map={404: NotFoundError(f"todoist task not found: {external_id}")},
-        )
-        await self._upsert_task(task, None)
+        task = await self._fetch_task(external_id)
+        await self._upsert_task(task, self.identity or None)
         row = await self._cache.get_item_by_external(source=self.name, external_id=external_id)
         assert row is not None
         return str(row["id"])
