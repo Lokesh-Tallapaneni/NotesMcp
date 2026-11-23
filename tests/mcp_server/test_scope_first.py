@@ -50,3 +50,17 @@ async def test_a_refused_update_item_over_mcp_is_logged() -> None:
         c["op"] == "refused:update_item:write" and c["actor"] == "reader"
         for c in history["changes"]
     )
+
+
+async def test_import_remote_checks_scope_before_the_source() -> None:
+    server = await make_server(await make_service())
+    with acting_as(READER), pytest.raises(McpToolError) as ctx:
+        await mcp_call(server, "import_remote", source="github", external_id="a/b#1")
+    assert ctx.value.code == "insufficient_scope"
+
+
+async def test_import_remote_for_a_write_key_reports_the_unconfigured_source() -> None:
+    server = await make_server(await make_service())
+    with acting_as(WRITER), pytest.raises(McpToolError) as ctx:
+        await mcp_call(server, "import_remote", source="github", external_id="a/b#1")
+    assert ctx.value.code == "source_not_configured"

@@ -16,6 +16,7 @@ from notesmcp.operations.serialization import (
     serialize_item,
     serialize_items_page,
 )
+from notesmcp.security.scope import require_scope
 from notesmcp.services import search as search_service
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import require_source
@@ -482,6 +483,7 @@ async def import_remote(
     external_id: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Store a provider item in the cache and return it."""
+    require_scope("write")  # before the source lookup, so a read key learns nothing about sources
     require_source(svc, source, enabled=True)
     item_id = await svc.import_remote(source, external_id)
     return serialize_item((await svc.get_item(as_item_id(item_id))).item)
