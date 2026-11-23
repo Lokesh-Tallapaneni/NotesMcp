@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from datetime import datetime
 
 import httpx
 
 from notesmcp.adapters.blob._http_store import BACKEND, HttpBlobStoreBase
+from notesmcp.adapters.blob._oauth import RefreshTokenAuth
 from notesmcp.adapters.blob._registry import register_store
 from notesmcp.core.errors import AdapterError, ConfigError
 
@@ -21,16 +24,32 @@ class _DropboxStore(HttpBlobStoreBase):
     name = "dropbox"
     _LABEL = "Dropbox"
 
-    def __init__(self, *, token: str, path: str, request_timeout: float = 30.0) -> None:
+    def __init__(
+        self,
+        *,
+        app_key: str,
+        app_secret: str,
+        refresh_token: str,
+        path: str,
+        request_timeout: float = 30.0,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
         super().__init__(request_timeout=request_timeout)
-        self._token = token
+        self._auth = RefreshTokenAuth(
+            label="dropbox",
+            token_url=f"{_API}/oauth2/token",
+            client_id=app_key,
+            client_secret=app_secret,
+            refresh_token=refresh_token,
+            client_names="app key or app secret",
+            clock=clock,
+        )
         self._path = path
         self.identity: dict[str, str] = {"path": path}
 
     def _new_client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
-            headers={"Authorization": f"Bearer {self._token}", "User-Agent": "notesmcp/0.x"},
-            timeout=self._timeout,
+            auth=self._auth, headers={"User-Agent": "notesmcp/0.x"}, timeout=self._timeout
         )
 
     async def _probe(self, http: httpx.AsyncClient) -> httpx.Response:

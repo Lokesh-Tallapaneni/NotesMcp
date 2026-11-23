@@ -41,7 +41,9 @@ _REQUIRED_ENV: dict[str, dict[str, str]] = {
         "NOTESMCP_NOTION_USER_ID": "user_test",
     },
     "dropbox": {
-        "NOTESMCP_DROPBOX_TOKEN": "dbx_test",
+        "NOTESMCP_DROPBOX_APP_KEY": "key_test",
+        "NOTESMCP_DROPBOX_APP_SECRET": "secret_test",
+        "NOTESMCP_DROPBOX_REFRESH_TOKEN": "refresh_test",
     },
     "s3": {
         "NOTESMCP_S3_BUCKET": "my-bucket",
@@ -50,7 +52,9 @@ _REQUIRED_ENV: dict[str, dict[str, str]] = {
         "NOTESMCP_S3_SECRET_ACCESS_KEY": "secret_test",
     },
     "gdrive": {
-        "NOTESMCP_GDRIVE_TOKEN": "ya29_test",
+        "NOTESMCP_GDRIVE_CLIENT_ID": "client_test",
+        "NOTESMCP_GDRIVE_CLIENT_SECRET": "secret_test",
+        "NOTESMCP_GDRIVE_REFRESH_TOKEN": "refresh_test",
         "NOTESMCP_GDRIVE_FILE_ID": "file_test",
     },
 }

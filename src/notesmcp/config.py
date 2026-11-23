@@ -136,14 +136,18 @@ class Settings(BaseSettings):
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "notion_cache.db"
     )
     notion_request_timeout: float = 30.0
-    dropbox_token: str | None = None
+    dropbox_app_key: str | None = None
+    dropbox_app_secret: str | None = None
+    dropbox_refresh_token: str | None = None
     dropbox_path: str = "/notesmcp.json"
     s3_bucket: str | None = None
     s3_key: str = "notesmcp.json"
     s3_region: str | None = None
     s3_access_key_id: str | None = None
     s3_secret_access_key: str | None = None
-    gdrive_token: str | None = None
+    gdrive_client_id: str | None = None
+    gdrive_client_secret: str | None = None
+    gdrive_refresh_token: str | None = None
     gdrive_file_id: str | None = None
     blob_cache_path: Path = Field(
         default_factory=lambda: Path(user_data_dir("notesmcp", appauthor=False)) / "blob_cache.db"

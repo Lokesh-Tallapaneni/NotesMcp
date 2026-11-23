@@ -1,7 +1,7 @@
 """Manual smoke test for the DropboxAdapter against a real account.
 
 Usage:
-    NOTESMCP_DROPBOX_TOKEN=your_token \\
+    NOTESMCP_DROPBOX_APP_KEY=... NOTESMCP_DROPBOX_APP_SECRET=... NOTESMCP_DROPBOX_REFRESH_TOKEN=... \\
     uv run python scripts/dropbox_smoke.py
 
 This script:
@@ -44,13 +44,17 @@ def _now() -> datetime:
 
 
 async def smoke() -> int:
-    token = os.environ.get("NOTESMCP_DROPBOX_TOKEN")
+    app_key = os.environ.get("NOTESMCP_DROPBOX_APP_KEY")
+    app_secret = os.environ.get("NOTESMCP_DROPBOX_APP_SECRET")
+    refresh_token = os.environ.get("NOTESMCP_DROPBOX_REFRESH_TOKEN")
     path = os.environ.get("NOTESMCP_DROPBOX_PATH", "/notesmcp-smoke.json")
 
     missing = [
         name
         for name, val in [
-            ("NOTESMCP_DROPBOX_TOKEN", token),
+            ("NOTESMCP_DROPBOX_APP_KEY", app_key),
+            ("NOTESMCP_DROPBOX_APP_SECRET", app_secret),
+            ("NOTESMCP_DROPBOX_REFRESH_TOKEN", refresh_token),
         ]
         if not val
     ]
@@ -58,12 +62,19 @@ async def smoke() -> int:
         print(f"Missing required env vars: {', '.join(missing)}", file=sys.stderr)
         return 2
 
-    assert token is not None
+    assert app_key is not None and app_secret is not None and refresh_token is not None
 
     cache_path = Path(tempfile.mkdtemp(prefix="nsmoke_")) / "cache.db"
     print(f"[1] cache_path = {cache_path}")
 
-    adapter = BlobAdapter.for_store("dropbox", cache_path=cache_path, token=token, path=path)
+    adapter = BlobAdapter.for_store(
+        "dropbox",
+        cache_path=cache_path,
+        app_key=app_key,
+        app_secret=app_secret,
+        refresh_token=refresh_token,
+        path=path,
+    )
     await adapter.open()
     try:
         print("[2] adapter open OK")

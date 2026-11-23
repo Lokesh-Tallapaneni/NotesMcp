@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from notesmcp.aggregator.provider import HealthCheck, SourceStatus, SyncResult
 from notesmcp.cache.unified import UnifiedCache
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, ConfigError
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._helpers import remove_deleted_upstream, resolve_or_mint
 from notesmcp.sources._sync_runner import track_sync
@@ -41,11 +41,26 @@ DROPBOX_CREDENTIAL_SCHEMA = CredentialSchema(
     title="Dropbox",
     fields=(
         CredentialField(
-            key="token",
-            env_var="NOTESMCP_DROPBOX_TOKEN",
+            key="app_key",
+            env_var="NOTESMCP_DROPBOX_APP_KEY",
+            label="App key",
+            kind="text",
+            required=True,
+        ),
+        CredentialField(
+            key="app_secret",
+            env_var="NOTESMCP_DROPBOX_APP_SECRET",
+            label="App secret",
+            kind="secret",
+            required=True,
+        ),
+        CredentialField(
+            key="refresh_token",
+            env_var="NOTESMCP_DROPBOX_REFRESH_TOKEN",
             label="OAuth refresh token",
             kind="secret",
             required=True,
+            help_text="From the offline OAuth flow (token_access_type=offline) of your app",
         ),
         CredentialField(
             key="path",
@@ -105,8 +120,22 @@ GDRIVE_CREDENTIAL_SCHEMA = CredentialSchema(
     title="Google Drive",
     fields=(
         CredentialField(
-            key="token",
-            env_var="NOTESMCP_GDRIVE_TOKEN",
+            key="client_id",
+            env_var="NOTESMCP_GDRIVE_CLIENT_ID",
+            label="OAuth client ID",
+            kind="text",
+            required=True,
+        ),
+        CredentialField(
+            key="client_secret",
+            env_var="NOTESMCP_GDRIVE_CLIENT_SECRET",
+            label="OAuth client secret",
+            kind="secret",
+            required=True,
+        ),
+        CredentialField(
+            key="refresh_token",
+            env_var="NOTESMCP_GDRIVE_REFRESH_TOKEN",
             label="OAuth refresh token",
             kind="secret",
             required=True,
@@ -151,9 +180,10 @@ class BlobSource(BaseSource):
         # validate_required raised CredentialValidationError above if any
         # required field was None — cast narrows for mypy without an assert
         # that would vanish under `python -O`.
-        token = cast(str, creds["token"])
         store = _DropboxStore(
-            token=token,
+            app_key=cast(str, creds["app_key"]),
+            app_secret=cast(str, creds["app_secret"]),
+            refresh_token=cast(str, creds["refresh_token"]),
             path=creds.get("path") or "/notesmcp.json",
             request_timeout=_DEFAULT_REQUEST_TIMEOUT,
         )
@@ -190,17 +220,19 @@ class BlobSource(BaseSource):
         from notesmcp.adapters.blob.gdrive_store import _GoogleDriveStore
 
         # validate_required already rejected None — cast narrows for mypy.
-        token = cast(str, creds["token"])
-        file_id = cast(str, creds["file_id"])
         store = _GoogleDriveStore(
-            token=token,
-            file_id=file_id,
+            client_id=cast(str, creds["client_id"]),
+            client_secret=cast(str, creds["client_secret"]),
+            refresh_token=cast(str, creds["refresh_token"]),
+            file_id=cast(str, creds["file_id"]),
             request_timeout=_DEFAULT_REQUEST_TIMEOUT,
         )
         return cls(cache=cache, store=store, name="gdrive")
 
     async def sync(self, *, since: datetime | None, identity: str | None) -> SyncResult:
-        async with track_sync(self.name, logger, retriable=(AdapterError, OSError)) as state:
+        async with track_sync(
+            self.name, logger, retriable=(AdapterError, ConfigError, OSError)
+        ) as state:
             await self._ensure_open()
             data = await self._store.download()
             if data is not None:

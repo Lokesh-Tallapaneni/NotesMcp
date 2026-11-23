@@ -17,12 +17,13 @@ Usage:
     python scripts/mcp_client_test.py --backend notion \\
         --notion-token secret_xxx --notion-database-id 32-char-hex
     python scripts/mcp_client_test.py --backend dropbox \\
-        --dropbox-token your_token
+        --dropbox-token your_refresh_token  # plus NOTESMCP_DROPBOX_APP_KEY/_APP_SECRET in env
     python scripts/mcp_client_test.py --backend s3 \\
         --s3-bucket your-bucket --s3-region us-east-1 \\
         --s3-access-key-id AKIA... --s3-secret-access-key your_secret
     python scripts/mcp_client_test.py --backend gdrive \\
-        --gdrive-token your_token --gdrive-file-id the_drive_file_id
+        --gdrive-token your_refresh_token --gdrive-file-id the_drive_file_id
+        # plus NOTESMCP_GDRIVE_CLIENT_ID/_CLIENT_SECRET in env
 """
 
 from __future__ import annotations
@@ -108,7 +109,7 @@ def _start_server() -> None:
         env["NOTESMCP_NOTION_CACHE_PATH"] = str(DB_PATH)
     elif _BACKEND == "dropbox":
         assert _DROPBOX_TOKEN is not None
-        env["NOTESMCP_DROPBOX_TOKEN"] = _DROPBOX_TOKEN
+        env["NOTESMCP_DROPBOX_REFRESH_TOKEN"] = _DROPBOX_TOKEN
         env["NOTESMCP_BLOB_CACHE_PATH"] = str(DB_PATH)
     elif _BACKEND == "s3":
         assert _S3_BUCKET is not None
@@ -123,7 +124,7 @@ def _start_server() -> None:
     elif _BACKEND == "gdrive":
         assert _GDRIVE_TOKEN is not None
         assert _GDRIVE_FILE_ID is not None
-        env["NOTESMCP_GDRIVE_TOKEN"] = _GDRIVE_TOKEN
+        env["NOTESMCP_GDRIVE_REFRESH_TOKEN"] = _GDRIVE_TOKEN
         env["NOTESMCP_GDRIVE_FILE_ID"] = _GDRIVE_FILE_ID
         env["NOTESMCP_BLOB_CACHE_PATH"] = str(DB_PATH)
     _proc = subprocess.Popen(
@@ -1121,7 +1122,7 @@ def main() -> int:
     parser.add_argument(
         "--dropbox-token",
         default=None,
-        help="Required when --backend=dropbox",
+        help="OAuth refresh token; required when --backend=dropbox",
     )
     parser.add_argument(
         "--s3-bucket",
@@ -1146,7 +1147,7 @@ def main() -> int:
     parser.add_argument(
         "--gdrive-token",
         default=None,
-        help="Required when --backend=gdrive",
+        help="OAuth refresh token; required when --backend=gdrive",
     )
     parser.add_argument(
         "--gdrive-file-id",

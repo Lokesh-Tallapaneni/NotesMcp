@@ -44,7 +44,14 @@ def test_todoist_is_remote(tmp_path: Path) -> None:
 
 
 def test_dropbox_is_remote(tmp_path: Path) -> None:
-    ad = BlobAdapter.for_store("dropbox", cache_path=tmp_path / "dp.db", token="t", path="/x.json")
+    ad = BlobAdapter.for_store(
+        "dropbox",
+        cache_path=tmp_path / "dp.db",
+        app_key="k",
+        app_secret="s",
+        refresh_token="r",
+        path="/x.json",
+    )
     assert isinstance(ad, StorageAdapter)
     assert isinstance(ad, RemoteAdapter)
 
@@ -64,7 +71,14 @@ def test_s3_is_remote(tmp_path: Path) -> None:
 
 
 def test_gdrive_is_remote(tmp_path: Path) -> None:
-    ad = BlobAdapter.for_store("gdrive", cache_path=tmp_path / "gd.db", token="t", file_id="f")
+    ad = BlobAdapter.for_store(
+        "gdrive",
+        cache_path=tmp_path / "gd.db",
+        client_id="c",
+        client_secret="s",
+        refresh_token="r",
+        file_id="f",
+    )
     assert isinstance(ad, StorageAdapter)
     assert isinstance(ad, RemoteAdapter)
 

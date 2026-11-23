@@ -29,7 +29,9 @@ async def test_fake_store_backend_info(tmp_path: Path) -> None:
 
 
 async def test_dropbox_backend_info(tmp_path: Path) -> None:
-    store = _DropboxStore(token="sl.test-token", path="/notes/data.json")
+    store = _DropboxStore(
+        app_key="k", app_secret="s", refresh_token="sl.test-token", path="/notes/data.json"
+    )
     ad = BlobAdapter(store=store, cache_path=tmp_path / "blob.db")
     info = await ad.backend_info()
     assert info["backend"] == "dropbox"
@@ -60,7 +62,9 @@ async def test_s3_backend_info(tmp_path: Path) -> None:
 
 async def test_gdrive_backend_info(tmp_path: Path) -> None:
     _FILE_ID = "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms"
-    store = _GoogleDriveStore(token="ya29.test-token", file_id=_FILE_ID)
+    store = _GoogleDriveStore(
+        client_id="c", client_secret="s", refresh_token="ya29.test-token", file_id=_FILE_ID
+    )
     ad = BlobAdapter(store=store, cache_path=tmp_path / "blob.db")
     info = await ad.backend_info()
     assert info["backend"] == "gdrive"

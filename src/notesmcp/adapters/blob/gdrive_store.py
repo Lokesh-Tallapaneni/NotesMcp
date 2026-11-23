@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import datetime
+
 import httpx
 
 from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
+from notesmcp.adapters.blob._oauth import RefreshTokenAuth
 from notesmcp.adapters.blob._registry import register_store
 from notesmcp.core.errors import ConfigError
 
 _BASE = "https://www.googleapis.com"
+_TOKEN_URL = "https://oauth2.googleapis.com/token"
 
 
 @register_store("gdrive")
@@ -18,16 +23,34 @@ class _GoogleDriveStore(HttpBlobStoreBase):
     name = "gdrive"
     _LABEL = "Google Drive"
 
-    def __init__(self, *, token: str, file_id: str, request_timeout: float = 30.0) -> None:
+    def __init__(
+        self,
+        *,
+        client_id: str,
+        client_secret: str,
+        refresh_token: str,
+        file_id: str,
+        request_timeout: float = 30.0,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
         super().__init__(request_timeout=request_timeout)
-        self._token = token
+        self._auth = RefreshTokenAuth(
+            label="google drive",
+            token_url=_TOKEN_URL,
+            client_id=client_id,
+            client_secret=client_secret,
+            refresh_token=refresh_token,
+            client_names="client ID or client secret",
+            clock=clock,
+        )
         self._file_id = file_id
         self.identity: dict[str, str] = {"file_id": file_id}
 
     def _new_client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             base_url=_BASE,
-            headers={"Authorization": f"Bearer {self._token}", "User-Agent": "notesmcp/0.x"},
+            auth=self._auth,
+            headers={"User-Agent": "notesmcp/0.x"},
             timeout=self._timeout,
         )
 

@@ -16,12 +16,20 @@ _PROBE_URL = "https://api.dropboxapi.com/2/users/get_current_account"
 _DOWNLOAD_URL = "https://content.dropboxapi.com/2/files/download"
 _UPLOAD_URL = "https://content.dropboxapi.com/2/files/upload"
 
-_TOKEN = "t"
+_TOKEN_URL = "https://api.dropboxapi.com/oauth2/token"
 _PATH = "/notesmcp.json"
 
 
+def _new_store(path: str = _PATH) -> _DropboxStore:
+    return _DropboxStore(app_key="k", app_secret="s", refresh_token="r", path=path)
+
+
 def _make_store() -> _DropboxStore:
-    return _DropboxStore(token=_TOKEN, path=_PATH)
+    """A store whose token exchange succeeds; call inside an active respx mock."""
+    respx.post(_TOKEN_URL).mock(
+        return_value=Response(200, json={"access_token": "a", "expires_in": 14400})
+    )
+    return _new_store()
 
 
 @respx.mock
@@ -142,5 +150,5 @@ async def test_upload_posts_content() -> None:
 
 
 def test_satisfies_blob_store_protocol() -> None:
-    store = _DropboxStore(token="t", path="/x.json")
+    store = _new_store("/x.json")
     assert isinstance(store, _BlobStore)

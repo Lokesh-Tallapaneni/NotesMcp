@@ -18,7 +18,7 @@ def test_registry_contains_three_known_stores() -> None:
 @pytest.mark.parametrize(
     ("name", "kwargs"),
     [
-        ("dropbox", {"token": "t", "path": "/x.json"}),
+        ("dropbox", {"app_key": "k", "app_secret": "s", "refresh_token": "r", "path": "/x.json"}),
         (
             "s3",
             {
@@ -29,7 +29,7 @@ def test_registry_contains_three_known_stores() -> None:
                 "secret_access_key": "s",
             },
         ),
-        ("gdrive", {"token": "t", "file_id": "f"}),
+        ("gdrive", {"client_id": "c", "client_secret": "s", "refresh_token": "r", "file_id": "f"}),
     ],
 )
 def test_for_store_builds_adapter_with_matching_store(

@@ -1,7 +1,7 @@
 """Manual smoke test for the GoogleDriveAdapter against a real account.
 
 Usage:
-    NOTESMCP_GDRIVE_TOKEN=your_token \\
+    NOTESMCP_GDRIVE_CLIENT_ID=... NOTESMCP_GDRIVE_CLIENT_SECRET=... NOTESMCP_GDRIVE_REFRESH_TOKEN=... \\
     NOTESMCP_GDRIVE_FILE_ID=the_drive_file_id \\
     uv run python scripts/gdrive_smoke.py
 
@@ -44,13 +44,17 @@ def _now() -> datetime:
 
 
 async def smoke() -> int:
-    token = os.environ.get("NOTESMCP_GDRIVE_TOKEN")
+    client_id = os.environ.get("NOTESMCP_GDRIVE_CLIENT_ID")
+    client_secret = os.environ.get("NOTESMCP_GDRIVE_CLIENT_SECRET")
+    refresh_token = os.environ.get("NOTESMCP_GDRIVE_REFRESH_TOKEN")
     file_id = os.environ.get("NOTESMCP_GDRIVE_FILE_ID")
 
     missing = [
         name
         for name, val in [
-            ("NOTESMCP_GDRIVE_TOKEN", token),
+            ("NOTESMCP_GDRIVE_CLIENT_ID", client_id),
+            ("NOTESMCP_GDRIVE_CLIENT_SECRET", client_secret),
+            ("NOTESMCP_GDRIVE_REFRESH_TOKEN", refresh_token),
             ("NOTESMCP_GDRIVE_FILE_ID", file_id),
         ]
         if not val
@@ -59,12 +63,20 @@ async def smoke() -> int:
         print(f"Missing required env vars: {', '.join(missing)}", file=sys.stderr)
         return 2
 
-    assert token is not None and file_id is not None
+    assert client_id is not None and client_secret is not None
+    assert refresh_token is not None and file_id is not None
 
     cache_path = Path(tempfile.mkdtemp(prefix="nsmoke_")) / "cache.db"
     print(f"[1] cache_path = {cache_path}")
 
-    adapter = BlobAdapter.for_store("gdrive", cache_path=cache_path, token=token, file_id=file_id)
+    adapter = BlobAdapter.for_store(
+        "gdrive",
+        cache_path=cache_path,
+        client_id=client_id,
+        client_secret=client_secret,
+        refresh_token=refresh_token,
+        file_id=file_id,
+    )
     await adapter.open()
     try:
         print("[2] adapter open OK")

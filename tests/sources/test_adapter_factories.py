@@ -42,9 +42,9 @@ def test_every_remote_source_has_an_adapter_factory_and_local_has_none() -> None
         ("todoist", "todoist_token"),
         ("azure", "azure_org"),
         ("notion", "notion_token"),
-        ("dropbox", "dropbox_token"),
+        ("dropbox", "dropbox_app_key"),
         ("s3", "s3_bucket"),
-        ("gdrive", "gdrive_token"),
+        ("gdrive", "gdrive_client_id"),
     ],
 )
 def test_a_factory_names_the_first_missing_setting(
@@ -65,7 +65,11 @@ def test_a_factory_names_the_first_missing_setting(
             "AzureDevOpsAdapter",
         ),
         ("notion", {"notion_token": "t", "notion_database_id": "d"}, "NotionAdapter"),
-        ("dropbox", {"dropbox_token": "t"}, "BlobAdapter"),
+        (
+            "dropbox",
+            {"dropbox_app_key": "k", "dropbox_app_secret": "s", "dropbox_refresh_token": "r"},
+            "BlobAdapter",
+        ),
         (
             "s3",
             {
@@ -76,7 +80,16 @@ def test_a_factory_names_the_first_missing_setting(
             },
             "BlobAdapter",
         ),
-        ("gdrive", {"gdrive_token": "t", "gdrive_file_id": "f"}, "BlobAdapter"),
+        (
+            "gdrive",
+            {
+                "gdrive_client_id": "c",
+                "gdrive_client_secret": "s",
+                "gdrive_refresh_token": "r",
+                "gdrive_file_id": "f",
+            },
+            "BlobAdapter",
+        ),
     ],
 )
 def test_a_factory_with_its_settings_builds_the_right_adapter(

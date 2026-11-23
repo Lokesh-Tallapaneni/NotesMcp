@@ -15,8 +15,13 @@ from notesmcp.core.errors import AdapterError, ConfigError
 def _patch_transport(monkeypatch: pytest.MonkeyPatch, handler) -> None:
     real = httpx.AsyncClient
 
+    def with_token(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith(("/oauth2/token", "/token")):
+            return httpx.Response(200, json={"access_token": "a", "expires_in": 3600})
+        return handler(request)
+
     def factory(*args, **kwargs):
-        kwargs["transport"] = httpx.MockTransport(handler)
+        kwargs["transport"] = httpx.MockTransport(with_token)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(httpx, "AsyncClient", factory)
@@ -24,8 +29,8 @@ def _patch_transport(monkeypatch: pytest.MonkeyPatch, handler) -> None:
 
 def _stores() -> list[HttpBlobStoreBase]:
     return [
-        _DropboxStore(token="t", path="/n.json"),
-        _GoogleDriveStore(token="t", file_id="f1"),
+        _DropboxStore(app_key="k", app_secret="s", refresh_token="r", path="/n.json"),
+        _GoogleDriveStore(client_id="c", client_secret="s", refresh_token="r", file_id="f1"),
         _S3Store(bucket="b", key="k", region="eu-west-1", access_key_id="a", secret_access_key="s"),
     ]
 

@@ -286,11 +286,13 @@ Because the JSON format is fully under our control, **every feature works** — 
 
 ```bash
 NOTESMCP_STORAGE_BACKEND=dropbox
-NOTESMCP_DROPBOX_TOKEN=your_oauth2_access_token
+NOTESMCP_DROPBOX_APP_KEY=your_app_key
+NOTESMCP_DROPBOX_APP_SECRET=your_app_secret
+NOTESMCP_DROPBOX_REFRESH_TOKEN=your_refresh_token
 # Optional:
 # NOTESMCP_DROPBOX_PATH=/notesmcp.json
 ```
-Create an app at `https://www.dropbox.com/developers/apps` (scoped access, `files.content.write` + `files.content.read`) and generate an access token.
+Create an app at `https://www.dropbox.com/developers/apps` (scoped access, `files.content.write` + `files.content.read`) and get a refresh token through the offline OAuth flow (`token_access_type=offline`). NotesMCP trades the refresh token for short-lived access tokens itself and renews them before they expire.
 
 ### Amazon S3
 
@@ -309,10 +311,12 @@ Requests are signed with AWS Signature V4 (no boto3 dependency). The IAM princip
 
 ```bash
 NOTESMCP_STORAGE_BACKEND=gdrive
-NOTESMCP_GDRIVE_TOKEN=your_oauth2_access_token
+NOTESMCP_GDRIVE_CLIENT_ID=your_oauth_client_id
+NOTESMCP_GDRIVE_CLIENT_SECRET=your_oauth_client_secret
+NOTESMCP_GDRIVE_REFRESH_TOKEN=your_refresh_token
 NOTESMCP_GDRIVE_FILE_ID=the_drive_file_id
 ```
-Create an empty file in Google Drive to hold the document and copy its ID from the URL. The OAuth token needs `drive.file` scope for that file.
+Create an empty file in Google Drive to hold the document and copy its ID from the URL. The refresh token (offline access) needs `drive.file` scope for that file; NotesMCP exchanges it for access tokens and renews them.
 
 ### Caveats
 
