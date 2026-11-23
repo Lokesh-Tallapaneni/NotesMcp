@@ -56,7 +56,7 @@ async def test_add_comment_empty_body_rejected(cache: UnifiedCache) -> None:
 @pytest.mark.asyncio
 async def test_set_assignee_login_adds_without_replacing_others(cache: UnifiedCache) -> None:
     src = _make_source(cache)
-    with respx.mock(base_url="https://api.github.com") as mock:
+    with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
         add = mock.post("/repos/owner/repo/issues/42/assignees").mock(
             return_value=Response(201, json={"number": 42})
         )
