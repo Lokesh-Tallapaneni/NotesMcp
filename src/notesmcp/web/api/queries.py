@@ -18,6 +18,7 @@ from notesmcp.operations.serialization import (
 )
 from notesmcp.services import search as search_service
 from notesmcp.services.changes import latest_changes
+from notesmcp.services.guards import require_source
 from notesmcp.services.item_queries import find_items_page
 from notesmcp.services.pagination import (
     DEFAULT_LIMIT,
@@ -266,6 +267,7 @@ async def find_items(
     tags: list[str] | None = None,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
+    require_source(svc, source)
     page = await find_items_page(
         svc,
         project_id=project_id,
@@ -339,7 +341,7 @@ async def find_by_external(
     external_id: Annotated[str, Body(embed=True)],
 ) -> ItemLookupResponse:
     """Local item for a ``(source, external_id)`` pair."""
-    agg.require_source(source)
+    require_source(agg, source)
     item = await agg.find_item_by_external(source, external_id)
     return ItemLookupResponse(item=None if item is None else serialize_item(item))
 
@@ -363,6 +365,7 @@ async def summarize(
     is_task: Annotated[bool | None, Body(None, embed=True)] = None,
 ) -> SummaryResponse:
     """Counts grouped by one or two dimensions."""
+    require_source(agg, source)
     rows = await agg.summarize(group_by, source=source, is_task=is_task)
     return SummaryResponse(group_by=group_by, rows=[SummaryRowResponse(**r) for r in rows])
 
@@ -384,6 +387,7 @@ async def stats(
     """Aggregated counts, computed in SQL."""
     if not 1 <= days <= 365:
         raise ValidationError(field="days", reason="must be between 1 and 365")
+    require_source(agg, source)
     data = await agg.stats(source=source, days=days)
     return StatsResponse(**data)
 
@@ -401,7 +405,8 @@ async def stats(
         "source covered by the index with its state (ok/stale/failing) and seconds since its last "
         "sync, so you can tell the user what the results could not include (comments, unsynced "
         "repos, a failing sync). When nothing local matches, `remote_hits` lists live provider "
-        "results that were never synced (synced=false); import one with import_remote. Pass "
+        "results that were never synced (synced=false); import one with the import_remote tool "
+        "(full toolset only). Pass "
         "remote=off to skip that, remote=always to also search providers when there are hits."
     ),
 )
@@ -416,6 +421,7 @@ async def search(
     remote: str = "auto",
 ) -> SearchResponse:
     """Full-text search across item title and body, with highlighted snippets."""
+    require_source(svc, source)
     limit = clip_limit(limit)
     offset = clip_offset(offset)
     # Page in SQL (LIMIT/OFFSET); overfetch by one row to detect another page without a count.
@@ -476,6 +482,7 @@ async def import_remote(
     external_id: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Store a provider item in the cache and return it."""
+    require_source(svc, source)
     item_id = await svc.import_remote(source, external_id)
     return serialize_item((await svc.get_item(as_item_id(item_id))).item)
 

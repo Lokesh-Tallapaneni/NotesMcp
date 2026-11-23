@@ -31,7 +31,7 @@ async def test_known_mcp_arguments_still_work() -> None:
 async def test_an_unknown_argument_on_a_read_tool_is_refused() -> None:
     server = await make_server(await make_service())
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "find_items", tags=["work"], limit=5)
+        await mcp_call(server, "find_items", tag=["work"], limit=5)
     assert ctx.value.code == "validation"
 
 

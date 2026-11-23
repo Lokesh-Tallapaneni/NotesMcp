@@ -25,7 +25,8 @@ def test_the_busiest_tag_is_first_even_when_its_name_sorts_last(client: TestClie
         body = {"title": f"item {number}", "is_task": True, "tags": ["zzz-busiest"]}
         client.post("/api/v1/items", json=body, headers=H)
     first = _page(client)
-    assert first["tags"][0] == {"name": "zzz-busiest", "item_count": 3}
+    top = first["tags"][0]
+    assert (top["name"], top["item_count"]) == ("zzz-busiest", 3) and top["id"]
 
 
 def test_counts_never_increase_down_the_list_across_the_page_boundary(client: TestClient) -> None:  # noqa: F811

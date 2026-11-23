@@ -446,8 +446,8 @@ remember how far they got. A run stops at `NOTESMCP_SYNC_MAX_ITEMS_PER_RUN` (def
 ## MCP tool sets and errors
 
 Every tool schema is loaded into each agent session (the full set is about 70 KB). Set
-`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (19 everyday tools, about a third
-smaller) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; a few KB).
+`NOTESMCP_MCP_TOOLSET` to publish less: `full` (default), `core` (26 everyday tools, including
+every tool the server instructions name; about a third smaller) or `search` (three discovery tools: `search_tools`, `describe_tools`, `run_tools`; a few KB).
 List tools accept `compact=true` for a short body preview, and `find_items` pages with
 `cursor=next_cursor` (each item exactly once, even while other sessions write).
 
