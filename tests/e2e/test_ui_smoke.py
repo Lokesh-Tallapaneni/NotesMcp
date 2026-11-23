@@ -2570,7 +2570,8 @@ def _saved_view_ui(seeded: Seeded) -> dict[str, object]:
         page.reload()
         page.get_by_role("tab", name="Alpha only").wait_for()
         out["persisted"] = True
-        page.get_by_role("button", name="Delete view Alpha only").click()
+        page.get_by_role("tab", name="Alpha only").focus()
+        page.keyboard.press("Delete")
         page.get_by_role("tab", name="Alpha only").wait_for(state="detached")
         out["deleted"] = True
         browser.close()

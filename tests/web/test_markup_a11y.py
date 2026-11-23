@@ -33,3 +33,13 @@ def test_a_bar_is_either_labelled_as_an_image_or_hidden(name: str, tag: str) -> 
 def test_every_page_head_declares_an_icon(template: str) -> None:
     head = (WEB / "templates" / template).read_text("utf-8").split("</head>")[0]
     assert '<link rel="icon"' in head
+
+
+def test_the_saved_view_delete_button_is_not_a_child_of_the_tablist_for_assistive_tech() -> None:
+    js = (WEB / "static" / "tasks.js").read_text("utf-8")
+    button = re.search(r"<button[^>]*data-view-del[^>]*>", js)
+    assert button is not None
+    assert 'aria-hidden="true"' in button.group(0)
+    assert 'tabindex="-1"' in button.group(0)
+    assert "min-width:28px" in button.group(0)
+    assert 'e.key === "Delete"' in js

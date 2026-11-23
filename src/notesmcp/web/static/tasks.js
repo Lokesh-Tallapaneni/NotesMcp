@@ -61,6 +61,16 @@
     document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-g") === state.group ? "true" : "false"); });
   }
 
+  // The x beside a saved view is for the mouse; keyboard and screen reader users press Delete on the view's tab.
+  function deleteView(id) {
+    NM.api("/api/v1/saved-views/" + id, { method: "DELETE" }).then(function () { if (state.activeView === id) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
+  }
+
+  document.addEventListener("keydown", function (e) {
+    var tab = e.key === "Delete" && e.target.closest ? e.target.closest("[data-view]") : null;
+    if (tab) { e.preventDefault(); deleteView(tab.getAttribute("data-view")); }
+  });
+
   function renderTabs() {
     var host = document.getElementById("tabs");
     host.innerHTML = TABS.map(function (t) {
@@ -68,7 +78,7 @@
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
-      return '<span class="tab-wrap" style="display:inline-flex;align-items:center"><button type="button" role="tab" class="tab" data-view="' + v.id + '" aria-selected="' + (state.activeView === v.id) + '" title="Saved view">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet" data-view-del="' + v.id + '" aria-label="Delete view ' + NM.esc(v.name) + '" style="min-width:0;padding:0 6px">×</button></span>';
+      return '<span class="tab-wrap" style="display:inline-flex;align-items:center"><button type="button" role="tab" class="tab" data-view="' + v.id + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet" data-view-del="' + v.id + '" aria-hidden="true" tabindex="-1" style="min-width:28px;padding:0 6px">×</button></span>';
     }).join("");
     document.getElementById("sub").textContent =
       state.data.tasks.length + " open · " + state.data.done_total + " done" + (state.data.truncated ? " · showing the first " + state.data.tasks.length : "");
@@ -373,7 +383,7 @@
     }
     var del = e.target.closest("[data-view-del]");
     if (del) {
-      NM.api("/api/v1/saved-views/" + del.getAttribute("data-view-del"), { method: "DELETE" }).then(function () { if (state.activeView === del.getAttribute("data-view-del")) state.activeView = null; NM.toast("View removed"); return loadViews(); }).catch(function (err) { NM.toast(err.message); });
+      deleteView(del.getAttribute("data-view-del"));
       return;
     }
   });
