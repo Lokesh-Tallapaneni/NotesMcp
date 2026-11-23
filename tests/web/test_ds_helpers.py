@@ -190,3 +190,25 @@ def test_the_tags_page_pages_through_every_tag() -> None:
     text = (DS.parent / "admin.js").read_text(encoding="utf-8")
     assert "NM.pager(" in text and "tagPager.footer()" in text and "d.next_offset" in text
     assert "{ body: { offset: 0 } }" not in text
+
+
+@pytest.mark.parametrize(
+    ("zone", "day"),
+    [("Asia/Kolkata", "2026-11-24"), ("UTC", "2026-11-23"), ("America/Los_Angeles", "2026-11-23")],
+)
+def test_a_due_instant_falls_on_the_servers_calendar_day(zone: str, day: str) -> None:
+    assert run_ds(f'NM.ymdIn("{zone}", new Date("2026-11-23T20:00:00Z"))') == day
+
+
+def test_the_server_zone_comes_from_nav_counts_and_defaults_to_utc() -> None:
+    out = run_ds(
+        "(() => { let calls = 0; NM.api = () => { calls++; return Promise.resolve({}); };"
+        " return NM.serverZone().then((z) => NM.serverZone().then((z2) => [z, z2, calls])); })()"
+    )
+    assert out == ["UTC", "UTC", 1]
+
+
+def test_upcoming_reads_days_in_the_server_zone_not_the_browsers() -> None:
+    text = (DS.parent / "upcoming.js").read_text(encoding="utf-8")
+    assert "NM.serverZone()" in text and "NM.ymdIn(zone" in text
+    assert "toISOString" not in text and "startOfDay(new Date())" not in text

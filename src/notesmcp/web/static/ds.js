@@ -117,6 +117,20 @@
     });
   };
 
+  /* The server's time zone (nav/counts.timezone; absent means UTC), read once per page. Days such as
+     "today" and a task's due day are the server's, so every page and the phone agree on them. */
+  var zone = null;
+  NM.serverZone = function () {
+    if (!zone) zone = NM.api("/api/v1/nav/counts").then(function (d) { return d.timezone || "UTC"; }, function (e) { zone = null; throw e; });
+    return zone;
+  };
+  /* "YYYY-MM-DD" of the instant ``date`` on the calendar of ``tz``. */
+  NM.ymdIn = function (tz, date) {
+    var parts = {};
+    new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date).forEach(function (x) { parts[x.type] = x.value; });
+    return parts.year + "-" + parts.month + "-" + parts.day;
+  };
+
   NM.needsKey = function (data) {
     var code = data && data.code;
     return code === "missing_api_key" || code === "invalid_api_key" || code === "no_api_keys" || code === "session_required";
