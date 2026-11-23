@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -16,8 +16,9 @@ class _Source:
     is_remote = True
     name = "github"
 
-    def __init__(self, remaining: int | None) -> None:
+    def __init__(self, remaining: int | None, resets_at: datetime | None = None) -> None:
         self._remaining = remaining
+        self._resets_at = resets_at
         self.synced = 0
 
     async def sync_status(self) -> SourceStatus:
@@ -26,7 +27,7 @@ class _Source:
             last_sync_at=None,
             items_cached=0,
             ratelimit_remaining=self._remaining,
-            ratelimit_resets_at=None,
+            ratelimit_resets_at=self._resets_at,
             last_error=None,
             next_retry_after=None,
         )
@@ -47,7 +48,10 @@ class _Settings:
     github_ratelimit_floor = 100
 
 
-def _collab(source: _Source) -> SyncCollaborator:
+_NOW = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+
+def _collab(source: _Source, now: datetime | None = None) -> SyncCollaborator:
     from notesmcp.aggregator.events import EventBus
     from notesmcp.aggregator.locks import LockRegistry
 
@@ -59,7 +63,7 @@ def _collab(source: _Source) -> SyncCollaborator:
         sources={"github": source},  # type: ignore[dict-item]
         settings=_Settings(),  # type: ignore[arg-type]
         credential_store=None,  # type: ignore[arg-type]
-        clock=lambda: datetime.now(UTC),
+        clock=lambda: now or datetime.now(UTC),
         locks=LockRegistry(),
         events=EventBus(),
         identity_for=lambda _n: "",
@@ -91,3 +95,16 @@ async def test_a_source_above_its_floor_is_synced() -> None:
 async def test_an_unknown_remaining_count_does_not_block_the_sync() -> None:
     source = _Source(remaining=None)
     assert (await _collab(source).sync_source("github")).outcome == "ok"
+
+
+async def test_a_source_below_its_floor_is_refused_until_the_reset_time() -> None:
+    source = _Source(remaining=10, resets_at=_NOW + timedelta(minutes=5))
+    with pytest.raises(RateLimitFloorReached):
+        await _collab(source, now=_NOW + timedelta(minutes=4)).sync_source("github")
+    assert source.synced == 0
+
+
+async def test_a_source_below_its_floor_syncs_again_after_the_reset_time() -> None:
+    source = _Source(remaining=10, resets_at=_NOW + timedelta(minutes=5))
+    result = await _collab(source, now=_NOW + timedelta(minutes=5)).sync_source("github")
+    assert result.outcome == "ok" and source.synced == 1

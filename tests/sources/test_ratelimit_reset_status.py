@@ -1,0 +1,46 @@
+"""A source reports the rate-limit reset instant fixed when the header arrived, not re-derived."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.sources.azure import AzureSource
+from notesmcp.sources.todoist import TodoistSource
+
+_RESET = datetime(2026, 1, 1, 12, 1, tzinfo=UTC)
+
+
+@pytest.fixture
+async def cache(tmp_path: Any) -> Any:
+    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    await c.open()
+    await c.migrate()
+    yield c
+    await c.close()
+
+
+def _azure(cache: UnifiedCache) -> Any:
+    s = Settings()
+    s.azure_org, s.azure_project, s.azure_token = "o", "p", "t"
+    return AzureSource(cache=cache, settings=s)
+
+
+def _todoist(cache: UnifiedCache) -> Any:
+    s = Settings()
+    s.todoist_token = "t"
+    return TodoistSource(cache=cache, settings=s)
+
+
+@pytest.mark.parametrize("make", [_azure, _todoist])
+async def test_status_reports_the_anchored_reset_time(cache: UnifiedCache, make: Any) -> None:
+    src = make(cache)
+    src._client._ratelimit_remaining = 0
+    src._client._ratelimit_resets_at = "60"
+    src._client._ratelimit_reset_wallclock = _RESET
+    status = await src.sync_status()
+    assert status.ratelimit_resets_at == _RESET

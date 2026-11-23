@@ -13,8 +13,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from notesmcp.aggregator.provider import RemoteHit, RemoteSearchableSource, SourceProvider
+from notesmcp.aggregator.sync import below_ratelimit_floor
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.clock import Clock, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +52,7 @@ async def remote_search(
     limit: int,
     timeout_secs: float,
     only: Iterable[str] | None = None,
+    clock: Clock = utc_now,
 ) -> RemoteSearchResult:
     """Search every capable source at once; slow, failing or rate-limited ones are reported."""
     result = RemoteSearchResult()
@@ -62,7 +65,7 @@ async def remote_search(
             continue
         status = await source.sync_status()
         floor = int(getattr(settings, f"{name}_ratelimit_floor", 0) or 0)
-        if status.ratelimit_remaining is not None and status.ratelimit_remaining < floor:
+        if below_ratelimit_floor(status, floor, now=clock()):
             result.sources[name] = "skipped_ratelimit"
             continue
         jobs.append(_search_one(name, source, text, limit, timeout_secs))

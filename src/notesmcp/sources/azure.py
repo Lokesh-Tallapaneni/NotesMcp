@@ -45,7 +45,7 @@ from notesmcp.sources._html import html_to_markdown
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
-from notesmcp.sources._time import delta_seconds_to_wallclock, ms_since, parse_iso
+from notesmcp.sources._time import ms_since, parse_iso
 from notesmcp.sources.base import BaseSource
 
 if TYPE_CHECKING:
@@ -218,7 +218,7 @@ class AzureSource(BaseSource):
             last_sync_at=self._last_sync_at,
             items_cached=items_cached,
             ratelimit_remaining=self._client.ratelimit_remaining,
-            ratelimit_resets_at=delta_seconds_to_wallclock(self._client.ratelimit_resets_at),
+            ratelimit_resets_at=self._client.ratelimit_reset_wallclock,
             last_error=self._last_error,
             next_retry_after=None,
         )
