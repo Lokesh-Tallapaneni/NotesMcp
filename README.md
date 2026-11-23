@@ -437,8 +437,8 @@ Every error has one shape, `{"code", "message", "details"}`:
 | Code | HTTP | Meaning |
 |---|---|---|
 | `not_found` | 404 | no such item, project or message |
-| `validation` | 422 | bad input; `details` names the field |
-| `conflict` | 409 | the item changed since you read it (`expected_updated_at`) or a uniqueness rule |
+| `validation` | 422 | bad input, including an unknown or missing argument; `details` names the field |
+| `conflict` | 409 | the item changed since you read it (`expected_updated_at`; `details.current_updated_at` is the value to re-read against) or a uniqueness rule |
 | `cycle_detected` | 409 | the dependency or parent would form a loop |
 | `blocked_by_dependencies` | 409 | the task has open blockers; `details.blocker_ids` |
 | `read_only` | 400 | the item lives in a source that does not allow this write |
@@ -448,6 +448,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `adapter_error` | 503 | the provider or database failed |
 | `insufficient_scope` | 403 | the API key's scope (read, write, admin) is too low |
 | `already_reviewed` | 409 | the change was accepted or reverted already (a revert refused because the item changed since is a plain `conflict`) |
+| `held_by_rule` | 403 | one of your agent rules held an agent's change; `details.rule` names it |
 | `review_not_allowed` | 403 | an agent tried to accept or revert its own change, review with a non-admin key, or accept all |
 | `browser_request_refused` | 403 | a keyless loopback request whose `Host` is not this machine, or a write a browser marks as cross-site (`NOTESMCP_ALLOWED_HOSTS` adds hosts) |
 | `csrf_blocked` | 403 | a cookie-bearing browser request without `X-Requested-With: NotesMCP` or a JSON body |

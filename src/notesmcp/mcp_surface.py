@@ -12,14 +12,21 @@ Every tool's schema and description is loaded into every agent session, so the f
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Final
+
+from veloce import Request, Veloce
+from veloce._handler_plan import K_PARAM_MARKER, MK_BODY, build_plan
+from veloce.contrib.mcp.plan_bridge import build_input_schema
 
 from notesmcp.config import Settings
 from notesmcp.core.errors import (
     AdapterError,
+    AlreadyReviewedError,
     BlockedByDependenciesError,
     ConflictError,
     CycleError,
+    HeldByRuleError,
     NotConfiguredError,
     NotFoundError,
     ReadOnlyError,
@@ -27,7 +34,7 @@ from notesmcp.core.errors import (
     ValidationError,
 )
 
-__all__ = ["CORE_TOOLS", "ERROR_CODES", "mcp_mount_options"]
+__all__ = ["CORE_TOOLS", "ERROR_CODES", "install_argument_check", "mcp_mount_options"]
 
 CORE_TOOLS: Final[frozenset[str]] = frozenset(
     {
@@ -69,6 +76,8 @@ ERROR_CODES: Final[dict[str, int]] = {
             ReadOnlyError,
             NotConfiguredError,
             ReviewNotAllowedError,
+            HeldByRuleError,
+            AlreadyReviewedError,
         )
     },
     "not_aggregator": 400,
@@ -79,6 +88,61 @@ ERROR_CODES: Final[dict[str, int]] = {
     "missing_api_key": 401,
     "invalid_api_key": 401,
 }
+
+
+@dataclass(frozen=True, slots=True)
+class _RouteArguments:
+    accepted: frozenset[str]
+    required: tuple[str, ...]
+    has_body: bool
+
+
+def _route_arguments(app: Veloce) -> dict[tuple[str, str], _RouteArguments]:
+    """Accepted argument names per (method, path), as the MCP input schema advertises them."""
+    table: dict[tuple[str, str], _RouteArguments] = {}
+    for method, path, info in app.iter_routes(include_hidden=True):
+        try:
+            plan = info.handler_plan or build_plan(
+                info.handler, path_params=frozenset(info.param_names)
+            )
+            schema = build_input_schema(plan, {}, info.path_template)
+        except TypeError:
+            continue  # variadic handlers have no fixed argument list to check
+        has_body = any(s.kind == K_PARAM_MARKER and s.marker_kind == MK_BODY for s in plan.slots)
+        table[(method, info.path_template or path)] = _RouteArguments(
+            frozenset(schema.get("properties", {})), tuple(schema.get("required", ())), has_body
+        )
+    return table
+
+
+def install_argument_check(app: Veloce) -> None:
+    """Refuse unknown arguments: every MCP tool argument, and every key of a REST JSON body."""
+    table: dict[tuple[str, str], _RouteArguments] = {}
+
+    @app.before_request
+    async def _reject_unknown_arguments(request: Request) -> None:
+        if not table:
+            table.update(_route_arguments(app))
+        route = table.get((request.method, str(request.url_rule or "")))
+        if route is None:
+            return
+        if request.is_mcp:
+            supplied = request._json if isinstance(request._json, dict) else {}
+        elif route.has_body and "json" in (request.headers.get("content-type") or ""):
+            body = await request.json()
+            supplied = body if isinstance(body, dict) else {}
+        else:
+            return
+        missing = [name for name in route.required if name not in supplied]
+        if request.is_mcp and missing:
+            raise ValidationError(field=missing[0], reason="required argument is missing")
+        unknown = sorted(set(supplied) - route.accepted)
+        if unknown:
+            raise ValidationError(
+                field=unknown[0],
+                reason=f"unknown argument {', '.join(unknown)}; accepted: "
+                f"{', '.join(sorted(route.accepted)) or 'none'}",
+            )
 
 
 def mcp_mount_options(settings: Settings) -> dict[str, Any]:
