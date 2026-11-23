@@ -324,29 +324,31 @@ class ViewsCollaborator:
         ]
 
     async def review(self, since: datetime) -> ReviewBuckets:
-        # Each bucket is its own bounded SQL query instead of one 10k-row scan filtered in Python.
-        created = await self._cache.find_item_rows(
-            created_after=since, order_by="created", limit=REVIEW_BUCKET_LIMIT
-        )
-        completed = await self._cache.find_item_rows(
-            done=True, done_after=since, limit=REVIEW_BUCKET_LIMIT
-        )
-        still_open = await self._cache.find_item_rows(
-            is_task=True, done=False, limit=REVIEW_BUCKET_LIMIT
-        )
-        stale = await self._cache.find_item_rows(
-            is_task=True,
-            done=False,
-            updated_before=since,
-            order_by="updated",
-            order="asc",
-            limit=REVIEW_BUCKET_LIMIT,
-        )
+        # Each bucket is its own bounded SQL query instead of one 10k-row scan filtered in Python;
+        # the totals are counted in SQL so they stay exact past the cap.
+        filters: dict[str, dict[str, Any]] = {
+            "created": {"created_after": since},
+            "completed": {"done": True, "done_after": since},
+            "still_open": {"is_task": True, "done": False},
+            "stale": {"is_task": True, "done": False, "updated_before": since},
+        }
+        order: dict[str, dict[str, Any]] = {
+            "created": {"order_by": "created"},
+            "stale": {"order_by": "updated", "order": "asc"},
+        }
+        rows = {
+            name: await self._cache.find_item_rows(
+                **f, **order.get(name, {}), limit=REVIEW_BUCKET_LIMIT
+            )
+            for name, f in filters.items()
+        }
+        totals = {name: await self._cache.count_item_rows(**f) for name, f in filters.items()}
         return ReviewBuckets(
-            created=tuple(row_to_item(r) for r in created),
-            completed=tuple(row_to_item(r) for r in completed),
-            still_open=tuple(row_to_item(r) for r in still_open),
-            stale=tuple(row_to_item(r) for r in stale),
+            created=tuple(row_to_item(r) for r in rows["created"]),
+            completed=tuple(row_to_item(r) for r in rows["completed"]),
+            still_open=tuple(row_to_item(r) for r in rows["still_open"]),
+            stale=tuple(row_to_item(r) for r in rows["stale"]),
+            totals=totals,
         )
 
     async def today(self, *, source: str | None = None) -> TodayBuckets:
@@ -448,12 +450,27 @@ class ViewsCollaborator:
             for e in events
         ]
 
-    async def agent_context(self) -> AgentContext:
+    async def _agent_context_totals(self, today_buckets: TodayBuckets) -> dict[str, int]:
+        """Full size of each briefing bucket before de-duplication and caps."""
+        cutoff = self._clock() - timedelta(days=AGENT_CONTEXT_STALE_MIN_AGE_DAYS)
+        return {
+            "overdue": len(today_buckets.overdue),
+            "due_today": len(today_buckets.due_today),
+            "inbox": await self._cache.count_item_rows(**ItemQuery(no_project=True).row_filters()),
+            "assigned_to_me": await self._cache.count_item_rows(assigned_to_me=True),
+            "stale": await self._cache.count_item_rows(
+                **ItemQuery(is_task=True, done=False, updated_before=cutoff).row_filters()
+            ),
+        }
+
+    async def agent_context(self, *, limit: int | None = None) -> AgentContext:
         """Compose a single LLM-friendly briefing across all sources.
 
         Dedup priority order: overdue > due_today > assigned_to_me > inbox > stale.
         An item that satisfies multiple buckets appears only in the highest-priority one.
-        Returns partial=True if any sub-query failed; the affected bucket is empty.
+        Returns partial=True if any sub-query failed; the affected bucket is empty. ``limit``
+        caps every list bucket (default: the per-bucket caps); ``counts`` are always the full
+        bucket sizes before de-duplication and caps.
         """
         # On-access freshness trigger — non-blocking. The briefing reflects
         # whatever is currently cached; freshly-scheduled syncs land on the
@@ -513,18 +530,35 @@ class ViewsCollaborator:
         def newest_first(items: Iterable[Item]) -> list[Item]:
             return sorted(items, key=lambda i: i.updated_at, reverse=True)
 
-        overdue = take(by_due_asc(today_buckets.overdue), AGENT_CONTEXT_PRIMARY_CAP)
-        due_today = take(by_due_asc(today_buckets.due_today), AGENT_CONTEXT_PRIMARY_CAP)
-        assigned_to_me = take(newest_first(assigned_items), AGENT_CONTEXT_PRIMARY_CAP)
+        def cap(default: int) -> int:
+            return default if limit is None else limit
+
+        overdue = take(by_due_asc(today_buckets.overdue), cap(AGENT_CONTEXT_PRIMARY_CAP))
+        due_today = take(by_due_asc(today_buckets.due_today), cap(AGENT_CONTEXT_PRIMARY_CAP))
+        assigned_to_me = take(newest_first(assigned_items), cap(AGENT_CONTEXT_PRIMARY_CAP))
         # inbox and stale: preserve the order returned by the underlying call.
-        inbox_dedup = take(inbox_items, AGENT_CONTEXT_INBOX_CAP)
-        stale = take(stale_items, AGENT_CONTEXT_STALE_CAP)
+        inbox_dedup = take(inbox_items, cap(AGENT_CONTEXT_INBOX_CAP))
+        stale = take(stale_items, cap(AGENT_CONTEXT_STALE_CAP))
 
         # Reference lists — overlap with the above by design.
         recently_done = tuple(
-            newest_first(today_buckets.recently_done)[:AGENT_CONTEXT_RECENTLY_DONE_CAP]
+            newest_first(today_buckets.recently_done)[: cap(AGENT_CONTEXT_RECENTLY_DONE_CAP)]
         )
-        snoozed_waking_today = tuple(today_buckets.snoozed_waking_today)
+        snoozed_waking_today = tuple(
+            today_buckets.snoozed_waking_today[: cap(len(today_buckets.snoozed_waking_today))]
+        )
+        try:
+            totals = await self._agent_context_totals(today_buckets)
+        except Exception:
+            logger.warning("agent_context_counts_failed", exc_info=True)
+            partial = True
+            totals = {
+                "overdue": len(overdue),
+                "due_today": len(due_today),
+                "inbox": len(inbox_dedup),
+                "assigned_to_me": len(assigned_to_me),
+                "stale": len(stale),
+            }
 
         sources_healthy = sum(1 for c in source_cards if c.health == "green")
         sources_unconfigured = sum(1 for c in source_cards if c.unconfigured)
@@ -533,11 +567,11 @@ class ViewsCollaborator:
         sources_grey = sum(1 for c in source_cards if c.health == "grey")
 
         counts = AgentContextCounts(
-            overdue=len(overdue),
-            due_today=len(due_today),
-            inbox=len(inbox_dedup),
-            assigned_to_me=len(assigned_to_me),
-            stale=len(stale),
+            overdue=totals["overdue"],
+            due_today=totals["due_today"],
+            inbox=totals["inbox"],
+            assigned_to_me=totals["assigned_to_me"],
+            stale=totals["stale"],
             sources_healthy=sources_healthy,
             sources_amber=sources_amber,
             sources_red=sources_red,

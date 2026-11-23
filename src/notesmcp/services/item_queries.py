@@ -6,9 +6,17 @@ from dataclasses import dataclass
 from typing import cast
 
 from notesmcp.core.dates import parse_when
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.ids import TagId, as_project_id
-from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, Item, ItemQuery, Order, OrderBy
+from notesmcp.core.models import (
+    ORDER_BY_COLUMN,
+    ORDER_DIRECTION,
+    Item,
+    ItemQuery,
+    Order,
+    OrderBy,
+    normalize_tag_name,
+)
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.pagination import clip_limit, clip_offset, decode_cursor, encode_cursor
 from notesmcp.services.types import WriteService
@@ -50,6 +58,29 @@ def sort_value(item: Item, order_by: str) -> str:
     return value if isinstance(value, str) else value.isoformat()
 
 
+async def resolve_tag_ids(
+    svc: WriteService, tag_ids: list[str] | None, tags: list[str] | None
+) -> frozenset[TagId]:
+    """Tag ids to filter on, from ids and names; an unknown id or name is ``not_found``."""
+    if not tag_ids and not tags:
+        return frozenset()
+    known = await svc.list_tags()
+    by_id = {str(t.id) for t in known}
+    by_name = {t.name: str(t.id) for t in known}
+    resolved: set[TagId] = set()
+    for tid in tag_ids or ():
+        if tid not in by_id:
+            hint = " (that is a tag name; pass it in tags)" if tid in by_name else ""
+            raise NotFoundError(f"tag not found: {tid}{hint}")
+        resolved.add(TagId(tid))
+    for name in tags or ():
+        found = by_name.get(name) or by_name.get(normalize_tag_name(name))
+        if found is None:
+            raise NotFoundError(f"tag not found: {name!r}")
+        resolved.add(TagId(found))
+    return frozenset(resolved)
+
+
 async def find_items_page(
     svc: WriteService,
     *,
@@ -74,6 +105,7 @@ async def find_items_page(
     created_after: str | None,
     done_after: str | None,
     has_due: bool | None,
+    tags: list[str] | None = None,
 ) -> ItemPage:
     """Validate the filters, run the query and work out the next page."""
     multi_source_only = {
@@ -89,10 +121,13 @@ async def find_items_page(
     offset = clip_offset(offset)
     limit = clip_limit(limit)
     validated_order_by, validated_order = validate_order(order_by, order)
+    if project_id and (project := as_project_id(project_id)) is not None:
+        await svc.get_project(project)  # an unknown project is not_found, not an empty page
+    resolved_tags = await resolve_tag_ids(svc, tag_ids, tags)
     after = decode_cursor(cursor, validated_order_by, validated_order) if cursor else None
     query = ItemQuery(
         project_id=as_project_id(project_id),
-        tag_ids=frozenset(TagId(t) for t in (tag_ids or ())),
+        tag_ids=resolved_tags,
         is_task=is_task,
         done=done,
         due_before=parse_when(due_before, day=svc.local_day, field="due_before")

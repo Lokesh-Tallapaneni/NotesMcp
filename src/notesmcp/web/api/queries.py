@@ -113,38 +113,38 @@ async def inbox(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Weekly review buckets since a date. Returns created, completed, "
-        "still_open, stale — each capped at 500. Per-bucket `truncated` flags "
-        "indicate when the cap hit. `totals` reports the pre-cap size of each "
-        "bucket. If any bucket is truncated, use find_items with the equivalent "
-        "filter and paginate via offset to see the rest."
+        "still_open, stale; each lists at most `limit` items (default and maximum 500). "
+        "Per-bucket `truncated` flags indicate when the list was cut. `totals` is the exact "
+        "size of each bucket. Pass compact=true for short body previews (much smaller). If "
+        "any bucket is truncated, use find_items with the equivalent filter and paginate."
     ),
 )
 @router.post("/review")
 async def review(
     svc: Annotated[WriteService, Depends(get_service)],
     since: str,
+    limit: int = MAX_LIMIT,
+    compact: bool = False,
 ) -> ReviewResponse:
     """Return the review buckets since the given timestamp."""
     when = require_when("since", since, day=svc.local_day)
+    cap = clip_limit(limit)
     b = await svc.review(since=when)
-    cap = MAX_LIMIT
+    buckets = {
+        "created": b.created,
+        "completed": b.completed,
+        "still_open": b.still_open,
+        "stale": b.stale,
+    }
+    totals = b.totals or {name: len(items) for name, items in buckets.items()}
+    shown = {
+        name: [serialize_item(i, compact=compact) for i in items[:cap]]
+        for name, items in buckets.items()
+    }
     return ReviewResponse(
-        created=[serialize_item(i) for i in b.created[:cap]],
-        completed=[serialize_item(i) for i in b.completed[:cap]],
-        still_open=[serialize_item(i) for i in b.still_open[:cap]],
-        stale=[serialize_item(i) for i in b.stale[:cap]],
-        truncated={
-            "created": len(b.created) > cap,
-            "completed": len(b.completed) > cap,
-            "still_open": len(b.still_open) > cap,
-            "stale": len(b.stale) > cap,
-        },
-        totals={
-            "created": len(b.created),
-            "completed": len(b.completed),
-            "still_open": len(b.still_open),
-            "stale": len(b.stale),
-        },
+        **shown,
+        truncated={name: totals[name] > len(shown[name]) for name in buckets},
+        totals=totals,
     )
 
 
@@ -229,7 +229,9 @@ async def recent_activity(
         "page; the cursor stays correct while other sessions add or edit items "
         "(each item is returned exactly once). Extra filters: no_project=true (the inbox), "
         "assigned_to_me, updated_before (stale work), created_after, done_after, "
-        "has_due=false (undated). Pass compact=true to get a short body preview "
+        "has_due=false (undated). tag_ids takes tag ids (list_tags returns them); tags takes "
+        "tag names; an unknown tag or project_id is not_found. Pass compact=true to get a "
+        "short body preview "
         "(body_truncated=true when cut) instead of the full note text — much smaller for "
         "long lists; fetch the full item with get_item. Keep order_by/order identical "
         "between calls. Loop until has_more=false. offset still works but can "
@@ -261,6 +263,7 @@ async def find_items(
     created_after: str | None = None,
     done_after: str | None = None,
     has_due: bool | None = None,
+    tags: list[str] | None = None,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
     page = await find_items_page(
@@ -286,6 +289,7 @@ async def find_items(
         created_after=created_after,
         done_after=done_after,
         has_due=has_due,
+        tags=tags,
     )
     return ItemsListResponse(
         items=[serialize_item(i, compact=compact) for i in page.items],
@@ -485,15 +489,19 @@ async def import_remote(
         "(an overdue assigned-to-me item appears only under overdue). Use as the FIRST call when "
         "answering 'what's on my plate' — saves chaining 5+ tools. Example: user asks "
         "'anything urgent?' → call agent_context, then narrate the overdue + due_today "
-        "buckets and mention the count of assigned_to_me items."
+        "buckets and mention the count of assigned_to_me items. `counts` are the full bucket "
+        "sizes (before de-duplication and caps). Pass limit (1-500) to list fewer items per "
+        "bucket and compact=true for short body previews."
     ),
 )
 async def agent_context(
     svc: Annotated[AggregatorService, Depends(get_aggregator)],
+    limit: Annotated[int | None, Body(None, embed=True)] = None,
+    compact: Annotated[bool, Body(False, embed=True)] = False,
 ) -> AgentContextResponse:
     """One-shot LLM briefing across overdue / due-today / assigned / inbox / stale."""
-    ctx = await svc.agent_context()
-    return serialize_agent_context(ctx)
+    ctx = await svc.agent_context(limit=None if limit is None else clip_limit(limit))
+    return serialize_agent_context(ctx, compact=compact)
 
 
 # HTTP-only.

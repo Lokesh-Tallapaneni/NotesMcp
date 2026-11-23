@@ -18,7 +18,7 @@ from tests.mcp_server._helpers import make_service
 pytestmark = pytest.mark.asyncio
 
 
-_BULK_RESULT_KEYS = {"matched", "applied", "skipped", "skipped_items", "duration_ms"}
+_BULK_RESULT_KEYS = {"matched", "applied", "applied_ids", "skipped", "skipped_items", "duration_ms"}
 
 
 async def _seed_local_task(svc, item_id: str) -> None:

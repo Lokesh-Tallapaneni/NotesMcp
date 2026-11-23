@@ -101,6 +101,7 @@ class BulkResultResponse(BaseModel):
     skipped: int
     skipped_items: list[SkippedItemResponse]
     duration_ms: int
+    applied_ids: list[str] = []
 
 
 class SourceStatusResponse(BaseModel):
@@ -400,6 +401,7 @@ class SourcesListResponse(BaseModel):
 
 
 class TagCountResponse(BaseModel):
+    id: str
     name: str
     item_count: int
 
