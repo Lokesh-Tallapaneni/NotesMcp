@@ -1382,7 +1382,7 @@ class WritesCollaborator:
             row = await self._cache.get_tag_by_name(normalize_tag_name(name))
         if row is None:
             raise NotFoundError(f"tag not found: {name!r}")
-        tag_id = str(row["id"])
+        tag_id, old_name = str(row["id"]), str(row["name"])
         if await self._cache.count_synced_items_with_tag(tag_id):
             raise ValidationError(
                 field="name",
@@ -1390,11 +1390,14 @@ class WritesCollaborator:
             )
         if action == "delete":
             await self._cache.delete_tag(tag_id)
-            await self._log_tag_change(action, tag_id)
+            await self._log_tag_change(action, tag_id, old_name, None)
             return {"action": action, "name": name}
         if not new_name or not new_name.strip():
             raise ValidationError(field="new_name", reason=f"required for action={action}")
         new_name = normalize_tag_name(new_name)
+        if action == "rename" and new_name == old_name:
+            # Names are stored lowercase, so a case-only rename leaves the tag as it is.
+            return {"action": action, "name": name, "new_name": new_name, "changed": False}
         existing = await self._cache.get_tag_by_name(new_name)
         if action == "rename":
             if existing is not None and str(existing["id"]) != tag_id:
@@ -1408,11 +1411,17 @@ class WritesCollaborator:
             await self._cache.merge_tag(tag_id, str(existing["id"]))
         else:
             raise ValidationError(field="action", reason="must be rename, merge or delete")
-        await self._log_tag_change(action, tag_id)
+        await self._log_tag_change(action, tag_id, old_name, new_name)
         return {"action": action, "name": name, "new_name": new_name}
 
-    async def _log_tag_change(self, action: str, tag_id: str) -> None:
-        """One Activity entry for the whole tag change, not one per item that carries the tag."""
+    async def _log_tag_change(
+        self, action: str, tag_id: str, old_name: str, new_name: str | None
+    ) -> None:
+        """One Activity entry for the whole tag change, not one per item that carries the tag.
+
+        The diff names the tag before and after; tag changes are not item edits, so the review
+        queue leaves them out.
+        """
         actor = current_actor()
         await self._cache.record_item_change(
             item_id=f"tag:{tag_id}",
@@ -1421,6 +1430,7 @@ class WritesCollaborator:
             actor_label=actor.label if actor else "system",
             request_id=current_request_id(),
             by_agent=is_agent(actor),
+            diff={"name": [old_name, new_name]},
         )
 
     async def create_tag(self, name: str) -> tuple[Tag, bool]:

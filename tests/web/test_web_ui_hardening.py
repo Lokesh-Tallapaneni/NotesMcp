@@ -164,3 +164,11 @@ def test_ticking_a_checkbox_sends_the_version_it_was_read_at() -> None:
     tick = item[item.index('"/body/task"') :][:400]
     assert "expected_updated_at: v.item.updated_at" in tick
     assert "err.status !== 409" in item[item.index('"/body/task"') :][:700]
+
+
+def test_activity_never_links_a_tag_change_to_an_item_page() -> None:
+    admin = _text(STATIC / "admin.js")
+    assert "function tagChange(e)" in admin and 'href="/tags"' in admin
+    assert "tagChange(e) || " in admin
+    for verb in ("rename_tag", "merge_tag", "delete_tag", "restore_item", "unsnooze"):
+        assert f"{verb}: " in admin, verb

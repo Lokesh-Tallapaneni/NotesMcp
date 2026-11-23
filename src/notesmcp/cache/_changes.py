@@ -14,6 +14,10 @@ from notesmcp.cache._types import IdempotencyRecord
 
 logger = logging.getLogger(__name__)
 
+# Tag renames, merges and deletes are logged (as item_id "tag:<id>") but are not item edits that
+# can be reverted, so the review queue and its count leave them out.
+_NOT_TAG = "item_id NOT LIKE 'tag:%'"
+
 
 class ChangesMixin:
     """Sync checkpoints, the item change log with its review queue, and idempotency keys."""
@@ -93,6 +97,7 @@ class ChangesMixin:
             "SELECT c.*, i.title AS item_title, i.source AS item_source FROM item_changes c "
             "LEFT JOIN items i ON i.id = c.item_id "
             "WHERE c.reviewed_at IS NULL AND c.diff IS NOT NULL AND c.by_agent = 1 "
+            f"AND c.{_NOT_TAG} "
             "ORDER BY c.id DESC LIMIT ?",
             (limit,),
         ) as cur:
@@ -104,7 +109,7 @@ class ChangesMixin:
         cur = await conn.execute(
             "UPDATE item_changes SET reviewed_at = ?, review_state = 'accepted' WHERE id IN ("
             "SELECT id FROM item_changes WHERE reviewed_at IS NULL AND diff IS NOT NULL "
-            "AND by_agent = 1 ORDER BY id DESC LIMIT ?)",
+            f"AND by_agent = 1 AND {_NOT_TAG} ORDER BY id DESC LIMIT ?)",
             (datetime.now(UTC).isoformat(), limit),
         )
         return cur.rowcount
@@ -113,7 +118,7 @@ class ChangesMixin:
         conn = self._require_conn()
         async with conn.execute(
             "SELECT COUNT(*) FROM item_changes WHERE reviewed_at IS NULL AND diff IS NOT NULL "
-            "AND by_agent = 1"
+            f"AND by_agent = 1 AND {_NOT_TAG}"
         ) as cur:
             row = await cur.fetchone()
         return int(row[0]) if row else 0
