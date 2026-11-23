@@ -51,6 +51,7 @@ async def _sync(cache: UnifiedCache, issues: list[dict[str, object]], mock_extra
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )

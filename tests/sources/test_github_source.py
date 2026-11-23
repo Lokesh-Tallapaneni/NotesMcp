@@ -41,6 +41,7 @@ async def test_github_sync_upserts_assigned_to_me(cache: UnifiedCache) -> None:
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
@@ -79,6 +80,7 @@ async def test_github_sync_not_assigned_marks_zero(cache: UnifiedCache) -> None:
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
@@ -97,6 +99,7 @@ async def test_github_sync_emits_repo_project_and_assigns_item(cache: UnifiedCac
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
@@ -133,6 +136,7 @@ async def test_github_sync_extracts_metadata_and_labels(cache: UnifiedCache) -> 
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
@@ -161,6 +165,7 @@ async def test_github_sync_reuses_existing_project_row(cache: UnifiedCache) -> N
     settings.github_owners = "owner"
     src = GitHubSource(cache=cache, settings=settings)
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
