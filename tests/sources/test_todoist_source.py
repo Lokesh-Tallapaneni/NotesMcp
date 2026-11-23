@@ -201,3 +201,52 @@ async def test_todoist_resync_clears_parent_when_task_is_promoted(cache: Unified
     await _sync_items(cache, [parent, {**sub, "parent_id": None}])
     sub_row = await cache.get_item_by_external(source="todoist", external_id="task-2")
     assert sub_row is not None and sub_row["parent_item_id"] is None
+
+
+def _zoned_source(cache: UnifiedCache, zone: str) -> TodoistSource:
+    settings = Settings()
+    settings.todoist_token = "secret_test"
+    settings.todoist_user_id = "user-uuid-1"
+    settings.timezone = zone
+    return TodoistSource(cache=cache, settings=settings)
+
+
+@pytest.mark.parametrize(
+    ("due", "stored"),
+    [
+        ({"date": "2026-07-01", "timezone": None}, "2026-06-30T18:30:00+00:00"),
+        ({"date": "2026-07-01T09:00:00", "timezone": None}, "2026-07-01T03:30:00+00:00"),
+        (
+            {"date": "2026-07-01T09:00:00", "timezone": "America/New_York"},
+            "2026-07-01T13:00:00+00:00",
+        ),
+        (
+            {"date": "2026-07-01T09:00:00Z", "timezone": "Europe/Berlin"},
+            "2026-07-01T09:00:00+00:00",
+        ),
+    ],
+    ids=["date-only", "floating", "floating-in-due-zone", "fixed-utc"],
+)
+@pytest.mark.asyncio
+async def test_todoist_due_is_read_in_its_zone(
+    cache: UnifiedCache, due: dict[str, object], stored: str
+) -> None:
+    src = _zoned_source(cache, "Asia/Kolkata")
+    task = {**_TASK, "due": {**due, "string": "x", "is_recurring": False}}
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([task])))
+        result = await src.sync(since=None, identity="user-uuid-1")
+    assert result.outcome == "ok"
+    rows = await cache.find_item_rows(source="todoist")
+    assert rows[0]["due_at"] == stored
+
+
+@pytest.mark.asyncio
+async def test_todoist_due_with_an_unknown_zone_fails_the_sync(cache: UnifiedCache) -> None:
+    src = _zoned_source(cache, "UTC")
+    task = {**_TASK, "due": {"date": "2026-07-01T09:00:00", "timezone": "Mars/Olympus"}}
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        mock.post("/api/v1/sync").mock(return_value=Response(200, json=_sync_response([task])))
+        result = await src.sync(since=None, identity="user-uuid-1")
+    assert result.outcome == "failed"
+    assert await cache.find_item_rows(source="todoist") == []

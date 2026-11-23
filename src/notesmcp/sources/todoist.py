@@ -18,8 +18,9 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from typing import TYPE_CHECKING, Any, ClassVar
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
@@ -32,6 +33,7 @@ from notesmcp.aggregator.provider import (
     SyncResult,
 )
 from notesmcp.cache.unified import NO_LIMIT, UnifiedCache
+from notesmcp.core.clock import load_zone
 from notesmcp.core.errors import AdapterError, ConfigError, NotFoundError, ValidationError
 from notesmcp.core.ids import new_project_id
 from notesmcp.core.models import SourceName
@@ -97,6 +99,7 @@ class TodoistSource(BaseSource):
         self._cache = cache
         self._settings = settings
         self._user_id = settings.todoist_user_id or ""
+        self._zone = load_zone(settings.timezone)
         self._client = _TodoistClient(
             token=settings.todoist_token or "",
             request_timeout=settings.todoist_request_timeout,
@@ -390,7 +393,7 @@ class TodoistSource(BaseSource):
             is_task=True,
             done=done,
             done_at=done_at,
-            due_at=_due_at(task),
+            due_at=_due_at(task, self._zone),
             project_id=project_id,
             assigned_to_me=assigned,
             created_at=parse_iso(task.get("added_at")),
@@ -496,13 +499,35 @@ def _is_done(task: dict[str, Any]) -> bool:
     return bool(task.get("checked") or task.get("completed_at"))
 
 
-def _due_at(task: dict[str, Any]) -> datetime | None:
-    """The task's due date or time; a date or time with no zone is read as UTC."""
+def _due_at(task: dict[str, Any], zone: ZoneInfo) -> datetime | None:
+    """The task's due instant in UTC.
+
+    A time without an offset is read in the due's own ``timezone`` when Todoist gives one,
+    else in ``zone`` (the server's calendar zone); a date-only due is the start of that day
+    in ``zone``, like any other plain date.
+    """
     due = task.get("due")
-    parsed = parse_iso(due.get("date")) if isinstance(due, dict) else None
-    if parsed is None:
+    raw = due.get("date") if isinstance(due, dict) else None
+    if not isinstance(due, dict) or not isinstance(raw, str) or not raw:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    if len(raw) == 10:
+        return datetime.combine(date.fromisoformat(raw), time(), tzinfo=zone).astimezone(UTC)
+    parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=_due_zone(due, zone))
+    return parsed.astimezone(UTC)
+
+
+def _due_zone(due: dict[str, Any], default: ZoneInfo) -> ZoneInfo:
+    name = due.get("timezone")
+    if not isinstance(name, str) or not name:
+        return default
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as e:
+        raise AdapterError(
+            backend=_BACKEND, message=f"todoist due has an unknown timezone: {name!r}"
+        ) from e
 
 
 def _extract_task_metadata(task: dict[str, Any]) -> dict[str, Any]:
