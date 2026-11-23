@@ -157,3 +157,10 @@ def test_new_item_sends_one_idempotency_key_per_dialog_and_blocks_a_second_submi
     assert "createKey = NM.uniqueKey()" in dialog.split("function open()")[1].split("}")[0]
     assert "if (busy) return;" in dialog
     assert "submit.disabled = true" in dialog and "submit.disabled = false" in dialog
+
+
+def test_ticking_a_checkbox_sends_the_version_it_was_read_at() -> None:
+    item = _text(STATIC / "item.js")
+    tick = item[item.index('"/body/task"') :][:400]
+    assert "expected_updated_at: v.item.updated_at" in tick
+    assert "err.status !== 409" in item[item.index('"/body/task"') :][:700]

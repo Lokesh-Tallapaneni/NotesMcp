@@ -166,3 +166,28 @@ def test_the_item_page_does_not_tell_a_visitor_whether_an_item_exists() -> None:
     unknown = c.get("/item/01NOSUCHITEM000000000000")
     assert known.status_code == unknown.status_code == 200
     assert "private title" not in known.text
+
+
+def _toggle(client: TestClient, item_id: str, **extra: object) -> object:  # noqa: F811
+    return client.post(
+        f"/api/v1/items/{item_id}/body/task",
+        json={"line": 0, "checked": True, **extra},
+        headers={"X-Requested-With": "NotesMCP"},
+    )
+
+
+def test_ticking_a_checkbox_after_someone_else_edited_the_note_is_refused(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = client.post("/api/v1/items", json={"title": "list", "body": "- [ ] one"}).json()
+    client.patch(f"/api/v1/items/{item['id']}", json={"body": "- [ ] new first\n- [ ] one"})
+    r = _toggle(client, item["id"], expected_updated_at=item["updated_at"])
+    assert r.status_code == 409
+    body = client.get(f"/api/v1/items/{item['id']}/view").json()["item"]["body"]
+    assert body == "- [ ] new first\n- [ ] one"
+
+
+def test_ticking_a_checkbox_on_the_version_read_applies(client: TestClient) -> None:  # noqa: F811
+    item = client.post("/api/v1/items", json={"title": "list", "body": "- [ ] one"}).json()
+    r = _toggle(client, item["id"], expected_updated_at=item["updated_at"])
+    assert r.status_code == 200 and r.json()["body"] == "- [x] one"

@@ -236,7 +236,14 @@
     if (cb) {
       var line = parseInt(cb.getAttribute("data-task-line"), 10);
       if (isNaN(line)) line = -1;
-      if (line >= 0) { e.preventDefault(); NM.api("/api/v1/items/" + id + "/body/task", { body: { line: line, checked: !cb.checked } }).then(load).catch(function (err) { $("err").textContent = err.message; }); }
+      if (line >= 0) {
+        e.preventDefault();
+        // The line number is only right for the version shown: a changed note refuses the tick.
+        NM.api("/api/v1/items/" + id + "/body/task", { body: { line: line, checked: !cb.checked, expected_updated_at: v.item.updated_at } }).then(load).catch(function (err) {
+          if (err.status !== 409) { $("err").textContent = err.message; return; }
+          load().then(function () { $("err").textContent = "This note changed since you opened it, so nothing was ticked. It now shows the latest version; tick again if you still want to."; });
+        });
+      }
     }
   });
   load();
