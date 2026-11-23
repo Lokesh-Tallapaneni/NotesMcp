@@ -117,6 +117,12 @@ class SyncCollaborator:
             await self._cache.clear_sync_checkpoints(name)
             await _safe_close(old)
             self._sources[name] = new[name]
+            # New credentials passed their check, so the old error no longer describes the source.
+            last_sync_at, _error = await self._cache.get_source_sync_state(name)
+            await self._cache.set_source_sync_state(
+                name, last_sync_at=last_sync_at, last_error=None
+            )
+            await self._restore_state(name)
             logger.info("rebuilt_source", extra={"source": name})
 
     def stale_secs_for(self, name: str) -> int:
@@ -255,6 +261,7 @@ class SyncCollaborator:
                 note = getattr(source, "note_sync_failure", None)
                 if callable(note):
                     note(f"{type(exc).__name__}: {exc}")
+                await self._persist_state(name)
                 return SyncResult(
                     items_upserted=0,
                     items_deleted=0,
@@ -271,9 +278,29 @@ class SyncCollaborator:
                     "outcome": result.outcome,
                 },
             )
+            await self._persist_state(name)
             if result.outcome == "ok":
                 await self._emit_assigned_delta(name, prior_assigned)
             return result
+
+    async def restore_sync_states(self) -> None:
+        """Give every source the sync outcome persisted before the last restart."""
+        for name in list(self._sources):
+            await self._restore_state(name)
+
+    async def _restore_state(self, name: str) -> None:
+        restore = getattr(self._sources[name], "restore_sync_state", None)
+        if not callable(restore) or not self.is_configured(name):
+            return
+        last_sync_at, last_error = await self._cache.get_source_sync_state(name)
+        if last_sync_at is not None or last_error is not None:
+            restore(last_sync_at=last_sync_at, last_error=last_error)
+
+    async def _persist_state(self, name: str) -> None:
+        status = await self._sources[name].sync_status()
+        await self._cache.set_source_sync_state(
+            name, last_sync_at=status.last_sync_at, last_error=status.last_error
+        )
 
     async def _assigned_external_ids(self, name: str) -> set[str]:
         """Snapshot the set of `external_id`s currently flagged assigned-to-me.

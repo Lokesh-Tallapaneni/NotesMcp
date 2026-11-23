@@ -280,6 +280,8 @@ class AggregatorService:
 
     sync_all = Delegate("_sync", SyncCollaborator.sync_all)
 
+    restore_sync_states = Delegate("_sync", SyncCollaborator.restore_sync_states)
+
     async def rebuild_source(self, name: str) -> None:
         require_scope("admin")
         await self._sync.rebuild_source(name)

@@ -14,6 +14,8 @@ from notesmcp.cache._types import IdempotencyRecord
 
 logger = logging.getLogger(__name__)
 
+_SYNC_STATE_PREFIX = "source_sync_state:"
+
 
 class ChangesMixin:
     """Sync checkpoints, the item change log with its review queue, and idempotency keys."""
@@ -49,6 +51,37 @@ class ChangesMixin:
         conn = self._require_conn()
         await conn.execute(
             "DELETE FROM sync_checkpoints WHERE key = ? OR key LIKE ?", (source, f"{source}:%")
+        )
+
+    async def get_source_sync_state(self, source: str) -> tuple[datetime | None, str | None]:
+        """The last successful sync time and last error recorded for ``source``."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT value FROM app_settings WHERE key = ?", (_SYNC_STATE_PREFIX + source,)
+        ) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            return None, None
+        state = json.loads(row["value"])
+        last = state.get("last_sync_at")
+        return (datetime.fromisoformat(last) if last else None), state.get("last_error")
+
+    async def set_source_sync_state(
+        self, source: str, *, last_sync_at: datetime | None, last_error: str | None
+    ) -> None:
+        """Persist a source's sync outcome so it survives a restart."""
+        conn = self._require_conn()
+        value = json.dumps(
+            {
+                "last_sync_at": last_sync_at.isoformat() if last_sync_at else None,
+                "last_error": last_error,
+            }
+        )
+        await conn.execute(
+            "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+            "updated_at = excluded.updated_at",
+            (_SYNC_STATE_PREFIX + source, value, datetime.now(UTC).isoformat()),
         )
 
     async def record_item_change(

@@ -149,4 +149,5 @@ async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKe
         settings=settings,
         credential_store=credential_store,
     )
+    await svc.restore_sync_states()
     return svc, master_key

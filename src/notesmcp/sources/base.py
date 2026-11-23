@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime
 
 from notesmcp.aggregator.provider import WebhookResult
 
@@ -12,10 +13,16 @@ class BaseSource:
 
     name: str
     _last_error: str | None = None
+    _last_sync_at: datetime | None = None
 
     def note_sync_failure(self, error: str) -> None:
         """Remember an error raised out of ``sync`` so the source shows as failing, not healthy."""
         self._last_error = error
+
+    def restore_sync_state(self, *, last_sync_at: datetime | None, last_error: str | None) -> None:
+        """Take back the sync outcome persisted before a restart."""
+        self._last_sync_at = last_sync_at
+        self._last_error = last_error
 
     async def handle_webhook(
         self,
