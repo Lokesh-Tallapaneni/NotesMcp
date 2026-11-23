@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from veloce import TestClient
 
 from tests.web.conftest import client  # noqa: F401
@@ -222,3 +224,36 @@ def test_syncing_an_unconfigured_source_is_a_clear_400(client: TestClient) -> No
 def test_syncing_the_local_source_still_works(client: TestClient) -> None:  # noqa: F811
     r = client.post(f"{P}/sources/sync-source", json={"name": "local"}, headers=H)
     assert r.status_code == 200
+
+
+# --- an Activity entry for an item that is gone still reads as a title --------------------
+
+
+def test_activity_names_an_item_that_was_deleted_at_the_source(client: TestClient) -> None:  # noqa: F811
+    cache = client.app.state.service.cache
+
+    async def go() -> None:
+        await cache.upsert_item(
+            id="01GONE00000000000000000001", source="github", external_id="o/r#1", title="Doomed"
+        )
+        await cache.record_item_change(
+            item_id="01GONE00000000000000000001",
+            op="mark_done",
+            actor_prefix="local",
+            actor_label="local",
+            request_id=None,
+            by_agent=False,
+        )
+        await cache.remove_items_by_external_id(source="github", external_ids={"o/r#1"})
+
+    asyncio.run(go())
+    events = client.get(f"{P}/activity/feed", headers=H).json()["events"]
+    titles = [e["item_title"] for e in events if e["item_id"] == "01GONE00000000000000000001"]
+    assert titles == ["(deleted item)"]
+
+
+def test_activity_keeps_the_title_of_an_item_that_still_exists(client: TestClient) -> None:  # noqa: F811
+    item = _make(client, "Still here")
+    client.post(f"{P}/items/{item}/done", json={}, headers=H)
+    events = client.get(f"{P}/activity/feed", headers=H).json()["events"]
+    assert "Still here" in [e["item_title"] for e in events if e["item_id"] == item]
