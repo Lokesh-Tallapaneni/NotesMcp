@@ -23,12 +23,25 @@ expect_code() { # description expected curl-args...
   shift 2
   local got
   got="$(curl -sk -o /dev/null -w '%{http_code}' "$@" || true)"
-  if [ "$got" = "$want" ]; then pass "$desc ($got)"; else fail "$desc: wanted $want, got $got"; fi
+  if [ "$got" = "$want" ]; then pass "$desc ($got)"
+  elif [ "$got" = "404" ]; then fail "$desc: unexpected 404 (route missing or moved), wanted $want"
+  else fail "$desc: wanted $want, got $got"; fi
+}
+
+routes_exist() { # base auth-header path...: every route the checks below use must exist.
+  # Sent with a valid key: without one the API gate answers 401 before routing, hiding a 404.
+  local base="$1" auth="$2" path got
+  shift 2
+  for path in "$@"; do
+    got="$(curl -sk -o /dev/null -m 5 -w '%{http_code}' -H "$auth" "$base$path" || true)"
+    # 405 means the route exists but wants another method; 404 means a stale path.
+    if [ "$got" = "404" ]; then fail "route $path answers 404"; else pass "route $path exists ($got)"; fi
+  done
 }
 
 long_poll() { # description url token: a 60 s agent_recv must come back 200, never a proxy 504
   local desc="$1" url="$2" token="$3" out code secs
-  out="$(curl -sk -m 100 -o /dev/null -w '%{http_code} %{time_total}' -X POST     -H "Authorization: Bearer $token" -H 'Content-Type: application/json'     -d '{"wait_secs":60}' "$url/api/agents/recv" || true)"
+  out="$(curl -sk -m 100 -o /dev/null -w '%{http_code} %{time_total}' -X POST     -H "Authorization: Bearer $token" -H 'Content-Type: application/json'     -d '{"wait_secs":60}' "$url/api/v1/agents/recv" || true)"
   code="${out%% *}"
   secs="${out##* }"
   secs="${secs%%.*}"
@@ -75,14 +88,15 @@ for _ in $(seq 1 60); do curl -sf -o /dev/null "http://127.0.0.1:$PORT/healthz" 
 
 BASE="http://127.0.0.1:$PORT"
 AUTH="Authorization: Bearer $TOKEN"
+routes_exist "$BASE" "$AUTH" /healthz /readyz /metrics /api/v1/sources /api/v1/items   /api/v1/sources/sync /api/v1/agents/recv
 expect_code "healthz needs no key" 200 "$BASE/healthz"
 expect_code "readyz needs no key" 200 "$BASE/readyz"
-expect_code "api without a key is rejected" 401 "$BASE/api/sources"
-expect_code "api with a write key" 200 -H "$AUTH" "$BASE/api/sources"
+expect_code "api without a key is rejected" 401 "$BASE/api/v1/sources"
+expect_code "api with a write key" 200 -H "$AUTH" "$BASE/api/v1/sources"
 expect_code "write key can create" 200 -X POST -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"title":"docker smoke"}' "$BASE/api/items"
+  -d '{"title":"docker smoke"}' "$BASE/api/v1/items"
 expect_code "write key cannot sync (admin only)" 403 -X POST -H "$AUTH" \
-  -H 'Content-Type: application/json' -d '{"source":"local"}' "$BASE/api/sync"
+  -H 'Content-Type: application/json' -d '{"source":"local"}' "$BASE/api/v1/sources/sync"
 expect_code "metrics without a key" 401 "$BASE/metrics"
 expect_code "metrics with a key" 200 -H "$AUTH" "$BASE/metrics"
 
@@ -101,7 +115,7 @@ done
 if [ "$HEALTH" = "healthy" ]; then pass "container healthcheck is healthy"; else fail "healthcheck: $HEALTH"; fi
 
 # 3. Restarting with an open event stream must finish quickly.
-(curl -s -N -H "$AUTH" "$BASE/api/events" >/dev/null 2>&1 &)
+(curl -s -N -H "$AUTH" "$BASE/api/v1/events" >/dev/null 2>&1 &)
 sleep 2
 START=$(date +%s)
 docker stop "nm-smoke-$$" >/dev/null
@@ -118,11 +132,11 @@ if [ "${WITH_PROXY:-0}" = "1" ]; then
     # -f: a 502 from Caddy while the app is still starting must not count as ready.
     for _ in $(seq 1 60); do curl -skf -o /dev/null https://localhost/healthz && break; sleep 2; done
     expect_code "via Caddy: healthz" 200 https://localhost/healthz
-    expect_code "via Caddy: no key is rejected" 401 https://localhost/api/sources
+    expect_code "via Caddy: no key is rejected" 401 https://localhost/api/v1/sources
     expect_code "via Caddy: spoofed X-Forwarded-For is still rejected" 401 \
-      -H 'X-Forwarded-For: 127.0.0.1' https://localhost/api/sources
+      -H 'X-Forwarded-For: 127.0.0.1' https://localhost/api/v1/sources
     expect_code "via Caddy: valid key" 200 -H "Authorization: Bearer $PTOKEN" \
-      https://localhost/api/sources
+      https://localhost/api/v1/sources
     if [ "${LONG_POLL:-0}" = "1" ]; then
       long_poll "via Caddy: 60 s agent_recv long-poll" https://localhost "$PTOKEN"
     fi
@@ -151,11 +165,11 @@ if [ "${WITH_NGINX:-0}" = "1" ]; then
   N="https://127.0.0.1:18443"
   curl -skf -o /dev/null "$N/healthz" || { echo "nginx logs:"; docker logs "nm-nginx-$$" 2>&1 | tail -15; }
   expect_code "via nginx: healthz" 200 "$N/healthz"
-  expect_code "via nginx: no key is rejected" 401 "$N/api/sources"
-  expect_code "via nginx: spoofed X-Forwarded-For is still rejected" 401     -H 'X-Forwarded-For: 127.0.0.1' "$N/api/sources"
-  expect_code "via nginx: valid key" 200 -H "Authorization: Bearer $NTOKEN" "$N/api/sources"
+  expect_code "via nginx: no key is rejected" 401 "$N/api/v1/sources"
+  expect_code "via nginx: spoofed X-Forwarded-For is still rejected" 401     -H 'X-Forwarded-For: 127.0.0.1' "$N/api/v1/sources"
+  expect_code "via nginx: valid key" 200 -H "Authorization: Bearer $NTOKEN" "$N/api/v1/sources"
   # timeout ends the stream on purpose (exit 124), so the pipeline's status must not abort the script.
-  SSE="$( { timeout 5 curl -sk -N -H "Authorization: Bearer $NTOKEN" "$N/api/events" || true; } | head -1 | tr -d '')"
+  SSE="$( { timeout 5 curl -sk -N -H "Authorization: Bearer $NTOKEN" "$N/api/v1/events" || true; } | head -1 | tr -d '')"
   if [ "$SSE" = "event: connected" ]; then pass "via nginx: SSE arrives unbuffered"
   else fail "via nginx: SSE first line was '$SSE'"; fi
   if [ "${LONG_POLL:-0}" = "1" ]; then

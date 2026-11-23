@@ -2,7 +2,7 @@
 	encode zstd gzip
 
 	reverse_proxy notesmcp:8765 {
-		# agent_recv can block for 60 s and /api/events is a long-lived stream: never buffer
+		# agent_recv can block for 60 s and /api/v1/events is a long-lived stream: never buffer
 		# or time out below those.
 		flush_interval -1
 		transport http {
