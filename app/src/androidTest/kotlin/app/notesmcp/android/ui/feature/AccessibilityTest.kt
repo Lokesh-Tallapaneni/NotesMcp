@@ -4,9 +4,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -92,5 +95,16 @@ class AccessibilityTest {
         rule.onNodeWithText("Archive", useUnmergedTree = true).performClick()
         assertEquals(1, explained)
         assertEquals(0, pressed)
+    }
+
+    @Test
+    fun aDimmedControlIsOneNamedTargetForAScreenReader() {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                Guarded(available = false, onTapUnavailable = {}) { AppButton("Archive", {}, enabled = false) }
+            }
+        }
+        rule.onAllNodes(hasClickAction()).assertCountEquals(1)
+        rule.onNode(hasClickAction()).assert(hasText("Archive"))
     }
 }

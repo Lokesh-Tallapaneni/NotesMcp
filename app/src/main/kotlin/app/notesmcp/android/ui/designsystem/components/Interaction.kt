@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -20,8 +21,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
@@ -30,6 +33,12 @@ import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
 private const val DISABLED_ALPHA = 0.5f
+
+/** What a dimmed control tells a screen reader: why it is off and what a double tap does instead. */
+class UnavailableGuard(val reason: String, val explainLabel: String, val onTap: () -> Unit)
+
+/** Set around a control that is dimmed because the action is not available; the control's own node carries it. */
+val LocalUnavailableGuard = compositionLocalOf<UnavailableGuard?> { null }
 
 /** Pressed state of an interaction source as Compose state. */
 @Composable
@@ -73,6 +82,8 @@ fun TouchTarget(
     showFocusRing: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val guard = LocalUnavailableGuard.current
+    val usable = enabled && guard == null
     Box(
         modifier = modifier
             .heightIn(min = Sizes.touchTarget)
@@ -81,14 +92,21 @@ fun TouchTarget(
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
-                enabled = enabled,
+                enabled = usable,
                 role = role,
                 onClick = onClick,
                 onLongClick = onLongClick,
                 onLongClickLabel = onLongClickLabel
             )
             .semantics {
-                if (!enabled) disabled()
+                if (!usable) disabled()
+                if (guard != null) {
+                    stateDescription = guard.reason
+                    onClick(label = guard.explainLabel) {
+                        guard.onTap()
+                        true
+                    }
+                }
                 toggleState?.let { toggleableState = it }
                 selected?.let { this.selected = it }
                 description?.let { contentDescription = it }
