@@ -447,3 +447,84 @@ async def test_burst_send_cursor_sees_every_message(cache) -> None:
         got.extend(m.id for m in batch)
         cursor = batch[-1].id
     assert got == sent_ids
+
+
+async def _pair(cache: UnifiedCache) -> None:
+    await register(cache, prefix="claude", display_name="Claude")
+    await register(cache, prefix="codex", display_name="Codex")
+
+
+@pytest.mark.asyncio
+async def test_recv_without_a_cursor_skips_acked_messages(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await _pair(cache)
+    first = await send(cache, wake, from_prefix="claude", to_prefix="codex", body="one")
+    await ack(cache, prefix="codex", message_id=first.id)
+    second = await send(cache, wake, from_prefix="claude", to_prefix="codex", body="two")
+    inbox = await recv(cache, wake, recipient_prefix="codex", wait_secs=0)
+    assert [m.id for m in inbox] == [second.id]
+
+
+@pytest.mark.asyncio
+async def test_recv_with_a_cursor_still_returns_history_after_it(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await _pair(cache)
+    first = await send(cache, wake, from_prefix="claude", to_prefix="codex", body="one")
+    second = await send(cache, wake, from_prefix="claude", to_prefix="codex", body="two")
+    await ack(cache, prefix="codex", message_id=second.id)
+    inbox = await recv(
+        cache, wake, recipient_prefix="codex", after_message_id=first.id, wait_secs=0
+    )
+    assert [m.id for m in inbox] == [second.id]
+
+
+@pytest.mark.asyncio
+async def test_recv_blocks_when_only_acked_messages_exist(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await _pair(cache)
+    old = await send(cache, wake, from_prefix="claude", to_prefix="codex", body="old")
+    await ack(cache, prefix="codex", message_id=old.id)
+    started = time.monotonic()
+    inbox = await recv(cache, wake, recipient_prefix="codex", wait_secs=1)
+    assert inbox == [] and time.monotonic() - started >= 0.9
+
+
+async def _revoked_key(cache: UnifiedCache) -> str:
+    from notesmcp.security import api_keys as ak
+
+    minted = await ak.mint(cache, label="gone", scope="write")
+    await register(cache, prefix=minted.prefix, display_name="Gone")
+    await ak.revoke(cache, prefix=minted.prefix)
+    return minted.prefix
+
+
+@pytest.mark.asyncio
+async def test_a_revoked_agent_is_hidden_and_unreachable(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    await _pair(cache)
+    gone = await _revoked_key(cache)
+    assert gone not in {a.prefix for a in await list_agents(cache)}
+    assert {"claude", "codex"} <= {a.prefix for a in await list_agents(cache)}
+    with pytest.raises(NotFoundError):
+        await send(cache, wake, from_prefix="claude", to_prefix=gone, body="hi")
+    await send(cache, wake, from_prefix="claude", to_prefix="codex", body="still fine")
+
+
+@pytest.mark.asyncio
+async def test_an_open_long_poll_ends_when_its_key_is_revoked(
+    cache: UnifiedCache, wake: WakeRegistry
+) -> None:
+    from notesmcp.security import api_keys as ak
+
+    minted = await ak.mint(cache, label="poller", scope="write")
+    await register(cache, prefix=minted.prefix, display_name="Poller")
+    started = time.monotonic()
+    poll = asyncio.create_task(recv(cache, wake, recipient_prefix=minted.prefix, wait_secs=30))
+    await asyncio.sleep(0.2)
+    await ak.revoke(cache, prefix=minted.prefix)
+    assert await asyncio.wait_for(poll, timeout=5) == []
+    assert time.monotonic() - started < 5

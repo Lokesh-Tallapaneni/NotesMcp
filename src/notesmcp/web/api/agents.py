@@ -44,7 +44,7 @@ from notesmcp.agents.messaging import (
 )
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
-from notesmcp.security.scope import current_actor, is_agent
+from notesmcp.security.scope import current_actor, is_agent, require_scope
 from notesmcp.services import agents as service
 from notesmcp.web.deps import (
     get_aggregator,
@@ -118,7 +118,8 @@ async def agent_register(
         "to_prefix is their API-key prefix from `agent_list_agents`. Optional "
         "reply_to threads onto a prior message. The recipient must have "
         "registered first. Message is persisted (survives server restarts) and "
-        "the recipient's wait-loop is signalled in-process. Body is text, "
+        "the recipient's wait-loop is signalled in-process. A recipient whose API key "
+        "was revoked or expired is refused with not_found. Body is text, "
         "capped at 64 KiB. If you don't see the agent you want, call "
         "`agent_list_agents` again — peers come and go."
     ),
@@ -180,6 +181,7 @@ async def agent_broadcast(
     body: Annotated[str, Body(embed=True)],
 ) -> AgentBroadcastResponse:
     """Fan one message out to every peer."""
+    require_scope("write")  # also when there is no peer to send to
     if not body.strip():
         raise ValidationError(field="body", reason="message body must be non-empty")
     cache, wake = get_cache_and_wake(request)
@@ -210,13 +212,15 @@ async def agent_broadcast(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Receive messages from other agents OR BLOCK waiting for one. "
-        "wait_secs=0 returns any pending messages immediately (poll). "
+        "Without after_message_id it returns only messages you have not acked yet; with "
+        "after_message_id (the cursor: pass next_cursor from the last call) it returns every "
+        "message after that id, acked or not. wait_secs=0 returns immediately (poll). "
         "wait_secs>0 BLOCKS this tool call up to that many seconds (cap 60s) "
-        "until a new message arrives — use this to wait for another agent's "
+        "until a matching message arrives — use this to wait for another agent's "
         "reply synchronously. from_prefix filters to one specific agent's "
-        "messages. after_message_id is the cursor: pass the last id you "
-        "saw to skip rows. Returning [] after a timeout is NORMAL (just "
-        "means no one wrote to you in that window) — re-call to keep waiting."
+        "messages. Returning [] after a timeout is NORMAL (just "
+        "means no one wrote to you in that window) — re-call to keep waiting. "
+        "It also returns [] early when your API key is revoked."
     ),
 )
 async def agent_recv(
@@ -268,7 +272,8 @@ async def agent_ack(
     "/list",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "DISCOVER PEERS — list every AI agent currently registered on this "
+        "DISCOVER PEERS — list every AI agent registered on this server whose API key "
+        "still works (revoked and expired keys are hidden) on this "
         "NotesMCP server, ordered by most-recently-seen first. Use this to "
         "find out who you can talk to (other Claudes, GPT/Codex instances, "
         "automated reviewers, etc.). Each row: `prefix` (use as to_prefix "

@@ -136,6 +136,26 @@ async def _agent_exists(cache: UnifiedCache, prefix: str) -> bool:
         return (await cur.fetchone()) is not None
 
 
+# Prefixes whose API key no longer authenticates (revoked or expired).
+_DEAD_KEYS_SQL = (
+    "SELECT prefix FROM api_keys WHERE revoked_at IS NOT NULL "
+    "OR (expires_at IS NOT NULL AND expires_at <= ?)"
+)
+# How often an open long-poll re-checks that its own key still works.
+_REVOCATION_CHECK_SECS = 2.0
+
+
+async def is_key_dead(cache: UnifiedCache, prefix: str) -> bool:
+    """Whether ``prefix`` belongs to a revoked or expired API key."""
+    async with (
+        cache.connect() as conn,
+        conn.execute(
+            f"SELECT 1 FROM ({_DEAD_KEYS_SQL}) WHERE prefix = ? LIMIT 1", (_now_iso(), prefix)
+        ) as cur,
+    ):
+        return (await cur.fetchone()) is not None
+
+
 async def _count_unacked_for_pair(cache: UnifiedCache, *, to_prefix: str, from_prefix: str) -> int:
     """Count unacked messages from one sender to one recipient — used for backpressure."""
     async with (
@@ -183,6 +203,8 @@ async def send(
             reason=f"message_too_large: that message is too large (limit {MAX_BODY_BYTES} bytes).",
         )
 
+    if await is_key_dead(cache, to_prefix):
+        raise NotFoundError(f"agent {to_prefix!r} is gone: its API key was revoked or expired")
     if not await _agent_exists(cache, to_prefix):
         raise ValidationError(
             field="to_prefix",
@@ -277,6 +299,8 @@ async def _select_inbox(
     if after_message_id is not None:
         sql.append("AND id > ?")
         params.append(after_message_id)
+    else:
+        sql.append("AND acked_at IS NULL")  # without a cursor, only what is still to be handled
     sql.append("ORDER BY id ASC LIMIT ?")
     params.append(limit)
     async with (
@@ -310,10 +334,12 @@ async def recv(
 ) -> list[Message]:
     """Fetch (or wait for) inbox messages for ``recipient_prefix``.
 
-    ``wait_secs == 0`` → poll-only, returns immediately.
-    ``wait_secs > 0`` → if the DB has nothing new, await the recipient's
-    wake event with that timeout; on wake or timeout, re-query and return.
-    Returning ``[]`` after a timeout is a normal outcome, not an error.
+    Without ``after_message_id`` only unacked messages are returned; with it, every message
+    after that id. ``wait_secs == 0`` → poll-only, returns immediately.
+    ``wait_secs > 0`` → if nothing matches, block until a matching message arrives or the
+    time runs out. Returning
+    ``[]`` after a timeout is a normal outcome, not an error; so is ``[]`` when the
+    recipient's own API key is revoked during the wait, which ends the poll early.
     """
     if not recipient_prefix:
         raise ValidationError(field="recipient_prefix", reason="recipient prefix must be non-empty")
@@ -340,20 +366,35 @@ async def recv(
     if rows or wait_secs == 0:
         return rows
 
-    try:
-        async with wake.waiting(recipient_prefix) as event:
-            await asyncio.wait_for(event.wait(), timeout=wait_secs)
-    except TimeoutError:
-        return []
-    # Re-read after wake; concurrent sends between wake and select are fine
-    # because we filter by `id > after_message_id` (and limit by `to_prefix`).
-    return await _select_inbox(
-        cache,
-        recipient_prefix=recipient_prefix,
-        from_prefix=from_prefix,
-        after_message_id=after_message_id,
-        limit=limit,
-    )
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + wait_secs
+    async with wake.waiting(recipient_prefix) as event:
+        while (remaining := deadline - loop.time()) > 0:
+            # Re-read under the registered waiter so a send between select and wait is not lost.
+            rows = await _select_inbox(
+                cache,
+                recipient_prefix=recipient_prefix,
+                from_prefix=from_prefix,
+                after_message_id=after_message_id,
+                limit=limit,
+            )
+            if rows:
+                return rows
+            if await is_key_dead(cache, recipient_prefix):
+                return []
+            try:
+                await asyncio.wait_for(event.wait(), timeout=min(remaining, _REVOCATION_CHECK_SECS))
+            except TimeoutError:
+                continue
+            # Woken (a send, or shutdown): answer with whatever is there now.
+            return await _select_inbox(
+                cache,
+                recipient_prefix=recipient_prefix,
+                from_prefix=from_prefix,
+                after_message_id=after_message_id,
+                limit=limit,
+            )
+    return []
 
 
 @requires_scope("write")
@@ -466,12 +507,13 @@ async def drain_inbox(
 
 
 async def list_agents(cache: UnifiedCache) -> list[Agent]:
-    """Return every registered agent ordered by most-recently-seen first."""
+    """Every registered agent whose key still works, most-recently-seen first."""
     async with (
         cache.connect() as conn,
         conn.execute(
-            "SELECT prefix, display_name, registered_at, last_seen_at "
-            "FROM agents ORDER BY last_seen_at DESC"
+            "SELECT prefix, display_name, registered_at, last_seen_at FROM agents "
+            f"WHERE prefix NOT IN ({_DEAD_KEYS_SQL}) ORDER BY last_seen_at DESC",
+            (_now_iso(),),
         ) as cur,
     ):
         rows = [dict(row) async for row in cur]
