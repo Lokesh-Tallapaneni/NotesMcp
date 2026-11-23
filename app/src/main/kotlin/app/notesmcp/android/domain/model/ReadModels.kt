@@ -196,7 +196,10 @@ sealed interface JumpTarget {
 data class SearchResults(val items: List<NoteSummary>, val jump: List<PaletteEntry>, val fromSavedData: Boolean)
 
 /** What the Inbox merges: agent changes to review, sources needing attention, and due or woken tasks. */
-data class InboxContent(val changes: List<ChangeEntry>, val sources: List<SourceSummary>, val due: List<TaskSummary>)
+data class InboxContent(val changes: List<ChangeEntry>, val sources: List<SourceSummary>, val due: List<TaskSummary>) {
+    /** Every row of the list: the "All" tab and the Inbox badge both show this one number. */
+    val total: Int get() = changes.size + sources.size + due.size
+}
 
 enum class InboxTab { ALL, CHANGES, SOURCES, DUE }
 

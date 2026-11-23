@@ -62,7 +62,7 @@ fun InboxRoute(
 
 private fun LazyListScope.inboxTabs(content: InboxContent, selected: InboxTab, onTab: (InboxTab) -> Unit) {
     item(key = "tabs", contentType = "tabs") {
-        val all = content.changes.size + content.sources.size + content.due.size
+        val all = content.total
         TabStrip(
             tabs = listOf(
                 TabItem(InboxTab.ALL.name, stringResource(R.string.inbox_tab_all), all),

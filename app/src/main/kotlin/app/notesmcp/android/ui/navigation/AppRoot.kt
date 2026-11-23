@@ -35,7 +35,9 @@ import app.notesmcp.android.di.settingsFactory
 import app.notesmcp.android.di.tasksFactory
 import app.notesmcp.android.di.todayFactory
 import app.notesmcp.android.domain.model.Account
+import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.JumpTarget
+import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.LocalQuickAdd
@@ -144,6 +146,10 @@ private fun Shell(
     }
     val stack = stackText.lines().mapNotNull(DetailRoute::decode)
     val counts by container.countsRepository.observe().collectAsStateWithLifecycle(initialValue = null)
+    val inbox = remember(container) { container.readRepository.inboxContent(container.todayRepository.asResource()) }
+    val inboxList by inbox.observe().collectAsStateWithLifecycle(initialValue = null)
+    // The server's count moving means the list is behind: read it again, so the badge (from the list) follows.
+    LaunchedEffect(counts?.inbox, counts?.sourcesAttention) { if (counts != null) inbox.refresh() }
     val connection by container.connectivityMonitor.state.collectAsStateWithLifecycle()
 
     fun open(route: DetailRoute) {
@@ -175,7 +181,7 @@ private fun Shell(
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone)
     ) {
         AppShell(
-            state = ShellState(destination, counts, connection, keyRejected),
+            state = ShellState(destination, inboxBadge(counts, inboxList?.value), connection, keyRejected),
             onSelect = ::select,
             onSignIn = onSignIn,
             modifier = modifier,
@@ -226,6 +232,13 @@ private fun QuickAdd(container: AppContainer, scope: String, session: Int, visib
 }
 
 private const val MAX_SHARED_TEXT = 2000
+
+/**
+ * The Inbox badge counts the rows the Inbox list shows, so the two always agree. Until the list has been read
+ * once there is nothing to count, and the server's figure stands in.
+ */
+internal fun inboxBadge(counts: NavCounts?, list: InboxContent?): NavCounts? =
+    if (counts == null || list == null) counts else counts.copy(inbox = list.total)
 
 /** Text shared into the app opens quick add only when the key may create things. */
 internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite
