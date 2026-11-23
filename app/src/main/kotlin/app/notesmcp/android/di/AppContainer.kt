@@ -13,6 +13,7 @@ import app.notesmcp.android.core.secure.SecureStore
 import app.notesmcp.android.core.settings.AppSettings
 import app.notesmcp.android.core.settings.SharedPrefsSettings
 import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.core.time.ServerTimeClock
 import app.notesmcp.android.core.time.SystemAppClock
 import app.notesmcp.android.core.time.UuidIdGenerator
 import app.notesmcp.android.data.local.AppDatabase
@@ -81,8 +82,20 @@ class AppContainer(context: Context) {
     private val database: AppDatabase by lazy { AppDatabase.open(context) }
     private val http = createHttpClient()
 
+    /** Measures the outbox's resend window on the server's clock, so a phone clock set wrong cannot stretch it. */
+    private val serverTime = ServerTimeClock(clock)
+
     private val notesApi: NotesApi by lazy {
-        NotesApi(ApiClient(http, SessionConnection(secureStore), dispatchers, RateGate(clock), connectivity))
+        NotesApi(
+            ApiClient(
+                http,
+                SessionConnection(secureStore),
+                dispatchers,
+                RateGate(clock),
+                connectivity,
+                serverTime = serverTime
+            )
+        )
     }
 
     val connectivity: DefaultConnectivityMonitor = DefaultConnectivityMonitor(
@@ -160,7 +173,7 @@ class AppContainer(context: Context) {
             api = notesApi,
             outbox = database.outboxDao(),
             items = database.itemDao(),
-            clock = clock,
+            clock = serverTime,
             json = ApiClient.defaultJson,
             onUnauthorized = { sessionRepository.markKeyRejected() },
             afterItemSent = { refreshAfterSend() },

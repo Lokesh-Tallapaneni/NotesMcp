@@ -4,6 +4,7 @@ import app.notesmcp.android.core.connectivity.RequestObserver
 import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.time.ServerTimeClock
 import app.notesmcp.android.core.time.SystemAppClock
 import java.io.IOException
 import kotlin.coroutines.resume
@@ -42,7 +43,8 @@ class ApiClient(
     private val dispatchers: AppDispatchers,
     private val gate: RateGate = RateGate(SystemAppClock),
     private val observer: RequestObserver = RequestObserver.None,
-    private val json: Json = defaultJson
+    private val json: Json = defaultJson,
+    private val serverTime: ServerTimeClock? = null
 ) {
     suspend fun <T> get(
         path: String,
@@ -95,7 +97,10 @@ class ApiClient(
         val waiting = if (exemptFromLimit) 0L else gate.remainingSeconds()
         if (waiting > 0) return@withContext AppResult.Failure(AppError.RateLimited(waiting))
         val result = try {
-            http.newCall(build(base)).await().use { response -> decode(response, strategy) }
+            http.newCall(build(base)).await().use { response ->
+                response.headers.getDate("Date")?.let { serverTime?.heard(it.toInstant()) }
+                decode(response, strategy)
+            }
         } catch (e: IOException) {
             AppResult.Failure(ErrorMapper.fromException(e))
         }

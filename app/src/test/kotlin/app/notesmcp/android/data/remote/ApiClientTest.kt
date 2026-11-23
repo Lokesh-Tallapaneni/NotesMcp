@@ -5,6 +5,8 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.core.result.getOrNull
+import app.notesmcp.android.core.time.ServerTimeClock
+import java.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
@@ -122,5 +124,33 @@ class ApiClientTest {
         val result = NotesApi(ApiClient(OkHttpClient(), noServer, dispatchers)).today()
         assertTrue(result is AppResult.Failure)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `the server's Date header sets the server clock`() = runTest {
+        val serverTime = ServerTimeClock { Instant.parse("2026-11-24T10:00:00Z") }
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = key
+        }
+        val timed = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers, serverTime = serverTime))
+        enqueue(200, """{"status":"ok"}""", "Date" to "Tue, 24 Nov 2026 12:00:00 GMT")
+        timed.health()
+        assertEquals(Instant.parse("2026-11-24T12:00:00Z"), serverTime.now())
+    }
+
+    @Test
+    fun `an answer without a Date header leaves the phone's clock`() = runTest {
+        val serverTime = ServerTimeClock { Instant.parse("2026-11-24T10:00:00Z") }
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = key
+        }
+        val timed = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers, serverTime = serverTime))
+        enqueue(200, """{"status":"ok"}""")
+        timed.health()
+        assertEquals(Instant.parse("2026-11-24T10:00:00Z"), serverTime.now())
     }
 }
