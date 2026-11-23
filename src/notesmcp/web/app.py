@@ -32,7 +32,11 @@ from veloce.observability import instrument_access_log
 from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.credentials.master_key import MasterKey
-from notesmcp.security.api_key_middleware import build_api_key_gate, rate_limit_key
+from notesmcp.security.api_key_middleware import (
+    build_api_key_gate,
+    is_loopback_peer,
+    rate_limit_key,
+)
 from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.services.sources import source_state
@@ -143,6 +147,14 @@ _TEMPLATES_DIR = Path(__file__).parent / "templates"
 _STATIC_DIR = Path(__file__).parent / "static"
 
 
+def _may_see_key_details(request: Any) -> bool:
+    if request is None:
+        return False
+    if is_loopback_peer(request.client, request.headers):
+        return True
+    return bool(getattr(request.state, "signed_in", False))
+
+
 class _AppStateTemplates(Jinja2Templates):
     """Jinja2Templates that auto-injects master_key context from ``app.state``.
 
@@ -165,15 +177,16 @@ class _AppStateTemplates(Jinja2Templates):
         media_type: str | None = None,
         background: Any = None,
     ) -> Response:
-        mk = self._app.state.get("master_key")
-        context.setdefault("master_key_source", getattr(mk, "source", None))
-        context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
         # Templates get ``request``/``csp_nonce`` from Veloce 0.14+; the CSRF
         # path still needs the current request. Fall back to the ``request``
         # proxy so handlers do not have to thread it through explicitly.
         request = context.get("request")
         if request is None and has_request_context():
             request = current_request
+        # The key's origin and file path are shown only to the owner: this machine or a session.
+        mk = self._app.state.get("master_key") if _may_see_key_details(request) else None
+        context.setdefault("master_key_source", getattr(mk, "source", None))
+        context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
         if request is not None and "csrf_token" not in context:
             from notesmcp.web.pages.settings import current_csrf_token
 

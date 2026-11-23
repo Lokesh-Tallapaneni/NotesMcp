@@ -39,9 +39,9 @@ def test_rendered_checkboxes_carry_their_source_line() -> None:
     assert 'data-task-line="0"' in html and 'data-task-line="1"' in html
 
 
-def test_unknown_item_is_404_for_page_and_view() -> None:
+def test_unknown_item_is_a_shell_page_and_a_404_from_the_view() -> None:
     _, c = _single_backend()
-    assert c.get("/item/01NOSUCHITEM000000000000").status_code == 404
+    assert c.get("/item/01NOSUCHITEM000000000000").status_code == 200
     assert c.get("/api/v1/items/01NOSUCHITEM000000000000/view").status_code == 404
 
 
@@ -157,3 +157,12 @@ def test_item_view_lists_remote_attachments_from_the_stored_payload(client: Test
     assert [a["name"] for a in view["remote_attachments"]] == ["flow.png"]
     plain = client.post("/api/v1/items", json={"title": "Local"}).json()["id"]
     assert client.get(f"/api/v1/items/{plain}/view").json()["remote_attachments"] == []
+
+
+def test_the_item_page_does_not_tell_a_visitor_whether_an_item_exists() -> None:
+    svc, c = _single_backend()
+    item = asyncio.run(svc.add_item(title="private title"))
+    known = c.get(f"/item/{item.id}")
+    unknown = c.get("/item/01NOSUCHITEM000000000000")
+    assert known.status_code == unknown.status_code == 200
+    assert "private title" not in known.text

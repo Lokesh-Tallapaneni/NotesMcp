@@ -234,6 +234,8 @@ def build_gate(store: AppSettingsStore) -> Gate:
         except SessionExpired as exc:
             return session_expired_response(exc)
 
+        # Pages read this to decide what a signed-out visitor may see (the auto-key banner).
+        request.state.signed_in = await has_valid_session(request)
         return await call_next(request)
 
     return gate

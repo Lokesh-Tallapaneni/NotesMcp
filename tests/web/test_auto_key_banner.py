@@ -61,3 +61,32 @@ def test_no_banner_when_master_key_not_set() -> None:
     r = client.get("/today")
     assert r.status_code == 200
     assert "auto-key-banner" not in r.text
+
+
+def _remote(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
+    from notesmcp.web import app as web_app
+
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "x" * 43)
+    monkeypatch.setattr(web_app, "is_loopback_peer", lambda _client, _headers: False)
+    return _client_with_auto_master_key(tmp_path)
+
+
+def test_a_signed_out_visitor_from_another_machine_sees_no_banner_or_key_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    r = _remote(monkeypatch, tmp_path).get("/today")
+    assert r.status_code == 200
+    assert "auto-key-banner" not in r.text
+    assert "master.key" not in r.text
+
+
+def test_a_signed_in_owner_on_another_machine_sees_the_banner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _remote(monkeypatch, tmp_path)
+    login = client.post(
+        "/settings/login", data={"passphrase": "x" * 43, "next": "/"}, follow_redirects=False
+    )
+    assert login.status_code == 303
+    r = client.get("/today")
+    assert "auto-key-banner" in r.text and "master.key" in r.text
