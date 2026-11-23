@@ -39,6 +39,7 @@ import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
@@ -153,7 +154,10 @@ private fun Shell(
     }
 
     val openQuickAdd: (() -> Unit)? = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
-    CompositionLocalProvider(LocalQuickAdd provides openQuickAdd) {
+    CompositionLocalProvider(
+        LocalQuickAdd provides openQuickAdd,
+        LocalServerZone provides ServerDay.zoneOf(account.serverTimezone)
+    ) {
         AppShell(
             state = ShellState(destination, counts, connection, keyRejected),
             onSelect = ::select,

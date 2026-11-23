@@ -51,7 +51,7 @@ fun TaskSummary.toRowContent(): RowContent {
         if (status == TaskStatus.OVERDUE && daysOverdue > 0) {
             add(pluralStringResource(R.plurals.row_overdue_days, daysOverdue, daysOverdue))
         } else {
-            dueDay(dueAt)?.let {
+            dueDay(dueAt, LocalServerZone.current)?.let {
                 add(stringResource(R.string.row_due, DateTimeFormatter.ofPattern("MMM d", locale).format(it)))
             }
         }

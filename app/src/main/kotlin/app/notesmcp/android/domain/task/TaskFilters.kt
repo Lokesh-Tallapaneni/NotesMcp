@@ -4,6 +4,7 @@ import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Locale
 
 /** The tabs of the Tasks screen (spec 9.3). [wire] is the name a saved view stores. */
@@ -40,38 +41,47 @@ data class TaskListLimits(val doneTotal: Int, val truncated: Boolean)
 
 /** Tab, text and count rules for the Tasks screen. Pure, so every rule is unit tested. */
 object TaskFilters {
-    /** Tasks for [query]. Done tasks follow the open ones, and only appear on All open with Show done on. */
-    fun apply(tasks: List<TaskSummary>, query: TaskQuery, today: LocalDate): List<TaskSummary> {
+    /**
+     * Tasks for [query]. Done tasks follow the open ones, and only appear on All open with Show done on. Due days are
+     * read in [zone], the server's, like [today].
+     */
+    fun apply(tasks: List<TaskSummary>, query: TaskQuery, today: LocalDate, zone: ZoneId? = null): List<TaskSummary> {
         val tokens = tokensOf(query.text)
         val matching = tasks.filter {
-            inTab(it, query.tab, today, query.showDone) &&
+            inTab(it, query.tab, today, query.showDone, zone) &&
                 matches(it, tokens) &&
                 (!query.mine || it.assignedToMe)
         }
-        return ordered(matching, query.order).sortedBy { it.done }
+        return ordered(matching, query.order, zone).sortedBy { it.done }
     }
 
-    private fun ordered(tasks: List<TaskSummary>, order: TaskOrder): List<TaskSummary> = when (order) {
+    private fun ordered(tasks: List<TaskSummary>, order: TaskOrder, zone: ZoneId?): List<TaskSummary> = when (order) {
         TaskOrder.DEFAULT -> tasks
-        TaskOrder.DUE -> tasks.sortedWith(compareBy(nullsLast()) { dueDay(it.dueAt) })
+        TaskOrder.DUE -> tasks.sortedWith(compareBy(nullsLast()) { dueDay(it.dueAt, zone) })
         TaskOrder.PRIORITY -> tasks.sortedWith(compareBy(nullsLast()) { it.priority?.ordinal })
         TaskOrder.TITLE -> tasks.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
 
     /** How many open tasks each tab holds, ignoring the text filter, so counts do not jump while typing. */
-    fun tabCounts(tasks: List<TaskSummary>, today: LocalDate): Map<TaskTab, Int> =
-        TaskTab.entries.associateWith { tab -> tasks.count { inTab(it, tab, today, includeDone = false) } }
+    fun tabCounts(tasks: List<TaskSummary>, today: LocalDate, zone: ZoneId? = null): Map<TaskTab, Int> =
+        TaskTab.entries.associateWith { tab -> tasks.count { inTab(it, tab, today, includeDone = false, zone) } }
 
     /** The done count comes from the server's total when known: the list may hold only some of the done tasks. */
     fun totals(tasks: List<TaskSummary>, limits: TaskListLimits? = null): TaskTotals =
         TaskTotals(open = tasks.count { !it.done }, done = limits?.doneTotal ?: tasks.count { it.done })
 
-    private fun inTab(task: TaskSummary, tab: TaskTab, today: LocalDate, includeDone: Boolean): Boolean {
+    private fun inTab(
+        task: TaskSummary,
+        tab: TaskTab,
+        today: LocalDate,
+        includeDone: Boolean,
+        zone: ZoneId?
+    ): Boolean {
         if (task.done) return includeDone && tab == TaskTab.ALL_OPEN
         return when (tab) {
             TaskTab.ALL_OPEN -> true
             TaskTab.OVERDUE -> task.status == TaskStatus.OVERDUE
-            TaskTab.DUE_TODAY -> dueDay(task.dueAt) == today
+            TaskTab.DUE_TODAY -> dueDay(task.dueAt, zone) == today
             TaskTab.WAITING -> task.status == TaskStatus.WAITING
             TaskTab.NO_DUE -> task.dueAt.isNullOrBlank()
         }

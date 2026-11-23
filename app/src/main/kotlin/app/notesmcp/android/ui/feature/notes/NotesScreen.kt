@@ -14,6 +14,7 @@ import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.note.NoteGroup
 import app.notesmcp.android.domain.note.NoteGroups
 import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
 import app.notesmcp.android.ui.common.ResourceRoute
@@ -23,6 +24,7 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.LocalDate
+import java.time.ZoneId
 
 /** Notes grouped by how recently they changed, with a filter box. Tapping a note opens the reader. */
 @Composable
@@ -33,8 +35,9 @@ fun NotesRoute(
     modifier: Modifier = Modifier
 ) {
     var filter by rememberSaveable { mutableStateOf("") }
+    val zone = LocalServerZone.current
     ResourceRoute(viewModel, stringResource(R.string.notes_title), modifier) { notes ->
-        notesContent(notes, today, filter, { filter = it }, onOpen)
+        notesContent(notes, today, filter, { filter = it }, onOpen, zone)
     }
 }
 
@@ -43,7 +46,8 @@ fun LazyListScope.notesContent(
     today: LocalDate,
     filter: String,
     onFilter: (String) -> Unit,
-    onOpen: (String) -> Unit
+    onOpen: (String) -> Unit,
+    zone: ZoneId? = null
 ) {
     item(key = "filter", contentType = "filter") {
         AppTextField(
@@ -68,7 +72,7 @@ fun LazyListScope.notesContent(
         }
         return
     }
-    NoteGroups.group(shown, today).forEach { (group, inGroup) ->
+    NoteGroups.group(shown, today, zone).forEach { (group, inGroup) ->
         item(key = "group-$group", contentType = "section") {
             SectionHeader(stringResource(group.label()), count = inGroup.size.toString())
         }

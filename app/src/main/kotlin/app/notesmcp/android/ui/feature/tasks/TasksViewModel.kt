@@ -81,14 +81,16 @@ class TasksViewModel(
             return refreshState.error?.let { TasksUiState.Error(it) } ?: TasksUiState.Loading
         }
         val tasks = list.tasks
-        val today = ServerDay.today(now, serverTimezone())
-        val rows = TaskFilters.apply(tasks, currentQuery, today)
+        val timezone = serverTimezone()
+        val today = ServerDay.today(now, timezone)
+        val zone = ServerDay.zoneOf(timezone)
+        val rows = TaskFilters.apply(tasks, currentQuery, today, zone)
         return TasksUiState.Content(
             totals = TaskFilters.totals(tasks, list.limits),
-            tabs = TaskFilters.tabCounts(tasks, today).map { (tab, count) -> TabCount(tab, count) },
+            tabs = TaskFilters.tabCounts(tasks, today, zone).map { (tab, count) -> TabCount(tab, count) },
             query = currentQuery,
             rows = rows,
-            sections = TaskSections.of(rows, currentQuery.group, today),
+            sections = TaskSections.of(rows, currentQuery.group, today, zone),
             hasAnyTasks = tasks.isNotEmpty(),
             freshness = Freshness.of(lastUpdated, now),
             refreshing = refreshState.refreshing,

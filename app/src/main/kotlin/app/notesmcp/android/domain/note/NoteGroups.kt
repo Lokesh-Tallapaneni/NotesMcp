@@ -3,6 +3,7 @@ package app.notesmcp.android.domain.note
 import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.NoteSummary
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
@@ -13,8 +14,12 @@ private const val WEEK_DAYS = 7L
 
 object NoteGroups {
     /** Non-empty groups in order. A note whose time cannot be read goes to Earlier rather than vanishing. */
-    fun group(notes: List<NoteSummary>, today: LocalDate): List<Pair<NoteGroup, List<NoteSummary>>> {
-        val grouped = notes.groupBy { if (it.pinned) NoteGroup.PINNED else groupOf(it, today) }
+    fun group(
+        notes: List<NoteSummary>,
+        today: LocalDate,
+        zone: ZoneId? = null
+    ): List<Pair<NoteGroup, List<NoteSummary>>> {
+        val grouped = notes.groupBy { if (it.pinned) NoteGroup.PINNED else groupOf(it, today, zone) }
         return NoteGroup.entries.mapNotNull { group -> grouped[group]?.let { group to it } }
     }
 
@@ -28,8 +33,9 @@ object NoteGroups {
         }
     }
 
-    private fun groupOf(note: NoteSummary, today: LocalDate): NoteGroup {
-        val day = dueDay(note.updatedAt) ?: return NoteGroup.EARLIER
+    /** The day a note changed is read in the server's [zone], the same zone [today] comes from. */
+    private fun groupOf(note: NoteSummary, today: LocalDate, zone: ZoneId?): NoteGroup {
+        val day = dueDay(note.updatedAt, zone) ?: return NoteGroup.EARLIER
         val age = ChronoUnit.DAYS.between(day, today)
         return when {
             age <= 0 -> NoteGroup.TODAY
