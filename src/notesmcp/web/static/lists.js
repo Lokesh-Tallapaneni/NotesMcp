@@ -115,9 +115,12 @@
     if (e.target.closest("[data-clear-picked]")) { state.picked = {}; render(); return; }
     if (e.target.closest("[data-restore-picked]")) {
       var ids = pickedIds();
-      Promise.all(ids.map(function (id) { return NM.api("/api/v1/items/" + id + "/restore", { body: {} }); })).then(function () {
-        state.picked = {}; NM.toast("Restored " + ids.length + (ids.length === 1 ? " item" : " items")); load(); NM.refreshNav();
-      }).catch(function (err) { NM.toast(err.message); load(); });
+      NM.eachLimited(ids, function (id) { return NM.api("/api/v1/items/" + id + "/restore", { body: {} }); }).then(function (res) {
+        state.picked = {};
+        res.failed.forEach(function (f) { state.picked[f.id] = true; });
+        NM.toast("Restored " + res.ok.length + (res.ok.length === 1 ? " item" : " items") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ") and stay selected" : ""));
+        load(); NM.refreshNav();
+      });
       return;
     }
     var b = e.target.closest("[data-restore]");

@@ -210,21 +210,19 @@
   }
 
   function act(kind, ids, until) {
-    var calls = ids.map(function (id) {
+    return NM.eachLimited(ids, function (id) {
       if (kind === "done") return NM.api("/api/v1/items/" + id + "/done", { body: {} });
       if (kind === "snooze") return NM.api("/api/v1/items/" + id + "/snooze", { body: { until: until.toISOString() } });
       return NM.api("/api/v1/items/" + id + "/archive", { body: {} });
-    });
-    return Promise.allSettled(calls).then(function (res) {
-      var failed = res.filter(function (r) { return r.status === "rejected"; });
-      var ok = res.length - failed.length;
+    }).then(function (res) {
+      var ok = res.ok.length, failed = res.failed;
       var verb = { done: "Completed", snooze: "Snoozed", archive: "Archived" }[kind];
       var when = kind === "snooze" ? " until " + NM.snoozeLabel(until) : "";
-      var undo = null;
-      if (ok && kind === "done") undo = function () { Promise.all(ids.map(function (id) { return NM.api("/api/v1/items/" + id + "/undone", { body: {} }).catch(function () {}); })).then(load); };
-      if (ok && kind === "archive") undo = function () { Promise.all(ids.map(function (id) { return NM.api("/api/v1/items/" + id + "/restore", { body: {} }).catch(function () {}); })).then(load); };
-      NM.toast(verb + " " + ok + " task" + (ok === 1 ? "" : "s") + when + (failed.length ? "; " + failed.length + " failed: " + failed[0].reason.message : ""), undo);
-      state.sel.clear();
+      var back = { done: "/undone", archive: "/restore" }[kind], undo = null;
+      // Undo only what was changed: a failed id was never completed or archived.
+      if (ok && back) undo = function () { NM.eachLimited(res.ok, function (id) { return NM.api("/api/v1/items/" + id + back, { body: {} }); }).then(function (u) { if (u.failed.length) NM.toast("Could not undo " + u.failed.length + " of " + res.ok.length + ": " + u.failed[0].error.message); return load(); }); };
+      NM.toast(verb + " " + ok + " task" + (ok === 1 ? "" : "s") + when + (failed.length ? "; " + failed.length + " failed (" + failed[0].error.message + "). They are still selected." : ""), undo);
+      state.sel = new Set(failed.map(function (f) { return f.id; }));
       return load().then(NM.refreshNav);
     });
   }

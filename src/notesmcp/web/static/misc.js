@@ -268,7 +268,7 @@
     if (e.target.id === "mark-all-read") {
       var ids = pendingChanges.slice(), markBtn = e.target;
       markBtn.disabled = true;
-      Promise.all(ids.map(function (id) { return NM.api("/api/v1/inbox/changes/" + id + "/accept", { body: {} }); })).then(function () { NM.toast("Marked " + ids.length + (ids.length === 1 ? " change" : " changes") + " as kept"); return loadInbox(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
+      NM.eachLimited(ids, function (id) { return NM.api("/api/v1/inbox/changes/" + id + "/accept", { body: {} }); }).then(function (res) { NM.toast("Marked " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + " as kept" + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : "")); return loadInbox(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
       return;
     }
     var itab = e.target.closest("[data-inbox-tab]");

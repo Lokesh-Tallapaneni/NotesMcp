@@ -192,6 +192,22 @@
     return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
   };
 
+  /* Run ``call(id)`` for every id with at most ``limit`` (default 4) in flight, so a large selection
+     does not trip the rate limit. Resolves {ok: [ids], failed: [{id, error}]}; never rejects. */
+  NM.eachLimited = function (ids, call, limit) {
+    var out = { ok: [], failed: [] }, next = 0;
+    function worker() {
+      if (next >= ids.length) return Promise.resolve();
+      var id = ids[next++];
+      return Promise.resolve().then(function () { return call(id); })
+        .then(function () { out.ok.push(id); }, function (error) { out.failed.push({ id: id, error: error }); })
+        .then(worker);
+    }
+    var workers = [];
+    for (var i = 0; i < Math.min(limit || 4, ids.length); i++) workers.push(worker());
+    return Promise.all(workers).then(function () { return out; });
+  };
+
   /* What a refused write tried to do, by op ("refused:<op>:<scope>" in the change log). */
   NM.TRIED = { mark_done: "complete", mark_undone: "reopen", archive_item: "archive", restore_item: "restore", snooze: "snooze", update_item: "edit", add_attachment: "attach a file to" };
 

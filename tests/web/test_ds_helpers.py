@@ -281,3 +281,34 @@ def test_a_refused_write_has_a_readable_verb() -> None:
         "edit",
         None,
     ]
+
+
+def test_bulk_calls_run_at_most_four_at_a_time_and_report_each_outcome() -> None:
+    out = run_ds(
+        "(() => { let live = 0, peak = 0; const ids = Array.from({ length: 10 }, (_, i) => i);"
+        " return NM.eachLimited(ids, (id) => { live++; peak = Math.max(peak, live);"
+        " return new Promise((ok, no) => setTimeout(() => { live--;"
+        " id % 3 === 0 ? no(new Error('busy ' + id)) : ok(); }, 5)); })"
+        ".then((r) => ({ peak, ok: r.ok.sort((a, b) => a - b),"
+        " failed: r.failed.map((f) => [f.id, f.error.message])"
+        ".sort((a, b) => a[0] - b[0]) })); })()"
+    )
+    assert out["peak"] == 4
+    assert out["ok"] == [1, 2, 4, 5, 7, 8]
+    assert out["failed"] == [[0, "busy 0"], [3, "busy 3"], [6, "busy 6"], [9, "busy 9"]]
+
+
+def test_an_empty_bulk_selection_does_nothing() -> None:
+    assert run_ds("NM.eachLimited([], () => { throw new Error('x'); })") == {"ok": [], "failed": []}
+
+
+@pytest.mark.parametrize("name", ["tasks.js", "lists.js", "misc.js"])
+def test_bulk_actions_go_through_the_limited_runner(name: str) -> None:
+    text = (DS.parent / name).read_text(encoding="utf-8")
+    assert "NM.eachLimited(" in text and "allSettled" not in text
+    assert "Promise.all(ids.map" not in text
+
+
+def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
+    tasks = (DS.parent / "tasks.js").read_text(encoding="utf-8")
+    assert "NM.eachLimited(res.ok," in tasks and "Promise.all(ids.map" not in tasks
