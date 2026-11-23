@@ -39,7 +39,6 @@ from notesmcp.operations.serialization import (
     serialize_sync_result,
 )
 from notesmcp.security.scope import require_scope
-from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.services import sources as service
 from notesmcp.services.pagination import clip_limit, clip_offset
 from notesmcp.web.api.events import _spawn_bg
@@ -89,7 +88,7 @@ async def health(agg: _Agg) -> HealthResponse:
     return HealthResponse(
         **report,
         idempotency_ttl_days=agg.settings.idempotency_ttl_days,
-        instance_id=await AppSettingsStore(cache=agg.cache).instance_id(),
+        instance_id=await service.instance_id(agg),
     )
 
 

@@ -92,6 +92,13 @@ async def backend_status(service: Any) -> BackendStatus:
     return BackendStatus(state=state, label=label, detail=detail, last_sync_age=age)
 
 
+async def instance_id(agg: AggregatorService) -> str:
+    """This server's stable random id (kept in ``app_settings``)."""
+    from notesmcp.security.settings_store import AppSettingsStore
+
+    return await AppSettingsStore(cache=agg.cache).instance_id()
+
+
 async def health_report(agg: AggregatorService) -> HealthReport:
     """Probe the database and summarise each remote source's state."""
     async with agg.cache.connect() as conn:
