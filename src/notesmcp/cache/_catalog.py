@@ -212,6 +212,31 @@ class CatalogMixin:
             (item_id, tag_id),
         )
 
+    async def reconcile_provider_tags(self, *, item_id: str, tag_ids: set[str]) -> None:
+        """Make ``tag_ids`` the tags the item's source owns; tags the user added are kept.
+
+        A listed tag becomes source-owned even if the user linked it first, because it now mirrors
+        a provider label; a source-owned tag the provider no longer lists is unlinked.
+        """
+        conn = self._require_conn()
+        async with conn.execute("SELECT source FROM items WHERE id = ?", (item_id,)) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            raise KeyError(f"unknown item: {item_id}")
+        origin = str(row["source"])
+        for tag_id in sorted(tag_ids):
+            await conn.execute(
+                "INSERT INTO item_tags (item_id, tag_id, origin) VALUES (?, ?, ?) "
+                "ON CONFLICT(item_id, tag_id) DO UPDATE SET origin = excluded.origin",
+                (item_id, tag_id, origin),
+            )
+        placeholders = ",".join("?" * len(tag_ids))
+        keep = f" AND tag_id NOT IN ({placeholders})" if tag_ids else ""
+        await conn.execute(
+            f"DELETE FROM item_tags WHERE item_id = ? AND origin = ?{keep}",
+            (item_id, origin, *sorted(tag_ids)),
+        )
+
     async def remove_item_tag(self, *, item_id: str, tag_id: str) -> None:
         conn = self._require_conn()
         await conn.execute(

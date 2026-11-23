@@ -33,22 +33,60 @@ async def test_resolve_or_mint_mints_a_fresh_id_for_an_unknown_item(cache: Unifi
     assert same_number_other_source != "known-id"
 
 
+async def _tag_names(cache: UnifiedCache, item_id: str) -> set[str]:
+    names = {str(t["id"]): str(t["name"]) for t in await cache.list_tag_rows()}
+    return {names[t] for t in await cache.get_item_tag_ids(item_id)}
+
+
 async def test_sync_tags_creates_links_and_is_idempotent(cache: UnifiedCache) -> None:
-    await cache.upsert_item(id="i1", source="local", external_id="i1", title="t")
+    await cache.upsert_item(id="i1", source="github", external_id="i1", title="t")
     await sync_tags(cache, "i1", ["bug", "  urgent  ", "bug"])
-    await sync_tags(cache, "i1", ["bug"])
-    names = {t["name"] for t in await cache.list_tag_rows()}
-    assert names == {"bug", "urgent"}
-    assert len(await cache.get_item_tag_ids("i1")) == 2
+    await sync_tags(cache, "i1", ["bug", "urgent"])
+    assert {t["name"] for t in await cache.list_tag_rows()} == {"bug", "urgent"}
+    assert await _tag_names(cache, "i1") == {"bug", "urgent"}
 
 
 async def test_sync_tags_ignores_blank_names(cache: UnifiedCache) -> None:
-    await cache.upsert_item(id="i1", source="local", external_id="i1", title="t")
+    await cache.upsert_item(id="i1", source="github", external_id="i1", title="t")
     await sync_tags(cache, "i1", ["", "   ", ";"])
-    names = {t["name"] for t in await cache.list_tag_rows()}
-    assert names == {";"}
+    assert {t["name"] for t in await cache.list_tag_rows()} == {";"}
+
+
+async def test_a_label_removed_upstream_is_unlinked(cache: UnifiedCache) -> None:
+    await cache.upsert_item(id="i1", source="github", external_id="i1", title="t")
+    await sync_tags(cache, "i1", ["bug", "urgent"])
+    await sync_tags(cache, "i1", ["bug"])
+    assert await _tag_names(cache, "i1") == {"bug"}
     await sync_tags(cache, "i1", [])
-    assert len(await cache.get_item_tag_ids("i1")) == 1
+    assert await _tag_names(cache, "i1") == set()
+
+
+async def test_a_tag_the_user_added_survives_a_sync_without_it(cache: UnifiedCache) -> None:
+    await cache.upsert_item(id="i1", source="github", external_id="i1", title="t")
+    await cache.upsert_tag(id="mine", name="mine")
+    await cache.add_item_tag(item_id="i1", tag_id="mine")
+    await sync_tags(cache, "i1", ["bug"])
+    assert await _tag_names(cache, "i1") == {"bug", "mine"}
+
+
+async def test_a_user_tag_the_provider_then_lists_follows_the_provider(
+    cache: UnifiedCache,
+) -> None:
+    await cache.upsert_item(id="i1", source="github", external_id="i1", title="t")
+    await cache.upsert_tag(id="bug-id", name="bug")
+    await cache.add_item_tag(item_id="i1", tag_id="bug-id")
+    await sync_tags(cache, "i1", ["bug"])
+    await sync_tags(cache, "i1", [])
+    assert await _tag_names(cache, "i1") == set()
+
+
+async def test_another_sources_labels_are_not_touched(cache: UnifiedCache) -> None:
+    await cache.upsert_item(id="g", source="github", external_id="g", title="t")
+    await cache.upsert_item(id="t", source="todoist", external_id="t", title="t")
+    await sync_tags(cache, "g", ["bug"])
+    await sync_tags(cache, "t", ["bug"])
+    await sync_tags(cache, "g", [])
+    assert await _tag_names(cache, "t") == {"bug"}
 
 
 async def _item_with_file(cache: UnifiedCache, folder: Path, external_id: str) -> Path:

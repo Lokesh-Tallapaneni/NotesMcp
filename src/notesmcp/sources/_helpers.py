@@ -76,7 +76,12 @@ async def resolve_or_mint(cache: UnifiedCache, *, source: str, external_id: str)
 
 
 async def sync_tags(cache: UnifiedCache, item_id: str, names: Iterable[str]) -> None:
-    """Attach tags by name to an item, creating any that do not exist (blank names ignored)."""
+    """Make ``names`` the item's provider labels, creating missing tags (blank names ignored).
+
+    Pass the full current label list: a label the provider no longer lists is unlinked, while
+    tags the user added locally stay.
+    """
+    tag_ids: set[str] = set()
     for raw in names:
         name = raw.strip()
         if not name:
@@ -84,7 +89,8 @@ async def sync_tags(cache: UnifiedCache, item_id: str, names: Iterable[str]) -> 
         existing = await cache.get_tag_by_name(name)
         tag_id = str(existing["id"]) if existing else str(new_tag_id())
         await cache.upsert_tag(id=tag_id, name=name)
-        await cache.add_item_tag(item_id=item_id, tag_id=tag_id)
+        tag_ids.add(tag_id)
+    await cache.reconcile_provider_tags(item_id=item_id, tag_ids=tag_ids)
 
 
 async def remove_deleted_upstream(
