@@ -73,7 +73,7 @@ def test_palette_with_no_match_returns_only_shortcuts_or_nothing(client: TestCli
         ("/dashboard", "/insights"),
         ("/tag/errand", "/search?q=%23errand"),
         ("/source/github", "/search?q=source%3Agithub"),
-        ("/project/p1", "/tasks"),
+        ("/project/p1", "/projects/p1"),
     ],
 )
 def test_legacy_urls_redirect_to_the_new_pages(client: TestClient, old: str, new: str) -> None:  # noqa: F811

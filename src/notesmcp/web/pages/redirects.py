@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from veloce import APIRouter, RedirectResponse
 
@@ -23,7 +23,8 @@ async def dashboard() -> RedirectResponse:
 
 @router.get("/project/{project_id}")
 async def project(project_id: str) -> RedirectResponse:
-    return RedirectResponse("/tasks", status_code=307)
+    """Legacy project URL: the project's own page."""
+    return RedirectResponse("/projects/" + quote(project_id, safe=""), status_code=307)
 
 
 @router.get("/tag/{name}")

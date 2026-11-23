@@ -24,7 +24,7 @@ def test_rewrites_internal_item_link() -> None:
 
 def test_rewrites_internal_project_link() -> None:
     out = render_markdown("see [[project:01ABCDEFGHIJKLMNOPQRSTUVWX]]")
-    assert "/project/01ABCDEFGHIJKLMNOPQRSTUVWX" in out
+    assert "/projects/01ABCDEFGHIJKLMNOPQRSTUVWX" in out
 
 
 def test_code_block_highlighted() -> None:

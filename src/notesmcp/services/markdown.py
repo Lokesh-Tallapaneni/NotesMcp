@@ -81,7 +81,8 @@ _MD = _make_md()
 def _rewrite_internal(text: str) -> str:
     def sub(m: re.Match[str]) -> str:
         kind, ulid = m.group(1), m.group(2)
-        return f"[{kind} {ulid[:6]}…](/{kind}/{ulid})"
+        page = "item" if kind == "item" else "projects"
+        return f"[{kind} {ulid[:6]}…](/{page}/{ulid})"
 
     return _INTERNAL.sub(sub, text)
 
