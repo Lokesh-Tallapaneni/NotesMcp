@@ -22,7 +22,7 @@ never build ad-hoc dicts.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, cast
+from typing import Annotated, Any, cast
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer
 
@@ -247,6 +247,12 @@ class RecentActivityResponse(BaseModel):
     next_offset: int | None = None
 
 
+class ItemWriteResponse(ItemResponse):
+    """An item just written, plus anything in the write that did not take effect."""
+
+    warnings: list[str] = []
+
+
 class ItemWithSnippetResponse(ItemResponse):
     """Search hit — an item plus a highlighted excerpt."""
 
@@ -356,6 +362,11 @@ class ItemChangeResponse(BaseModel):
     actor: str
     at: str
     request_id: str | None = None
+    change_id: int | None = None
+    # Review outcome of an agent's change: pending, accepted, reverted or dismissed; None when
+    # the change is not reviewed (a person's edit, a refusal, a change with no diff).
+    review: str | None = None
+    diff: dict[str, Any] | None = None
 
 
 class ItemHistoryResponse(BaseModel):

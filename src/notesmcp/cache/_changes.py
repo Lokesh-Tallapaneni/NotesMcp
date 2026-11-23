@@ -62,9 +62,32 @@ class ChangesMixin:
         by_agent: bool,
         diff: dict[str, Any] | None = None,
     ) -> None:
-        """Append one row to the change log; rows older than 90 days are pruned now and then."""
+        """Append one row to the change log; rows older than 90 days are pruned now and then.
+
+        A reviewable change made in the same request, by the same key, to the same item as an
+        earlier one still awaiting review is folded into that row, so one ``update_item`` that
+        sets several fields is one entry to accept or revert.
+        """
         conn = self._require_conn()
         now = datetime.now(UTC)
+        if diff and request_id and not op.startswith("refused:"):
+            async with conn.execute(
+                "SELECT id, diff FROM item_changes WHERE item_id = ? AND request_id = ? "
+                "AND actor_prefix = ? AND reviewed_at IS NULL AND diff IS NOT NULL "
+                "ORDER BY id DESC LIMIT 1",
+                (item_id, request_id, actor_prefix),
+            ) as cur:
+                earlier = await cur.fetchone()
+            if earlier is not None:
+                merged: dict[str, Any] = json.loads(earlier["diff"])
+                for field, (before, after) in diff.items():
+                    merged[field] = [merged[field][0] if field in merged else before, after]
+                kept = {k: v for k, v in merged.items() if v[0] != v[1]}
+                await conn.execute(
+                    "UPDATE item_changes SET diff = ?, at = ? WHERE id = ?",
+                    (json.dumps(kept) if kept else None, now.isoformat(), earlier["id"]),
+                )
+                return
         await conn.execute(
             "INSERT INTO item_changes "
             "(item_id, op, actor_prefix, actor_label, request_id, at, diff, by_agent) "

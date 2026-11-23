@@ -345,6 +345,7 @@ class AggregatorService:
     duplicate_item = Delegate("_writes", WritesCollaborator.duplicate_item)
 
     set_body = Delegate("_writes", WritesCollaborator.set_body)
+    wikilink_warnings = Delegate("_writes", WritesCollaborator.wikilink_warnings)
 
     async def archive_item(
         self, item_id: ItemId, *, expected_updated_at: datetime | None = None
@@ -458,7 +459,17 @@ class AggregatorService:
         require_scope("write")
         provider = self._sources.get(source)
         if not isinstance(provider, RemoteSearchableSource):
-            raise ValidationError(field="source", reason=f"{source!r} cannot import single items")
+            importable = sorted(
+                name for name, p in self._sources.items() if isinstance(p, RemoteSearchableSource)
+            )
+            raise ValidationError(
+                field="source",
+                reason=(
+                    f"{source!r} items cannot be imported one by one; import_remote takes a "
+                    "`remote_hits` entry from search, from one of: "
+                    f"{', '.join(importable) or 'none enabled'}"
+                ),
+            )
         item_id = await provider.import_remote(external_id)
         actor = current_actor()
         await self._cache.record_item_change(

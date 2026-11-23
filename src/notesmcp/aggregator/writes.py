@@ -299,7 +299,7 @@ async def _record_change(
 
 @guard_methods(
     needed="write",
-    read_only=frozenset({"list_links", "get_project"}),
+    read_only=frozenset({"list_links", "get_project", "wikilink_warnings"}),
     skip=frozenset({"refresh_wikilinks"}),
     after=_record_change,
     before=_snapshot_before,
@@ -452,6 +452,20 @@ class WritesCollaborator:
             synced=not is_local(str(row["source"])),
             is_note=not row["is_task"],
         )
+
+    @staticmethod
+    def _require_provider_item(row: dict[str, Any], op: str) -> None:
+        """Provider-only writes (comments, status, labels, assignee) refuse a local item."""
+        if is_local(str(row["source"])):
+            raise ReadOnlyError(
+                source=str(row["source"]),
+                item_id=str(row["id"]),
+                message=(
+                    f"{op} works on items synced from a provider (github, azure, notion, "
+                    f"todoist); item {row['id']} is a local item. Use update_item for local "
+                    "fields and tags."
+                ),
+            )
 
     async def _remote_write(self, row: dict[str, Any], op: str, **kwargs: Any) -> None:
         """Route a write to the source provider; surface NotConfigured / unsupported.
@@ -952,8 +966,7 @@ class WritesCollaborator:
         ``_apply_mutation`` and just calls ``_remote_write``.
         """
         row = await self._require_item(str(item_id))
-        if is_local(str(row["source"])):
-            raise ReadOnlyError(source=str(row["source"]), item_id=str(item_id))
+        self._require_provider_item(row, "add_comment")
         await self._guard_row(row, "add_comment")
         key = validate_idempotency_key(idempotency_key) if idempotency_key is not None else None
         request_hash = _fingerprint({"item_id": str(item_id), "body": body})
@@ -975,8 +988,7 @@ class WritesCollaborator:
         case-sensitive equality.
         """
         row = await self._require_item(str(item_id))
-        if is_local(str(row["source"])):
-            raise ReadOnlyError(source=str(row["source"]), item_id=str(item_id))
+        self._require_provider_item(row, "set_assignee")
         now = self._clock()
         source = self._sources.get(str(row["source"]))
         is_me = False
@@ -1009,8 +1021,7 @@ class WritesCollaborator:
         """
         row = await self._require_item(str(item_id))
         source_name = str(row["source"])
-        if is_local(source_name):
-            raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        self._require_provider_item(row, "set_remote_status")
         await self._guard_row(row, "set_remote_status")
         async with self._locks[source_name]:
             await self._remote_write(row, op="set_remote_status", status=status)
@@ -1031,8 +1042,7 @@ class WritesCollaborator:
         """
         row = await self._require_item(str(item_id))
         source_name = str(row["source"])
-        if is_local(source_name):
-            raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        self._require_provider_item(row, "add_remote_label")
         await self._guard_row(row, "add_remote_label")
         async with self._locks[source_name]:
             await self._remote_write(row, op="add_remote_label", label=label)
@@ -1067,8 +1077,7 @@ class WritesCollaborator:
         """
         row = await self._require_item(str(item_id))
         source_name = str(row["source"])
-        if is_local(source_name):
-            raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        self._require_provider_item(row, "remove_remote_label")
         await self._guard_row(row, "remove_remote_label")
         async with self._locks[source_name]:
             await self._remote_write(row, op="remove_remote_label", label=label)
@@ -1202,10 +1211,13 @@ class WritesCollaborator:
             blocker_id=str(blocker_id), blocked_id=str(blocked_id)
         )
 
+    async def _wikilink_matches(self, body: str) -> dict[str, list[str]]:
+        titles = extract_wikilink_titles(body)
+        return await self._cache.find_item_ids_by_title(titles) if titles else {}
+
     async def refresh_wikilinks(self, item_id: str, body: str) -> None:
         """Record ``[[Title]]`` mentions as ``references`` links owned by the wikilink origin."""
-        titles = extract_wikilink_titles(body)
-        matches = await self._cache.find_item_ids_by_title(titles) if titles else {}
+        matches = await self._wikilink_matches(body)
         targets = frozenset(
             (ids[0], LinkType.REFERENCES)
             for ids in matches.values()
@@ -1214,6 +1226,21 @@ class WritesCollaborator:
         await self._cache.replace_origin_links(
             from_item_id=item_id, links=targets, origin=WIKILINK_ORIGIN, now=self._clock()
         )
+
+    async def wikilink_warnings(self, body: str) -> list[str]:
+        """Why a ``[[Title]]`` in ``body`` was not linked: no such item, or more than one."""
+        matches = await self._wikilink_matches(body)
+        warnings: list[str] = []
+        for title in extract_wikilink_titles(body):
+            found = matches.get(title.casefold(), [])
+            if not found:
+                warnings.append(f"[[{title}]] was not linked: no item has that title")
+            elif len(found) > 1:
+                warnings.append(
+                    f"[[{title}]] was not linked: {len(found)} items have that title "
+                    "(rename one, or link by id with link_items)"
+                )
+        return warnings
 
     async def set_parent(self, item_id: ItemId, parent_id: ItemId | None) -> None:
         """Set or clear an item's parent. Rejects self-parenting and parent cycles."""

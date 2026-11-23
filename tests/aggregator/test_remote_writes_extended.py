@@ -364,3 +364,36 @@ async def test_a_comment_key_reused_with_another_body_is_refused(cache: UnifiedC
         await svc.add_comment("R1", "nope", idempotency_key="c1")  # type: ignore[arg-type]
     await svc.add_comment("R1", "lgtm", idempotency_key="c2")  # type: ignore[arg-type]
     assert len(gh.calls) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("op", "args"),
+    [
+        ("add_comment", ("hi",)),
+        ("set_assignee", ("me",)),
+        ("set_remote_status", ("closed",)),
+        ("add_remote_label", ("bug",)),
+        ("remove_remote_label", ("bug",)),
+    ],
+)
+async def test_a_provider_tool_on_a_local_item_says_it_is_local(
+    cache: UnifiedCache, op: str, args: tuple[str, ...]
+) -> None:
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
+    await _seed_local(cache)
+    with pytest.raises(ReadOnlyError) as ctx:
+        await getattr(svc, op)("L1", *args)
+    assert "local item" in str(ctx.value) and "remote items are read-only" not in str(ctx.value)
+    assert ctx.value.source == "local"
+
+
+@pytest.mark.asyncio
+async def test_a_remote_item_without_a_provider_keeps_the_read_only_wording(
+    cache: UnifiedCache,
+) -> None:
+    svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
+    await _seed_remote(cache)
+    with pytest.raises(ReadOnlyError) as ctx:
+        await svc.add_comment("R1", "hi")  # type: ignore[arg-type]
+    assert "read-only" in str(ctx.value)

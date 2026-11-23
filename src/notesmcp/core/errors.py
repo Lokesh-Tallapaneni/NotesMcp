@@ -139,11 +139,12 @@ class ReadOnlyError(NotesMCPError):
     code: ClassVar[str] = "read_only"
     status: ClassVar[int] = 400
 
-    def __init__(self, *, source: str, item_id: str) -> None:
+    def __init__(self, *, source: str, item_id: str, message: str | None = None) -> None:
         self.source = source
         self.item_id = item_id
         super().__init__(
-            f"item {item_id} belongs to source={source!r}; remote items are read-only in v1"
+            message
+            or f"item {item_id} belongs to source={source!r}; remote items are read-only in v1"
         )
 
 

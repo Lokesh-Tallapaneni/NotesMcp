@@ -12,6 +12,7 @@ same code answers browsers, curl, and MCP tool calls.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Annotated, Any
 
@@ -20,10 +21,12 @@ from veloce import APIRouter, Body, Depends
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.dates import parse_when, require_when
 from notesmcp.core.ids import as_item_id, as_project_id
+from notesmcp.core.models import Item
 from notesmcp.operations.serialization import serialize_item, serialize_relationships
 from notesmcp.security.scope import require_scope
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import require_aggregator
+from notesmcp.services.inbox import review_status
 from notesmcp.services.item_updates import parse_expected, update_item_fields, with_expected
 from notesmcp.services.items import item_view
 from notesmcp.services.pagination import clip_limit
@@ -35,6 +38,7 @@ from notesmcp.web.schemas import (
     ItemDetailResponse,
     ItemHistoryResponse,
     ItemResponse,
+    ItemWriteResponse,
     LastChangeResponse,
     OkResponse,
     RelationshipsResponse,
@@ -43,6 +47,15 @@ from notesmcp.web.schemas import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/items", tags=["items"])
+
+
+async def _written(svc: WriteService, item: Item, body: str | None) -> ItemWriteResponse:
+    """The written item, with a warning for each ``[[Title]]`` in ``body`` left unlinked."""
+    warnings = (
+        await svc.wikilink_warnings(body) if body and isinstance(svc, AggregatorService) else []
+    )
+    return ItemWriteResponse(**serialize_item(item).model_dump(), warnings=warnings)
+
 
 _EXPECTED_HELP = (
     "Pass expected_updated_at (the updated_at you last read) to refuse the change with a 409 "
@@ -93,8 +106,10 @@ async def get_item(
     "/{item_id}/history",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Who changed an item, when, and how (newest first): operation, actor label and "
-        "request id. Use it to see what other agents or people did to an item."
+        "Who changed an item, when, and how (newest first): operation, actor label, request "
+        "id, the field diff and, for an agent's change, its review outcome (review: pending, "
+        "accepted, reverted or dismissed). Use it to see what other agents or people did to "
+        "an item, or whether the owner kept or reverted your own change."
     ),
 )
 async def item_history(
@@ -112,6 +127,9 @@ async def item_history(
                 actor=str(r["actor_label"]),
                 at=str(r["at"]),
                 request_id=r.get("request_id"),
+                change_id=int(r["id"]),
+                review=review_status(r),
+                diff=json.loads(r["diff"]) if r["diff"] else None,
             )
             for r in rows
         ],
@@ -195,7 +213,8 @@ async def get_item_relationships(
         "string) so "
         "a retried call returns the same item instead of creating a duplicate; keys are "
         "remembered for NOTESMCP_IDEMPOTENCY_TTL_DAYS (default 30 days), and reusing one with "
-        "different content is refused with 409. Returns the created item."
+        "different content is refused with 409. Returns the created item; `warnings` lists "
+        "any [[Title]] link in the body that matched no item or several."
     ),
 )
 async def add_item(
@@ -207,7 +226,7 @@ async def add_item(
     is_task: Annotated[bool, Body(False, embed=True)] = False,
     due: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ItemResponse:
+) -> ItemWriteResponse:
     """Create an item; a repeated ``idempotency_key`` returns the item the first call made."""
     due_at = parse_when(due, day=svc.local_day, field="due") if due else None
     if idempotency_key is not None:
@@ -220,7 +239,7 @@ async def add_item(
             due_at=due_at,
             idempotency_key=idempotency_key,
         )
-        return serialize_item(item)
+        return await _written(svc, item, body)
     item = await svc.add_item(
         title=title,
         body=body,
@@ -229,7 +248,7 @@ async def add_item(
         is_task=is_task,
         due_at=due_at,
     )
-    return serialize_item(item)
+    return await _written(svc, item, body)
 
 
 # HTTP-only (folded into complete_item on the MCP surface).
@@ -405,7 +424,8 @@ async def archive_item(
         "- expected_updated_at: the item's updated_at you last read; the edit is refused with a "
         "409 conflict if someone else changed the item since\n"
         "- add_tags / remove_tags: tag names (lowercased, auto-created)\n"
-        "Returns the updated item. Example: update the body and add a tag → "
+        "Returns the updated item; `warnings` lists any [[Title]] link in a new body that "
+        "matched no item or several. Example: update the body and add a tag → "
         "{item_id, body: '...', add_tags: ['urgent']}."
     ),
 )
@@ -424,7 +444,7 @@ async def update_item(
     clear_due: Annotated[bool, Body(False, embed=True)] = False,
     clear_project: Annotated[bool, Body(False, embed=True)] = False,
     expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
-) -> ItemResponse:
+) -> ItemWriteResponse:
     """Edit ``item_id`` in place; only the supplied fields change.
 
     Consolidates the former set_body/set_due/set_project/add_tags/remove_tags
@@ -448,7 +468,7 @@ async def update_item(
         clear_project=clear_project,
         expected_updated_at=expected_updated_at,
     )
-    return serialize_item(item)
+    return await _written(svc, item, body)
 
 
 @router.get("/{item_id}/view")
