@@ -107,6 +107,7 @@ ERROR_CODES: Final[dict[str, int]] = {
     },
     "not_aggregator": 400,
     "unknown_source": 404,
+    "rate_limited": 429,
     "insufficient_scope": 403,
     "csrf_blocked": 403,
     "no_api_keys": 401,

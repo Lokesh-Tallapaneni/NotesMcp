@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from veloce import JSONResponse, Request, Response, Veloce
+from veloce.exceptions import TooManyRequests
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import (
@@ -129,6 +130,19 @@ def register_error_handlers(app: Veloce) -> None:
     @app.exception_handler(NotAggregatorError)
     async def _na(request: Request, exc: NotAggregatorError) -> JSONResponse:
         return JSONResponse(_payload("not_aggregator", str(exc)), status_code=400)
+
+    @app.exception_handler(TooManyRequests)
+    async def _rate_limited(request: Request, exc: TooManyRequests) -> JSONResponse:
+        # The limiter adds Retry-After itself; the body names it too so an MCP caller sees it.
+        retry_after = (exc.headers or {}).get("Retry-After")
+        return JSONResponse(
+            _payload(
+                "rate_limited",
+                "Too many requests from this client; wait and retry.",
+                {"retry_after": int(retry_after)} if retry_after else {},
+            ),
+            status_code=429,
+        )
 
     @app.exception_handler(UnknownSourceError)
     async def _us(request: Request, exc: UnknownSourceError) -> JSONResponse:

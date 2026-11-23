@@ -474,6 +474,7 @@ Every error has one shape, `{"code", "message", "details"}`:
 | `no_api_keys` | 401 | remote caller and no key has been minted yet |
 | `missing_api_key` | 401 | no `Authorization: Bearer nmcp_...` header |
 | `invalid_api_key` | 401 | unknown, revoked or expired key |
+| `rate_limited` | 429 | too many requests from this client; `details.retry_after` is the wait in seconds |
 
 ## Working with item IDs
 
