@@ -6,8 +6,14 @@
   var id = $("page").getAttribute("data-item");
   var v = null;
 
-  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency" };
-  function who(actor) { return actor === "local" ? '<span class="who" aria-hidden="true">YO</span>' : '<span class="who agent" aria-hidden="true">AI</span>'; }
+  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency", restore_item: "restored this", unsnooze: "unsnoozed this", remove_dependency: "removed a dependency", add_comment: "commented", add_attachment: "attached a file" };
+  /* "refused:mark_done:write" reads "tried to complete this (refused: needs write access)". */
+  function opText(op) {
+    var p = op.split(":");
+    if (p[0] !== "refused") return OPS[op] || op.replace(/_/g, " ");
+    return "tried to " + (NM.TRIED[p[1]] || "change") + " this (refused: needs " + (p[2] || "write") + " access)";
+  }
+  function who(c) { return c.is_agent ? '<span class="who agent" aria-hidden="true">AI</span>' : '<span class="who" aria-hidden="true">YO</span>'; }
   function rel(n, pill, sub) {
     return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div><a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.esc(n.title) + "</a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>" + (pill ? '<span class="pill">' + pill + "</span>" : "") + "</div>";
   }
@@ -128,9 +134,10 @@
 
   var changes = [], histFilter = "all";
   function paintHistory() {
-    var kindOf = function (c) { return c.actor === "local" || c.actor === "web" ? "people" : c.actor === "system" ? "syncs" : "agents"; };
+    // Filed by the key's kind (is_agent), not by its label: a person key such as a phone is "people".
+    var kindOf = function (c) { return c.actor === "system" ? "syncs" : c.is_agent ? "agents" : "people"; };
     var shown = changes.filter(function (c) { return histFilter === "all" || kindOf(c) === histFilter; });
-    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c.actor) + "<div><b>" + NM.esc(c.actor === "local" ? "You" : c.actor === "system" ? "NotesMCP" : c.actor) + "</b> " + NM.esc(OPS[c.op] || c.op) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
+    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c) + "<div><b>" + NM.esc(c.actor === "local" ? "You" : c.actor === "system" ? "NotesMCP" : c.actor) + "</b> " + NM.esc(opText(c.op)) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
   }
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-hist]");

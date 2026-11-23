@@ -192,6 +192,9 @@
     return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
   };
 
+  /* What a refused write tried to do, by op ("refused:<op>:<scope>" in the change log). */
+  NM.TRIED = { mark_done: "complete", mark_undone: "reopen", archive_item: "archive", restore_item: "restore", snooze: "snooze", update_item: "edit", add_attachment: "attach a file to" };
+
   NM.overdueLabel = function (days) {
     return days === 1 ? "1 day overdue" : days + " days overdue";
   };

@@ -88,8 +88,9 @@ async def get_item(
     "/{item_id}/history",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Who changed an item, when, and how (newest first): operation, actor label and "
-        "request id. Use it to see what other agents or people did to an item."
+        "Who changed an item, when, and how (newest first): operation, actor label, "
+        "is_agent (made with an agent key) and request id. Use it to see what other agents "
+        "or people did to an item."
     ),
 )
 async def item_history(
@@ -107,6 +108,7 @@ async def item_history(
                 actor=str(r["actor_label"]),
                 at=str(r["at"]),
                 request_id=r.get("request_id"),
+                is_agent=bool(r.get("by_agent")),
             )
             for r in rows
         ],

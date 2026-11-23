@@ -144,7 +144,7 @@
       if (k !== last) { last = k; head = '<div class="group-head"><span>' + NM.esc(NM.day(e.at)) + "</span></div>"; }
       var time = new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       if (e.refused) {
-        var did = { mark_done: "complete", mark_undone: "reopen", archive_item: "archive", restore_item: "restore", snooze: "snooze", update_item: "edit", add_attachment: "attach a file to" }[e.op.split(":")[1]] || "change";
+        var did = NM.TRIED[e.op.split(":")[1]] || "change";
         return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' <a class="link" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.esc(e.item_title || e.item_id) + '</a></div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";
       }
       var status = e.review === "accepted" ? "accepted" : e.review === "reverted" ? "reverted" : e.revertable ? "waiting for your review" : "";

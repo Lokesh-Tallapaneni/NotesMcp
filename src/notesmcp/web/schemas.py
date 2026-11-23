@@ -359,6 +359,8 @@ class ItemChangeResponse(BaseModel):
     actor: str
     at: str
     request_id: str | None = None
+    # From the key's kind when the change was made: agent keys true, people and the dashboard false.
+    is_agent: bool = False
 
 
 class ItemHistoryResponse(BaseModel):

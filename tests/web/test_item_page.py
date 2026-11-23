@@ -191,3 +191,32 @@ def test_ticking_a_checkbox_on_the_version_read_applies(client: TestClient) -> N
     item = client.post("/api/v1/items", json={"title": "list", "body": "- [ ] one"}).json()
     r = _toggle(client, item["id"], expected_updated_at=item["updated_at"])
     assert r.status_code == 200 and r.json()["body"] == "- [x] one"
+
+
+@pytest.mark.parametrize(("kind", "is_agent"), [("person", False), ("agent", True)])
+def test_item_history_says_whether_a_person_or_an_agent_made_each_change(
+    client: TestClient,  # noqa: F811
+    kind: str,
+    is_agent: bool,
+) -> None:
+    from notesmcp.security import api_keys as ak
+
+    key = asyncio.run(
+        ak.mint(client.app.state.service.cache, label="phone", scope="write", kind=kind)
+    )
+    item = client.post(
+        "/api/v1/items",
+        json={"title": "t"},
+        headers={"Authorization": f"Bearer {key.token}", "X-Requested-With": "NotesMCP"},
+    ).json()
+    (change,) = client.get(f"/api/v1/items/{item['id']}/history").json()["changes"]
+    assert change["actor"] == "phone" and change["is_agent"] is is_agent
+
+
+def test_the_item_page_files_history_by_key_kind_not_by_label() -> None:
+    from pathlib import Path
+
+    item_js = (
+        Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "item.js"
+    ).read_text(encoding="utf-8")
+    assert "c.is_agent" in item_js and 'c.actor === "local" || c.actor === "web"' not in item_js

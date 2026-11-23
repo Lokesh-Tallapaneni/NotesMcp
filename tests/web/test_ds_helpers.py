@@ -273,3 +273,11 @@ def test_a_draft_is_kept_until_cleared() -> None:
 def test_text_editors_keep_a_draft_and_guard_unsaved_text(name: str) -> None:
     text = (DS.parent / name).read_text(encoding="utf-8")
     assert "NM.unsaved = " in text and "NM.draft.set(" in text and "NM.draft.clear(" in text
+
+
+def test_a_refused_write_has_a_readable_verb() -> None:
+    assert run_ds("[NM.TRIED.mark_done, NM.TRIED.update_item, NM.TRIED.nothing]") == [
+        "complete",
+        "edit",
+        None,
+    ]
