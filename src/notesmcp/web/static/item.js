@@ -129,7 +129,11 @@
   });
 
   function load() {
-    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); restoreDraft(); loadComments(); NM.api("/api/v1/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });
+    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); restoreDraft(); loadComments(); NM.api("/api/v1/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) {
+      if (e.status !== 404) { $("err").textContent = "Could not load: " + e.message; return; }
+      $("page").hidden = true;
+      if (!$("gone")) $("page").insertAdjacentHTML("afterend", '<div class="empty" id="gone" role="alert"><b style="display:block;font-size:16px;color:var(--ink)">This item no longer exists</b><p style="margin:8px 0 12px">It may have been deleted for good, or removed at its source.</p><a class="btn primary" href="/tasks">Back to Tasks</a> <a class="btn" href="/notes">Notes</a></div>');
+    });
   }
 
   var changes = [], histFilter = "all";

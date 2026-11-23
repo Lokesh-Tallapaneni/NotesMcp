@@ -13,6 +13,18 @@ from notesmcp.services.changes import latest_changes
 from notesmcp.services.types import WriteService
 
 
+async def item_exists(svc: WriteService, item_id: str) -> bool:
+    """Whether ``item_id`` names an item the item page can show (archived ones included)."""
+    from notesmcp.core.errors import NotFoundError
+    from notesmcp.core.ids import as_item_id
+
+    try:
+        await svc.get_item(as_item_id(item_id))
+    except NotFoundError:
+        return False
+    return True
+
+
 async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
     """Everything the item page shows: item, rendered body, relationships, links, history.
 

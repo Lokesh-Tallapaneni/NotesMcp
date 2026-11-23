@@ -172,3 +172,8 @@ def test_activity_never_links_a_tag_change_to_an_item_page() -> None:
     assert "tagChange(e) || " in admin
     for verb in ("rename_tag", "merge_tag", "delete_tag", "restore_item", "unsnooze"):
         assert f"{verb}: " in admin, verb
+
+
+def test_the_item_page_says_an_item_is_gone_instead_of_a_raw_error() -> None:
+    item = _text(STATIC / "item.js")
+    assert "e.status !== 404" in item and "This item no longer exists" in item

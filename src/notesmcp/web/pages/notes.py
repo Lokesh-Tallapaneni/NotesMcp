@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from veloce import APIRouter, Request, Response
 
+from notesmcp.security.middleware import may_read_items
+from notesmcp.services.items import item_exists
+from notesmcp.web import state as app_state
 from notesmcp.web.pages._render import render_page
 
 router = APIRouter(tags=["pages"])
@@ -26,7 +29,12 @@ async def search_page(request: Request, q: str = "") -> Response:
 
 @router.get("/item/{item_id}")
 async def item_page(request: Request, item_id: str) -> Response:
-    # The shell reads nothing: whether the item exists is answered by the keyed API it calls.
+    """The item shell; a missing item gets a readable 404 page, but only for a caller who could
+    read items anyway, so a signed-out visitor learns nothing about which ids exist."""
+    if may_read_items(request) and not await item_exists(app_state.service(request.app), item_id):
+        resp = render_page(request, "itemgone.html", "Item not found", "tasks")
+        resp.status_code = 404
+        return resp
     return render_page(request, "itempage.html", "Item", "tasks", item_id=item_id)
 
 

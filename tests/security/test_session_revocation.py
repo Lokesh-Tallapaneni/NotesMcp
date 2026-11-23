@@ -109,3 +109,21 @@ def test_sign_out_everywhere_needs_a_session_or_an_admin_key(remote: TestClient)
     r = remote.post("/api/v1/settings/sessions/revoke", json={}, headers=H)
     assert r.status_code == 401
     assert remote.get(API, headers=_with_cookie(owner)).status_code == 200
+
+
+def test_a_signed_out_visitor_gets_the_same_item_page_for_any_id(remote: TestClient) -> None:
+    item = asyncio.run(remote.app.state.service.add_item(title="secret"))
+    known = remote.get(f"/item/{item.id}", follow_redirects=False)
+    unknown = remote.get("/item/01NOSUCHITEM000000000000", follow_redirects=False)
+    assert known.status_code == unknown.status_code == 200
+    for page in (known, unknown):
+        assert "/static/item.js" in page.text and "no longer exists" not in page.text
+        assert "secret" not in page.text
+    missing = "01NOSUCHITEM000000000000"
+    assert len(known.text) - len(str(item.id)) == len(unknown.text) - len(missing)
+
+
+def test_a_signed_in_owner_gets_a_404_page_for_a_missing_item(remote: TestClient) -> None:
+    _sign_in(remote)
+    r = remote.get("/item/01NOSUCHITEM000000000000", follow_redirects=False)
+    assert r.status_code == 404 and "This item no longer exists" in r.text

@@ -20,7 +20,7 @@ from urllib.parse import quote, urlparse
 from veloce import JSONResponse, RedirectResponse, Request, Response
 
 from notesmcp.security._flags import env_flag
-from notesmcp.security.api_key_middleware import is_gated_path
+from notesmcp.security.api_key_middleware import is_gated_path, is_loopback_peer
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.session import COOKIE_NAME, verify
 from notesmcp.security.settings_store import AppSettings
@@ -85,6 +85,18 @@ async def revoke_sessions(request: Request) -> None:
     store = _settings_store(request)
     if store is not None:
         await store.bump_session_epoch()
+
+
+def may_read_items(request: Request) -> bool:
+    """True when this caller could read items through the API without a key header.
+
+    That is a signed-in Settings session, or this machine when keys are not required. Pages use it
+    before revealing anything about an item; everyone else gets the same answer for every id.
+    """
+    if getattr(request.state, "signed_in", False):
+        return True
+    local = is_loopback_peer(getattr(request, "client", None), request.headers)
+    return local and not TrustPolicy.from_env().require_auth
 
 
 def _is_disabled() -> bool:
