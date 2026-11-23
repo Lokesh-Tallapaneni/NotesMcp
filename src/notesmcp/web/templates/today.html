@@ -2,7 +2,7 @@
 {% block content %}
 <header class="page-head">
   <div>
-    <div class="eyebrow" id="eyebrow">&nbsp;</div>
+    <div class="eyebrow" id="eyebrow" style="min-height:1.2em">&nbsp;</div>
     <h1 class="page-title">Today</h1>
   </div>
   <form id="capture" style="flex:1;max-width:460px" aria-label="Quick capture">
@@ -24,30 +24,30 @@
 
     <section class="section" aria-labelledby="h-week">
       <div class="section-head"><h2 class="h2" id="h-week">Rest of this week</h2><a class="link meta" href="/console?scope=upcoming">See calendar</a></div>
-      <div id="week"></div>
+      <div id="week" style="min-height:96px"></div>
     </section>
 
     <section class="section" aria-labelledby="h-proj">
       <div class="section-head"><h2 class="h2" id="h-proj">Open work by project</h2><span class="meta" id="proj-n"></span></div>
-      <div id="proj" style="overflow-x:auto"></div>
+      <div id="proj" style="overflow-x:auto;min-height:150px"></div>
       <p class="meta" style="margin-top:8px">Progress = done ÷ (done + open) in each project.</p>
     </section>
 
     <section class="section" aria-labelledby="h-chart">
       <div class="section-head"><h2 class="h2" id="h-chart">Created vs done · last 14 days</h2>
         <div class="legend meta"><span><i class="sw" style="background:var(--line-strong)"></i>Created <b id="lg-c"></b></span><span><i class="sw" style="background:var(--ink)"></i>Done <b id="lg-d"></b></span></div></div>
-      <div id="chart" style="padding-top:12px"></div>
+      <div id="chart" style="padding-top:12px;min-height:180px"></div>
     </section>
   </div>
 
   <aside aria-label="Summary">
     <section aria-labelledby="h-this">
       <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-this">This week</h2></div>
-      <div class="stat-grid" id="stats"></div>
+      <div class="stat-grid" id="stats" style="min-height:130px"></div>
     </section>
     <section class="section" aria-labelledby="h-recent">
       <div class="section-head"><h2 class="h2" id="h-recent">Recent changes</h2><a class="link meta" href="/activity">All</a></div>
-      <div id="recent"></div>
+      <div id="recent" style="min-height:150px"></div>
     </section>
     <section class="section" aria-labelledby="h-snz">
       <div class="section-head"><h2 class="h2" id="h-snz">Back from snooze</h2></div>
