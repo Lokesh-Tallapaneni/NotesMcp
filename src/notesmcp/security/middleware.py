@@ -13,6 +13,7 @@ from __future__ import annotations
 import ipaddress
 import os
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 from urllib.parse import quote, urlparse
 
@@ -22,7 +23,7 @@ from notesmcp.security._flags import env_flag
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.session import COOKIE_NAME, verify
 from notesmcp.security.settings_store import AppSettings
-from notesmcp.security.trust import peer_may_forward
+from notesmcp.security.trust import TrustPolicy
 
 if TYPE_CHECKING:
     from notesmcp.security.settings_store import AppSettingsStore
@@ -69,20 +70,31 @@ def _is_disabled() -> bool:
 def _client_ip(request: Request, *, trust_proxy: bool) -> str:
     """Return the client IP the allowlist should check.
 
-    With ``trust_proxy=True`` we consult ``X-Forwarded-For`` and take the
-    RIGHT-most entry — the value our immediate trusted proxy appended. The
-    left-most entry is attacker-controlled (a client can send
-    ``X-Forwarded-For: 10.0.0.1`` before hitting the proxy, and every proxy
-    in the chain APPENDS its observed peer), so trusting it would let any
-    remote client trivially satisfy an IP allowlist.
+    Declared proxies (``NOTESMCP_TRUSTED_PROXIES``) are always believed; ``trust_proxy=True``
+    (the Access control toggle) adds a same-box proxy. Only the RIGHT-most
+    ``X-Forwarded-For`` entry is read: the value our immediate trusted proxy appended. The
+    left-most entry is attacker-controlled, so trusting it would let any remote client satisfy
+    an IP allowlist.
     """
-    client = getattr(request, "client", None)
-    host = str(getattr(client, "host", None) or "")
-    if trust_proxy and peer_may_forward(host, flag_enabled=True):
-        xff: str | None = request.headers.get("x-forwarded-for")
-        if xff:
-            return xff.rsplit(",", 1)[-1].strip()
-    return host
+    policy = TrustPolicy.from_env()
+    if trust_proxy:
+        policy = replace(policy, trust_proxy_headers=True)
+    return policy.client_address(peer_host(request), request.headers)
+
+
+def peer_host(request: Request) -> str:
+    """The socket peer's address ("" when unknown)."""
+    return str(getattr(getattr(request, "client", None), "host", None) or "")
+
+
+def client_address(request: Request) -> str:
+    """The caller's address under the process trust policy (declared or same-box proxies)."""
+    return TrustPolicy.from_env().client_address(peer_host(request), request.headers)
+
+
+def is_https_request(request: Request) -> bool:
+    """True when the browser used https, directly or through a trusted proxy."""
+    return TrustPolicy.from_env().is_https(request.url.scheme, peer_host(request), request.headers)
 
 
 def ip_allowed(ip: str, allowed_cidrs: tuple[str, ...]) -> bool:

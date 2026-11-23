@@ -43,6 +43,7 @@ from notesmcp.core.errors import ConfigError
 from notesmcp.logging_setup import configure_logging
 from notesmcp.mcp_surface import mcp_mount_options
 from notesmcp.security.startup import check_bind_safety
+from notesmcp.security.trust import TrustPolicy
 from notesmcp.web.app import create_app
 
 logger = logging.getLogger(__name__)
@@ -191,7 +192,11 @@ def build_server(app: Any, *, host: str, port: int, service: Any) -> uvicorn.Ser
     On shutdown the app first ends SSE streams and wakes ``agent_recv`` waiters (those would
     otherwise hold the connection open until the long-poll expires), then uvicorn drains for at
     most ``SHUTDOWN_TIMEOUT_SECS``.
+
+    Uvicorn takes the client address and ``https`` from forwarded headers only for the proxies
+    ``TrustPolicy`` believes, so cookies, HSTS and rate limits see what the browser used.
     """
+    forwarded_ips = TrustPolicy.from_env().uvicorn_forwarded_ips()
     config = uvicorn.Config(
         app,
         host=host,
@@ -201,6 +206,8 @@ def build_server(app: Any, *, host: str, port: int, service: Any) -> uvicorn.Ser
         timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_SECS,
         timeout_keep_alive=_KEEP_ALIVE_SECS,
         limit_concurrency=_MAX_CONCURRENT_CONNECTIONS,
+        proxy_headers=forwarded_ips is not None,
+        forwarded_allow_ips=forwarded_ips or [],
     )
 
     def close_streams() -> None:

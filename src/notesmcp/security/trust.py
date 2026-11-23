@@ -6,6 +6,7 @@ One definition used by the API-key gate and the dashboard IP allowlist, so the t
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
@@ -48,6 +49,34 @@ class TrustPolicy:
         if self.trusted_proxies:
             return peer_host in self.trusted_proxies
         return self.trust_proxy_headers and peer_host in LOOPBACK_HOSTS
+
+    def client_address(self, peer_host: str, headers: Mapping[str, str]) -> str:
+        """The caller's address: what a believed proxy appended to X-Forwarded-For, else the peer.
+
+        Only the right-most entry is read; the ones before it are whatever the client sent.
+        """
+        if self.may_forward(peer_host):
+            last = (headers.get("x-forwarded-for") or "").rsplit(",", 1)[-1].strip()
+            if last:
+                return last
+        return peer_host
+
+    def is_https(self, scheme: str, peer_host: str, headers: Mapping[str, str]) -> bool:
+        """True when the browser reached us over TLS, directly or through a believed proxy."""
+        if scheme.lower() == "https":
+            return True
+        if not self.may_forward(peer_host):
+            return False
+        proto = (headers.get("x-forwarded-proto") or "").rsplit(",", 1)[-1].strip().lower()
+        return proto == "https"
+
+    def uvicorn_forwarded_ips(self) -> list[str] | None:
+        """Peers uvicorn may take the client address and scheme from; None turns that off."""
+        if self.trusted_proxies:
+            return sorted(self.trusted_proxies)
+        if self.trust_proxy_headers:
+            return ["127.0.0.1", "::1"]
+        return None
 
 
 def trusted_proxy_peers() -> frozenset[str]:

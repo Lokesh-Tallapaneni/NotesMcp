@@ -32,6 +32,7 @@ Two header names accepted: ``Authorization: Bearer nmcp_<prefix>.<secret>``
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final
@@ -329,16 +330,35 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
 
 
 def rate_limit_key(request: Request) -> str | None:
-    """Name the rate-limit bucket after the API key the gate verified.
+    """Name the rate-limit bucket: verified API key, else signed-in session, else client.
 
-    Reads only what the gate stamped after a successful ``verify()``, so an
-    unverified token never names a bucket and no second lookup runs. ``None``
-    lets ``RateLimitMiddleware`` fall back to its client-address key. Relies on
-    Veloce running ``@app.middleware("http")`` functions (the gate) before
+    The key prefix is read from what the gate stamped after a successful ``verify()``, so an
+    unverified token never names a bucket. A session bucket is named by a digest of a cookie that
+    verifies (never the cookie itself; a forged cookie gets no bucket of its own). Anything else is
+    keyed by the client address resolved through ``TrustPolicy``, so visitors behind a proxy do
+    not share the proxy's bucket. ``None`` lets ``RateLimitMiddleware`` use its own fallback.
+    Relies on Veloce running ``@app.middleware("http")`` functions (the gate) before
     ``Middleware`` classes (the limiter).
     """
+    from notesmcp.security.middleware import client_address
+
     prefix = getattr(request.state, "api_key_prefix", None)
-    return str(prefix) if prefix else None
+    if prefix:
+        return str(prefix)
+    session_id = _session_bucket(request)
+    if session_id:
+        return session_id
+    address = client_address(request)
+    return f"ip:{address}" if address else None
+
+
+def _session_bucket(request: Request) -> str | None:
+    from notesmcp.security.session import COOKIE_NAME
+
+    if _dashboard_session_actor(request) is None:
+        return None
+    cookie = request.cookies.get(COOKIE_NAME) or ""
+    return "session:" + hashlib.sha256(cookie.encode("utf-8")).hexdigest()[:24]
 
 
 __all__ = ["build_api_key_gate", "is_loopback_peer", "rate_limit_key"]

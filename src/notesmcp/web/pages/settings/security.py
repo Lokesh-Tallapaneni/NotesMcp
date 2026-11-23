@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hmac
 import logging
-import os
 from typing import Any, ClassVar
 from urllib.parse import quote
 
@@ -24,7 +23,7 @@ from veloce import (
     Response,
 )
 
-from notesmcp.security.middleware import resolve_master_key
+from notesmcp.security.middleware import is_https_request, resolve_master_key
 from notesmcp.security.session import (
     COOKIE_NAME,
     CSRF_FIELD,
@@ -34,6 +33,7 @@ from notesmcp.security.session import (
     verify,
     verify_csrf,
 )
+from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
 from notesmcp.web import state as app_state
 
 logger = logging.getLogger(__name__)
@@ -52,40 +52,33 @@ _LOGIN_FAILURES: dict[str, tuple[int, float]] = {}
 _LOGIN_FAILURES_MAX = 1024
 
 
-def _login_client_ip(request: Request) -> str:
-    """Resolve the true client IP honouring the reverse-proxy config.
+async def _login_client_ip(request: Request) -> str:
+    """The address the sign-in backoff is counted against.
 
-    Behind nginx / Caddy / Traefik on the same box, request.client.host is
-    always 127.0.0.1; without consulting X-Forwarded-For the throttle would
-    treat every remote login attempt as loopback and silently disable the
-    N-022 backoff. Reuses the same helper the API-key gate uses so the two
-    surfaces can never diverge.
+    Resolved through the same trust policy as the API gate (declared proxies, the same-box flag,
+    or the Access control toggle), so behind a proxy each visitor has their own counter instead
+    of all sharing the proxy's address.
     """
     from notesmcp.security.middleware import _client_ip
 
-    # Read the in-memory snapshot the middleware already populates. Env var
-    # NOTESMCP_TRUST_PROXY_HEADERS is the fallback for the boot window before
-    # the first middleware pass populates the store.
-    trust_proxy = False
     store = app_state.settings_store(request)
-    if store is not None:
-        snapshot = getattr(store, "_snapshot", None)
-        if snapshot is not None:
-            trust_proxy = bool(getattr(snapshot, "trust_proxy_headers", False))
-    if not trust_proxy:
-        trust_proxy = os.environ.get("NOTESMCP_TRUST_PROXY_HEADERS", "").strip().lower() in {
-            "1",
-            "true",
-            "yes",
-        }
+    trust_proxy = bool(store is not None and (await store.snapshot()).trust_proxy_headers)
     return _client_ip(request, trust_proxy=trust_proxy)
 
 
-def _login_is_loopback(ip: str) -> bool:
-    # Empty IP is treated as remote here (fall through to throttling) —
-    # a client with no peer info shouldn't get a blank check on the login
-    # backoff. Loopback-only trust is limited to the literal loopback hosts.
-    return ip in {"127.0.0.1", "::1", "localhost", "testclient"}
+def _login_is_loopback(request: Request) -> bool:
+    """True only for a caller on this machine that did not come through a proxy.
+
+    A request a proxy forwarded is never exempt, even when the proxy sits on this machine or sent
+    no client address: its real sender is somebody else. No peer at all is not exempt either.
+    """
+    from notesmcp.security.api_key_middleware import _FORWARDED_HEADERS
+    from notesmcp.security.middleware import peer_host
+
+    peer = peer_host(request)
+    if peer not in LOOPBACK_HOSTS or TrustPolicy.from_env().may_forward(peer):
+        return False
+    return not any(request.headers.get(name) for name in _FORWARDED_HEADERS)
 
 
 def _login_retry_after(ip: str, now: float) -> float:
@@ -112,6 +105,14 @@ def _login_record_failure(ip: str, now: float) -> None:
 
 def _login_clear(ip: str) -> None:
     _LOGIN_FAILURES.pop(ip, None)
+
+
+def _cookie_secure(request: Request) -> bool:
+    """Secure flag for the session cookie (``NOTESMCP_COOKIE_SECURE``: auto, on or off)."""
+    mode = app_state.app_settings(request.app).cookie_secure
+    if mode == "auto":
+        return is_https_request(request)
+    return mode == "on"
 
 
 def _safe_next_path(raw: Any, *, default: str = "/settings") -> str:
@@ -236,8 +237,8 @@ async def login_post(request: Request) -> Any:
     form = await request.form()
     attempted = form.get("passphrase", "")
     next_path = _safe_next_path(form.get("next"))
-    ip = _login_client_ip(request)
-    throttled_client = not _login_is_loopback(ip)
+    ip = await _login_client_ip(request)
+    throttled_client = not _login_is_loopback(request)
     if throttled_client:
         remaining = _login_retry_after(ip, _time.monotonic())
         if remaining > 0:
@@ -274,7 +275,7 @@ async def login_post(request: Request) -> Any:
         issue(master_key=mk),
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=_cookie_secure(request),
         max_age=24 * 3600,
     )
     return resp

@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     timezone: str = "UTC"
     web_host: str = "127.0.0.1"
     web_port: int = 8765
+    # Secure flag on the sign-in cookie: "auto" sets it when the browser used https (directly or
+    # through a trusted proxy); "on" / "off" force it.
+    cookie_secure: Literal["auto", "on", "off"] = "auto"
     # Per-run bounds for provider syncs. A run that reaches either limit stops cleanly, reports
     # "partial", and the next run resumes from its checkpoint.
     sync_max_items_per_run: int = 5000

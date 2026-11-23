@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -33,7 +33,7 @@ from notesmcp.aggregator import AggregatorService
 from notesmcp.config import Settings
 from notesmcp.credentials.master_key import MasterKey
 from notesmcp.security.api_key_middleware import build_api_key_gate, rate_limit_key
-from notesmcp.security.middleware import build_gate
+from notesmcp.security.middleware import build_gate, is_https_request
 from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.services.sources import source_state
 from notesmcp.services.types import WriteService
@@ -72,10 +72,9 @@ def request_id(request: Request) -> str:
 # the async InMemoryRateLimitBackend that ships with Veloce (single-worker
 # deployment, so state-per-worker matches state-per-cluster). A request the
 # API-key gate verified is keyed by its key prefix (``rate_limit_key``), so
-# agents sharing loopback or a reverse proxy get separate budgets. Anything
-# else is keyed by ``request.client_host``; behind a reverse proxy the
-# middleware falls back to the right-most X-Forwarded-For hop, which is the
-# closest proxy — the only trustworthy entry in the chain.
+# agents sharing loopback or a reverse proxy get separate budgets. A signed-in
+# browser is keyed by its session, anything else by the client address the
+# trust policy resolves (the browser's, behind a declared proxy).
 #
 # Default budget covers routine UI + JSON traffic; overrides tighten the
 # handful of endpoints where a single client burst is actively hostile
@@ -189,6 +188,19 @@ class _AppStateTemplates(Jinja2Templates):
         )
 
 
+_HSTS_VALUE = "max-age=31536000"
+
+
+async def _strict_transport_security(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Pin browsers to https, sent only when the browser actually used https."""
+    response = await call_next(request)
+    if is_https_request(request):
+        response.headers["Strict-Transport-Security"] = _HSTS_VALUE
+    return response
+
+
 def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     """Install the request-side middleware chain onto ``app``.
 
@@ -204,6 +216,7 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     """
     app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
     app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
+    app.add_http_middleware(_strict_transport_security)
     app.add_middleware(CSPMiddleware, policy=_CSP_POLICY)
     # gzip skips small payloads and text/event-stream (SSE would buffer).
     app.add_middleware(GZipMiddleware, minimum_size=1024)

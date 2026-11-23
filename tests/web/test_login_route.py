@@ -89,14 +89,19 @@ def test_login_backoff_math() -> None:
 
 
 def test_login_loopback_never_throttled() -> None:
+    from types import SimpleNamespace
+
     from notesmcp.web.pages import settings as sroutes
 
-    # Empty IP is deliberately NOT loopback — a client with no peer info
-    # shouldn't get a blank check on the login backoff.
+    def req(host: str | None) -> SimpleNamespace:
+        client = SimpleNamespace(host=host) if host is not None else None
+        return SimpleNamespace(client=client, headers={})
+
+    # A caller with no peer info gets no blank check on the login backoff.
     for ip in ("127.0.0.1", "::1", "localhost", "testclient"):
-        assert sroutes._login_is_loopback(ip)
-    assert not sroutes._login_is_loopback("")
-    assert not sroutes._login_is_loopback("203.0.113.7")
+        assert sroutes._login_is_loopback(req(ip))
+    assert not sroutes._login_is_loopback(req(None))
+    assert not sroutes._login_is_loopback(req("203.0.113.7"))
 
 
 def test_the_login_page_uses_the_current_design_not_the_legacy_shell(client: TestClient) -> None:
