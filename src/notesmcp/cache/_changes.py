@@ -253,6 +253,32 @@ class ChangesMixin:
             (kind, key, target_id, request_hash, now.isoformat()),
         )
 
+    async def webhook_delivery_seen(
+        self, *, source: str, delivery_id: str, not_before: datetime
+    ) -> bool:
+        """Whether ``source`` already delivered ``delivery_id`` at or after ``not_before``."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT 1 FROM webhook_deliveries "
+            "WHERE source = ? AND delivery_id = ? AND seen_at >= ?",
+            (source, delivery_id, not_before.isoformat()),
+        ) as cur:
+            return await cur.fetchone() is not None
+
+    async def record_webhook_delivery(
+        self, *, source: str, delivery_id: str, now: datetime, expire_before: datetime
+    ) -> None:
+        """Remember an accepted delivery id and drop the ones older than ``expire_before``."""
+        conn = self._require_conn()
+        await conn.execute(
+            "DELETE FROM webhook_deliveries WHERE seen_at < ?", (expire_before.isoformat(),)
+        )
+        await conn.execute(
+            "INSERT INTO webhook_deliveries (source, delivery_id, seen_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(source, delivery_id) DO UPDATE SET seen_at = excluded.seen_at",
+            (source, delivery_id, now.isoformat()),
+        )
+
     async def purge_idempotency_keys(self, *, before: datetime) -> int:
         """Delete keys created before ``before``; returns how many."""
         conn = self._require_conn()

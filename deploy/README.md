@@ -23,7 +23,7 @@ plus the web UI. Single owner, not multi-tenant.
    (`read` for dashboards and read-only agents, `admin` only where sync or source management is needed).
 3. `docker compose up -d`. Probes: `GET /healthz` (liveness) and `GET /readyz` (database ok, source
    counts; 503 when the database is down). `GET /metrics` (Prometheus) needs a key.
-4. Keep one worker. Webhook replay protection, SSE and agent wake-ups live in the process.
+4. Keep one worker. SSE, agent wake-ups, rate limits and the sign-in backoff live in the process (webhook delivery ids are kept in the database for 7 days, so a restart still recognises a replay).
 
 Using nginx instead? See `nginx.conf.example`: the read timeout must exceed 60 s (agent long-polls)
 and `/api/v1/events` must not be buffered.

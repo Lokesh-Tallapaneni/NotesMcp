@@ -20,7 +20,7 @@ from typing import Final
 
 # Cap the per-prefix Event map so short-lived agents (test suite, rotating
 # tokens) don't leak memory over long process lifetimes. Same drop-oldest-
-# half strategy as _LOGIN_FAILURES and _WEBHOOK_DELIVERY_SEEN — dict is
+# half strategy as _LOGIN_FAILURES — dict is
 # insertion-ordered on py3.7+, so `list(...)` gives us LRU-ish order
 # cheaply. Preserves the most-recent half against churn.
 _MAX_EVENTS: Final[int] = 1024

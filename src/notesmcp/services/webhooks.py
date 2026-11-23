@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
 from notesmcp.aggregator import AggregatorService
@@ -13,10 +14,9 @@ from notesmcp.services.guards import require_source
 # HMAC verification.
 WEBHOOK_MAX_BODY_BYTES: Final[int] = 1_048_576
 
-# Approximate LRU of delivery ids: at the cap the OLDEST half is dropped, so recent replays are
-# still blocked. Single-process by design; a multi-worker rollout needs a shared store.
-DELIVERY_CAP: Final[int] = 4096
-_DELIVERIES_SEEN: dict[str, bool] = {}
+# How long an accepted delivery id is remembered (in the database, so a restart keeps it).
+# Providers redeliver within hours to a few days; a replay older than this is processed again.
+DELIVERY_TTL: Final[timedelta] = timedelta(days=7)
 
 _DELIVERY_HEADERS = ("x-github-delivery", "x-todoist-delivery-id", "x-notion-delivery-id")
 
@@ -44,22 +44,19 @@ class WebhookOutcome:
     changed_item_ids: list[str] = field(default_factory=list)
 
 
-def remember_delivery(source: str, delivery_id: str) -> bool:
-    """Record a delivery id; True when it was already seen (a replay)."""
-    key = f"{source}:{delivery_id}"
-    if key in _DELIVERIES_SEEN:
-        return True
-    _DELIVERIES_SEEN[key] = True
-    if len(_DELIVERIES_SEEN) > DELIVERY_CAP:
-        to_drop = len(_DELIVERIES_SEEN) - (DELIVERY_CAP // 2)
-        for old_key in list(_DELIVERIES_SEEN)[:to_drop]:
-            _DELIVERIES_SEEN.pop(old_key, None)
-    return False
+async def remember_delivery(agg: AggregatorService, source: str, delivery_id: str) -> None:
+    """Record an accepted delivery id."""
+    now = datetime.now(UTC)
+    await agg.cache.record_webhook_delivery(
+        source=source, delivery_id=delivery_id, now=now, expire_before=now - DELIVERY_TTL
+    )
 
 
-def delivery_seen(source: str, delivery_id: str) -> bool:
-    """Whether this delivery id was already accepted; records nothing."""
-    return f"{source}:{delivery_id}" in _DELIVERIES_SEEN
+async def delivery_seen(agg: AggregatorService, source: str, delivery_id: str) -> bool:
+    """Whether this delivery id was accepted within the replay window; records nothing."""
+    return await agg.cache.webhook_delivery_seen(
+        source=source, delivery_id=delivery_id, not_before=datetime.now(UTC) - DELIVERY_TTL
+    )
 
 
 def _delivery_id(headers: Mapping[str, str]) -> str | None:
@@ -98,7 +95,7 @@ async def process_webhook(
         raise WebhookRefused("source_unconfigured", f"source {source!r} unconfigured", 503)
     await _require_secret_when_declared(agg, source)
     delivery_id = _delivery_id(headers)
-    if delivery_id and delivery_seen(source, delivery_id):
+    if delivery_id and await delivery_seen(agg, source, delivery_id):
         return WebhookOutcome(detail="delivery id already seen", replay=True)
     result = await agg.handle_webhook_for(source, headers=dict(headers), body=body)
     if not result["accepted"]:
@@ -106,7 +103,7 @@ async def process_webhook(
     # Only a delivery the source accepted (signature checked) is remembered, so a forged request
     # carrying a guessed id cannot make the real delivery look like a replay.
     if delivery_id:
-        remember_delivery(source, delivery_id)
+        await remember_delivery(agg, source, delivery_id)
     return WebhookOutcome(
         detail=result["detail"],
         triggered_sync=bool(result["triggered_sync"]),

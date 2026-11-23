@@ -1,36 +1,15 @@
-"""Bounded probes for _spawn_bg concurrency + webhook replay-set trim.
+"""Bounded probe for _spawn_bg concurrency.
 
 All probes stay at kilobyte scale — no large payloads, no long-running
 work. The semaphore test schedules 32 short-sleep tasks and asserts that
-peak concurrency never exceeds the configured cap. The replay-set test
-inserts DELIVERY_CAP + 100 keys and asserts LRU trim (oldest
-half dropped, newest half retained).
+peak concurrency never exceeds the configured cap.
 """
 
 from __future__ import annotations
 
 import asyncio
 
-from notesmcp.services import webhooks
 from notesmcp.web.api import events as routes_events
-
-
-def test_webhook_delivery_seen_lru_trim_keeps_newest_half() -> None:
-    """At the cap the OLDEST half is dropped, so recent deliveries stay blocked as replays."""
-    webhooks._DELIVERIES_SEEN.clear()
-    cap = webhooks.DELIVERY_CAP
-    for i in range(cap + 100):
-        assert webhooks.remember_delivery("src", f"{i:06d}") is False
-    assert len(webhooks._DELIVERIES_SEEN) <= cap
-    assert webhooks.remember_delivery("src", f"{cap + 99:06d}") is True
-    assert f"src:{0:06d}" not in webhooks._DELIVERIES_SEEN
-
-
-def test_a_repeated_delivery_id_is_a_replay_but_only_for_the_same_source() -> None:
-    webhooks._DELIVERIES_SEEN.clear()
-    assert webhooks.remember_delivery("github", "abc") is False
-    assert webhooks.remember_delivery("github", "abc") is True
-    assert webhooks.remember_delivery("todoist", "abc") is False
 
 
 def test_bg_semaphore_bounds_concurrency() -> None:

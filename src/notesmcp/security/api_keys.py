@@ -108,7 +108,7 @@ def _trim_verify_cache_if_full() -> None:
     """Approximate-LRU: at cap, drop the oldest half of entries.
 
     Same drop-oldest-half strategy as _LOGIN_FAILURES /
-    WakeRegistry._events / _WEBHOOK_DELIVERY_SEEN — dict is insertion-
+    WakeRegistry._events — dict is insertion-
     ordered on py3.7+, so `list(...)` gives us LRU-ish order cheaply.
     """
     if len(_VERIFY_CACHE) < _VERIFY_CACHE_MAX:

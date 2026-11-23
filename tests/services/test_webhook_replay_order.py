@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from notesmcp.cache.unified import UnifiedCache
 from notesmcp.services import webhooks
 
 HEADERS = {"x-github-delivery": "guid-1"}
+_CACHE: UnifiedCache | None = None
 
 
 def _agg(accepted: bool) -> Any:
@@ -21,18 +26,25 @@ def _agg(accepted: bool) -> Any:
             "changed_item_ids": [],
         }
 
-    return SimpleNamespace(is_configured=lambda source: True, handle_webhook_for=handle)
+    return SimpleNamespace(
+        is_configured=lambda source: True, handle_webhook_for=handle, cache=_CACHE
+    )
 
 
 @pytest.fixture(autouse=True)
-def _isolate(monkeypatch: pytest.MonkeyPatch) -> None:
-    webhooks._DELIVERIES_SEEN.clear()
+async def _isolate(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> AsyncIterator[None]:
+    global _CACHE
+    _CACHE = UnifiedCache(path=str(tmp_path / "u.db"))
+    await _CACHE.open()
+    await _CACHE.migrate()
     monkeypatch.setattr(webhooks, "require_source", lambda agg, source: None)
 
     async def no_secret_check(agg: Any, source: str) -> None:
         return None
 
     monkeypatch.setattr(webhooks, "_require_secret_when_declared", no_secret_check)
+    yield
+    await _CACHE.close()
 
 
 async def test_a_refused_delivery_does_not_poison_the_real_one() -> None:
@@ -52,3 +64,41 @@ async def test_a_delivery_with_no_id_is_always_processed() -> None:
     for _ in range(2):
         outcome = await webhooks.process_webhook(_agg(True), "github", headers={}, body=b"{}")
         assert outcome.replay is False
+
+
+async def test_a_replay_is_recognised_after_a_restart(tmp_path: Path) -> None:
+    await webhooks.process_webhook(_agg(True), "github", headers=HEADERS, body=b"{}")
+    assert _CACHE is not None
+    await _CACHE.close()
+    reopened = UnifiedCache(path=str(tmp_path / "u.db"))
+    await reopened.open()
+    agg = _agg(True)
+    agg.cache = reopened
+    try:
+        outcome = await webhooks.process_webhook(agg, "github", headers=HEADERS, body=b"{}")
+    finally:
+        await reopened.close()
+    assert outcome.replay is True
+    await _CACHE.open()
+
+
+async def test_a_repeated_delivery_id_is_a_replay_only_for_the_same_source() -> None:
+    agg = _agg(True)
+    await webhooks.remember_delivery(agg, "github", "abc")
+    assert await webhooks.delivery_seen(agg, "github", "abc") is True
+    assert await webhooks.delivery_seen(agg, "todoist", "abc") is False
+
+
+async def test_a_delivery_older_than_the_window_is_forgotten() -> None:
+    assert _CACHE is not None
+    long_ago = datetime.now(UTC) - webhooks.DELIVERY_TTL - timedelta(minutes=1)
+    await _CACHE.record_webhook_delivery(
+        source="github", delivery_id="old", now=long_ago, expire_before=long_ago
+    )
+    assert await webhooks.delivery_seen(_agg(True), "github", "old") is False
+    await webhooks.remember_delivery(_agg(True), "github", "new")
+    async with (
+        _CACHE.connect() as conn,
+        conn.execute("SELECT delivery_id FROM webhook_deliveries") as cur,
+    ):
+        assert [r[0] for r in await cur.fetchall()] == ["new"]

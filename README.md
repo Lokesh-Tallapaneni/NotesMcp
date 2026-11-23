@@ -537,8 +537,6 @@ Private. No license declared.
 worker would silently see its own private copy of each and break the
 guarantees they carry:
 
-- Webhook replay cache (`_WEBHOOK_DELIVERY_SEEN`) — duplicate deliveries
-  from a retrying provider would slip through the second worker.
 - SSE subscriber registry (dashboard push, `MAX_SSE_SUBSCRIBERS` cap) —
   events fan out only to subscribers on the same worker.
 - Agent `WakeRegistry` — `agent_recv(wait_secs>0)` on one worker misses
