@@ -89,8 +89,7 @@
     if (v === true) return "yes";
     if (v === false) return "no";
     if (Array.isArray(v)) return v.length ? v.map(function (x) { return "#" + x; }).join(" ") : "none";
-    var s = String(v);
-    return s.length > 80 ? s.slice(0, 79) + "…" : s;
+    return NM.clip(v, 80);
   }
   function diffHtml(diff) {
     if (diff.__created__) return '<div class="mono" style="padding:6px 8px;background:var(--selected);border-radius:6px;margin-top:6px">+ created “' + NM.esc(show(diff.__created__[1])) + "”</div>";

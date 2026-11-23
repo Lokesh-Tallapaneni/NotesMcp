@@ -142,7 +142,7 @@
         var x = 20 + ci * (W + GX), y = TOP + ri * (H + GY);
         pos[n.id] = { x: x, y: y };
         var color = n.status === "overdue" ? "var(--signal)" : n.status === "waiting" ? "var(--wait)" : n.status === "done" ? "var(--positive)" : "var(--line-strong)";
-        var t = n.title.length > 23 ? n.title.slice(0, 22) + "…" : n.title;
+        var t = NM.clip(n.title, 23);
         var l2 = n.status === "overdue" ? n.days_overdue + " days overdue" : n.waiting_on ? "Waits on " + n.waiting_on : n.due_at ? NM.day(n.due_at) : "No due date";
         var l3 = (L.holds[n.id] || []).length ? "Holds up " + L.holds[n.id].length : "";
         boxes += '<a href="/item/' + encodeURIComponent(n.id) + '"><rect x="' + x + '" y="' + y + '" width="' + W + '" height="' + H + '" rx="8" fill="var(--surface)" stroke="' + color + '" stroke-width="' + (n.status === "open" ? 1 : 2) + '"/>' +

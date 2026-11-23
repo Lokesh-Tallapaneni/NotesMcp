@@ -30,9 +30,8 @@
     return '<table class="grid grid-tight"><thead><tr><th>' + NM.esc(label) + "</th>" + COLS.map(function (c) { return '<th class="num">' + c[1] + "</th>"; }).join("") + '<th class="num">Total</th></tr></thead><tbody>' + body +
       '</tbody><tfoot><tr><td><b>Total</b></td>' + COLS.map(function (c) { return '<td class="num"><b>' + tot[c[0]] + "</b></td>"; }).join("") + '<td class="num"><b>' + tot.total + "</b></td></tr></tfoot></table>";
   }
-  function csv(list, label) {
-    var q = function (v) { return /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v); };
-    return [[label].concat(COLS.map(function (c) { return c[1]; }), ["Total"])].concat(list.map(function (m) { return [m.name, m.overdue, m.waiting, m.open, m.total]; })).map(function (r) { return r.map(q).join(","); }).join("\n") + "\n";
+  function csvRows(list, label) {
+    return [[label].concat(COLS.map(function (c) { return c[1]; }), ["Total"])].concat(list.map(function (m) { return [m.name, m.overdue, m.waiting, m.open, m.total]; }));
   }
   var STATUS_COLOR = { overdue: "var(--signal)", waiting: "var(--wait)", open: "var(--line-strong)" };
   function loadWorkload() {
@@ -113,8 +112,7 @@
   var days = 28;
   document.addEventListener("click", function (e) {
     if (e.target.id === "export-csv") {
-      var blob = new Blob([csv(pivotRows, LABELS[$("g1").value])], { type: "text/csv" }), a = document.createElement("a");
-      a.href = URL.createObjectURL(blob); a.download = "open-work-by-" + $("g1").value + ".csv"; a.click(); URL.revokeObjectURL(a.href);
+      NM.downloadCsv(csvRows(pivotRows, LABELS[$("g1").value]), "open-work-by-" + $("g1").value + ".csv");
       return;
     }
     var b = e.target.closest("#range button");

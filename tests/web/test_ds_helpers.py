@@ -51,3 +51,43 @@ def run_ds(expression: str) -> Any:
 def test_unique_keys_differ_between_calls() -> None:
     keys = run_ds("[NM.uniqueKey(), NM.uniqueKey(), NM.uniqueKey()]")
     assert len(set(keys)) == 3 and all(len(k) >= 16 for k in keys)
+
+
+@pytest.mark.parametrize(
+    ("cell", "written"),
+    [
+        ("=HYPERLINK(1)", "'=HYPERLINK(1)"),
+        ("+1+2", "'+1+2"),
+        ("-2+3", "'-2+3"),
+        ("@SUM(A1)", "'@SUM(A1)"),
+        ("\tx", "'\tx"),
+        ("\rx", '"\'\rx"'),
+    ],
+)
+def test_a_csv_cell_a_spreadsheet_would_run_is_written_as_text(cell: str, written: str) -> None:
+    assert run_ds(f"NM.csvCell({json.dumps(cell)})") == written
+
+
+@pytest.mark.parametrize(
+    ("cell", "written"),
+    [("plain", "plain"), ("a, b", '"a, b"'), ('say "hi"', '"say ""hi"""'), (-3, "-3"), (None, "")],
+)
+def test_ordinary_csv_cells_are_kept(cell: object, written: str) -> None:
+    assert run_ds(f"NM.csvCell({json.dumps(cell)})") == written
+
+
+def test_csv_rows_end_with_a_newline() -> None:
+    assert run_ds('NM.csv([["a", "=b"], [1, 2]])') == "a,'=b\n1,2\n"
+
+
+def test_clip_never_cuts_an_emoji_in_half() -> None:
+    clipped = run_ds('NM.clip("ab\U0001f600\U0001f600cd", 4)')
+    assert clipped == "ab\U0001f600…"
+    assert run_ds('NM.clip("short", 23)') == "short"
+
+
+def test_every_csv_export_uses_the_shared_helper() -> None:
+    static = DS.parent
+    for name in ("admin.js", "insights.js"):
+        text = (static / name).read_text(encoding="utf-8")
+        assert "NM.downloadCsv(" in text and "text/csv" not in text, name

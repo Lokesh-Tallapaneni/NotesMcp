@@ -110,7 +110,7 @@
   /* ---------------- activity ---------------- */
   var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on" };
   state.actTab = "all"; state.actKind = "all"; state.actOp = "all"; state.feed = [];
-  function show(v) { if (v === null || v === undefined || v === "") return "none"; if (Array.isArray(v)) return v.join(", ") || "none"; var t = String(v); return t.length > 60 ? t.slice(0, 59) + "…" : t; }
+  function show(v) { if (v === null || v === undefined || v === "") return "none"; if (Array.isArray(v)) return v.join(", ") || "none"; return NM.clip(v, 60); }
   function diffLine(d) {
     if (!d) return "";
     if (d.__created__) return "New: “" + NM.esc(show(d.__created__[1])) + "”";
@@ -182,10 +182,7 @@
 
   document.addEventListener("click", function (e) {
     if (e.target.id === "act-export") {
-      var q = function (v) { return /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v); };
-      var rows = [["time", "actor", "action", "item", "review"]].concat((state.shownFeed || []).map(function (x) { return [x.at, x.actor, x.op, x.item_title || x.item_id, x.refused ? "refused" : x.review || ""]; }));
-      var blob = new Blob([rows.map(function (r) { return r.map(q).join(","); }).join("\n") + "\n"], { type: "text/csv" }), a = document.createElement("a");
-      a.href = URL.createObjectURL(blob); a.download = "activity.csv"; a.click(); URL.revokeObjectURL(a.href);
+      NM.downloadCsv([["time", "actor", "action", "item", "review"]].concat((state.shownFeed || []).map(function (x) { return [x.at, x.actor, x.op, x.item_title || x.item_id, x.refused ? "refused" : x.review || ""]; })), "activity.csv");
       return;
     }
     var t = e.target;

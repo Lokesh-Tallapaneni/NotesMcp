@@ -10,6 +10,27 @@
     });
   };
 
+  /* Cut to ``max`` characters counted by code point, so an emoji is never split in half. */
+  NM.clip = function (text, max) {
+    var chars = Array.from(String(text == null ? "" : text));
+    return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : chars.join("");
+  };
+
+  /* One CSV cell. Text a spreadsheet would run as a formula (= + - @ tab CR) is kept as text. */
+  NM.csvCell = function (v) {
+    var s = v == null ? "" : String(v);
+    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  NM.csv = function (rows) {
+    return rows.map(function (r) { return r.map(NM.csvCell).join(","); }).join("\n") + "\n";
+  };
+  NM.downloadCsv = function (rows, name) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([NM.csv(rows)], { type: "text/csv" }));
+    a.download = name; a.click(); URL.revokeObjectURL(a.href);
+  };
+
   NM.api = function (path, opts) {
     opts = opts || {};
     // The same-origin marker lets a cookie-signed-in browser make changes (a cross-site form cannot send it).
@@ -124,7 +145,7 @@
     var text = String(markdown || "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[[ xX]\]\s*/g, "")
       .replace(/^\s*(?:#{1,6}\s*|[-*+]\s+|\d+\.\s+|>\s*)/gm, "").replace(/\*\*|__|~~|`/g, "").replace(/[\[\]]/g, "")
       .replace(/\s+/g, " ").trim();
-    return max && text.length > max ? text.slice(0, max - 1) + "…" : text;
+    return max ? NM.clip(text, max) : text;
   };
 
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -155,7 +176,7 @@
     if (Array.isArray(value)) return value.length ? value.map(function (x) { return "#" + x; }).join(" ") : "none";
     var text = String(value);
     if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return NM.day(text);
-    return text.length > 80 ? text.slice(0, 79) + "…" : text;
+    return NM.clip(text, 80);
   };
   var fitted = [];
   NM.fitChart = function (host, draw) {
