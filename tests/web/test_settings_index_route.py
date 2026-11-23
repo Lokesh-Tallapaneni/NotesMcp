@@ -31,4 +31,4 @@ def test_settings_sources_api_lists_cards_and_the_locked_flag(authed_client: Tes
 
 def test_settings_api_requires_a_session(client: TestClient) -> None:
     r = client.get("/api/v1/settings/sources", follow_redirects=False)
-    assert r.status_code == 303 and "/settings/login" in r.headers["location"]
+    assert r.status_code == 401 and r.json()["code"] == "session_required"
