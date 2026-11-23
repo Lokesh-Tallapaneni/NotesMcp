@@ -123,7 +123,7 @@ async def test_mcp_and_api_paths_are_both_gated(tmp_path, path: str) -> None:  #
 
 def test_unrelated_paths_are_not_gated_even_when_keys_exist() -> None:
     """Static, settings, dashboard, webhooks, health stay un-gated."""
-    from notesmcp.security.api_key_middleware import _is_gated_path
+    from notesmcp.security.api_key_middleware import is_gated_path
 
     for p in (
         "/today",
@@ -135,9 +135,9 @@ def test_unrelated_paths_are_not_gated_even_when_keys_exist() -> None:
         "/mcpfake",  # not /mcp or /mcp/
         "/api",  # no trailing slash → not /api/v1/
     ):
-        assert not _is_gated_path(p), f"{p} should NOT be gated"
+        assert not is_gated_path(p), f"{p} should NOT be gated"
     for p in ("/api/v1/", "/api/v1/sources", "/mcp", "/mcp/", "/mcp/something"):
-        assert _is_gated_path(p), f"{p} SHOULD be gated"
+        assert is_gated_path(p), f"{p} SHOULD be gated"
 
 
 @pytest.mark.asyncio

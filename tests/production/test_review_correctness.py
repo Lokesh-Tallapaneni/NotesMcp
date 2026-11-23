@@ -204,7 +204,10 @@ def test_header_status_says_setup_needed_for_unconfigured_sources(client) -> Non
         ("/mcp/", False),
         ("/mcp/sse", False),
         ("/mcpfake", True),
-        ("/metrics", True),
+        ("/metrics", False),
+        ("/openapi.json", False),
+        ("/docs", False),
+        ("/redoc", False),
         ("/dashboard", True),
     ],
 )

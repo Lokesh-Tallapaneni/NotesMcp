@@ -62,7 +62,8 @@ _METRICS_PATH: Final[str] = "/metrics"
 _DOC_PATHS: Final[frozenset[str]] = frozenset({"/openapi.json", "/docs", "/redoc"})
 
 
-def _is_gated_path(path: str) -> bool:
+def is_gated_path(path: str) -> bool:
+    """True for the paths that need an API key (or loopback trust): API, MCP, metrics, docs."""
     return (
         path.startswith(_API_PREFIX)
         or path in {_MCP_EXACT, _METRICS_PATH}
@@ -213,7 +214,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         # Only gate /api/* and the streamable-HTTP MCP transport. Webhooks
         # are HMAC-signed at the route; SSE, settings, /static, /health,
         # dashboard pages are unaffected.
-        if not _is_gated_path(path):
+        if not is_gated_path(path):
             return await call_next(request)
 
         # A browser signed in to Settings with the master key may use the dashboard's own calls:
@@ -361,4 +362,4 @@ def _session_bucket(request: Request) -> str | None:
     return "session:" + hashlib.sha256(cookie.encode("utf-8")).hexdigest()[:24]
 
 
-__all__ = ["build_api_key_gate", "is_loopback_peer", "rate_limit_key"]
+__all__ = ["build_api_key_gate", "is_gated_path", "is_loopback_peer", "rate_limit_key"]

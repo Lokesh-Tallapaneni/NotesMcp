@@ -20,6 +20,7 @@ from urllib.parse import quote, urlparse
 from veloce import JSONResponse, RedirectResponse, Request, Response
 
 from notesmcp.security._flags import env_flag
+from notesmcp.security.api_key_middleware import is_gated_path
 from notesmcp.security.errors import Forbidden, SessionExpired
 from notesmcp.security.session import COOKIE_NAME, verify
 from notesmcp.security.settings_store import AppSettings
@@ -38,11 +39,6 @@ _DISABLE_ENV = "NOTESMCP_DISABLE_GATING"
 _GATE_EXEMPT_PREFIXES: tuple[str, ...] = ("/webhooks/", "/static/")
 _GATE_EXEMPT_EXACT: frozenset[str] = frozenset({"/health", "/healthz", "/readyz"})
 
-# Paths exempt from the MASTER-KEY SESSION check only (IP/origin checks still
-# apply): the API and MCP surfaces authenticate via the API-key middleware,
-# not browser session cookies — gating them on a cookie would break every
-# non-browser client the moment the dashboard gate is enabled.
-_SESSION_EXEMPT_PREFIXES: tuple[str, ...] = ("/api/", "/mcp/")
 
 Gate = Callable[[Request, Callable[[Request], Awaitable[Response]]], Awaitable[Response]]
 
@@ -149,10 +145,11 @@ def session_expired_response(exc: SessionExpired) -> Response:
 def _session_check_applies(path: str) -> bool:
     """True if the master-key session check covers ``path``.
 
-    Only browser-facing dashboard pages are session-gated; API/MCP surfaces
-    carry their own API-key auth and never hold a session cookie.
+    Only browser-facing dashboard pages are session-gated. Everything the API-key gate covers
+    (API, MCP, metrics, the API description) carries its own key auth; IP/origin checks still
+    apply to it, but a cookie check would turn every keyed client into a login redirect.
     """
-    return not any(path == p.rstrip("/") or path.startswith(p) for p in _SESSION_EXEMPT_PREFIXES)
+    return not is_gated_path(path)
 
 
 def _check(request: Request, cfg: AppSettings) -> None:
