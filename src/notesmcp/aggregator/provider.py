@@ -69,6 +69,7 @@ class SourceCard:
     health: HealthLight
     error: str | None
     unconfigured: bool = False
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

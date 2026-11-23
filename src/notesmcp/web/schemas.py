@@ -113,6 +113,7 @@ class SourceStatusResponse(BaseModel):
     ratelimit_resets_at: IsoDatetimeOpt
     last_error: str | None
     next_retry_after: IsoDatetimeOpt
+    warnings: list[str] = []
 
 
 class AdapterSyncStatusResponse(BaseModel):
@@ -146,6 +147,7 @@ class SourceCardResponse(BaseModel):
     health: str
     error: str | None
     unconfigured: bool = False
+    warnings: list[str] = []
 
 
 class SyncResultResponse(BaseModel):
@@ -164,6 +166,7 @@ class HealthCheckResponse(BaseModel):
     healthy: bool
     latency_ms: int
     exc_class: str | None
+    warnings: list[str] = []
 
 
 # ---------------------------------------------------------------------------

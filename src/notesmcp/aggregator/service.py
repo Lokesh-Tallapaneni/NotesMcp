@@ -242,6 +242,7 @@ class AggregatorService:
                     health="amber" if unconfigured else self._health_light(status),
                     error=status.last_error,
                     unconfigured=unconfigured,
+                    warnings=status.warnings,
                 )
             )
         return cards

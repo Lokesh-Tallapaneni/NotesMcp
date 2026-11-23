@@ -124,6 +124,7 @@ async def settings_save_source(
         "ok": True,
         "latency_ms": health.latency_ms,
         "cleared": sorted(to_clear),
+        "warnings": list(health.warnings),
         "env_overrides": [
             {"field": key, "env_var": schema.field(key).env_var} for key in overrides
         ],

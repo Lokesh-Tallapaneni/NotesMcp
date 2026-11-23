@@ -178,3 +178,41 @@ def test_disconnect_needs_an_admin_key(client: TestClient) -> None:
     )
     assert r.status_code == 403
     assert _stored(client) == _GITHUB
+
+
+def test_saving_returns_the_providers_connect_warnings(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def warns(name: str, creds: dict, *, cache: object) -> HealthCheck:
+        return HealthCheck(healthy=True, latency_ms=1, exc_class=None, warnings=("no Due column",))
+
+    monkeypatch.setattr("notesmcp.services.api_keys.trial_health_check", warns)
+    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    assert r.json()["warnings"] == ["no Due column"]
+
+
+def test_a_source_status_warning_reaches_the_cards_and_status(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import dataclasses
+
+    _connect(client)
+    source = _svc(client).get_source("github")
+    assert source is not None
+    real = source.sync_status
+
+    async def with_warning():  # type: ignore[no-untyped-def]
+        return dataclasses.replace(await real(), warnings=("pruning skipped",))
+
+    monkeypatch.setattr(source, "sync_status", with_warning)
+    cards = client.get("/api/v1/sources").json()["sources"]
+    assert next(c for c in cards if c["name"] == "github")["warnings"] == ["pruning skipped"]
+    status = client.post("/api/v1/sources", json={"detail": "status", "name": "github"}).json()
+    assert status["warnings"] == ["pruning skipped"]
+
+
+def test_without_warnings_the_lists_are_empty(client: TestClient) -> None:
+    r = client.post("/api/v1/settings/sources/github", json={"values": _GITHUB})
+    assert r.json()["warnings"] == []
+    cards = client.get("/api/v1/sources").json()["sources"]
+    assert all(c["warnings"] == [] for c in cards)

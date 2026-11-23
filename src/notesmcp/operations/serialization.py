@@ -98,6 +98,7 @@ def serialize_source_status(s: SourceStatus) -> SourceStatusResponse:
         ratelimit_resets_at=s.ratelimit_resets_at,
         last_error=s.last_error,
         next_retry_after=s.next_retry_after,
+        warnings=list(s.warnings),
     )
 
 
@@ -113,6 +114,7 @@ def serialize_source_card(card: SourceCard) -> SourceCardResponse:
         health=card.health,
         error=card.error,
         unconfigured=card.unconfigured,
+        warnings=list(card.warnings),
     )
 
 

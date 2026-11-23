@@ -227,7 +227,12 @@ async def source_health_check(
     """Force a live health check on one source."""
     agg.require_source(name)
     hc = await agg.source_health_check(name)
-    return HealthCheckResponse(healthy=hc.healthy, latency_ms=hc.latency_ms, exc_class=hc.exc_class)
+    return HealthCheckResponse(
+        healthy=hc.healthy,
+        latency_ms=hc.latency_ms,
+        exc_class=hc.exc_class,
+        warnings=list(hc.warnings),
+    )
 
 
 # HTTP-only (agents use find_items instead — this is a UI convenience endpoint).
@@ -285,7 +290,10 @@ async def sources(
     if detail == "health":
         hc = await agg.source_health_check(name)
         return HealthCheckResponse(
-            healthy=hc.healthy, latency_ms=hc.latency_ms, exc_class=hc.exc_class
+            healthy=hc.healthy,
+            latency_ms=hc.latency_ms,
+            exc_class=hc.exc_class,
+            warnings=list(hc.warnings),
         )
     raise ValidationError(field="detail", reason="must be one of summary|status|health")
 
