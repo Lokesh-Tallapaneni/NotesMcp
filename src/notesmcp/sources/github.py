@@ -33,7 +33,12 @@ from notesmcp.core.errors import AdapterError, NotFoundError, ValidationError
 from notesmcp.core.models import LinkType, SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
-from notesmcp.sources._helpers import remove_reported_deleted, resolve_or_mint, sync_tags
+from notesmcp.sources._helpers import (
+    is_assigned_to_me,
+    remove_reported_deleted,
+    resolve_or_mint,
+    sync_tags,
+)
 from notesmcp.sources._project_cache import _ProjectIdCache
 from notesmcp.sources._relations import ItemRef, RelationRefs, apply_relations
 from notesmcp.sources._sync_runner import track_sync
@@ -662,7 +667,7 @@ class GitHubSource(BaseSource):
         external_id = f"{repo_full}#{issue['number']}"
         item_id = await resolve_or_mint(self._cache, source="github", external_id=external_id)
         assignees = issue.get("assignees") or []
-        assigned = bool(identity and identity in {a.get("login") for a in assignees})
+        assigned = is_assigned_to_me(identity, [a.get("login") for a in assignees])
         project_id = await self._projects.ensure(external_id=repo_full, display_name=repo_full)
         meta = _extract_issue_metadata(issue)
         done = issue.get("state") == "closed"

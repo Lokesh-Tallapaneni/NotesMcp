@@ -40,6 +40,7 @@ from notesmcp.core.models import SourceName
 from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._helpers import (
     RemoteLabelEditor,
+    is_assigned_to_me,
     remove_reported_deleted,
     resolve_or_mint,
     sync_tags,
@@ -595,9 +596,7 @@ def _assigned_to_identity(task: dict[str, Any], identity: str | None) -> bool:
     if not identity:
         return False
     uid = task.get("responsible_uid")
-    if not isinstance(uid, str):
-        return False
-    return uid == identity
+    return is_assigned_to_me(identity, [uid if isinstance(uid, str) else None])
 
 
 __all__ = ["TodoistSource"]

@@ -129,3 +129,22 @@ async def test_removing_an_item_upstream_deletes_its_attachment_files(
         assert kept.exists()
     finally:
         await c.close()
+
+
+@pytest.mark.parametrize(
+    ("identity", "assignees", "expected"),
+    [
+        ("Octo", ["octo"], True),
+        ("me@corp.com", ["x", " ME@Corp.com "], True),
+        ("12345", [12345 and "12345"], True),
+        ("octo", ["octocat"], False),
+        ("octo", [], False),
+        ("octo", [None, ""], False),
+        ("", [""], False),
+        (None, ["octo"], False),
+    ],
+)
+def test_is_assigned_to_me(identity: str | None, assignees: list, expected: bool) -> None:
+    from notesmcp.sources._helpers import is_assigned_to_me
+
+    assert is_assigned_to_me(identity, assignees) is expected

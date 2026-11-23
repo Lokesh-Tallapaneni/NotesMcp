@@ -37,6 +37,7 @@ from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
 from notesmcp.sources._helpers import (
     RemoteLabelEditor,
+    is_assigned_to_me,
     remove_deleted_upstream,
     resolve_or_mint,
     sync_tags,
@@ -734,9 +735,7 @@ def _assigned_to_identity(fields: dict[str, Any], identity: str | None) -> bool:
     if not isinstance(assigned, dict):
         return False
     unique = assigned.get("uniqueName")
-    if not isinstance(unique, str):
-        return False
-    return unique.casefold() == identity.casefold()
+    return is_assigned_to_me(identity, [unique if isinstance(unique, str) else None])
 
 
 __all__ = ["AzureSource"]

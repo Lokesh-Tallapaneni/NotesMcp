@@ -69,6 +69,15 @@ class RemoteLabelEditor:
                 await self._write(external_id, [x for x in labels if x != name])
 
 
+def is_assigned_to_me(identity: str | None, assignees: Iterable[str | None]) -> bool:
+    """Whether any assignee is the signed-in identity, compared without regard to case or padding.
+
+    Every provider decides "assigned to me" through this one comparison.
+    """
+    me = (identity or "").strip().casefold()
+    return bool(me) and any((a or "").strip().casefold() == me for a in assignees)
+
+
 async def resolve_or_mint(cache: UnifiedCache, *, source: str, external_id: str) -> str:
     """The local id of a provider item, minting one the first time it is seen."""
     existing = await cache.get_item_by_external(source=source, external_id=external_id)

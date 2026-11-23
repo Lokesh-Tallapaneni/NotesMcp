@@ -73,6 +73,7 @@ def test_serialize_source_card_with_last_sync_at() -> None:
         "health": "green",
         "error": None,
         "unconfigured": False,
+        "warnings": [],
     }
 
 

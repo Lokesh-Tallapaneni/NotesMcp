@@ -43,6 +43,9 @@ class _Cache:
     async def find_item_rows(self, **_kwargs: Any) -> list[dict[str, Any]]:
         return []
 
+    async def set_source_sync_state(self, _name: str, **_state: Any) -> None:
+        return None
+
 
 class _Settings:
     github_ratelimit_floor = 100

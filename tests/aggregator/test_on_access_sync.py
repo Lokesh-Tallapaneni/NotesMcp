@@ -271,12 +271,12 @@ async def test_kick_stale_syncs_throttle_under_concurrency(tmp_path) -> None:  #
         await asyncio.sleep(0)
         gate.set()
         first, second = await asyncio.gather(first_task, second_task)
-        await _drain_tasks(svc)
-        scheduled_total = first + second
-        assert scheduled_total == ["github"], scheduled_total
         # Only the first caller paid for sync_status; the second short-circuited
         # on the throttle recorded before the first's await.
         assert status_calls == 1, status_calls
+        await _drain_tasks(svc)
+        scheduled_total = first + second
+        assert scheduled_total == ["github"], scheduled_total
         assert src.sync_calls == 1, src.sync_calls
     finally:
         await cache.close()

@@ -42,6 +42,7 @@ from notesmcp.credentials.schema import CredentialField, CredentialSchema
 from notesmcp.sources._budget import Checkpoint, SyncBudget
 from notesmcp.sources._helpers import (
     RemoteLabelEditor,
+    is_assigned_to_me,
     remove_deleted_upstream,
     resolve_or_mint,
     sync_tags,
@@ -837,7 +838,7 @@ def _assigned_to_identity(props: dict[str, Any], identity: str | None) -> bool:
         if not isinstance(spec, dict) or spec.get("type") != "people":
             continue
         people = spec.get("people") or []
-        if any(isinstance(p, dict) and p.get("id") == identity for p in people):
+        if is_assigned_to_me(identity, [p.get("id") for p in people if isinstance(p, dict)]):
             return True
     return False
 
