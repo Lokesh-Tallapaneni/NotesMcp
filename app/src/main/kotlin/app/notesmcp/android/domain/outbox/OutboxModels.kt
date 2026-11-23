@@ -36,6 +36,12 @@ sealed interface Problem {
 
     data class Invalid(val field: String?, val reason: String) : Problem
 
+    /** The item belongs to a source that cannot be changed from here; sending it again cannot help. */
+    data object ReadOnly : Problem
+
+    /** The server failed on it with a status that does not go away by itself (a 500, not a 503). */
+    data class ServerFailed(val status: Int) : Problem
+
     /** It was sent once and the answer was lost, and the server may have forgotten the key by now. */
     data object MaybeExists : Problem
 
@@ -48,6 +54,12 @@ sealed interface Problem {
             is Conflict -> "CONFLICT:${problem.message}"
             is Invalid -> "INVALID:${problem.field.orEmpty()}:${problem.reason}"
             MaybeExists -> "MAYBE_EXISTS"
+            ReadOnly -> "READ_ONLY"
+            is ServerFailed -> "SERVER:${problem.status}"
+        }
+
+        private val withoutDetail: Map<String, Problem> by lazy {
+            listOf(ProjectGone, NotFound, MaybeExists, ReadOnly).associateBy { encode(it) }
         }
 
         fun decode(text: String?): Problem? {
@@ -57,12 +69,10 @@ sealed interface Problem {
             return when (code) {
                 "SCOPE" -> Scope(detail)
                 "REFUSED" -> Refused(detail)
-                "PROJECT_GONE" -> ProjectGone
-                "NOT_FOUND" -> NotFound
                 "CONFLICT" -> Conflict(detail)
                 "INVALID" -> Invalid(detail.substringBefore(':').ifBlank { null }, detail.substringAfter(':', ""))
-                "MAYBE_EXISTS" -> MaybeExists
-                else -> null
+                "SERVER" -> detail.toIntOrNull()?.let { ServerFailed(it) }
+                else -> withoutDetail[code]
             }
         }
     }

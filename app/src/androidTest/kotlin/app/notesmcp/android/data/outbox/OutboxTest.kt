@@ -307,7 +307,7 @@ class OutboxTest {
             if (++patches ==
                 1
             ) {
-                MockResponse().setResponseCode(500).setBody("x")
+                MockResponse().setResponseCode(503).setBody("x")
             } else {
                 ok(itemJson("SRV1"))
             }
@@ -335,6 +335,48 @@ class OutboxTest {
         assertEquals(1, unauthorized)
         assertEquals(1, creates().size)
         assertEquals(2, rows().size)
+        assertTrue(rows().all { it.state == OutboxState.PENDING.name })
+    }
+
+    private fun firstCreateFailsWith(status: Int, body: String) {
+        var calls = 0
+        on("/api/v1/items") {
+            if (++calls == 1) MockResponse().setResponseCode(status).setBody(body) else ok(itemJson("S$calls"))
+        }
+    }
+
+    @Test
+    fun aReadOnlyRefusalNeedsAttentionAndTheNextActionIsStillSent() = runBlocking {
+        repository.createItem(item("a"))
+        repository.createItem(item("b"))
+        firstCreateFailsWith(400, """{"code":"read_only","message":"github items are read-only"}""")
+        val outcome = processor.processAll()
+        assertTrue(outcome.finished)
+        assertEquals(2, creates().size)
+        val action = repository.actions.first().single()
+        assertEquals(ActionState.NEEDS_ATTENTION, action.state)
+        assertEquals(Problem.ReadOnly, action.problem)
+    }
+
+    @Test
+    fun aServerErrorThatStaysNeedsAttentionAndTheNextActionIsStillSent() = runBlocking {
+        repository.createItem(item("a"))
+        repository.createItem(item("b"))
+        firstCreateFailsWith(500, """{"code":"internal","message":"boom"}""")
+        assertTrue(processor.processAll().finished)
+        assertEquals(2, creates().size)
+        assertEquals(Problem.ServerFailed(500), repository.actions.first().single().problem)
+    }
+
+    @Test
+    fun aServerThatIsBrieflyUnavailableHoldsTheLaterActionsInOrder() = runBlocking {
+        repository.createItem(item("a"))
+        repository.createItem(item("b"))
+        firstCreateFailsWith(503, "down")
+        val outcome = processor.processAll()
+        assertFalse(outcome.finished)
+        assertNotNull(outcome.retryAfterMs)
+        assertEquals(1, creates().size)
         assertTrue(rows().all { it.state == OutboxState.PENDING.name })
     }
 

@@ -13,7 +13,9 @@ class ProblemTest {
         Problem.Conflict("a view named x already exists"),
         Problem.Invalid("title", "must not be empty"),
         Problem.Invalid(null, "bad"),
-        Problem.MaybeExists
+        Problem.MaybeExists,
+        Problem.ReadOnly,
+        Problem.ServerFailed(500)
     )
 
     @Test
@@ -35,5 +37,6 @@ class ProblemTest {
         assertNull(Problem.decode(""))
         assertNull(Problem.decode("   "))
         assertNull(Problem.decode("SOMETHING_NEW:x"))
+        assertNull(Problem.decode("SERVER:not-a-status"))
     }
 }

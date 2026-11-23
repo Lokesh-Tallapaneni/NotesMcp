@@ -105,6 +105,8 @@ private fun stateText(action: OutboxAction): String = when (val problem = action
     is Problem.Conflict -> stringResource(R.string.queue_problem_conflict)
     is Problem.Invalid -> stringResource(R.string.queue_problem_invalid, problem.field ?: "", problem.reason)
     Problem.MaybeExists -> stringResource(R.string.queue_problem_maybe_exists)
+    Problem.ReadOnly -> stringResource(R.string.queue_problem_read_only)
+    is Problem.ServerFailed -> stringResource(R.string.queue_problem_server, problem.status)
 }
 
 @Composable
@@ -119,9 +121,10 @@ private fun Buttons(action: OutboxAction, onEvent: (QueueEvent) -> Unit) {
                 AppButton(stringResource(R.string.queue_without_project), {
                     onEvent(QueueEvent.CreateWithoutProject(action.id))
                 })
-            null, is Problem.Scope, is Problem.Refused, Problem.NotFound, is Problem.Conflict ->
+            null, is Problem.Scope, is Problem.Refused, Problem.NotFound, is Problem.Conflict,
+            is Problem.ServerFailed ->
                 AppButton(stringResource(R.string.banner_action_retry), { onEvent(QueueEvent.Retry(action.id)) })
-            is Problem.Invalid -> Unit
+            is Problem.Invalid, Problem.ReadOnly -> Unit
         }
         AppButton(stringResource(R.string.queue_discard), {
             onEvent(QueueEvent.Discard(action.id))

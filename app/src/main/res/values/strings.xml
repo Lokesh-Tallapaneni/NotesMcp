@@ -291,6 +291,8 @@
     <string name="queue_problem_not_found">The server could not find what this refers to.</string>
     <string name="queue_problem_conflict">The server already has a different item under this request.</string>
     <string name="queue_problem_invalid">The server rejected %1$s: %2$s</string>
+    <string name="queue_problem_read_only">This belongs to a source that can\'t be changed from here, so it can\'t be sent.</string>
+    <string name="queue_problem_server">The server failed on this (error %1$d). The actions after it were still sent. Try again later or discard it.</string>
     <string name="queue_problem_maybe_exists">This may already exist on the server. It was sent a while ago and the answer never arrived.</string>
     <string name="pending_item_title">Not sent yet</string>
     <string name="pending_item_name">Title</string>

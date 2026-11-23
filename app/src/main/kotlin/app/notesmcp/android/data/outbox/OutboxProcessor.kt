@@ -31,6 +31,9 @@ data class ProcessOutcome(
 }
 
 private val STALE_AFTER: Duration = Duration.ofHours(20)
+
+/** Gateway, unavailable and timeout answers: the same request can succeed later. Other 5xx fail the same way again. */
+private val TRANSIENT_SERVER_STATUS = setOf(502, 503, 504)
 private const val BASE_BACKOFF_MS = 30_000L
 private const val MAX_BACKOFF_MS = 900_000L
 private const val MAX_SHIFT = 5
@@ -254,12 +257,8 @@ class OutboxProcessor(
             Step.Pause(ProcessOutcome.Pause.SERVER_TOO_OLD)
         }
         is AppError.RateLimited -> retryLater(row, error.retryAfterSeconds * MILLIS, countAttempt = false)
-        is AppError.Forbidden -> needsAttention(row, Problem.Scope(error.neededScope))
-        is AppError.Refused -> needsAttention(row, Problem.Refused(error.message))
-        AppError.NotFound -> needsAttention(row, if (createStep) Problem.ProjectGone else Problem.NotFound)
-        is AppError.Conflict -> needsAttention(row, Problem.Conflict(error.message))
-        is AppError.Validation -> needsAttention(row, Problem.Invalid(error.field, error.reason))
-        else -> retryLater(row, backoffFor(row.attempts), countAttempt = true)
+        else -> problemFor(error, createStep)?.let { needsAttention(row, it) }
+            ?: retryLater(row, backoffFor(row.attempts), countAttempt = true)
     }
 
     private suspend fun retryLater(row: OutboxEntity, delayMs: Long, countAttempt: Boolean): Step {
@@ -280,4 +279,20 @@ class OutboxProcessor(
 
     private fun backoffFor(attempts: Int): Long =
         minOf(BASE_BACKOFF_MS shl minOf(attempts, MAX_SHIFT), MAX_BACKOFF_MS)
+}
+
+/**
+ * Why [error] stops an action until the user acts, or null when sending it again later can succeed. A stopped action
+ * leaves the queue's order, so the actions after it are still sent; only a retryable failure holds them back.
+ */
+internal fun problemFor(error: AppError, createStep: Boolean): Problem? = when (error) {
+    is AppError.Forbidden -> Problem.Scope(error.neededScope)
+    is AppError.Refused -> Problem.Refused(error.message)
+    AppError.NotFound -> if (createStep) Problem.ProjectGone else Problem.NotFound
+    is AppError.Conflict -> Problem.Conflict(error.message)
+    is AppError.Validation -> Problem.Invalid(error.field, error.reason)
+    AppError.ReadOnlyItem -> Problem.ReadOnly
+    is AppError.ServerTrouble ->
+        Problem.ServerFailed(error.status).takeUnless { error.status in TRANSIENT_SERVER_STATUS }
+    else -> null
 }
