@@ -432,6 +432,16 @@ class WritesCollaborator:
             raise ReadOnlyError(source=str(row["source"]), item_id=project_id)
         return row
 
+    async def _guard_row(self, row: dict[str, Any], op: str) -> None:
+        """Apply the owner's agent rules to a write on ``row``."""
+        await guard(
+            self._cache,
+            op,
+            item_id=str(row["id"]),
+            synced=not is_local(str(row["source"])),
+            is_note=not row["is_task"],
+        )
+
     async def _remote_write(self, row: dict[str, Any], op: str, **kwargs: Any) -> None:
         """Route a write to the source provider; surface NotConfigured / unsupported.
 
@@ -660,13 +670,7 @@ class WritesCollaborator:
         """
         first = await self._require_item(str(item_id))
         source = str(first["source"])
-        await guard(
-            self._cache,
-            op,
-            item_id=str(item_id),
-            synced=not is_local(source),
-            is_note=not first["is_task"],
-        )
+        await self._guard_row(first, op)
         async with self._lock(source):
             # Re-read inside the lock: the row we merge into must be the latest committed one.
             row = await self._require_item(str(item_id))
@@ -910,6 +914,7 @@ class WritesCollaborator:
         row = await self._require_item(str(item_id))
         if is_local(str(row["source"])):
             raise ReadOnlyError(source=str(row["source"]), item_id=str(item_id))
+        await self._guard_row(row, "add_comment")
         async with self._locks[str(row["source"])]:
             await self._remote_write(row, op="add_comment", body=body)
 
@@ -960,6 +965,7 @@ class WritesCollaborator:
         source_name = str(row["source"])
         if is_local(source_name):
             raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        await self._guard_row(row, "set_remote_status")
         async with self._locks[source_name]:
             await self._remote_write(row, op="set_remote_status", status=status)
         # Best-effort post-write sync. Errors here must not mask the success
@@ -981,6 +987,7 @@ class WritesCollaborator:
         source_name = str(row["source"])
         if is_local(source_name):
             raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        await self._guard_row(row, "add_remote_label")
         async with self._locks[source_name]:
             await self._remote_write(row, op="add_remote_label", label=label)
             try:
@@ -1016,6 +1023,7 @@ class WritesCollaborator:
         source_name = str(row["source"])
         if is_local(source_name):
             raise ReadOnlyError(source=source_name, item_id=str(item_id))
+        await self._guard_row(row, "remove_remote_label")
         async with self._locks[source_name]:
             await self._remote_write(row, op="remove_remote_label", label=label)
             try:
@@ -1355,6 +1363,13 @@ class WritesCollaborator:
 
     async def archive_project(self, project_id: ProjectId) -> None:
         row = await self._require_local_project(str(project_id))
+        await guard(
+            self._cache,
+            "archive_project",
+            item_id=f"project:{project_id}",
+            synced=False,
+            is_note=False,
+        )
         now = self._clock()
         await self._cache.upsert_project(
             id=str(row["id"]),
@@ -1389,6 +1404,7 @@ class WritesCollaborator:
                 reason=f"tag {name!r} is used by synced items; change it at the source",
             )
         if action == "delete":
+            await guard(self._cache, "delete_tag", item_id=f"tag:{tag_id}", synced=False, is_note=False)
             await self._cache.delete_tag(tag_id)
             await self._log_tag_change(action, tag_id)
             return {"action": action, "name": name}

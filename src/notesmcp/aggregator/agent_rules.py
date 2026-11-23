@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 HOLD_SYNCED_EDITS = "hold_synced_edits"
 HOLD_DELETES = "hold_deletes"
 AGENTS_CREATE_NOTES = "agents_create_notes"
+# Operations the "hold deletes and archives" rule covers.
+DELETE_OPS = frozenset({"archive_item", "delete_tag", "archive_project"})
 
 # rule -> (default, what it does when it holds)
 RULES: dict[str, tuple[bool, str]] = {
@@ -58,9 +60,9 @@ async def guard(cache: UnifiedCache, op: str, *, item_id: str, synced: bool, is_
     broken: str | None = None
     if op == "add_item" and is_note and not rules[AGENTS_CREATE_NOTES]:
         broken = AGENTS_CREATE_NOTES
-    elif op == "archive_item" and rules[HOLD_DELETES]:
+    elif op in DELETE_OPS and rules[HOLD_DELETES]:
         broken = HOLD_DELETES
-    elif synced and op not in {"add_item", "archive_item"} and rules[HOLD_SYNCED_EDITS]:
+    elif synced and op != "add_item" and op not in DELETE_OPS and rules[HOLD_SYNCED_EDITS]:
         broken = HOLD_SYNCED_EDITS
     if broken is None:
         return
