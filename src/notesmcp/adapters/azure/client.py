@@ -13,6 +13,17 @@ from notesmcp.core.errors import AdapterError, ConfigError
 logger = logging.getLogger(__name__)
 
 _API_VERSION = "7.1"
+# Attachments are user files of any type, so only they may answer 2xx with HTML.
+_ATTACHMENTS_PATH = "/wit/attachments/"
+_SIGN_IN_HINT = "the personal access token is expired, revoked or lacks access"
+
+
+def _is_sign_in_page(resp: httpx.Response) -> bool:
+    """Azure answers a dead PAT with 203 (or 2xx HTML): a sign-in page, not data."""
+    if resp.status_code == 203:
+        return True
+    content_type = resp.headers.get("Content-Type", "")
+    return 200 <= resp.status_code < 300 and "text/html" in content_type.lower()
 
 
 class _AzureClient(HttpClientBase):
@@ -71,6 +82,8 @@ class _AzureClient(HttpClientBase):
         return {"api-version": _API_VERSION}
 
     def _interpret_probe_status(self, resp: httpx.Response) -> None:
+        if _is_sign_in_page(resp):
+            raise ConfigError(f"azure auth failed: {_SIGN_IN_HINT}")
         if resp.status_code in (401, 403):
             raise ConfigError("azure auth failed")
         if resp.status_code == 404:
@@ -93,7 +106,7 @@ class _AzureClient(HttpClientBase):
     ) -> httpx.Response:
         q = dict(params or {})
         q.setdefault("api-version", _API_VERSION)
-        return await super()._request(
+        resp = await super()._request(
             method,
             path,
             json=json,
@@ -102,6 +115,12 @@ class _AzureClient(HttpClientBase):
             headers=headers,
             content_type=content_type,
         )
+        if not path.startswith(_ATTACHMENTS_PATH) and _is_sign_in_page(resp):
+            raise AdapterError(
+                backend=self._BACKEND,
+                message=f"azure answered {resp.status_code} with a sign-in page: {_SIGN_IN_HINT}",
+            )
+        return resp
 
     # Public verb helpers -------------------------------------------------
 
