@@ -127,4 +127,25 @@ class ConnectScreenTest {
         rule.onNodeWithText("Show key").performClick()
         assertEquals(listOf<ConnectUiEvent>(ConnectUiEvent.ToggleKeyVisible), events)
     }
+
+    @Test
+    fun unsentChangesOnAnotherServerAskBeforeDeleting() {
+        show(ConnectUiState(address = "a", key = "b", confirmDiscard = 2))
+        rule.onNodeWithText("2 changes made on this phone", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Connect and delete them").performClick()
+        assertEquals(listOf<ConnectUiEvent>(ConnectUiEvent.ConfirmDiscard), events)
+    }
+
+    @Test
+    fun cancellingTheQuestionKeepsTheChanges() {
+        show(ConnectUiState(address = "a", key = "b", confirmDiscard = 1))
+        rule.onNodeWithText("Cancel").performClick()
+        assertEquals(listOf<ConnectUiEvent>(ConnectUiEvent.CancelDiscard), events)
+    }
+
+    @Test
+    fun noQuestionWithoutUnsentChanges() {
+        show(ConnectUiState(address = "a", key = "b"))
+        rule.onNodeWithText("Connect and delete them").assertDoesNotExist()
+    }
 }

@@ -15,6 +15,7 @@ private const val KEY_KIND = "kind"
 private const val KEY_ZONE = "server_timezone"
 private const val KEY_INSECURE = "allow_insecure"
 private const val KEY_IDEMPOTENCY = "idempotency_days"
+private const val KEY_INSTANCE = "instance_id"
 private const val NO_DAYS = -1
 
 /** [SecureStore] on EncryptedSharedPreferences (AES-256, master key in the Android Keystore). */
@@ -55,6 +56,7 @@ class AndroidSecureStore(context: Context) : SecureStore {
             .putString(KEY_ZONE, session.serverTimezone)
             .putBoolean(KEY_INSECURE, session.allowInsecure)
             .putInt(KEY_IDEMPOTENCY, session.idempotencyDays ?: NO_DAYS)
+            .putString(KEY_INSTANCE, session.instanceId)
             .apply()
         cached = session
         loaded = true
@@ -78,7 +80,8 @@ class AndroidSecureStore(context: Context) : SecureStore {
             kind = prefs.getString(KEY_KIND, null),
             serverTimezone = prefs.getString(KEY_ZONE, null),
             allowInsecure = prefs.getBoolean(KEY_INSECURE, false),
-            idempotencyDays = prefs.getInt(KEY_IDEMPOTENCY, NO_DAYS).takeIf { it != NO_DAYS }
+            idempotencyDays = prefs.getInt(KEY_IDEMPOTENCY, NO_DAYS).takeIf { it != NO_DAYS },
+            instanceId = prefs.getString(KEY_INSTANCE, null)
         )
     }
 }

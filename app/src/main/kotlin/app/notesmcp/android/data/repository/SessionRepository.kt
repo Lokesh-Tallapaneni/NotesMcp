@@ -16,6 +16,12 @@ sealed interface ConnectOutcome {
     data class Connected(val account: Account) : ConnectOutcome
 
     data class Failed(val failure: ConnectFailure) : ConnectOutcome
+
+    /**
+     * The new address may be another server and [unsent] queued actions would be wiped with the old data. Nothing
+     * was saved; connect again with `discardUnsent` once the user agrees.
+     */
+    data class ConfirmDiscard(val unsent: Int) : ConnectOutcome
 }
 
 interface SessionRepository {
@@ -31,6 +37,7 @@ interface SessionRepository {
         addressInput: String,
         apiKey: String,
         allowInsecure: Boolean,
+        discardUnsent: Boolean = false,
         progress: ConnectProgress
     ): ConnectOutcome
 
@@ -59,7 +66,8 @@ fun interface CandidateApiFactory {
 class DefaultSessionRepository(
     private val store: SecureStore,
     private val candidateApi: CandidateApiFactory,
-    private val wiper: LocalDataWiper
+    private val wiper: LocalDataWiper,
+    private val unsentActions: suspend () -> Int
 ) : SessionRepository {
     private val mutableAccount = MutableStateFlow(store.read()?.toAccount())
     override val account: StateFlow<Account?> = mutableAccount
@@ -75,6 +83,7 @@ class DefaultSessionRepository(
         addressInput: String,
         apiKey: String,
         allowInsecure: Boolean,
+        discardUnsent: Boolean,
         progress: ConnectProgress
     ): ConnectOutcome {
         val address = ServerAddress.parse(addressInput, allowInsecure)
@@ -90,16 +99,31 @@ class DefaultSessionRepository(
         )
         return when (val result = ConnectionTest(api).run(progress)) {
             is ConnectionTestResult.Stopped -> ConnectOutcome.Failed(result.failure)
-            is ConnectionTestResult.Passed -> {
-                val account = result.identity.toAccount(baseUrl)
-                val previous = mutableAccount.value
-                if (previous != null && previous.serverUrl != baseUrl) wiper.wipe()
-                store.save(account.toStored(key, allowInsecure))
-                mutableAccount.value = account
-                mutableKeyRejected.value = false
-                ConnectOutcome.Connected(account)
-            }
+            is ConnectionTestResult.Passed ->
+                adopt(result.identity.toAccount(baseUrl), key, allowInsecure, discardUnsent)
         }
+    }
+
+    /**
+     * Another address for the same server (same instance id) keeps the saved copies and the queue. A different or
+     * unknown server wipes them, but asks first when that would lose unsent actions.
+     */
+    private suspend fun adopt(
+        account: Account,
+        key: String,
+        allowInsecure: Boolean,
+        discardUnsent: Boolean
+    ): ConnectOutcome {
+        val previous = mutableAccount.value
+        if (previous != null && previous.serverUrl != account.serverUrl && !previous.isSameServerAs(account)) {
+            val unsent = unsentActions()
+            if (unsent > 0 && !discardUnsent) return ConnectOutcome.ConfirmDiscard(unsent)
+            wiper.wipe()
+        }
+        store.save(account.toStored(key, allowInsecure))
+        mutableAccount.value = account
+        mutableKeyRejected.value = false
+        return ConnectOutcome.Connected(account)
     }
 
     override suspend fun refreshIdentity() {
@@ -125,7 +149,7 @@ class DefaultSessionRepository(
 }
 
 private fun ConnectedIdentity.toAccount(serverUrl: String) =
-    Account(serverUrl, prefix, displayName, scope, kind, serverTimezone, idempotencyDays)
+    Account(serverUrl, prefix, displayName, scope, kind, serverTimezone, idempotencyDays, instanceId)
 
 private fun StoredSession.toAccount() = Account(
     serverUrl = serverUrl,
@@ -134,7 +158,8 @@ private fun StoredSession.toAccount() = Account(
     scope = KeyScope.parse(scope),
     kind = KeyKind.parse(kind),
     serverTimezone = serverTimezone,
-    idempotencyDays = idempotencyDays
+    idempotencyDays = idempotencyDays,
+    instanceId = instanceId
 )
 
 private fun Account.toStored(key: String, allowInsecure: Boolean) = StoredSession(
@@ -146,5 +171,6 @@ private fun Account.toStored(key: String, allowInsecure: Boolean) = StoredSessio
     kind = kind?.name,
     serverTimezone = serverTimezone,
     allowInsecure = allowInsecure,
-    idempotencyDays = idempotencyDays
+    idempotencyDays = idempotencyDays,
+    instanceId = instanceId
 )

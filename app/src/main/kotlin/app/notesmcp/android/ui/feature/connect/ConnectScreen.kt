@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -36,6 +37,7 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
@@ -83,6 +85,17 @@ fun ConnectScreen(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit, modi
                 loading = state.working
             )
         }
+    }
+    state.confirmDiscard?.let { unsent ->
+        ConfirmDialog(
+            title = stringResource(R.string.connect_discard_title),
+            message = pluralStringResource(R.plurals.connect_discard_message, unsent, unsent),
+            confirmLabel = stringResource(R.string.connect_discard_confirm),
+            onConfirm = { onEvent(ConnectUiEvent.ConfirmDiscard) },
+            onDismiss = { onEvent(ConnectUiEvent.CancelDiscard) },
+            cancelLabel = stringResource(R.string.action_cancel),
+            danger = true
+        )
     }
 }
 

@@ -34,6 +34,7 @@ class ConnectViewModelTest {
         var calls = 0
         var script: suspend (ConnectProgress) -> ConnectOutcome = { ConnectOutcome.Failed(ConnectFailure.Unknown) }
         var lastAllowInsecure = false
+        val discards = mutableListOf<Boolean>()
 
         override fun markKeyRejected() = Unit
 
@@ -41,9 +42,11 @@ class ConnectViewModelTest {
             addressInput: String,
             apiKey: String,
             allowInsecure: Boolean,
+            discardUnsent: Boolean,
             progress: ConnectProgress
         ): ConnectOutcome {
             calls++
+            discards += discardUnsent
             lastAllowInsecure = allowInsecure
             return script(progress)
         }
@@ -197,6 +200,34 @@ class ConnectViewModelTest {
         runCurrent()
         viewModel.onEvent(ConnectUiEvent.KeyChanged("nmcp_new.key"))
         assertEquals(null, viewModel.state.value.failure)
+    }
+
+    @Test
+    fun `unsent actions on another server are only wiped after the user agrees`() = runTest {
+        session.script = { ConnectOutcome.ConfirmDiscard(3) }
+        fill()
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        assertEquals(3, viewModel.state.value.confirmDiscard)
+        assertFalse(viewModel.state.value.working)
+        session.script = { ConnectOutcome.Connected(account) }
+        viewModel.onEvent(ConnectUiEvent.ConfirmDiscard)
+        runCurrent()
+        assertEquals(listOf(false, true), session.discards)
+        assertEquals(null, viewModel.state.value.confirmDiscard)
+    }
+
+    @Test
+    fun `cancelling keeps the unsent actions and does not connect again`() = runTest {
+        session.script = { ConnectOutcome.ConfirmDiscard(1) }
+        fill()
+        viewModel.onEvent(ConnectUiEvent.Submit)
+        runCurrent()
+        viewModel.onEvent(ConnectUiEvent.CancelDiscard)
+        runCurrent()
+        assertEquals(1, session.calls)
+        assertEquals(listOf(false), session.discards)
+        assertEquals(null, viewModel.state.value.confirmDiscard)
     }
 
     @Test

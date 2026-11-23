@@ -5,7 +5,12 @@ import kotlinx.serialization.Serializable
 
 /** Public readiness answer; the Connect screen uses it to check the address before asking for a key. */
 @Serializable
-data class HealthDto(val status: String, val database: String = "")
+data class HealthDto(
+    val status: String,
+    val database: String = "",
+    /** Stays the same for one server whatever address reaches it; absent on servers that do not report it. */
+    @SerialName("instance_id") val instanceId: String? = null
+)
 
 /**
  * What the server knows about the key. [scope] and [kind] are absent on servers older than the key-kind

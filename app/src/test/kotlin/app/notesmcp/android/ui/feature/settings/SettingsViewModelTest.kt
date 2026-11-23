@@ -37,7 +37,13 @@ class SettingsViewModelTest {
 
         override fun markKeyRejected() = Unit
 
-        override suspend fun connect(a: String, k: String, i: Boolean, p: ConnectProgress): ConnectOutcome =
+        override suspend fun connect(
+            a: String,
+            k: String,
+            i: Boolean,
+            d: Boolean,
+            p: ConnectProgress
+        ): ConnectOutcome =
             error("not used")
 
         override suspend fun refreshIdentity() {}

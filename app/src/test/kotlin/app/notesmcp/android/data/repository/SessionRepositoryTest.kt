@@ -43,6 +43,7 @@ class SessionRepositoryTest {
     private val routes = mutableMapOf<String, MockResponse>()
     private val store = MemoryStore()
     private var wipes = 0
+    private var unsent = 0
     private val steps = mutableListOf<ConnectStep>()
 
     private val dispatchers = object : AppDispatchers {
@@ -58,7 +59,8 @@ class SessionRepositoryTest {
     private fun repository(): SessionRepository = DefaultSessionRepository(
         store = store,
         candidateApi = CandidateApiFactory { NotesApi(ApiClient(OkHttpClient(), it, dispatchers)) },
-        wiper = { wipes++ }
+        wiper = { wipes++ },
+        unsentActions = { unsent }
     )
 
     private fun healthyServer() {
@@ -280,6 +282,78 @@ class SessionRepositoryTest {
         assertEquals(0, wipes)
         assertFalse(repository.keyRejected.value)
         assertEquals("nmcp_abcd1234.new", store.session?.apiKey)
+    }
+
+    private fun stored(url: String, instanceId: String?) =
+        StoredSession(url, "k", "abcd1234", null, "write", "person", null, false, instanceId = instanceId)
+
+    private fun serverWithId(id: String?) {
+        healthyServer()
+        routes["/health"] = json(if (id == null) """{"status":"ok"}""" else """{"status":"ok","instance_id":"$id"}""")
+    }
+
+    @Test
+    fun `the server's instance id is kept with the account`() = runTest {
+        serverWithId("srv-1")
+        assertEquals("srv-1", (connect() as ConnectOutcome.Connected).account.instanceId)
+        assertEquals("srv-1", store.session?.instanceId)
+    }
+
+    @Test
+    fun `the same server under a new address keeps the queue and the saved copies`() = runTest {
+        serverWithId("srv-1")
+        store.session = stored("http://100.64.0.5:8767", "srv-1")
+        unsent = 2
+        val outcome = connect()
+        assertTrue(outcome is ConnectOutcome.Connected)
+        assertEquals(0, wipes)
+        assertEquals(baseUrl(), store.session?.serverUrl)
+    }
+
+    @Test
+    fun `another server with unsent actions asks first and changes nothing`() = runTest {
+        serverWithId("srv-2")
+        store.session = stored("https://old.example.com", "srv-1")
+        unsent = 2
+        assertEquals(ConnectOutcome.ConfirmDiscard(2), connect())
+        assertEquals(0, wipes)
+        assertEquals("https://old.example.com", store.session?.serverUrl)
+    }
+
+    @Test
+    fun `an unknown instance id with unsent actions asks first`() = runTest {
+        serverWithId(null)
+        store.session = stored("https://old.example.com", null)
+        unsent = 1
+        assertEquals(ConnectOutcome.ConfirmDiscard(1), connect())
+        assertEquals(0, wipes)
+    }
+
+    @Test
+    fun `a matching id is not trusted when the old session never had one`() = runTest {
+        serverWithId("srv-1")
+        store.session = stored("https://old.example.com", null)
+        unsent = 1
+        assertEquals(ConnectOutcome.ConfirmDiscard(1), connect())
+    }
+
+    @Test
+    fun `once the user agrees the unsent actions are wiped with the old data`() = runTest {
+        serverWithId("srv-2")
+        store.session = stored("https://old.example.com", "srv-1")
+        unsent = 2
+        val outcome = repository().connect(baseUrl(), "nmcp_abcd1234.secret", false, discardUnsent = true) { }
+        assertTrue(outcome is ConnectOutcome.Connected)
+        assertEquals(1, wipes)
+        assertEquals(baseUrl(), store.session?.serverUrl)
+    }
+
+    @Test
+    fun `another server with nothing queued is wiped without asking`() = runTest {
+        serverWithId("srv-2")
+        store.session = stored("https://old.example.com", "srv-1")
+        assertTrue(connect() is ConnectOutcome.Connected)
+        assertEquals(1, wipes)
     }
 
     @Test

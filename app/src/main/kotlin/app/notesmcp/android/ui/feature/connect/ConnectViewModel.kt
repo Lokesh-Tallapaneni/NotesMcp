@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.data.repository.ConnectFailure
 import app.notesmcp.android.data.repository.ConnectOutcome
+import app.notesmcp.android.data.repository.ConnectProgress
 import app.notesmcp.android.data.repository.ConnectStep
 import app.notesmcp.android.data.repository.SessionRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,11 +28,16 @@ class ConnectViewModel(private val session: SessionRepository, initialAddress: S
                 mutableState.update { it.copy(key = event.value, keyMissing = false, failure = null) }
             ConnectUiEvent.ToggleKeyVisible -> mutableState.update { it.copy(keyVisible = !it.keyVisible) }
             is ConnectUiEvent.AllowInsecureChanged -> mutableState.update { it.copy(allowInsecure = event.value) }
-            ConnectUiEvent.Submit -> submit()
+            ConnectUiEvent.Submit -> submit(discardUnsent = false)
+            ConnectUiEvent.ConfirmDiscard -> {
+                mutableState.update { it.copy(confirmDiscard = null) }
+                submit(discardUnsent = true)
+            }
+            ConnectUiEvent.CancelDiscard -> mutableState.update { it.copy(confirmDiscard = null) }
         }
     }
 
-    private fun submit() {
+    private fun submit(discardUnsent: Boolean) {
         val current = mutableState.value
         if (current.working) return
         val addressMissing = current.address.isBlank()
@@ -42,12 +48,13 @@ class ConnectViewModel(private val session: SessionRepository, initialAddress: S
         }
         mutableState.update { freshRun(it) }
         viewModelScope.launch {
-            val outcome = session.connect(current.address, current.key, current.allowInsecure) { step ->
-                mutableState.update { it.withStepDone(step) }
-            }
+            val progress = ConnectProgress { step -> mutableState.update { it.withStepDone(step) } }
+            val outcome = session.connect(current.address, current.key, current.allowInsecure, discardUnsent, progress)
             when (outcome) {
                 is ConnectOutcome.Failed -> mutableState.update { it.withFailure(outcome.failure) }
                 is ConnectOutcome.Connected -> mutableState.update { it.copy(working = false) }
+                is ConnectOutcome.ConfirmDiscard ->
+                    mutableState.update { it.copy(working = false, confirmDiscard = outcome.unsent) }
             }
         }
     }

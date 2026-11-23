@@ -87,6 +87,12 @@
 
     <!-- Connect -->
     <string name="connect_title">Connect to your server</string>
+    <string name="connect_discard_title">Connect and lose unsent changes?</string>
+    <plurals name="connect_discard_message">
+        <item quantity="one">%1$d change made on this phone has not reached the server yet. This address may be a different server, so connecting will delete it along with the saved copies.</item>
+        <item quantity="other">%1$d changes made on this phone have not reached the server yet. This address may be a different server, so connecting will delete them along with the saved copies.</item>
+    </plurals>
+    <string name="connect_discard_confirm">Connect and delete them</string>
     <string name="connect_intro">NotesMCP keeps your notes and tasks on your own server. Enter its address and a key.</string>
     <string name="connect_url_label">Server address</string>
     <string name="connect_url_placeholder">https://notes.example.com</string>

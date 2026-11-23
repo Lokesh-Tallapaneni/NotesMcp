@@ -100,7 +100,8 @@ class AppContainer(context: Context) {
             candidateApi = CandidateApiFactory { connection ->
                 NotesApi(ApiClient(http, connection, dispatchers, RateGate(clock)))
             },
-            wiper = wiper
+            wiper = wiper,
+            unsentActions = { database.outboxDao().observeOpenCount().first() }
         )
     }
 

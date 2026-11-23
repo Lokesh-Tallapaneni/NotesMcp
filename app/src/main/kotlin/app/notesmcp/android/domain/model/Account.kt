@@ -32,8 +32,13 @@ data class Account(
     val kind: KeyKind?,
     val serverTimezone: String?,
     /** How many days the server remembers a create's key, so a queued create can be resent inside that window. */
-    val idempotencyDays: Int? = null
+    val idempotencyDays: Int? = null,
+    /** The server's own id, the same under every address that reaches it; null when the server does not say. */
+    val instanceId: String? = null
 ) {
+    /** True only when both sides name the same server; an unknown id is never assumed to match. */
+    fun isSameServerAs(other: Account): Boolean = instanceId != null && instanceId == other.instanceId
+
     /** Unknown scope is treated as read-only until the server says otherwise, so the app never over-offers. */
     val canWrite: Boolean get() = scope?.allows(KeyScope.WRITE) == true
 

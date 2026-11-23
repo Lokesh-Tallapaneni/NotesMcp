@@ -18,7 +18,9 @@ data class ConnectUiState(
     val failure: ConnectFailure? = null,
     val addressMissing: Boolean = false,
     val keyMissing: Boolean = false,
-    val allowInsecure: Boolean = false
+    val allowInsecure: Boolean = false,
+    /** Unsent actions that connecting to this address would wipe; non-null while the user is asked to agree. */
+    val confirmDiscard: Int? = null
 ) {
     /** The "accept the risk" switch only appears after plain http to a public address was refused. */
     val offerInsecureOverride: Boolean
@@ -38,4 +40,9 @@ sealed interface ConnectUiEvent {
     data class AllowInsecureChanged(val value: Boolean) : ConnectUiEvent
 
     data object Submit : ConnectUiEvent
+
+    /** The user agreed to lose the unsent actions; connect again and wipe. */
+    data object ConfirmDiscard : ConnectUiEvent
+
+    data object CancelDiscard : ConnectUiEvent
 }
