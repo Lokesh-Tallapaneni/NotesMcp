@@ -34,9 +34,8 @@ def _make_source(cache: UnifiedCache) -> NotionSource:
 
 
 def _ok_db_probe(mock: respx.MockRouter) -> None:
-    mock.get("/v1/databases/db-123").mock(
-        return_value=Response(200, json={"properties": {"Name": {"type": "title"}}})
-    )
+    schema = {"Name": {"type": "title"}, "Done": {"type": "checkbox"}}
+    mock.get("/v1/databases/db-123").mock(return_value=Response(200, json={"properties": schema}))
 
 
 @pytest.mark.asyncio

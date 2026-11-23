@@ -76,6 +76,8 @@ class HealthCheck:
     healthy: bool
     latency_ms: int
     exc_class: str | None
+    # Accepted, but something the source needs is missing (a column, a scope).
+    warnings: tuple[str, ...] = ()
 
 
 class SourceProvider(Protocol):
