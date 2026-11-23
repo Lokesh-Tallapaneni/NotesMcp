@@ -138,3 +138,38 @@ def test_an_offset_whose_plus_became_a_space_is_read(text: str) -> None:
 def test_a_space_between_date_and_time_is_not_mistaken_for_an_offset() -> None:
     with _pytest.raises(ValueError):
         _parse("2026-11-16 99:99", day=LocalDay(clock=_FixedClock()))
+
+
+@pytest.mark.parametrize("words", ["today", "tomorrow", "yesterday", "in 3 days", "friday"])
+def test_day_words_without_a_time_are_local_midnight(words: str) -> None:
+    out = parse_when(words, day=IST_AFTER_MIDNIGHT)
+    assert out is not None and (out.hour, out.minute, out.second) == (0, 0, 0)
+    assert out.utcoffset() == timedelta(hours=5, minutes=30)
+
+
+def test_today_is_the_start_of_the_local_day() -> None:
+    today = parse_when("today", day=IST_AFTER_MIDNIGHT)
+    assert today == IST_AFTER_MIDNIGHT.start_of(IST_AFTER_MIDNIGHT.today())
+
+
+@pytest.mark.parametrize(("words", "hour"), [("tomorrow 9am", 9), ("tomorrow at 17:30", 17)])
+def test_a_time_of_day_is_kept(words: str, hour: int) -> None:
+    out = parse_when(words, day=UTC_DAY)
+    assert out is not None and out.hour == hour
+
+
+def test_now_and_hours_keep_the_time() -> None:
+    assert parse_when("now", day=UTC_DAY) == datetime(2026, 5, 17, 12, 0, tzinfo=UTC)
+    out = parse_when("in 2 hours", day=UTC_DAY)
+    assert out == datetime(2026, 5, 17, 14, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("value", ["+05:30", "tomorrow +05:30", "10:00 +05:30", "friday UTC+5"])
+def test_an_offset_outside_iso_form_is_refused(value: str) -> None:
+    with pytest.raises(ValueError):
+        parse_when(value, day=UTC_DAY)
+
+
+def test_an_iso_offset_is_kept() -> None:
+    out = parse_when("2026-11-24T10:00+05:30", day=UTC_DAY)
+    assert out == datetime(2026, 11, 24, 10, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
