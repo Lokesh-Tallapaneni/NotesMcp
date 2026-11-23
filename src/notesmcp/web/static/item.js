@@ -23,7 +23,7 @@
     var name = SRC_TITLE[view.source] || view.source;
     var rels = view.relationships || {}, linked = (rels.children || []).length + (rels.waits_on || []).length + (rels.holds_up || []).length;
     box.innerHTML = '<h2 class="h2" id="na-h">' + NM.esc(view.item.title) + ' <span class="meta">not synced</span></h2><p style="margin:8px 0 12px">This item belongs to something you do not sync from ' + NM.esc(name) + ', or you do not have access to it. ' + (linked ? "You can see the " + linked + " linked item" + (linked === 1 ? "" : "s") + " below." : "Nothing linked to it is visible here.") + "</p>" +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + (view.external_url ? '<a class="btn" href="' + NM.esc(view.external_url) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(name) + '</a>' : "") + '<button type="button" class="btn quiet" data-copy-request>Copy access request</button></div>';
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + (NM.safeUrl(view.external_url) ? '<a class="btn" href="' + NM.esc(NM.safeUrl(view.external_url)) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(name) + '</a>' : "") + '<button type="button" class="btn quiet" data-copy-request>Copy access request</button></div>';
     box.setAttribute("data-request", "Please give me access to " + view.item.title + " (" + name + (view.external_id ? " " + view.external_id : "") + ").");
   }
   function remoteFiles(view) {
@@ -73,7 +73,8 @@
     $("edit-body").hidden = !local;
 
     var acts = "";
-    if (v.external_url) acts += '<a class="btn quiet" href="' + NM.esc(v.external_url) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(v.source) + " ↗</a>";
+    var ext = NM.safeUrl(v.external_url);
+    if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(v.source) + " ↗</a>";
     if (it.is_task && !it.done) acts += '<button class="btn" data-do="done">Complete</button>';
     if (it.done) acts += '<button class="btn" data-do="undone">Reopen</button>';
     acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';

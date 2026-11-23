@@ -91,3 +91,35 @@ def test_every_csv_export_uses_the_shared_helper() -> None:
     for name in ("admin.js", "insights.js"):
         text = (static / name).read_text(encoding="utf-8")
         assert "NM.downloadCsv(" in text and "text/csv" not in text, name
+
+
+@pytest.mark.parametrize(
+    "url", ["https://github.com/o/r/issues/1", "http://dev.azure.com/x?a=1", " HTTPS://x.y/ "]
+)
+def test_a_web_address_from_a_source_is_kept(url: str) -> None:
+    assert run_ds(f"NM.safeUrl({json.dumps(url)})") == url.strip()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "javascript:alert(1)",
+        " JavaScript:alert(1)",
+        "data:text/html,<script>x</script>",
+        "vbscript:x",
+        "//evil.example/x",
+        "/item/1",
+        "mailto:a@b.c",
+        "https://x.y/\nz",
+        "",
+        None,
+    ],
+)
+def test_any_other_link_from_a_source_is_dropped(url: object) -> None:
+    assert run_ds(f"NM.safeUrl({json.dumps(url)})") == ""
+
+
+def test_the_item_page_puts_external_links_through_the_shared_helper() -> None:
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    assert "NM.esc(view.external_url)" not in item and "NM.esc(v.external_url)" not in item
+    assert item.count("NM.safeUrl(") >= 2

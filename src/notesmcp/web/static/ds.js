@@ -16,6 +16,12 @@
     return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : chars.join("");
   };
 
+  /* A link from a source's data: only an absolute http(s) address, else "" (no javascript: or data:). */
+  NM.safeUrl = function (url) {
+    var s = String(url == null ? "" : url).trim();
+    return /^https?:\/\/[^\s]/i.test(s) && !/[\u0000-\u001f]/.test(s) ? s : "";
+  };
+
   /* One CSV cell. Text a spreadsheet would run as a formula (= + - @ tab CR) is kept as text. */
   NM.csvCell = function (v) {
     var s = v == null ? "" : String(v);
