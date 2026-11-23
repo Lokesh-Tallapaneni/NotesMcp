@@ -208,6 +208,13 @@ class Settings(BaseSettings):
         return v
 
     @model_validator(mode="after")
+    def _display_follows_server_timezone(self) -> Settings:
+        # Dates are shown in the zone that decides the calendar day unless a display zone is set.
+        if "display_timezone" not in self.model_fields_set and "timezone" in self.model_fields_set:
+            self.display_timezone = self.timezone
+        return self
+
+    @model_validator(mode="after")
     def _attachments_beside_database(self) -> Settings:
         if self.attachments_path is None:
             self.attachments_path = self.sqlite_path.parent / "attachments"

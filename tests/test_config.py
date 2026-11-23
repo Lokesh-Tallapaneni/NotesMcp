@@ -48,6 +48,33 @@ def test_resolves_display_timezone_default(monkeypatch: pytest.MonkeyPatch, tmp_
     assert s.display_timezone  # something gets resolved; never empty
 
 
+def test_display_timezone_follows_the_server_timezone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_TIMEZONE", "Pacific/Kiritimati")
+    assert Settings().display_timezone == "Pacific/Kiritimati"
+
+
+def test_an_explicit_display_timezone_wins(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    monkeypatch.setenv("NOTESMCP_TIMEZONE", "Pacific/Kiritimati")
+    monkeypatch.setenv("NOTESMCP_DISPLAY_TIMEZONE", "Asia/Kolkata")
+    assert Settings().display_timezone == "Asia/Kolkata"
+
+
+def test_display_timezone_without_any_zone_is_the_host_zone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _clear_notesmcp_env(monkeypatch)
+    from notesmcp.config import _default_timezone
+
+    assert Settings().display_timezone == _default_timezone()
+
+
 async def test_postgres_requires_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NOTESMCP_STORAGE_BACKEND", "postgres")
