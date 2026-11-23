@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from urllib.parse import parse_qs
 
+import httpx
 import pytest
 import respx
 from httpx import Response
 
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
-from notesmcp.core.errors import AdapterError
+from notesmcp.core.errors import AdapterError, NotFoundError
 from notesmcp.sources.todoist import TodoistSource
 
 
@@ -61,6 +63,9 @@ async def test_set_due_posts_due_datetime(cache: UnifiedCache) -> None:
     when = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
     with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
         _ok_probe(mock)
+        mock.get("/api/v1/tasks/task-42").mock(
+            return_value=Response(200, json={"id": "task-42", "due": None})
+        )
         route = mock.post("/api/v1/tasks/task-42").mock(return_value=Response(200, json={}))
         await src.set_due(external_id="task-42", external_url=None, due_at=when)
     body = json.loads(route.calls.last.request.content.decode())
@@ -95,3 +100,87 @@ async def test_http_400_raises_adapter_error(cache: UnifiedCache) -> None:
         with pytest.raises(AdapterError) as ei:
             await src.mark_done(external_id="task-42", external_url=None)
     assert ei.value.backend == "todoist"
+
+
+_RECURRING_DUE = {
+    "date": "2026-06-29",
+    "string": "every monday",
+    "lang": "en",
+    "is_recurring": True,
+    "timezone": None,
+}
+
+
+def _answer_commands(status: object):  # type: ignore[no-untyped-def]
+    """A sync endpoint that reports ``status`` for every command it receives."""
+
+    def answer(request: httpx.Request) -> Response:
+        form = parse_qs(request.content.decode())
+        if "commands" not in form:
+            return Response(200, json={"items": []})
+        commands = json.loads(form["commands"][0])
+        return Response(200, json={"sync_status": {c["uuid"]: status for c in commands}})
+
+    return answer
+
+
+async def _set_recurring_due(cache: UnifiedCache, status: object) -> respx.Route:
+    src = _make_source(cache)
+    when = datetime(2026, 7, 6, 9, 0, tzinfo=UTC)
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        route = mock.post("/api/v1/sync").mock(side_effect=_answer_commands(status))
+        mock.get("/api/v1/tasks/task-42").mock(
+            return_value=Response(200, json={"id": "task-42", "due": _RECURRING_DUE})
+        )
+        rest = mock.post("/api/v1/tasks/task-42").mock(return_value=Response(200, json={}))
+        await src.set_due(external_id="task-42", external_url=None, due_at=when)
+    assert not rest.called
+    return route
+
+
+@pytest.mark.asyncio
+async def test_set_due_on_a_recurring_task_keeps_its_recurrence(cache: UnifiedCache) -> None:
+    route = await _set_recurring_due(cache, "ok")
+    form = parse_qs(route.calls.last.request.content.decode())
+    (command,) = json.loads(form["commands"][0])
+    assert command["type"] == "item_update"
+    assert command["args"] == {
+        "id": "task-42",
+        "due": {"date": "2026-07-06T09:00:00Z", "string": "every monday", "lang": "en"},
+    }
+
+
+@pytest.mark.asyncio
+async def test_set_due_on_a_recurring_task_fails_when_the_command_fails(
+    cache: UnifiedCache,
+) -> None:
+    with pytest.raises(AdapterError, match="item_update failed"):
+        await _set_recurring_due(cache, {"error": "Invalid date", "error_code": 20})
+
+
+@pytest.mark.asyncio
+async def test_set_due_on_a_missing_task_is_not_found(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        _ok_probe(mock)
+        mock.get("/api/v1/tasks/task-42").mock(return_value=Response(404, json={}))
+        with pytest.raises(NotFoundError):
+            await src.set_due(
+                external_id="task-42", external_url=None, due_at=datetime(2026, 7, 6, tzinfo=UTC)
+            )
+
+
+@pytest.mark.parametrize(("responsible", "assigned"), [("user-uuid-1", 1), ("someone-else", 0)])
+@pytest.mark.asyncio
+async def test_import_remote_marks_assigned_to_me_from_the_identity(
+    cache: UnifiedCache, responsible: str, assigned: int
+) -> None:
+    src = _make_source(cache)
+    task = {"id": "task-77", "content": "Imported", "responsible_uid": responsible}
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        _ok_probe(mock)
+        mock.get("/api/v1/tasks/task-77").mock(return_value=Response(200, json=task))
+        item_id = await src.import_remote("task-77")
+    row = await cache.get_item_row(item_id)
+    assert row is not None
+    assert row["assigned_to_me"] == assigned
