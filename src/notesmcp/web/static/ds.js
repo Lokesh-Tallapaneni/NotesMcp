@@ -25,6 +25,7 @@
         var data = null;
         try { data = t ? JSON.parse(t) : null; } catch (_) { data = undefined; }
         if (!r.ok || data === undefined) {
+          if (r.status === 401 && NM.needsKey(data)) NM.signIn();
           var e = new Error(NM.errorText(r.status, data));
           e.status = r.status;
           e.code = data && data.code;
@@ -35,11 +36,25 @@
     });
   };
 
+  NM.needsKey = function (data) {
+    var code = data && data.code;
+    return code === "missing_api_key" || code === "invalid_api_key" || code === "no_api_keys";
+  };
+
+  /* A server that asks for a key cannot be used from a plain browser tab until you sign in with the master key. */
+  NM.signIn = function () {
+    try {
+      var last = Number(sessionStorage.getItem("nm-signin-at") || 0);
+      if (Date.now() - last < 15000) return; // just sent here: show the message instead of looping
+      sessionStorage.setItem("nm-signin-at", String(Date.now()));
+    } catch (_) {}
+    window.location.assign("/settings/login?next=" + encodeURIComponent(window.location.pathname + window.location.search));
+  };
+
   /* Plain wording for a failed request: the server's own words when it gave some, else a sentence by status. */
   NM.errorText = function (status, data) {
-    var code = data && data.code;
-    if (code === "missing_api_key" || code === "invalid_api_key" || code === "no_api_keys") {
-      return "This page needs a valid API key, or to be opened on the server's own computer.";
+    if (NM.needsKey(data)) {
+      return "This page needs a valid API key, or to be opened on the server's own computer. Sign in with the master key at /settings/login to use it from this browser.";
     }
     var own = data && (data.message || (typeof data.detail === "string" ? data.detail : ""));
     if (own) return own;

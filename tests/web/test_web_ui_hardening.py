@@ -135,3 +135,16 @@ def test_welcome_grid_cannot_be_wider_than_the_screen() -> None:
     css = _text(STATIC / "ds.css")
     block = css[css.index(".welcome-grid {") :].split("}", 1)[0]
     assert "grid-template-columns: minmax(0, 1fr)" in block
+
+
+def test_a_refused_call_sends_the_browser_to_sign_in_once() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert "NM.signIn = function" in ds
+    assert "/settings/login?next=" in ds
+    assert "nm-signin-at" in ds  # remembers it just redirected, so a refusal never loops
+    assert "r.status === 401 && NM.needsKey(data)" in ds
+
+
+def test_the_key_refusal_message_tells_the_user_how_to_sign_in() -> None:
+    ds = _text(STATIC / "ds.js")
+    assert "Sign in with the master key at /settings/login" in ds

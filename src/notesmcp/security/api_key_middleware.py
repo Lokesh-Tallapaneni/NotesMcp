@@ -182,6 +182,21 @@ def _extract_token(request: Request) -> str | None:
     return None
 
 
+def _dashboard_session_actor(request: Request) -> Actor | None:
+    """The owner, when the request carries a valid Settings session cookie; otherwise None."""
+    from notesmcp.security.middleware import resolve_master_key
+    from notesmcp.security.session import COOKIE_NAME
+    from notesmcp.security.session import verify as verify_session
+
+    cookie = request.cookies.get(COOKIE_NAME)
+    if not cookie:
+        return None
+    master_key = resolve_master_key(request)
+    if not master_key or not verify_session(cookie, master_key=master_key):
+        return None
+    return Actor(prefix="local", label="local", scope="admin", kind="person")
+
+
 def _key_actor(key: APIKey) -> Actor:
     return Actor(prefix=key.prefix, label=key.label, scope=key.scope, kind=key.kind)
 
@@ -199,6 +214,27 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         # dashboard pages are unaffected.
         if not _is_gated_path(path):
             return await call_next(request)
+
+        # A browser signed in to Settings with the master key may use the dashboard's own calls:
+        # a page cannot attach a key header, so the session cookie stands in for one. Only /api/
+        # (never MCP), only when no key header is sent, and changes need the same-origin marker.
+        if path.startswith(_API_PREFIX) and _extract_token(request) is None:
+            session_actor = _dashboard_session_actor(request)
+            if session_actor is not None:
+                if request.method in _STATE_CHANGING_METHODS and _is_cross_origin_csrf(request):
+                    return JSONResponse(
+                        {
+                            "code": "csrf_blocked",
+                            "message": (
+                                "State-changing requests need either "
+                                "'X-Requested-With: NotesMCP' or a JSON body "
+                                "(Content-Type: application/json)."
+                            ),
+                        },
+                        status_code=403,
+                    )
+                with acting_as(session_actor):
+                    return await call_next(request)
 
         # Loopback clients are trusted under the same trust model as the
         # MCP stdio process owner: the request came from the same host.

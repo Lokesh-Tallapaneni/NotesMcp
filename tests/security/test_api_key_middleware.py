@@ -107,6 +107,7 @@ async def test_mcp_and_api_paths_are_both_gated(tmp_path, path: str) -> None:  #
             client = _FakeClient()
             headers: dict[str, str] = {}  # noqa: RUF012
             state = type("S", (), {})()
+            cookies: dict[str, str] = {}  # noqa: RUF012
 
             def __init__(self, p: str) -> None:
                 self.url = _FakeURL(p)
@@ -163,6 +164,7 @@ async def test_non_loopback_request_with_no_keys_blocks(tmp_path) -> None:  # ty
             url = _FakeURL()
             headers: dict[str, str] = {}  # noqa: RUF012
             state = type("S", (), {})()
+            cookies: dict[str, str] = {}  # noqa: RUF012
 
         async def passthrough(_req: object) -> object:
             raise AssertionError("call_next must not run; gate must block")
@@ -199,6 +201,7 @@ async def test_non_loopback_with_valid_token_allowed(tmp_path) -> None:  # type:
             url = _FakeURL()
             headers = {"authorization": f"Bearer {minted.token}"}  # noqa: RUF012
             state = type("S", (), {})()
+            cookies: dict[str, str] = {}  # noqa: RUF012
 
         called = {"hit": False}
 
@@ -242,6 +245,7 @@ async def test_non_loopback_with_invalid_token_blocks(tmp_path) -> None:  # type
             url = _FakeURL()
             headers = {"authorization": "Bearer nmcp_garbage.value"}  # noqa: RUF012
             state = type("S", (), {})()
+            cookies: dict[str, str] = {}  # noqa: RUF012
 
         async def passthrough(_req: object) -> object:
             raise AssertionError("must not pass through")
@@ -280,6 +284,7 @@ async def test_unauthenticated_api_env_disables_gate(
             url = _FakeURL()
             headers: dict[str, str] = {}  # noqa: RUF012
             state = type("S", (), {})()
+            cookies: dict[str, str] = {}  # noqa: RUF012
 
         called = {"hit": False}
 

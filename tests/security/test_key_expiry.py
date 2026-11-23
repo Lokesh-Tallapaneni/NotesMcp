@@ -1,4 +1,4 @@
-"""An expired key stops working but still keeps the gate closed; a revoked-only deployment is open."""
+"""An expired key stops working but still keeps the gate closed."""
 
 from __future__ import annotations
 
