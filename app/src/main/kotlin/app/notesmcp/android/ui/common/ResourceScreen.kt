@@ -84,30 +84,40 @@ fun <D> ResourceScreen(
                     ErrorState(state.error, onRefresh)
                 }
                 is ResourceState.Content -> FadeIn {
+                    val heading = subtitle?.invoke(state.value)
+                    val header: @Composable () -> Unit = { PageHeader(title, onBack = onBack, subtitle = heading) }
                     PullToRefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) {
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
-                            item(key = "header", contentType = "header") {
-                                PageHeader(title, onBack = onBack, subtitle = subtitle?.invoke(state.value))
-                            }
-                            state.refreshError?.let { error ->
-                                item(key = "refresh-error", contentType = "banner") {
-                                    Banner(
-                                        message = error.message(),
-                                        tone = BannerTone.ERROR,
-                                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                                        actionLabel = stringResource(R.string.banner_action_retry),
-                                        onAction = onRefresh
-                                    )
-                                }
-                            }
-                            content(state.value)
-                            item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
+                            resourceRows(state, header, onRefresh, content)
                         }
                     }
                 }
             }
         }
     }
+}
+
+/** The rows of a loaded screen: header, refresh problem, [content], footer. Content keys never collide with these. */
+internal fun <D> LazyListScope.resourceRows(
+    state: ResourceState.Content<D>,
+    header: @Composable () -> Unit,
+    onRefresh: () -> Unit,
+    content: LazyListScope.(D) -> Unit
+) {
+    item(key = "header", contentType = "header") { header() }
+    state.refreshError?.let { error ->
+        item(key = "refresh-error", contentType = "banner") {
+            Banner(
+                message = error.message(),
+                tone = BannerTone.ERROR,
+                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                actionLabel = stringResource(R.string.banner_action_retry),
+                onAction = onRefresh
+            )
+        }
+    }
+    content(state.value)
+    item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
 }
 
 /** Stateful wrapper: collects a [ResourceViewModel] and keeps it fresh while the screen is visible. */

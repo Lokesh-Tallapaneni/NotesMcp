@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -68,26 +69,28 @@ fun SearchScreen(
 
 @Composable
 private fun Results(state: SearchUiState.Results, onJump: (JumpTarget) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize()) { searchRows(state, onJump) }
+}
+
+internal fun LazyListScope.searchRows(state: SearchUiState.Results, onJump: (JumpTarget) -> Unit) {
     val results = state.results
     val jump = results.jump.mapNotNull { entry -> JumpTarget.from(entry)?.let { entry to it } }
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (state.results.fromSavedData) {
-            item(key = "saved") { MutedText(stringResource(R.string.search_from_saved)) }
+    if (results.fromSavedData) {
+        item(key = "saved") { MutedText(stringResource(R.string.search_from_saved)) }
+    }
+    if (jump.isNotEmpty()) {
+        item(key = "jump-title") { SectionHeader(stringResource(R.string.search_jump)) }
+        items(jump.size, key = { "jump:$it" }, contentType = { "jump" }) { index ->
+            val (entry, target) = jump[index]
+            JumpRow(entry) { onJump(target) }
         }
-        if (jump.isNotEmpty()) {
-            item(key = "jump-title") { SectionHeader(stringResource(R.string.search_jump)) }
-            items(jump.size, key = { "j-$it" }, contentType = { "jump" }) { index ->
-                val (entry, target) = jump[index]
-                JumpRow(entry) { onJump(target) }
-            }
-        }
-        item(key = "results-title") {
-            SectionHeader(stringResource(R.string.search_results), count = results.items.size.toString())
-        }
-        if (results.items.isEmpty()) item(key = "none") { MutedText(stringResource(R.string.search_none)) }
-        items(results.items.size, key = { "r-${results.items[it].id}" }, contentType = { "result" }) { index ->
-            NoteRow(results.items[index], onClick = { onJump(JumpTarget.Item(results.items[index].id)) })
-        }
+    }
+    item(key = "results-title") {
+        SectionHeader(stringResource(R.string.search_results), count = results.items.size.toString())
+    }
+    if (results.items.isEmpty()) item(key = "none") { MutedText(stringResource(R.string.search_none)) }
+    items(results.items.size, key = { "result:${results.items[it].id}" }, contentType = { "result" }) { index ->
+        NoteRow(results.items[index], onClick = { onJump(JumpTarget.Item(results.items[index].id)) })
     }
 }
 

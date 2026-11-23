@@ -72,7 +72,7 @@ fun LazyListScope.notesContent(
         item(key = "group-$group", contentType = "section") {
             SectionHeader(stringResource(group.label()), count = inGroup.size.toString())
         }
-        items(inGroup.size, key = { "${group.name}-${inGroup[it].id}" }, contentType = { "note" }) { index ->
+        items(inGroup.size, key = { "${group.name}:${inGroup[it].id}" }, contentType = { "note" }) { index ->
             NoteRow(inGroup[index], onClick = { onOpen(inGroup[index].id) })
         }
     }

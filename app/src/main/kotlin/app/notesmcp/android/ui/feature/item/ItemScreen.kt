@@ -285,7 +285,7 @@ private fun LazyListScope.related(
 ) {
     if (items.isEmpty()) return
     item(key = "$key-title") { SectionHeader(stringResource(title), count = items.size.toString()) }
-    items(items.size, key = { "$key-${items[it].id}" }, contentType = { "related" }) { index ->
+    items(items.size, key = { "$key:${items[it].id}" }, contentType = { "related" }) { index ->
         val related = items[index]
         val content = RowContent(
             title = related.title,
@@ -316,7 +316,7 @@ private fun LazyListScope.links(
 ) {
     if (items.isEmpty()) return
     item(key = "$key-title") { SectionHeader(stringResource(title), count = items.size.toString()) }
-    items(items.size, key = { "$key-${items[it].id}-${items[it].type}" }, contentType = { "link" }) { index ->
+    items(items.size, key = { "$key:${items[it].type}:${items[it].id}" }, contentType = { "link" }) { index ->
         val link = items[index]
         val content = RowContent(
             link.title,

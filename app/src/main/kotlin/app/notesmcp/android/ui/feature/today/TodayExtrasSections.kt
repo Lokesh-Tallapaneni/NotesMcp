@@ -29,7 +29,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /**
  * Open work by project, the created-versus-done chart, this week, recent edits and pinned notes.
- * Every key starts with "extras-" so none can collide with the task sections above (act-, hold-, week-, snooze-).
+ * Every key starts with "extras-" so none can collide with the task sections above (act, hold, week, snooze).
  */
 fun LazyListScope.todayExtraSections(extras: TodayExtras, onOpenItem: (String) -> Unit) {
     loadSection(extras)
@@ -45,7 +45,7 @@ private fun LazyListScope.loadSection(extras: TodayExtras) {
     item(key = "extras-load-title", contentType = "section") {
         SectionHeader(stringResource(R.string.today_by_project))
     }
-    items(extras.byProject.size, key = { "extras-load-${extras.byProject[it].project}" }, contentType = { "load" }) {
+    items(extras.byProject.size, key = { "extras-load:$it" }, contentType = { "load" }) {
         ProjectLoadRow(extras.byProject[it])
     }
 }
@@ -61,7 +61,7 @@ private fun LazyListScope.pinnedSection(extras: TodayExtras, onOpenItem: (String
     item(key = "extras-pinned-title", contentType = "section") {
         SectionHeader(stringResource(R.string.today_pinned), count = extras.pinned.size.toString())
     }
-    items(extras.pinned.size, key = { "extras-pin-${extras.pinned[it].id}" }, contentType = { "pinned" }) { index ->
+    items(extras.pinned.size, key = { "extras-pin:${extras.pinned[it].id}" }, contentType = { "pinned" }) { index ->
         val note = extras.pinned[index]
         ListRow(RowContent(note.title, ItemStatus.NOTE), {
             onOpenItem(note.id)
@@ -74,7 +74,7 @@ private fun LazyListScope.recentSection(extras: TodayExtras, onOpenItem: (String
     item(key = "extras-recent-title", contentType = "section") { SectionHeader(stringResource(R.string.today_recent)) }
     items(
         extras.recent.size,
-        key = { "extras-recent-${extras.recent[it].itemId}-${extras.recent[it].at}" },
+        key = { "extras-recent:$it" },
         contentType = { "recent" }
     ) {
         val change = extras.recent[it]

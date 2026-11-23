@@ -137,7 +137,7 @@ private fun Refreshable(
     }
 }
 
-private fun LazyListScope.contentItems(
+internal fun LazyListScope.contentItems(
     state: TodayUiState.Content,
     onEvent: (TodayUiEvent) -> Unit,
     onOpenItem: (String) -> Unit,
@@ -224,7 +224,7 @@ private fun LazyListScope.section(
             )
         }
     }
-    items(tasks.size, key = { "$key-${tasks[it].id}" }, contentType = { "task" }) { index ->
+    items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
         val id = tasks[index].id
         val selectable = selection != null && selection.state.canWrite && !isLocalRef(id)
         ListRow(

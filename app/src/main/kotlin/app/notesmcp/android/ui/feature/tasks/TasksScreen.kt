@@ -26,6 +26,7 @@ import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.task.SavedView
 import app.notesmcp.android.domain.task.SectionKey
+import app.notesmcp.android.domain.task.TaskSection
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
@@ -185,26 +186,26 @@ private fun ContentBody(
             if (state.rows.isEmpty()) {
                 item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
             }
-            taskSections(state, batch, onBatch, onOpenItem)
+            taskSections(state.sections, batch, onBatch, onOpenItem)
             item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
         }
     }
 }
 
-private fun LazyListScope.taskSections(
-    state: TasksUiState.Content,
+internal fun LazyListScope.taskSections(
+    sections: List<TaskSection>,
     batch: BatchUiState,
     onBatch: (BatchEvent) -> Unit,
     onOpenItem: (String) -> Unit
 ) {
-    state.sections.forEach { section ->
+    sections.forEach { section ->
         val heading = section.key
         if (heading != SectionKey.Everything) {
             item(key = "section-$heading", contentType = "section") {
                 SectionHeader(heading.title(), count = section.rows.size.toString())
             }
         }
-        items(section.rows, key = { "$heading-${it.id}" }, contentType = { "task" }) { task ->
+        items(section.rows, key = { "$heading:${it.id}" }, contentType = { "task" }) { task ->
             val selectable = batch.canWrite && !isLocalRef(task.id)
             ListRow(
                 task.toRowContent(),

@@ -17,6 +17,7 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -28,17 +29,27 @@ fun UpcomingRoute(viewModel: ResourceViewModel<Upcoming>, onOpen: (String) -> Un
     val overdueLabel = stringResource(R.string.tasks_tab_overdue)
     val laterLabel = stringResource(R.string.upcoming_later)
     ResourceRoute(viewModel, stringResource(R.string.upcoming_title), modifier) { upcoming ->
-        if (upcoming.isEmpty) item(key = "empty") { MutedText(stringResource(R.string.upcoming_empty)) }
-        group("overdue", overdueLabel, upcoming.overdue, onOpen)
-        upcoming.days.forEach { (day, tasks) -> group("day-$day", dayFormat.format(day), tasks, onOpen) }
-        group("later", laterLabel, upcoming.later, onOpen)
+        upcomingRows(upcoming, overdueLabel, laterLabel, dayFormat::format, onOpen)
     }
+}
+
+internal fun LazyListScope.upcomingRows(
+    upcoming: Upcoming,
+    overdueLabel: String,
+    laterLabel: String,
+    dayLabel: (LocalDate) -> String,
+    onOpen: (String) -> Unit
+) {
+    if (upcoming.isEmpty) item(key = "empty") { MutedText(stringResource(R.string.upcoming_empty)) }
+    group("overdue", overdueLabel, upcoming.overdue, onOpen)
+    upcoming.days.forEach { (day, tasks) -> group("day-$day", dayLabel(day), tasks, onOpen) }
+    group("later", laterLabel, upcoming.later, onOpen)
 }
 
 private fun LazyListScope.group(key: String, title: String, tasks: List<TaskSummary>, onOpen: (String) -> Unit) {
     if (tasks.isEmpty()) return
     item(key = "$key-title", contentType = "section") { SectionHeader(title, count = tasks.size.toString()) }
-    items(tasks.size, key = { "$key-${tasks[it].id}" }, contentType = { "task" }) { index ->
+    items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
         val task = tasks[index]
         ListRow(task.toRowContent(), { onOpen(task.id) }, Modifier.padding(horizontal = Spacing.md))
     }

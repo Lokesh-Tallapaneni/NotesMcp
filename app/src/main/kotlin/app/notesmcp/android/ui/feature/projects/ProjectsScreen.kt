@@ -53,25 +53,7 @@ fun ProjectsRoute(
     var naming by rememberSaveable { mutableStateOf(false) }
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.projects_title)) { projects ->
-            item(key = "new", contentType = "actions") {
-                Guarded(catalogState.available, { catalog.onEvent(CatalogEvent.TappedUnavailable) }) {
-                    AppButton(
-                        stringResource(R.string.projects_new),
-                        { naming = true },
-                        Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                        enabled = catalogState.available
-                    )
-                }
-            }
-            if (projects.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.projects_empty)) }
-            items(projects.size, key = { projects[it].id }, contentType = { "project" }) { index ->
-                val project = projects[index]
-                ListRow(
-                    RowContent(project.name, ItemStatus.OPEN),
-                    { onOpen(project.id) },
-                    Modifier.padding(horizontal = Spacing.md)
-                )
-            }
+            projectRows(projects, catalogState.available, catalog::onEvent, { naming = true }, onOpen)
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
@@ -85,6 +67,34 @@ fun ProjectsRoute(
                 catalog.onEvent(CatalogEvent.Run(CatalogAction.CreateProject(name)))
             },
             onDismiss = { naming = false }
+        )
+    }
+}
+
+internal fun LazyListScope.projectRows(
+    projects: List<ProjectSummary>,
+    available: Boolean,
+    onCatalog: (CatalogEvent) -> Unit,
+    onCreate: () -> Unit,
+    onOpen: (String) -> Unit
+) {
+    item(key = "new", contentType = "actions") {
+        Guarded(available, { onCatalog(CatalogEvent.TappedUnavailable) }) {
+            AppButton(
+                stringResource(R.string.projects_new),
+                onCreate,
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                enabled = available
+            )
+        }
+    }
+    if (projects.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.projects_empty)) }
+    items(projects.size, key = { "project:${projects[it].id}" }, contentType = { "project" }) { index ->
+        val project = projects[index]
+        ListRow(
+            RowContent(project.name, ItemStatus.OPEN),
+            { onOpen(project.id) },
+            Modifier.padding(horizontal = Spacing.md)
         )
     }
 }
@@ -220,7 +230,7 @@ private fun LazyListScope.projectUpdates(project: ProjectDetail) {
     item(key = "updates-title") {
         SectionHeader(stringResource(R.string.project_updates), count = project.updates.size.toString())
     }
-    items(project.updates.size, key = { "u-${project.updates[it].id}" }, contentType = { "update" }) { index ->
+    items(project.updates.size, key = { "update:${project.updates[it].id}" }, contentType = { "update" }) { index ->
         val update = project.updates[index]
         Column(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.xs)) {
             AppText(update.body)
@@ -240,7 +250,7 @@ private fun LazyListScope.projectTasks(project: ProjectDetail, onOpenItem: (Stri
         SectionHeader(stringResource(R.string.nav_tasks), count = project.tasks.size.toString())
     }
     if (project.tasks.isEmpty()) item(key = "tasks-empty") { MutedText(stringResource(R.string.project_no_tasks)) }
-    items(project.tasks.size, key = { "t-${project.tasks[it].id}" }, contentType = { "task" }) { index ->
+    items(project.tasks.size, key = { "task:${project.tasks[it].id}" }, contentType = { "task" }) { index ->
         val task = project.tasks[index]
         ListRow(task.toRowContent(), { onOpenItem(task.id) }, Modifier.padding(horizontal = Spacing.md))
     }
@@ -251,7 +261,7 @@ private fun LazyListScope.projectNotes(project: ProjectDetail, onOpenItem: (Stri
     item(key = "notes-title") {
         SectionHeader(stringResource(R.string.nav_notes), count = project.notes.size.toString())
     }
-    items(project.notes.size, key = { "n-${project.notes[it].id}" }, contentType = { "note" }) { index ->
+    items(project.notes.size, key = { "note:${project.notes[it].id}" }, contentType = { "note" }) { index ->
         NoteRow(project.notes[index], onClick = { onOpenItem(project.notes[index].id) })
     }
 }

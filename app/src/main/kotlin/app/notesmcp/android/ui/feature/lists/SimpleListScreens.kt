@@ -65,7 +65,7 @@ fun TagsRoute(
     var dialog by rememberSaveable { mutableStateOf(TagDialog.NONE) }
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.tags_title)) { tags ->
-            item(key = "new", contentType = "actions") {
+            val newButton: @Composable () -> Unit = {
                 Guarded(catalogState.available, { catalog.onEvent(CatalogEvent.TappedUnavailable) }) {
                     AppButton(
                         stringResource(R.string.tags_new),
@@ -75,16 +75,7 @@ fun TagsRoute(
                     )
                 }
             }
-            if (tags.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.tags_empty)) }
-            items(tags.size, key = { tags[it].name }, contentType = { "tag" }) { index ->
-                val tag = tags[index]
-                ListRow(
-                    RowContent("#${tag.name}", ItemStatus.NOTE, listOf(tag.itemCount.toString())),
-                    { onOpen(tag.name) },
-                    Modifier.padding(horizontal = Spacing.md),
-                    onLongClick = { managing = tag.name }
-                )
-            }
+            tagRows(tags, newButton, onOpen) { managing = it }
         }
         TagMenu(managing, catalogState, catalog::onEvent, { managing = null }) { dialog = it }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
@@ -105,6 +96,26 @@ fun TagsRoute(
         dialog = TagDialog.NONE
         managing = null
     }, catalog::onEvent)
+}
+
+/** Every row key carries a prefix, so a tag named like a fixed row ("new", "footer") cannot collide with it. */
+internal fun LazyListScope.tagRows(
+    tags: List<TagSummary>,
+    newButton: @Composable () -> Unit,
+    onOpen: (String) -> Unit,
+    onManage: (String) -> Unit
+) {
+    item(key = "new", contentType = "actions") { newButton() }
+    if (tags.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.tags_empty)) }
+    items(tags.size, key = { "tag:${tags[it].name}" }, contentType = { "tag" }) { index ->
+        val tag = tags[index]
+        ListRow(
+            RowContent("#${tag.name}", ItemStatus.NOTE, listOf(tag.itemCount.toString())),
+            { onOpen(tag.name) },
+            Modifier.padding(horizontal = Spacing.md),
+            onLongClick = { onManage(tag.name) }
+        )
+    }
 }
 
 private enum class TagDialog { NONE, CREATE, RENAME, MERGE, DELETE }
@@ -198,7 +209,7 @@ fun SourcesRoute(
     }
 }
 
-private fun LazyListScope.sourceRows(
+internal fun LazyListScope.sourceRows(
     sources: List<SourceSummary>,
     catalogState: CatalogUiState,
     onCatalog: (CatalogEvent) -> Unit
@@ -214,7 +225,7 @@ private fun LazyListScope.sourceRows(
             )
         }
     }
-    items(sources.size, key = { sources[it].name }, contentType = { "source" }) { index ->
+    items(sources.size, key = { "source:${sources[it].name}" }, contentType = { "source" }) { index ->
         SourceRow(sources[index], catalogState, onCatalog)
     }
 }
@@ -295,7 +306,7 @@ fun ArchiveRoute(
 
 private const val ALL_ARCHIVED = "*"
 
-private fun LazyListScope.archiveRows(
+internal fun LazyListScope.archiveRows(
     items: List<NoteSummary>,
     state: CatalogUiState,
     onCatalog: (CatalogEvent) -> Unit,
@@ -317,7 +328,7 @@ private fun LazyListScope.archiveRows(
             }
         }
     }
-    items(items.size, key = { items[it].id }, contentType = { "archived" }) { index ->
+    items(items.size, key = { "archived:${items[it].id}" }, contentType = { "archived" }) { index ->
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             NoteRow(items[index], onClick = { onOpen(items[index].id) }, modifier = Modifier.weight(1f))
             Guarded(state.adminAvailable, explain) {
@@ -340,10 +351,14 @@ fun ActivityRoute(
     modifier: Modifier = Modifier
 ) {
     ResourceRoute(viewModel, stringResource(R.string.activity_title), modifier) { events ->
-        if (events.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.activity_empty)) }
-        items(events.size, key = { events[it].id }, contentType = { "event" }) { index ->
-            ChangeRow(events[index], onClick = { onOpen(events[index].itemId) })
-        }
+        activityRows(events, onOpen)
+    }
+}
+
+internal fun LazyListScope.activityRows(events: List<ChangeEntry>, onOpen: (String) -> Unit) {
+    if (events.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.activity_empty)) }
+    items(events.size, key = { "event:${events[it].id}" }, contentType = { "event" }) { index ->
+        ChangeRow(events[index], onClick = { onOpen(events[index].itemId) })
     }
 }
 
@@ -363,7 +378,7 @@ fun AgentsRoute(
     }
 }
 
-private fun LazyListScope.agentContent(
+internal fun LazyListScope.agentContent(
     overview: AgentsOverview,
     catalogState: CatalogUiState,
     onCatalog: (CatalogEvent) -> Unit
@@ -376,11 +391,11 @@ private fun LazyListScope.agentContent(
         item(key = "keys-title") {
             SectionHeader(stringResource(R.string.agents_keys), count = overview.keys.size.toString())
         }
-        items(overview.keys.size, key = { "k-${overview.keys[it].prefix}" }, contentType = { "key" }) { index ->
+        items(overview.keys.size, key = { "key:${overview.keys[it].prefix}" }, contentType = { "key" }) { index ->
             AgentKeyRow(overview.keys[index])
         }
         item(key = "rules-title") { SectionHeader(stringResource(R.string.agents_rules)) }
-        items(overview.rules.size, key = { "r-${overview.rules[it].rule}" }, contentType = { "rule" }) { index ->
+        items(overview.rules.size, key = { "rule:${overview.rules[it].rule}" }, contentType = { "rule" }) { index ->
             val rule = overview.rules[index]
             RuleRow(rule, catalogState, onCatalog)
         }

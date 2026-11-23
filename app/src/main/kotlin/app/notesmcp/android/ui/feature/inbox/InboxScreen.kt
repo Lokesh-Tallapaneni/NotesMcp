@@ -77,7 +77,7 @@ private fun LazyListScope.inboxTabs(content: InboxContent, selected: InboxTab, o
     }
 }
 
-private fun LazyListScope.inboxSections(
+internal fun LazyListScope.inboxSections(
     content: InboxContent,
     tab: InboxTab,
     onOpen: (String) -> Unit,
@@ -119,7 +119,7 @@ private fun LazyListScope.changeSection(
             }
         }
     }
-    items(changes.size, key = { "c-${changes[it].id}" }, contentType = { "change" }) { index ->
+    items(changes.size, key = { "change:${changes[it].id}" }, contentType = { "change" }) { index ->
         val change = changes[index]
         val reviewable = review.canWrite && change.actor != review.ownLabel
         val buttons: (@Composable () -> Unit)? = if (reviewable) {
@@ -183,7 +183,7 @@ private fun LazyListScope.sourceSection(sources: List<SourceSummary>) {
     item(key = "sources-title") {
         SectionHeader(stringResource(R.string.inbox_tab_sources), count = sources.size.toString())
     }
-    items(sources.size, key = { "s-${sources[it].name}" }, contentType = { "source" }) { index ->
+    items(sources.size, key = { "source:${sources[it].name}" }, contentType = { "source" }) { index ->
         val source = sources[index]
         ListRow(
             RowContent(
@@ -202,7 +202,7 @@ private fun LazyListScope.sourceSection(sources: List<SourceSummary>) {
 private fun LazyListScope.dueSection(due: List<TaskSummary>, onOpen: (String) -> Unit) {
     if (due.isEmpty()) return
     item(key = "due-title") { SectionHeader(stringResource(R.string.inbox_tab_due), count = due.size.toString()) }
-    items(due.size, key = { "d-${due[it].id}" }, contentType = { "task" }) { index ->
+    items(due.size, key = { "due:${due[it].id}" }, contentType = { "task" }) { index ->
         val task = due[index]
         ListRow(task.toRowContent(), { onOpen(task.id) }, rowMotion().padding(horizontal = Spacing.md))
     }

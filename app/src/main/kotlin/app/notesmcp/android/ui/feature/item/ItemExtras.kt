@@ -106,7 +106,7 @@ fun LazyListScope.attachmentsSection(extras: ItemExtras) {
     item(key = "attachments-title", contentType = "section") {
         SectionHeader(stringResource(R.string.item_attachments), count = files.list.size.toString())
     }
-    items(files.list.size, key = { "att-${files.list[it].id}" }, contentType = { "attachment" }) {
+    items(files.list.size, key = { "attachment:${files.list[it].id}" }, contentType = { "attachment" }) {
         AttachmentRow(files.list[it], extras)
     }
     item(key = "attach", contentType = "actions") {
