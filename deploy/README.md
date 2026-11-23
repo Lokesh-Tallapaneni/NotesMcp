@@ -44,13 +44,19 @@ and `/api/v1/events` must not be buffered.
 restart.
 
 1. In Render: **New > Blueprint**, pick this repository, and apply. Render generates `NOTESMCP_MASTER_KEY`.
-2. First start: the disk has no API key, so `deploy/render-start.sh` creates one admin key and prints it once in
-   the service **Logs** ("creating the first admin key"). Copy it; use it as the Bearer token for MCP and the phone app.
+2. First start: the disk has no API key, so `deploy/render-start.sh` creates one admin key and writes it to
+   `/data/FIRST_ADMIN_KEY` (mode 600); the **Logs** show only the path, never the key. Open the service **Shell**,
+   run `cat /data/FIRST_ADMIN_KEY`, copy it (the Bearer token for MCP and the phone app), then `rm /data/FIRST_ADMIN_KEY`.
+   `NOTESMCP_FIRST_KEY_FILE` changes the path.
 3. Open the service URL, sign in to **Settings** with the master key (Environment tab), then mint a key per
    device under Settings > Keys and revoke the first admin key if you like.
 4. **Settings > Access control**: turn on "Require master-key sign-in for the entire dashboard".
 5. **Settings > Connect**: add the providers you want (GitHub, Todoist, Notion, Dropbox); tokens are stored
    encrypted on the disk, not in the environment.
+
+Render ends TLS at a proxy whose addresses are not published, so the Blueprint sets `NOTESMCP_COOKIE_SECURE=on`
+and does not declare `NOTESMCP_TRUSTED_PROXIES`: the app cannot tell visitors apart behind it, so anonymous
+visitors share one rate-limit bucket (a signed-in browser and each API key still get their own).
 
 Backups: Render disks have snapshots; also copy the database off the machine with `notesmcp --backup` from a shell.
 

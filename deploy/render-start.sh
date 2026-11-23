@@ -1,10 +1,12 @@
 #!/bin/sh
 # Start NotesMCP on Render. On a fresh disk there is no API key and the server would refuse to
-# listen publicly, so mint the first admin key once (it is printed once, in the service log).
+# listen publicly, so mint the first admin key once. The key goes to a file on the disk readable
+# only by the service user, never to the service log (logs are kept and shared with the team).
 set -eu
 
 DB="${NOTESMCP_SQLITE_PATH:-/data/notes.db}"
-mkdir -p "$(dirname "$DB")"
+KEY_FILE="${NOTESMCP_FIRST_KEY_FILE:-$(dirname "$DB")/FIRST_ADMIN_KEY}"
+mkdir -p "$(dirname "$DB")" "$(dirname "$KEY_FILE")"
 
 has_key() {
   python - "$DB" <<'PY'
@@ -26,8 +28,19 @@ PY
 }
 
 if ! has_key; then
-  echo "No API key yet: creating the first admin key. Copy it from this log now; it is shown once."
-  notesmcp --mint-key render-admin --scope admin --kind person
+  (
+    umask 077
+    notesmcp --mint-key render-admin --scope admin --kind person > "$KEY_FILE"
+  )
+  chmod 600 "$KEY_FILE"
+  if ! grep -q '^nmcp_' "$KEY_FILE"; then
+    echo "Could not create the first admin key; see the lines above." >&2
+    rm -f "$KEY_FILE"
+    exit 1
+  fi
+  echo "No API key yet: created the first admin key and wrote it to $KEY_FILE (mode 600)."
+  echo "Read it from the service Shell with: cat $KEY_FILE"
+  echo "Then delete the file: rm $KEY_FILE"
 fi
 
 exec notesmcp --web

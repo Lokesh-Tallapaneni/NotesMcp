@@ -1,5 +1,7 @@
 # Render Blueprint for NotesMCP: one web service with a persistent disk (SQLite lives on it).
-# One instance only: webhook replay protection, live updates and agent wake-ups are in-process.
+# One instance only: live updates, agent wake-ups, rate limits and the sign-in backoff are in-process.
+# First start: deploy/render-start.sh mints one admin key and writes it to /data/FIRST_ADMIN_KEY
+# (mode 600), not to the log. Read it from the service Shell (cat /data/FIRST_ADMIN_KEY), then delete it.
 services:
   - type: web
     name: notesmcp
@@ -29,6 +31,10 @@ services:
         value: /data/attachments
       - key: NOTESMCP_CONFIG_DIR
         value: /data/config
+      # Render ends TLS at its own proxy, whose addresses are not fixed, so the app cannot see https
+      # itself: mark the Settings sign-in cookie Secure explicitly.
+      - key: NOTESMCP_COOKIE_SECURE
+        value: "on"
       - key: NOTESMCP_TIMEZONE
         value: Asia/Kolkata
       - key: NOTESMCP_MCP_TOOLSET
