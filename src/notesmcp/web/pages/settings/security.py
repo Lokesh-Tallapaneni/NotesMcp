@@ -24,6 +24,7 @@ from veloce import (
 )
 
 from notesmcp.security.middleware import is_https_request, resolve_master_key
+from notesmcp.security.scope import current_actor
 from notesmcp.security.session import (
     COOKIE_NAME,
     CSRF_FIELD,
@@ -157,6 +158,22 @@ def current_csrf_token(request: Request) -> str:
     return csrf_token(request.cookies.get(COOKIE_NAME), master_key=_current_master_key(request))
 
 
+def _admin_key_refusal() -> Response | None:
+    """None when the key the API gate verified is an admin key; otherwise the 403."""
+    actor = current_actor()
+    actual = actor.scope if actor is not None else "none"
+    if actual == "admin":
+        return None
+    return JSONResponse(
+        {
+            "code": "insufficient_scope",
+            "message": f"this key has scope '{actual}' but settings need 'admin'",
+            "details": {"needed": "admin", "actual": actual},
+        },
+        status_code=403,
+    )
+
+
 class SettingsAuthMiddleware(Middleware):
     """Session + CSRF gate for every ``/settings/*`` route.
 
@@ -180,9 +197,22 @@ class SettingsAuthMiddleware(Middleware):
             return None
         if path in self._EXEMPT_PATHS:
             return None
+        if getattr(request.state, "api_key_prefix", None):
+            # A verified key header cannot be sent by a cross-site page, so no CSRF token.
+            return _admin_key_refusal()
         mk = _current_master_key(request)
         cookie = request.cookies.get(COOKIE_NAME)
         if not verify(cookie, master_key=mk):
+            if path.startswith("/api/"):
+                return JSONResponse(
+                    {
+                        "code": "session_required",
+                        "message": (
+                            "Sign in to Settings with the master key, or send an admin API key."
+                        ),
+                    },
+                    status_code=401,
+                )
             return RedirectResponse(
                 url=f"/settings/login?next={quote(path)}",
                 status_code=303,

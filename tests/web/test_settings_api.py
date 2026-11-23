@@ -223,3 +223,42 @@ def test_saving_a_source_with_an_admin_key_still_works(
         "/api/v1/settings/sources/local", json={"values": {}}, headers=headers
     )
     assert r.status_code == 200 and calls == ["local"]
+
+
+# --- the settings API answers API clients in JSON, and admin keys may use it --------------------
+
+
+def test_the_settings_api_answers_a_signed_out_caller_with_json_401(client: TestClient) -> None:
+    r = client.get("/api/v1/settings/security", follow_redirects=False)
+    assert r.status_code == 401
+    assert r.json()["code"] == "session_required"
+
+
+def test_the_settings_pages_still_send_a_signed_out_browser_to_sign_in(client: TestClient) -> None:
+    r = client.get("/settings/security", follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"].startswith("/settings/login")
+
+
+def test_an_admin_key_may_use_the_settings_api_without_a_session(client: TestClient) -> None:
+    headers = _bearer(client, "admin")
+    r = client.get("/api/v1/settings/security", headers=headers, follow_redirects=False)
+    assert r.status_code == 200
+    minted = client.post(
+        "/api/v1/settings/api-keys",
+        json={"label": "phone", "scope": "read"},
+        headers=headers,
+        follow_redirects=False,
+    )
+    assert minted.status_code == 200 and minted.json()["token"].startswith("nmcp_")
+
+
+@pytest.mark.parametrize("scope", ["read", "write"])
+def test_a_key_below_admin_is_refused_the_settings_api_in_json(
+    client: TestClient, scope: str
+) -> None:
+    r = client.get(
+        "/api/v1/settings/api-keys", headers=_bearer(client, scope), follow_redirects=False
+    )
+    assert r.status_code == 403
+    assert r.json()["code"] == "insufficient_scope"

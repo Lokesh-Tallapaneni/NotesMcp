@@ -392,6 +392,12 @@ source management), and an optional expiry. Mint them in `/settings/security/api
 full (`admin`) access. A key without enough scope gets `403 insufficient_scope` over REST, MCP and
 agent messaging alike.
 
+The settings API (`/api/v1/settings/*`: access control, keys, master key, source credentials)
+accepts either a Settings session (signed in with the master key; changes also need the CSRF
+token) or an **admin** key; a `read` or `write` key gets `403 insufficient_scope`, and a caller
+with neither gets `401 session_required` in JSON (the HTML `/settings/*` pages still redirect a
+signed-out browser to the sign-in page).
+
 Keys also have a kind, chosen when you mint them (`--kind agent|person`, the Kind choice in
 Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
 

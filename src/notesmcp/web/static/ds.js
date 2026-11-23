@@ -38,7 +38,7 @@
 
   NM.needsKey = function (data) {
     var code = data && data.code;
-    return code === "missing_api_key" || code === "invalid_api_key" || code === "no_api_keys";
+    return code === "missing_api_key" || code === "invalid_api_key" || code === "no_api_keys" || code === "session_required";
   };
 
   /* A server that asks for a key cannot be used from a plain browser tab until you sign in with the master key. */
