@@ -27,43 +27,62 @@ import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
-/** Open work by project, the created-versus-done chart, this week, recent edits and pinned notes. */
+/**
+ * Open work by project, the created-versus-done chart, this week, recent edits and pinned notes.
+ * Every key starts with "extras-" so none can collide with the task sections above (act-, hold-, week-, snooze-).
+ */
 fun LazyListScope.todayExtraSections(extras: TodayExtras, onOpenItem: (String) -> Unit) {
-    if (extras.byProject.isNotEmpty()) {
-        item(key = "load-title", contentType = "section") { SectionHeader(stringResource(R.string.today_by_project)) }
-        items(extras.byProject.size, key = { "load-${extras.byProject[it].project}" }, contentType = { "load" }) {
-            ProjectLoadRow(extras.byProject[it])
-        }
+    loadSection(extras)
+    chartSection(extras)
+    item(key = "extras-week-title", contentType = "section") { SectionHeader(stringResource(R.string.today_this_week)) }
+    item(key = "extras-week", contentType = "week") { WeekRow(extras.week) }
+    pinnedSection(extras, onOpenItem)
+    recentSection(extras, onOpenItem)
+}
+
+private fun LazyListScope.loadSection(extras: TodayExtras) {
+    if (extras.byProject.isEmpty()) return
+    item(key = "extras-load-title", contentType = "section") {
+        SectionHeader(stringResource(R.string.today_by_project))
     }
-    if (extras.days.isNotEmpty()) {
-        item(key = "chart-title", contentType = "section") { SectionHeader(stringResource(R.string.insights_chart)) }
-        item(key = "chart", contentType = "chart") { ActivityChart(extras) }
+    items(extras.byProject.size, key = { "extras-load-${extras.byProject[it].project}" }, contentType = { "load" }) {
+        ProjectLoadRow(extras.byProject[it])
     }
-    item(key = "week-title", contentType = "section") { SectionHeader(stringResource(R.string.today_this_week)) }
-    item(key = "week", contentType = "week") { WeekRow(extras.week) }
-    if (extras.pinned.isNotEmpty()) {
-        item(key = "pinned-title", contentType = "section") {
-            SectionHeader(stringResource(R.string.today_pinned), count = extras.pinned.size.toString())
-        }
-        items(extras.pinned.size, key = { "pin-${extras.pinned[it].id}" }, contentType = { "pinned" }) { index ->
-            val note = extras.pinned[index]
-            ListRow(RowContent(note.title, ItemStatus.NOTE), {
-                onOpenItem(note.id)
-            }, Modifier.padding(horizontal = Spacing.md))
-        }
+}
+
+private fun LazyListScope.chartSection(extras: TodayExtras) {
+    if (extras.days.isEmpty()) return
+    item(key = "extras-chart-title", contentType = "section") { SectionHeader(stringResource(R.string.insights_chart)) }
+    item(key = "extras-chart", contentType = "chart") { ActivityChart(extras) }
+}
+
+private fun LazyListScope.pinnedSection(extras: TodayExtras, onOpenItem: (String) -> Unit) {
+    if (extras.pinned.isEmpty()) return
+    item(key = "extras-pinned-title", contentType = "section") {
+        SectionHeader(stringResource(R.string.today_pinned), count = extras.pinned.size.toString())
     }
-    if (extras.recent.isNotEmpty()) {
-        item(key = "recent-title", contentType = "section") { SectionHeader(stringResource(R.string.today_recent)) }
-        items(extras.recent.size, key = {
-            "recent-${extras.recent[it].itemId}-${extras.recent[it].at}"
-        }, contentType = { "recent" }) {
-            val change = extras.recent[it]
-            ListRow(
-                RowContent(change.title, ItemStatus.NOTE, listOf(opLabel(change.kind), dateTime(change.at))),
-                { onOpenItem(change.itemId) },
-                Modifier.padding(horizontal = Spacing.md)
-            )
-        }
+    items(extras.pinned.size, key = { "extras-pin-${extras.pinned[it].id}" }, contentType = { "pinned" }) { index ->
+        val note = extras.pinned[index]
+        ListRow(RowContent(note.title, ItemStatus.NOTE), {
+            onOpenItem(note.id)
+        }, Modifier.padding(horizontal = Spacing.md))
+    }
+}
+
+private fun LazyListScope.recentSection(extras: TodayExtras, onOpenItem: (String) -> Unit) {
+    if (extras.recent.isEmpty()) return
+    item(key = "extras-recent-title", contentType = "section") { SectionHeader(stringResource(R.string.today_recent)) }
+    items(
+        extras.recent.size,
+        key = { "extras-recent-${extras.recent[it].itemId}-${extras.recent[it].at}" },
+        contentType = { "recent" }
+    ) {
+        val change = extras.recent[it]
+        ListRow(
+            RowContent(change.title, ItemStatus.NOTE, listOf(opLabel(change.kind), dateTime(change.at))),
+            { onOpenItem(change.itemId) },
+            Modifier.padding(horizontal = Spacing.md)
+        )
     }
 }
 
