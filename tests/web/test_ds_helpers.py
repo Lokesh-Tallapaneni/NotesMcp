@@ -223,3 +223,53 @@ def test_a_toast_action_can_be_named() -> None:
         " return document.body.children[0].children[0].children[1].textContent; })()"
     )
     assert out == "Sign in"
+
+
+_SESSION_ENDED = (
+    "globalThis.fetch = () => Promise.resolve({ ok: false, status: 401,"
+    " text: () => Promise.resolve(JSON.stringify({ code: 'session_required' })) });"
+)
+
+
+def test_an_ended_session_sends_the_browser_to_sign_in_and_back() -> None:
+    out = run_ds(
+        f"(() => {{ {_SESSION_ENDED}"
+        " return NM.api('/api/v1/settings/security').catch((e) => [e.status, e.code,"
+        " window.assigned]); })()"
+    )
+    assert out == [401, "session_required", ["/settings/login?next=%2Fnotes%3Fx%3D1"]]
+
+
+def test_an_ended_session_never_navigates_away_from_unsaved_text() -> None:
+    out = run_ds(
+        f"(() => {{ {_SESSION_ENDED} NM.unsaved = () => true;"
+        " return NM.api('/api/v1/nav/counts').catch(() => {"
+        " const toast = document.body.children[0].children[0];"
+        " const before = window.assigned.slice(); toast.children[1].on_click();"
+        " return [before, toast.children[1].textContent, window.assigned]; }); })()"
+    )
+    assert out == [[], "Sign in", ["/settings/login?next=%2Fnotes%3Fx%3D1"]]
+
+
+@pytest.mark.parametrize(("dirty", "blocked"), [(True, True), (False, False)])
+def test_leaving_the_page_asks_only_while_there_is_unsaved_text(dirty: bool, blocked: bool) -> None:
+    out = run_ds(
+        f"(() => {{ NM.unsaved = () => {json.dumps(dirty)}; let stopped = false;"
+        " listeners.beforeunload.forEach((fn) => fn({ preventDefault() { stopped = true; } }));"
+        " return stopped; })()"
+    )
+    assert out is blocked
+
+
+def test_a_draft_is_kept_until_cleared() -> None:
+    out = run_ds(
+        "(() => { NM.draft.set('n1', { body: 'b', base: 't' }); const kept = NM.draft.get('n1');"
+        " NM.draft.clear('n1'); return [kept, NM.draft.get('n1'), NM.draft.get('other')]; })()"
+    )
+    assert out == [{"body": "b", "base": "t"}, None, None]
+
+
+@pytest.mark.parametrize("name", ["notes.js", "item.js"])
+def test_text_editors_keep_a_draft_and_guard_unsaved_text(name: str) -> None:
+    text = (DS.parent / name).read_text(encoding="utf-8")
+    assert "NM.unsaved = " in text and "NM.draft.set(" in text and "NM.draft.clear(" in text

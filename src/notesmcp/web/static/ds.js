@@ -138,12 +138,37 @@
 
   /* A server that asks for a key cannot be used from a plain browser tab until you sign in with the master key. */
   NM.signIn = function () {
+    var to = "/settings/login?next=" + encodeURIComponent(window.location.pathname + window.location.search);
+    if (hasUnsaved()) {
+      // Never leave an open edit on our own: the draft is kept in this tab and the person chooses.
+      NM.toast("Your session ended. Your unsaved text is kept in this tab; sign in to save it.", function () { window.location.assign(to); }, "Sign in");
+      return;
+    }
     try {
       var last = Number(sessionStorage.getItem("nm-signin-at") || 0);
       if (Date.now() - last < 15000) return; // just sent here: show the message instead of looping
       sessionStorage.setItem("nm-signin-at", String(Date.now()));
     } catch (_) {}
-    window.location.assign("/settings/login?next=" + encodeURIComponent(window.location.pathname + window.location.search));
+    window.location.assign(to);
+  };
+
+  /* Unsaved edits: a page that edits text sets NM.unsaved to a function answering whether it has
+     some. Leaving the page then asks first, and NM.signIn does not navigate away on its own. */
+  NM.unsaved = null;
+  function hasUnsaved() { return !!(NM.unsaved && NM.unsaved()); }
+  window.addEventListener("beforeunload", function (e) {
+    if (!hasUnsaved()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
+  /* Drafts kept in this tab's sessionStorage, keyed by item id, so a reload or a sign-in brings them
+     back. Storage can be unavailable (private mode, quota); then there is simply no draft. */
+  NM.draft = {
+    get: function (id) {
+      try { var v = sessionStorage.getItem("nm-draft:" + id); return v ? JSON.parse(v) : null; } catch (_) { return null; }
+    },
+    set: function (id, value) { try { sessionStorage.setItem("nm-draft:" + id, JSON.stringify(value)); } catch (_) { /* no storage: no draft */ } },
+    clear: function (id) { try { sessionStorage.removeItem("nm-draft:" + id); } catch (_) { /* no storage: no draft */ } },
   };
 
   /* Plain wording for a failed request: the server's own words when it gave some, else a sentence by status. */

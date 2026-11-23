@@ -40,13 +40,28 @@
       (local ? '<button type="button" class="btn" data-note-edit>Edit</button>' : '<span class="meta" title="Synced notes are edited at the source">Edited at the source</span>') +
       '<a class="btn quiet" href="/item/' + encodeURIComponent(id) + '">Open page</a></span></div>';
   }
+  /* Open the editor; a draft kept in this tab (from before a reload or a sign-in) comes back with the
+     version it was based on, so saving it still notices someone else's later change. */
   function editor(v) {
-    var i = v.item;
+    var i = v.item, draft = NM.draft.get(i.id);
+    state.base = draft ? draft.base : i.updated_at;
     $("note-pane").innerHTML = bar(v, i.id).replace('<button type="button" class="btn" data-note-edit>Edit</button>', "") +
-      '<form class="doc" id="note-form"><label class="sr-only" for="note-title">Title</label><input class="field note-title-in" id="note-title" value="' + NM.esc(i.title) + '" autocomplete="off"><label class="sr-only" for="note-body">Note (Markdown)</label><textarea class="field note-body-in" id="note-body" spellcheck="true">' + NM.esc(i.body || "") + '</textarea><div class="note-tools" role="toolbar" aria-label="Insert"><button type="button" class="btn" data-insert="[[" aria-label="Link to an item or note">[[</button><button type="button" class="btn" data-insert="- [ ] " aria-label="Add a checkbox">&#9745;</button><button type="button" class="btn" data-insert="#" aria-label="Add a tag">#</button><button type="button" class="btn" data-insert="@" aria-label="Mention">@</button></div><div id="note-err" class="due-over" role="alert"></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-note-cancel>Cancel</button></div></form>';
+      (draft ? '<p class="meta" role="status" style="margin:8px 0 0">Restored your unsaved draft from this tab.</p>' : "") +
+      '<form class="doc" id="note-form"><label class="sr-only" for="note-title">Title</label><input class="field note-title-in" id="note-title" value="' + NM.esc(draft ? draft.title : i.title) + '" autocomplete="off"><label class="sr-only" for="note-body">Note (Markdown)</label><textarea class="field note-body-in" id="note-body" spellcheck="true">' + NM.esc(draft ? draft.body : i.body || "") + '</textarea><div class="note-tools" role="toolbar" aria-label="Insert"><button type="button" class="btn" data-insert="[[" aria-label="Link to an item or note">[[</button><button type="button" class="btn" data-insert="- [ ] " aria-label="Add a checkbox">&#9745;</button><button type="button" class="btn" data-insert="#" aria-label="Add a tag">#</button><button type="button" class="btn" data-insert="@" aria-label="Mention">@</button></div><div id="note-err" class="due-over" role="alert"></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-note-cancel>Cancel</button></div></form>';
     $("note-body").focus();
     wirePicker($("note-body"));
   }
+  function edited() {
+    var v = state.view;
+    return !!(state.editing && v && $("note-body") && ($("note-body").value !== (v.item.body || "") || $("note-title").value !== v.item.title));
+  }
+  NM.unsaved = edited;
+  document.addEventListener("input", function (e) {
+    if ((e.target.id === "note-body" || e.target.id === "note-title") && state.view) {
+      if (edited()) NM.draft.set(state.view.item.id, { title: $("note-title").value, body: $("note-body").value, base: state.base });
+      else NM.draft.clear(state.view.item.id);
+    }
+  });
 
   function insertAtCursor(area, text) {
     var start = area.selectionStart, end = area.selectionEnd, value = area.value;
@@ -131,8 +146,9 @@
     if (!title) { $("note-err").textContent = "Title cannot be empty."; return Promise.resolve(); }
     var btn = form.querySelector("[type=submit]");
     btn.disabled = true;
-    return NM.api("/api/v1/items/" + v.item.id, { method: "PATCH", body: { title: title, body: $("note-body").value, expected_updated_at: v.item.updated_at } }).then(function () {
+    return NM.api("/api/v1/items/" + v.item.id, { method: "PATCH", body: { title: title, body: $("note-body").value, expected_updated_at: state.base } }).then(function () {
       state.editing = false;
+      NM.draft.clear(v.item.id);
       NM.toast("Saved");
       return load().then(function () { return open(v.item.id); });
     }).catch(function (e) {
@@ -154,10 +170,11 @@
   }
   function resolve(kind) {
     var c = state.conflict;
-    if (kind === "theirs") { state.conflict = null; return open(c.id); }
+    if (kind === "theirs") { state.conflict = null; NM.draft.clear(c.id); return open(c.id); }
     var body = kind === "mine" ? c.mineBody : c.theirBody.trimEnd() + "\n\n---\n\n" + c.mineBody;
     return NM.api("/api/v1/items/" + c.id, { method: "PATCH", body: { title: c.mineTitle, body: body, expected_updated_at: c.updated_at } }).then(function () {
       state.conflict = null; state.editing = false;
+      NM.draft.clear(c.id);
       NM.toast(kind === "both" ? "Kept both versions" : "Kept yours");
       return load().then(function () { return open(c.id); });
     }).catch(function (e) {
@@ -177,6 +194,7 @@
     return NM.api("/api/v1/items/" + id + "/view").then(function (v) {
       var i = v.item;
       state.view = v;
+      if (v.source === "local" && NM.draft.get(id)) { state.editing = true; editor(v); return; }
       $("note-pane").innerHTML = bar(v, id) + '<article class="doc"><h2 class="note-title">' + NM.esc(i.title) + '</h2><div class="body">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
       $("note-pane").scrollTop = 0;
     }).catch(function (e) {
@@ -224,7 +242,7 @@
     var keep = e.target.closest("[data-keep]");
     if (keep && state.conflict) { resolve(keep.getAttribute("data-keep")); return; }
     if (e.target.closest("[data-note-edit]") && state.view) { state.editing = true; editor(state.view); return; }
-    if (e.target.closest("[data-note-cancel]") && state.view) { open(state.view.item.id); return; }
+    if (e.target.closest("[data-note-cancel]") && state.view) { NM.draft.clear(state.view.item.id); open(state.view.item.id); return; }
     var n = e.target.closest("[data-note]");
     if (n) open(n.getAttribute("data-note"));
   });

@@ -123,7 +123,7 @@
   });
 
   function load() {
-    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); loadComments(); NM.api("/api/v1/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });
+    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); restoreDraft(); loadComments(); NM.api("/api/v1/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });
   }
 
   var changes = [], histFilter = "all";
@@ -140,9 +140,9 @@
     paintHistory();
   });
 
-  function save(body, ok) {
+  function save(body, ok, base) {
     $("err").textContent = "";
-    body.expected_updated_at = v.item.updated_at;
+    body.expected_updated_at = base || v.item.updated_at;
     return NM.api("/api/v1/items/" + id, { method: "PATCH", body: body }).then(function () { if (ok) NM.toast(ok); return load(); }).then(NM.refreshNav).catch(function (e) {
       $("err").textContent = e.status === 409 ? "Someone changed this item while you were editing. Reload to see their version." : e.message;
     });
@@ -153,10 +153,32 @@
     if (!t) { $("err").textContent = "Title cannot be empty."; this.value = v.item.title; return; }
     if (t !== v.item.title) save({ title: t }, "Title saved");
   });
-  $("edit-body").addEventListener("click", function () { $("body-text").value = v.item.body; $("body-view").hidden = true; $("body-edit").hidden = false; this.hidden = true; $("body-text").focus(); });
-  $("cancel-body").addEventListener("click", function () { $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; });
+  /* The body editor keeps a draft in this tab (shared with the Notes page) until it is saved or cancelled. */
+  var bodyBase = null;
+  function editBody(draft) {
+    bodyBase = draft ? draft.base : v.item.updated_at;
+    $("body-text").value = draft ? draft.body : v.item.body;
+    $("body-view").hidden = true; $("body-edit").hidden = false; $("edit-body").hidden = true;
+    if (draft) $("saved").textContent = "Restored your unsaved draft from this tab.";
+    $("body-text").focus();
+  }
+  var draftChecked = false;
+  function restoreDraft() {
+    if (draftChecked) return;
+    draftChecked = true;
+    var draft = NM.draft.get(id);
+    if (draft && v.source === "local" && !v.item.archived) editBody(draft);
+  }
+  function closeBody() { $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; }
+  NM.unsaved = function () { return !!v && !$("body-edit").hidden && $("body-text").value !== v.item.body; };
+  $("body-text").addEventListener("input", function () {
+    if (NM.unsaved()) NM.draft.set(id, { title: v.item.title, body: this.value, base: bodyBase });
+    else NM.draft.clear(id);
+  });
+  $("edit-body").addEventListener("click", function () { editBody(null); });
+  $("cancel-body").addEventListener("click", function () { NM.draft.clear(id); closeBody(); });
   $("save-body").addEventListener("click", function () {
-    save({ body: $("body-text").value }, "Saved").then(function () { $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; });
+    save({ body: $("body-text").value }, "Saved", bodyBase).then(function () { if ($("err").textContent) return; NM.draft.clear(id); closeBody(); });
   });
   $("tag-form").addEventListener("submit", function (e) {
     e.preventDefault();
