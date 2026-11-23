@@ -39,6 +39,7 @@ from notesmcp.operations.serialization import (
     serialize_sync_result,
 )
 from notesmcp.security.scope import require_scope
+from notesmcp.security.settings_store import AppSettingsStore
 from notesmcp.services import sources as service
 from notesmcp.services.pagination import clip_limit, clip_offset
 from notesmcp.web.api.events import _spawn_bg
@@ -78,13 +79,18 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
     expose_as_mcp_tool=True,
     mcp_description=(
         "Server health in one call: database reachable, each source's state (ok, stale, "
-        "failing, not_configured) and which sources still need credentials."
+        "failing, not_configured), which sources still need credentials, and instance_id "
+        "(this server's stable random id: the same value means the same server)."
     ),
 )
 async def health(agg: _Agg) -> HealthResponse:
     """Database and per-source health."""
     report = asdict(await service.health_report(agg))
-    return HealthResponse(**report, idempotency_ttl_days=agg.settings.idempotency_ttl_days)
+    return HealthResponse(
+        **report,
+        idempotency_ttl_days=agg.settings.idempotency_ttl_days,
+        instance_id=await AppSettingsStore(cache=agg.cache).instance_id(),
+    )
 
 
 @router.get("/backend-status")

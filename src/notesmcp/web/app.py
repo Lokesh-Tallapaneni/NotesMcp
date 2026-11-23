@@ -388,9 +388,14 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
     # Health + metrics opt out of the rate limiter (monitoring probes hit
     # these constantly; a 429 here would confuse the observability layer
     # more than it protects us).
+    # ``instance_id`` tells a client it reached the same server as before (another address, a
+    # restart and an upgrade keep it); it is random, so it reveals nothing about the server.
     @app.get("/health", exclude_middleware=["ratelimit"])
     async def _health() -> dict[str, str]:
-        return {"status": "ok"}
+        store: AppSettingsStore | None = app.state.get("app_settings_store")
+        if store is None:
+            return {"status": "ok"}
+        return {"status": "ok", "instance_id": await store.instance_id()}
 
     # Liveness (process is up) and readiness (database reachable) probes for load balancers and
     # uptime monitors. Neither needs a key and neither reveals item or source names.

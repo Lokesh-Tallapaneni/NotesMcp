@@ -318,6 +318,8 @@ class HealthResponse(BaseModel):
     not_configured: list[str]
     # How long a create's idempotency key is remembered; clients may resend within this window.
     idempotency_ttl_days: int | None = None
+    # Stable random id of this server; unchanged by restarts, upgrades and a new address.
+    instance_id: str | None = None
 
 
 class SummaryRowResponse(BaseModel):
