@@ -65,13 +65,48 @@ async def test_download_returns_bytes() -> None:
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_download_409_returns_none() -> None:
+async def test_download_path_not_found_returns_none() -> None:
     respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
-    respx.post(_DOWNLOAD_URL, name="download").mock(return_value=Response(409))
+    respx.post(_DOWNLOAD_URL, name="download").mock(
+        return_value=Response(
+            409,
+            json={
+                "error_summary": "path/not_found/..",
+                "error": {".tag": "path", "path": {".tag": "not_found"}},
+            },
+        )
+    )
     store = _make_store()
     await store.open()
     result = await store.download()
     assert result is None
+    await store.close()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        Response(
+            409,
+            json={
+                "error_summary": "path/restricted_content/",
+                "error": {".tag": "path", "path": {".tag": "restricted_content"}},
+            },
+        ),
+        Response(409, json={"error_summary": "unsupported_file/..", "error": {".tag": "x"}}),
+        Response(409, text="<html>conflict</html>"),
+        Response(409),
+    ],
+)
+@respx.mock
+@pytest.mark.asyncio
+async def test_download_other_409_is_a_failure_naming_the_cause(response: Response) -> None:
+    respx.post(_PROBE_URL, name="probe").mock(return_value=Response(200))
+    respx.post(_DOWNLOAD_URL, name="download").mock(return_value=response)
+    store = _make_store()
+    await store.open()
+    with pytest.raises(AdapterError, match="409"):
+        await store.download()
     await store.close()
 
 

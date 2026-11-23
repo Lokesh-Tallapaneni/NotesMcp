@@ -277,3 +277,31 @@ async def test_blob_sync_never_touches_another_sources_items(cache: UnifiedCache
     await BlobSource(cache=cache, settings=Settings(), store=empty).sync(since=None, identity=None)
     rows = await cache.find_item_rows(source="local", include_archived=True)
     assert len(rows) == 1
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "not-an-object",
+        {"title": "no id"},
+        {"id": "", "title": "blank id"},
+        {"id": "01ULIDBAD", "due_at": "not-a-date"},
+        {"id": "01ULIDBAD", "done": "yes"},
+    ],
+)
+async def test_blob_sync_with_a_malformed_item_fails_before_writing_anything(
+    cache: UnifiedCache, bad: Any
+) -> None:
+    store = FakeBlobStore(_payload([_item_row(id="01ULIDGOOD"), bad]))
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    result = await src.sync(since=None, identity=None)
+    assert result.outcome == "failed"
+    assert "item" in (src._last_error or "")
+    assert await cache.find_item_rows(source="blob", include_archived=True) == []
+
+
+async def test_blob_sync_whose_items_field_is_not_a_list_fails(cache: UnifiedCache) -> None:
+    store = FakeBlobStore({"version": 1, "items": {"id": "x"}})
+    src = BlobSource(cache=cache, settings=Settings(), store=store)
+    result = await src.sync(since=None, identity=None)
+    assert result.outcome == "failed"

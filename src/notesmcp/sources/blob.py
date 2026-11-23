@@ -204,18 +204,17 @@ class BlobSource(BaseSource):
             await self._ensure_open()
             data = await self._store.download()
             if data is not None:
-                payload = _parse_payload(data)
-                listed = payload.get("items")
-                for raw in listed or []:
-                    await self._upsert_item(raw)
+                # Every item is checked before the first write, so a bad file changes nothing.
+                rows = _parse_items(_parse_payload(data))
+                for row in rows:
+                    await self._upsert_item(row)
                     state.upserted += 1
-                if isinstance(listed, list):
-                    # The file holds every item, so one that is gone from it was deleted.
-                    state.deleted += await remove_deleted_upstream(
-                        self._cache,
-                        source=self.name,
-                        present_external_ids=(str(raw["id"]) for raw in listed),
-                    )
+                # The file holds every item, so one that is gone from it was deleted.
+                state.deleted += await remove_deleted_upstream(
+                    self._cache,
+                    source=self.name,
+                    present_external_ids=(row["external_id"] for row in rows),
+                )
         if state.result.outcome == "ok":
             self._last_sync_at = datetime.now(UTC)
         self._last_error = state.last_error
@@ -270,26 +269,11 @@ class BlobSource(BaseSource):
         await self._store.open()
         self._opened = True
 
-    async def _upsert_item(self, raw: dict[str, Any]) -> None:
-        external_id = str(raw["id"])
-        item_id = await resolve_or_mint(self._cache, source=self.name, external_id=external_id)
-        await self._cache.upsert_item(
-            id=item_id,
-            source=self.name,
-            external_id=external_id,
-            title=str(raw.get("title", "")),
-            body=str(raw.get("body", "")),
-            is_task=bool(raw.get("is_task", False)),
-            done=bool(raw.get("done", False)),
-            done_at=parse_iso(raw.get("done_at")),
-            due_at=parse_iso(raw.get("due_at")),
-            snoozed_until=parse_iso(raw.get("snoozed_until")),
-            project_id=raw.get("project_id"),
-            assigned_to_me=False,
-            archived=bool(raw.get("archived", False)),
-            created_at=parse_iso(raw.get("created_at")),
-            updated_at=parse_iso(raw.get("updated_at")),
+    async def _upsert_item(self, row: dict[str, Any]) -> None:
+        item_id = await resolve_or_mint(
+            self._cache, source=self.name, external_id=row["external_id"]
         )
+        await self._cache.upsert_item(id=item_id, source=self.name, assigned_to_me=False, **row)
 
 
 def _parse_payload(data: bytes) -> dict[str, Any]:
@@ -306,6 +290,55 @@ def _parse_payload(data: bytes) -> dict[str, Any]:
             message=f"unsupported blob document version: {version!r}",
         )
     return obj
+
+
+_TIME_FIELDS = ("done_at", "due_at", "snoozed_until", "created_at", "updated_at")
+_FLAG_FIELDS = ("is_task", "done", "archived")
+
+
+def _parse_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """Validate every listed item into ``upsert_item`` fields; any bad item fails them all."""
+    listed = payload.get("items", [])
+    if listed is None:
+        return []
+    if not isinstance(listed, list):
+        raise AdapterError(backend=_BACKEND, message="blob document items is not a list")
+    return [_parse_item(i, raw) for i, raw in enumerate(listed)]
+
+
+def _parse_item(index: int, raw: Any) -> dict[str, Any]:
+    def bad(reason: str) -> AdapterError:
+        return AdapterError(backend=_BACKEND, message=f"malformed blob item #{index}: {reason}")
+
+    if not isinstance(raw, dict):
+        raise bad("not an object")
+    external_id = raw.get("id")
+    if isinstance(external_id, bool) or not isinstance(external_id, str | int) or external_id == "":
+        raise bad("missing id")
+    row: dict[str, Any] = {"external_id": str(external_id)}
+    for key in ("title", "body"):
+        value = raw.get(key, "")
+        if not isinstance(value, str):
+            raise bad(f"{key} is not a string")
+        row[key] = value
+    for key in _FLAG_FIELDS:
+        flag = raw.get(key, False)
+        if flag not in (True, False, 0, 1):
+            raise bad(f"{key} is not a boolean")
+        row[key] = bool(flag)
+    for key in _TIME_FIELDS:
+        value = raw.get(key)
+        if value is not None and not isinstance(value, str):
+            raise bad(f"{key} is not a timestamp")
+        try:
+            row[key] = parse_iso(value)
+        except ValueError as e:
+            raise bad(f"{key} is not a timestamp") from e
+    project_id = raw.get("project_id")
+    if project_id is not None and not isinstance(project_id, str):
+        raise bad("project_id is not a string")
+    row["project_id"] = project_id
+    return row
 
 
 # Thin per-backend wrappers so each blob backend registers with its own

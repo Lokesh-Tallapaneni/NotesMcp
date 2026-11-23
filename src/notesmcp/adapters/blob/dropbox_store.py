@@ -6,9 +6,9 @@ import json
 
 import httpx
 
-from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
+from notesmcp.adapters.blob._http_store import BACKEND, HttpBlobStoreBase
 from notesmcp.adapters.blob._registry import register_store
-from notesmcp.core.errors import ConfigError
+from notesmcp.core.errors import AdapterError, ConfigError
 
 _API = "https://api.dropboxapi.com"
 _CONTENT = "https://content.dropboxapi.com"
@@ -49,10 +49,15 @@ class _DropboxStore(HttpBlobStoreBase):
                 headers={"Dropbox-API-Arg": json.dumps({"path": self._path})},
             )
         )
-        if resp.status_code == 409:
-            return None  # path not found: the blob does not exist yet
         if resp.status_code == 200:
             return resp.content
+        if resp.status_code == 409:
+            summary = _error_summary(resp)
+            if summary.startswith("path/not_found"):
+                return None  # the blob does not exist yet
+            raise AdapterError(
+                backend=BACKEND, message=f"dropbox download failed: 409 {summary or 'no detail'}"
+            )
         raise self.failed("download", resp)
 
     async def upload(self, data: bytes) -> None:
@@ -72,3 +77,13 @@ class _DropboxStore(HttpBlobStoreBase):
 
     def describe(self) -> str:
         return f"dropbox:{self._path}"
+
+
+def _error_summary(resp: httpx.Response) -> str:
+    """Dropbox's ``error_summary`` (e.g. ``path/not_found/..``), or "" when the body has none."""
+    try:
+        body = resp.json()
+    except ValueError:
+        return ""
+    summary = body.get("error_summary") if isinstance(body, dict) else None
+    return summary if isinstance(summary, str) else ""
