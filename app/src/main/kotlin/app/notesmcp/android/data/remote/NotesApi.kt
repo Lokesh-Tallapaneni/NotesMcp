@@ -46,6 +46,7 @@ import app.notesmcp.android.data.remote.dto.SnoozeRequestDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.SourceNameRequestDto
 import app.notesmcp.android.data.remote.dto.StatsDto
+import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.data.remote.dto.TagCreatedDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
@@ -333,8 +334,11 @@ class NotesApi(private val client: ApiClient) {
     suspend fun setRule(rule: String, enabled: Boolean): AppResult<Unit> =
         postJson("agents/rules", RuleRequestDto.serializer(), RuleRequestDto(rule, enabled))
 
-    suspend fun syncSource(name: String): AppResult<Unit> =
-        postJson("sources/sync-source", SourceNameRequestDto.serializer(), SourceNameRequestDto(name))
+    suspend fun syncSource(name: String): AppResult<SyncResultDto> = client.post(
+        "api/v1/sources/sync-source",
+        ApiClient.defaultJson.encodeToString(SourceNameRequestDto.serializer(), SourceNameRequestDto(name)),
+        strategy = SyncResultDto.serializer()
+    )
 
     suspend fun deleteArchived(ids: List<String>): AppResult<Unit> =
         postJson("archive/delete", DeleteForeverRequestDto.serializer(), DeleteForeverRequestDto(ids))

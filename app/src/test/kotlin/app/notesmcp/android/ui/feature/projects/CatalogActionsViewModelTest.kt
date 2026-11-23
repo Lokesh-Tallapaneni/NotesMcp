@@ -4,6 +4,7 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.CatalogEditor
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.CatalogDone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,10 +24,12 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CatalogActionsViewModelTest {
-    private class FakeEditor(var result: AppResult<Unit> = AppResult.Success(Unit)) : CatalogEditor {
+    private class FakeEditor(var result: AppResult<CatalogDone> = AppResult.Success(CatalogDone.DONE)) : CatalogEditor {
         val performed = mutableListOf<CatalogAction>()
 
-        override suspend fun perform(action: CatalogAction): AppResult<Unit> = result.also { performed += action }
+        override suspend fun perform(action: CatalogAction): AppResult<CatalogDone> = result.also {
+            performed += action
+        }
     }
 
     private val editor = FakeEditor()
@@ -114,5 +117,22 @@ class CatalogActionsViewModelTest {
         runCurrent()
         model.onEvent(CatalogEvent.TappedAdminOnly)
         assertTrue(model.state.value.notice is CatalogNotice.Unavailable)
+    }
+
+    @Test
+    fun `a sync still running says so instead of done`() = runTest {
+        admin.value = true
+        editor.result = AppResult.Success(CatalogDone.STILL_RUNNING)
+        val model = model()
+        model.onEvent(CatalogEvent.Run(CatalogAction.SyncSource("github")))
+        assertTrue((model.state.value.notice as CatalogNotice.Done).stillRunning)
+    }
+
+    @Test
+    fun `a finished sync is plain done`() = runTest {
+        admin.value = true
+        val model = model()
+        model.onEvent(CatalogEvent.Run(CatalogAction.SyncSource("github")))
+        assertFalse((model.state.value.notice as CatalogNotice.Done).stillRunning)
     }
 }

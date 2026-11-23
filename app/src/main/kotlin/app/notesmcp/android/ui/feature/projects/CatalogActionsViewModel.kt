@@ -6,6 +6,7 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.CatalogEditor
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.CatalogDone
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,7 +22,8 @@ private const val STOP_TIMEOUT_MS = 5_000L
 sealed interface CatalogNotice {
     val id: Long
 
-    data class Done(override val id: Long, val action: CatalogAction) : CatalogNotice
+    /** [stillRunning]: a source sync the server is still doing in the background. */
+    data class Done(override val id: Long, val action: CatalogAction, val stillRunning: Boolean = false) : CatalogNotice
 
     data class Failed(override val id: Long, val error: AppError) : CatalogNotice
 
@@ -101,8 +103,9 @@ class CatalogActionsViewModel(
         }
     }
 
-    private fun noticeFor(result: AppResult<Unit>, action: CatalogAction): CatalogNotice = when (result) {
-        is AppResult.Success -> CatalogNotice.Done(nextNoticeId++, action)
+    private fun noticeFor(result: AppResult<CatalogDone>, action: CatalogAction): CatalogNotice = when (result) {
+        is AppResult.Success ->
+            CatalogNotice.Done(nextNoticeId++, action, stillRunning = result.value == CatalogDone.STILL_RUNNING)
         is AppResult.Failure ->
             if (result.error == AppError.Offline) {
                 CatalogNotice.Unavailable(nextNoticeId++, offline = true)

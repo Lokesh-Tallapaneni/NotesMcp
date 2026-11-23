@@ -42,3 +42,6 @@ sealed interface CatalogAction {
     /** Admin only: sync every connected source now. */
     data object SyncAll : CatalogAction
 }
+
+/** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
+enum class CatalogDone { DONE, STILL_RUNNING }

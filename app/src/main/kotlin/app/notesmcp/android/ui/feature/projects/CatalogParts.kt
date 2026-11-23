@@ -50,7 +50,8 @@ fun NameDialog(
 fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifier: Modifier = Modifier) {
     val text = when (notice) {
         null -> ""
-        is CatalogNotice.Done -> stringResource(notice.action.doneLabel())
+        is CatalogNotice.Done ->
+            stringResource(if (notice.stillRunning) R.string.notice_sync_running else notice.action.doneLabel())
         is CatalogNotice.Failed -> notice.error.message()
         is CatalogNotice.NeedsAdmin -> stringResource(R.string.error_admin_only)
         is CatalogNotice.Unavailable ->

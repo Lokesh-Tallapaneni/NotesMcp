@@ -47,6 +47,11 @@ fun AppError.message(): String = when (this) {
     AppError.Cycle -> stringResource(R.string.error_cycle)
     AppError.AlreadyReviewed -> stringResource(R.string.error_already_reviewed)
     AppError.ReadOnlyItem -> stringResource(R.string.error_read_only_item)
+    is AppError.SyncFailed -> when (outcome) {
+        "not_configured" -> stringResource(R.string.error_sync_not_configured)
+        "skipped_ratelimit" -> stringResource(R.string.error_sync_rate_limited)
+        else -> stringResource(R.string.error_sync_failed, reason ?: outcome)
+    }
     AppError.NotFound -> stringResource(R.string.error_not_found)
     AppError.RouteMissing -> stringResource(R.string.error_route_missing)
     is AppError.Refused -> message.ifBlank { stringResource(R.string.error_refused) }

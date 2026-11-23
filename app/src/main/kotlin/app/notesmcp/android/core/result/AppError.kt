@@ -38,6 +38,9 @@ sealed interface AppError {
     /** 400 read_only: the item belongs to a source that cannot be changed from here. */
     data object ReadOnlyItem : AppError
 
+    /** A source sync answered but did not sync: [outcome] is the server's word, [reason] its error if it gave one. */
+    data class SyncFailed(val outcome: String, val reason: String?) : AppError
+
     /** 400/422: the server rejected a field. */
     data class Validation(val field: String?, val reason: String) : AppError
 

@@ -41,6 +41,7 @@
 
     <!-- Tasks -->
     <string name="today_earlier_day">These lists are from an earlier day and have not been updated since. Pull down to get today\'s.</string>
+    <string name="notice_sync_running">Sync started. It is still running on the server; the list updates when it is done.</string>
     <string name="tasks_title">Tasks</string>
     <string name="tasks_tab_all_open">All open</string>
     <string name="tasks_tab_overdue">Overdue</string>
@@ -319,6 +320,9 @@
     </plurals>
     <string name="error_cycle">That would make the items wait on each other. Remove one of the waits first.</string>
     <string name="item_read_only_source">This item comes from %1$s, which doesn\'t let it be changed from here. Change it in %1$s.</string>
+    <string name="error_sync_failed">The sync did not work: %1$s</string>
+    <string name="error_sync_not_configured">This source is not set up on the server yet, so it cannot sync.</string>
+    <string name="error_sync_rate_limited">The source asked for a pause (rate limit), so this sync was skipped. Try again later.</string>
     <string name="error_read_only_item">This item belongs to a connected source and can\'t be changed from here. Change it in that source.</string>
     <string name="error_not_found">This no longer exists. It may have been deleted somewhere else; pull down to refresh.</string>
     <string name="error_route_missing">The server needs an update for this feature.</string>

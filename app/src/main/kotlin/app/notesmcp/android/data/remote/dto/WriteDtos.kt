@@ -87,6 +87,10 @@ data class RuleRequestDto(val rule: String, val enabled: Boolean)
 @Serializable
 data class SourceNameRequestDto(val name: String)
 
+/** What `sources/sync-source` says: `ok`, `partial`, `running` (still going), `failed`, `not_configured`, ... */
+@Serializable
+data class SyncResultDto(val outcome: String, val error: String? = null)
+
 @Serializable
 data class BodyTaskRequestDto(val line: Int, val checked: Boolean)
 
