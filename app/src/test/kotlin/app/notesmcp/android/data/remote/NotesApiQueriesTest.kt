@@ -67,6 +67,20 @@ class NotesApiQueriesTest {
         assertEquals(null, server.takeRequest().requestUrl!!.queryParameter("cursor"))
     }
 
+    @Test
+    fun `a tag repeated by overlapping pages is listed once`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"tags":[{"name":"a"},{"name":"b"}],"total":3,"next_offset":2}"""))
+        server.enqueue(MockResponse().setBody("""{"tags":[{"name":"b"},{"name":"c"}],"total":3}"""))
+        assertEquals(listOf("a", "b", "c"), (api.tags() as AppResult.Success).value.tags.map { it.name })
+    }
+
+    @Test
+    fun `a project repeated by overlapping pages is listed once`() = runTest {
+        server.enqueue(MockResponse().setBody("""{"projects":[${project("1")},${project("2")}],"next_offset":1}"""))
+        server.enqueue(MockResponse().setBody("""{"projects":[${project("2")},${project("3")}]}"""))
+        assertEquals(listOf("1", "2", "3"), (api.projects() as AppResult.Success).value.projects.map { it.id })
+    }
+
     private fun project(id: String) =
         """{"id":"$id","name":"P$id","created_at":"x","updated_at":"x"}"""
 

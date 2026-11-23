@@ -111,7 +111,10 @@ class NotesApi(private val client: ApiClient) {
             )
         },
         nextOffset = { it.nextOffset },
-        join = { all, page -> all.copy(projects = all.projects + page.projects, nextOffset = page.nextOffset) }
+        // Offset windows can overlap when a project is added or removed between two pages.
+        join = { all, page ->
+            all.copy(projects = (all.projects + page.projects).distinctBy { it.id }, nextOffset = page.nextOffset)
+        }
     )
 
     suspend fun tags(): AppResult<TagListDto> = allPages(
@@ -119,7 +122,9 @@ class NotesApi(private val client: ApiClient) {
             client.post("api/v1/tags/list", """{"offset":$offset}""", strategy = TagListDto.serializer())
         },
         nextOffset = { it.nextOffset },
-        join = { all, page -> all.copy(tags = all.tags + page.tags, nextOffset = page.nextOffset) }
+        join = { all, page ->
+            all.copy(tags = (all.tags + page.tags).distinctBy { it.name }, nextOffset = page.nextOffset)
+        }
     )
 
     private suspend fun <D> allPages(
