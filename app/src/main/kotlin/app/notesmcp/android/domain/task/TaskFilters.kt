@@ -35,6 +35,9 @@ data class TaskQuery(
 /** Counts shown in the header ("N open · N done"). */
 data class TaskTotals(val open: Int, val done: Int)
 
+/** What the server said about the whole list: how many done tasks exist, and whether it left rows out. */
+data class TaskListLimits(val doneTotal: Int, val truncated: Boolean)
+
 /** Tab, text and count rules for the Tasks screen. Pure, so every rule is unit tested. */
 object TaskFilters {
     /** Tasks for [query]. Done tasks follow the open ones, and only appear on All open with Show done on. */
@@ -59,8 +62,9 @@ object TaskFilters {
     fun tabCounts(tasks: List<TaskSummary>, today: LocalDate): Map<TaskTab, Int> =
         TaskTab.entries.associateWith { tab -> tasks.count { inTab(it, tab, today, includeDone = false) } }
 
-    fun totals(tasks: List<TaskSummary>): TaskTotals =
-        TaskTotals(open = tasks.count { !it.done }, done = tasks.count { it.done })
+    /** The done count comes from the server's total when known: the list may hold only some of the done tasks. */
+    fun totals(tasks: List<TaskSummary>, limits: TaskListLimits? = null): TaskTotals =
+        TaskTotals(open = tasks.count { !it.done }, done = limits?.doneTotal ?: tasks.count { it.done })
 
     private fun inTab(task: TaskSummary, tab: TaskTab, today: LocalDate, includeDone: Boolean): Boolean {
         if (task.done) return includeDone && tab == TaskTab.ALL_OPEN

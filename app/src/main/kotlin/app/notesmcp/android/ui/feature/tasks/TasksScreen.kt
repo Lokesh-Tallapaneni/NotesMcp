@@ -183,6 +183,15 @@ private fun ContentBody(
                     )
                 }
             }
+            if (state.truncated) {
+                item(key = "truncated", contentType = "banner") {
+                    Banner(
+                        message = stringResource(R.string.tasks_truncated),
+                        tone = BannerTone.WARNING,
+                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+                    )
+                }
+            }
             if (state.rows.isEmpty()) {
                 item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
             }

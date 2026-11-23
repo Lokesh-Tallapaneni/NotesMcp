@@ -67,7 +67,15 @@ class SyncEngineTest {
         }
         val api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers))
         engine =
-            SyncEngine(api, db.itemDao(), db.navCountsDao(), db.syncStateDao(), AppClock { now }, { unauthorized++ })
+            SyncEngine(
+                api,
+                db.itemDao(),
+                db.navCountsDao(),
+                db.syncStateDao(),
+                db.snapshotDao(),
+                AppClock { now },
+                { unauthorized++ }
+            )
     }
 
     @After
@@ -139,6 +147,16 @@ class SyncEngineTest {
         val result = engine.refreshTasks()
         assertTrue((result as AppResult.Failure).error is AppError.BadResponse)
         assertEquals(before, scopeIds(SyncScope.TASKS_ALL))
+    }
+
+    @Test
+    fun openTasksAreAskedForFirstAndDoneOnesSeparately() = runBlocking {
+        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        assertTrue(engine.refreshTasks() is AppResult.Success)
+        assertEquals("false", server.takeRequest().requestUrl?.queryParameter("include_done"))
+        assertEquals("true", server.takeRequest().requestUrl?.queryParameter("include_done"))
+        val limits = decodeLimits(db.snapshotDao().observe(SyncScope.TASKS_LIMITS).first()?.json)
+        assertEquals(4, limits?.doneTotal)
     }
 
     @Test

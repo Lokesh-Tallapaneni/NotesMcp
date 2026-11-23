@@ -124,4 +124,9 @@ class TaskFiltersTest {
     fun `totals split open and done`() {
         assertEquals(TaskTotals(open = 4, done = 1), TaskFilters.totals(tasks))
     }
+
+    @Test
+    fun `the done total comes from the server when it says how many there are`() {
+        assertEquals(TaskTotals(open = 4, done = 900), TaskFilters.totals(tasks, TaskListLimits(900, truncated = true)))
+    }
 }

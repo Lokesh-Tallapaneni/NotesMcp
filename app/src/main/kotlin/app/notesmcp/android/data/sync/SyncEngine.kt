@@ -5,13 +5,19 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.data.local.ItemDao
 import app.notesmcp.android.data.local.NavCountsDao
+import app.notesmcp.android.data.local.SnapshotDao
+import app.notesmcp.android.data.local.SnapshotEntity
 import app.notesmcp.android.data.local.SyncStateDao
 import app.notesmcp.android.data.local.SyncStateEntity
 import app.notesmcp.android.data.local.SyncedItem
 import app.notesmcp.android.data.mapper.toEntity
 import app.notesmcp.android.data.mapper.toSyncedItem
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
+import app.notesmcp.android.domain.task.TaskListLimits
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /** The named sets of data a refresh replaces. */
 object SyncScope {
@@ -24,6 +30,9 @@ object SyncScope {
     const val TODAY_REST_OF_WEEK = "today.rest_of_week"
     const val TODAY_BACK_FROM_SNOOZE = "today.back_from_snooze"
     const val TASKS_ALL = "tasks.all"
+
+    /** Snapshot key of the Tasks list's [TaskListLimits]. */
+    const val TASKS_LIMITS = "tasks.limits"
 }
 
 /**
@@ -35,6 +44,7 @@ class SyncEngine(
     private val items: ItemDao,
     private val counts: NavCountsDao,
     private val state: SyncStateDao,
+    private val snapshots: SnapshotDao,
     private val clock: AppClock,
     private val onUnauthorized: () -> Unit = {}
 ) {
@@ -74,15 +84,28 @@ class SyncEngine(
         }
     }
 
+    /** Open tasks are asked for on their own, so done rows can never push an open task past the server's row cap. */
     suspend fun refreshTasks(): AppResult<Unit> = recorded(SyncScope.TASKS) {
-        when (val result = api.tasks(includeDone = true)) {
-            is AppResult.Failure -> result
-            is AppResult.Success -> when (val mapped = rows(result.value.tasks, clock.now().toEpochMilli())) {
-                is AppResult.Failure -> mapped
-                is AppResult.Success -> {
-                    items.replaceScopes(mapOf(SyncScope.TASKS_ALL to mapped.value))
-                    AppResult.Success(Unit)
-                }
+        val open = when (val result = api.tasks(includeDone = false)) {
+            is AppResult.Failure -> return@recorded result
+            is AppResult.Success -> result.value
+        }
+        val withDone = if (open.doneTotal > 0) {
+            when (val result = api.tasks(includeDone = true)) {
+                is AppResult.Failure -> return@recorded result
+                is AppResult.Success -> result.value
+            }
+        } else {
+            null
+        }
+        val merged = mergeTaskLists(open, withDone)
+        val now = clock.now().toEpochMilli()
+        when (val mapped = rows(merged.rows, now)) {
+            is AppResult.Failure -> mapped
+            is AppResult.Success -> {
+                items.replaceScopes(mapOf(SyncScope.TASKS_ALL to mapped.value))
+                snapshots.save(SnapshotEntity(SyncScope.TASKS_LIMITS, encodeLimits(merged.limits), now))
+                AppResult.Success(Unit)
             }
         }
     }
@@ -111,4 +134,33 @@ class SyncEngine(
     }
 
     private fun describe(error: AppError): String = error::class.simpleName.orEmpty()
+}
+
+/** The rows of the Tasks list and what the server said about the whole of it. */
+internal data class TaskListParts(val rows: List<TaskRowDto>, val limits: TaskListLimits)
+
+/**
+ * Every open task from [open], then the done tasks from [withDone] (null when the server has none). The list is cut
+ * when the server cut the open answer or holds more done tasks than it sent.
+ */
+internal fun mergeTaskLists(open: TaskListDto, withDone: TaskListDto?): TaskListParts {
+    val openRows = open.tasks.filter { !it.done }
+    val openIds = openRows.mapTo(mutableSetOf()) { it.id }
+    val doneRows = withDone?.tasks.orEmpty().filter { it.done && it.id !in openIds }.distinctBy { it.id }
+    val truncated = open.truncated || doneRows.size < open.doneTotal
+    return TaskListParts(openRows + doneRows, TaskListLimits(open.doneTotal, truncated))
+}
+
+@Serializable
+private data class StoredLimits(val doneTotal: Int, val truncated: Boolean)
+
+private val limitsJson = Json { ignoreUnknownKeys = true }
+
+internal fun encodeLimits(limits: TaskListLimits): String =
+    limitsJson.encodeToString(StoredLimits.serializer(), StoredLimits(limits.doneTotal, limits.truncated))
+
+/** Null for nothing stored; a row that does not parse is a bug in this file, so it is not hidden. */
+fun decodeLimits(json: String?): TaskListLimits? {
+    val stored = json?.let { limitsJson.decodeFromString(StoredLimits.serializer(), it) } ?: return null
+    return TaskListLimits(stored.doneTotal, stored.truncated)
 }

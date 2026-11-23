@@ -7,6 +7,7 @@ import app.notesmcp.android.Scenario
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.task.TaskListLimits
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.task
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +89,25 @@ class TasksViewModelTest {
         assertEquals(1, shown.totals.done)
         assertEquals(1, shown.tabs.first { it.tab == TaskTab.OVERDUE }.count)
         assertTrue(shown.hasAnyTasks)
+    }
+
+    @Test
+    fun `a list the server cut says so and counts done tasks from the server's total`() = runTest {
+        scenario.tasks.updated.value = FIXED_NOW
+        scenario.tasks.limits.value = TaskListLimits(doneTotal = 2500, truncated = true)
+        val shown = content(observe())
+        assertTrue(shown.truncated)
+        assertEquals(2500, shown.totals.done)
+        assertEquals(3, shown.totals.open)
+    }
+
+    @Test
+    fun `a whole list has no notice`() = runTest {
+        scenario.tasks.updated.value = FIXED_NOW
+        scenario.tasks.limits.value = TaskListLimits(doneTotal = 1, truncated = false)
+        val shown = content(observe())
+        assertFalse(shown.truncated)
+        assertEquals(1, shown.totals.done)
     }
 
     @Test

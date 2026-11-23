@@ -10,6 +10,7 @@ import app.notesmcp.android.data.sync.SyncScheduler
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.TaskFilters
+import app.notesmcp.android.domain.task.TaskListLimits
 import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.domain.task.TaskSections
 import app.notesmcp.android.domain.time.ServerDay
@@ -37,7 +38,7 @@ class TasksViewModel(
     private val query = MutableStateFlow(TaskQuery())
 
     val state: StateFlow<TasksUiState> = combine(
-        repository.observe(),
+        combine(repository.observe(), repository.observeLimits(), ::TaskList),
         repository.lastUpdated(),
         refresh,
         query,
@@ -70,7 +71,7 @@ class TasksViewModel(
     }
 
     private fun toUiState(
-        tasks: List<TaskSummary>,
+        list: TaskList,
         lastUpdated: Instant?,
         refreshState: RefreshState,
         currentQuery: TaskQuery
@@ -79,10 +80,11 @@ class TasksViewModel(
         if (lastUpdated == null) {
             return refreshState.error?.let { TasksUiState.Error(it) } ?: TasksUiState.Loading
         }
+        val tasks = list.tasks
         val today = ServerDay.today(now, serverTimezone())
         val rows = TaskFilters.apply(tasks, currentQuery, today)
         return TasksUiState.Content(
-            totals = TaskFilters.totals(tasks),
+            totals = TaskFilters.totals(tasks, list.limits),
             tabs = TaskFilters.tabCounts(tasks, today).map { (tab, count) -> TabCount(tab, count) },
             query = currentQuery,
             rows = rows,
@@ -90,7 +92,10 @@ class TasksViewModel(
             hasAnyTasks = tasks.isNotEmpty(),
             freshness = Freshness.of(lastUpdated, now),
             refreshing = refreshState.refreshing,
-            refreshError = refreshState.error?.inlineNoticeOrNull()
+            refreshError = refreshState.error?.inlineNoticeOrNull(),
+            truncated = list.limits?.truncated == true
         )
     }
 }
+
+private data class TaskList(val tasks: List<TaskSummary>, val limits: TaskListLimits?)

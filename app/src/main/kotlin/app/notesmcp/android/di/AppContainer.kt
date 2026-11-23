@@ -111,6 +111,7 @@ class AppContainer(context: Context) {
             database.itemDao(),
             database.navCountsDao(),
             database.syncStateDao(),
+            database.snapshotDao(),
             clock,
             onUnauthorized = { sessionRepository.markKeyRejected() }
         )
@@ -126,7 +127,7 @@ class AppContainer(context: Context) {
         )
     }
     val taskRepository: TaskRepository by lazy {
-        DefaultTaskRepository(database.itemDao(), database.syncStateDao(), syncEngine)
+        DefaultTaskRepository(database.itemDao(), database.syncStateDao(), database.snapshotDao(), syncEngine)
     }
     val countsRepository: CountsRepository by lazy { DefaultCountsRepository(database.navCountsDao(), syncEngine) }
 

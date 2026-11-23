@@ -31,7 +31,9 @@ sealed interface TasksUiState {
         val hasAnyTasks: Boolean,
         val freshness: Freshness,
         val refreshing: Boolean,
-        val refreshError: AppError?
+        val refreshError: AppError?,
+        /** The server left some tasks out of the list; the done total still counts them all. */
+        val truncated: Boolean = false
     ) : TasksUiState
 }
 

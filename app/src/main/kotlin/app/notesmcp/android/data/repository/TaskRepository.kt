@@ -3,11 +3,14 @@ package app.notesmcp.android.data.repository
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.local.ItemDao
 import app.notesmcp.android.data.local.ItemWithDetails
+import app.notesmcp.android.data.local.SnapshotDao
 import app.notesmcp.android.data.local.SyncStateDao
 import app.notesmcp.android.data.mapper.toTaskSummary
 import app.notesmcp.android.data.sync.SyncEngine
 import app.notesmcp.android.data.sync.SyncScope
+import app.notesmcp.android.data.sync.decodeLimits
 import app.notesmcp.android.domain.model.TaskSummary
+import app.notesmcp.android.domain.task.TaskListLimits
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -19,11 +22,18 @@ interface TaskRepository {
 
     fun lastUpdated(): Flow<Instant?>
 
+    /** What the server said about the whole list on the last refresh; null before the first one. */
+    fun observeLimits(): Flow<TaskListLimits?>
+
     suspend fun refresh(): AppResult<Unit>
 }
 
-class DefaultTaskRepository(private val items: ItemDao, private val state: SyncStateDao, private val sync: SyncEngine) :
-    TaskRepository {
+class DefaultTaskRepository(
+    private val items: ItemDao,
+    private val state: SyncStateDao,
+    private val snapshots: SnapshotDao,
+    private val sync: SyncEngine
+) : TaskRepository {
     /** Tasks created on this phone and not sent yet come first, marked pending. */
     override fun observe(): Flow<List<TaskSummary>> = combine(
         items.observePending(),
@@ -35,6 +45,9 @@ class DefaultTaskRepository(private val items: ItemDao, private val state: SyncS
 
     override fun lastUpdated(): Flow<Instant?> =
         state.observe(SyncScope.TASKS).map { row -> row?.lastSuccessAt?.let(Instant::ofEpochMilli) }
+
+    override fun observeLimits(): Flow<TaskListLimits?> =
+        snapshots.observe(SyncScope.TASKS_LIMITS).map { decodeLimits(it?.json) }
 
     override suspend fun refresh(): AppResult<Unit> = sync.refreshTasks()
 }

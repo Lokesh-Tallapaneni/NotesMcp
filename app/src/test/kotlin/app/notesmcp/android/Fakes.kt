@@ -13,6 +13,7 @@ import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.model.TodayContent
+import app.notesmcp.android.domain.task.TaskListLimits
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
@@ -69,6 +70,10 @@ class FakeTodayRepository : TodayRepository {
 }
 
 class FakeTaskRepository : TaskRepository {
+    val limits = MutableStateFlow<TaskListLimits?>(null)
+
+    override fun observeLimits(): Flow<TaskListLimits?> = limits
+
     val tasks = MutableStateFlow<List<TaskSummary>>(emptyList())
     val updated = MutableStateFlow<Instant?>(null)
     var refreshResult: AppResult<Unit> = AppResult.Success(Unit)
