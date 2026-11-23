@@ -54,15 +54,16 @@ async def test_add_comment_empty_body_rejected(cache: UnifiedCache) -> None:
 
 
 @pytest.mark.asyncio
-async def test_set_assignee_login_replaces_set(cache: UnifiedCache) -> None:
+async def test_set_assignee_login_adds_without_replacing_others(cache: UnifiedCache) -> None:
     src = _make_source(cache)
-    with respx.mock(base_url="https://api.github.com") as mock:
-        route = mock.patch("/repos/owner/repo/issues/42").mock(
-            return_value=Response(200, json={"number": 42})
+    with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        add = mock.post("/repos/owner/repo/issues/42/assignees").mock(
+            return_value=Response(201, json={"number": 42})
         )
+        replace = mock.patch("/repos/owner/repo/issues/42")
         await src.set_assignee(external_id=_EID, external_url=_URL, assignee="octocat")
-    body = route.calls.last.request.content.decode()
-    assert "assignees" in body and "octocat" in body
+    assert add.calls.last.request.content.decode().replace(" ", "") == '{"assignees":["octocat"]}'
+    assert not replace.called
 
 
 @pytest.mark.asyncio

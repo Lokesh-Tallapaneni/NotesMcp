@@ -86,7 +86,7 @@ async def test_rate_limit_zero_refuses_call() -> None:
             return_value=httpx.Response(
                 200,
                 json={},
-                headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1700000000"},
+                headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "4102444800"},
             )
         )
         c = _GitHubClient(token="ghp_x", owner="o", repo="r")

@@ -67,6 +67,7 @@ async def test_sync_repo_follows_link_to_second_page(cache: UnifiedCache) -> Non
     page2_url = "https://api.github.com/repos/owner/repo/issues?page=2"
     link_header = f'<{page2_url}>; rel="next"'
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos").mock(
             return_value=Response(200, json=[{"full_name": "owner/repo"}])
         )
@@ -90,6 +91,7 @@ async def test_resolve_repos_follows_link_to_second_page(cache: UnifiedCache) ->
     page2_url = "https://api.github.com/users/owner/repos?page=2"
     link_header = f'<{page2_url}>; rel="next"'
     with respx.mock(base_url="https://api.github.com", assert_all_called=False) as mock:
+        mock.get("/users/owner").mock(return_value=Response(200, json={"type": "User"}))
         mock.get("/users/owner/repos", params={"per_page": "100"}).mock(
             return_value=Response(200, json=page1_repos, headers={"Link": link_header})
         )

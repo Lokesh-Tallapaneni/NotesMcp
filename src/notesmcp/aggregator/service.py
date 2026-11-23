@@ -440,6 +440,7 @@ class AggregatorService:
             limit=limit,
             timeout_secs=timeout_secs,
             only=only,
+            clock=self._clock,
         )
 
     async def import_remote(self, source: str, external_id: str) -> str:

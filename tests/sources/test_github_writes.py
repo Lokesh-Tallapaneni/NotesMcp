@@ -84,3 +84,40 @@ async def test_missing_external_url_raises_adapter_error(cache: UnifiedCache) ->
     src = _make_source(cache)
     with pytest.raises(AdapterError):
         await src.mark_done(external_id="42", external_url=None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [301, 302, 307])
+async def test_a_redirected_write_is_a_failure(cache: UnifiedCache, status: int) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.patch("/repos/owner/repo/issues/42").mock(
+            return_value=Response(
+                status, headers={"Location": "https://api.github.com/repositories/9/issues/42"}
+            )
+        )
+        with pytest.raises(AdapterError, match=rf"failed: {status} \(moved to"):
+            await src.mark_done(external_id="42", external_url=_URL)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [301, 304])
+async def test_a_redirected_comment_or_label_delete_is_a_failure(
+    cache: UnifiedCache, status: int
+) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.post("/repos/owner/repo/issues/42/comments").mock(return_value=Response(status))
+        mock.delete("/repos/owner/repo/issues/42/labels/bug").mock(return_value=Response(status))
+        with pytest.raises(AdapterError, match=f"failed: {status}"):
+            await src.add_comment(external_id="42", external_url=_URL, body="hi")
+        with pytest.raises(AdapterError, match=f"failed: {status}"):
+            await src.remove_remote_label(external_id="42", external_url=_URL, label="bug")
+
+
+@pytest.mark.asyncio
+async def test_a_2xx_write_still_succeeds(cache: UnifiedCache) -> None:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.github.com") as mock:
+        mock.post("/repos/owner/repo/issues/42/comments").mock(return_value=Response(201))
+        await src.add_comment(external_id="42", external_url=_URL, body="hi")

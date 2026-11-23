@@ -5,11 +5,13 @@ from __future__ import annotations
 import contextlib
 import logging
 from collections.abc import Collection, Mapping
+from datetime import datetime, timedelta
 from typing import Any, ClassVar
 
 import httpx
 
 from notesmcp.adapters._http_errors import extract_error_message
+from notesmcp.core.clock import Clock, utc_now
 from notesmcp.core.errors import AdapterError
 
 logger = logging.getLogger(__name__)
@@ -27,12 +29,14 @@ class HttpClientBase:
     _BACKEND: ClassVar[str] = ""
     _DISPLAY_NAME: ClassVar[str] = ""
 
-    def __init__(self, *, base_url: str, timeout: httpx.Timeout) -> None:
+    def __init__(self, *, base_url: str, timeout: httpx.Timeout, clock: Clock = utc_now) -> None:
         self._base_url = base_url
         self._timeout = timeout
+        self._clock = clock
         self._http: httpx.AsyncClient | None = None
         self._ratelimit_remaining: int | None = None
         self._ratelimit_resets_at: str | None = None
+        self._ratelimit_reset_wallclock: datetime | None = None
 
     # Subclass hooks -----------------------------------------------------
 
@@ -58,6 +62,16 @@ class HttpClientBase:
         whose backend returns a Unix epoch (e.g. GitHub) override this.
         """
         return raw
+
+    def _reset_wallclock(self, raw: str) -> datetime | None:
+        """The instant the rate-limit window resets, anchored at the moment the header arrived.
+
+        The default reads delta-seconds (Azure DevOps, Todoist); GitHub overrides it for epochs.
+        """
+        try:
+            return self._clock() + timedelta(seconds=int(raw))
+        except (ValueError, OverflowError):
+            return None
 
     def _interpret_probe_status(self, resp: httpx.Response) -> None:
         """Inspect a non-OK probe response and raise the appropriate error.
@@ -130,7 +144,23 @@ class HttpClientBase:
         reset = resp.headers.get("X-RateLimit-Reset")
         if reset is not None:
             self._ratelimit_resets_at = self._parse_rate_limit_reset(reset)
+            self._ratelimit_reset_wallclock = self._reset_wallclock(reset)
         self._warn_if_rate_limit_low()
+
+    @property
+    def ratelimit_reset_wallclock(self) -> datetime | None:
+        """When the current rate-limit window resets, or None when the backend never said."""
+        return self._ratelimit_reset_wallclock
+
+    def _rate_limit_exhausted(self) -> bool:
+        """True while no requests are left and the reset time is unknown or still ahead."""
+        if self._ratelimit_remaining != 0:
+            return False
+        reset = self._ratelimit_reset_wallclock
+        if reset is not None and self._clock() >= reset:
+            self._ratelimit_remaining = None
+            return False
+        return True
 
     async def _request(
         self,
@@ -151,7 +181,7 @@ class HttpClientBase:
         - **4xx other than 429** → response returned unchanged; subclasses
           interpret per-endpoint semantics (404 vs 403 vs 422) since they
           carry adapter-specific meaning.
-        - **2xx / 3xx** → returned as-is.
+        - **2xx / 3xx** → returned as-is (``require_ok`` treats 3xx as a failed write).
 
         ``data`` sends a form-encoded body (``application/x-www-form-urlencoded``);
         ``json`` sends a JSON body. Pass at most one of ``json`` or ``data`` —
@@ -162,7 +192,7 @@ class HttpClientBase:
         if json is not None and data is not None:
             raise ValueError("HttpClientBase._request: pass either `json` or `data`, not both")
         http = self._require_http()
-        if self._ratelimit_remaining == 0:
+        if self._rate_limit_exhausted():
             raise AdapterError(
                 backend=self._BACKEND,
                 message=(
@@ -245,8 +275,11 @@ class HttpClientBase:
             ) from exc
 
     def require_ok(self, resp: httpx.Response, what: str) -> None:
-        """Raise ``AdapterError`` ``"<what> failed: <status>"`` for any 4xx or 5xx response."""
-        if resp.status_code >= 400:
+        """Raise ``AdapterError`` ``"<what> failed: <status>"`` for any status outside 2xx.
+
+        A 3xx counts as a failure: the client does not follow redirects, so the write never landed.
+        """
+        if not 200 <= resp.status_code < 300:
             raise AdapterError(backend=self._BACKEND, message=f"{what} failed: {resp.status_code}")
 
     def _upstream_label(self) -> str:

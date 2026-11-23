@@ -250,7 +250,7 @@ class SyncCollaborator:
         if floor > 0:
             status = await source.sync_status()
             remaining = status.ratelimit_remaining
-            if remaining is not None and remaining < floor:
+            if remaining is not None and below_ratelimit_floor(status, floor, now=self._clock()):
                 raise RateLimitFloorReached(source=name, remaining=remaining, floor=floor)
         async with self._locks[name]:
             t0 = datetime.now(UTC)
@@ -373,6 +373,18 @@ class SyncCollaborator:
         return result
 
 
+def below_ratelimit_floor(status: SourceStatus, floor: int, *, now: datetime) -> bool:
+    """True while fewer than ``floor`` requests remain and the window has not reset yet.
+
+    An unknown reset time keeps the source refused: only a passed reset lifts the floor.
+    """
+    remaining = status.ratelimit_remaining
+    if remaining is None or remaining >= floor:
+        return False
+    resets_at = status.ratelimit_resets_at
+    return resets_at is None or now < resets_at
+
+
 async def _safe_close(source: object) -> None:
     close = getattr(source, "close", None)
     if close is None:
@@ -383,4 +395,4 @@ async def _safe_close(source: object) -> None:
         logger.exception("error closing source during rebuild")
 
 
-__all__ = ["ON_ACCESS_KICK_THROTTLE_SECS", "SyncCollaborator"]
+__all__ = ["ON_ACCESS_KICK_THROTTLE_SECS", "SyncCollaborator", "below_ratelimit_floor"]

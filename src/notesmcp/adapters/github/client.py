@@ -90,6 +90,12 @@ class _GitHubClient(HttpClientBase):
         ts = int(raw)
         return datetime.fromtimestamp(ts, tz=UTC).isoformat()
 
+    def _reset_wallclock(self, raw: str) -> datetime | None:
+        try:
+            return datetime.fromtimestamp(int(raw), tz=UTC)
+        except (ValueError, OverflowError, OSError):
+            return None
+
     def _interpret_probe_status(self, resp: httpx.Response) -> None:
         if resp.status_code in (401, 403):
             body = safe_json_dict(resp)
