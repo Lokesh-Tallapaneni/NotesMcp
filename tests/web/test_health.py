@@ -24,3 +24,15 @@ def test_not_found_error_maps_to_404() -> None:
     r = client.get("/api/v1/items/01ZZZZZZZZZZZZZZZZZZZZZZZZ")
     assert r.status_code == 404
     assert r.json()["code"] == "not_found"
+
+
+def test_health_names_the_server_with_a_stable_instance_id(client: TestClient) -> None:
+    first = client.get("/health").json()
+    assert first["status"] == "ok" and len(first["instance_id"]) == 32
+    assert client.get("/health").json()["instance_id"] == first["instance_id"]
+    assert client.get("/api/v1/health").json()["instance_id"] == first["instance_id"]
+
+
+def test_health_without_the_settings_table_has_no_instance_id() -> None:
+    client = TestClient(create_app(service=ItemService(adapter=FakeAdapter())))
+    assert "instance_id" not in client.get("/health").json()

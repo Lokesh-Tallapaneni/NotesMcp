@@ -6,8 +6,14 @@
   var id = $("page").getAttribute("data-item");
   var v = null;
 
-  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency" };
-  function who(actor) { return actor === "local" ? '<span class="who" aria-hidden="true">YO</span>' : '<span class="who agent" aria-hidden="true">AI</span>'; }
+  var OPS = { add_item: "created this", update_item: "edited this", set_body: "rewrote the notes", mark_done: "completed this", mark_undone: "reopened this", archive_item: "archived this", snooze: "snoozed this", set_due: "changed the due date", set_project: "moved this", add_tags: "added tags", remove_tags: "removed tags", add_dependency: "added a dependency", restore_item: "restored this", unsnooze: "unsnoozed this", remove_dependency: "removed a dependency", add_comment: "commented", add_attachment: "attached a file" };
+  /* "refused:mark_done:write" reads "tried to complete this (refused: needs write access)". */
+  function opText(op) {
+    var p = op.split(":");
+    if (p[0] !== "refused") return OPS[op] || op.replace(/_/g, " ");
+    return "tried to " + (NM.TRIED[p[1]] || "change") + " this (refused: needs " + (p[2] || "write") + " access)";
+  }
+  function who(c) { return c.is_agent ? '<span class="who agent" aria-hidden="true">AI</span>' : '<span class="who" aria-hidden="true">YO</span>'; }
   function rel(n, pill, sub) {
     return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div><a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.esc(n.title) + "</a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>" + (pill ? '<span class="pill">' + pill + "</span>" : "") + "</div>";
   }
@@ -23,7 +29,7 @@
     var name = SRC_TITLE[view.source] || view.source;
     var rels = view.relationships || {}, linked = (rels.children || []).length + (rels.waits_on || []).length + (rels.holds_up || []).length;
     box.innerHTML = '<h2 class="h2" id="na-h">' + NM.esc(view.item.title) + ' <span class="meta">not synced</span></h2><p style="margin:8px 0 12px">This item belongs to something you do not sync from ' + NM.esc(name) + ', or you do not have access to it. ' + (linked ? "You can see the " + linked + " linked item" + (linked === 1 ? "" : "s") + " below." : "Nothing linked to it is visible here.") + "</p>" +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + (view.external_url ? '<a class="btn" href="' + NM.esc(view.external_url) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(name) + '</a>' : "") + '<button type="button" class="btn quiet" data-copy-request>Copy access request</button></div>';
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + (NM.safeUrl(view.external_url) ? '<a class="btn" href="' + NM.esc(NM.safeUrl(view.external_url)) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(name) + '</a>' : "") + '<button type="button" class="btn quiet" data-copy-request>Copy access request</button></div>';
     box.setAttribute("data-request", "Please give me access to " + view.item.title + " (" + name + (view.external_id ? " " + view.external_id : "") + ").");
   }
   function remoteFiles(view) {
@@ -73,7 +79,8 @@
     $("edit-body").hidden = !local;
 
     var acts = "";
-    if (v.external_url) acts += '<a class="btn quiet" href="' + NM.esc(v.external_url) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(v.source) + " ↗</a>";
+    var ext = NM.safeUrl(v.external_url);
+    if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(v.source) + " ↗</a>";
     if (it.is_task && !it.done) acts += '<button class="btn" data-do="done">Complete</button>';
     if (it.done) acts += '<button class="btn" data-do="undone">Reopen</button>';
     acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';
@@ -122,14 +129,19 @@
   });
 
   function load() {
-    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); loadComments(); NM.api("/api/v1/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) { $("err").textContent = "Could not load: " + e.message; });
+    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); restoreDraft(); loadComments(); NM.api("/api/v1/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) {
+      if (e.status !== 404) { $("err").textContent = "Could not load: " + e.message; return; }
+      $("page").hidden = true;
+      if (!$("gone")) $("page").insertAdjacentHTML("afterend", '<div class="empty" id="gone" role="alert"><b style="display:block;font-size:16px;color:var(--ink)">This item no longer exists</b><p style="margin:8px 0 12px">It may have been deleted for good, or removed at its source.</p><a class="btn primary" href="/tasks">Back to Tasks</a> <a class="btn" href="/notes">Notes</a></div>');
+    });
   }
 
   var changes = [], histFilter = "all";
   function paintHistory() {
-    var kindOf = function (c) { return c.actor === "local" || c.actor === "web" ? "people" : c.actor === "system" ? "syncs" : "agents"; };
+    // Filed by the key's kind (is_agent), not by its label: a person key such as a phone is "people".
+    var kindOf = function (c) { return c.actor === "system" ? "syncs" : c.is_agent ? "agents" : "people"; };
     var shown = changes.filter(function (c) { return histFilter === "all" || kindOf(c) === histFilter; });
-    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c.actor) + "<div><b>" + NM.esc(c.actor === "local" ? "You" : c.actor === "system" ? "NotesMCP" : c.actor) + "</b> " + NM.esc(OPS[c.op] || c.op) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
+    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c) + "<div><b>" + NM.esc(c.actor === "local" ? "You" : c.actor === "system" ? "NotesMCP" : c.actor) + "</b> " + NM.esc(opText(c.op)) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
   }
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-hist]");
@@ -139,9 +151,9 @@
     paintHistory();
   });
 
-  function save(body, ok) {
+  function save(body, ok, base) {
     $("err").textContent = "";
-    body.expected_updated_at = v.item.updated_at;
+    body.expected_updated_at = base || v.item.updated_at;
     return NM.api("/api/v1/items/" + id, { method: "PATCH", body: body }).then(function () { if (ok) NM.toast(ok); return load(); }).then(NM.refreshNav).catch(function (e) {
       $("err").textContent = e.status === 409 ? "Someone changed this item while you were editing. Reload to see their version." : e.message;
     });
@@ -152,10 +164,32 @@
     if (!t) { $("err").textContent = "Title cannot be empty."; this.value = v.item.title; return; }
     if (t !== v.item.title) save({ title: t }, "Title saved");
   });
-  $("edit-body").addEventListener("click", function () { $("body-text").value = v.item.body; $("body-view").hidden = true; $("body-edit").hidden = false; this.hidden = true; $("body-text").focus(); });
-  $("cancel-body").addEventListener("click", function () { $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; });
+  /* The body editor keeps a draft in this tab (shared with the Notes page) until it is saved or cancelled. */
+  var bodyBase = null;
+  function editBody(draft) {
+    bodyBase = draft ? draft.base : v.item.updated_at;
+    $("body-text").value = draft ? draft.body : v.item.body;
+    $("body-view").hidden = true; $("body-edit").hidden = false; $("edit-body").hidden = true;
+    if (draft) $("saved").textContent = "Restored your unsaved draft from this tab.";
+    $("body-text").focus();
+  }
+  var draftChecked = false;
+  function restoreDraft() {
+    if (draftChecked) return;
+    draftChecked = true;
+    var draft = NM.draft.get(id);
+    if (draft && v.source === "local" && !v.item.archived) editBody(draft);
+  }
+  function closeBody() { $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; }
+  NM.unsaved = function () { return !!v && !$("body-edit").hidden && $("body-text").value !== v.item.body; };
+  $("body-text").addEventListener("input", function () {
+    if (NM.unsaved()) NM.draft.set(id, { title: v.item.title, body: this.value, base: bodyBase });
+    else NM.draft.clear(id);
+  });
+  $("edit-body").addEventListener("click", function () { editBody(null); });
+  $("cancel-body").addEventListener("click", function () { NM.draft.clear(id); closeBody(); });
   $("save-body").addEventListener("click", function () {
-    save({ body: $("body-text").value }, "Saved").then(function () { $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; });
+    save({ body: $("body-text").value }, "Saved", bodyBase).then(function () { if ($("err").textContent) return; NM.draft.clear(id); closeBody(); });
   });
   $("tag-form").addEventListener("submit", function (e) {
     e.preventDefault();
@@ -213,7 +247,14 @@
     if (cb) {
       var line = parseInt(cb.getAttribute("data-task-line"), 10);
       if (isNaN(line)) line = -1;
-      if (line >= 0) { e.preventDefault(); NM.api("/api/v1/items/" + id + "/body/task", { body: { line: line, checked: !cb.checked } }).then(load).catch(function (err) { $("err").textContent = err.message; }); }
+      if (line >= 0) {
+        e.preventDefault();
+        // The line number is only right for the version shown: a changed note refuses the tick.
+        NM.api("/api/v1/items/" + id + "/body/task", { body: { line: line, checked: !cb.checked, expected_updated_at: v.item.updated_at } }).then(load).catch(function (err) {
+          if (err.status !== 409) { $("err").textContent = err.message; return; }
+          load().then(function () { $("err").textContent = "This note changed since you opened it, so nothing was ticked. It now shows the latest version; tick again if you still want to."; });
+        });
+      }
     }
   });
   load();

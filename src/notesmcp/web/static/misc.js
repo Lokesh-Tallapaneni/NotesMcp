@@ -89,8 +89,7 @@
     if (v === true) return "yes";
     if (v === false) return "no";
     if (Array.isArray(v)) return v.length ? v.map(function (x) { return "#" + x; }).join(" ") : "none";
-    var s = String(v);
-    return s.length > 80 ? s.slice(0, 79) + "…" : s;
+    return NM.clip(v, 80);
   }
   function diffHtml(diff) {
     if (diff.__created__) return '<div class="mono" style="padding:6px 8px;background:var(--selected);border-radius:6px;margin-top:6px">+ created “' + NM.esc(show(diff.__created__[1])) + "”</div>";
@@ -269,7 +268,7 @@
     if (e.target.id === "mark-all-read") {
       var ids = pendingChanges.slice(), markBtn = e.target;
       markBtn.disabled = true;
-      Promise.all(ids.map(function (id) { return NM.api("/api/v1/inbox/changes/" + id + "/accept", { body: {} }); })).then(function () { NM.toast("Marked " + ids.length + (ids.length === 1 ? " change" : " changes") + " as kept"); return loadInbox(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
+      NM.eachLimited(ids, function (id) { return NM.api("/api/v1/inbox/changes/" + id + "/accept", { body: {} }); }).then(function (res) { NM.toast("Marked " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + " as kept" + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : "")); return loadInbox(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
       return;
     }
     var itab = e.target.closest("[data-inbox-tab]");

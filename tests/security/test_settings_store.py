@@ -64,3 +64,39 @@ async def test_snapshot_is_cached(tmp_path: Path) -> None:
         assert a is b
     finally:
         await cache.close()
+
+
+async def test_instance_id_is_generated_once_and_survives_a_restart(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        first = await AppSettingsStore(cache=cache).instance_id()
+        assert len(first) == 32 and int(first, 16) >= 0
+        assert await AppSettingsStore(cache=cache).instance_id() == first
+    finally:
+        await cache.close()
+    reopened = await _open(tmp_path)
+    try:
+        assert await AppSettingsStore(cache=reopened).instance_id() == first
+    finally:
+        await reopened.close()
+
+
+async def test_two_servers_get_different_instance_ids(tmp_path: Path) -> None:
+    a, b = await _open(tmp_path / "a"), await _open(tmp_path / "b")
+    try:
+        ids = {await AppSettingsStore(cache=c).instance_id() for c in (a, b)}
+        assert len(ids) == 2
+    finally:
+        await a.close()
+        await b.close()
+
+
+async def test_saving_access_settings_keeps_the_instance_id(tmp_path: Path) -> None:
+    cache = await _open(tmp_path)
+    try:
+        store = AppSettingsStore(cache=cache)
+        before = await store.instance_id()
+        await store.save(AppSettings(allowed_ips=("10.0.0.0/8",)))
+        assert await AppSettingsStore(cache=cache).instance_id() == before
+    finally:
+        await cache.close()

@@ -39,10 +39,19 @@ def test_rendered_checkboxes_carry_their_source_line() -> None:
     assert 'data-task-line="0"' in html and 'data-task-line="1"' in html
 
 
-def test_unknown_item_is_a_shell_page_and_a_404_from_the_view() -> None:
+def test_a_missing_item_gets_a_readable_404_page_on_this_machine() -> None:
     _, c = _single_backend()
-    assert c.get("/item/01NOSUCHITEM000000000000").status_code == 200
+    page = c.get("/item/01NOSUCHITEM000000000000")
+    assert page.status_code == 404
+    assert "This item no longer exists" in page.text and 'href="/tasks"' in page.text
     assert c.get("/api/v1/items/01NOSUCHITEM000000000000/view").status_code == 404
+
+
+def test_an_existing_item_still_gets_the_item_page() -> None:
+    svc, c = _single_backend()
+    item = asyncio.run(svc.add_item(title="here"))
+    page = c.get(f"/item/{item.id}")
+    assert page.status_code == 200 and "no longer exists" not in page.text
 
 
 def test_view_shows_waiting_status_and_blocker_titles(client: TestClient) -> None:  # noqa: F811
@@ -159,10 +168,55 @@ def test_item_view_lists_remote_attachments_from_the_stored_payload(client: Test
     assert client.get(f"/api/v1/items/{plain}/view").json()["remote_attachments"] == []
 
 
-def test_the_item_page_does_not_tell_a_visitor_whether_an_item_exists() -> None:
-    svc, c = _single_backend()
-    item = asyncio.run(svc.add_item(title="private title"))
-    known = c.get(f"/item/{item.id}")
-    unknown = c.get("/item/01NOSUCHITEM000000000000")
-    assert known.status_code == unknown.status_code == 200
-    assert "private title" not in known.text
+def _toggle(client: TestClient, item_id: str, **extra: object) -> object:  # noqa: F811
+    return client.post(
+        f"/api/v1/items/{item_id}/body/task",
+        json={"line": 0, "checked": True, **extra},
+        headers={"X-Requested-With": "NotesMCP"},
+    )
+
+
+def test_ticking_a_checkbox_after_someone_else_edited_the_note_is_refused(
+    client: TestClient,  # noqa: F811
+) -> None:
+    item = client.post("/api/v1/items", json={"title": "list", "body": "- [ ] one"}).json()
+    client.patch(f"/api/v1/items/{item['id']}", json={"body": "- [ ] new first\n- [ ] one"})
+    r = _toggle(client, item["id"], expected_updated_at=item["updated_at"])
+    assert r.status_code == 409
+    body = client.get(f"/api/v1/items/{item['id']}/view").json()["item"]["body"]
+    assert body == "- [ ] new first\n- [ ] one"
+
+
+def test_ticking_a_checkbox_on_the_version_read_applies(client: TestClient) -> None:  # noqa: F811
+    item = client.post("/api/v1/items", json={"title": "list", "body": "- [ ] one"}).json()
+    r = _toggle(client, item["id"], expected_updated_at=item["updated_at"])
+    assert r.status_code == 200 and r.json()["body"] == "- [x] one"
+
+
+@pytest.mark.parametrize(("kind", "is_agent"), [("person", False), ("agent", True)])
+def test_item_history_says_whether_a_person_or_an_agent_made_each_change(
+    client: TestClient,  # noqa: F811
+    kind: str,
+    is_agent: bool,
+) -> None:
+    from notesmcp.security import api_keys as ak
+
+    key = asyncio.run(
+        ak.mint(client.app.state.service.cache, label="phone", scope="write", kind=kind)
+    )
+    item = client.post(
+        "/api/v1/items",
+        json={"title": "t"},
+        headers={"Authorization": f"Bearer {key.token}", "X-Requested-With": "NotesMCP"},
+    ).json()
+    (change,) = client.get(f"/api/v1/items/{item['id']}/history").json()["changes"]
+    assert change["actor"] == "phone" and change["is_agent"] is is_agent
+
+
+def test_the_item_page_files_history_by_key_kind_not_by_label() -> None:
+    from pathlib import Path
+
+    item_js = (
+        Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "item.js"
+    ).read_text(encoding="utf-8")
+    assert "c.is_agent" in item_js and 'c.actor === "local" || c.actor === "web"' not in item_js

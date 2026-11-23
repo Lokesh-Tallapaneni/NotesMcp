@@ -106,7 +106,8 @@ async def get_item(
     "/{item_id}/history",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Who changed an item, when, and how (newest first): operation, actor label, request "
+        "Who changed an item, when, and how (newest first): operation, actor label, "
+        "is_agent (made with an agent key), request "
         "id, the field diff and, for an agent's change, its review outcome (review: pending, "
         "accepted, reverted or dismissed). Use it to see what other agents or people did to "
         "an item, or whether the owner kept or reverted your own change."
@@ -130,6 +131,7 @@ async def item_history(
                 change_id=int(r["id"]),
                 review=review_status(r),
                 diff=json.loads(r["diff"]) if r["diff"] else None,
+                is_agent=bool(r.get("by_agent")),
             )
             for r in rows
         ],
@@ -381,12 +383,23 @@ async def toggle_body_task(
     item_id: str,
     line: Annotated[int, Body(embed=True)],
     checked: Annotated[bool, Body(embed=True)],
+    expected_updated_at: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemResponse:
-    """Set the Markdown task checkbox on a 0-based body line."""
+    """Set the Markdown task checkbox on a 0-based body line.
+
+    With ``expected_updated_at`` the tick is refused (409) when the note changed since it was read,
+    since the line number may then point at another checkbox.
+    """
     from notesmcp.services.markdown import toggle_task_line
 
+    expected = parse_expected(expected_updated_at)
     current = (await svc.get_item(as_item_id(item_id))).item
     updated = toggle_task_line(current.body, line, checked)
+    if expected is not None:
+        agg = require_aggregator(svc, what="expected_updated_at")
+        return serialize_item(
+            await agg.set_body(as_item_id(item_id), updated, expected_updated_at=expected)
+        )
     return serialize_item(await svc.set_body(as_item_id(item_id), updated))
 
 

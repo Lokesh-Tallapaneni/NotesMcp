@@ -1,0 +1,31 @@
+// Loads ds.js in node with a minimal browser stand-in and prints the JSON value of DS_EXPR.
+const fs = require("fs"), vm = require("vm");
+const listeners = {};
+const on = (name, fn) => { (listeners[name] = listeners[name] || []).push(fn); };
+class El {
+  constructor(tag) { this.tag = tag; this.children = []; this.parentNode = null; this.textContent = "";
+    this.attrs = {}; const cls = new Set(); this.classList = { add: (c) => cls.add(c),
+      remove: (c) => cls.delete(c), contains: (c) => cls.has(c) }; this.className = ""; }
+  appendChild(c) { c.parentNode = this; this.children.push(c); return c; }
+  removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parentNode = null; return c; }
+  get firstChild() { return this.children[0]; }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener(name, fn) { this["on_" + name] = fn; }
+}
+const store = new Map();
+const document = { addEventListener: on, querySelector: () => null, querySelectorAll: () => [],
+  getElementById: () => null, hidden: false, createElement: (t) => new El(t), body: new El("body") };
+const window = { addEventListener: on, assigned: [],
+  location: { pathname: "/notes", search: "?x=1", assign(u) { window.assigned.push(u); } } };
+const ctx = { window, document, console, setTimeout, clearTimeout, setInterval, Promise, Date,
+  JSON, Math, crypto: globalThis.crypto, listeners,
+  sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } };
+ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.env.DS_PATH, "utf8"), ctx);
+const NM = window.NM;
+const run = vm.runInContext("(function (NM) { return (" + process.env.DS_EXPR + "); })", ctx);
+Promise.resolve(run(NM)).then(
+  (out) => { process.stdout.write(JSON.stringify(out === undefined ? null : out)); process.exit(0); },
+  (err) => { console.error(err); process.exit(1); });

@@ -7,8 +7,11 @@
   var state = { items: [], q: "", picked: {} };
 
   var QUERY = {
-    archive: "/api/v1/queries/find-items?include_archived=true&limit=500&compact=true&order_by=updated",
+    archive: "include_archived=true&compact=true&order_by=updated",
   };
+  // find-items has no archived-only filter: rows that are not archived are skipped while paging.
+  var pager = NM.findItemsPager(QUERY[kind], 200, function (i) { return kind !== "archive" || i.archived; });
+  NM.wireLoadMore(pager, function () { state.items = pager.items; render(); });
   var EMPTY = {
     archive: "Nothing archived.",
   };
@@ -28,10 +31,10 @@
 
   function render() {
     var list = state.items.filter(function (i) { return kind !== "archive" || i.archived; }).filter(matches);
-    document.getElementById("sub").textContent = list.length + " archived";
-    if (!list.length) { host.innerHTML = '<div class="empty">' + (state.q ? "No matches." : EMPTY[kind]) + "</div>"; renderBar(); return; }
+    document.getElementById("sub").textContent = list.length + (pager.next ? "+" : "") + " archived";
+    if (!list.length) { host.innerHTML = '<div class="empty">' + (state.q ? "No matches." : EMPTY[kind]) + "</div>" + pager.footer(); renderBar(); return; }
     if (kind === "archive") { renderArchive(list); return; }
-    host.innerHTML = list.map(row).join("");
+    host.innerHTML = list.map(row).join("") + pager.footer();
   }
 
   function pickedIds() { return Object.keys(state.picked).filter(function (k) { return state.picked[k]; }); }
@@ -44,7 +47,7 @@
   function renderArchive(list) {
     host.innerHTML = '<table class="grid"><thead><tr><th style="width:36px"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th>Removed in</th><th></th></tr></thead><tbody>' + list.map(function (i) {
       return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.esc(i.title || "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.esc(i.title || "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + removedIn(i) + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
-    }).join("") + "</tbody></table>";
+    }).join("") + "</tbody></table>" + pager.footer();
     renderBar();
   }
 
@@ -75,7 +78,7 @@
   function load() {
     var rules = kind === "archive" ? NM.api("/api/v1/sources/sync-rules").catch(function () { return { archive_retention_days: 0 }; }) : Promise.resolve({ archive_retention_days: 0 });
     var feed = kind === "archive" ? NM.api("/api/v1/activity/feed?limit=200").catch(function () { return { events: [] }; }) : Promise.resolve({ events: [] });
-    return Promise.all([NM.api(QUERY[kind]), feed, rules]).then(function (r) {
+    return Promise.all([pager.load(), feed, rules]).then(function (r) {
       archivedBy = {};
       retentionDays = r[2].archive_retention_days;
       r[1].events.slice().reverse().forEach(function (e) { if (e.op === "archive_item") archivedBy[e.item_id] = e; });
@@ -112,9 +115,12 @@
     if (e.target.closest("[data-clear-picked]")) { state.picked = {}; render(); return; }
     if (e.target.closest("[data-restore-picked]")) {
       var ids = pickedIds();
-      Promise.all(ids.map(function (id) { return NM.api("/api/v1/items/" + id + "/restore", { body: {} }); })).then(function () {
-        state.picked = {}; NM.toast("Restored " + ids.length + (ids.length === 1 ? " item" : " items")); load(); NM.refreshNav();
-      }).catch(function (err) { NM.toast(err.message); load(); });
+      NM.eachLimited(ids, function (id) { return NM.api("/api/v1/items/" + id + "/restore", { body: {} }); }).then(function (res) {
+        state.picked = {};
+        res.failed.forEach(function (f) { state.picked[f.id] = true; });
+        NM.toast("Restored " + res.ok.length + (res.ok.length === 1 ? " item" : " items") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ") and stay selected" : ""));
+        load(); NM.refreshNav();
+      });
       return;
     }
     var b = e.target.closest("[data-restore]");

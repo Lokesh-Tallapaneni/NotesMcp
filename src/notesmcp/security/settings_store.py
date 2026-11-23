@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -26,6 +27,8 @@ _ACCESS_KEYS = (
     "trust_proxy_headers",
 )
 _EPOCH_KEY = "session_epoch"
+# Names this server to clients (the phone keeps its outbox only for the same instance).
+_INSTANCE_KEY = "instance_id"
 
 
 class AppSettingsStore:
@@ -34,6 +37,7 @@ class AppSettingsStore:
     def __init__(self, *, cache: UnifiedCache) -> None:
         self._cache = cache
         self._snapshot: AppSettings | None = None
+        self._instance_id: str | None = None
 
     async def snapshot(self) -> AppSettings:
         if self._snapshot is None:
@@ -83,6 +87,23 @@ class AppSettingsStore:
                 row = await cur.fetchone()
         self._snapshot = None
         return int(row[0]) if row else 0
+
+    async def instance_id(self) -> str:
+        """This server's random id, made on first use and kept in the database for good."""
+        if self._instance_id is None:
+            async with self._cache.connect() as conn:
+                await conn.execute(
+                    "INSERT OR IGNORE INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
+                    (_INSTANCE_KEY, uuid.uuid4().hex, datetime.now(UTC).isoformat()),
+                )
+                async with conn.execute(
+                    "SELECT value FROM app_settings WHERE key = ?", (_INSTANCE_KEY,)
+                ) as cur:
+                    row = await cur.fetchone()
+            if row is None:
+                raise RuntimeError("instance_id was not stored")
+            self._instance_id = str(row[0])
+        return self._instance_id
 
     async def _read(self) -> AppSettings:
         async with (

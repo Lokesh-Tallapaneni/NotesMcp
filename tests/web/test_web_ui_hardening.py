@@ -148,3 +148,54 @@ def test_a_refused_call_sends_the_browser_to_sign_in_once() -> None:
 def test_the_key_refusal_message_tells_the_user_how_to_sign_in() -> None:
     ds = _text(STATIC / "ds.js")
     assert "Sign in with the master key at /settings/login" in ds
+
+
+def test_new_item_sends_one_idempotency_key_per_dialog_and_blocks_a_second_submit() -> None:
+    ds = _text(STATIC / "ds.js")
+    dialog = ds[ds.index("function wireNewItem") : ds.index("function wirePalette")]
+    assert "idempotency_key: createKey" in dialog
+    assert "createKey = NM.uniqueKey()" in dialog.split("function open()")[1].split("}")[0]
+    assert "if (busy) return;" in dialog
+    assert "submit.disabled = true" in dialog and "submit.disabled = false" in dialog
+
+
+def test_ticking_a_checkbox_sends_the_version_it_was_read_at() -> None:
+    item = _text(STATIC / "item.js")
+    tick = item[item.index('"/body/task"') :][:400]
+    assert "expected_updated_at: v.item.updated_at" in tick
+    assert "err.status !== 409" in item[item.index('"/body/task"') :][:700]
+
+
+def test_activity_never_links_a_tag_change_to_an_item_page() -> None:
+    admin = _text(STATIC / "admin.js")
+    assert "function tagChange(e)" in admin and 'href="/tags"' in admin
+    assert "tagChange(e) || " in admin
+    for verb in ("rename_tag", "merge_tag", "delete_tag", "restore_item", "unsnooze"):
+        assert f"{verb}: " in admin, verb
+
+
+def test_the_item_page_says_an_item_is_gone_instead_of_a_raw_error() -> None:
+    item = _text(STATIC / "item.js")
+    assert "e.status !== 404" in item and "This item no longer exists" in item
+
+
+def test_titles_are_isolated_from_the_text_around_them() -> None:
+    css = _text(STATIC / "ds.css")
+    rule = css[: css.index("unicode-bidi: plaintext")]
+    for selector in (".title,", ".t-title,", ".note-title,", ".cal-chip span,", ".link,"):
+        assert selector in rule[-600:], selector
+    assert 'id="title" dir="auto"' in _text(WEB / "templates" / "itempage.html")
+    assert 'id="note-title" dir="auto"' in _text(STATIC / "notes.js")
+
+
+def test_the_api_keys_table_scrolls_inside_its_panel_on_a_narrow_screen() -> None:
+    settings = _text(STATIC / "settings.js")
+    wrapped = '<div class="panel" style="overflow-x:auto"><table class="grid"><thead><tr><th>Key'
+    assert wrapped in settings
+
+
+def test_the_peeked_task_row_is_marked_current_not_selected_without_a_role() -> None:
+    tasks = _text(STATIC / "tasks.js")
+    assert "aria-current=\"' + (state.focus === t.id)" in tasks
+    assert "aria-selected=\"' + (state.focus" not in tasks
+    assert '.task[aria-current="true"]' in _text(STATIC / "ds.css")

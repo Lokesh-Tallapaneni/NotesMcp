@@ -65,7 +65,10 @@ async def activity_feed(
                 "review": r["review_state"],
                 "refused": str(r["op"]).startswith("refused:"),
                 "needed": _refused_scope(str(r["op"])),
-                "revertable": bool(r["diff"]) and r["reviewed_at"] is None and bool(r["by_agent"]),
+                "revertable": bool(r["diff"])
+                and r["reviewed_at"] is None
+                and bool(r["by_agent"])
+                and not str(r["item_id"]).startswith("tag:"),
             }
             for r in rows[:limit]
         ],

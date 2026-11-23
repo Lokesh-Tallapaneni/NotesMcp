@@ -820,7 +820,7 @@ table.grid th.num {
 .task:hover {
   background: color-mix(in srgb, var(--selected) 40%, transparent);
 }
-.task[aria-selected="true"] {
+.task[aria-current="true"] {
   background: var(--selected);
 }
 .task .t-title {
@@ -855,6 +855,32 @@ table.grid th.num {
 }
 .bulkbar .btn:hover {
   background: color-mix(in srgb, var(--on-ink) 14%, transparent);
+}
+/* Titles come from people, agents and sources: each is isolated and takes its own direction, so a
+   right-to-left title or a stray bidi override cannot reorder the text around it. */
+.title,
+.t-title,
+.note-title,
+.note-row b,
+.cal-chip span,
+.chip,
+.pill,
+.link,
+.rel a,
+.hover-card b,
+.pal-row span,
+.hist b,
+#crumbs b,
+bdi {
+  unicode-bidi: plaintext;
+}
+.more-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 16px;
 }
 .empty {
   padding: 36px 16px;
@@ -901,12 +927,23 @@ table.grid th.num {
   margin-right: 6px;
   vertical-align: -1px;
 }
-.toast {
+.toast-stack {
   position: fixed;
   left: 50%;
   bottom: 24px;
+  transform: translateX(-50%);
   max-width: calc(100vw - 24px);
-  transform: translate(-50%, 16px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 50;
+}
+.toast {
+  position: relative;
+  max-width: 100%;
+  transform: translateY(16px);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -920,11 +957,10 @@ table.grid th.num {
   transition:
     opacity var(--t-base) var(--ease),
     transform var(--t-base) var(--ease);
-  z-index: 50;
 }
 .toast.show {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: none;
   pointer-events: auto;
 }
 .toast .btn {

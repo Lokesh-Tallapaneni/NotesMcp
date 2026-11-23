@@ -71,9 +71,13 @@
     var n = function (x) { return x.toLowerCase().replace(/s$/, ""); };
     return a !== b && n(a) === n(b);
   }
-  function loadTags() {
+  var tagPager = NM.pager(function (offset) {
+    return NM.api("/api/v1/tags/list", { body: { offset: offset || 0 } }).then(function (d) { return { items: d.tags, next: d.truncated ? d.next_offset : null, total: d.total }; });
+  });
+  if (kind === "tags") NM.wireLoadMore(tagPager, function () { return loadTags(true); }, fail);
+  function loadTags(paged) {
     return Promise.all([
-      NM.api("/api/v1/tags/list", { body: { offset: 0 } }),
+      paged ? Promise.resolve(tagPager) : tagPager.load(),
       NM.api("/api/v1/queries/summarize", { body: { group_by: ["tag", "status"], is_task: true } }),
       NM.api("/api/v1/queries/summarize", { body: { group_by: ["tag"], is_task: false } }),
       NM.api("/api/v1/queries/summarize", { body: { group_by: ["tag", "source"] } }),
@@ -86,8 +90,8 @@
       });
       var notes = {}; r[2].rows.forEach(function (x) { notes[x.group[0]] = x.count; });
       var src = {}; r[3].rows.forEach(function (x) { (src[x.group[0]] = src[x.group[0]] || []).push(x.group[1]); });
-      var all = r[0].tags;
-      $("sub").textContent = all.length + " tags. Labels from synced sources show up here too. Counts use each item's tags, so one task can count under two tags.";
+      var all = r[0].items;
+      $("sub").textContent = (r[0].total == null ? all.length : r[0].total) + " tags. Labels from synced sources show up here too. Counts use each item's tags, so one task can count under two tags.";
       var q = state.tagFilter.toLowerCase();
       var rows = all.filter(function (t) { return !q || t.name.toLowerCase().indexOf(q) !== -1; });
       var max = Math.max.apply(null, all.map(function (t) { return t.item_count; })) || 1;
@@ -103,14 +107,20 @@
       var tidy = [];
       all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; state.tagCounts = state.tagCounts || {}; state.tagCounts[drop.name] = drop.item_count; tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '">Merge</button></div>'); } }); });
       all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div><button class="btn quiet" data-tagdel="' + NM.esc(t.name) + '">Delete</button></div>'); });
-      host.innerHTML = '<div class="cols" style="grid-template-columns:minmax(0,1fr) 280px;gap:20px;padding:0;align-items:start"><div class="panel" style="overflow-x:auto">' + table + '</div><aside class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Tidy up</h2>' + (tidy.join("") || '<p class="muted">Nothing to tidy.</p>') + '<p class="meta" style="margin-top:12px">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>';
+      host.innerHTML = '<div class="cols" style="grid-template-columns:minmax(0,1fr) 280px;gap:20px;padding:0;align-items:start"><div class="panel" style="overflow-x:auto">' + table + tagPager.footer() + '</div><aside class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Tidy up</h2>' + (tidy.join("") || '<p class="muted">Nothing to tidy.</p>') + '<p class="meta" style="margin-top:12px">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>';
     });
   }
 
   /* ---------------- activity ---------------- */
-  var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on" };
+  var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from" };
+  /* A tag change is not an item: say what happened to which tag, and link to the Tags page. */
+  function tagChange(e) {
+    var n = (e.diff && e.diff.name) || [], from = "#" + NM.esc(n[0] || "tag"), to = "#" + NM.esc(n[1] || "");
+    var what = { rename_tag: "renamed the tag " + from + " to " + to, merge_tag: "merged the tag " + from + " into " + to, delete_tag: "deleted the tag " + from }[e.op];
+    return what ? '<a class="link" href="/tags">' + what + "</a>" : null;
+  }
   state.actTab = "all"; state.actKind = "all"; state.actOp = "all"; state.feed = [];
-  function show(v) { if (v === null || v === undefined || v === "") return "none"; if (Array.isArray(v)) return v.join(", ") || "none"; var t = String(v); return t.length > 60 ? t.slice(0, 59) + "…" : t; }
+  function show(v) { if (v === null || v === undefined || v === "") return "none"; if (Array.isArray(v)) return v.join(", ") || "none"; return NM.clip(v, 60); }
   function diffLine(d) {
     if (!d) return "";
     if (d.__created__) return "New: “" + NM.esc(show(d.__created__[1])) + "”";
@@ -121,7 +131,7 @@
     var ev = state.feed;
     var counts = { all: ev.length, people: ev.filter(function (e) { return !e.is_agent; }).length, agents: ev.filter(function (e) { return e.is_agent; }).length };
     $("tabs").innerHTML = [["all", "Everyone"], ["people", "People"], ["agents", "Agents"]].map(function (t) { return '<button type="button" role="tab" class="tab" data-act-tab="' + t[0] + '" aria-selected="' + (state.actTab === t[0]) + '">' + t[1] + '<span class="count">' + counts[t[0]] + "</span></button>"; }).join("");
-    var KINDS = { all: function () { return true; }, review: function (e) { return !e.refused && e.is_agent && e.diff && !e.review; }, refused: function (e) { return !!e.refused; } };
+    var KINDS = { all: function () { return true; }, review: function (e) { return !e.refused && e.revertable; }, refused: function (e) { return !!e.refused; } };
     var shown = ev.filter(function (e) { return (state.actTab === "all" || (state.actTab === "agents") === e.is_agent) && KINDS[state.actKind](e) && (state.actOp === "all" || e.op === state.actOp); });
     state.shownFeed = shown;
     var ops = Object.keys(ev.reduce(function (m, e) { m[e.op] = 1; return m; }, {})).sort();
@@ -134,11 +144,11 @@
       if (k !== last) { last = k; head = '<div class="group-head"><span>' + NM.esc(NM.day(e.at)) + "</span></div>"; }
       var time = new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       if (e.refused) {
-        var did = { mark_done: "complete", mark_undone: "reopen", archive_item: "archive", restore_item: "restore", snooze: "snooze", update_item: "edit", add_attachment: "attach a file to" }[e.op.split(":")[1]] || "change";
+        var did = NM.TRIED[e.op.split(":")[1]] || "change";
         return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' <a class="link" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.esc(e.item_title || e.item_id) + '</a></div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";
       }
-      var status = e.review === "accepted" ? "accepted" : e.review === "reverted" ? "reverted" : e.is_agent && e.diff ? "waiting for your review" : "";
-      return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who' + (e.is_agent ? " agent" : "") + '" aria-hidden="true">' + (e.is_agent ? "AI" : "YO") + '</span><div class="grow"><div><b>' + NM.esc(e.is_agent ? e.actor : "You") + "</b> " + NM.esc(VERB[e.op] || e.op) + ' <a class="link" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.esc(e.item_title || e.item_id) + '</a></div>' + (e.diff ? '<div class="meta" style="margin-top:2px">' + diffLine(e.diff) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + e.id + '">Revert</button>' : "") + "</div>";
+      var status = e.review === "accepted" ? "accepted" : e.review === "reverted" ? "reverted" : e.revertable ? "waiting for your review" : "";
+      return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who' + (e.is_agent ? " agent" : "") + '" aria-hidden="true">' + (e.is_agent ? "AI" : "YO") + '</span><div class="grow"><div><b>' + NM.esc(e.is_agent ? e.actor : "You") + "</b> " + (tagChange(e) || NM.esc(VERB[e.op] || e.op.replace(/_/g, " ")) + ' <a class="link" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.esc(e.item_title || e.item_id) + "</a>") + "</div>" + (e.diff && !tagChange(e) ? '<div class="meta" style="margin-top:2px">' + diffLine(e.diff) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + e.id + '">Revert</button>' : "") + "</div>";
     }).join("");
   }
   function loadActivity(more) {
@@ -182,10 +192,7 @@
 
   document.addEventListener("click", function (e) {
     if (e.target.id === "act-export") {
-      var q = function (v) { return /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v); };
-      var rows = [["time", "actor", "action", "item", "review"]].concat((state.shownFeed || []).map(function (x) { return [x.at, x.actor, x.op, x.item_title || x.item_id, x.refused ? "refused" : x.review || ""]; }));
-      var blob = new Blob([rows.map(function (r) { return r.map(q).join(","); }).join("\n") + "\n"], { type: "text/csv" }), a = document.createElement("a");
-      a.href = URL.createObjectURL(blob); a.download = "activity.csv"; a.click(); URL.revokeObjectURL(a.href);
+      NM.downloadCsv([["time", "actor", "action", "item", "review"]].concat((state.shownFeed || []).map(function (x) { return [x.at, x.actor, x.op, x.item_title || x.item_id, x.refused ? "refused" : x.review || ""]; })), "activity.csv");
       return;
     }
     var t = e.target;
@@ -238,7 +245,7 @@
   });
 
   document.addEventListener("input", function (e) {
-    if (e.target.id === "tag-filter") { state.tagFilter = e.target.value; loadTags().catch(fail); }
+    if (e.target.id === "tag-filter") { state.tagFilter = e.target.value; loadTags(true).catch(fail); }
   });
 
   document.addEventListener("submit", function (e) {
@@ -258,7 +265,10 @@
     } else if (f.hasAttribute("data-rename")) {
       run(NM.api("/api/v1/projects/rename", { body: { project_id: f.getAttribute("data-rename"), name: f.elements.name.value.trim() } }), "Renamed");
     } else if (f.hasAttribute("data-tagrename")) {
-      run(NM.api("/api/v1/tags/manage", { body: { action: "rename", name: f.getAttribute("data-tagrename"), new_name: f.elements.new_name.value.trim() } }), "Tag renamed");
+      var from = f.getAttribute("data-tagrename");
+      run(NM.api("/api/v1/tags/manage", { body: { action: "rename", name: from, new_name: f.elements.new_name.value.trim() } }).then(function (r) {
+        NM.toast(r.changed === false ? "Tag names are stored in lowercase, so #" + from + " stays as it is." : "Renamed #" + from + " to #" + r.new_name);
+      }));
     }
   });
 

@@ -304,6 +304,8 @@ class TagManageResponse(BaseModel):
     action: str
     name: str
     new_name: str | None = None
+    # False when nothing changed (a rename that only changes case: names are stored lowercase).
+    changed: bool = True
 
 
 class AgentWhoamiResponse(BaseModel):
@@ -328,6 +330,8 @@ class HealthResponse(BaseModel):
     not_configured: list[str]
     # How long a create's idempotency key is remembered; clients may resend within this window.
     idempotency_ttl_days: int | None = None
+    # Stable random id of this server; unchanged by restarts, upgrades and a new address.
+    instance_id: str | None = None
 
 
 class SummaryRowResponse(BaseModel):
@@ -370,6 +374,8 @@ class ItemChangeResponse(BaseModel):
     # the change is not reviewed (a person's edit, a refusal, a change with no diff).
     review: str | None = None
     diff: dict[str, Any] | None = None
+    # From the key's kind when the change was made: agent keys true, people and the dashboard false.
+    is_agent: bool = False
 
 
 class ItemHistoryResponse(BaseModel):

@@ -262,3 +262,36 @@ def test_a_key_below_admin_is_refused_the_settings_api_in_json(
     )
     assert r.status_code == 403
     assert r.json()["code"] == "insufficient_scope"
+
+
+def test_an_admin_key_may_revoke_a_key_without_a_session(client: TestClient) -> None:
+    import asyncio
+
+    from notesmcp.security import api_keys as ak
+
+    victim = asyncio.run(ak.mint(client.app.state.service.cache, label="old", scope="read"))
+    r = client.post(
+        f"/api/v1/settings/api-keys/{victim.prefix}/revoke",
+        json={},
+        headers=_bearer(client, "admin"),
+        follow_redirects=False,
+    )
+    assert r.status_code == 200
+    listed = client.get("/api/v1/settings/api-keys", headers=_bearer(client, "admin")).json()
+    (row,) = [k for k in listed["keys"] if k["prefix"] == victim.prefix]
+    assert row["revoked_at"]
+
+
+@pytest.mark.parametrize("scope", ["read", "write"])
+def test_a_key_below_admin_may_not_mint_or_revoke(client: TestClient, scope: str) -> None:
+    import asyncio
+
+    from notesmcp.security import api_keys as ak
+
+    other = asyncio.run(ak.mint(client.app.state.service.cache, label="other", scope="read"))
+    headers = _bearer(client, scope)
+    minted = client.post("/api/v1/settings/api-keys", json={"label": "x"}, headers=headers)
+    revoked = client.post(
+        f"/api/v1/settings/api-keys/{other.prefix}/revoke", json={}, headers=headers
+    )
+    assert minted.status_code == revoked.status_code == 403

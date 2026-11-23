@@ -83,3 +83,54 @@ def test_adding_the_new_name_later_finds_the_same_tag(client: TestClient) -> Non
     client.patch(f"/api/v1/items/{other}", json={"add_tags": ["Work Stuff"]}, headers=H)
     assert _tag_names(client) == ["work-stuff"]
     assert item != other
+
+
+def _tag_events(client: TestClient) -> list[dict]:  # noqa: F811
+    events = client.get("/api/v1/activity/feed", headers=H).json()["events"]
+    return [e for e in events if e["op"].endswith("_tag")]
+
+
+def test_a_rename_that_only_changes_case_changes_nothing_and_logs_nothing(
+    client: TestClient,  # noqa: F811
+) -> None:
+    _make(client, "one", ["alpha"])
+    r = _manage(client, "rename", "alpha", "Alpha")
+    assert r.status_code == 200 and r.json()["changed"] is False
+    assert _tag_names(client) == ["alpha"] and _tag_events(client) == []
+
+
+def test_a_real_rename_reports_a_change(client: TestClient) -> None:  # noqa: F811
+    _make(client, "one", ["alpha"])
+    assert _manage(client, "rename", "alpha", "beta").json()["changed"] is True
+
+
+def test_tag_changes_in_activity_show_the_old_and_new_name(client: TestClient) -> None:  # noqa: F811
+    _make(client, "one", ["alpha", "gamma"])
+    _make(client, "two", ["delta"])
+    _manage(client, "rename", "alpha", "beta")
+    _manage(client, "merge", "beta", "gamma")
+    _manage(client, "delete", "delta")
+    diffs = {e["op"]: e["diff"] for e in _tag_events(client)}
+    assert diffs == {
+        "rename_tag": {"name": ["alpha", "beta"]},
+        "merge_tag": {"name": ["beta", "gamma"]},
+        "delete_tag": {"name": ["delta", None]},
+    }
+
+
+def test_an_agents_tag_change_is_shown_but_not_queued_for_review(
+    client: TestClient,  # noqa: F811
+) -> None:
+    import asyncio
+
+    from notesmcp.security import api_keys as ak
+
+    _make(client, "one", ["alpha"])
+    agent = asyncio.run(ak.mint(client.app.state.service.cache, label="bot", scope="write"))
+    headers = {**H, "Authorization": f"Bearer {agent.token}"}
+    body = {"action": "rename", "name": "alpha", "new_name": "beta"}
+    assert client.post("/api/v1/tags/manage", json=body, headers=headers).status_code == 200
+    (event,) = _tag_events(client)
+    assert event["is_agent"] and event["diff"] == {"name": ["alpha", "beta"]}
+    assert event["revertable"] is False
+    assert client.get("/api/v1/inbox/changes", headers=H).json()["count"] == 0

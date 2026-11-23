@@ -10,6 +10,33 @@
     });
   };
 
+  /* Cut to ``max`` characters counted by code point, so an emoji is never split in half. */
+  NM.clip = function (text, max) {
+    var chars = Array.from(String(text == null ? "" : text));
+    return chars.length > max ? chars.slice(0, max - 1).join("") + "…" : chars.join("");
+  };
+
+  /* A link from a source's data: only an absolute http(s) address, else "" (no javascript: or data:). */
+  NM.safeUrl = function (url) {
+    var s = String(url == null ? "" : url).trim();
+    return /^https?:\/\/[^\s]/i.test(s) && !/[\u0000-\u001f]/.test(s) ? s : "";
+  };
+
+  /* One CSV cell. Text a spreadsheet would run as a formula (= + - @ tab CR) is kept as text. */
+  NM.csvCell = function (v) {
+    var s = v == null ? "" : String(v);
+    if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  NM.csv = function (rows) {
+    return rows.map(function (r) { return r.map(NM.csvCell).join(","); }).join("\n") + "\n";
+  };
+  NM.downloadCsv = function (rows, name) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([NM.csv(rows)], { type: "text/csv" }));
+    a.download = name; a.click(); URL.revokeObjectURL(a.href);
+  };
+
   NM.api = function (path, opts) {
     opts = opts || {};
     // The same-origin marker lets a cookie-signed-in browser make changes (a cross-site form cannot send it).
@@ -37,6 +64,73 @@
     });
   };
 
+  /* A list read page by page. ``fetchPage(token)`` resolves {items, next, total?}; token null is the
+     first page and ``next`` null means there is no more. ``load`` re-reads as many rows as were shown,
+     so a refresh does not drop rows the person already loaded; ``more`` appends the next page. */
+  NM.pager = function (fetchPage) {
+    var p = { items: [], next: null, total: null };
+    function take(page, append) {
+      p.items = append ? p.items.concat(page.items) : page.items;
+      p.next = page.next || null;
+      p.total = page.total == null ? null : page.total;
+      return p;
+    }
+    function grow(want) {
+      if (!p.next || p.items.length >= want) return Promise.resolve(p);
+      return fetchPage(p.next).then(function (page) { take(page, true); return grow(want); });
+    }
+    p.load = function () {
+      var want = p.items.length;
+      return fetchPage(null).then(function (page) { take(page, false); return grow(want); });
+    };
+    p.more = function () {
+      return p.next ? fetchPage(p.next).then(function (page) { return take(page, true); }) : Promise.resolve(p);
+    };
+    /* "Showing the first N of M" and a Load more button while rows are left; "" when all are shown. */
+    p.footer = function () {
+      if (!p.next) return "";
+      var n = p.items.length;
+      return '<div class="more-bar" role="status"><span class="meta">Showing the first ' + n + (p.total != null ? " of " + p.total : "") + '</span><button type="button" class="btn" data-load-more>Load more</button></div>';
+    };
+    return p;
+  };
+  /* Pages of /queries/find-items for ``query`` (no limit or cursor in it), following next_cursor.
+     With ``keep``, rows it rejects are skipped and reading goes on until a page's worth is kept. */
+  NM.findItemsPager = function (query, pageSize, keep) {
+    var size = pageSize || 200;
+    function read(cursor, got) {
+      var url = "/api/v1/queries/find-items?" + query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
+      return NM.api(url).then(function (d) {
+        var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.has_more ? d.next_cursor : null;
+        return next && rows.length < size ? read(next, rows) : { items: rows, next: next };
+      });
+    }
+    return NM.pager(function (cursor) { return read(cursor, []); });
+  };
+  /* One handler for every page: a Load more button asks ``pager`` for its next page, then ``redraw``. */
+  NM.wireLoadMore = function (pager, redraw, fail) {
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest && e.target.closest("[data-load-more]");
+      if (!b) return;
+      b.disabled = true;
+      pager.more().then(redraw).catch(function (err) { b.disabled = false; (fail || function (x) { NM.toast(x.message); })(err); });
+    });
+  };
+
+  /* The server's time zone (nav/counts.timezone; absent means UTC), read once per page. Days such as
+     "today" and a task's due day are the server's, so every page and the phone agree on them. */
+  var zone = null;
+  NM.serverZone = function () {
+    if (!zone) zone = NM.api("/api/v1/nav/counts").then(function (d) { return d.timezone || "UTC"; }, function (e) { zone = null; throw e; });
+    return zone;
+  };
+  /* "YYYY-MM-DD" of the instant ``date`` on the calendar of ``tz``. */
+  NM.ymdIn = function (tz, date) {
+    var parts = {};
+    new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date).forEach(function (x) { parts[x.type] = x.value; });
+    return parts.year + "-" + parts.month + "-" + parts.day;
+  };
+
   NM.needsKey = function (data) {
     var code = data && data.code;
     return code === "missing_api_key" || code === "invalid_api_key" || code === "no_api_keys" || code === "session_required";
@@ -44,12 +138,37 @@
 
   /* A server that asks for a key cannot be used from a plain browser tab until you sign in with the master key. */
   NM.signIn = function () {
+    var to = "/settings/login?next=" + encodeURIComponent(window.location.pathname + window.location.search);
+    if (hasUnsaved()) {
+      // Never leave an open edit on our own: the draft is kept in this tab and the person chooses.
+      NM.toast("Your session ended. Your unsaved text is kept in this tab; sign in to save it.", function () { window.location.assign(to); }, "Sign in");
+      return;
+    }
     try {
       var last = Number(sessionStorage.getItem("nm-signin-at") || 0);
       if (Date.now() - last < 15000) return; // just sent here: show the message instead of looping
       sessionStorage.setItem("nm-signin-at", String(Date.now()));
     } catch (_) {}
-    window.location.assign("/settings/login?next=" + encodeURIComponent(window.location.pathname + window.location.search));
+    window.location.assign(to);
+  };
+
+  /* Unsaved edits: a page that edits text sets NM.unsaved to a function answering whether it has
+     some. Leaving the page then asks first, and NM.signIn does not navigate away on its own. */
+  NM.unsaved = null;
+  function hasUnsaved() { return !!(NM.unsaved && NM.unsaved()); }
+  window.addEventListener("beforeunload", function (e) {
+    if (!hasUnsaved()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
+  /* Drafts kept in this tab's sessionStorage, keyed by item id, so a reload or a sign-in brings them
+     back. Storage can be unavailable (private mode, quota); then there is simply no draft. */
+  NM.draft = {
+    get: function (id) {
+      try { var v = sessionStorage.getItem("nm-draft:" + id); return v ? JSON.parse(v) : null; } catch (_) { return null; }
+    },
+    set: function (id, value) { try { sessionStorage.setItem("nm-draft:" + id, JSON.stringify(value)); } catch (_) { /* no storage: no draft */ } },
+    clear: function (id) { try { sessionStorage.removeItem("nm-draft:" + id); } catch (_) { /* no storage: no draft */ } },
   };
 
   /* Plain wording for a failed request: the server's own words when it gave some, else a sentence by status. */
@@ -67,6 +186,30 @@
     if (status >= 500) return "The server had a problem. Try again in a moment.";
     return "Something went wrong (code " + status + ").";
   };
+
+  NM.uniqueKey = function () {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  };
+
+  /* Run ``call(id)`` for every id with at most ``limit`` (default 4) in flight, so a large selection
+     does not trip the rate limit. Resolves {ok: [ids], failed: [{id, error}]}; never rejects. */
+  NM.eachLimited = function (ids, call, limit) {
+    var out = { ok: [], failed: [] }, next = 0;
+    function worker() {
+      if (next >= ids.length) return Promise.resolve();
+      var id = ids[next++];
+      return Promise.resolve().then(function () { return call(id); })
+        .then(function () { out.ok.push(id); }, function (error) { out.failed.push({ id: id, error: error }); })
+        .then(worker);
+    }
+    var workers = [];
+    for (var i = 0; i < Math.min(limit || 4, ids.length); i++) workers.push(worker());
+    return Promise.all(workers).then(function () { return out; });
+  };
+
+  /* What a refused write tried to do, by op ("refused:<op>:<scope>" in the change log). */
+  NM.TRIED = { mark_done: "complete", mark_undone: "reopen", archive_item: "archive", restore_item: "restore", snooze: "snooze", update_item: "edit", add_attachment: "attach a file to" };
 
   NM.overdueLabel = function (days) {
     return days === 1 ? "1 day overdue" : days + " days overdue";
@@ -119,7 +262,7 @@
     var text = String(markdown || "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[[ xX]\]\s*/g, "")
       .replace(/^\s*(?:#{1,6}\s*|[-*+]\s+|\d+\.\s+|>\s*)/gm, "").replace(/\*\*|__|~~|`/g, "").replace(/[\[\]]/g, "")
       .replace(/\s+/g, " ").trim();
-    return max && text.length > max ? text.slice(0, max - 1) + "…" : text;
+    return max ? NM.clip(text, max) : text;
   };
 
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -150,7 +293,7 @@
     if (Array.isArray(value)) return value.length ? value.map(function (x) { return "#" + x; }).join(" ") : "none";
     var text = String(value);
     if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return NM.day(text);
-    return text.length > 80 ? text.slice(0, 79) + "…" : text;
+    return NM.clip(text, 80);
   };
   var fitted = [];
   NM.fitChart = function (host, draw) {
@@ -189,39 +332,37 @@
     return '<span class="src-tag" title="' + NM.esc(name) + '">' + NM.srcCode(name) + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
   };
 
-  /* Toast with undo (6-8 s, as the design asks). */
-  var toastEl, toastTimer;
-  NM.toast = function (msg, undo) {
-    if (!toastEl) {
-      toastEl = document.createElement("div");
-      toastEl.className = "toast";
-      toastEl.setAttribute("role", "status");
-      toastEl.setAttribute("aria-live", "polite");
-      document.body.appendChild(toastEl);
+  /* Toasts stack, so a second message never takes away the first one's Undo. ``label`` names the
+     action button (default "Undo"). At most TOAST_MAX stay; the oldest goes first. */
+  var toastStack, TOAST_MAX = 3;
+  NM.toast = function (msg, undo, label) {
+    if (!toastStack) {
+      toastStack = document.createElement("div");
+      toastStack.className = "toast-stack";
+      toastStack.setAttribute("role", "status");
+      toastStack.setAttribute("aria-live", "polite");
+      document.body.appendChild(toastStack);
     }
-    toastEl.innerHTML = "<span></span>";
-    toastEl.firstChild.textContent = msg;
+    var el = document.createElement("div"), timer = null;
+    el.className = "toast";
+    el.appendChild(document.createElement("span")).textContent = msg;
+    function remove() { clearTimeout(timer); el.classList.remove("show"); if (el.parentNode) el.parentNode.removeChild(el); }
     if (undo) {
       var b = document.createElement("button");
       b.className = "btn";
-      b.textContent = "Undo";
-      b.addEventListener("click", function () {
-        toastEl.classList.remove("show");
-        undo();
-      });
-      toastEl.appendChild(b);
+      b.textContent = label || "Undo";
+      b.addEventListener("click", function () { remove(); undo(); });
+      el.appendChild(b);
     }
-    toastEl.classList.add("show");
+    toastStack.appendChild(el);
+    void el.offsetWidth; // start from the hidden state so the entry animates
+    while (toastStack.children.length > TOAST_MAX) toastStack.removeChild(toastStack.firstChild);
+    el.classList.add("show");
     var wait = undo ? 10000 : 4500;
-    function arm() {
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(function () {
-        toastEl.classList.remove("show");
-      }, wait);
-    }
+    function arm() { clearTimeout(timer); timer = setTimeout(remove, wait); }
     // The message stays while the pointer or keyboard focus is on it, so there is time to reach Undo.
-    toastEl.onmouseenter = toastEl.onfocusin = function () { clearTimeout(toastTimer); };
-    toastEl.onmouseleave = toastEl.onfocusout = arm;
+    el.onmouseenter = el.onfocusin = function () { clearTimeout(timer); };
+    el.onmouseleave = el.onfocusout = arm;
     arm();
   };
 
@@ -441,6 +582,8 @@
     var form = dlg.querySelector("form");
     var err = dlg.querySelector("[data-err]");
     var chipsEl = document.getElementById("ni-chips"), ignored = [], parsed = null, seq = 0, createdItem = null; // createdItem: made already if a later step failed, so Create never makes a second
+    // One key per opening: a double click or a retry after a lost answer returns the first item.
+    var submit = form.querySelector("[type=submit]"), createKey = null, busy = false;
     function paintChips() {
       var mine = ++seq, p = NM.parseCapture(form.elements.title.value, ignored);
       parsed = { title: p.title, tags: p.tags, due: null };
@@ -464,6 +607,7 @@
       err.textContent = "";
       form.reset();
       ignored = []; parsed = null; createdItem = null; chipsEl.innerHTML = ""; chipsEl.hidden = true;
+      createKey = NM.uniqueKey(); busy = false; submit.disabled = false;
       dlg.showModal();
       form.elements.title.focus();
     }
@@ -477,12 +621,14 @@
     });
     form.addEventListener("submit", function (e) {
       e.preventDefault();
+      if (busy) return;
       var title = form.elements.title.value.trim();
       if (!title) {
         err.textContent = "Give it a title.";
         return;
       }
-      var p = NM.parseCapture(title, ignored), body = { title: p.title || title, body: form.elements.body.value, is_task: form.elements.kind.value === "task" };
+      var p = NM.parseCapture(title, ignored), body = { title: p.title || title, body: form.elements.body.value, is_task: form.elements.kind.value === "task", idempotency_key: createKey };
+      busy = true; submit.disabled = true;
       if (p.tags.length) body.tags = p.tags;
       var level = p.priority;
       var withDue = p.dateWord && parsed && parsed.due ? Promise.resolve(parsed.due) : Promise.resolve(null);
@@ -498,7 +644,8 @@
         })
         .catch(function (e2) {
           err.textContent = e2.message;
-        });
+        })
+        .then(function () { busy = false; submit.disabled = false; });
     });
     document.addEventListener("keydown", function (e) {
       var t = e.target;

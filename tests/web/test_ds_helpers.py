@@ -1,0 +1,314 @@
+"""The shared page helpers in ds.js, run in node with a minimal browser stand-in."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+DS = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "ds.js"
+
+pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+HARNESS = Path(__file__).with_name("ds_harness.js")
+
+
+def run_ds(expression: str) -> Any:
+    """Evaluate ``expression`` with ``NM`` in scope after loading ds.js; returns its JSON."""
+    done = subprocess.run(
+        ["node", str(HARNESS)],
+        env={**os.environ, "DS_PATH": str(DS), "DS_EXPR": expression},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        encoding="utf-8",
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+def test_unique_keys_differ_between_calls() -> None:
+    keys = run_ds("[NM.uniqueKey(), NM.uniqueKey(), NM.uniqueKey()]")
+    assert len(set(keys)) == 3 and all(len(k) >= 16 for k in keys)
+
+
+@pytest.mark.parametrize(
+    ("cell", "written"),
+    [
+        ("=HYPERLINK(1)", "'=HYPERLINK(1)"),
+        ("+1+2", "'+1+2"),
+        ("-2+3", "'-2+3"),
+        ("@SUM(A1)", "'@SUM(A1)"),
+        ("\tx", "'\tx"),
+        ("\rx", '"\'\rx"'),
+    ],
+)
+def test_a_csv_cell_a_spreadsheet_would_run_is_written_as_text(cell: str, written: str) -> None:
+    assert run_ds(f"NM.csvCell({json.dumps(cell)})") == written
+
+
+@pytest.mark.parametrize(
+    ("cell", "written"),
+    [("plain", "plain"), ("a, b", '"a, b"'), ('say "hi"', '"say ""hi"""'), (-3, "-3"), (None, "")],
+)
+def test_ordinary_csv_cells_are_kept(cell: object, written: str) -> None:
+    assert run_ds(f"NM.csvCell({json.dumps(cell)})") == written
+
+
+def test_csv_rows_end_with_a_newline() -> None:
+    assert run_ds('NM.csv([["a", "=b"], [1, 2]])') == "a,'=b\n1,2\n"
+
+
+def test_clip_never_cuts_an_emoji_in_half() -> None:
+    clipped = run_ds('NM.clip("ab\U0001f600\U0001f600cd", 4)')
+    assert clipped == "ab\U0001f600…"
+    assert run_ds('NM.clip("short", 23)') == "short"
+
+
+def test_every_csv_export_uses_the_shared_helper() -> None:
+    static = DS.parent
+    for name in ("admin.js", "insights.js"):
+        text = (static / name).read_text(encoding="utf-8")
+        assert "NM.downloadCsv(" in text and "text/csv" not in text, name
+
+
+@pytest.mark.parametrize(
+    "url", ["https://github.com/o/r/issues/1", "http://dev.azure.com/x?a=1", " HTTPS://x.y/ "]
+)
+def test_a_web_address_from_a_source_is_kept(url: str) -> None:
+    assert run_ds(f"NM.safeUrl({json.dumps(url)})") == url.strip()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "javascript:alert(1)",
+        " JavaScript:alert(1)",
+        "data:text/html,<script>x</script>",
+        "vbscript:x",
+        "//evil.example/x",
+        "/item/1",
+        "mailto:a@b.c",
+        "https://x.y/\nz",
+        "",
+        None,
+    ],
+)
+def test_any_other_link_from_a_source_is_dropped(url: object) -> None:
+    assert run_ds(f"NM.safeUrl({json.dumps(url)})") == ""
+
+
+def test_the_item_page_puts_external_links_through_the_shared_helper() -> None:
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    assert "NM.esc(view.external_url)" not in item and "NM.esc(v.external_url)" not in item
+    assert item.count("NM.safeUrl(") >= 2
+
+
+_PAGES = """(function () {
+  const rows = Array.from({ length: 5 }, (_, i) => "r" + i), calls = [];
+  const fetchPage = (token) => { calls.push(token); const at = token || 0;
+    return Promise.resolve({ items: rows.slice(at, at + 2),
+      next: at + 2 < rows.length ? at + 2 : null, total: rows.length }); };
+  return { p: NM.pager(fetchPage), calls, rows };
+})()"""
+
+
+def test_the_pager_shows_how_many_are_left_and_loads_the_rest() -> None:
+    out = run_ds(
+        f"(() => {{ const t = {_PAGES}; const seen = [];"
+        " return t.p.load().then(() => { seen.push(t.p.footer()); return t.p.more(); })"
+        ".then(() => t.p.more()).then(() => ({ items: t.p.items, footer: t.p.footer(), seen,"
+        " calls: t.calls })); })()"
+    )
+    assert out["items"] == ["r0", "r1", "r2", "r3", "r4"]
+    assert "Showing the first 2 of 5" in out["seen"][0] and "data-load-more" in out["seen"][0]
+    assert out["footer"] == "" and out["calls"] == [None, 2, 4]
+
+
+def test_a_refresh_keeps_the_rows_already_loaded() -> None:
+    out = run_ds(
+        f"(() => {{ const t = {_PAGES};"
+        " return t.p.load().then(() => t.p.more()).then(() => t.p.load())"
+        ".then(() => ({ n: t.p.items.length, calls: t.calls })); })()"
+    )
+    assert out == {"n": 4, "calls": [None, 2, None, 2]}
+
+
+def test_a_list_that_fits_one_page_has_no_footer() -> None:
+    out = run_ds(
+        "NM.pager(() => Promise.resolve({ items: [1, 2], next: null })).load()"
+        ".then((p) => [p.items, p.footer()])"
+    )
+    assert out == [[1, 2], ""]
+
+
+def test_a_filtered_item_pager_reads_on_until_it_has_a_page_of_kept_rows() -> None:
+    out = run_ds(
+        "(() => { const urls = [];"
+        " const rows = Array.from({ length: 7 }, (_, i) => ({ id: i, keep: i > 3 }));"
+        " NM.api = (url) => { urls.push(url);"
+        " const at = Number((url.match(/cursor=(\d+)/) || [0, 0])[1]);"
+        " return Promise.resolve({ items: rows.slice(at, at + 2), has_more: at + 2 < rows.length,"
+        " next_cursor: String(at + 2) }); };"
+        " const p = NM.findItemsPager('a=1', 2, (r) => r.keep);"
+        " return p.load().then(() => ({ ids: p.items.map((r) => r.id), next: p.next, urls })); })()"
+    )
+    assert out["ids"] == [4, 5] and out["next"] == "6"
+    assert out["urls"][0] == "/api/v1/queries/find-items?a=1&limit=2"
+    assert len(out["urls"]) == 3
+
+
+@pytest.mark.parametrize("name", ["notes.js", "lists.js", "upcoming.js"])
+def test_long_item_lists_page_through_the_shared_pager(name: str) -> None:
+    text = (DS.parent / name).read_text(encoding="utf-8")
+    assert "NM.findItemsPager(" in text and "pager.footer()" in text
+    assert "NM.wireLoadMore(" in text
+
+
+def test_the_tags_page_pages_through_every_tag() -> None:
+    text = (DS.parent / "admin.js").read_text(encoding="utf-8")
+    assert "NM.pager(" in text and "tagPager.footer()" in text and "d.next_offset" in text
+    assert "{ body: { offset: 0 } }" not in text
+
+
+@pytest.mark.parametrize(
+    ("zone", "day"),
+    [("Asia/Kolkata", "2026-11-24"), ("UTC", "2026-11-23"), ("America/Los_Angeles", "2026-11-23")],
+)
+def test_a_due_instant_falls_on_the_servers_calendar_day(zone: str, day: str) -> None:
+    assert run_ds(f'NM.ymdIn("{zone}", new Date("2026-11-23T20:00:00Z"))') == day
+
+
+def test_the_server_zone_comes_from_nav_counts_and_defaults_to_utc() -> None:
+    out = run_ds(
+        "(() => { let calls = 0; NM.api = () => { calls++; return Promise.resolve({}); };"
+        " return NM.serverZone().then((z) => NM.serverZone().then((z2) => [z, z2, calls])); })()"
+    )
+    assert out == ["UTC", "UTC", 1]
+
+
+def test_upcoming_reads_days_in_the_server_zone_not_the_browsers() -> None:
+    text = (DS.parent / "upcoming.js").read_text(encoding="utf-8")
+    assert "NM.serverZone()" in text and "NM.ymdIn(zone" in text
+    assert "toISOString" not in text and "startOfDay(new Date())" not in text
+
+
+def test_a_second_toast_keeps_the_first_ones_undo() -> None:
+    out = run_ds(
+        "(() => { let undone = 0; NM.toast('Archived 2 tasks', () => undone++); NM.toast('Saved');"
+        " const stack = document.body.children[0];"
+        " const first = stack.children[0], button = first.children[1];"
+        " button.on_click(); return [stack.children.length, first.children[0].textContent,"
+        " button.textContent, undone]; })()"
+    )
+    assert out == [1, "Archived 2 tasks", "Undo", 1]
+
+
+def test_toasts_stop_at_three_and_drop_the_oldest() -> None:
+    out = run_ds(
+        "(() => { ['a', 'b', 'c', 'd'].forEach((m) => NM.toast(m));"
+        " return document.body.children[0].children.map((t) => t.children[0].textContent); })()"
+    )
+    assert out == ["b", "c", "d"]
+
+
+def test_a_toast_action_can_be_named() -> None:
+    out = run_ds(
+        "(() => { NM.toast('Session ended', () => {}, 'Sign in');"
+        " return document.body.children[0].children[0].children[1].textContent; })()"
+    )
+    assert out == "Sign in"
+
+
+_SESSION_ENDED = (
+    "globalThis.fetch = () => Promise.resolve({ ok: false, status: 401,"
+    " text: () => Promise.resolve(JSON.stringify({ code: 'session_required' })) });"
+)
+
+
+def test_an_ended_session_sends_the_browser_to_sign_in_and_back() -> None:
+    out = run_ds(
+        f"(() => {{ {_SESSION_ENDED}"
+        " return NM.api('/api/v1/settings/security').catch((e) => [e.status, e.code,"
+        " window.assigned]); })()"
+    )
+    assert out == [401, "session_required", ["/settings/login?next=%2Fnotes%3Fx%3D1"]]
+
+
+def test_an_ended_session_never_navigates_away_from_unsaved_text() -> None:
+    out = run_ds(
+        f"(() => {{ {_SESSION_ENDED} NM.unsaved = () => true;"
+        " return NM.api('/api/v1/nav/counts').catch(() => {"
+        " const toast = document.body.children[0].children[0];"
+        " const before = window.assigned.slice(); toast.children[1].on_click();"
+        " return [before, toast.children[1].textContent, window.assigned]; }); })()"
+    )
+    assert out == [[], "Sign in", ["/settings/login?next=%2Fnotes%3Fx%3D1"]]
+
+
+@pytest.mark.parametrize(("dirty", "blocked"), [(True, True), (False, False)])
+def test_leaving_the_page_asks_only_while_there_is_unsaved_text(dirty: bool, blocked: bool) -> None:
+    out = run_ds(
+        f"(() => {{ NM.unsaved = () => {json.dumps(dirty)}; let stopped = false;"
+        " listeners.beforeunload.forEach((fn) => fn({ preventDefault() { stopped = true; } }));"
+        " return stopped; })()"
+    )
+    assert out is blocked
+
+
+def test_a_draft_is_kept_until_cleared() -> None:
+    out = run_ds(
+        "(() => { NM.draft.set('n1', { body: 'b', base: 't' }); const kept = NM.draft.get('n1');"
+        " NM.draft.clear('n1'); return [kept, NM.draft.get('n1'), NM.draft.get('other')]; })()"
+    )
+    assert out == [{"body": "b", "base": "t"}, None, None]
+
+
+@pytest.mark.parametrize("name", ["notes.js", "item.js"])
+def test_text_editors_keep_a_draft_and_guard_unsaved_text(name: str) -> None:
+    text = (DS.parent / name).read_text(encoding="utf-8")
+    assert "NM.unsaved = " in text and "NM.draft.set(" in text and "NM.draft.clear(" in text
+
+
+def test_a_refused_write_has_a_readable_verb() -> None:
+    assert run_ds("[NM.TRIED.mark_done, NM.TRIED.update_item, NM.TRIED.nothing]") == [
+        "complete",
+        "edit",
+        None,
+    ]
+
+
+def test_bulk_calls_run_at_most_four_at_a_time_and_report_each_outcome() -> None:
+    out = run_ds(
+        "(() => { let live = 0, peak = 0; const ids = Array.from({ length: 10 }, (_, i) => i);"
+        " return NM.eachLimited(ids, (id) => { live++; peak = Math.max(peak, live);"
+        " return new Promise((ok, no) => setTimeout(() => { live--;"
+        " id % 3 === 0 ? no(new Error('busy ' + id)) : ok(); }, 5)); })"
+        ".then((r) => ({ peak, ok: r.ok.sort((a, b) => a - b),"
+        " failed: r.failed.map((f) => [f.id, f.error.message])"
+        ".sort((a, b) => a[0] - b[0]) })); })()"
+    )
+    assert out["peak"] == 4
+    assert out["ok"] == [1, 2, 4, 5, 7, 8]
+    assert out["failed"] == [[0, "busy 0"], [3, "busy 3"], [6, "busy 6"], [9, "busy 9"]]
+
+
+def test_an_empty_bulk_selection_does_nothing() -> None:
+    assert run_ds("NM.eachLimited([], () => { throw new Error('x'); })") == {"ok": [], "failed": []}
+
+
+@pytest.mark.parametrize("name", ["tasks.js", "lists.js", "misc.js"])
+def test_bulk_actions_go_through_the_limited_runner(name: str) -> None:
+    text = (DS.parent / name).read_text(encoding="utf-8")
+    assert "NM.eachLimited(" in text and "allSettled" not in text
+    assert "Promise.all(ids.map" not in text
+
+
+def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
+    tasks = (DS.parent / "tasks.js").read_text(encoding="utf-8")
+    assert "NM.eachLimited(res.ok," in tasks and "Promise.all(ids.map" not in tasks
