@@ -15,8 +15,8 @@
   function renderList() {
     var q = state.q.toLowerCase();
     var list = state.items.filter(function (i) { return !q || (i.title + " " + i.body).toLowerCase().indexOf(q) !== -1; });
-    $("sub").textContent = state.items.length + (state.items.length === 1 ? " Markdown note" : " Markdown notes") + " stored on this server";
-    if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>"; return; }
+    $("sub").textContent = state.items.length + (pager.next ? "+" : "") + (state.items.length === 1 ? " Markdown note" : " Markdown notes") + " stored on this server";
+    if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + pager.footer(); return; }
     var rank = function (i) { var k = state.pinned.indexOf(i.id); return k === -1 ? Infinity : k; };
     var pinned = list.filter(function (i) { return rank(i) !== Infinity; }).sort(function (a, b) { return rank(a) - rank(b); });
     list = pinned.concat(list.filter(function (i) { return rank(i) === Infinity; }));
@@ -25,7 +25,7 @@
       var b = rank(i) !== Infinity ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
       return head + '<button type="button" class="note-row" data-note="' + i.id + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.esc(i.title || "(untitled)") + '</b><span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
-    }).join("");
+    }).join("") + pager.footer();
   }
 
   function links(label, arr) {
@@ -184,12 +184,15 @@
     });
   }
 
+  var pager = NM.findItemsPager("is_task=false&order_by=updated", 200);
+  NM.wireLoadMore(pager, function () { state.items = pager.items; renderList(); });
   function load() {
-    return Promise.all([NM.api("/api/v1/queries/find-items?is_task=false&limit=500&order_by=updated"), NM.api("/api/v1/pins")]).then(function (r) {
+    return Promise.all([pager.load(), NM.api("/api/v1/pins")]).then(function (r) {
       var d = r[0];
       state.pinned = r[1].ids;
       state.items = d.items;
-      if (state.sel && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
+      // A note past the loaded pages (opened from a link) stays open; a deleted one is let go.
+      if (state.sel && !d.next && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
       renderList();
       if (state.sel && !state.view) return open(state.sel);
       if (!state.sel && d.items.length && window.innerWidth > 900) return open(d.items[0].id);

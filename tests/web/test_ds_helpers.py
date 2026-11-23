@@ -123,3 +123,70 @@ def test_the_item_page_puts_external_links_through_the_shared_helper() -> None:
     item = (DS.parent / "item.js").read_text(encoding="utf-8")
     assert "NM.esc(view.external_url)" not in item and "NM.esc(v.external_url)" not in item
     assert item.count("NM.safeUrl(") >= 2
+
+
+_PAGES = """(function () {
+  const rows = Array.from({ length: 5 }, (_, i) => "r" + i), calls = [];
+  const fetchPage = (token) => { calls.push(token); const at = token || 0;
+    return Promise.resolve({ items: rows.slice(at, at + 2),
+      next: at + 2 < rows.length ? at + 2 : null, total: rows.length }); };
+  return { p: NM.pager(fetchPage), calls, rows };
+})()"""
+
+
+def test_the_pager_shows_how_many_are_left_and_loads_the_rest() -> None:
+    out = run_ds(
+        f"(() => {{ const t = {_PAGES}; const seen = [];"
+        " return t.p.load().then(() => { seen.push(t.p.footer()); return t.p.more(); })"
+        ".then(() => t.p.more()).then(() => ({ items: t.p.items, footer: t.p.footer(), seen,"
+        " calls: t.calls })); })()"
+    )
+    assert out["items"] == ["r0", "r1", "r2", "r3", "r4"]
+    assert "Showing the first 2 of 5" in out["seen"][0] and "data-load-more" in out["seen"][0]
+    assert out["footer"] == "" and out["calls"] == [None, 2, 4]
+
+
+def test_a_refresh_keeps_the_rows_already_loaded() -> None:
+    out = run_ds(
+        f"(() => {{ const t = {_PAGES};"
+        " return t.p.load().then(() => t.p.more()).then(() => t.p.load())"
+        ".then(() => ({ n: t.p.items.length, calls: t.calls })); })()"
+    )
+    assert out == {"n": 4, "calls": [None, 2, None, 2]}
+
+
+def test_a_list_that_fits_one_page_has_no_footer() -> None:
+    out = run_ds(
+        "NM.pager(() => Promise.resolve({ items: [1, 2], next: null })).load()"
+        ".then((p) => [p.items, p.footer()])"
+    )
+    assert out == [[1, 2], ""]
+
+
+def test_a_filtered_item_pager_reads_on_until_it_has_a_page_of_kept_rows() -> None:
+    out = run_ds(
+        "(() => { const urls = [];"
+        " const rows = Array.from({ length: 7 }, (_, i) => ({ id: i, keep: i > 3 }));"
+        " NM.api = (url) => { urls.push(url);"
+        " const at = Number((url.match(/cursor=(\d+)/) || [0, 0])[1]);"
+        " return Promise.resolve({ items: rows.slice(at, at + 2), has_more: at + 2 < rows.length,"
+        " next_cursor: String(at + 2) }); };"
+        " const p = NM.findItemsPager('a=1', 2, (r) => r.keep);"
+        " return p.load().then(() => ({ ids: p.items.map((r) => r.id), next: p.next, urls })); })()"
+    )
+    assert out["ids"] == [4, 5] and out["next"] == "6"
+    assert out["urls"][0] == "/api/v1/queries/find-items?a=1&limit=2"
+    assert len(out["urls"]) == 3
+
+
+@pytest.mark.parametrize("name", ["notes.js", "lists.js", "upcoming.js"])
+def test_long_item_lists_page_through_the_shared_pager(name: str) -> None:
+    text = (DS.parent / name).read_text(encoding="utf-8")
+    assert "NM.findItemsPager(" in text and "pager.footer()" in text
+    assert "NM.wireLoadMore(" in text
+
+
+def test_the_tags_page_pages_through_every_tag() -> None:
+    text = (DS.parent / "admin.js").read_text(encoding="utf-8")
+    assert "NM.pager(" in text and "tagPager.footer()" in text and "d.next_offset" in text
+    assert "{ body: { offset: 0 } }" not in text

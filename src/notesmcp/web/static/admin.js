@@ -71,9 +71,13 @@
     var n = function (x) { return x.toLowerCase().replace(/s$/, ""); };
     return a !== b && n(a) === n(b);
   }
-  function loadTags() {
+  var tagPager = NM.pager(function (offset) {
+    return NM.api("/api/v1/tags/list", { body: { offset: offset || 0 } }).then(function (d) { return { items: d.tags, next: d.truncated ? d.next_offset : null, total: d.total }; });
+  });
+  if (kind === "tags") NM.wireLoadMore(tagPager, function () { return loadTags(true); }, fail);
+  function loadTags(paged) {
     return Promise.all([
-      NM.api("/api/v1/tags/list", { body: { offset: 0 } }),
+      paged ? Promise.resolve(tagPager) : tagPager.load(),
       NM.api("/api/v1/queries/summarize", { body: { group_by: ["tag", "status"], is_task: true } }),
       NM.api("/api/v1/queries/summarize", { body: { group_by: ["tag"], is_task: false } }),
       NM.api("/api/v1/queries/summarize", { body: { group_by: ["tag", "source"] } }),
@@ -86,8 +90,8 @@
       });
       var notes = {}; r[2].rows.forEach(function (x) { notes[x.group[0]] = x.count; });
       var src = {}; r[3].rows.forEach(function (x) { (src[x.group[0]] = src[x.group[0]] || []).push(x.group[1]); });
-      var all = r[0].tags;
-      $("sub").textContent = all.length + " tags. Labels from synced sources show up here too. Counts use each item's tags, so one task can count under two tags.";
+      var all = r[0].items;
+      $("sub").textContent = (r[0].total == null ? all.length : r[0].total) + " tags. Labels from synced sources show up here too. Counts use each item's tags, so one task can count under two tags.";
       var q = state.tagFilter.toLowerCase();
       var rows = all.filter(function (t) { return !q || t.name.toLowerCase().indexOf(q) !== -1; });
       var max = Math.max.apply(null, all.map(function (t) { return t.item_count; })) || 1;
@@ -103,7 +107,7 @@
       var tidy = [];
       all.forEach(function (a) { all.forEach(function (b) { if (a.name < b.name && similar(a.name, b.name)) { var keep = b.item_count > a.item_count ? b : a, drop = keep === a ? b : a; state.tagCounts = state.tagCounts || {}; state.tagCounts[drop.name] = drop.item_count; tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(a.name) + " and #" + NM.esc(b.name) + ' look like the same tag.</div><button class="btn" data-merge="' + NM.esc(drop.name) + '|' + NM.esc(keep.name) + '">Merge</button></div>'); } }); });
       all.filter(function (t) { return t.item_count === 0; }).forEach(function (t) { tidy.push('<div class="row" style="padding:10px 0"><div class="grow">#' + NM.esc(t.name) + ' is not used by any item.</div><button class="btn quiet" data-tagdel="' + NM.esc(t.name) + '">Delete</button></div>'); });
-      host.innerHTML = '<div class="cols" style="grid-template-columns:minmax(0,1fr) 280px;gap:20px;padding:0;align-items:start"><div class="panel" style="overflow-x:auto">' + table + '</div><aside class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Tidy up</h2>' + (tidy.join("") || '<p class="muted">Nothing to tidy.</p>') + '<p class="meta" style="margin-top:12px">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>';
+      host.innerHTML = '<div class="cols" style="grid-template-columns:minmax(0,1fr) 280px;gap:20px;padding:0;align-items:start"><div class="panel" style="overflow-x:auto">' + table + tagPager.footer() + '</div><aside class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Tidy up</h2>' + (tidy.join("") || '<p class="muted">Nothing to tidy.</p>') + '<p class="meta" style="margin-top:12px">Renaming or merging a synced label is done at the source; local tags change here.</p></aside></div>';
     });
   }
 
@@ -235,7 +239,7 @@
   });
 
   document.addEventListener("input", function (e) {
-    if (e.target.id === "tag-filter") { state.tagFilter = e.target.value; loadTags().catch(fail); }
+    if (e.target.id === "tag-filter") { state.tagFilter = e.target.value; loadTags(true).catch(fail); }
   });
 
   document.addEventListener("submit", function (e) {

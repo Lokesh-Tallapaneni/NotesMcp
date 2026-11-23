@@ -23,21 +23,28 @@
     return [t, addDays(t, 60)];
   }
 
+  var pager = null, pagerRange = "";
+  NM.wireLoadMore({ more: function () { return pager.more(); } }, function () { state.tasks = pager.items; return withStatuses(state.tasks); });
+  function withStatuses(list) {
+    render();
+    return NM.statuses(list.map(function (i) { return i.id; })).then(function (infos) {
+      list.forEach(function (i) { if (infos[i.id]) { i.status = infos[i.id].status; i.days_overdue = infos[i.id].days_overdue; } });
+      render();
+    });
+  }
   function load() {
     var r = range(), today = startOfDay(new Date());
     var q = "&limit=500&order_by=due&order=asc";
+    var rangeQuery = "is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(r[0].toISOString()) + "&due_before=" + encodeURIComponent(r[1].toISOString()) + "&order_by=due&order=asc";
+    if (rangeQuery !== pagerRange) { pager = NM.findItemsPager(rangeQuery, 500); pagerRange = rangeQuery; }
     return Promise.all([
-      NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(r[0].toISOString()) + "&due_before=" + encodeURIComponent(r[1].toISOString()) + q),
+      pager.load(),
       NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=true&due_before=" + encodeURIComponent(today.toISOString()) + q),
       NM.api("/api/v1/queries/find-items?is_task=true&done=false&has_due=false&limit=500&compact=true"),
     ]).then(function (res) {
-      state.tasks = res[0].items; state.overdue = res[1].items; state.undated = res[2].items.length;
-      render();
-      var ids = res[0].items.concat(res[1].items).map(function (i) { return i.id; });
-      return NM.statuses(ids).then(function (infos) {
-        res[0].items.concat(res[1].items).forEach(function (i) { if (infos[i.id]) { i.status = infos[i.id].status; i.days_overdue = infos[i.id].days_overdue; } });
-        render();
-      });
+      state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = res[1].has_more;
+      state.undated = res[2].items.length + (res[2].has_more ? "+" : "");
+      return withStatuses(res[0].items.concat(res[1].items));
     }).catch(function (e) {
       $("cal").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
       var b = $("retry"); if (b) b.addEventListener("click", load);
@@ -97,7 +104,7 @@
 
   function banner() {
     if (!state.overdue.length) return "";
-    return '<div class="agent-note" style="margin:0 0 16px;background:var(--signal-soft);flex-wrap:wrap;align-items:center" role="status"><b style="color:var(--signal)">Overdue · ' + state.overdue.length + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip" style="color:var(--ink);text-decoration:none" href="/item/' + encodeURIComponent(i.id) + '">' + NM.esc(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + " more" : "") + "</div>";
+    return '<div class="agent-note" style="margin:0 0 16px;background:var(--signal-soft);flex-wrap:wrap;align-items:center" role="status"><b style="color:var(--signal)">Overdue · ' + state.overdue.length + (state.overdueMore ? "+" : "") + "</b> " + state.overdue.slice(0, 3).map(function (i) { return '<a class="chip" style="color:var(--ink);text-decoration:none" href="/item/' + encodeURIComponent(i.id) + '">' + NM.esc(i.title) + "</a>"; }).join(" ") + (state.overdue.length > 3 ? " and " + (state.overdue.length - 3) + (state.overdueMore ? "+" : "") + " more" : "") + "</div>";
   }
 
   function title() {
@@ -107,11 +114,11 @@
   }
 
   function render() {
-    $("sub").textContent = state.tasks.length + (state.tasks.length === 1 ? " task" : " tasks") + " with due dates in this view · " + state.undated + " more have none";
+    $("sub").textContent = state.tasks.length + (pager && pager.next ? "+" : "") + (state.tasks.length === 1 ? " task" : " tasks") + " with due dates in this view · " + state.undated + " more have none";
     $("cal-title").textContent = title();
     document.querySelectorAll("[data-cal-mode]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-cal-mode") === state.mode ? "true" : "false"); });
     $("cal-nav").hidden = state.mode === "agenda";
-    $("cal").innerHTML = banner() + '<div class="cal-layout">' + (state.mode === "agenda" ? agenda() : grid()) + nextDays() + "</div>";
+    $("cal").innerHTML = banner() + '<div class="cal-layout">' + (state.mode === "agenda" ? agenda() : grid()) + nextDays() + "</div>" + (pager ? pager.footer() : "");
   }
 
   function step(n) {

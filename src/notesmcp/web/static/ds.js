@@ -64,6 +64,59 @@
     });
   };
 
+  /* A list read page by page. ``fetchPage(token)`` resolves {items, next, total?}; token null is the
+     first page and ``next`` null means there is no more. ``load`` re-reads as many rows as were shown,
+     so a refresh does not drop rows the person already loaded; ``more`` appends the next page. */
+  NM.pager = function (fetchPage) {
+    var p = { items: [], next: null, total: null };
+    function take(page, append) {
+      p.items = append ? p.items.concat(page.items) : page.items;
+      p.next = page.next || null;
+      p.total = page.total == null ? null : page.total;
+      return p;
+    }
+    function grow(want) {
+      if (!p.next || p.items.length >= want) return Promise.resolve(p);
+      return fetchPage(p.next).then(function (page) { take(page, true); return grow(want); });
+    }
+    p.load = function () {
+      var want = p.items.length;
+      return fetchPage(null).then(function (page) { take(page, false); return grow(want); });
+    };
+    p.more = function () {
+      return p.next ? fetchPage(p.next).then(function (page) { return take(page, true); }) : Promise.resolve(p);
+    };
+    /* "Showing the first N of M" and a Load more button while rows are left; "" when all are shown. */
+    p.footer = function () {
+      if (!p.next) return "";
+      var n = p.items.length;
+      return '<div class="more-bar" role="status"><span class="meta">Showing the first ' + n + (p.total != null ? " of " + p.total : "") + '</span><button type="button" class="btn" data-load-more>Load more</button></div>';
+    };
+    return p;
+  };
+  /* Pages of /queries/find-items for ``query`` (no limit or cursor in it), following next_cursor.
+     With ``keep``, rows it rejects are skipped and reading goes on until a page's worth is kept. */
+  NM.findItemsPager = function (query, pageSize, keep) {
+    var size = pageSize || 200;
+    function read(cursor, got) {
+      var url = "/api/v1/queries/find-items?" + query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
+      return NM.api(url).then(function (d) {
+        var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.has_more ? d.next_cursor : null;
+        return next && rows.length < size ? read(next, rows) : { items: rows, next: next };
+      });
+    }
+    return NM.pager(function (cursor) { return read(cursor, []); });
+  };
+  /* One handler for every page: a Load more button asks ``pager`` for its next page, then ``redraw``. */
+  NM.wireLoadMore = function (pager, redraw, fail) {
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest && e.target.closest("[data-load-more]");
+      if (!b) return;
+      b.disabled = true;
+      pager.more().then(redraw).catch(function (err) { b.disabled = false; (fail || function (x) { NM.toast(x.message); })(err); });
+    });
+  };
+
   NM.needsKey = function (data) {
     var code = data && data.code;
     return code === "missing_api_key" || code === "invalid_api_key" || code === "no_api_keys" || code === "session_required";
