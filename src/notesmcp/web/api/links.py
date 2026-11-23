@@ -9,6 +9,7 @@ from veloce import APIRouter, Body, Depends
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.models import DEFAULT_LINK_TYPE, LinkType
+from notesmcp.security.scope import require_scope
 from notesmcp.services.pagination import clip_offset
 from notesmcp.web.deps import get_aggregator
 from notesmcp.web.schemas import (
@@ -79,6 +80,7 @@ async def unlink_items(
     link_type: Annotated[str, Body(embed=True)],
 ) -> UnlinkResponse:
     """Remove a typed link between two items."""
+    require_scope("write")  # before validation, so a read key learns nothing about the input
     kind = _parse_link_type(link_type)
     removed = await svc.unlink_items(
         from_item_id=from_item_id,

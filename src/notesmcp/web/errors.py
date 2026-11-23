@@ -49,10 +49,12 @@ _ITEM_PATH = re.compile(r"^/api/v1/items/([^/]+)(?:/([^/]+))?/?$")
 async def _log_refusal(request: Request, exc: ScopeError) -> None:
     """Record that a key was refused a write to an item, so the Activity page can show it."""
     actor = exc.actor
-    match = _ITEM_PATH.match(request.url.path)
+    match = _ITEM_PATH.match(request.url.path or "")
     if exc.logged or actor is None or match is None or request.method == "GET":
         return
-    item_id, verb = match.group(1), match.group(2)
+    # Over MCP the replayed request carries the route template as its path; the id is a param.
+    item_id = str(request.path_params.get("item_id") or match.group(1))
+    verb = match.group(2)
     op = _REFUSED_VERBS.get(verb or "", "update_item" if verb is None else verb)
     service = app_state.service(request.app)
     if not isinstance(service, AggregatorService):
