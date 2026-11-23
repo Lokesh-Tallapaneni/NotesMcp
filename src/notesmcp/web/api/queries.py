@@ -341,7 +341,7 @@ async def find_by_external(
     external_id: Annotated[str, Body(embed=True)],
 ) -> ItemLookupResponse:
     """Local item for a ``(source, external_id)`` pair."""
-    require_source(agg, source)
+    require_source(agg, source, enabled=True)
     item = await agg.find_item_by_external(source, external_id)
     return ItemLookupResponse(item=None if item is None else serialize_item(item))
 
@@ -482,7 +482,7 @@ async def import_remote(
     external_id: Annotated[str, Body(embed=True)],
 ) -> ItemResponse:
     """Store a provider item in the cache and return it."""
-    require_source(svc, source)
+    require_source(svc, source, enabled=True)
     item_id = await svc.import_remote(source, external_id)
     return serialize_item((await svc.get_item(as_item_id(item_id))).item)
 

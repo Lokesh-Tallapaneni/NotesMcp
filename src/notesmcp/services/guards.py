@@ -26,11 +26,12 @@ def require_aggregator(svc: WriteService, *, what: str = "endpoint") -> Aggregat
     return svc
 
 
-def require_source(svc: WriteService, name: str | None) -> None:
+def require_source(svc: WriteService, name: str | None, *, enabled: bool = False) -> None:
     """Refuse a source filter that names no enabled source.
 
-    A name no source type has is ``unknown_source``; a real source type that is not enabled on
-    this server is ``source_not_configured``. ``None`` (no filter) passes.
+    A name no source type has is ``unknown_source``. A real source type that is not enabled
+    still filters cached items, so it passes unless ``enabled`` asks for the provider itself,
+    which is then ``source_not_configured``. ``None`` (no filter) passes.
     """
     if name is None:
         return
@@ -41,9 +42,8 @@ def require_source(svc: WriteService, name: str | None) -> None:
     if get_source(name) is None:
         known = ", ".join(sorted(e.name for e in all_sources()))
         raise UnknownSourceError(f"no source named {name!r}; sources are {known}")
-    if not isinstance(svc, AggregatorService):
-        return  # the single-backend service reports source filters itself
-    raise NotConfiguredError(name)
+    if enabled and isinstance(svc, AggregatorService):
+        raise NotConfiguredError(name)
 
 
 __all__ = [

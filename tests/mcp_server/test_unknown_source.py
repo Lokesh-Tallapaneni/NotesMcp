@@ -27,10 +27,16 @@ async def test_an_unknown_source_is_unknown_source(tool: str, arguments: dict[st
     assert ctx.value.code == "unknown_source" and "local" in ctx.value.message
 
 
-async def test_a_known_but_disabled_source_is_not_configured() -> None:
+async def test_a_known_but_disabled_source_still_filters_the_cache() -> None:
+    server = await make_server(await make_service())
+    out = await mcp_call(server, "find_items", source="github")
+    assert out["items"] == []
+
+
+async def test_a_provider_lookup_on_a_disabled_source_is_not_configured() -> None:
     server = await make_server(await make_service())
     with pytest.raises(McpToolError) as ctx:
-        await mcp_call(server, "find_items", source="github")
+        await mcp_call(server, "find_by_external", source="github", external_id="1")
     assert ctx.value.code == "source_not_configured"
 
 
