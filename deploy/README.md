@@ -36,6 +36,23 @@ and `/api/v1/events` must not be buffered.
 > **Not verified:** real TLS issuance for a public domain (needs public DNS; the proxies were tested
 > with a self-signed or local-CA certificate).
 
+## Deploying on Render
+
+`render.yaml` at the repository root is a Blueprint: one Docker web service (`deploy/Dockerfile.render`) with a
+1 GB persistent disk at `/data`. A disk needs a paid plan; on a free instance the database is lost on every
+restart.
+
+1. In Render: **New > Blueprint**, pick this repository, and apply. Render generates `NOTESMCP_MASTER_KEY`.
+2. First start: the disk has no API key, so `deploy/render-start.sh` creates one admin key and prints it once in
+   the service **Logs** ("creating the first admin key"). Copy it; use it as the Bearer token for MCP and the phone app.
+3. Open the service URL, sign in to **Settings** with the master key (Environment tab), then mint a key per
+   device under Settings > Keys and revoke the first admin key if you like.
+4. **Settings > Access control**: turn on "Require master-key sign-in for the entire dashboard".
+5. **Settings > Connect**: add the providers you want (GitHub, Todoist, Notion, Dropbox); tokens are stored
+   encrypted on the disk, not in the environment.
+
+Backups: Render disks have snapshots; also copy the database off the machine with `notesmcp --backup` from a shell.
+
 ## Connecting clients
 
 Use the HTTP MCP endpoint, not stdio, so every device shares one database.
