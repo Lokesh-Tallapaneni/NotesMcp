@@ -257,3 +257,21 @@ def test_activity_keeps_the_title_of_an_item_that_still_exists(client: TestClien
     client.post(f"{P}/items/{item}/done", json={}, headers=H)
     events = client.get(f"{P}/activity/feed", headers=H).json()["events"]
     assert "Still here" in [e["item_title"] for e in events if e["item_id"] == item]
+
+
+def test_activity_marks_an_item_that_is_gone_as_not_openable(client: TestClient) -> None:  # noqa: F811
+    gone = _make(client, "Will vanish")
+    client.post(f"{P}/items/{gone}/done", json={}, headers=H)
+    kept = _make(client, "Stays")
+    client.post(f"{P}/items/{kept}/done", json={}, headers=H)
+    cache = client.app.state.service.cache
+
+    async def drop() -> None:
+        conn = cache._require_conn()
+        await conn.execute("DELETE FROM items WHERE id = ?", (gone,))
+        await conn.commit()
+
+    asyncio.run(drop())
+    events = client.get(f"{P}/activity/feed", headers=H).json()["events"]
+    assert {e["item_exists"] for e in events if e["item_id"] == gone} == {False}
+    assert {e["item_exists"] for e in events if e["item_id"] == kept} == {True}

@@ -114,6 +114,12 @@
   /* ---------------- activity ---------------- */
   var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from" };
   /* A tag change is not an item: say what happened to which tag, and link to the Tags page. */
+  // A deleted item has nothing to open, so its title is plain text.
+  function itemRef(e) {
+    var title = NM.esc(e.item_title || e.item_id);
+    return e.item_exists ? '<a class="link" href="/item/' + encodeURIComponent(e.item_id) + '">' + title + "</a>" : "<span>" + title + "</span>";
+  }
+
   function tagChange(e) {
     var n = (e.diff && e.diff.name) || [], from = "#" + NM.esc(n[0] || "tag"), to = "#" + NM.esc(n[1] || "");
     var what = { rename_tag: "renamed the tag " + from + " to " + to, merge_tag: "merged the tag " + from + " into " + to, delete_tag: "deleted the tag " + from }[e.op];
@@ -145,10 +151,10 @@
       var time = new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       if (e.refused) {
         var did = NM.TRIED[e.op.split(":")[1]] || "change";
-        return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' <a class="link" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.esc(e.item_title || e.item_id) + '</a></div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";
+        return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' ' + itemRef(e) + '</div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";
       }
       var status = e.review === "accepted" ? "accepted" : e.review === "reverted" ? "reverted" : e.revertable ? "waiting for your review" : "";
-      return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who' + (e.is_agent ? " agent" : "") + '" aria-hidden="true">' + (e.is_agent ? "AI" : "YO") + '</span><div class="grow"><div><b>' + NM.esc(e.is_agent ? e.actor : "You") + "</b> " + (tagChange(e) || NM.esc(VERB[e.op] || e.op.replace(/_/g, " ")) + ' <a class="link" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.esc(e.item_title || e.item_id) + "</a>") + "</div>" + (e.diff && !tagChange(e) ? '<div class="meta" style="margin-top:2px">' + diffLine(e.diff) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + e.id + '">Revert</button>' : "") + "</div>";
+      return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who' + (e.is_agent ? " agent" : "") + '" aria-hidden="true">' + (e.is_agent ? "AI" : "YO") + '</span><div class="grow"><div><b>' + NM.esc(e.is_agent ? e.actor : "You") + "</b> " + (tagChange(e) || NM.esc(VERB[e.op] || e.op.replace(/_/g, " ")) + " " + itemRef(e)) + "</div>" + (e.diff && !tagChange(e) ? '<div class="meta" style="margin-top:2px">' + diffLine(e.diff) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + e.id + '">Revert</button>' : "") + "</div>";
     }).join("");
   }
   function loadActivity(more) {

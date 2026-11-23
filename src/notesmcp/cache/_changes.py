@@ -217,7 +217,7 @@ class ChangesMixin:
             where, params = "WHERE c.at >= ?", [since.isoformat()]
         async with conn.execute(
             "SELECT c.*, COALESCE(i.title, 'Tag ' || t.name, '(deleted item)') AS item_title, "
-            "i.source AS item_source FROM item_changes c "
+            "i.source AS item_source, i.id IS NOT NULL AS item_exists FROM item_changes c "
             "LEFT JOIN items i ON i.id = c.item_id "
             f"LEFT JOIN tags t ON c.item_id = 'tag:' || t.id {where} "
             "ORDER BY c.id DESC LIMIT ? OFFSET ?",

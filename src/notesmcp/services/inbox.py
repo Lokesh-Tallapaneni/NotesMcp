@@ -61,6 +61,7 @@ async def activity_feed(
             {
                 **_change_row(r),
                 "is_agent": bool(r["by_agent"]),
+                "item_exists": bool(r["item_exists"]),
                 "diff": json.loads(r["diff"]) if r["diff"] else None,
                 "review": r["review_state"],
                 "refused": str(r["op"]).startswith("refused:"),
