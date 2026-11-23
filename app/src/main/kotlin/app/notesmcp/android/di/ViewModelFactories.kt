@@ -1,6 +1,7 @@
 package app.notesmcp.android.di
 
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notesmcp.android.core.connectivity.ConnectionState
@@ -36,7 +37,7 @@ fun AppContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         TasksViewModel(taskRepository, syncScheduler, clock, serverTimezone = {
             sessionRepository.account.value?.serverTimezone
-        })
+        }, savedState = createSavedStateHandle())
     }
 }
 
@@ -69,13 +70,13 @@ fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { QueueViewModel(outboxRepository) }
 }
 
-fun AppContainer.quickAddFactory(initialText: String): ViewModelProvider.Factory = viewModelFactory {
+fun AppContainer.quickAddFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
         QuickAddViewModel(
             outbox = outboxRepository,
             today = { ServerDay.today(clock.now(), sessionRepository.account.value?.serverTimezone) },
             zone = { ZoneId.systemDefault() },
-            initialText = initialText
+            savedState = createSavedStateHandle()
         )
     }
 }

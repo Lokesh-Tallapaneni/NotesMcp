@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.quickadd
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.AppError
@@ -27,7 +28,7 @@ data class QuickAddUiState(
     val isTask: Boolean = true,
     val projects: List<ProjectSummary> = emptyList(),
     val projectId: String? = null,
-    val parsed: QuickAdd = QuickAddParser.parse("", LocalDate.EPOCH),
+    val parsed: QuickAdd = QuickAddParser.parse("", LocalDate.ofEpochDay(0)),
     val saving: Boolean = false,
     val error: AppError? = null,
     /** Set after a save so the sheet can close. */
@@ -41,31 +42,50 @@ sealed interface QuickAddEvent {
 
     data class ProjectChosen(val id: String?) : QuickAddEvent
 
+    /** Text shared from another app: fills an empty line, and is added after anything already typed. */
+    data class Shared(val text: String) : QuickAddEvent
+
     /** Takes a recognised word back out so it stays in the title (tapping its highlight). */
     data class Unrecognise(val word: String) : QuickAddEvent
 
     data object Save : QuickAddEvent
 }
 
+private const val SAVED_TEXT = "text"
+private const val SAVED_IS_TASK = "isTask"
+private const val SAVED_PROJECT = "projectId"
+
 /**
  * The capture line and what it means. Saving writes to the outbox first, so it works with no connection; the sheet
- * closes as soon as the item is queued.
+ * closes as soon as the item is queued. The draft is kept in [savedState], so it survives the process being killed.
  */
 class QuickAddViewModel(
     private val outbox: OutboxRepository,
     private val today: () -> LocalDate,
     private val zone: () -> ZoneId,
-    initialText: String = "",
-    projects: List<ProjectSummary> = emptyList()
+    private val savedState: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
     private val mutable = MutableStateFlow(
-        QuickAddUiState(
-            text = initialText,
-            projects = projects,
-            parsed = QuickAddParser.parse(initialText, today())
-        )
+        savedState.get<String>(SAVED_TEXT).orEmpty().let { text ->
+            QuickAddUiState(
+                text = text,
+                isTask = savedState.get<Boolean>(SAVED_IS_TASK) ?: true,
+                projectId = savedState.get<String>(SAVED_PROJECT),
+                parsed = QuickAddParser.parse(text, today())
+            )
+        }
     )
     val state: StateFlow<QuickAddUiState> = mutable
+
+    init {
+        viewModelScope.launch {
+            mutable.collect {
+                savedState[SAVED_TEXT] = it.text
+                savedState[SAVED_IS_TASK] = it.isTask
+                savedState[SAVED_PROJECT] = it.projectId
+            }
+        }
+    }
 
     /** The projects to choose from, once they are known. */
     fun setProjects(projects: List<ProjectSummary>) {
@@ -75,6 +95,7 @@ class QuickAddViewModel(
     fun onEvent(event: QuickAddEvent) {
         when (event) {
             is QuickAddEvent.TextChanged -> mutable.update { it.withText(event.text) }
+            is QuickAddEvent.Shared -> mutable.update { it.withText(appended(it.text, event.text)) }
             is QuickAddEvent.TypeChanged -> mutable.update { it.copy(isTask = event.isTask) }
             is QuickAddEvent.ProjectChosen -> mutable.update { it.copy(projectId = event.id) }
             is QuickAddEvent.Unrecognise -> mutable.update {
@@ -87,6 +108,12 @@ class QuickAddViewModel(
             }
             QuickAddEvent.Save -> save()
         }
+    }
+
+    private fun appended(draft: String, shared: String): String = when {
+        shared.isBlank() -> draft
+        draft.isBlank() -> shared
+        else -> "${draft.trimEnd()} $shared"
     }
 
     private fun QuickAddUiState.withText(value: String) = copy(

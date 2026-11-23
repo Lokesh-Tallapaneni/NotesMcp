@@ -10,6 +10,8 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.notesmcp.android.core.lock.BiometricGate
+import app.notesmcp.android.core.logging.AppLog
+import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.lock.LockGate
 import app.notesmcp.android.ui.lock.LockScreen
@@ -73,11 +75,19 @@ class MainActivity : FragmentActivity() {
         BiometricGate.authenticate(this, getString(R.string.lock_prompt_title)) { container.appLock.unlock() }
     }
 
-    /** Text shared from another app and the "New item" shortcut open the quick-add sheet. Shared text is untrusted. */
+    /**
+     * Text shared from another app and the "New item" shortcut open the quick-add sheet; a `notesmcp://` link (also
+     * what a reminder carries) opens an item or fills in Connect. Shared text and links are untrusted.
+     */
     private fun handle(intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_SEND -> sharedTextOf(intent)?.let { container.sharedText.value = it }
             ACTION_NEW_ITEM -> container.sharedText.value = ""
+            Intent.ACTION_VIEW -> when (val link = DeepLink.parse(intent.dataString)) {
+                is DeepLink.Item -> container.openItem.value = link.id
+                is DeepLink.Connect -> container.connectLink.value = link
+                null -> AppLog.warn("refused a link that is not an item or connect link")
+            }
         }
     }
 

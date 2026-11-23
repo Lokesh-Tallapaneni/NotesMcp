@@ -231,6 +231,23 @@ class ConnectViewModelTest {
     }
 
     @Test
+    fun `a connect link fills in the fields but does not connect`() = runTest {
+        viewModel.onEvent(ConnectUiEvent.Prefill("https://notes.example.com", "nmcp_a.b"))
+        runCurrent()
+        assertEquals("https://notes.example.com", viewModel.state.value.address)
+        assertEquals("nmcp_a.b", viewModel.state.value.key)
+        assertEquals(0, session.calls)
+    }
+
+    @Test
+    fun `a link without a key keeps what the user typed`() = runTest {
+        fill(key = "nmcp_typed.key")
+        viewModel.onEvent(ConnectUiEvent.Prefill(null, null))
+        assertEquals("notes.example.com", viewModel.state.value.address)
+        assertEquals("nmcp_typed.key", viewModel.state.value.key)
+    }
+
+    @Test
     fun `the key can be shown and hidden`() {
         assertFalse(viewModel.state.value.keyVisible)
         viewModel.onEvent(ConnectUiEvent.ToggleKeyVisible)

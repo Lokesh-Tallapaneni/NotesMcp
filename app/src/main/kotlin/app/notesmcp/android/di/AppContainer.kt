@@ -59,6 +59,7 @@ import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.touchesComments
 import app.notesmcp.android.domain.edit.touchesNotes
+import app.notesmcp.android.domain.link.DeepLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -281,6 +282,12 @@ class AppContainer(context: Context) {
 
     /** Text shared into the app from another app, waiting for the quick-add sheet to take it. */
     val sharedText = MutableStateFlow<String?>(null)
+
+    /** An item a link or a reminder asked to open; the shell opens it (after unlock) and clears it. */
+    val openItem = MutableStateFlow<String?>(null)
+
+    /** A `notesmcp://connect` link waiting to fill in the Connect screen. */
+    val connectLink = MutableStateFlow<DeepLink.Connect?>(null)
 
     private val mutableReady = MutableStateFlow(false)
 

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.notesmcp.android.MainActivity
 import app.notesmcp.android.domain.reminder.Reminder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,5 +38,14 @@ class ReminderNotificationTest {
         assertNotNull(public)
         assertFalse(title(public)?.toString().orEmpty().contains(secret))
         assertFalse(public.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().contains(secret))
+    }
+
+    @Test
+    fun tapping_the_reminder_opens_its_task_through_the_item_link() {
+        val intent = openIntent(context, Reminder("k", "01M7B2D7FGZD6YR7H1PBWKYCMW", secret))
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("notesmcp://item/01M7B2D7FGZD6YR7H1PBWKYCMW", intent.dataString)
+        assertEquals(MainActivity::class.java.name, intent.component?.className)
+        assertFalse(intent.toUri(0).contains("lawyer"))
     }
 }

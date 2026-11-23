@@ -43,6 +43,7 @@ import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
+import app.notesmcp.android.ui.feature.connect.ConnectUiEvent
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
 import app.notesmcp.android.ui.feature.inbox.InboxRoute
 import app.notesmcp.android.ui.feature.insights.InsightsRoute
@@ -91,13 +92,20 @@ fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
     LaunchedEffect(keyRejected) { if (!keyRejected) signingInAgain = false }
 
     val current = account
+    val connectLink by container.connectLink.collectAsStateWithLifecycle()
     if (current == null || signingInAgain) {
         val connect: ConnectViewModel = viewModel(
             key = "connect:${current?.serverUrl}",
             factory = container.connectFactory(current?.serverUrl.orEmpty())
         )
+        LaunchedEffect(connectLink) {
+            connectLink?.let { connect.onEvent(ConnectUiEvent.Prefill(it.address, it.key)) }
+            container.connectLink.value = null
+        }
         ConnectRoute(connect, modifier)
     } else {
+        // Signed in, a connect link is dropped: another server is reached by signing out first, never by a link.
+        LaunchedEffect(connectLink) { container.connectLink.value = null }
         Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
     }
 }
@@ -125,6 +133,14 @@ private fun Shell(
             // A key that cannot write has nowhere to put the text, so it is dropped rather than left waiting.
             container.sharedText.value = null
         }
+    }
+    val itemToOpen by container.openItem.collectAsStateWithLifecycle()
+    // A link or a reminder opens its item over Today, so Back lands on Today.
+    LaunchedEffect(itemToOpen) {
+        val id = itemToOpen ?: return@LaunchedEffect
+        destination = Destination.TODAY
+        stackText = DetailRoute.Item(id).encode()
+        container.openItem.value = null
     }
     val stack = stackText.lines().mapNotNull(DetailRoute::decode)
     val counts by container.countsRepository.observe().collectAsStateWithLifecycle(initialValue = null)
@@ -194,14 +210,18 @@ private fun Shell(
 
 @Composable
 private fun QuickAdd(container: AppContainer, scope: String, session: Int, visible: Boolean, onClose: () -> Unit) {
-    val initial = container.sharedText.collectAsStateWithLifecycle().value.orEmpty().take(MAX_SHARED_TEXT)
-    val viewModel: QuickAddViewModel = viewModel(
-        key = "quickadd:$scope:$session",
-        factory = container.quickAddFactory(initial)
-    )
+    val shared by container.sharedText.collectAsStateWithLifecycle()
+    val viewModel: QuickAddViewModel =
+        viewModel(key = "quickadd:$scope:$session", factory = container.quickAddFactory())
     val projects by container.readRepository.projects().observe().collectAsStateWithLifecycle(initialValue = null)
     LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }
-    LaunchedEffect(initial) { if (initial.isNotEmpty()) viewModel.onEvent(QuickAddEvent.TextChanged(initial)) }
+    // Handed over once, then cleared, so a rotation cannot add the same text twice to the draft.
+    LaunchedEffect(shared, visible) {
+        val text = shared ?: return@LaunchedEffect
+        if (!visible) return@LaunchedEffect
+        viewModel.onEvent(QuickAddEvent.Shared(text.take(MAX_SHARED_TEXT)))
+        container.sharedText.value = null
+    }
     QuickAddSheet(viewModel, visible, onClose)
 }
 

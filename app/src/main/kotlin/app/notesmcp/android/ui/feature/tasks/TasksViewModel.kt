@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.tasks
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.errorOrNull
@@ -10,9 +11,12 @@ import app.notesmcp.android.data.sync.SyncScheduler
 import app.notesmcp.android.domain.freshness.Freshness
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.TaskFilters
+import app.notesmcp.android.domain.task.TaskGroup
 import app.notesmcp.android.domain.task.TaskListLimits
+import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.domain.task.TaskSections
+import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.RefreshState
 import app.notesmcp.android.ui.common.inlineNoticeOrNull
@@ -32,10 +36,17 @@ class TasksViewModel(
     repository: TaskRepository,
     private val scheduler: SyncScheduler,
     private val clock: AppClock,
-    private val serverTimezone: () -> String?
+    private val serverTimezone: () -> String?,
+    private val savedState: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
     private val refresh = MutableStateFlow(RefreshState())
-    private val query = MutableStateFlow(TaskQuery())
+
+    /** The tab, filter and switches survive the process being killed. */
+    private val query = MutableStateFlow(savedQuery(savedState))
+
+    init {
+        viewModelScope.launch { query.collect { saveQuery(savedState, it) } }
+    }
 
     val state: StateFlow<TasksUiState> = combine(
         combine(repository.observe(), repository.observeLimits(), ::TaskList),
@@ -101,3 +112,35 @@ class TasksViewModel(
 }
 
 private data class TaskList(val tasks: List<TaskSummary>, val limits: TaskListLimits?)
+
+private const val SAVED_TAB = "tasks.tab"
+private const val SAVED_TEXT = "tasks.text"
+private const val SAVED_SHOW_DONE = "tasks.showDone"
+private const val SAVED_GROUP = "tasks.group"
+private const val SAVED_ORDER = "tasks.order"
+private const val SAVED_MINE = "tasks.mine"
+
+internal fun savedQuery(state: SavedStateHandle): TaskQuery {
+    val default = TaskQuery()
+    return TaskQuery(
+        tab = state.enumOf<TaskTab>(SAVED_TAB) ?: default.tab,
+        text = state.get<String>(SAVED_TEXT) ?: default.text,
+        showDone = state.get<Boolean>(SAVED_SHOW_DONE) ?: default.showDone,
+        group = state.enumOf<TaskGroup>(SAVED_GROUP) ?: default.group,
+        order = state.enumOf<TaskOrder>(SAVED_ORDER) ?: default.order,
+        mine = state.get<Boolean>(SAVED_MINE) ?: default.mine
+    )
+}
+
+/** An unknown name (an older or newer app wrote it) is no choice, so the default applies. */
+private inline fun <reified E : Enum<E>> SavedStateHandle.enumOf(key: String): E? =
+    get<String>(key)?.let { name -> enumValues<E>().firstOrNull { it.name == name } }
+
+private fun saveQuery(state: SavedStateHandle, query: TaskQuery) {
+    state[SAVED_TAB] = query.tab.name
+    state[SAVED_TEXT] = query.text
+    state[SAVED_SHOW_DONE] = query.showDone
+    state[SAVED_GROUP] = query.group.name
+    state[SAVED_ORDER] = query.order.name
+    state[SAVED_MINE] = query.mine
+}

@@ -41,6 +41,11 @@ sealed interface ConnectUiEvent {
 
     data object Submit : ConnectUiEvent
 
+    /** A `notesmcp://connect` link fills in what it carries; the user still taps Connect. */
+    data class Prefill(val address: String?, val key: String?) : ConnectUiEvent {
+        override fun toString(): String = "Prefill(address=$address, key=${if (key == null) "none" else "set"})"
+    }
+
     /** The user agreed to lose the unsent actions; connect again and wipe. */
     data object ConfirmDiscard : ConnectUiEvent
 

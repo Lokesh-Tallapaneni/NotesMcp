@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.tasks
 
+import androidx.lifecycle.SavedStateHandle
 import app.notesmcp.android.FIXED_NOW
 import app.notesmcp.android.FixedClock
 import app.notesmcp.android.OFFLINE
@@ -7,7 +8,10 @@ import app.notesmcp.android.Scenario
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.task.TaskGroup
 import app.notesmcp.android.domain.task.TaskListLimits
+import app.notesmcp.android.domain.task.TaskOrder
+import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.task
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +93,30 @@ class TasksViewModelTest {
         assertEquals(1, shown.totals.done)
         assertEquals(1, shown.tabs.first { it.tab == TaskTab.OVERDUE }.count)
         assertTrue(shown.hasAnyTasks)
+    }
+
+    @Test
+    fun `the tab, filter and switches survive the process being killed`() = runTest {
+        val saved = SavedStateHandle()
+        val first = TasksViewModel(scenario.tasks, scenario.scheduler, FixedClock(), { null }, saved)
+        first.onEvent(TasksUiEvent.SelectTab(TaskTab.WAITING))
+        first.onEvent(TasksUiEvent.FilterChanged("#backend"))
+        first.onEvent(TasksUiEvent.ShowDoneChanged(true))
+        first.onEvent(TasksUiEvent.GroupChanged(TaskGroup.PROJECT))
+        first.onEvent(TasksUiEvent.OrderChanged(TaskOrder.DUE))
+        first.onEvent(TasksUiEvent.MineChanged(true))
+        runCurrent()
+        val restored = savedQuery(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        assertEquals(
+            TaskQuery(TaskTab.WAITING, "#backend", true, TaskGroup.PROJECT, TaskOrder.DUE, mine = true),
+            restored
+        )
+    }
+
+    @Test
+    fun `nothing saved, or a name this app does not know, gives the default view`() {
+        assertEquals(TaskQuery(), savedQuery(SavedStateHandle()))
+        assertEquals(TaskQuery(), savedQuery(SavedStateHandle(mapOf("tasks.tab" to "GONE", "tasks.group" to "x"))))
     }
 
     @Test

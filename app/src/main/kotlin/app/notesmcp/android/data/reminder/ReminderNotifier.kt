@@ -6,10 +6,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import app.notesmcp.android.MainActivity
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.domain.reminder.Reminder
 
 private const val CHANNEL_ID = "reminders"
@@ -22,14 +24,14 @@ class ReminderNotifier(private val context: Context) {
     fun show(reminders: List<Reminder>): Boolean {
         if (!canShow()) return false
         ensureChannel()
-        val open = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
         val manager = NotificationManagerCompat.from(context)
         reminders.forEach { reminder ->
+            val open = PendingIntent.getActivity(
+                context,
+                reminder.key.hashCode(),
+                openIntent(context, reminder),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
             manager.notify(reminder.key.hashCode(), reminderNotification(context, reminder, open))
         }
         return true
@@ -44,6 +46,11 @@ class ReminderNotifier(private val context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 }
+
+/** Opens the app on the reminder's task (through the app lock, if it is on), with the same link a user could tap. */
+internal fun openIntent(context: Context, reminder: Reminder): Intent =
+    Intent(Intent.ACTION_VIEW, Uri.parse(DeepLink.itemUri(reminder.itemId)), context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
 /** On a secure lock screen the task's title is hidden: the public version says only that something is due. */
 internal fun reminderNotification(context: Context, reminder: Reminder, open: PendingIntent): Notification {
