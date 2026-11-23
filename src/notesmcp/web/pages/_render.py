@@ -10,25 +10,20 @@ from veloce import Request, Response
 from notesmcp.web import state as app_state
 
 _STATIC = Path(__file__).resolve().parent.parent / "static"
-_ASSETS = (
-    "ds.css",
-    "ds.js",
-    "tasks.js",
-    "today.js",
-    "lists.js",
-    "insights.js",
-    "project.js",
-    "admin.js",
-    "graph.js",
-    "item.js",
-    "misc.js",
-    "settings.js",
-)
+_ASSET_SUFFIXES = frozenset({".js", ".css"})
 
 
 def _asset_version() -> str:
     """Changes whenever a page asset changes, so the 1 h static cache never serves a stale one."""
-    return str(int(max((_STATIC / name).stat().st_mtime for name in _ASSETS)))
+    return str(
+        int(
+            max(
+                p.stat().st_mtime
+                for p in _STATIC.iterdir()
+                if p.is_file() and p.suffix in _ASSET_SUFFIXES
+            )
+        )
+    )
 
 
 class _LazyAssetVersion:
