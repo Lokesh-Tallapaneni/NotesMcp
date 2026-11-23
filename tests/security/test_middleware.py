@@ -86,6 +86,7 @@ class _SettingsSnapshot:
         self.allowed_origins = allowed_origins
         self.require_master_key_for_dashboard = require_master_key_for_dashboard
         self.trust_proxy_headers = trust_proxy_headers
+        self.session_epoch = 0
 
 
 class _FakeStore:

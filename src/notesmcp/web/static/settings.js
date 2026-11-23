@@ -55,7 +55,8 @@
         field("Allowed IPs or CIDRs (one per line)", '<textarea class="field" name="ips" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_ips.join("\n")) + "</textarea>", "Empty allows every address.") +
         '<label style="display:flex;gap:8px;margin-bottom:8px"><input type="checkbox" name="master"' + (c.require_master_key_for_dashboard ? " checked" : "") + "> Require the master key to open the dashboard</label>" +
         '<label style="display:flex;gap:8px;margin-bottom:12px"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> Trust X-Forwarded-For from a proxy on this machine</label>" +
-        '<button class="btn primary" type="submit">Save</button></form>';
+        '<button class="btn primary" type="submit">Save</button></form>' +
+        '<div class="panel" style="padding:16px;margin-top:12px"><b>Signed-in browsers</b><p class="meta" style="margin:6px 0 12px">Signs out every browser signed in with the master key, this one included. Signing out anywhere does the same. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>';
     }).catch(fail);
   }
 
@@ -153,6 +154,10 @@
       var go = e.target.closest("[data-revoke-go]");
       go.disabled = true;
       NM.api("/api/v1/settings/api-keys/" + go.getAttribute("data-prefix") + "/revoke", { body: {} }).then(function () { dlg.close(); say("Key revoked."); return keys(); }).catch(function (err) { go.disabled = false; dlg.close(); fail(err); });
+      return;
+    }
+    if (e.target.closest("[data-sign-out-all]")) {
+      NM.api("/api/v1/settings/sessions/revoke", { body: {} }).then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
       return;
     }
     var mm = e.target.closest("[data-mcp-mode]");

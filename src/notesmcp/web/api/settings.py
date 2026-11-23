@@ -244,6 +244,18 @@ async def settings_keys_revoke(svc: _Agg, prefix: str) -> dict[str, Any]:
     return {"ok": True}
 
 
+# --- sessions ---------------------------------------------------------------------------------
+
+
+@router.post("/sessions/revoke")
+async def settings_sessions_revoke(request: Request) -> dict[str, Any]:
+    """Sign out every browser signed in to Settings, this one included."""
+    from notesmcp.security.middleware import revoke_sessions
+
+    await revoke_sessions(request)
+    return {"ok": True}
+
+
 # --- master key -------------------------------------------------------------------------------
 
 

@@ -1,8 +1,11 @@
 """Signed-cookie session for the /settings master-key gate.
 
-No server-side store: the cookie carries (timestamp, hmac). Server restart
+No per-session store: the cookie carries (timestamp, hmac). Server restart
 with a different NOTESMCP_MASTER_KEY invalidates every existing cookie,
-which is the desired property.
+which is the desired property. The signature also covers a session epoch kept
+in the app settings table: signing out bumps it, which revokes every cookie
+issued before. Epoch 0 signs the bare timestamp, so cookies from before epochs
+existed stay valid until the first bump.
 """
 
 from __future__ import annotations
@@ -23,9 +26,13 @@ def _sign(payload: bytes, *, master_key: str) -> bytes:
     return hmac.new(master_key.encode("utf-8"), payload, sha256).digest()
 
 
-def issue(*, master_key: str) -> str:
+def _signed_part(ts: bytes, epoch: int) -> bytes:
+    return ts if epoch == 0 else str(epoch).encode("ascii") + b":" + ts
+
+
+def issue(*, master_key: str, epoch: int = 0) -> str:
     ts = str(int(time.time())).encode("ascii")
-    sig = _sign(ts, master_key=master_key)
+    sig = _sign(_signed_part(ts, epoch), master_key=master_key)
     return base64.urlsafe_b64encode(ts + b"." + sig).decode("ascii")
 
 
@@ -53,13 +60,20 @@ def verify_csrf(token: str | None, cookie: str | None, *, master_key: str) -> bo
     return hmac.compare_digest(token, expected)
 
 
-def verify(cookie: str | None, *, master_key: str, max_age_secs: int = _DEFAULT_MAX_AGE) -> bool:
+def verify(
+    cookie: str | None,
+    *,
+    master_key: str,
+    epoch: int = 0,
+    max_age_secs: int = _DEFAULT_MAX_AGE,
+) -> bool:
+    """True for a cookie this master key signed in the current ``epoch`` within ``max_age_secs``."""
     if not cookie or not master_key:
         return False
     try:
         raw = base64.urlsafe_b64decode(cookie.encode("ascii"))
         ts_bytes, sig = raw.split(b".", 1)
-        expected = _sign(ts_bytes, master_key=master_key)
+        expected = _sign(_signed_part(ts_bytes, epoch), master_key=master_key)
         if not hmac.compare_digest(sig, expected):
             return False
         ts = int(ts_bytes.decode("ascii"))

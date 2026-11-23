@@ -132,29 +132,29 @@ def _req(peer: str, headers: dict[str, str], cookies: dict[str, str] | None = No
     )
 
 
-def test_visitors_behind_a_trusted_proxy_get_their_own_bucket(
+async def test_visitors_behind_a_trusted_proxy_get_their_own_bucket(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("NOTESMCP_TRUSTED_PROXIES", "10.0.0.1")
-    a = rate_limit_key(_req("10.0.0.1", {"x-forwarded-for": "198.51.100.1"}))  # type: ignore[arg-type]
-    b = rate_limit_key(_req("10.0.0.1", {"x-forwarded-for": "198.51.100.2"}))  # type: ignore[arg-type]
+    a = await rate_limit_key(_req("10.0.0.1", {"x-forwarded-for": "198.51.100.1"}))  # type: ignore[arg-type]
+    b = await rate_limit_key(_req("10.0.0.1", {"x-forwarded-for": "198.51.100.2"}))  # type: ignore[arg-type]
     assert a == "ip:198.51.100.1" and b == "ip:198.51.100.2"
 
 
-def test_a_forwarded_header_from_an_undeclared_peer_names_no_bucket() -> None:
-    key = rate_limit_key(_req("203.0.113.9", {"x-forwarded-for": "198.51.100.1"}))  # type: ignore[arg-type]
+async def test_a_forwarded_header_from_an_undeclared_peer_names_no_bucket() -> None:
+    key = await rate_limit_key(_req("203.0.113.9", {"x-forwarded-for": "198.51.100.1"}))  # type: ignore[arg-type]
     assert key == "ip:203.0.113.9"
 
 
-def test_a_signed_in_session_has_its_own_bucket_named_without_the_cookie() -> None:
+async def test_a_signed_in_session_has_its_own_bucket_named_without_the_cookie() -> None:
     cookie = issue(master_key=PASSPHRASE)
-    key = rate_limit_key(_req("10.0.0.1", {}, {COOKIE_NAME: cookie}))  # type: ignore[arg-type]
+    key = await rate_limit_key(_req("10.0.0.1", {}, {COOKIE_NAME: cookie}))  # type: ignore[arg-type]
     assert key is not None and key.startswith("session:")
     assert cookie not in key
 
 
-def test_a_forged_cookie_gets_no_session_bucket() -> None:
-    key = rate_limit_key(_req("10.0.0.1", {}, {COOKIE_NAME: "forged.value"}))  # type: ignore[arg-type]
+async def test_a_forged_cookie_gets_no_session_bucket() -> None:
+    key = await rate_limit_key(_req("10.0.0.1", {}, {COOKIE_NAME: "forged.value"}))  # type: ignore[arg-type]
     assert key == "ip:10.0.0.1"
 
 

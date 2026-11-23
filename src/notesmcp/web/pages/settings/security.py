@@ -23,7 +23,13 @@ from veloce import (
     Response,
 )
 
-from notesmcp.security.middleware import is_https_request, resolve_master_key
+from notesmcp.security.middleware import (
+    has_valid_session,
+    is_https_request,
+    resolve_master_key,
+    revoke_sessions,
+    session_epoch,
+)
 from notesmcp.security.scope import current_actor
 from notesmcp.security.session import (
     COOKIE_NAME,
@@ -31,7 +37,6 @@ from notesmcp.security.session import (
     CSRF_HEADER,
     csrf_token,
     issue,
-    verify,
     verify_csrf,
 )
 from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
@@ -202,7 +207,7 @@ class SettingsAuthMiddleware(Middleware):
             return _admin_key_refusal()
         mk = _current_master_key(request)
         cookie = request.cookies.get(COOKIE_NAME)
-        if not verify(cookie, master_key=mk):
+        if not await has_valid_session(request):
             if path.startswith("/api/"):
                 return JSONResponse(
                     {
@@ -302,7 +307,7 @@ async def login_post(request: Request) -> Any:
     resp = RedirectResponse(url=next_path, status_code=303)
     resp.set_cookie(
         COOKIE_NAME,
-        issue(master_key=mk),
+        issue(master_key=mk, epoch=await session_epoch(request)),
         httponly=True,
         samesite="lax",
         secure=_cookie_secure(request),
@@ -313,6 +318,10 @@ async def login_post(request: Request) -> Any:
 
 @router.post("/settings/logout")
 async def logout_post(request: Request) -> Any:
+    # A stateless cookie can only be revoked by moving the epoch, which signs out every browser.
+    # Only a signed-in caller may do that, so a stranger cannot sign the owner out.
+    if await has_valid_session(request):
+        await revoke_sessions(request)
     resp = RedirectResponse(url="/dashboard", status_code=303)
     resp.delete_cookie(COOKIE_NAME)
     return resp

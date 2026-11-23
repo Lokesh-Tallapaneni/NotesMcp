@@ -505,6 +505,8 @@ Restore is `cp /var/backups/notesmcp-YYYY-MM-DD.db "$NOTESMCP_SQLITE_PATH"` with
 
 **Master-key rotation** — the encrypted credentials in the DB are pinned to the master key. Rotate via `/settings/security/master-key` from the UI; the transaction re-encrypts every stored credential atomically and swaps the on-disk key file. Old session cookies are invalidated automatically.
 
+**Signing out** of Settings revokes every browser session (sessions share an epoch stored in the database; the cookie is a signature, so revoking one means revoking all). Settings > Access > **Sign out everywhere** does the same on purpose, for example after losing a device; API keys are unaffected.
+
 - If you ALSO set `NOTESMCP_MASTER_KEY` in the environment, that always wins over the file. Rotating from the UI leaves the env var stale, so remove it first (or the app boots on the old key).
 - Run `notesmcp-doctor` after rotation — it verifies the key resolves and credentials decrypt.
 

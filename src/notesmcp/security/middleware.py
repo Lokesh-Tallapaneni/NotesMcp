@@ -59,6 +59,34 @@ def resolve_master_key(request: Request) -> str:
     return os.environ.get("NOTESMCP_MASTER_KEY", "")
 
 
+def _settings_store(request: Request) -> AppSettingsStore | None:
+    state = getattr(getattr(request, "app", None), "state", None)
+    store: AppSettingsStore | None = getattr(state, "app_settings_store", None)
+    return store
+
+
+async def session_epoch(request: Request) -> int:
+    """The current session epoch (0 when the app keeps no settings store)."""
+    store = _settings_store(request)
+    return (await store.snapshot()).session_epoch if store is not None else 0
+
+
+async def has_valid_session(request: Request) -> bool:
+    """True when the request carries a Settings session cookie that is still valid."""
+    cookie = request.cookies.get(COOKIE_NAME)
+    if not cookie:
+        return False
+    master_key = resolve_master_key(request)
+    return verify(cookie, master_key=master_key, epoch=await session_epoch(request))
+
+
+async def revoke_sessions(request: Request) -> None:
+    """Sign out every browser: cookies issued before now stop verifying."""
+    store = _settings_store(request)
+    if store is not None:
+        await store.bump_session_epoch()
+
+
 def _is_disabled() -> bool:
     return env_flag(_DISABLE_ENV)
 
@@ -163,7 +191,7 @@ def _check(request: Request, cfg: AppSettings) -> None:
     if cfg.require_master_key_for_dashboard and _session_check_applies(path):
         mk = resolve_master_key(request)
         cookie = request.cookies.get(COOKIE_NAME)
-        if not verify(cookie, master_key=mk):
+        if not verify(cookie, master_key=mk, epoch=cfg.session_epoch):
             raise SessionExpired(next_path=path)
 
 

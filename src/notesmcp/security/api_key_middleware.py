@@ -184,17 +184,11 @@ def _extract_token(request: Request) -> str | None:
     return None
 
 
-def _dashboard_session_actor(request: Request) -> Actor | None:
+async def _dashboard_session_actor(request: Request) -> Actor | None:
     """The owner, when the request carries a valid Settings session cookie; otherwise None."""
-    from notesmcp.security.middleware import resolve_master_key
-    from notesmcp.security.session import COOKIE_NAME
-    from notesmcp.security.session import verify as verify_session
+    from notesmcp.security.middleware import has_valid_session
 
-    cookie = request.cookies.get(COOKIE_NAME)
-    if not cookie:
-        return None
-    master_key = resolve_master_key(request)
-    if not master_key or not verify_session(cookie, master_key=master_key):
+    if not await has_valid_session(request):
         return None
     return Actor(prefix="local", label="local", scope="admin", kind="person")
 
@@ -221,7 +215,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
         # a page cannot attach a key header, so the session cookie stands in for one. Only /api/
         # (never MCP), only when no key header is sent, and changes need the same-origin marker.
         if path.startswith(_API_PREFIX) and _extract_token(request) is None:
-            session_actor = _dashboard_session_actor(request)
+            session_actor = await _dashboard_session_actor(request)
             if session_actor is not None:
                 if request.method in _STATE_CHANGING_METHODS and _is_cross_origin_csrf(request):
                     return JSONResponse(
@@ -330,7 +324,7 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
     return gate
 
 
-def rate_limit_key(request: Request) -> str | None:
+async def rate_limit_key(request: Request) -> str | None:
     """Name the rate-limit bucket: verified API key, else signed-in session, else client.
 
     The key prefix is read from what the gate stamped after a successful ``verify()``, so an
@@ -346,17 +340,17 @@ def rate_limit_key(request: Request) -> str | None:
     prefix = getattr(request.state, "api_key_prefix", None)
     if prefix:
         return str(prefix)
-    session_id = _session_bucket(request)
+    session_id = await _session_bucket(request)
     if session_id:
         return session_id
     address = client_address(request)
     return f"ip:{address}" if address else None
 
 
-def _session_bucket(request: Request) -> str | None:
+async def _session_bucket(request: Request) -> str | None:
     from notesmcp.security.session import COOKIE_NAME
 
-    if _dashboard_session_actor(request) is None:
+    if await _dashboard_session_actor(request) is None:
         return None
     cookie = request.cookies.get(COOKIE_NAME) or ""
     return "session:" + hashlib.sha256(cookie.encode("utf-8")).hexdigest()[:24]

@@ -15,6 +15,17 @@ class AppSettings:
     require_master_key_for_dashboard: bool = False
     trust_proxy_headers: bool = False
     updated_at: str | None = None
+    # Bumped by sign-out; session cookies signed in an older epoch are refused.
+    session_epoch: int = 0
+
+
+_ACCESS_KEYS = (
+    "allowed_origins",
+    "allowed_ips",
+    "require_master_key_for_dashboard",
+    "trust_proxy_headers",
+)
+_EPOCH_KEY = "session_epoch"
 
 
 class AppSettingsStore:
@@ -32,7 +43,11 @@ class AppSettingsStore:
     async def save(self, s: AppSettings) -> None:
         now = datetime.now(UTC).isoformat()
         async with self._cache.connect() as conn:
-            await conn.execute("DELETE FROM app_settings")
+            # Only the access-control rows: the session epoch is not part of this form.
+            await conn.execute(
+                f"DELETE FROM app_settings WHERE key IN ({','.join('?' * len(_ACCESS_KEYS))})",
+                _ACCESS_KEYS,
+            )
             await conn.executemany(
                 "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)",
                 [
@@ -52,6 +67,23 @@ class AppSettingsStore:
             )
         self._snapshot = None
 
+    async def bump_session_epoch(self) -> int:
+        """Revoke every session cookie issued so far; returns the new epoch."""
+        now = datetime.now(UTC).isoformat()
+        async with self._cache.connect() as conn:
+            await conn.execute(
+                "INSERT INTO app_settings (key, value, updated_at) VALUES (?, '1', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT), "
+                "updated_at = excluded.updated_at",
+                (_EPOCH_KEY, now),
+            )
+            async with conn.execute(
+                "SELECT value FROM app_settings WHERE key = ?", (_EPOCH_KEY,)
+            ) as cur:
+                row = await cur.fetchone()
+        self._snapshot = None
+        return int(row[0]) if row else 0
+
     async def _read(self) -> AppSettings:
         async with (
             self._cache.connect() as conn,
@@ -59,7 +91,9 @@ class AppSettingsStore:
         ):
             rows = await cur.fetchall()
         values: dict[str, tuple[str, str]] = {row[0]: (row[1], row[2]) for row in rows}
-        updated_at = max((ts for (_v, ts) in values.values()), default=None)
+        updated_at = max(
+            (ts for (key, (_v, ts)) in values.items() if key in _ACCESS_KEYS), default=None
+        )
         return AppSettings(
             allowed_origins=tuple(
                 s for s in values.get("allowed_origins", ("", ""))[0].split(",") if s
@@ -71,6 +105,7 @@ class AppSettingsStore:
             == "1",
             trust_proxy_headers=values.get("trust_proxy_headers", ("0", ""))[0] == "1",
             updated_at=updated_at,
+            session_epoch=int(values.get(_EPOCH_KEY, ("0", ""))[0] or 0),
         )
 
 
