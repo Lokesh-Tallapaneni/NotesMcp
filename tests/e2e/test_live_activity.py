@@ -34,7 +34,7 @@ async def _make_history(seeded: Seeded) -> dict[str, str]:
     with acting_as(AGENT):
         await svc.update_item(edited.id, title="Edited by an agent (v2)")
         await svc.archive_item(archived.id)
-    with acting_as(Actor(prefix="local", label="local", scope="admin")):
+    with acting_as(Actor(prefix="local", label="local", scope="admin", kind="person")):
         await svc.update_item(edited.id, body="Reworded by you")
     await svc.mark_done(human.id)
     minted = await ak.mint(svc.cache, label="ci-agent", scope="read")

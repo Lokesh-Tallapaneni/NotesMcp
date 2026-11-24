@@ -134,7 +134,7 @@ async def test_the_wizard_walks_choose_sign_in_check_and_first_sync(unlocked: Se
 async def test_bad_credentials_stay_on_sign_in_with_an_error(unlocked: Server) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _walk(unlocked, "bad"))
     assert out["checked"] is False
-    assert "health check failed" in str(out["error"]) and out["button"] is True
+    assert "did not accept these credentials" in str(out["error"]) and out["button"] is True
 
 
 def _locked_view(server: Server) -> str:
