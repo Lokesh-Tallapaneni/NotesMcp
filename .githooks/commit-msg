@@ -1,0 +1,8 @@
+#!/bin/sh
+# Blocks personal, remote-access and phone details in the commit message.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+PY="$(command -v python || command -v python3)" || {
+  echo "personal-scan: python not found, so the commit is blocked (bypass: SKIP_PERSONAL_SCAN=1)" >&2
+  exit 1
+}
+exec "$PY" "$DIR/personal_scan.py" message "$1"

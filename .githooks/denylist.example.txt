@@ -1,0 +1,12 @@
+# Local denylist for .githooks/personal_scan.py. Never commit your real copy.
+# One case-insensitive regular expression per line. A line starting with "allow:" is removed from
+# the text BEFORE the other rules run (use it for your public GitHub handle, noreply address ...).
+# Put the real file at  ~/.config/notesmcp/personal-denylist.txt  (or $PERSONAL_DENYLIST, or
+# <repo>/.git/personal-denylist.txt). These lines are fake examples:
+jane\.doe@gmail\.com
+\bjane\b
+\bdoe\b
+doe-home-nas\.example
+203\.0\.113\.77
+C:[\/]+Users[\/]+jdoe
+allow:Jane-Doe-Dev

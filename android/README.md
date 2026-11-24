@@ -33,14 +33,14 @@ source tools/env.sh && ./gradlew assembleRelease                   # R8-minified
 ```
 
 PowerShell: `. .\tools\env.ps1; .\gradlew.bat assembleDebug`.
-With more than one device attached, `export ANDROID_SERIAL=DEVICE_SERIAL` first.
+With more than one device attached, `export ANDROID_SERIAL=<serial printed by tools/phone.sh devices>` first.
 
 ## Reaching the laptop server from the phone
 
 Run the server on the laptop (`uv run notesmcp --web`, which listens on 127.0.0.1:8765), then `tools/phone.sh reverse`.
 The phone's `http://localhost:8765` is then tunnelled over USB to the laptop. The mapping is lost when the cable is unplugged or adb restarts, so re-run it then. Cleartext HTTP to localhost will need a network-security config once networking is added.
 
-## Phone: a Xiaomi device, HyperOS 2.0, Android 15 (what actually happened)
+## Phone: a Xiaomi device on HyperOS 2.0, Android 15 (what actually happened)
 
 - Developer options → **"Install via USB"** (`persist.security.adbinstall=1`) and **"USB debugging (Security settings)"** (`persist.security.adbinput=1`) were already ON.
 - Even with those on, **every `adb install` shows an on-device confirmation dialog** (`com.miui.securitycenter/com.miui.permcenter.install.AdbInstallActivity`). If nobody taps "Install" within about 15 s, adb fails with:
@@ -55,8 +55,8 @@ The phone's `http://localhost:8765` is then tunnelled over USB to the laptop. Th
 
 ## Disk
 
-Keep the heavy files on a drive with plenty of free space: the project, the Gradle caches (GRADLE_USER_HOME) and the Gradle zip.
-Don't let Gradle fall back to `~/.gradle`; always load `tools/env.*`. Check free space with `df -h /c /d`.
+Keep the heavy files on a drive with plenty of free space: the project, the Gradle caches (`GRADLE_USER_HOME`) and the Gradle zip.
+Don't let Gradle fall back to `~/.gradle`; always load `tools/env.*`. Check free space with `df -h`.
 
 ## Network quirk (Gradle wrapper)
 

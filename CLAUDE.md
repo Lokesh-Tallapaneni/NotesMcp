@@ -27,6 +27,8 @@ uv run notesmcp --web      # uvicorn: dashboard + REST + /mcp HTTP + SSE + WebSo
 uv run notesmcp --doctor   # print redacted settings + run migrations, exit
 ```
 
+Privacy hooks (run once per clone: `sh .githooks/install.sh`) block commits and pushes that carry personal, remote-access or phone details; your own names and hosts go in a local denylist at `~/.config/notesmcp/personal-denylist.txt` that is never committed (see `.githooks/README.md`). `python .githooks/personal_scan.py tree` audits every tracked file.
+
 A PostToolUse hook (`.claude/hooks/ruff-check.sh`) runs `ruff check` after Python edits and feeds failures back. `scripts/*_smoke.py` are manual live-credential checks per source, not part of pytest.
 
 ## Architecture
