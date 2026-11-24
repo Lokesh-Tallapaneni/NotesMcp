@@ -58,3 +58,6 @@ logs/
 
 # Android build-server credentials and logs (never commit)
 android/scripts/
+
+# Local tools that talk to private servers: kept on the developer machine only
+android/tools/remote*.sh
