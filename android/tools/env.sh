@@ -3,7 +3,7 @@
 # Windows paths use forward slashes so both bash and the JVM accept them.
 
 export JAVA_HOME="${NOTESMCP_JAVA_HOME:-C:/Program Files/Android/Android Studio/jbr}"   # JBR 17; system JDK 25 is too new for AGP
-export ANDROID_HOME="${ANDROID_HOME:-C:/Users/USER/AppData/Local/Android/Sdk}"
+export ANDROID_HOME="${ANDROID_HOME:-${LOCALAPPDATA:-$HOME/AppData/Local}/Android/Sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export GRADLE_USER_HOME="${GRADLE_USER_HOME:-D:/dev/gradle-home}"                        # keep caches off the full C: drive
 

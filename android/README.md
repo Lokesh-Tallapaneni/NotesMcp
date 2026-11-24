@@ -13,7 +13,7 @@ Current state: a skeleton that shows a centred "NotesMCP" label. No features yet
 | Gradle | 8.11.1 via `./gradlew` (distribution cached in `D:/dev/gradle-home/wrapper/dists`) |
 | AGP / Kotlin | 8.7.3 / 2.0.21 (+ Compose compiler plugin) |
 | Compose BOM | 2024.12.01 (runtime, foundation, ui; no Material3) |
-| SDK | `C:\Users\USER\AppData\Local\Android\Sdk`, compileSdk/targetSdk 35, minSdk 26 |
+| SDK | `%LOCALAPPDATA%\Android\Sdk`, compileSdk/targetSdk 35, minSdk 26 |
 | Gradle user home | `D:/dev/gradle-home` |
 
 `tools/env.sh` (Git Bash) and `tools/env.ps1` (PowerShell) set `JAVA_HOME`, `ANDROID_HOME`, `GRADLE_USER_HOME` and put `platform-tools` (adb) on `PATH`. **Always load one of them before running `./gradlew` directly.** `tools/phone.sh` loads `env.sh` itself.

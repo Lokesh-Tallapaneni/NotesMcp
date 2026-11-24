@@ -2,7 +2,7 @@
 # Pins the toolchain for this project (process scope only).
 
 $env:JAVA_HOME = if ($env:NOTESMCP_JAVA_HOME) { $env:NOTESMCP_JAVA_HOME } else { 'C:\Program Files\Android\Android Studio\jbr' }
-if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = 'C:\Users\USER\AppData\Local\Android\Sdk' }
+if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 if (-not $env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME = 'D:\dev\gradle-home' }
 
