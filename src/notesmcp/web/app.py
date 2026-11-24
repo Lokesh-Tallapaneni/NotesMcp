@@ -108,6 +108,7 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     "/api/v1/settings/master-key": FixedWindow(limit=10, window=60),
     "/api/v1/settings/sign-in-password": FixedWindow(limit=10, window=60),
     "/api/v1/settings/connect-ai": FixedWindow(limit=20, window=60),
+    "/api/v1/settings/connect-phone": FixedWindow(limit=20, window=60),
     "/api/v1/settings/security": FixedWindow(limit=60, window=60),
     # Webhook receivers — replay-guarded, but a burst of HMAC-valid deliveries
     # still costs CPU to verify. 120/min ≈ 2/s per source per client.

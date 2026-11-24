@@ -70,7 +70,7 @@ def test_edges_to_unknown_items_are_dropped_and_direct_construction_is_indexed()
 async def _seed(agg: AggregatorService) -> None:
     project = await agg.create_project("P")
     now = datetime.now(UTC)
-    await agg.add_item(title="due soon", is_task=True, due_at=now + timedelta(hours=2))
+    await agg.add_item(title="due soon", is_task=True, due_at=now + timedelta(seconds=30))
     await agg.add_item(title="due later", is_task=True, due_at=now + timedelta(days=9))
     await agg.add_item(title="note", is_task=False)
     done = await agg.add_item(title="finished", is_task=True)

@@ -48,3 +48,32 @@ def _flow(server: Server) -> dict[str, Any]:
 async def test_s06_connect_an_ai_tool_end_to_end(unlocked: Server) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _flow(unlocked))
     assert out == {"has_url_and_key": True, "cursor_json": True, "both_listed": True}
+
+
+def _phone_flow(server: Server) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Dmcp")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/settings?tab=mcp")
+        page.get_by_role("button", name="Show QR code").click()
+        expect(page.locator("#phone-qr svg")).to_be_visible()
+        out["qr_size"] = page.locator("#phone-qr svg").bounding_box()["width"] > 100
+        out["address_line"] = page.locator("#phone-out").inner_text()
+        page.get_by_role("tab", name="API keys").click()
+        expect(page.locator("#pane")).to_contain_text("Phone (connected from Settings)")
+        out["person_kind"] = "person" in page.locator("#pane").inner_text().lower()
+        browser.close()
+    return out
+
+
+async def test_s07_connect_a_phone_shows_a_qr_code_and_a_person_key(unlocked: Server) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _phone_flow(unlocked))
+    assert out["qr_size"] is True and out["person_kind"] is True
+    assert (
+        "The phone will connect to" in out["address_line"]
+        or "only works on this computer" in out["address_line"]
+    )

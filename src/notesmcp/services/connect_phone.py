@@ -1,0 +1,83 @@
+"""Setting a phone up: the app link, its QR code, and where the phone can reach us."""
+
+from __future__ import annotations
+
+import ipaddress
+import socket
+from urllib.parse import quote, urlsplit, urlunsplit
+
+import segno
+
+PHONE_LABEL = "Phone (connected from Settings)"
+
+
+def deep_link(base_url: str, token: str) -> str:
+    """The ``notesmcp://connect`` link the app reads: the server address and the key."""
+    return (
+        f"notesmcp://connect?url={quote(base_url.rstrip('/'), safe='')}&key={quote(token, safe='')}"
+    )
+
+
+def qr_svg(text: str) -> str:
+    """The text as an inline SVG QR code (dark on light so any camera reads it in either theme)."""
+    return str(
+        segno.make(text, error="m").svg_inline(
+            scale=5, border=3, dark="#111111", light="#ffffff", title="QR code to connect the phone"
+        )
+    )
+
+
+def is_loopback_host(host: str | None) -> bool:
+    if not host:
+        return True
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def local_addresses() -> list[str]:
+    """IPv4 addresses of this computer a phone might reach (LAN, Tailscale), most likely first."""
+    found: list[str] = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))  # no packet is sent; it picks the outbound interface
+            found.append(probe.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.append(str(info[4][0]))
+    except OSError:
+        pass
+    unique: list[str] = []
+    for address in found:
+        if (
+            address not in unique
+            and not is_loopback_host(address)
+            and not address.startswith("169.254.")
+        ):
+            unique.append(address)
+    return unique
+
+
+def with_host(base_url: str, host: str) -> str:
+    """``base_url`` pointing at ``host`` instead (same scheme and port)."""
+    parts = urlsplit(base_url)
+    port = f":{parts.port}" if parts.port else ""
+    return urlunsplit((parts.scheme, f"{host}{port}", "", "", ""))
+
+
+def phone_base_url(base_url: str, candidates: list[str]) -> tuple[str, bool]:
+    """The address to put in the QR code and whether it is reachable from a phone.
+
+    A page opened on 127.0.0.1 cannot be reached from a phone, so the first local address stands in.
+    """
+    host = urlsplit(base_url).hostname
+    if not is_loopback_host(host):
+        return base_url.rstrip("/"), True
+    if candidates:
+        return with_host(base_url, candidates[0]), True
+    return base_url.rstrip("/"), False

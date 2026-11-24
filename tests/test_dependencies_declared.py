@@ -25,6 +25,7 @@ DISTRIBUTION = {
     "platformdirs": "platformdirs",
     "prometheus_client": "veloceframework",  # via the [metrics] extra
     "psycopg": "psycopg",
+    "segno": "segno",
     "psycopg_pool": "psycopg",
     "pydantic": "pydantic",
     "pydantic_settings": "pydantic-settings",

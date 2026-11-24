@@ -26,6 +26,7 @@
       pane.innerHTML = '<section class="panel" id="connect-ai" style="padding:16px;margin-bottom:20px" aria-labelledby="h-connect"><h2 class="h2" id="h-connect" style="margin-bottom:4px">Connect an AI tool</h2><p class="meta" style="margin:0 0 12px">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it.</p><div style="display:flex;gap:8px;flex-wrap:wrap" role="group" aria-label="AI tool">' +
         [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
         '</div><div id="connect-out" aria-live="polite" style="margin-top:12px"></div></section>' +
+        '<section class="panel" id="connect-phone" style="padding:16px;margin-bottom:20px" aria-labelledby="h-phone"><h2 class="h2" id="h-phone" style="margin-bottom:4px">Connect a phone</h2><p class="meta" style="margin:0 0 12px">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" style="margin-top:12px"></div></section>' +
         '<h2 class="h2" style="margin-bottom:8px">Tools agents can see</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">' + cards + '</div><p class="meta" style="margin:8px 0 20px">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each key can narrow it further on the Agents page.</p>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>Add to Claude Desktop or Claude Code</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="' + (mcpMode === "http") + '">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="' + (mcpMode === "stdio") + '">Local (stdio)</button></div></div>' +
         '<pre class="panel mono" id="mcp-json" style="padding:14px;overflow:auto;font-size:13px;line-height:20px">' + NM.esc(json) + '</pre><div style="display:flex;gap:12px;align-items:center;margin-top:8px"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link" href="/settings?tab=keys">Create a key</a></div>';
@@ -164,6 +165,18 @@
       }).catch(fail).then(function () { cn.disabled = false; });
       return;
     }
+    var ph = e.target.closest("[data-connect-phone]");
+    if (ph) {
+      ph.disabled = true;
+      NM.api("/api/v1/settings/connect-phone", { body: {} }).then(function (r) {
+        var warn = r.reachable ? "" : '<p class="due-over" role="alert">This address (' + NM.esc(r.address) + ") only works on this computer. Open Settings from an address your phone can reach, such as this computer's network or Tailscale address, and try again.</p>";
+        var others = r.other_addresses.length ? '<p class="meta">Other addresses of this computer: ' + r.other_addresses.map(function (a) { return '<span class="mono">' + NM.esc(a) + "</span>"; }).join(", ") + "</p>" : "";
+        $("phone-out").innerHTML = warn + '<div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap"><div id="phone-qr" style="background:#fff;padding:8px;border-radius:var(--r-panel);line-height:0">' + r.qr_svg + '</div><div><p style="margin:0 0 6px">The phone will connect to <span class="mono">' + NM.esc(r.address) + "</span>.</p>" + others + '<p class="meta">' + NM.esc(r.note) + '</p><button type="button" class="btn" data-phone-copy data-link="' + NM.esc(r.link) + '">Copy link</button></div></div>';
+      }).catch(fail).then(function () { ph.disabled = false; });
+      return;
+    }
+    var pc = e.target.closest("[data-phone-copy]");
+    if (pc) { NM.copyText(pc.getAttribute("data-link"), "Link copied"); return; }
     if (e.target.closest("[data-connect-copy]")) { NM.copyText($("connect-text").textContent, "Copied"); return; }
     var r = e.target.closest("[data-revoke]");
     if (r) { confirmRevoke(r.getAttribute("data-label"), r.getAttribute("data-revoke")); return; }

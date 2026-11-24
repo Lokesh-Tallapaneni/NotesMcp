@@ -19,7 +19,7 @@ from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.security.scope import KINDS, require_scope
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
-from notesmcp.services import connect
+from notesmcp.services import connect, connect_phone
 from notesmcp.services import sources as source_service
 from notesmcp.services.settings import (
     ENV_ROTATION_MESSAGE,
@@ -235,6 +235,26 @@ async def settings_connect_ai(
         "text": connect.snippet(chosen, base, minted.token),
         "key_prefix": minted.prefix,
         "note": "Shown once. Its changes appear in Inbox and Activity for you to Keep or Undo.",
+    }
+
+
+@router.post("/connect-phone")
+async def settings_connect_phone(request: Request, svc: _Agg) -> dict[str, Any]:
+    """Create a person key for the phone app; return its QR code and the address to use."""
+    candidates = connect_phone.local_addresses()
+    base, reachable = connect_phone.phone_base_url(str(request.base_url), candidates)
+    minted = await key_service.mint(
+        svc, label=connect_phone.PHONE_LABEL, scope="write", expires_at=None, kind="person"
+    )
+    link = connect_phone.deep_link(base, minted.token)
+    return {
+        "link": link,
+        "qr_svg": connect_phone.qr_svg(link),
+        "address": base,
+        "reachable": reachable,
+        "other_addresses": [connect_phone.with_host(base, a) for a in candidates],
+        "key_prefix": minted.prefix,
+        "note": "Shown once. Scan it with the NotesMCP app (Connect screen) or your phone camera.",
     }
 
 
