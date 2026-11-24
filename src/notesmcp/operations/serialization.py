@@ -11,7 +11,7 @@ Query payloads are parsed by ``ItemQueryRequest.to_domain()`` in ``web/schemas.p
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 
 from notesmcp.aggregator import AgentContext, BulkResult
@@ -61,8 +61,14 @@ def serialize_items_page(items: Sequence[Item], *, offset: int, limit: int) -> I
     )
 
 
-def serialize_item(item: Item, *, compact: bool = False) -> ItemResponse:
-    """Wire shape of an item; ``compact`` cuts the body to a short preview for list results."""
+def serialize_item(
+    item: Item, *, compact: bool = False, tag_names: Mapping[str, str] | None = None
+) -> ItemResponse:
+    """Wire shape of an item; ``compact`` cuts the body to a short preview for list results.
+
+    ``tag_names`` maps tag id to name; when given, the response also carries ``tag_names`` (sorted),
+    so a list does not need a second call to show an item's tags.
+    """
     cut = compact and len(item.body) > COMPACT_BODY_CHARS
     return ItemResponse(
         id=str(item.id),
@@ -81,6 +87,11 @@ def serialize_item(item: Item, *, compact: bool = False) -> ItemResponse:
         archived=item.archived,
         source=item.source,
         parent_id=str(item.parent_id) if item.parent_id is not None else None,
+        tag_names=(
+            sorted(tag_names[t] for t in map(str, item.tag_ids) if t in tag_names)
+            if tag_names is not None
+            else None
+        ),
     )
 
 

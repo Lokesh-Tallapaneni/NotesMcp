@@ -294,8 +294,9 @@ async def find_items(
         has_due=has_due,
         tags=tags,
     )
+    names = await _tag_names(svc)
     return ItemsListResponse(
-        items=[serialize_item(i, compact=compact) for i in page.items],
+        items=[serialize_item(i, compact=compact, tag_names=names) for i in page.items],
         truncated=page.has_more,
         next_offset=page.next_offset,
         next_cursor=page.next_cursor,
@@ -393,6 +394,11 @@ async def stats(
     return StatsResponse(**data)
 
 
+async def _tag_names(svc: WriteService) -> dict[str, str]:
+    """Tag id to name, read once per request so a list can show every item's tags."""
+    return {str(t.id): t.name for t in await svc.list_tags()}
+
+
 @router.get(
     "/search",
     expose_as_mcp_tool=True,
@@ -448,12 +454,14 @@ async def search(
         if not window and offset == 0
         else (None, None)
     )
+    names = await _tag_names(svc)
     return SearchResponse(
         did_you_mean=suggestion,
         did_you_mean_count=suggestion_count,
         items=[
             ItemWithSnippetResponse(
-                **serialize_item(h.item, compact=compact).model_dump(), snippet=h.snippet
+                **serialize_item(h.item, compact=compact, tag_names=names).model_dump(),
+                snippet=h.snippet,
             )
             for h in window
         ],
