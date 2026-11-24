@@ -36,7 +36,11 @@ class EventBus:
         return len(self._subscribers)
 
     async def publish(self, event: dict[str, Any]) -> None:
-        """Broadcast an event to every connected SSE subscriber.
+        """Broadcast an event to every connected SSE subscriber (see ``publish_nowait``)."""
+        self.publish_nowait(event)
+
+    def publish_nowait(self, event: dict[str, Any]) -> None:
+        """Broadcast without awaiting.
 
         Non-blocking: a full subscriber queue logs a warning and drops the
         event for that subscriber so a slow client cannot stall the publisher.

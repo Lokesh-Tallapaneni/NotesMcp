@@ -77,6 +77,7 @@ class AggregatorService:
         self._locks = LockRegistry(sources)
         self._background_sync: BackgroundSync | None = None
         self._events = EventBus()
+        cache.set_change_listener(self._events.publish_nowait)
         self._sync = SyncCollaborator(
             cache=cache,
             sources=self._sources,

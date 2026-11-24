@@ -112,6 +112,7 @@
   <button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>
   <main class="main" id="main" tabindex="-1">
     <button type="button" class="btn menu-btn" id="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="side" style="margin-bottom:12px">Menu</button>
+    <div id="live-note" class="note-banner" role="status" hidden><span data-live-text></span><button type="button" class="btn" data-live-show>Show</button></div>
     <div id="offline" class="note-banner offline" role="status" hidden><span><b>You're offline.</b> <span id="offline-since"></span>Editing is paused until you are back.</span><button type="button" class="btn" id="offline-retry">Retry</button></div>
     {% include "_auto_key_banner.html" %}
     {% block content %}{% endblock %}

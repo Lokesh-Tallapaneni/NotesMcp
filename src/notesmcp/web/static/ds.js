@@ -116,11 +116,14 @@
       init.body = JSON.stringify(opts.body);
     }
     if (init.method !== "GET" && typeof navigator !== "undefined" && navigator.onLine === false) return Promise.reject(NM.networkError());
+    // The server may announce this very change before its answer reaches us, so the quiet window starts now.
+    if (init.method !== "GET") NM.noteOwnWrite();
     var limit = opts.timeoutMs === undefined ? NM.API_TIMING.abort : opts.timeoutMs;
     var guard = NM.watchRequest(limit);
     init.signal = guard.signal;
     return fetch(path, init).catch(function () { guard.done(); throw guard.timedOut() ? NM.timeoutError() : NM.networkError(); }).then(function (r) {
       guard.done();
+      if (init.method !== "GET" && r.ok) NM.noteOwnWrite();
       return r.text().then(function (t) {
         var data = null;
         try { data = t ? JSON.parse(t) : null; } catch (_) { data = undefined; }
@@ -577,10 +580,49 @@
       tick(false);
     }, everyMs || 45000);
     last = Date.now();
-    return function () {
+    var refresh = function () {
       tick(true);
     };
+    NM.live.refreshers.push(refresh);
+    return refresh;
   };
+
+  /* --- live changes: "2 new changes · Show" instead of a list that rearranges itself ------------ */
+  /* The server pushes one event per recorded change (/api/v1/events). A page that lists things registers its
+     refresh through NM.live; a change made by this tab itself (a write finished moments ago) is not news. */
+  NM.OWN_WRITE_QUIET_MS = 2500;
+  NM.live.refreshers = [];
+  var pendingChanges = 0, lastWriteAt = 0;
+  NM.noteOwnWrite = function () { lastWriteAt = Date.now(); };
+  NM.onServerChange = function () {
+    if (Date.now() - lastWriteAt < NM.OWN_WRITE_QUIET_MS) return;
+    if (!NM.live.refreshers.length) return;
+    pendingChanges += 1;
+    paintChangeNote();
+  };
+  function paintChangeNote() {
+    var el = document.getElementById("live-note");
+    if (!el) return;
+    el.hidden = pendingChanges === 0;
+    if (!pendingChanges) return;
+    el.querySelector("[data-live-text]").textContent = pendingChanges + " new change" + (pendingChanges === 1 ? "" : "s");
+  }
+  NM.showChanges = function () {
+    pendingChanges = 0;
+    paintChangeNote();
+    NM.live.refreshers.forEach(function (fn) { fn(); });
+  };
+  NM.pendingChanges = function () { return pendingChanges; };
+  function wireChanges() {
+    var el = document.getElementById("live-note");
+    if (el) el.querySelector("[data-live-show]").addEventListener("click", NM.showChanges);
+    if (typeof EventSource === "undefined") return;
+    var source = new EventSource("/api/v1/events"), dropped = false;
+    source.addEventListener("item_changed", NM.onServerChange);
+    source.onerror = function () { dropped = true; };
+    // Coming back after a gap: anything could have changed, so catch up quietly.
+    source.onopen = function () { if (dropped) { dropped = false; NM.live.refreshers.forEach(function (fn) { fn(); }); } };
+  }
 
   /* --- snooze menu: one place that decides when "later" is ----------------------------------- */
   function at(d, h, m) { var x = new Date(d); x.setHours(h, m || 0, 0, 0); return x; }
@@ -1103,6 +1145,7 @@
   document.addEventListener("DOMContentLoaded", function () {
     wireChrome();
     wireOffline();
+    wireChanges();
     var account = document.getElementById("account");
     if (account && /(?:^|; )nm_signed_in=1/.test(document.cookie)) account.hidden = false;
     wireKeymap();

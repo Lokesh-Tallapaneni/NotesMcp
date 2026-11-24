@@ -124,6 +124,7 @@ class ChangesMixin:
                     "UPDATE item_changes SET diff = ?, at = ? WHERE id = ?",
                     (json.dumps(kept) if kept else None, now.isoformat(), earlier["id"]),
                 )
+                self._announce_change(item_id, op, actor_label, by_agent)
                 return
         await conn.execute(
             "INSERT INTO item_changes "
@@ -140,11 +141,27 @@ class ChangesMixin:
                 int(by_agent),
             ),
         )
+        self._announce_change(item_id, op, actor_label, by_agent)
         self._change_writes += 1
         if self._change_writes % 200 == 0:
             await conn.execute(
                 "DELETE FROM item_changes WHERE at < ?", ((now - timedelta(days=90)).isoformat(),)
             )
+
+    def _announce_change(self, item_id: str, op: str, actor_label: str, by_agent: bool) -> None:
+        """Tell the live-update listener that data changed (a refused write changes nothing)."""
+        listener = getattr(self, "_change_listener", None)
+        if listener is None or op.startswith("refused:"):
+            return
+        listener(
+            {
+                "type": "item_changed",
+                "item_id": item_id,
+                "op": op,
+                "actor": actor_label,
+                "by_agent": by_agent,
+            }
+        )
 
     async def list_unreviewed_changes(self, *, limit: int = 100) -> list[dict[str, Any]]:
         """Changes made by agents that nobody has accepted or reverted."""

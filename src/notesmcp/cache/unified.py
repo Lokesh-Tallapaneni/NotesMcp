@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -78,7 +78,12 @@ class UnifiedCache(
     def __init__(self, *, path: str, attachments_path: Path | None = None) -> None:
         super().__init__(path=Path(path))
         self._change_writes = 0
+        self._change_listener: Callable[[dict[str, Any]], None] | None = None
         self.attachments_path = attachments_path
+
+    def set_change_listener(self, listener: Callable[[dict[str, Any]], None] | None) -> None:
+        """Call ``listener`` (never awaited, must not raise) after each recorded item change."""
+        self._change_listener = listener
 
     async def open(self) -> None:
         await super().open()
