@@ -103,20 +103,27 @@
     if (kind === "snooze") {
       NM.pickSnooze(b).then(function (c) {
         if (!c) return;
-        NM.itemActions.snooze([id], c.until).then(function (res) {
-          NM.itemActions.reportSnooze(res, c.until, load);
-          load(); NM.refreshNav();
-        });
+        snoozeTask(id, c.until);
       });
       return;
     }
+    complete(id, b);
+  });
+
+  function snoozeTask(id, until) {
+    NM.itemActions.snooze([id], until).then(function (res) {
+      NM.itemActions.reportSnooze(res, until, load, false, function () { snoozeTask(id, until); });
+      load(); NM.refreshNav();
+    });
+  }
+
+  function complete(id, b) {
     b.disabled = true;
-    var call = NM.api("/api/v1/items/" + id + "/done", { body: {} });
-    call.then(function () {
+    NM.api("/api/v1/items/" + id + "/done", { body: {} }).then(function () {
       NM.toast("Completed", function () { NM.api("/api/v1/items/" + id + "/undone", { body: {} }).then(load); });
       load(); NM.refreshNav();
-    }).catch(function (err) { b.disabled = false; NM.toast(err.message); });
-  });
+    }).catch(function (err) { b.disabled = false; NM.reportError(err, function () { complete(id, b); }); });
+  }
 
   var capture = NM.quickAdd.session();
   $("capture").addEventListener("submit", function (e) {
@@ -129,7 +136,7 @@
       input.value = "";
       NM.toast('Captured "' + it.title + '"', function () { NM.api("/api/v1/items/" + it.id + "/archive", { body: {} }).then(load); });
       load(); NM.refreshNav();
-    }).catch(function (err) { NM.toast(err.message); })
+    }).catch(function (err) { NM.reportError(err, function () { form.requestSubmit(); }); })
       .then(function () { NM.quickAdd.busyUi(form, input, false); });
   });
 

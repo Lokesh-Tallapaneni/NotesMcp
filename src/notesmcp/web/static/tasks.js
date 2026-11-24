@@ -221,7 +221,7 @@
 
   function snoozeTasks(ids, until) {
     return NM.itemActions.snooze(ids, until).then(function (res) {
-      NM.itemActions.reportSnooze(res, until, load, true);
+      NM.itemActions.reportSnooze(res, until, load, true, function () { snoozeTasks(ids, until); });
       state.sel = new Set(res.failed.map(function (f) { return f.id; }));
       return load().then(NM.refreshNav);
     });

@@ -51,9 +51,9 @@
 
   /* Toast for a snooze result: names failures, offers Undo only for what changed, and reports a
    * failed Undo. countLabel forces "Snoozed 1 task until" (Tasks page). reload() runs after Undo so the page shows the true state. */
-  actions.reportSnooze = function (res, until, reload, countLabel) {
+  actions.reportSnooze = function (res, until, reload, countLabel, retry) {
     var n = res.ok.length, bad = res.failed.length;
-    if (!n) { NM.toast(bad ? res.failed[0].error.message : "Nothing was snoozed"); return; }
+    if (!n) { if (bad) NM.reportError(res.failed[0].error, retry); else NM.toast("Nothing was snoozed"); return; }
     var text = "Snoozed " + (countLabel || n > 1 ? n + " task" + (n === 1 ? "" : "s") + " " : "") + "until " + NM.snoozeLabel(until) + (bad ? "; " + bad + " failed (" + res.failed[0].error.message + ")" : "");
     NM.toast(text, function () {
       res.undo().then(function (u) {

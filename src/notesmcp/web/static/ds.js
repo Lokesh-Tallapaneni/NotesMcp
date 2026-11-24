@@ -37,6 +37,23 @@
     a.download = name; a.click(); URL.revokeObjectURL(a.href);
   };
 
+  /* The one error for "the request never reached the server" (offline, dropped, refused). */
+  NM.networkError = function () {
+    var e = new Error("Can't reach the server. Check your connection and try again.");
+    e.status = 0;
+    e.code = "offline";
+    return e;
+  };
+
+  /* Failures worth offering Retry for: nothing arrived, rate limited, or the server stumbled. */
+  NM.isRetryable = function (err) { return !!err && (err.status === 0 || err.status === 429 || err.status >= 500); };
+
+  /* The rule for a failed one-click action: a toast, with Retry when trying again can help.
+     (Forms show their error inline, next to the field.) */
+  NM.reportError = function (err, retry) {
+    NM.toast(err && err.message ? err.message : "Something went wrong.", retry && NM.isRetryable(err) ? retry : null, "Retry");
+  };
+
   NM.api = function (path, opts) {
     opts = opts || {};
     // The same-origin marker lets a cookie-signed-in browser make changes (a cross-site form cannot send it).
@@ -48,7 +65,8 @@
       init.headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(opts.body);
     }
-    return fetch(path, init).then(function (r) {
+    if (init.method !== "GET" && typeof navigator !== "undefined" && navigator.onLine === false) return Promise.reject(NM.networkError());
+    return fetch(path, init).catch(function () { throw NM.networkError(); }).then(function (r) {
       return r.text().then(function (t) {
         var data = null;
         try { data = t ? JSON.parse(t) : null; } catch (_) { data = undefined; }
@@ -805,6 +823,41 @@
     dlg.addEventListener("click", function (e) { if (e.target === dlg || e.target.closest("[data-close-keymap]")) dlg.close(); });
   }
 
+  /* --- write controls while offline: disabled, with the reason, and restored exactly ------- */
+  NM.WRITE_SELECTOR = "[data-act],[data-do],[data-bulk],[data-write],button[type=submit]";
+  var OFFLINE_WHY = "You're offline. Editing is paused until you are back.";
+  var pausedObserver = null;
+  function pauseControls(root) {
+    if (!root.querySelectorAll) return;
+    Array.prototype.forEach.call(root.querySelectorAll(NM.WRITE_SELECTOR), function (el) {
+      if (el.disabled || el.hasAttribute("data-offline-off")) return; // disabled for another reason: leave it
+      el.disabled = true;
+      el.setAttribute("data-offline-off", "");
+      el.setAttribute("aria-disabled", "true");
+      el.setAttribute("data-title-before", el.getAttribute("title") || "");
+      el.setAttribute("title", OFFLINE_WHY);
+    });
+  }
+  NM.setWritesPaused = function (paused) {
+    if (paused) {
+      pauseControls(document);
+      if (!pausedObserver && typeof MutationObserver !== "undefined") {
+        pausedObserver = new MutationObserver(function () { pauseControls(document); });
+        pausedObserver.observe(document.body, { childList: true, subtree: true });
+      }
+      return;
+    }
+    if (pausedObserver) { pausedObserver.disconnect(); pausedObserver = null; }
+    Array.prototype.forEach.call(document.querySelectorAll("[data-offline-off]"), function (el) {
+      el.disabled = false;
+      el.removeAttribute("data-offline-off");
+      el.removeAttribute("aria-disabled");
+      var before = el.getAttribute("data-title-before");
+      if (before) el.setAttribute("title", before); else el.removeAttribute("title");
+      el.removeAttribute("data-title-before");
+    });
+  };
+
   /* --- offline banner: say what happened, what still works, and offer a retry ------------- */
   function wireOffline() {
     var bar = document.getElementById("offline");
@@ -814,12 +867,12 @@
       bar.hidden = !offline;
       document.getElementById("offline-since").textContent = offline ? "Showing what was loaded at " + loaded + ". " : "";
     }
-    window.addEventListener("offline", function () { show(true); });
-    window.addEventListener("online", function () { show(false); document.dispatchEvent(new CustomEvent("nm:changed")); });
+    window.addEventListener("offline", function () { show(true); NM.setWritesPaused(true); });
+    window.addEventListener("online", function () { show(false); NM.setWritesPaused(false); document.dispatchEvent(new CustomEvent("nm:changed")); });
     document.getElementById("offline-retry").addEventListener("click", function () {
-      if (navigator.onLine) { show(false); document.dispatchEvent(new CustomEvent("nm:changed")); }
+      if (navigator.onLine) { show(false); NM.setWritesPaused(false); document.dispatchEvent(new CustomEvent("nm:changed")); }
     });
-    if (!navigator.onLine) show(true);
+    if (!navigator.onLine) { show(true); NM.setWritesPaused(true); }
   }
 
   /* --- theme + mobile menu ---------------------------------------------------------------- */

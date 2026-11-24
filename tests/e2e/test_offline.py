@@ -1,0 +1,164 @@
+# ruff: noqa: E501, F811
+"""Offline in a real browser: write controls pause with a reason, failures read plainly with Retry.
+
+Scenario ids (S01...) match claudedocs/design/A04-offline-and-one-error-rule.md.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from tests.e2e.test_ui_smoke import (  # noqa: E402
+    Seeded,
+    _in_browser_thread,
+    _launch,
+    seeded,  # noqa: F401
+)
+
+pytestmark = pytest.mark.e2e
+
+
+def _offline_flow(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        page.goto(f"{seeded.base_url}/today")
+        row = page.locator("#act .row", has_text="Offline S01").first
+        expect(row).to_be_visible()
+        complete = row.get_by_role("button", name="Complete")
+        out["enabled_online"] = complete.is_enabled()
+        ctx.set_offline(True)  # S02: controls pause at once
+        expect(complete).to_be_disabled()
+        out["why"] = complete.get_attribute("title")
+        out["aria"] = complete.get_attribute("aria-disabled")
+        out["link_works"] = row.get_by_role("link", name="Offline S01").is_enabled()
+        page.evaluate(
+            "document.getElementById('act').insertAdjacentHTML('beforeend', '<button data-act=\"done\" id=\"late\">Late</button>')"
+        )  # S03
+        expect(page.locator("#late")).to_be_disabled()
+        ctx.set_offline(False)
+        expect(complete).to_be_enabled()
+        out["title_after"] = complete.get_attribute("title")
+        out["late_after"] = page.locator("#late").is_enabled()
+        browser.close()
+    return out
+
+
+async def test_s01_s02_s03_write_controls_pause_offline_and_come_back(seeded: Seeded) -> None:
+    await seeded.svc.add_item(
+        title="Offline S01", is_task=True, due_at=datetime.now(UTC) - timedelta(days=1)
+    )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _offline_flow(seeded))
+    assert out["enabled_online"] is True
+    assert "offline" in out["why"].lower() and out["aria"] == "true"
+    assert out["link_works"] is True
+    assert out["title_after"] is None and out["late_after"] is True
+
+
+def _failures(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        state = {"calls": 0}
+
+        def handler(route: Any) -> None:
+            if route.request.method == "POST":
+                state["calls"] += 1
+                if state["calls"] == 1:
+                    route.abort()  # S06: connection dropped
+                    return
+                if state["calls"] == 2:
+                    route.fulfill(status=500, content_type="application/json", body="{}")  # S07
+                    return
+            route.continue_()
+
+        page.goto(f"{seeded.base_url}/today")
+        row = page.locator("#act .row", has_text="Fail S06").first
+        expect(row).to_be_visible()
+        page.route("**/api/v1/items/*/done", handler)
+        row.get_by_role("button", name="Complete").click()
+        toast = page.locator(".toast.show").last
+        expect(toast).to_contain_text("Can't reach the server")
+        out["first"] = toast.inner_text()
+        toast.get_by_role("button", name="Retry").click()
+        expect(page.locator(".toast.show", has_text="The server had a problem")).to_be_visible()
+        page.locator(".toast.show", has_text="The server had a problem").get_by_role(
+            "button", name="Retry"
+        ).click()
+        expect(page.locator(".toast.show", has_text="Completed")).to_be_visible()
+        out["calls"] = state["calls"]
+        out["done"] = page.evaluate(
+            "async (id) => (await (await fetch('/api/v1/items/' + id + '/view')).json()).item.done",
+            item_id,
+        )
+        browser.close()
+    return out
+
+
+async def test_s06_s07_failures_read_plainly_and_retry_until_it_works(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(
+        title="Fail S06", is_task=True, due_at=datetime.now(UTC) - timedelta(days=1)
+    )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _failures(seeded, str(item.id)))
+    assert "Failed to fetch" not in out["first"]
+    assert out["calls"] == 3 and out["done"] is True
+
+
+def _item_page(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        page.locator("[data-do=done]").wait_for()
+        page.route(
+            "**/api/v1/items/*/done",
+            lambda r: r.fulfill(status=500, content_type="application/json", body="{}"),
+        )
+        page.locator("[data-do=done]").click()
+        expect(page.locator(".toast.show", has_text="The server had a problem")).to_be_visible()
+        out["inline"] = page.locator("#err").inner_text()
+        out["retry"] = page.locator(".toast.show .btn", has_text="Retry").count()
+        browser.close()
+    return out
+
+
+async def test_s09_a_failed_item_page_action_is_a_toast_not_the_inline_line(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="Item S09", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _item_page(seeded, str(item.id)))
+    assert out["inline"] == "" and out["retry"] == 1
+
+
+def _other_reason(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        page.goto(f"{seeded.base_url}/today")
+        page.evaluate(
+            'document.body.insertAdjacentHTML(\'beforeend\', \'<button data-act="x" id="busy" disabled title="busy">B</button><button data-act="y" id="free">F</button>\')'
+        )
+        ctx.set_offline(True)
+        expect(page.locator("#free")).to_be_disabled()
+        ctx.set_offline(False)
+        expect(page.locator("#free")).to_be_enabled()
+        out["busy_still_disabled"] = page.locator("#busy").is_disabled()
+        out["busy_title"] = page.locator("#busy").get_attribute("title")
+        browser.close()
+    return out
+
+
+async def test_s04_a_control_disabled_for_another_reason_stays_disabled(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _other_reason(seeded))
+    assert out == {"busy_still_disabled": True, "busy_title": "busy"}

@@ -143,6 +143,12 @@
     var shown = changes.filter(function (c) { return histFilter === "all" || kindOf(c) === histFilter; });
     $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c) + "<div><b>" + NM.esc(c.actor === "local" ? "You" : c.actor === "system" ? "NotesMCP" : c.actor) + "</b> " + NM.esc(opText(c.op)) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
   }
+  function snoozeItem(until) {
+    NM.itemActions.snooze([{ id: id, snoozed_until: v.item.snoozed_until }], until).then(function (res) {
+      NM.itemActions.reportSnooze(res, until, load, false, function () { snoozeItem(until); });
+      load(); NM.refreshNav();
+    });
+  }
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-hist]");
     if (!t) return;
@@ -225,11 +231,7 @@
       if (kind === "snooze") {
         NM.pickSnooze(a).then(function (c) {
           if (!c) return;
-          NM.itemActions.snooze([{ id: id, snoozed_until: v.item.snoozed_until }], c.until).then(function (res) {
-            if (!res.ok.length) $("err").textContent = res.failed[0].error.message;
-            NM.itemActions.reportSnooze(res, c.until, load);
-            load(); NM.refreshNav();
-          });
+          snoozeItem(c.until);
         });
         return;
       }
@@ -238,7 +240,7 @@
         var undo = kind === "done" ? function () { NM.api("/api/v1/items/" + id + "/undone", { body: {} }).then(load); } : kind === "archive" ? function () { NM.api("/api/v1/items/" + id + "/restore", { body: {} }).then(load); } : null;
         NM.toast({ done: "Completed", undone: "Reopened", snooze: "Snoozed to tomorrow 9:00", archive: "Archived", restore: "Restored" }[kind], undo);
         load(); NM.refreshNav();
-      }).catch(function (err) { $("err").textContent = err.message; });
+      }).catch(function (err) { NM.reportError(err, function () { a.click(); }); });
       return;
     }
     var mk = e.target.closest("[data-create-title]");
