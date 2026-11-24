@@ -1,3 +1,4 @@
+# ruff: noqa: E501, RUF001
 """The shared page helpers in ds.js, run in node with a minimal browser stand-in."""
 
 from __future__ import annotations
@@ -203,10 +204,54 @@ def test_a_second_toast_keeps_the_first_ones_undo() -> None:
         "(() => { let undone = 0; NM.toast('Archived 2 tasks', () => undone++); NM.toast('Saved');"
         " const stack = document.body.children[0];"
         " const first = stack.children[0], button = first.children[1];"
-        " button.on_click(); return [stack.children.length, first.children[0].textContent,"
-        " button.textContent, undone]; })()"
+        " button.on_click(); const during = stack.children.length;"
+        " return new Promise((done) => setTimeout(() => done([during, stack.children.length,"
+        " first.children[0].textContent, button.textContent, undone]), 250)); })()"
     )
-    assert out == [1, "Archived 2 tasks", "Undo", 1]
+    # the closed toast fades for 120 ms before it leaves, so it is still there right after the click
+    assert out == [2, 1, "Archived 2 tasks", "Undo", 1]
+
+
+def test_identical_toasts_group_and_one_undo_runs_every_action() -> None:
+    out = run_ds(
+        "(() => { let undone = 0; for (let i = 0; i < 5; i++) NM.toast('Completed', () => undone++);"
+        " const stack = document.body.children[0], toast = stack.children[0];"
+        " toast.children[1].on_click();"
+        " return [stack.children.length, toast.children[0].textContent, undone]; })()"
+    )
+    assert out == [1, "Completed ×5", 5]
+
+
+def test_different_messages_do_not_group() -> None:
+    out = run_ds(
+        "(() => { NM.toast('Completed'); NM.toast('Archived'); NM.toast('Completed');"
+        " return document.body.children[0].children.map((t) => t.children[0].textContent); })()"
+    )
+    assert out == ["Completed", "Archived", "Completed"]
+
+
+def test_every_toast_has_a_close_button_that_removes_it_after_the_fade() -> None:
+    out = run_ds(
+        "(() => { NM.toast('Saved'); const stack = document.body.children[0], toast = stack.children[0];"
+        " const x = toast.children[toast.children.length - 1]; x.on_click();"
+        " const leaving = toast.classList.contains('leaving');"
+        " return new Promise((done) => setTimeout(() => done([x.attrs['aria-label'], leaving, stack.children.length]), 250)); })()"
+    )
+    assert out == ["Dismiss", True, 0]
+
+
+def test_escape_closes_the_newest_toast_only() -> None:
+    out = run_ds(
+        "(() => { NM.toast('first'); NM.toast('second');"
+        " listeners.keydown.forEach((fn) => fn({ key: 'Escape' }));"
+        " return new Promise((done) => setTimeout(() => done(document.body.children[0].children.map((t) => t.children[0].textContent)), 250)); })()"
+    )
+    assert out == ["first"]
+
+
+def test_the_timing_spec_is_one_object_with_longer_time_for_a_toast_with_an_action() -> None:
+    out = run_ds("NM.TOAST_TIMING")
+    assert out == {"plain": 4000, "action": 8000, "exit": 120}
 
 
 def test_toasts_stop_at_three_and_drop_the_oldest() -> None:

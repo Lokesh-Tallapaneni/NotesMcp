@@ -975,6 +975,25 @@ bdi {
   transform: none;
   pointer-events: auto;
 }
+.toast.leaving {
+  opacity: 0;
+  transition-duration: var(--t-fast);
+}
+.toast .toast-x {
+  background: transparent;
+  border: 0;
+  color: var(--on-ink);
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  min-width: 28px;
+  height: 28px;
+  border-radius: var(--r-ctl);
+}
+.toast .toast-x:hover,
+.toast .toast-x:focus-visible {
+  background: color-mix(in srgb, var(--on-ink) 18%, transparent);
+}
 .toast .btn {
   background: transparent;
   color: var(--on-ink);

@@ -422,6 +422,15 @@
   /* Toasts stack, so a second message never takes away the first one's Undo. ``label`` names the
      action button (default "Undo"). At most TOAST_MAX stay; the oldest goes first. */
   var toastStack, TOAST_MAX = 3;
+  /* One timing spec for every toast: seconds on screen (longer when there is an action to reach), the exit
+     fade, and the most that stay at once. Android uses the same numbers (decision in its DECISIONS.md). */
+  NM.TOAST_TIMING = { plain: 4000, action: 8000, exit: 120 };
+
+  /* A toast: the message, an optional action (default "Undo"), and a close button. It stays while the pointer,
+     keyboard focus or a touch is on it. An identical message that is still showing is grouped ("x ×3"), and the
+     action then runs for every one of them. Esc closes the newest. A screen reader hears it through the live
+     region the moment it is added; it cannot be detected, so nothing relies on the timer alone: the close button
+     and Esc are always there and the timer pauses on focus. */
   NM.toast = function (msg, undo, label) {
     if (!toastStack) {
       toastStack = document.createElement("div");
@@ -430,28 +439,61 @@
       toastStack.setAttribute("aria-live", "polite");
       document.body.appendChild(toastStack);
     }
+    var kids = toastStack.children, newest = kids[kids.length - 1];
+    if (newest && newest.nmMsg === msg && newest.nmLabel === (label || "Undo") && !newest.nmLeaving) {
+      newest.nmCount += 1;
+      if (undo) newest.nmUndos.push(undo);
+      newest.nmText.textContent = msg + " ×" + newest.nmCount;
+      newest.nmArm();
+      return;
+    }
     var el = document.createElement("div"), timer = null;
     el.className = "toast";
-    el.appendChild(document.createElement("span")).textContent = msg;
-    function remove() { clearTimeout(timer); el.classList.remove("show"); if (el.parentNode) el.parentNode.removeChild(el); }
+    el.nmMsg = msg; el.nmLabel = label || "Undo"; el.nmCount = 1; el.nmUndos = undo ? [undo] : [];
+    el.nmText = el.appendChild(document.createElement("span"));
+    el.nmText.textContent = msg;
+    function remove() {
+      clearTimeout(timer);
+      if (el.nmLeaving) return;
+      el.nmLeaving = true;
+      el.classList.remove("show");
+      el.classList.add("leaving");
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, NM.TOAST_TIMING.exit);
+    }
+    el.nmRemove = remove;
     if (undo) {
       var b = document.createElement("button");
       b.className = "btn";
-      b.textContent = label || "Undo";
-      b.addEventListener("click", function () { remove(); undo(); });
+      b.textContent = el.nmLabel;
+      b.addEventListener("click", function () { var all = el.nmUndos.slice(); remove(); all.forEach(function (fn) { fn(); }); });
       el.appendChild(b);
     }
+    var x = document.createElement("button");
+    x.className = "toast-x";
+    x.type = "button";
+    x.setAttribute("aria-label", "Dismiss");
+    x.textContent = "×";
+    x.addEventListener("click", remove);
+    el.appendChild(x);
     toastStack.appendChild(el);
     void el.offsetWidth; // start from the hidden state so the entry animates
     while (toastStack.children.length > TOAST_MAX) toastStack.removeChild(toastStack.firstChild);
     el.classList.add("show");
-    var wait = undo ? 10000 : 4500;
-    function arm() { clearTimeout(timer); timer = setTimeout(remove, wait); }
-    // The message stays while the pointer or keyboard focus is on it, so there is time to reach Undo.
-    el.onmouseenter = el.onfocusin = function () { clearTimeout(timer); };
-    el.onmouseleave = el.onfocusout = arm;
+    function arm() { clearTimeout(timer); timer = setTimeout(remove, undo ? NM.TOAST_TIMING.action : NM.TOAST_TIMING.plain); }
+    el.nmArm = arm;
+    function hold() { clearTimeout(timer); }
+    el.onmouseenter = el.onfocusin = el.ontouchstart = hold;
+    el.onmouseleave = el.onfocusout = el.ontouchend = arm;
     arm();
   };
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || !toastStack || document.querySelector("dialog[open]")) return;
+    var kids = toastStack.children;
+    for (var i = kids.length - 1; i >= 0; i--) {
+      if (!kids[i].nmLeaving && kids[i].nmRemove) { kids[i].nmRemove(); return; }
+    }
+  });
 
   /* Debounced live refresh: on tab focus and on a timer, never faster than every 20 s. */
   NM.live = function (fn, everyMs) {
