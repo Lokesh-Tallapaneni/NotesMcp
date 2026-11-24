@@ -21,4 +21,13 @@ async def api_nav_counts(agg: _Agg) -> dict[str, Any]:
     return await nav_service.nav_counts(agg)
 
 
+@router.get("/about")
+async def api_nav_about() -> dict[str, Any]:
+    """The newest release and what changed in it, for the one-time "Updated" notice."""
+    from notesmcp.whats_new import latest
+
+    release, notes = latest()
+    return {"release": release, "notes": notes}
+
+
 __all__ = ["router"]

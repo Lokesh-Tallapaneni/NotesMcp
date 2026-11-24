@@ -41,3 +41,30 @@ def test_the_readme_does_not_claim_the_dashboard_opens_an_event_stream() -> None
     )
     claims_sse = "opens an EventSource" in README or "dashboards subscribe to" in README
     assert claims_sse == uses_sse
+
+
+def test_the_readme_walks_install_run_connect_sources_deploy_in_that_order() -> None:
+    headings = [line[3:].strip() for line in README.splitlines() if line.startswith("## ")]
+    assert headings[0] == "Quick start"
+    order = [
+        "Claude Code wiring",
+        "Claude Desktop wiring",
+        "GitHub Issues backend",
+        "Deploy (single-host Linux, personal use)",
+        "Postgres / Supabase backend (not used by the server)",
+    ]
+    positions = [headings.index(h) for h in order]
+    assert positions == sorted(positions), "backend details and Postgres come after the setup path"
+
+
+def test_the_quick_start_lists_the_prerequisites_and_the_first_run_steps() -> None:
+    quick = README.split("## Quick start", 1)[1].split("\n## ", 1)[0]
+    for needle in (
+        "Python 3.11",
+        "uv",
+        "git",
+        "notesmcp --web",
+        "setup address",
+        "Connect an AI tool",
+    ):
+        assert needle in quick, needle

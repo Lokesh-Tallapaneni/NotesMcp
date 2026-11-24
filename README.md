@@ -2,17 +2,25 @@
 
 Personal task/notes system. Use it primarily through Claude (Code or Desktop) via an MCP server, with a small local web view on the side.
 
-## Install
+## Quick start
 
-```bash
-uv tool install .
-```
+**You need:** Python 3.11 or newer, [uv](https://docs.astral.sh/uv/), and git.
 
-This installs one command, `notesmcp`, whose mode is chosen by a flag:
+1. **Install.** `git clone <this repository>`, then in the folder: `uv tool install .`
+2. **Run.** `notesmcp --web`. It prints where to open the app and a one-time setup address.
+3. **Choose a sign-in password.** Open that setup address on the same computer. (Or skip it: the master key signs in until you set one.)
+4. **Connect Claude.** In the app: Settings -> MCP -> *Connect an AI tool*. It makes a key and shows the exact command or snippet to paste (details below under Claude Code wiring and Claude Desktop wiring).
+5. **Add your sources.** Settings -> Sources: GitHub, Todoist, Azure DevOps, Notion, Dropbox, S3 or Google Drive (one section each below).
+6. **Connect a phone.** Settings -> MCP -> *Connect a phone* shows a QR code for the Android app.
+7. **Deploy** it on a server when you want it always on: see *Deploy* below.
 
-- `notesmcp` — the stdio MCP server (what your MCP client spawns).
-- `notesmcp --web` — the web app (dashboard, REST API, `/mcp` over HTTP) at http://127.0.0.1:8765.
-- `notesmcp --doctor` — prints the redacted config, migrates the DB the server uses, and proves it can take a write (a probe that is rolled back). Safe on a fresh folder and on a live installation.
+`notesmcp` is one command whose mode is chosen by a flag:
+
+- `notesmcp` - the stdio MCP server (what your MCP client spawns).
+- `notesmcp --web` - the web app (dashboard, REST API, `/mcp` over HTTP) at http://127.0.0.1:8765.
+- `notesmcp --doctor` - prints the redacted config, migrates the DB the server uses, and proves it can take a write (a probe that is rolled back). Safe on a fresh folder and on a live installation.
+- `notesmcp --reset-password` - clears the sign-in password so the master key signs in again.
+- `notesmcp --mint-key LABEL [--kind person|agent]` - makes an API key without opening the app.
 
 ## Configuration
 
@@ -60,55 +68,120 @@ Then visit `http://127.0.0.1:8765/settings/login`, enter the master key, and fil
 
 SSE works through Cloudflare Tunnel, ngrok, or a reverse proxy that doesn't buffer `text/event-stream` (nginx: `proxy_buffering off` for `/api/v1/events`, as in `deploy/nginx.conf.example`). Public ingress is the operator's concern; this codebase only ships the receiver and event stream.
 
-## Postgres / Supabase backend (not used by the server)
+## Claude Code wiring
 
-> **Status:** the running server (`notesmcp`, `notesmcp --web`) stores everything in a local
-> SQLite file and **refuses to start** with `NOTESMCP_STORAGE_BACKEND=postgres`, rather than
-> quietly keeping your data on disk. Only `notesmcp --doctor` can open a Postgres schema. A
-> Postgres-backed cache is a scale-path option (see `claudedocs/scale-path-decision.md`),
-> not something to configure today. The notes below describe the legacy adapter.
+Add to your Claude Code MCP config:
 
-To use the legacy Postgres adapter (doctor only), set:
-
-```bash
-NOTESMCP_STORAGE_BACKEND=postgres
-NOTESMCP_POSTGRES_URL=postgresql://user:password@host:5432/dbname?sslmode=require
+```json
+{
+  "mcpServers": {
+    "notesmcp": { "command": "notesmcp" }
+  }
+}
 ```
 
-Supabase, Neon, Amazon RDS, Turso (via libSQL HTTP) and self-hosted Postgres all
-work. **The URL is the credential** — encode SSL preferences via `?sslmode=...`
-in the URL itself (hosted providers' copy-paste connection strings already
-include `sslmode=require`).
+## Claude Desktop wiring
 
-### Platform note
+Edit `claude_desktop_config.json`:
 
-The Postgres backend works on Linux and macOS. **On Windows it is unsupported
-for the MCP stdio server** because `psycopg3` async requires Python's
-`SelectorEventLoop`, while the MCP SDK's stdio transport requires
-`ProactorEventLoop` for stdin handling — the two loop policies are mutually
-exclusive on Windows. The web app (`notesmcp --web`) works with Postgres on
-Windows because it doesn't read from stdin. If you need Postgres + MCP on
-Windows, run inside WSL2.
-
-### Pool sizing (optional)
-
-```bash
-NOTESMCP_POSTGRES_POOL_MIN=1     # default
-NOTESMCP_POSTGRES_POOL_MAX=10    # default
+```json
+{
+  "mcpServers": {
+    "notesmcp": { "command": "notesmcp" }
+  }
+}
 ```
 
-### Schema
+### Who a stdio session is
 
-Migrations apply automatically the first time the adapter opens. Run
-`notesmcp --doctor` to verify the schema version landed and that the redacted
-config matches what you expect. The `NOTESMCP_POSTGRES_URL` is redacted in
-`notesmcp --doctor` output so passwords never leak.
+A stdio session is not the owner. Without a key it acts as a write-scope **agent** with its own
+prefix, `stdio-<id>`, unique to that process: its edits go through the Inbox review and your agent
+rules, admin tools such as `sync` are refused, and two sessions can message each other. To give a
+session a specific identity, mint a key (Settings, or `notesmcp --mint-key`) and pass it:
 
-### Validation
+```json
+{
+  "mcpServers": {
+    "notesmcp": { "command": "notesmcp", "env": { "NOTESMCP_API_KEY": "nmcp_..." } }
+  }
+}
+```
 
-If you set `NOTESMCP_STORAGE_BACKEND=postgres` without `NOTESMCP_POSTGRES_URL`,
-the process fails fast at startup with a clear message. No lazy-fail on first
-query.
+The session then has that key's prefix, scope and kind (a `person` key is not reviewed), checked
+on every call as over HTTP; an invalid key stops the server at start, and a key revoked during the
+session answers each call with `invalid_api_key`.
+
+## Web view
+
+```bash
+notesmcp --web
+```
+
+Opens at http://127.0.0.1:8765, loopback only by default. To serve it to other devices (one central server, MCP over HTTP), follow `deploy/README.md`: API keys are required for remote callers, the server refuses a public bind with no key, and `NOTESMCP_REQUIRE_AUTH=1` / `NOTESMCP_TRUSTED_PROXIES` close the reverse-proxy gaps.
+
+Pages: `/today`, `/inbox`, `/project/{id}`, `/tag/{name}`, `/search?q=...`, `/item/{id}`. Keyboard shortcuts: `j`/`k` move selection, `x` mark done, `e` snooze, `/` focus search.
+
+### Hierarchy, dependencies and relationship pages
+
+- **Parent / child.** Every item has at most one parent (`parent_id` on `update_item`, or the item page). Sources sync their own hierarchy: Azure DevOps (`Hierarchy-Reverse`), GitHub sub-issues, Todoist `parent_id`, and Notion relation properties. Notion uses the properties named `Parent item`, `Blocked by` and `Blocking` when the database has them; set `NOTESMCP_NOTION_PARENT_PROPERTY`, `NOTESMCP_NOTION_BLOCKED_BY_PROPERTY` and `NOTESMCP_NOTION_BLOCKING_PROPERTY` to use other relation properties (a name that is not a relation fails at startup).
+- **Dependencies.** Azure predecessor/successor links, GitHub issue dependencies and Notion relations become "blocks" edges; Azure and GitHub related/duplicate links and GitHub "closes #N" become cross-links. Edges a source creates are replaced on every sync; edges you add by hand are never removed.
+- **Unsynced references.** A parent or blocker that is outside what you sync (for example another team's epic) is stored as a faded placeholder with a link upstream, and becomes a normal item when it syncs.
+- **Wikilinks.** `[[Note title]]` in a body links to the note with that title (case-insensitive); an unknown title offers to create the note, and a title shared by several notes links to a search. Mentions are recorded as `references` links and shown as "Mentioned in" on the target.
+- **Pages.** `/tree` (collapsible outline with roll-up progress; keyboard arrows), `/map` (parents as boxes, arrows from blocker to blocked, click to trace, optional related links) and the item side panel. The MCP tool `item_relationships` answers "why is this blocked?".
+
+## Search
+
+One query syntax everywhere (MCP `search`, the console search box and the ⌘K palette):
+`login page source:github project:"Billing" #urgent is:open assignee:me type:Bug due:overdue`.
+Filters: `source:`, `project:`, `#tag` / `tag:`, `is:open|done|overdue|blocked|task|note|doing|snoozed|stale`,
+`assignee:` (`me` or a name), `type:`, `state:`, `due:today|overdue|week|none`. A bad value for a known
+prefix is reported, not ignored; an unknown `word:` stays plain text. A query with only filters lists
+matches newest first.
+
+The index covers title, body, external ids (`1117`, `#501`, `acme/web#501`), tags, project name and
+provider metadata (state, type, assignee), with stemming ("running" finds "run"). Exact id or title
+matches rank first, open and recently updated items are boosted, and every result has a highlighted
+snippet. Results say which sources were searched and how fresh each is (`searched_sources`).
+
+When nothing local matches, search also queries the providers live (`remote=auto`; `off` and `always`
+are available): GitHub issue search, Azure DevOps WIQL `CONTAINS` on titles, Todoist `search:` filters, and Notion page search
+limited to your database, under a 2.5 s limit and skipping any source near its rate limit. Hits come
+back as `remote_hits` with `synced: false`; `import_remote` turns one into a normal item. Todoist
+tasks are searched with its `search:` filter (open tasks only; completed tasks and comments are not
+searchable that way). GitHub issue search allows 30 requests a minute, so repeated empty searches
+are throttled by the rate-limit floor.
+
+## API keys, scopes and who changed what
+
+Keys have a scope: `read` (queries only), `write` (create, edit, message) and `admin` (also sync and
+source management), and an optional expiry. Mint them in `/settings/security/api-keys` or with
+`notesmcp --mint-key LABEL --scope read --expires-days 30`. Keys that existed before scopes keep
+full (`admin`) access. A key without enough scope gets `403 insufficient_scope` over REST, MCP and
+agent messaging alike.
+
+The settings API (`/api/v1/settings/*`: access control, keys, master key, source credentials)
+accepts either a Settings session (signed in with the master key; changes also need the CSRF
+token) or an **admin** key; a `read` or `write` key gets `403 insufficient_scope`, and a caller
+with neither gets `401 session_required` in JSON (the HTML `/settings/*` pages still redirect a
+signed-out browser to the sign-in page).
+
+Keys also have a kind, chosen when you mint them (`--kind agent|person`, the Kind choice in
+Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
+
+- **Agent**: an AI tool. Its changes wait for your review in the Inbox, show as "AI" in Activity,
+  and the agent rules (hold edits to synced items, hold deletes and archives) apply to it.
+- **Person**: an app you use yourself, such as your phone. It behaves like the dashboard: its
+  changes apply directly, are not queued for review, show as "You" in Activity and are never held
+  by agent rules. Scope still applies (a `read` person key cannot write).
+
+Keys minted before kinds existed are agents. An agent's change can be accepted or reverted by you
+(the dashboard or a person key) or by an admin key that did not make it; the agent itself, and
+other agent keys below admin, get `403 review_not_allowed`. Accept all is refused for every agent
+key. `GET /api/v1/agents/whoami` (MCP `agent_whoami`) tells a key its own `scope` and `kind`.
+
+Every item change records the key label and request id: the item page says "Edited by claude-laptop",
+the Activity page names the actor, `get_item` returns `last_changed`, and the Agents page lists the
+connected keys with their last activity.
 
 ## GitHub Issues backend
 
@@ -325,121 +398,6 @@ Create an empty file in Google Drive to hold the document and copy its ID from t
 - Google Drive: you must pre-create the file and supply its ID.
 - No server-side search — everything runs against the local cache.
 
-## Claude Code wiring
-
-Add to your Claude Code MCP config:
-
-```json
-{
-  "mcpServers": {
-    "notesmcp": { "command": "notesmcp" }
-  }
-}
-```
-
-## Claude Desktop wiring
-
-Edit `claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "notesmcp": { "command": "notesmcp" }
-  }
-}
-```
-
-### Who a stdio session is
-
-A stdio session is not the owner. Without a key it acts as a write-scope **agent** with its own
-prefix, `stdio-<id>`, unique to that process: its edits go through the Inbox review and your agent
-rules, admin tools such as `sync` are refused, and two sessions can message each other. To give a
-session a specific identity, mint a key (Settings, or `notesmcp --mint-key`) and pass it:
-
-```json
-{
-  "mcpServers": {
-    "notesmcp": { "command": "notesmcp", "env": { "NOTESMCP_API_KEY": "nmcp_..." } }
-  }
-}
-```
-
-The session then has that key's prefix, scope and kind (a `person` key is not reviewed), checked
-on every call as over HTTP; an invalid key stops the server at start, and a key revoked during the
-session answers each call with `invalid_api_key`.
-
-## Web view
-
-```bash
-notesmcp --web
-```
-
-Opens at http://127.0.0.1:8765, loopback only by default. To serve it to other devices (one central server, MCP over HTTP), follow `deploy/README.md`: API keys are required for remote callers, the server refuses a public bind with no key, and `NOTESMCP_REQUIRE_AUTH=1` / `NOTESMCP_TRUSTED_PROXIES` close the reverse-proxy gaps.
-
-Pages: `/today`, `/inbox`, `/project/{id}`, `/tag/{name}`, `/search?q=...`, `/item/{id}`. Keyboard shortcuts: `j`/`k` move selection, `x` mark done, `e` snooze, `/` focus search.
-
-### Hierarchy, dependencies and relationship pages
-
-- **Parent / child.** Every item has at most one parent (`parent_id` on `update_item`, or the item page). Sources sync their own hierarchy: Azure DevOps (`Hierarchy-Reverse`), GitHub sub-issues, Todoist `parent_id`, and Notion relation properties. Notion uses the properties named `Parent item`, `Blocked by` and `Blocking` when the database has them; set `NOTESMCP_NOTION_PARENT_PROPERTY`, `NOTESMCP_NOTION_BLOCKED_BY_PROPERTY` and `NOTESMCP_NOTION_BLOCKING_PROPERTY` to use other relation properties (a name that is not a relation fails at startup).
-- **Dependencies.** Azure predecessor/successor links, GitHub issue dependencies and Notion relations become "blocks" edges; Azure and GitHub related/duplicate links and GitHub "closes #N" become cross-links. Edges a source creates are replaced on every sync; edges you add by hand are never removed.
-- **Unsynced references.** A parent or blocker that is outside what you sync (for example another team's epic) is stored as a faded placeholder with a link upstream, and becomes a normal item when it syncs.
-- **Wikilinks.** `[[Note title]]` in a body links to the note with that title (case-insensitive); an unknown title offers to create the note, and a title shared by several notes links to a search. Mentions are recorded as `references` links and shown as "Mentioned in" on the target.
-- **Pages.** `/tree` (collapsible outline with roll-up progress; keyboard arrows), `/map` (parents as boxes, arrows from blocker to blocked, click to trace, optional related links) and the item side panel. The MCP tool `item_relationships` answers "why is this blocked?".
-
-## Search
-
-One query syntax everywhere (MCP `search`, the console search box and the ⌘K palette):
-`login page source:github project:"Billing" #urgent is:open assignee:me type:Bug due:overdue`.
-Filters: `source:`, `project:`, `#tag` / `tag:`, `is:open|done|overdue|blocked|task|note|doing|snoozed|stale`,
-`assignee:` (`me` or a name), `type:`, `state:`, `due:today|overdue|week|none`. A bad value for a known
-prefix is reported, not ignored; an unknown `word:` stays plain text. A query with only filters lists
-matches newest first.
-
-The index covers title, body, external ids (`1117`, `#501`, `acme/web#501`), tags, project name and
-provider metadata (state, type, assignee), with stemming ("running" finds "run"). Exact id or title
-matches rank first, open and recently updated items are boosted, and every result has a highlighted
-snippet. Results say which sources were searched and how fresh each is (`searched_sources`).
-
-When nothing local matches, search also queries the providers live (`remote=auto`; `off` and `always`
-are available): GitHub issue search, Azure DevOps WIQL `CONTAINS` on titles, Todoist `search:` filters, and Notion page search
-limited to your database, under a 2.5 s limit and skipping any source near its rate limit. Hits come
-back as `remote_hits` with `synced: false`; `import_remote` turns one into a normal item. Todoist
-tasks are searched with its `search:` filter (open tasks only; completed tasks and comments are not
-searchable that way). GitHub issue search allows 30 requests a minute, so repeated empty searches
-are throttled by the rate-limit floor.
-
-## API keys, scopes and who changed what
-
-Keys have a scope: `read` (queries only), `write` (create, edit, message) and `admin` (also sync and
-source management), and an optional expiry. Mint them in `/settings/security/api-keys` or with
-`notesmcp --mint-key LABEL --scope read --expires-days 30`. Keys that existed before scopes keep
-full (`admin`) access. A key without enough scope gets `403 insufficient_scope` over REST, MCP and
-agent messaging alike.
-
-The settings API (`/api/v1/settings/*`: access control, keys, master key, source credentials)
-accepts either a Settings session (signed in with the master key; changes also need the CSRF
-token) or an **admin** key; a `read` or `write` key gets `403 insufficient_scope`, and a caller
-with neither gets `401 session_required` in JSON (the HTML `/settings/*` pages still redirect a
-signed-out browser to the sign-in page).
-
-Keys also have a kind, chosen when you mint them (`--kind agent|person`, the Kind choice in
-Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
-
-- **Agent**: an AI tool. Its changes wait for your review in the Inbox, show as "AI" in Activity,
-  and the agent rules (hold edits to synced items, hold deletes and archives) apply to it.
-- **Person**: an app you use yourself, such as your phone. It behaves like the dashboard: its
-  changes apply directly, are not queued for review, show as "You" in Activity and are never held
-  by agent rules. Scope still applies (a `read` person key cannot write).
-
-Keys minted before kinds existed are agents. An agent's change can be accepted or reverted by you
-(the dashboard or a person key) or by an admin key that did not make it; the agent itself, and
-other agent keys below admin, get `403 review_not_allowed`. Accept all is refused for every agent
-key. `GET /api/v1/agents/whoami` (MCP `agent_whoami`) tells a key its own `scope` and `kind`.
-
-Every item change records the key label and request id: the item page says "Edited by claude-laptop",
-the Activity page names the actor, `get_item` returns `last_changed`, and the Agents page lists the
-connected keys with their last activity.
-
 ## Sync limits
 
 Provider syncs (GitHub, Notion, Azure DevOps) store each page as it arrives, oldest change first, and
@@ -541,23 +499,6 @@ Restore is `cp /var/backups/notesmcp-YYYY-MM-DD.db "$NOTESMCP_SQLITE_PATH"` with
 
 **Recovery from stale sync** — if a source's `last_sync_age` grows unbounded and the sync-now pill shows `error`, check the process logs for `bg_task_failed`; the error class is in `extra.exc_class`. Common cause: rotated OAuth token — re-authenticate at `/settings/security/{source}` and the next sync cycle picks up.
 
-## Development
-
-```bash
-uv sync --extra dev
-uv run pre-commit install
-uv run pytest
-uv run ruff check .
-uv run mypy
-```
-
-Pre-commit runs ruff (with `--fix`), ruff-format, mypy on `src/`, and detect-secrets.
-
-## License
-
-Private. No license declared.
-
-
 ## Deployment constraints
 
 **Run exactly one worker process.** These stores are all in-process; a second
@@ -585,3 +526,70 @@ none of which are implemented today.
 
 `htmx` is vendored at `src/notesmcp/web/static/htmx.min.js` (verified against
 the upstream SRI hash at vendoring time) so the dashboard works fully offline.
+## Development
+
+```bash
+uv sync --extra dev
+uv run pre-commit install
+uv run pytest
+uv run ruff check .
+uv run mypy
+```
+
+Pre-commit runs ruff (with `--fix`), ruff-format, mypy on `src/`, and detect-secrets.
+
+## Postgres / Supabase backend (not used by the server)
+
+> **Status:** the running server (`notesmcp`, `notesmcp --web`) stores everything in a local
+> SQLite file and **refuses to start** with `NOTESMCP_STORAGE_BACKEND=postgres`, rather than
+> quietly keeping your data on disk. Only `notesmcp --doctor` can open a Postgres schema. A
+> Postgres-backed cache is a scale-path option (see `claudedocs/scale-path-decision.md`),
+> not something to configure today. The notes below describe the legacy adapter.
+
+To use the legacy Postgres adapter (doctor only), set:
+
+```bash
+NOTESMCP_STORAGE_BACKEND=postgres
+NOTESMCP_POSTGRES_URL=postgresql://user:password@host:5432/dbname?sslmode=require
+```
+
+Supabase, Neon, Amazon RDS, Turso (via libSQL HTTP) and self-hosted Postgres all
+work. **The URL is the credential** — encode SSL preferences via `?sslmode=...`
+in the URL itself (hosted providers' copy-paste connection strings already
+include `sslmode=require`).
+
+### Platform note
+
+The Postgres backend works on Linux and macOS. **On Windows it is unsupported
+for the MCP stdio server** because `psycopg3` async requires Python's
+`SelectorEventLoop`, while the MCP SDK's stdio transport requires
+`ProactorEventLoop` for stdin handling — the two loop policies are mutually
+exclusive on Windows. The web app (`notesmcp --web`) works with Postgres on
+Windows because it doesn't read from stdin. If you need Postgres + MCP on
+Windows, run inside WSL2.
+
+### Pool sizing (optional)
+
+```bash
+NOTESMCP_POSTGRES_POOL_MIN=1     # default
+NOTESMCP_POSTGRES_POOL_MAX=10    # default
+```
+
+### Schema
+
+Migrations apply automatically the first time the adapter opens. Run
+`notesmcp --doctor` to verify the schema version landed and that the redacted
+config matches what you expect. The `NOTESMCP_POSTGRES_URL` is redacted in
+`notesmcp --doctor` output so passwords never leak.
+
+### Validation
+
+If you set `NOTESMCP_STORAGE_BACKEND=postgres` without `NOTESMCP_POSTGRES_URL`,
+the process fails fast at startup with a clear message. No lazy-fail on first
+query.
+
+## License
+
+Private. No license declared.
+
+

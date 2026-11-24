@@ -635,6 +635,36 @@
     });
   };
 
+  /* --- "Updated" notice: once per release, per browser ----------------------------------------- */
+  NM.WHATS_NEW_KEY = "nm-seen-release";
+  NM.whatsNew = function (about, storage) {
+    var seen = null;
+    try { seen = storage.getItem(NM.WHATS_NEW_KEY); } catch (_) { return false; }
+    if (!about || !about.release || !about.notes || !about.notes.length) return false;
+    // A first visit just records the release: nothing was "updated" for a new person.
+    if (seen === null) { try { storage.setItem(NM.WHATS_NEW_KEY, about.release); } catch (_) { /* nothing to keep it in */ } return false; }
+    return seen !== about.release;
+  };
+  function wireWhatsNew() {
+    var box = document.getElementById("whats-new");
+    if (!box) return;
+    NM.api("/api/v1/nav/about").then(function (about) {
+      if (!NM.whatsNew(about, window.localStorage)) return;
+      box.querySelector("[data-whats-release]").textContent = about.release;
+      box.querySelector("[data-whats-list]").innerHTML = about.notes.map(function (n) { return "<li>" + NM.esc(n) + "</li>"; }).join("");
+      box.hidden = false;
+      box.querySelector("[data-whats-toggle]").addEventListener("click", function () {
+        var list = box.querySelector("[data-whats-list]"), open = list.hidden;
+        list.hidden = !open;
+        this.setAttribute("aria-expanded", String(open));
+      });
+      box.querySelector("[data-whats-dismiss]").addEventListener("click", function () {
+        try { window.localStorage.setItem(NM.WHATS_NEW_KEY, about.release); } catch (_) { /* nothing to keep it in */ }
+        box.hidden = true;
+      });
+    }).catch(function () { /* the notice is a courtesy; a failure is silent */ });
+  }
+
   /* --- live changes: "2 new changes · Show" instead of a list that rearranges itself ------------ */
   /* The server pushes one event per recorded change (/api/v1/events). A page that lists things registers its
      refresh through NM.live; a change made by this tab itself (a write finished moments ago) is not news. */
@@ -1194,6 +1224,7 @@
     wireChrome();
     wireOffline();
     wireChanges();
+    wireWhatsNew();
     var account = document.getElementById("account");
     if (account && /(?:^|; )nm_signed_in=1/.test(document.cookie)) account.hidden = false;
     wireKeymap();

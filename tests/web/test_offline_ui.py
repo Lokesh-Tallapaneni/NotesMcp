@@ -223,3 +223,17 @@ await new Promise(function (r) { setTimeout(r, 2700); });
 return { shown: shown, after: el.textContent };
 """)
     assert out == {"shown": "Saved", "after": "Last changed by you"}
+
+
+def test_c5_the_updated_notice_shows_once_per_release_and_never_to_a_new_browser() -> None:
+    out = run("""
+var store = (function () { var d = {}; return { getItem: function (k) { return k in d ? d[k] : null; }, setItem: function (k, v) { d[k] = v; } }; })();
+var about = { release: "2026-11 round", notes: ["a", "b"] };
+var first = NM.whatsNew(about, store);
+var again = NM.whatsNew(about, store);
+store.setItem(NM.WHATS_NEW_KEY, "older release");
+var updated = NM.whatsNew(about, store);
+var noNotes = NM.whatsNew({ release: "x", notes: [] }, store);
+return [first, again, updated, noNotes];
+""")
+    assert out == [False, False, True, False]
