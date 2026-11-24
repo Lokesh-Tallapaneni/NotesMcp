@@ -45,6 +45,50 @@
     return e;
   };
 
+  /* A request that gets no answer: "Still working..." after API_TIMING.slow, abort after API_TIMING.abort
+     (0 disables the limit, e.g. a large upload). Both are plain properties so tests can shorten them. */
+  NM.API_TIMING = { slow: 10000, abort: 30000 };
+  NM.timeoutError = function () {
+    var e = new Error("The server is taking too long to answer. Try again.");
+    e.status = 0;
+    e.code = "timeout";
+    return e;
+  };
+  var slowCount = 0;
+  function showSlow(on) {
+    slowCount = Math.max(0, slowCount + (on ? 1 : -1));
+    var el = document.getElementById("nm-slow");
+    if (slowCount && !el) {
+      el = document.createElement("div");
+      el.id = "nm-slow";
+      el.className = "slow-note";
+      el.setAttribute("role", "status");
+      el.textContent = "Still working…";
+      document.body.appendChild(el);
+    } else if (!slowCount && el && el.parentNode) {
+      el.parentNode.removeChild(el);
+    }
+  }
+  NM.watchRequest = function (limit) {
+    var ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var slowTimer = null, abortTimer = null, slow = false, expired = false, finished = false;
+    if (limit !== 0) {
+      slowTimer = setTimeout(function () { slow = true; showSlow(true); }, Math.min(NM.API_TIMING.slow, limit || NM.API_TIMING.slow));
+      abortTimer = setTimeout(function () { expired = true; if (ctl) ctl.abort(); }, limit);
+    }
+    return {
+      signal: ctl ? ctl.signal : undefined,
+      timedOut: function () { return expired; },
+      done: function () {
+        if (finished) return;
+        finished = true;
+        clearTimeout(slowTimer);
+        clearTimeout(abortTimer);
+        if (slow) showSlow(false);
+      },
+    };
+  };
+
   /* Failures worth offering Retry for: nothing arrived, rate limited, or the server stumbled. */
   NM.isRetryable = function (err) { return !!err && (err.status === 0 || err.status === 429 || err.status >= 500); };
 
@@ -66,7 +110,11 @@
       init.body = JSON.stringify(opts.body);
     }
     if (init.method !== "GET" && typeof navigator !== "undefined" && navigator.onLine === false) return Promise.reject(NM.networkError());
-    return fetch(path, init).catch(function () { throw NM.networkError(); }).then(function (r) {
+    var limit = opts.timeoutMs === undefined ? NM.API_TIMING.abort : opts.timeoutMs;
+    var guard = NM.watchRequest(limit);
+    init.signal = guard.signal;
+    return fetch(path, init).catch(function () { guard.done(); throw guard.timedOut() ? NM.timeoutError() : NM.networkError(); }).then(function (r) {
+      guard.done();
       return r.text().then(function (t) {
         var data = null;
         try { data = t ? JSON.parse(t) : null; } catch (_) { data = undefined; }
@@ -79,7 +127,7 @@
         }
         return data;
       });
-    });
+    }, function (e) { guard.done(); throw e; });
   };
 
   /* A list read page by page. ``fetchPage(token)`` resolves {items, next, total?}; token null is the

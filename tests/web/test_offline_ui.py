@@ -99,3 +99,74 @@ return { text: text, unknown: unknown };
 """)
     assert out["text"] == "Connect GitHub to do this. Open Settings, then Connect."
     assert out["unknown"] == "Connect that source to do this. Open Settings, then Connect."
+
+
+FETCH_HONORING_SIGNAL = """
+navigator = { onLine: true };
+var appended = [];
+document.body.appendChild = function (el) { appended.push(el.id); return el; };
+var hang = function (path, init) {
+  return new Promise(function (res, rej) { init.signal.addEventListener("abort", function () { rej(new Error("aborted")); }); });
+};
+var answer = function (ms) {
+  return function () { return new Promise(function (res) { setTimeout(function () { res({ ok: true, status: 200, text: function () { return Promise.resolve('{"ok":1}'); } }); }, ms); }); };
+};
+"""
+
+
+def test_a6_a_request_with_no_answer_is_aborted_with_a_retryable_plain_error() -> None:
+    out = run(
+        FETCH_HONORING_SIGNAL
+        + """
+NM.API_TIMING = { slow: 20, abort: 60 };
+fetch = hang;
+var err = await NM.api("/api/v1/today/view").then(function () { return null; }, function (e) { return e; });
+return { msg: err.message, code: err.code, retry: NM.isRetryable(err), slowShown: appended.indexOf("nm-slow") >= 0 };
+"""
+    )
+    assert out == {
+        "msg": "The server is taking too long to answer. Try again.",
+        "code": "timeout",
+        "retry": True,
+        "slowShown": True,
+    }
+
+
+def test_a6_a_slow_but_successful_request_shows_the_note_and_returns_the_data() -> None:
+    out = run(
+        FETCH_HONORING_SIGNAL
+        + """
+NM.API_TIMING = { slow: 20, abort: 500 };
+fetch = answer(80);
+var data = await NM.api("/api/v1/today/view");
+return { data: data, slowShown: appended.indexOf("nm-slow") >= 0 };
+"""
+    )
+    assert out == {"data": {"ok": 1}, "slowShown": True}
+
+
+def test_a6_a_fast_request_never_shows_the_note() -> None:
+    out = run(
+        FETCH_HONORING_SIGNAL
+        + """
+NM.API_TIMING = { slow: 50, abort: 500 };
+fetch = answer(5);
+await NM.api("/api/v1/today/view");
+await new Promise(function (r) { setTimeout(r, 120); });
+return appended.indexOf("nm-slow") >= 0;
+"""
+    )
+    assert out is False
+
+
+def test_a6_a_zero_limit_turns_the_timeout_off_for_long_requests() -> None:
+    out = run(
+        FETCH_HONORING_SIGNAL
+        + """
+NM.API_TIMING = { slow: 10, abort: 30 };
+fetch = answer(100);
+var data = await NM.api("/api/v1/attachments", { body: {}, timeoutMs: 0 });
+return { data: data, slowShown: appended.indexOf("nm-slow") >= 0 };
+"""
+    )
+    assert out == {"data": {"ok": 1}, "slowShown": False}

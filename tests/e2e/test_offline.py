@@ -162,3 +162,40 @@ def _other_reason(seeded: Seeded) -> dict[str, Any]:
 async def test_s04_a_control_disabled_for_another_reason_stays_disabled(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _other_reason(seeded))
     assert out == {"busy_still_disabled": True, "busy_title": "busy"}
+
+
+def _timeout_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        row = page.locator("#act .row", has_text="Hang A6").first
+        expect(row).to_be_visible()
+        page.evaluate("NM.API_TIMING = { slow: 300, abort: 1500 }")
+        stuck: list[Any] = []
+        page.route("**/api/v1/items/*/done", lambda route: stuck.append(route))  # never answered
+        row.get_by_role("button", name="Complete").click()
+        expect(page.locator("#nm-slow")).to_have_text("Still working…")  # A6: slow note
+        toast = page.locator(".toast.show", has_text="taking too long")
+        expect(toast).to_be_visible()  # abort after the limit
+        out["slow_gone"] = page.locator("#nm-slow").count()
+        page.unroute("**/api/v1/items/*/done")
+        toast.get_by_role("button", name="Retry").click()
+        expect(page.locator(".toast.show", has_text="Completed")).to_be_visible()
+        out["done"] = page.evaluate(
+            "async (id) => (await (await fetch('/api/v1/items/' + id + '/view')).json()).item.done",
+            item_id,
+        )
+        browser.close()
+    return out
+
+
+async def test_a6_a_hanging_request_shows_still_working_then_aborts_with_retry(
+    seeded: Seeded,
+) -> None:
+    item = await seeded.svc.add_item(
+        title="Hang A6", is_task=True, due_at=datetime.now(UTC) - timedelta(days=1)
+    )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _timeout_flow(seeded, str(item.id)))
+    assert out == {"slow_gone": 0, "done": True}
