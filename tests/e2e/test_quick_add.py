@@ -39,7 +39,7 @@ def _json(page: Any, path: str) -> Any:
     return page.evaluate("async (p) => (await fetch(p)).json()", path)
 
 
-def _slow_creates(page: Any, seconds: float = 0.4) -> list[str]:
+def _slow_creates(page: Any, seconds: float = 1.0) -> list[str]:
     """Delay every create and record the request methods seen on the create URL."""
     seen: list[str] = []
 

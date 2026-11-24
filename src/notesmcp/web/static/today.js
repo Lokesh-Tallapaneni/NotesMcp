@@ -39,10 +39,29 @@
       '<text x="0" y="14" font-size="12" fill="var(--ink-3)">' + max + "</text>" + bars + "</svg>";
   }
 
+  /* The blocks keep the height they had last time (this tab), so a populated Today does not jump while it loads. */
+  var HEIGHT_KEY = "nm-today-heights", BLOCKS = ["act", "hold", "week", "proj", "chart", "stats", "recent", "snz", "pin"];
+  function reserveHeights() {
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(HEIGHT_KEY) || "{}");
+      BLOCKS.forEach(function (id) { if (saved[id]) $(id).style.minHeight = saved[id] + "px"; });
+    } catch (_) { /* no storage: the template's own minimum heights apply */ }
+  }
+  function rememberHeights() {
+    var seen = {};
+    BLOCKS.forEach(function (id) { seen[id] = Math.round($(id).getBoundingClientRect().height); });
+    try { sessionStorage.setItem(HEIGHT_KEY, JSON.stringify(seen)); } catch (_) { /* nothing to keep it in */ }
+  }
+  reserveHeights();
+
+  var ACT_PAGE = 8, actShown = ACT_PAGE, lastData = null;
+
   function render(d) {
+    lastData = d;
     $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     $("act-n").textContent = d.act_now.length + " item" + (d.act_now.length === 1 ? "" : "s");
-    $("act").innerHTML = d.act_now.length ? d.act_now.map(function (t) { return taskRow(t, true); }).join("") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.');
+    var actRows = d.act_now.slice(0, actShown);
+    $("act").innerHTML = d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.');
 
     var chain = d.holding_up.slice().reverse();
     if (chain.length > 1) {
@@ -86,7 +105,15 @@
     $("pin").innerHTML = d.pinned_notes.length ? d.pinned_notes.map(function (n) {
       return '<div class="row" style="min-height:44px"><div class="grow"><a class="title" href="/notes?note=' + n.id + '">' + NM.esc(n.title || "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
     }).join("") : empty("Pin a note to keep it here.");
+    BLOCKS.forEach(function (id) { $(id).style.minHeight = ""; });
+    rememberHeights();
   }
+
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest("#act-more") || !lastData) return;
+    actShown += ACT_PAGE;
+    render(lastData);
+  });
 
   function load() {
     return NM.api("/api/v1/today/view").then(render).catch(function (e) {
