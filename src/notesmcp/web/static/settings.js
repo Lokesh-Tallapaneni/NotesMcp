@@ -23,7 +23,10 @@
         return '<div class="panel" style="padding:14px;border:' + (on ? "2px solid var(--ink)" : "1px solid var(--line)") + '"' + (on ? ' aria-current="true"' : "") + '><b>' + (c[0] === "full" ? "Full" : c[1]) + (on ? ' <span class="pill">Active</span>' : "") + '</b><div class="meta" style="margin-top:4px">' + c[2] + "</div></div>";
       }).join("");
       var json = JSON.stringify(mcpMode === "http" ? d.http_config : d.stdio_config, null, 2);
-      pane.innerHTML = '<h2 class="h2" style="margin-bottom:8px">Tools agents can see</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">' + cards + '</div><p class="meta" style="margin:8px 0 20px">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each key can narrow it further on the Agents page.</p>' +
+      pane.innerHTML = '<section class="panel" id="connect-ai" style="padding:16px;margin-bottom:20px" aria-labelledby="h-connect"><h2 class="h2" id="h-connect" style="margin-bottom:4px">Connect an AI tool</h2><p class="meta" style="margin:0 0 12px">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it.</p><div style="display:flex;gap:8px;flex-wrap:wrap" role="group" aria-label="AI tool">' +
+        [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
+        '</div><div id="connect-out" aria-live="polite" style="margin-top:12px"></div></section>' +
+        '<h2 class="h2" style="margin-bottom:8px">Tools agents can see</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">' + cards + '</div><p class="meta" style="margin:8px 0 20px">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each key can narrow it further on the Agents page.</p>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>Add to Claude Desktop or Claude Code</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="' + (mcpMode === "http") + '">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="' + (mcpMode === "stdio") + '">Local (stdio)</button></div></div>' +
         '<pre class="panel mono" id="mcp-json" style="padding:14px;overflow:auto;font-size:13px;line-height:20px">' + NM.esc(json) + '</pre><div style="display:flex;gap:12px;align-items:center;margin-top:8px"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link" href="/settings?tab=keys">Create a key</a></div>';
     }).catch(fail);
@@ -153,6 +156,15 @@
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-tab]");
     if (t) { show(t.getAttribute("data-tab")); return; }
+    var cn = e.target.closest("[data-connect]");
+    if (cn) {
+      cn.disabled = true;
+      NM.api("/api/v1/settings/connect-ai", { body: { client: cn.getAttribute("data-connect") } }).then(function (r) {
+        $("connect-out").innerHTML = '<p style="margin:0 0 8px"><b>' + NM.esc(r.title) + "</b>: " + NM.esc(r.where) + '</p><pre class="panel mono" id="connect-text" style="padding:14px;overflow:auto;font-size:13px;line-height:20px;white-space:pre-wrap;word-break:break-all">' + NM.esc(r.text) + '</pre><div style="display:flex;gap:12px;align-items:center;margin-top:8px"><button type="button" class="btn" data-connect-copy>Copy</button><span class="meta">' + NM.esc(r.note) + "</span></div>";
+      }).catch(fail).then(function () { cn.disabled = false; });
+      return;
+    }
+    if (e.target.closest("[data-connect-copy]")) { NM.copyText($("connect-text").textContent, "Copied"); return; }
     var r = e.target.closest("[data-revoke]");
     if (r) { confirmRevoke(r.getAttribute("data-label"), r.getAttribute("data-revoke")); return; }
     var dlg = $("revoke-dialog");

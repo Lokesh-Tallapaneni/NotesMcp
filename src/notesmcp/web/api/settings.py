@@ -19,6 +19,7 @@ from notesmcp.credentials.schema import CredentialSchema
 from notesmcp.security.scope import KINDS, require_scope
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
+from notesmcp.services import connect
 from notesmcp.services import sources as source_service
 from notesmcp.services.settings import (
     ENV_ROTATION_MESSAGE,
@@ -205,6 +206,35 @@ async def settings_mcp(request: Request, svc: _Agg) -> dict[str, Any]:
         "stdio_config": {
             "mcpServers": {"notesmcp": {"command": "uv", "args": ["run", "notesmcp"]}}
         },
+    }
+
+
+@router.get("/connect-ai")
+async def settings_connect_ai_clients() -> dict[str, Any]:
+    """The AI tools the Connect wizard knows how to set up."""
+    return {"clients": [{"id": c.id, "title": c.title, "where": c.where} for c in connect.CLIENTS]}
+
+
+@router.post("/connect-ai")
+async def settings_connect_ai(
+    request: Request, svc: _Agg, client: Annotated[str, Body(embed=True)]
+) -> dict[str, Any]:
+    """Create a key for one AI tool; the setup text carries it, shown once."""
+    chosen = connect.client_for(client)
+    if chosen is None:
+        raise ValidationError(field="client", reason="unknown client")
+    minted = await key_service.mint(
+        svc, label=connect.label_for(chosen), scope="write", expires_at=None, kind="agent"
+    )
+    base = str(request.base_url).rstrip("/")
+    return {
+        "client": chosen.id,
+        "title": chosen.title,
+        "where": chosen.where,
+        "format": chosen.format,
+        "text": connect.snippet(chosen, base, minted.token),
+        "key_prefix": minted.prefix,
+        "note": "Shown once. Its changes appear in Inbox and Activity for you to Keep or Undo.",
     }
 
 
