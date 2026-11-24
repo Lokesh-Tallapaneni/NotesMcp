@@ -119,11 +119,13 @@
 
   function complete(id, b) {
     b.disabled = true;
-    NM.api("/api/v1/items/" + id + "/done", { body: {} }).then(function () {
-      NM.toast("Completed", function () { NM.api("/api/v1/items/" + id + "/undone", { body: {} }).then(load); });
+    NM.itemActions.run("done", [id]).then(function (res) {
+      if (!res.ok.length) b.disabled = false;
+      NM.itemActions.report(res, load, { retry: function () { complete(id, b); } });
       load(); NM.refreshNav();
-    }).catch(function (err) { b.disabled = false; NM.reportError(err, function () { complete(id, b); }); });
+    });
   }
+
 
   var capture = NM.quickAdd.session();
   $("capture").addEventListener("submit", function (e) {
@@ -134,7 +136,7 @@
     capture.submit(input.value).then(function (it) {
       if (!it) return;
       input.value = "";
-      NM.toast('Captured "' + it.title + '"', function () { NM.api("/api/v1/items/" + it.id + "/archive", { body: {} }).then(load); });
+      NM.toast('Captured "' + it.title + '"', function () { NM.itemActions.run("archive", [it.id]).then(load); });
       load(); NM.refreshNav();
     }).catch(function (err) { NM.reportError(err, function () { form.requestSubmit(); }); })
       .then(function () { NM.quickAdd.busyUi(form, input, false); });

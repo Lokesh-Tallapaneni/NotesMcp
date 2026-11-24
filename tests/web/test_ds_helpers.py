@@ -357,12 +357,12 @@ def test_an_empty_bulk_selection_does_nothing() -> None:
 
 
 @pytest.mark.parametrize("name", ["tasks.js", "lists.js", "misc.js"])
-def test_bulk_actions_go_through_the_limited_runner(name: str) -> None:
+def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
     text = (DS.parent / name).read_text(encoding="utf-8")
-    assert "NM.eachLimited(" in text and "allSettled" not in text
+    assert "NM.itemActions." in text and "allSettled" not in text
     assert "Promise.all(ids.map" not in text
 
 
 def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
-    tasks = (DS.parent / "tasks.js").read_text(encoding="utf-8")
-    assert "NM.eachLimited(res.ok," in tasks and "Promise.all(ids.map" not in tasks
+    actions = (DS.parent / "itemactions.js").read_text(encoding="utf-8")
+    assert "NM.eachLimited(res.ok," in actions and "Promise.all(ids.map" not in actions

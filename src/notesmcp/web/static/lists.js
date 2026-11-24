@@ -115,10 +115,10 @@
     if (e.target.closest("[data-clear-picked]")) { state.picked = {}; render(); return; }
     if (e.target.closest("[data-restore-picked]")) {
       var ids = pickedIds();
-      NM.eachLimited(ids, function (id) { return NM.api("/api/v1/items/" + id + "/restore", { body: {} }); }).then(function (res) {
+      NM.itemActions.run("restore", ids).then(function (res) {
         state.picked = {};
         res.failed.forEach(function (f) { state.picked[f.id] = true; });
-        NM.toast("Restored " + res.ok.length + (res.ok.length === 1 ? " item" : " items") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ") and stay selected" : ""));
+        NM.itemActions.report(res, load, { countLabel: true, keepSelectedNote: true });
         load(); NM.refreshNav();
       });
       return;
@@ -126,9 +126,11 @@
     var b = e.target.closest("[data-restore]");
     if (!b) return;
     b.disabled = true;
-    NM.api("/api/v1/items/" + b.getAttribute("data-restore") + "/restore", { body: {} }).then(function () {
-      NM.toast("Restored"); load(); NM.refreshNav();
-    }).catch(function (err) { b.disabled = false; NM.toast(err.message); });
+    NM.itemActions.run("restore", [b.getAttribute("data-restore")]).then(function (res) {
+      if (!res.ok.length) b.disabled = false;
+      NM.itemActions.report(res, load);
+      load(); NM.refreshNav();
+    });
   });
   load();
   var refresh = NM.live(load, 60000);

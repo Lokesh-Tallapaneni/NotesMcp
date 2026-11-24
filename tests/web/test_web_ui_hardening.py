@@ -229,3 +229,19 @@ def test_only_itemactions_talks_to_the_snooze_endpoints() -> None:
         if re.search(r"snooze[^\n]{0,200}Date\.now\(\) \+ 60000", text):
             offenders.append(js.name + ":one-minute")
     assert offenders == []
+
+
+def test_only_itemactions_calls_complete_archive_and_copy_endpoints() -> None:
+    """B9: Complete, Reopen, Archive, Restore use NM.itemActions; copying uses NM.copyText."""
+    offenders = []
+    for js in sorted(STATIC.glob("*.js")):
+        if js.name in ("itemactions.js", "app.js"):
+            continue
+        text = js.read_text(encoding="utf-8")
+        if re.search(
+            r"""items/["'] \+ [\w.()\[\]"']+ \+ ["']/(done|undone|archive|restore)["']""", text
+        ):
+            offenders.append(f"{js.name}: direct call")
+        if js.name != "settings.js" and "navigator.clipboard" in text:
+            offenders.append(f"{js.name}: clipboard")
+    assert offenders == []

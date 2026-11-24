@@ -62,4 +62,48 @@
       });
     });
   };
+
+  /* Complete, Reopen, Archive and Restore: one call per id (at most four at once) and the call that reverses it. */
+  var KINDS = {
+    done: { path: "/done", back: "/undone", past: "Completed" },
+    undone: { path: "/undone", back: "/done", past: "Reopened" },
+    archive: { path: "/archive", back: "/restore", past: "Archived" },
+    restore: { path: "/restore", back: "/archive", past: "Restored" },
+  };
+  actions.KINDS = KINDS;
+
+  /* Resolves { kind, ok: [ids], failed: [{id, error}], undo } like snooze(); undo reverses only what changed. */
+  actions.run = function (kind, ids) {
+    var spec = KINDS[kind];
+    return NM.eachLimited(ids, function (id) {
+      return NM.api("/api/v1/items/" + id + spec.path, { body: {} });
+    }).then(function (res) {
+      var undo = res.ok.length ? function () {
+        return NM.eachLimited(res.ok, function (id) { return NM.api("/api/v1/items/" + id + spec.back, { body: {} }); });
+      } : null;
+      return { kind: kind, ok: res.ok, failed: res.failed, undo: undo };
+    });
+  };
+
+  /* The toast for a run() result: "Completed" or "Completed 3 tasks" (countLabel), failures named, Undo only
+     for what changed, Retry when nothing went through and trying again can help. reload() runs after Undo. */
+  actions.report = function (res, reload, opts) {
+    opts = opts || {};
+    var past = KINDS[res.kind].past, n = res.ok.length, bad = res.failed.length;
+    if (!n) { if (bad) NM.reportError(res.failed[0].error, opts.retry); return; }
+    var text = past + (opts.countLabel || n > 1 ? " " + n + " task" + (n === 1 ? "" : "s") : "") +
+      (bad ? "; " + bad + " failed (" + res.failed[0].error.message + ")." + (opts.keepSelectedNote ? " They are still selected." : "") : "");
+    NM.toast(text, function () {
+      res.undo().then(function (u) {
+        if (u.failed.length) NM.toast("Could not undo " + u.failed.length + " of " + n + ": " + u.failed[0].error.message);
+        return reload();
+      });
+    });
+  };
+
+  /* Copy text and say so; one place for the clipboard rules and the message when it is unavailable. */
+  NM.copyText = function (text, done) {
+    return (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("Clipboard is not available here")))
+      .then(function () { NM.toast(done || "Copied"); }, function (err) { NM.toast(err.message); });
+  };
 })();

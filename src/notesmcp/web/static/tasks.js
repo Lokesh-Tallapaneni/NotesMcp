@@ -229,20 +229,13 @@
 
   function act(kind, ids, until) {
     if (kind === "snooze") return snoozeTasks(ids, until);
-    return NM.eachLimited(ids, function (id) {
-      if (kind === "done") return NM.api("/api/v1/items/" + id + "/done", { body: {} });
-      return NM.api("/api/v1/items/" + id + "/archive", { body: {} });
-    }).then(function (res) {
-      var ok = res.ok.length, failed = res.failed;
-      var verb = { done: "Completed", archive: "Archived" }[kind];
-      var back = { done: "/undone", archive: "/restore" }[kind], undo = null;
-      // Undo only what was changed: a failed id was never completed or archived.
-      if (ok && back) undo = function () { NM.eachLimited(res.ok, function (id) { return NM.api("/api/v1/items/" + id + back, { body: {} }); }).then(function (u) { if (u.failed.length) NM.toast("Could not undo " + u.failed.length + " of " + res.ok.length + ": " + u.failed[0].error.message); return load(); }); };
-      NM.toast(verb + " " + ok + " task" + (ok === 1 ? "" : "s") + (failed.length ? "; " + failed.length + " failed (" + failed[0].error.message + "). They are still selected." : ""), undo);
-      state.sel = new Set(failed.map(function (f) { return f.id; }));
+    return NM.itemActions.run(kind, ids).then(function (res) {
+      NM.itemActions.report(res, load, { countLabel: true, keepSelectedNote: true, retry: function () { act(kind, ids); } });
+      state.sel = new Set(res.failed.map(function (f) { return f.id; }));
       return load().then(NM.refreshNav);
     });
   }
+
 
   document.addEventListener("click", function (e) {
     if (e.target.id === "clear-filters") {
@@ -358,7 +351,7 @@
       if (kind === "open") location.href = "/item/" + id;
       else if (kind === "snooze") NM.pickSnooze(anchor || document.body).then(function (c) { if (c) act("snooze", [id], c.until); });
       else if (kind === "link") {
-        (navigator.clipboard ? navigator.clipboard.writeText(location.origin + "/item/" + id) : Promise.reject(new Error("Clipboard is not available here"))).then(function () { NM.toast("Link copied"); }).catch(function (err) { NM.toast(err.message); });
+        NM.copyText(location.origin + "/item/" + id, "Link copied");
       } else act(kind, [id]);
     });
   }

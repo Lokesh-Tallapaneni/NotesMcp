@@ -143,3 +143,70 @@ return { first: toasts[0].text, hasUndo: toasts[0].undo, reloads: reloads, refus
 """)
     assert "1 failed (read only)" in out["first"] and out["hasUndo"] is True
     assert out["reloads"] == 1 and out["refused"] == "read only" and out["refusedUndo"] is False
+
+
+# --- B9 / B7: Complete, Reopen, Archive, Restore and Copy share one implementation -------------------
+
+
+def test_b9_run_calls_each_endpoint_and_undo_reverses_only_what_changed() -> None:
+    out = run("""
+server.refuse = {};
+NM.api = function (path) {
+  server.calls.push({ path: path });
+  if (path.indexOf("/b/archive") >= 0) return Promise.reject(new Error("read only"));
+  return Promise.resolve({});
+};
+var r = await NM.itemActions.run("archive", ["a", "b", "c"]);
+server.calls.length = 0;
+await r.undo();
+return { ok: r.ok.slice().sort(), failed: r.failed.map(function (f) { return f.id; }), back: paths().sort() };
+""")
+    assert out["ok"] == ["a", "c"] and out["failed"] == ["b"]
+    assert out["back"] == ["a/restore", "c/restore"]
+
+
+def test_b9_every_kind_has_a_reverse() -> None:
+    out = run("""
+var k = NM.itemActions.KINDS, back = {};
+Object.keys(k).forEach(function (n) { back[n] = k[n].back; });
+return back;
+""")
+    assert out == {
+        "done": "/undone",
+        "undone": "/done",
+        "archive": "/restore",
+        "restore": "/archive",
+    }
+
+
+def test_b9_report_names_count_failures_and_offers_undo_only_for_changes() -> None:
+    out = run("""
+var toasts = [];
+NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
+NM.reportError = function (err) { toasts.push({ error: err.message }); };
+NM.api = function () { return Promise.resolve({}); };
+var r = await NM.itemActions.run("done", ["a"]);
+NM.itemActions.report(r, function () {});
+NM.itemActions.report(r, function () {}, { countLabel: true });
+server.refuse = {};
+NM.api = function () { return Promise.reject(Object.assign(new Error("nope"), { status: 400 })); };
+var bad = await NM.itemActions.run("done", ["x"]);
+NM.itemActions.report(bad, function () {});
+return toasts;
+""")
+    assert out[0] == {"text": "Completed", "undo": True}
+    assert out[1] == {"text": "Completed 1 task", "undo": True}
+    assert out[2] == {"error": "nope"}
+
+
+def test_b9_copy_text_toasts_the_message_or_the_reason() -> None:
+    out = run("""
+var toasts = [];
+NM.toast = function (text) { toasts.push(text); };
+navigator = { clipboard: { writeText: function () { return Promise.resolve(); } } };
+await NM.copyText("x", "Link copied");
+navigator = {};
+await NM.copyText("x", "Link copied");
+return toasts;
+""")
+    assert out == ["Link copied", "Clipboard is not available here"]

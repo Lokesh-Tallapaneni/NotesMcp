@@ -294,7 +294,11 @@
     var b = e.target.closest("[data-done]");
     if (!b) return;
     b.disabled = true;
-    NM.api("/api/v1/items/" + b.getAttribute("data-done") + "/done", { body: {} }).then(function () { NM.toast("Completed"); loadInbox(); NM.refreshNav(); }).catch(function (err) { b.disabled = false; fail(err); });
+    NM.itemActions.run("done", [b.getAttribute("data-done")]).then(function (res) {
+      if (!res.ok.length) { b.disabled = false; fail(res.failed[0].error); return; }
+      NM.itemActions.report(res, loadInbox);
+      loadInbox(); NM.refreshNav();
+    });
   });
   document.addEventListener("keydown", function (e) {
     if (!document.querySelector('[aria-label="Inbox filters"]') || e.metaKey || e.ctrlKey || e.altKey) return;

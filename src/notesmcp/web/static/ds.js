@@ -763,7 +763,7 @@
         .then(function (item) {
           dlg.close();
           NM.toast('Created "' + item.title + '"', function () {
-            NM.api("/api/v1/items/" + item.id + "/archive", { method: "POST", body: {} }).then(NM.refreshNav);
+            NM.itemActions.run("archive", [item.id]).then(NM.refreshNav);
           });
           NM.refreshNav();
           document.dispatchEvent(new CustomEvent("nm:changed"));

@@ -225,7 +225,7 @@
   document.addEventListener("click", function (e) {
     if (e.target.closest("[data-copy-request]")) {
       var text = $("no-access").getAttribute("data-request");
-      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error("Clipboard is not available here"))).then(function () { NM.toast("Access request copied"); }).catch(function (err) { NM.toast(err.message); });
+      NM.copyText(text, "Access request copied");
       return;
     }
     var btn = e.target.closest("#due-btn");
@@ -253,12 +253,12 @@
         });
         return;
       }
-      var call = NM.api("/api/v1/items/" + id + "/" + kind, { body: {} });
-      call.then(function () {
-        var undo = kind === "done" ? function () { NM.api("/api/v1/items/" + id + "/undone", { body: {} }).then(load); } : kind === "archive" ? function () { NM.api("/api/v1/items/" + id + "/restore", { body: {} }).then(load); } : null;
-        NM.toast({ done: "Completed", undone: "Reopened", snooze: "Snoozed to tomorrow 9:00", archive: "Archived", restore: "Restored" }[kind], undo);
-        load(); NM.refreshNav();
-      }).catch(function (err) { NM.reportError(err, function () { a.click(); }); });
+      if (NM.itemActions.KINDS[kind]) {
+        NM.itemActions.run(kind, [id]).then(function (res) {
+          NM.itemActions.report(res, load, { retry: function () { a.click(); } });
+          load(); NM.refreshNav();
+        });
+      }
       return;
     }
     var mk = e.target.closest("[data-create-title]");

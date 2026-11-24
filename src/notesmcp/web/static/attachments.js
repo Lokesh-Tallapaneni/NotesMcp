@@ -96,7 +96,7 @@
     if (g) { view.i = parseInt(g.getAttribute("data-v-go"), 10); view.zoom = 1; paint(); return; }
     if (t.closest("[data-v-copy]")) {
       var url = location.origin + list[view.i].url;
-      (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject(new Error("Clipboard is not available here"))).then(function () { NM.toast("Link copied"); }).catch(function (err) { NM.toast(err.message); });
+      NM.copyText(url, "Link copied");
     }
   });
 
