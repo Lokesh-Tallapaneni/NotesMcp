@@ -90,6 +90,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Write a consistent online copy of the database to DEST (a new file), then exit.",
     )
     mode.add_argument(
+        "--reset-password",
+        action="store_true",
+        help="Clear the sign-in password so the master key signs in again, then exit.",
+    )
+    mode.add_argument(
         "--reindex",
         action="store_true",
         help="Rebuild and optimize the full-text search index, then exit.",
@@ -126,6 +131,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     elif args.backup:
         _run_with_cache(lambda cache: cache.backup_to(Path(args.backup)))
         print(f"backup written to {args.backup}")
+    elif args.reset_password:
+        _run_with_cache(_clear_password)
+        print("sign-in password cleared; the master key signs in again")
     elif args.reindex:
         _run_with_cache(_reindex)
         print("search index rebuilt")
@@ -299,6 +307,12 @@ def _run_with_cache(action: Callable[[Any], Awaitable[None]]) -> None:
             await cache.close()
 
     asyncio.run(_go())
+
+
+async def _clear_password(cache: Any) -> None:
+    from notesmcp.security.settings_store import AppSettingsStore
+
+    await AppSettingsStore(cache=cache).set_password_hash(None)
 
 
 # --- key minting ------------------------------------------------------------

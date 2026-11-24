@@ -49,14 +49,21 @@
 
   /* ---------------- access ---------------- */
   function access() {
-    return NM.api("/api/v1/settings/security").then(function (c) {
+    return Promise.all([NM.api("/api/v1/settings/security"), NM.api("/api/v1/settings/sign-in-password")]).then(function (r) {
+      var c = r[0], pw = r[1];
       pane.innerHTML = '<form id="access-form" class="panel" style="padding:16px">' +
         field("Allowed origins (one per line)", '<textarea class="field" name="origins" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_origins.join("\n")) + "</textarea>", "Browser origins allowed to call the API. Empty allows same-origin only.") +
         field("Allowed IPs or CIDRs (one per line)", '<textarea class="field" name="ips" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_ips.join("\n")) + "</textarea>", "Empty allows every address.") +
         '<label style="display:flex;gap:8px;margin-bottom:8px"><input type="checkbox" name="master"' + (c.require_master_key_for_dashboard ? " checked" : "") + "> Require the master key to open the dashboard</label>" +
         '<label style="display:flex;gap:8px;margin-bottom:12px"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> Trust X-Forwarded-For from a proxy on this machine</label>" +
         '<button class="btn primary" type="submit">Save</button></form>' +
-        '<div class="panel" style="padding:16px;margin-top:12px"><b>Signed-in browsers</b><p class="meta" style="margin:6px 0 12px">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>';
+        '<div class="panel" style="padding:16px;margin-top:12px"><b>Signed-in browsers</b><p class="meta" style="margin:6px 0 12px">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>' +
+        '<form id="password-form" class="panel" style="padding:16px;margin-top:12px"><b>Sign-in password</b>' +
+        '<p class="meta" style="margin:6px 0 12px">' + (pw.set ? "A password is set: it is what you type to sign in, and the master key no longer signs in here." : "Not set: you sign in with the master key. Choose a password you can remember; the master key keeps encrypting your source credentials.") + " Forgot it? On the computer that runs NotesMCP, run <span class=\"mono\">notesmcp --reset-password</span>.</p>" +
+        (pw.set ? field("Current password", '<input class="field" name="current" type="password" autocomplete="current-password">') : "") +
+        field("New password", '<input class="field" name="new_password" type="password" autocomplete="new-password" minlength="10">', "At least 10 characters, and not the master key.") +
+        field("Repeat the new password", '<input class="field" name="confirm" type="password" autocomplete="new-password">') +
+        '<button class="btn primary" type="submit">' + (pw.set ? "Change password" : "Set password") + "</button></form>";
     }).catch(fail);
   }
 
@@ -186,6 +193,10 @@
     } else if (f.id === "mint-form") {
       var days = f.elements.days.value ? parseInt(f.elements.days.value, 10) : null;
       NM.api("/api/v1/settings/api-keys", { body: { label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days } }).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);
+    } else if (f.id === "password-form") {
+      var current = f.elements.current ? f.elements.current.value : "";
+      NM.api("/api/v1/settings/sign-in-password", { body: { current: current, new_password: f.elements.new_password.value, confirm: f.elements.confirm.value } })
+        .then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
     } else if (f.id === "master-form") {
       NM.api("/api/v1/settings/master-key", { body: { current: f.elements.current.value, new_key: f.elements.new_key.value, confirm: f.elements.confirm.value } }).then(function () { location.href = "/settings/login?next=/settings"; }).catch(fail);
     }

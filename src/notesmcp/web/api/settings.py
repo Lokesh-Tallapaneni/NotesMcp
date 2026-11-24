@@ -22,8 +22,10 @@ from notesmcp.services import api_keys as key_service
 from notesmcp.services import sources as source_service
 from notesmcp.services.settings import (
     ENV_ROTATION_MESSAGE,
+    PasswordRefused,
     RotationRefused,
     build_security_settings,
+    check_new_password,
     rotate_master_key,
 )
 from notesmcp.web import state as app_state
@@ -318,6 +320,41 @@ async def settings_sessions_revoke(request: Request) -> dict[str, Any]:
 
     await revoke_sessions(request)
     return {"ok": True}
+
+
+# --- sign-in password ---------------------------------------------------------------------------
+
+
+@router.get("/sign-in-password")
+async def settings_password_state(request: Request) -> dict[str, Any]:
+    """Whether a sign-in password is set (the master key signs in until one is)."""
+    store = app_state.settings_store(request)
+    return {"set": store is not None and await store.password_hash() is not None}
+
+
+@router.post("/sign-in-password")
+async def settings_password_set(
+    request: Request,
+    current: Annotated[str, Body("", embed=True)],
+    new_password: Annotated[str, Body(embed=True)],
+    confirm: Annotated[str, Body(embed=True)],
+) -> dict[str, Any]:
+    """Set or change the sign-in password. Every browser is signed out afterwards."""
+    store = app_state.settings_store(request)
+    if store is None:
+        raise ConfigError("Access settings are unavailable in this configuration.")
+    try:
+        encoded = check_new_password(
+            existing_hash=await store.password_hash(),
+            current=current,
+            new_password=new_password,
+            confirm=confirm,
+            master_key=_current_master_key(request),
+        )
+    except PasswordRefused as refused:
+        raise ValidationError(field=refused.field, reason=refused.reason) from refused
+    await store.set_password_hash(encoded)
+    return {"ok": True, "relogin": True}
 
 
 # --- master key -------------------------------------------------------------------------------

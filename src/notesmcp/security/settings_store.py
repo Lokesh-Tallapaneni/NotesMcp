@@ -27,6 +27,7 @@ _ACCESS_KEYS = (
     "trust_proxy_headers",
 )
 _EPOCH_KEY = "session_epoch"
+_PASSWORD_KEY = "sign_in_password_hash"
 # Names this server to clients (the phone keeps its outbox only for the same instance).
 _INSTANCE_KEY = "instance_id"
 
@@ -87,6 +88,29 @@ class AppSettingsStore:
                 row = await cur.fetchone()
         self._snapshot = None
         return int(row[0]) if row else 0
+
+    async def password_hash(self) -> str | None:
+        """The stored sign-in password hash, or None while the master key signs in."""
+        async with (
+            self._cache.connect() as conn,
+            conn.execute("SELECT value FROM app_settings WHERE key = ?", (_PASSWORD_KEY,)) as cur,
+        ):
+            row = await cur.fetchone()
+        return str(row[0]) if row and row[0] else None
+
+    async def set_password_hash(self, encoded: str | None) -> None:
+        """Store (or, with None, clear) the sign-in password hash and sign every browser out."""
+        async with self._cache.connect() as conn:
+            if encoded is None:
+                await conn.execute("DELETE FROM app_settings WHERE key = ?", (_PASSWORD_KEY,))
+            else:
+                await conn.execute(
+                    "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+                    "updated_at = excluded.updated_at",
+                    (_PASSWORD_KEY, encoded, datetime.now(UTC).isoformat()),
+                )
+        await self.bump_session_epoch()
 
     async def instance_id(self) -> str:
         """This server's random id, made on first use and kept in the database for good."""

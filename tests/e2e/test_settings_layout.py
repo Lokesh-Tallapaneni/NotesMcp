@@ -170,7 +170,7 @@ def _login_page_audit(server: Server) -> dict[str, object]:
                     viewport={"width": width, "height": 800}, color_scheme=scheme
                 ).new_page()
                 page.goto(f"{server.base_url}/settings/login")
-                page.get_by_label("Passphrase").wait_for()
+                page.get_by_label("Master key").wait_for()
                 found = page.evaluate(TYPE_JS)
                 bad_sizes = [s for s in found["sizes"] if float(s) not in ALLOWED_SIZES]
                 bad_fonts = [f for f in found["families"] if f not in ALLOWED_FAMILIES]
@@ -181,7 +181,7 @@ def _login_page_audit(server: Server) -> dict[str, object]:
                     "fits": bool(
                         page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                     ),
-                    "labelled": page.get_by_label("Passphrase").count() == 1,
+                    "labelled": page.get_by_label("Master key").count() == 1,
                 }
         browser.close()
     return out

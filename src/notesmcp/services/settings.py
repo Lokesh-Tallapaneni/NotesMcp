@@ -22,6 +22,37 @@ ENV_ROTATION_MESSAGE = (
 )
 
 
+class PasswordRefused(Exception):
+    """A sign-in password change that must not proceed; ``field`` names the form field."""
+
+    def __init__(self, field: str, reason: str) -> None:
+        super().__init__(reason)
+        self.field = field
+        self.reason = reason
+
+
+def check_new_password(
+    *,
+    existing_hash: str | None,
+    current: str,
+    new_password: str,
+    confirm: str,
+    master_key: str | None,
+) -> str:
+    """Validate a set/change request and return the hash to store."""
+    from notesmcp.security.password import MIN_LENGTH, hash_password, verify_password
+
+    if existing_hash is not None and not verify_password(current, existing_hash):
+        raise PasswordRefused("current", "the current password did not match")
+    if len(new_password) < MIN_LENGTH:
+        raise PasswordRefused("new_password", f"use at least {MIN_LENGTH} characters")
+    if master_key and hmac.compare_digest(new_password.encode(), master_key.encode()):
+        raise PasswordRefused("new_password", "must differ from the master key")
+    if new_password != confirm:
+        raise PasswordRefused("confirm", "does not match the new password")
+    return hash_password(new_password)
+
+
 class RotationRefused(Exception):
     """A master-key rotation request that must not proceed; ``kind`` says why."""
 

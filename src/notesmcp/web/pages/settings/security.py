@@ -29,6 +29,7 @@ from notesmcp.security.middleware import (
     resolve_master_key,
     session_epoch,
 )
+from notesmcp.security.password import verify_password
 from notesmcp.security.scope import current_actor
 from notesmcp.security.session import (
     COOKIE_NAME,
@@ -257,9 +258,17 @@ def settings_error(request: Request, msg: str, *, status_code: int = 400) -> Res
 _error = settings_error
 
 
+def _key_file_hint(request: Request) -> str:
+    """The master key file path, for a caller on this machine only."""
+    if not _login_is_loopback(request):
+        return ""
+    return str(getattr(app_state.master_key(request), "path", "") or "")
+
+
 @router.get("/settings/login", exclude_middleware=["ratelimit"])
 async def login_get(request: Request) -> Any:
     next_path = _safe_next_path(request.query_params.get("next"))
+    store = app_state.settings_store(request)
     return app_state.templates(request).TemplateResponse(
         "settings/login.html",
         {
@@ -267,6 +276,8 @@ async def login_get(request: Request) -> Any:
             "next_path": next_path,
             "error": None,
             "signed_out": request.query_params.get("signed_out") == "1",
+            "password_set": store is not None and await store.password_hash() is not None,
+            "key_file": _key_file_hint(request),
         },
     )
 
@@ -291,22 +302,37 @@ async def login_post(request: Request) -> Any:
                     "request": request,
                     "next_path": next_path,
                     "error": "Too many attempts — try again shortly.",
+                    "password_set": False,
+                    "key_file": "",
                 },
                 status_code=429,
                 headers={"Retry-After": str(int(remaining) + 1)},
             )
     mk = _current_master_key(request)
-    # Constant-time compare — even a personal deploy shouldn't leak
-    # per-character timing on the passphrase field.
-    if not mk or not hmac.compare_digest(
-        (attempted or "").encode("utf-8"),
-        (mk or "").encode("utf-8"),
-    ):
+    store = app_state.settings_store(request)
+    password_hash = await store.password_hash() if store is not None else None
+    # With a sign-in password set, that is the only secret the page takes; until then, the master
+    # key. Both checks are constant-time so the field leaks nothing per character.
+    if password_hash is not None:
+        accepted = bool(mk) and verify_password(attempted or "", password_hash)
+    else:
+        accepted = bool(mk) and hmac.compare_digest(
+            (attempted or "").encode("utf-8"), (mk or "").encode("utf-8")
+        )
+    if not accepted:
         if throttled_client:
             _login_record_failure(ip, _time.monotonic())
         return templates.TemplateResponse(
             "settings/login.html",
-            {"request": request, "next_path": next_path, "error": "Invalid passphrase."},
+            {
+                "request": request,
+                "next_path": next_path,
+                "error": "Invalid password."
+                if password_hash is not None
+                else "Invalid passphrase.",
+                "password_set": password_hash is not None,
+                "key_file": _key_file_hint(request),
+            },
             status_code=401,
         )
     if throttled_client:
