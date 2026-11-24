@@ -15,7 +15,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   .t-chk{display:none}
   #save-view{display:none}
   body.v3 .task input[type="checkbox"]{display:none}
-  dialog.sheet[open]{display:block;position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:100%;border-radius:16px 16px 0 0;animation:sheet-in 200ms cubic-bezier(.32,.72,0,1)}
+  dialog.sheet[open]{display:block;position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:100%;border-radius:16px 16px 0 0;animation:sheet-in var(--t-base) var(--ease-sheet)}
 }
 @media (min-width:861px){dialog.sheet{display:none!important}}
 @keyframes sheet-in{from{transform:translateY(100%)}to{transform:none}}
