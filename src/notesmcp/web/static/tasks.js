@@ -219,19 +219,26 @@
     });
   }
 
+  function snoozeTasks(ids, until) {
+    return NM.itemActions.snooze(ids, until).then(function (res) {
+      NM.itemActions.reportSnooze(res, until, load, true);
+      state.sel = new Set(res.failed.map(function (f) { return f.id; }));
+      return load().then(NM.refreshNav);
+    });
+  }
+
   function act(kind, ids, until) {
+    if (kind === "snooze") return snoozeTasks(ids, until);
     return NM.eachLimited(ids, function (id) {
       if (kind === "done") return NM.api("/api/v1/items/" + id + "/done", { body: {} });
-      if (kind === "snooze") return NM.api("/api/v1/items/" + id + "/snooze", { body: { until: until.toISOString() } });
       return NM.api("/api/v1/items/" + id + "/archive", { body: {} });
     }).then(function (res) {
       var ok = res.ok.length, failed = res.failed;
-      var verb = { done: "Completed", snooze: "Snoozed", archive: "Archived" }[kind];
-      var when = kind === "snooze" ? " until " + NM.snoozeLabel(until) : "";
+      var verb = { done: "Completed", archive: "Archived" }[kind];
       var back = { done: "/undone", archive: "/restore" }[kind], undo = null;
       // Undo only what was changed: a failed id was never completed or archived.
       if (ok && back) undo = function () { NM.eachLimited(res.ok, function (id) { return NM.api("/api/v1/items/" + id + back, { body: {} }); }).then(function (u) { if (u.failed.length) NM.toast("Could not undo " + u.failed.length + " of " + res.ok.length + ": " + u.failed[0].error.message); return load(); }); };
-      NM.toast(verb + " " + ok + " task" + (ok === 1 ? "" : "s") + when + (failed.length ? "; " + failed.length + " failed (" + failed[0].error.message + "). They are still selected." : ""), undo);
+      NM.toast(verb + " " + ok + " task" + (ok === 1 ? "" : "s") + (failed.length ? "; " + failed.length + " failed (" + failed[0].error.message + "). They are still selected." : ""), undo);
       state.sel = new Set(failed.map(function (f) { return f.id; }));
       return load().then(NM.refreshNav);
     });

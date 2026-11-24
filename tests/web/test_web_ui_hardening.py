@@ -215,3 +215,17 @@ def test_the_peeked_task_row_is_marked_current_not_selected_without_a_role() -> 
     assert "aria-current=\"' + (state.focus === t.id)" in tasks
     assert "aria-selected=\"' + (state.focus" not in tasks
     assert '.task[aria-current="true"]' in _text(STATIC / "ds.css")
+
+
+def test_only_itemactions_talks_to_the_snooze_endpoints() -> None:
+    """A3: pages snooze through NM.itemActions; nothing fakes an Undo with a one-minute snooze."""
+    offenders = []
+    for js in sorted(STATIC.glob("*.js")):
+        if js.name in ("itemactions.js", "app.js"):  # app.js is the retired legacy script
+            continue
+        text = js.read_text(encoding="utf-8")
+        if "/snooze" in text and "api/v1/items" in text and re.search(r'"/snooze"|/snooze"', text):
+            offenders.append(js.name)
+        if re.search(r"snooze[^\n]{0,200}Date\.now\(\) \+ 60000", text):
+            offenders.append(js.name + ":one-minute")
+    assert offenders == []

@@ -103,19 +103,17 @@
     if (kind === "snooze") {
       NM.pickSnooze(b).then(function (c) {
         if (!c) return;
-        NM.api("/api/v1/items/" + id + "/snooze", { body: { until: c.until.toISOString() } }).then(function () {
-          NM.toast("Snoozed until " + NM.snoozeLabel(c.until), function () { NM.api("/api/v1/items/" + id + "/snooze", { body: { until: new Date(Date.now() + 60000).toISOString() } }).then(load); });
+        NM.itemActions.snooze([id], c.until).then(function (res) {
+          NM.itemActions.reportSnooze(res, c.until, load);
           load(); NM.refreshNav();
-        }).catch(function (err) { NM.toast(err.message); });
+        });
       });
       return;
     }
     b.disabled = true;
     var call = NM.api("/api/v1/items/" + id + "/done", { body: {} });
     call.then(function () {
-      NM.toast("Completed", function () {
-        (kind === "done" ? NM.api("/api/v1/items/" + id + "/undone", { body: {} }) : NM.api("/api/v1/items/" + id + "/snooze", { body: { until: new Date(Date.now() + 60000).toISOString() } })).then(load);
-      });
+      NM.toast("Completed", function () { NM.api("/api/v1/items/" + id + "/undone", { body: {} }).then(load); });
       load(); NM.refreshNav();
     }).catch(function (err) { b.disabled = false; NM.toast(err.message); });
   });

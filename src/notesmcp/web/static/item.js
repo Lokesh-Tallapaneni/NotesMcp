@@ -225,7 +225,11 @@
       if (kind === "snooze") {
         NM.pickSnooze(a).then(function (c) {
           if (!c) return;
-          NM.api("/api/v1/items/" + id + "/snooze", { body: { until: c.until.toISOString() } }).then(function () { NM.toast("Snoozed until " + NM.snoozeLabel(c.until)); load(); NM.refreshNav(); }).catch(function (err) { $("err").textContent = err.message; });
+          NM.itemActions.snooze([{ id: id, snoozed_until: v.item.snoozed_until }], c.until).then(function (res) {
+            if (!res.ok.length) $("err").textContent = res.failed[0].error.message;
+            NM.itemActions.reportSnooze(res, c.until, load);
+            load(); NM.refreshNav();
+          });
         });
         return;
       }
