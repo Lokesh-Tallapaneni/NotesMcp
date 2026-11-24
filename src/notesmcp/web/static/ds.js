@@ -189,10 +189,16 @@
     clear: function (id) { try { sessionStorage.removeItem("nm-draft:" + id); } catch (_) { /* no storage: no draft */ } },
   };
 
+  NM.SOURCE_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
+
   /* Plain wording for a failed request: the server's own words when it gave some, else a sentence by status. */
   NM.errorText = function (status, data) {
     if (NM.needsKey(data)) {
       return "This page needs a valid API key, or to be opened on the server's own computer. Sign in with the master key at /settings/login to use it from this browser.";
+    }
+    if (data && data.code === "source_not_configured") {
+      var named = /source '([^']+)'/.exec(data.message || "");
+      return "Connect " + (named ? (NM.SOURCE_NAMES[named[1]] || named[1]) : "that source") + " to do this. Open Settings, then Connect.";
     }
     var own = data && (data.message || (typeof data.detail === "string" ? data.detail : ""));
     if (own) return own;

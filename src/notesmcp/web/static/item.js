@@ -41,11 +41,23 @@
       return '<div class="row" style="padding:8px 0"><div class="grow"><a class="title" href="' + NM.esc(f.href) + '" target="_blank" rel="noopener noreferrer">' + NM.esc(f.name) + '</a><div class="meta">' + NM.esc(kb(f.size)) + (f.size == null ? "" : " · ") + "from " + NM.esc(SRC_TITLE[f.from] || f.from) + "</div></div></div>";
     }).join("") + '<p class="meta">Files open through NotesMCP so your ' + NM.esc(SRC_TITLE[view.source] || view.source) + " sign-in never reaches the browser.</p>";
   }
+  var sourceState = null;
+  /* An item from a source that is not connected cannot be changed: say so on the control instead of failing on click. */
+  function applySourceState() {
+    var off = sourceState === "setup" && v && v.source !== "local";
+    var why = "Connect " + (SRC_TITLE[v && v.source] || (v && v.source)) + " to change this.";
+    document.querySelectorAll("#actions [data-do], #cm-send").forEach(function (el) {
+      if (off) { if (!el.disabled) { el.disabled = true; el.setAttribute("data-source-off", ""); el.title = why; } }
+      else if (el.hasAttribute("data-source-off")) { el.disabled = false; el.removeAttribute("data-source-off"); el.removeAttribute("title"); }
+    });
+  }
   function syncNote(view) {
     var box = $("sync-note");
     if (view.source === "local") { box.hidden = true; return; }
     NM.api("/api/v1/nav/counts").then(function (d) {
       var s = d.sources.filter(function (x) { return x.name === view.source; })[0];
+      sourceState = s ? s.state : null;
+      applySourceState();
       if (!s || !SRC_WHY[s.state]) { box.hidden = true; return; }
       var name = SRC_TITLE[s.name] || s.name;
       var age = s.age_secs == null ? "never synced" : "last synced " + NM.ago(new Date(Date.now() - s.age_secs * 1000).toISOString());
@@ -86,6 +98,7 @@
     acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';
     acts += it.archived ? '<button class="btn quiet" data-do="restore">Restore</button>' : '<button class="btn quiet" data-do="archive">Archive</button>';
     $("actions").innerHTML = acts;
+    applySourceState();
 
     $("tags").innerHTML = v.tag_names.map(function (t) { return '<span class="pill">#' + NM.esc(t) + (local ? '<button data-rmtag="' + NM.esc(t) + '" aria-label="Remove ' + NM.esc(t) + '">×</button>' : "") + "</span>"; }).join("") || '<span class="meta">No tags</span>';
     $("tag-form").hidden = !local;
@@ -115,7 +128,12 @@
       $("cm-src").textContent = "synced with " + v.source; $("cm-list").innerHTML = c.comments.length ? c.comments.map(function (m) {
         return '<div class="row" style="align-items:flex-start;padding:10px 0"><span class="who" aria-hidden="true">' + NM.esc(m.author.slice(0, 2).toUpperCase()) + '</span><div class="grow"><div class="meta"><b>' + NM.esc(m.author) + "</b> · " + NM.esc(NM.ago(m.created_at)) + '</div><div style="white-space:pre-wrap">' + NM.esc(m.body) + "</div></div></div>";
       }).join("") : '<p class="muted">No comments yet.</p>';
-    }).catch(function (e) { $("comments").hidden = false; $("cm-list").innerHTML = '<p class="muted">Could not load comments: ' + NM.esc(e.message) + "</p>"; });
+    }).catch(function (e) {
+      $("comments").hidden = false;
+      var unconnected = e.code === "source_not_configured";
+      $("cm-form").hidden = unconnected;
+      $("cm-list").innerHTML = '<p class="muted">' + (unconnected ? NM.esc(e.message) + ' <a class="link" href="/settings/connect">Connect</a>' : "Could not load comments: " + NM.esc(e.message)) + "</p>";
+    });
   }
 
   document.addEventListener("submit", function (e) {

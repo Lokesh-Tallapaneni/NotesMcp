@@ -89,3 +89,13 @@ return toasts;
     assert out[0] == {"msg": "The server had a problem.", "label": "Retry", "retry": True}
     assert out[1]["retry"] is False and out[1]["msg"] == "Someone changed this."
     assert out[2]["retry"] is False
+
+
+def test_a5_not_connected_source_error_names_the_source_in_plain_words() -> None:
+    out = run("""
+var text = NM.errorText(400, { code: "source_not_configured", message: "source 'github' has no credentials configured" });
+var unknown = NM.errorText(400, { code: "source_not_configured", message: "something else" });
+return { text: text, unknown: unknown };
+""")
+    assert out["text"] == "Connect GitHub to do this. Open Settings, then Connect."
+    assert out["unknown"] == "Connect that source to do this. Open Settings, then Connect."

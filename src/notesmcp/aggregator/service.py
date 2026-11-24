@@ -384,6 +384,8 @@ class AggregatorService:
         if is_local(source):
             return []
         provider = self._sources.get(source)
+        if provider is None or isinstance(provider, UnconfiguredSource):
+            raise NotConfiguredError(source)
         if not isinstance(provider, CommentReadableSource):
             raise ValidationError(field="source", reason=f"{source} does not support comments")
         found: list[Comment] = await provider.list_comments(
