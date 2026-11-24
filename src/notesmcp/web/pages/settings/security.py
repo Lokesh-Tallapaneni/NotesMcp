@@ -27,7 +27,6 @@ from notesmcp.security.middleware import (
     has_valid_session,
     is_https_request,
     resolve_master_key,
-    revoke_sessions,
     session_epoch,
 )
 from notesmcp.security.scope import current_actor
@@ -35,6 +34,7 @@ from notesmcp.security.session import (
     COOKIE_NAME,
     CSRF_FIELD,
     CSRF_HEADER,
+    REMEMBER_MAX_AGE,
     csrf_token,
     issue,
     verify_csrf,
@@ -232,6 +232,8 @@ class SettingsAuthMiddleware(Middleware):
         return None
 
 
+SIGNED_IN_HINT = "nm_signed_in"
+
 router = APIRouter(tags=["settings", "security"])
 
 
@@ -260,7 +262,12 @@ async def login_get(request: Request) -> Any:
     next_path = _safe_next_path(request.query_params.get("next"))
     return app_state.templates(request).TemplateResponse(
         "settings/login.html",
-        {"request": request, "next_path": next_path, "error": None},
+        {
+            "request": request,
+            "next_path": next_path,
+            "error": None,
+            "signed_out": request.query_params.get("signed_out") == "1",
+        },
     )
 
 
@@ -304,26 +311,31 @@ async def login_post(request: Request) -> Any:
         )
     if throttled_client:
         _login_clear(ip)
+    remember = form.get("remember") == "1"
+    max_age = REMEMBER_MAX_AGE if remember else 24 * 3600
     resp = RedirectResponse(url=next_path, status_code=303)
     resp.set_cookie(
         COOKIE_NAME,
-        issue(master_key=mk, epoch=await session_epoch(request)),
+        issue(master_key=mk, epoch=await session_epoch(request), remember=remember),
         httponly=True,
         samesite="lax",
         secure=_cookie_secure(request),
-        max_age=24 * 3600,
+        max_age=max_age,
+    )
+    # A hint for the shell (show the account row); it carries no authority.
+    resp.set_cookie(
+        SIGNED_IN_HINT, "1", samesite="lax", secure=_cookie_secure(request), max_age=max_age
     )
     return resp
 
 
 @router.post("/settings/logout")
 async def logout_post(request: Request) -> Any:
-    # A stateless cookie can only be revoked by moving the epoch, which signs out every browser.
-    # Only a signed-in caller may do that, so a stranger cannot sign the owner out.
-    if await has_valid_session(request):
-        await revoke_sessions(request)
-    resp = RedirectResponse(url="/dashboard", status_code=303)
+    """Sign out this browser only. Other browsers stay signed in; "Sign out everywhere" is the
+    separate emergency action (``POST /api/v1/settings/sessions/revoke``)."""
+    resp = RedirectResponse(url="/settings/login?signed_out=1", status_code=303)
     resp.delete_cookie(COOKIE_NAME)
+    resp.delete_cookie(SIGNED_IN_HINT)
     return resp
 
 

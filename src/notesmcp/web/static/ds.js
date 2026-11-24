@@ -215,7 +215,9 @@
       if (Date.now() - last < 15000) return; // just sent here: show the message instead of looping
       sessionStorage.setItem("nm-signin-at", String(Date.now()));
     } catch (_) {}
-    window.location.assign(to);
+    // Say what happened first; the button goes at once, otherwise we go after a moment.
+    NM.toast("Session ended · Sign in", function () { window.location.assign(to); }, "Sign in");
+    setTimeout(function () { window.location.assign(to); }, 1800);
   };
 
   /* Unsaved edits: a page that edits text sets NM.unsaved to a function answering whether it has
@@ -993,6 +995,8 @@
   document.addEventListener("DOMContentLoaded", function () {
     wireChrome();
     wireOffline();
+    var account = document.getElementById("account");
+    if (account && /(?:^|; )nm_signed_in=1/.test(document.cookie)) account.hidden = false;
     wireKeymap();
     wireHoverCard();
     wireNewItem();

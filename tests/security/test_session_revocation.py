@@ -68,12 +68,18 @@ def _with_cookie(cookie: str) -> dict[str, str]:
     return {**H, "Cookie": f"{COOKIE_NAME}={cookie}"}
 
 
-def test_a_copied_cookie_stops_working_after_sign_out(remote: TestClient) -> None:
-    copied = _sign_in(remote)
-    assert remote.get(API, headers=_with_cookie(copied)).status_code == 200
-    remote.post("/settings/logout", follow_redirects=False)
+def test_s01_sign_out_ends_this_browser_only(remote: TestClient) -> None:
+    laptop = _sign_in(remote)
     remote.cookies.clear()
-    assert remote.get(API, headers=_with_cookie(copied)).status_code == 401
+    phone = _sign_in(remote)
+    r = remote.post("/settings/logout", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/settings/login?signed_out=1"
+    set_cookie = r.headers.get("set-cookie", "")
+    assert COOKIE_NAME in set_cookie and "nm_signed_in" in set_cookie  # both are cleared here
+    remote.cookies.clear()
+    # The other browser (and even a copy of this cookie) keeps working: only "everywhere" revokes.
+    assert remote.get(API, headers=_with_cookie(laptop)).status_code == 200
+    assert remote.get(API, headers=_with_cookie(phone)).status_code == 200
 
 
 def test_a_stranger_posting_sign_out_does_not_sign_the_owner_out(remote: TestClient) -> None:

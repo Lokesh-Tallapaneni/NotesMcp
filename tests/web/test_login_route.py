@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import pytest
 from veloce import TestClient
@@ -114,3 +115,36 @@ def test_a_wrong_passphrase_shows_an_alert_on_the_same_design(client: TestClient
     r = client.post("/settings/login", data={"passphrase": "definitely-wrong", "next": "/settings"})
     assert r.status_code in {200, 401, 403}
     assert 'role="alert"' in r.text and "brand-mark" in r.text and "tb-brand" not in r.text
+
+
+# --- A8: keep-signed-in, UI hint cookie, signed-out notice -------------------------------------
+
+
+def _login(remember: bool, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "right")
+    data = {"passphrase": "right", "next": "/settings"}
+    if remember:
+        data["remember"] = "1"
+    return _client().post("/settings/login", data=data, follow_redirects=False)
+
+
+def test_s05_login_defaults_to_24_hours_and_sets_the_ui_hint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    r = _login(False, monkeypatch)
+    header = r.headers.get("set-cookie") or ""
+    assert f"Max-Age={24 * 3600}" in header and "nm_signed_in=1" in header
+
+
+def test_s05_keep_me_signed_in_sets_a_30_day_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
+    r = _login(True, monkeypatch)
+    header = r.headers.get("set-cookie") or ""
+    assert f"Max-Age={30 * 24 * 3600}" in header
+    cookie = r.cookies.get(COOKIE_NAME)
+    assert cookie and verify(cookie, master_key="right")
+
+
+def test_s06_login_page_offers_the_choice_and_the_signed_out_notice() -> None:
+    page = _client().get("/settings/login?signed_out=1")
+    assert 'name="remember"' in page.text and "You are signed out." in page.text
+    assert "You are signed out." not in _client().get("/settings/login").text

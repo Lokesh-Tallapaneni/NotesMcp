@@ -231,13 +231,22 @@ _SESSION_ENDED = (
 )
 
 
-def test_an_ended_session_sends_the_browser_to_sign_in_and_back() -> None:
+def test_an_ended_session_says_so_first_then_sends_the_browser_to_sign_in_and_back() -> None:
     out = run_ds(
         f"(() => {{ {_SESSION_ENDED}"
-        " return NM.api('/api/v1/settings/security').catch((e) => [e.status, e.code,"
-        " window.assigned]); })()"
+        " return NM.api('/api/v1/settings/security').catch((e) => {"
+        " const toast = document.body.children[0].children[0];"
+        " const early = window.assigned.slice();"
+        " return new Promise((done) => setTimeout(() => done([e.status, e.code,"
+        " toast.children[0].textContent, early, window.assigned]), 1900)); }); })()"
     )
-    assert out == [401, "session_required", ["/settings/login?next=%2Fnotes%3Fx%3D1"]]
+    assert out == [
+        401,
+        "session_required",
+        "Session ended · Sign in",
+        [],
+        ["/settings/login?next=%2Fnotes%3Fx%3D1"],
+    ]
 
 
 def test_an_ended_session_never_navigates_away_from_unsaved_text() -> None:
