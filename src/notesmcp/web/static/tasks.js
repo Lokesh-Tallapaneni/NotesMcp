@@ -149,14 +149,14 @@
     });
     var rank = { Overdue: 0, Today: 1, Tomorrow: 2, Later: 3, "No due date": 4 };
     if (state.group === "due") order.sort(function (a, b) { return (rank[a] || 9) - (rank[b] || 9); });
-    host.innerHTML = order.map(function (k) {
+    NM.reconcile(host, order.map(function (k) {
       var list = groups[k];
       var head = "";
-      if (k) head = '<div class="group-head"><span>' + NM.esc(k) + '</span><span class="muted">' + list.length + " open</span></div>";
+      if (k) head = '<div class="group-head" data-key="head:' + NM.esc(k) + '"><span>' + NM.esc(k) + '</span><span class="muted">' + list.length + " open</span></div>";
       return head + list.map(row).join("");
     }).join("") + (total > rows.length
       ? '<div class="load-more"><button type="button" class="btn" id="show-more">Show ' + Math.min(100, total - rows.length) + " more</button><span class=\"meta\"> " + rows.length + " of " + total + " shown</span></div>"
-      : "");
+      : ""));
   }
 
   function renderBulk() {

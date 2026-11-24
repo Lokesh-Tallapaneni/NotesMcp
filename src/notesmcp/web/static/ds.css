@@ -1031,6 +1031,25 @@ bdi {
     opacity: 1;
   }
 }
+/* Rows enter and leave by fading (B5); reduced motion keeps the fade and drops the slide. */
+.row-in {
+  animation: row-in var(--t-base) var(--ease-out);
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.row-out {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-fast) var(--ease);
+}
 .toast.leaving {
   opacity: 0;
   transition-duration: var(--t-fast);
@@ -1263,7 +1282,8 @@ bdi {
   .viewer {
     animation-name: dialog-fade !important;
   }
-  .cal-chip.spring {
+  .cal-chip.spring,
+  .row-in {
     animation-name: dialog-fade;
   }
 }

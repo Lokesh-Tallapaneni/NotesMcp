@@ -17,7 +17,7 @@
       ? '<div style="display:flex;gap:8px"><button class="btn" data-act="done" data-id="' + t.id + '">Complete</button><button class="btn quiet" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>'
       : "";
     return (
-      '<div class="row">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">' + meta.join(" · ") + "</div></div>" + btns + "</div>"
+      '<div class="row" data-key="' + t.id + '">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">' + meta.join(" · ") + "</div></div>" + btns + "</div>"
     );
   }
 
@@ -61,7 +61,7 @@
     $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     $("act-n").textContent = d.act_now.length + " item" + (d.act_now.length === 1 ? "" : "s");
     var actRows = d.act_now.slice(0, actShown);
-    $("act").innerHTML = d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.');
+    NM.reconcile($("act"), d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.'));
 
     var chain = d.holding_up.slice().reverse();
     if (chain.length > 1) {
@@ -70,7 +70,7 @@
       }).join("") + "</div><p class=\"muted\">" + (chain.length - 1) + " item" + (chain.length === 2 ? " is" : "s are") + " queued behind <b>" + NM.esc(chain[chain.length - 1].title) + "</b>.</p>";
     } else $("hold").innerHTML = empty("Nothing is waiting on anything else.");
 
-    $("week").innerHTML = d.rest_of_week.length ? d.rest_of_week.map(function (t) { return taskRow(t, false); }).join("") : empty("Nothing else due this week.");
+    NM.reconcile($("week"), d.rest_of_week.length ? d.rest_of_week.map(function (t) { return taskRow(t, false); }).join("") : empty("Nothing else due this week."));
 
     var rows = d.by_project;
     $("proj-n").textContent = d.week.open + " open";

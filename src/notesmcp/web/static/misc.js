@@ -125,7 +125,7 @@
       }).join("");
       var shown = entries.filter(function (e) { return inboxTab === "all" || e.cat === inboxTab; });
       $("sub").textContent = entries.length ? entries.length + (entries.length === 1 ? " thing needs" : " things need") + " you · newest first" : "Nothing needs you right now.";
-      host.innerHTML = shown.map(function (e) { return e.html; }).join("") || '<div class="empty">All clear.</div>';
+      NM.reconcile(host, shown.map(function (e) { return e.html; }).join("") || '<div class="empty">All clear.</div>');
       host.querySelectorAll(".row").forEach(function (row) { row.tabIndex = -1; });
       if (shown.length) $("tabs").insertAdjacentHTML("beforeend", '<span class="meta" id="inbox-keys" style="margin-left:auto;align-self:center"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep an agent change · <kbd>R</kbd> revert it · <kbd>Enter</kbd> open</span>');
       pendingChanges = r[2].changes.map(function (x) { return x.id; });

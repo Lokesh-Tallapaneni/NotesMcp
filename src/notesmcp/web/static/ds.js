@@ -587,6 +587,54 @@
     return refresh;
   };
 
+  /* --- lists that update by id ----------------------------------------------------------------- */
+  /* Replace a list's content with ``html`` without redrawing what did not change: rows are matched by their
+     key (data-key, data-id, or the id on their first action button), identical rows are left alone (focus and
+     scroll stay), new rows fade in, rows that are gone fade out, the rest are moved into place. The first
+     paint of a list, and lists without keys, are plain replacements. */
+  NM.ROW_EXIT_MS = 120;
+  function rowKey(node) {
+    var own = node.getAttribute("data-key") || node.getAttribute("data-id");
+    if (own) return own;
+    var inner = node.querySelector("[data-key],[data-id],[data-accept],[data-done],[data-restore]");
+    return inner ? (inner.getAttribute("data-key") || inner.getAttribute("data-id") || inner.getAttribute("data-accept") || inner.getAttribute("data-done") || inner.getAttribute("data-restore")) : null;
+  }
+  NM.reconcile = function (host, html) {
+    var tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    var fresh = Array.prototype.slice.call(tpl.content.children);
+    var current = Array.prototype.slice.call(host.children).filter(function (n) { return !n.classList.contains("row-out"); });
+    var byKey = {};
+    current.forEach(function (n) { var k = rowKey(n); if (k) byKey[k] = n; });
+    var animate = Object.keys(byKey).length > 0 && fresh.some(function (n) { return rowKey(n); });
+    if (!animate) { host.innerHTML = html; return; }
+    var kept = {}, cursor = null;
+    fresh.forEach(function (next) {
+      var k = rowKey(next), existing = k ? byKey[k] : null, node = next;
+      if (existing) {
+        kept[k] = true;
+        if (existing.isEqualNode(next)) node = existing;
+        else existing.parentNode.replaceChild(next, existing);
+      } else if (k) {
+        next.classList.add("row-in");
+      }
+      var ref = cursor ? cursor.nextSibling : host.firstChild;
+      if (node !== ref) host.insertBefore(node, ref);
+      cursor = node;
+    });
+    current.forEach(function (n) {
+      var k = rowKey(n);
+      if (k && kept[k]) return;
+      if (!k || !n.parentNode) { if (n.parentNode) n.parentNode.removeChild(n); return; }
+      // A leaving row is no longer a row of the list: it keeps only its look for the fade.
+      n.removeAttribute("data-id");
+      n.removeAttribute("data-key");
+      n.setAttribute("aria-hidden", "true");
+      n.classList.add("row-out");
+      setTimeout(function () { if (n.parentNode) n.parentNode.removeChild(n); }, NM.ROW_EXIT_MS);
+    });
+  };
+
   /* --- live changes: "2 new changes · Show" instead of a list that rearranges itself ------------ */
   /* The server pushes one event per recorded change (/api/v1/events). A page that lists things registers its
      refresh through NM.live; a change made by this tab itself (a write finished moments ago) is not news. */
