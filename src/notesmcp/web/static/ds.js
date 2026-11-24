@@ -581,9 +581,9 @@
     if (!dlg || typeof dlg.showModal !== "function") return;
     var form = dlg.querySelector("form");
     var err = dlg.querySelector("[data-err]");
-    var chipsEl = document.getElementById("ni-chips"), ignored = [], parsed = null, seq = 0, createdItem = null; // createdItem: made already if a later step failed, so Create never makes a second
-    // One key per opening: a double click or a retry after a lost answer returns the first item.
-    var submit = form.querySelector("[type=submit]"), createKey = null, busy = false;
+    var chipsEl = document.getElementById("ni-chips"), ignored = [], parsed = null, seq = 0;
+    // One shared session per opening: a double click or a retry after a lost answer returns the first item.
+    var qa = NM.quickAdd.session();
     function paintChips() {
       var mine = ++seq, p = NM.parseCapture(form.elements.title.value, ignored);
       parsed = { title: p.title, tags: p.tags, due: null };
@@ -606,8 +606,9 @@
     function open() {
       err.textContent = "";
       form.reset();
-      ignored = []; parsed = null; createdItem = null; chipsEl.innerHTML = ""; chipsEl.hidden = true;
-      createKey = NM.uniqueKey(); busy = false; submit.disabled = false;
+      ignored = []; parsed = null; chipsEl.innerHTML = ""; chipsEl.hidden = true;
+      qa = NM.quickAdd.session();
+      NM.quickAdd.busyUi(form, form.elements.title, false);
       dlg.showModal();
       form.elements.title.focus();
     }
@@ -621,20 +622,16 @@
     });
     form.addEventListener("submit", function (e) {
       e.preventDefault();
-      if (busy) return;
+      if (qa.busy()) return;
       var title = form.elements.title.value.trim();
       if (!title) {
         err.textContent = "Give it a title.";
         return;
       }
-      var p = NM.parseCapture(title, ignored), body = { title: p.title || title, body: form.elements.body.value, is_task: form.elements.kind.value === "task", idempotency_key: createKey };
-      busy = true; submit.disabled = true;
-      if (p.tags.length) body.tags = p.tags;
-      var level = p.priority;
-      var withDue = p.dateWord && parsed && parsed.due ? Promise.resolve(parsed.due) : Promise.resolve(null);
-      withDue.then(function (due) { return (createdItem ? Promise.resolve(createdItem) : NM.api("/api/v1/items", { body: body }).then(function (m) { createdItem = m; return m; })).then(function (made) { return due ? NM.api("/api/v1/items/" + made.id, { method: "PATCH", body: { due: due } }).then(function () { return made; }) : made; }).then(function (made) { return level ? NM.api("/api/v1/items/" + made.id + "/priority", { body: { level: level } }).then(function () { return made; }) : made; }); })
+      err.textContent = "";
+      NM.quickAdd.busyUi(form, form.elements.title, true);
+      qa.submit(title, { ignored: ignored, body: form.elements.body.value, isTask: form.elements.kind.value === "task" })
         .then(function (item) {
-          createdItem = null;
           dlg.close();
           NM.toast('Created "' + item.title + '"', function () {
             NM.api("/api/v1/items/" + item.id + "/archive", { method: "POST", body: {} }).then(NM.refreshNav);
@@ -645,7 +642,7 @@
         .catch(function (e2) {
           err.textContent = e2.message;
         })
-        .then(function () { busy = false; submit.disabled = false; });
+        .then(function () { NM.quickAdd.busyUi(form, form.elements.title, false); });
     });
     document.addEventListener("keydown", function (e) {
       var t = e.target;

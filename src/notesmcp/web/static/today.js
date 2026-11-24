@@ -120,20 +120,19 @@
     }).catch(function (err) { b.disabled = false; NM.toast(err.message); });
   });
 
+  var capture = NM.quickAdd.session();
   $("capture").addEventListener("submit", function (e) {
     e.preventDefault();
-    var raw = $("capture-input").value.trim();
-    if (!raw) return;
-    var p = NM.parseCapture(raw), title = p.title || raw;
-    (p.dateWord ? NM.dateFor(p.dateWord) : Promise.resolve(null)).then(function (d) {
-      return NM.api("/api/v1/items", { body: { title: title, tags: p.tags, is_task: true } }).then(function (made) {
-        return d ? NM.api("/api/v1/items/" + made.id, { method: "PATCH", body: { due: d.iso } }) : made;
-      });
-    }).then(function (it) {
-      $("capture-input").value = "";
+    var form = $("capture"), input = $("capture-input");
+    if (capture.busy()) return;
+    NM.quickAdd.busyUi(form, input, true);
+    capture.submit(input.value).then(function (it) {
+      if (!it) return;
+      input.value = "";
       NM.toast('Captured "' + it.title + '"', function () { NM.api("/api/v1/items/" + it.id + "/archive", { body: {} }).then(load); });
       load(); NM.refreshNav();
-    }).catch(function (err) { NM.toast(err.message); });
+    }).catch(function (err) { NM.toast(err.message); })
+      .then(function () { NM.quickAdd.busyUi(form, input, false); });
   });
 
   load();

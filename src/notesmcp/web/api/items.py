@@ -208,10 +208,11 @@ async def get_item_relationships(
     expose_as_mcp_tool=True,
     mcp_description=(
         "Capture a new item (note or task). Arguments: title, body, project_id, tags, is_task, "
-        "due, idempotency_key; anything else is refused. If 'title' is omitted, it is "
+        "due, priority, idempotency_key; anything else is refused. If 'title' is omitted, it is "
         "derived from the first non-empty line of 'body'. Tags are auto-"
         "created by name (lowercased, dash-case). 'due' takes ISO 8601 or words ('next "
-        "friday') and is stored as the item's due_at. Pass 'idempotency_key' (any unique "
+        "friday') and is stored as the item's due_at. 'priority' is urgent, high, medium or low. "
+        "Pass 'idempotency_key' (any unique "
         "string) so "
         "a retried call returns the same item instead of creating a duplicate; keys are "
         "remembered for NOTESMCP_IDEMPOTENCY_TTL_DAYS (default 30 days), and reusing one with "
@@ -227,12 +228,14 @@ async def add_item(
     tags: Annotated[list[str] | None, Body(None, embed=True)] = None,
     is_task: Annotated[bool, Body(False, embed=True)] = False,
     due: Annotated[str | None, Body(None, embed=True)] = None,
+    priority: Annotated[str | None, Body(None, embed=True)] = None,
     idempotency_key: Annotated[str | None, Body(None, embed=True)] = None,
 ) -> ItemWriteResponse:
     """Create an item; a repeated ``idempotency_key`` returns the item the first call made."""
     due_at = parse_when(due, day=svc.local_day, field="due") if due else None
-    if idempotency_key is not None:
-        item = await require_aggregator(svc, what="idempotency_key").add_item(
+    if idempotency_key is not None or priority is not None:
+        what = "idempotency_key" if idempotency_key is not None else "priority"
+        item = await require_aggregator(svc, what=what).add_item(
             title=title,
             body=body,
             project_id=as_project_id(project_id),
@@ -240,6 +243,7 @@ async def add_item(
             is_task=is_task,
             due_at=due_at,
             idempotency_key=idempotency_key,
+            priority=priority,
         )
         return await _written(svc, item, body)
     item = await svc.add_item(

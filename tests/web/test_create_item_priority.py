@@ -1,0 +1,89 @@
+"""Creating an item over HTTP in one call: due words, priority, key replay, change-log entry."""
+
+from __future__ import annotations
+
+import pytest
+from veloce import TestClient
+
+from tests.web.conftest import client  # noqa: F401
+
+H = {"X-Requested-With": "NotesMCP"}
+P = "/api/v1"
+
+
+def _create(client: TestClient, **body: object):  # noqa: F811
+    return client.post(f"{P}/items", json=body, headers=H)
+
+
+def _priority_of(client: TestClient, item_id: str) -> str | None:  # noqa: F811
+    return client.get(f"{P}/items/{item_id}/view", headers=H).json().get("priority")
+
+
+def _ops_for(client: TestClient, item_id: str) -> list[str]:  # noqa: F811
+    events = client.get(f"{P}/activity/feed?limit=50", headers=H).json()["events"]
+    return [e["op"] for e in events if e["item_id"] == item_id]
+
+
+def test_a_dated_prioritised_capture_is_one_call_and_one_log_entry(client: TestClient) -> None:  # noqa: F811
+    r = _create(
+        client,
+        title="Call Sam",
+        is_task=True,
+        tags=["payments"],
+        due="friday",
+        priority="high",
+        idempotency_key="cap-1",
+    )
+    assert r.status_code == 200, r.text
+    item = r.json()
+    assert item["is_task"] is True
+    assert item["due_at"] is not None
+    assert _priority_of(client, item["id"]) == "high"
+    assert _ops_for(client, item["id"]) == ["add_item"]
+
+
+@pytest.mark.parametrize("level", ["urgent", "high", "medium", "low"])
+def test_every_level_is_accepted_without_a_key(client: TestClient, level: str) -> None:  # noqa: F811
+    r = _create(client, title="t", is_task=True, priority=level)
+    assert r.status_code == 200, r.text
+    assert _priority_of(client, r.json()["id"]) == level
+
+
+@pytest.mark.parametrize("bad", ["", "URGENT", "critical", "none"])
+def test_an_invalid_priority_is_a_validation_error_and_creates_nothing(
+    client: TestClient,  # noqa: F811
+    bad: str,
+) -> None:
+    before = client.post(f"{P}/queries/find-items", json={"limit": 50}, headers=H).json()
+    r = _create(client, title="should not exist", priority=bad)
+    assert r.status_code == 422, r.text
+    assert "priority" in r.text
+    after = client.post(f"{P}/queries/find-items", json={"limit": 50}, headers=H).json()
+    assert len(after["items"]) == len(before["items"])
+
+
+def test_a_retry_with_the_same_key_returns_the_first_item_and_priority(client: TestClient) -> None:  # noqa: F811
+    body = {"title": "milk", "is_task": True, "priority": "low", "idempotency_key": "cap-2"}
+    first = _create(client, **body)
+    again = _create(client, **body)
+    assert first.status_code == again.status_code == 200
+    assert first.json()["id"] == again.json()["id"]
+    assert _priority_of(client, first.json()["id"]) == "low"
+
+
+def test_the_same_key_with_another_priority_is_a_conflict(client: TestClient) -> None:  # noqa: F811
+    _create(client, title="milk", priority="low", idempotency_key="cap-3")
+    r = _create(client, title="milk", priority="high", idempotency_key="cap-3")
+    assert r.status_code == 409, r.text
+
+
+def test_a_create_without_a_priority_is_unchanged(client: TestClient) -> None:  # noqa: F811
+    r = _create(client, title="plain", due="tomorrow")
+    assert r.status_code == 200, r.text
+    assert _priority_of(client, r.json()["id"]) is None
+    assert r.json()["due_at"] is not None
+
+
+def test_an_unknown_argument_is_still_refused(client: TestClient) -> None:  # noqa: F811
+    r = _create(client, title="t", urgency="high")
+    assert r.status_code == 422, r.text

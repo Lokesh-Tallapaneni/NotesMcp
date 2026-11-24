@@ -1,0 +1,225 @@
+# ruff: noqa: E501, F811
+"""Quick add in a real browser: the Today box and the New item dialog share one guarded pipeline.
+
+Scenario ids (S01...) match claudedocs/design/A01-quick-add-pipeline.md.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from tests.e2e.test_ui_smoke import (  # noqa: E402
+    Seeded,
+    _in_browser_thread,
+    _launch,
+    seeded,  # noqa: F401
+)
+
+pytestmark = pytest.mark.e2e
+
+CREATE = "**/api/v1/items"
+
+
+def _items_titled(page: Any, title: str) -> list[dict[str, Any]]:
+    got = page.evaluate(
+        """async () => (await (await fetch("/api/v1/queries/find-items", {method: "POST",
+            headers: {"Content-Type": "application/json"}, body: JSON.stringify({limit: 200})})).json()).items"""
+    )
+    return [i for i in got if i["title"] == title]
+
+
+def _json(page: Any, path: str) -> Any:
+    return page.evaluate("async (p) => (await fetch(p)).json()", path)
+
+
+def _slow_creates(page: Any, seconds: float = 0.4) -> list[str]:
+    """Delay every create and record the request methods seen on the create URL."""
+    seen: list[str] = []
+
+    def handler(route: Any) -> None:
+        if route.request.method == "POST":
+            seen.append("POST")
+            time.sleep(seconds)
+        route.continue_()
+
+    page.route(CREATE, handler)
+    return seen
+
+
+def _open_today(seeded: Seeded, width: int = 1280) -> tuple[Any, Any, Any]:
+    pw = sync_api.sync_playwright().start()
+    browser = _launch(pw)
+    page = browser.new_context(viewport={"width": width, "height": 900}).new_page()
+    page.goto(f"{seeded.base_url}/today")
+    page.wait_for_selector("#capture-input")
+    return pw, browser, page
+
+
+def _s01_s06_s12(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    pw, browser, page = _open_today(seeded)
+    try:
+        # S01: Enter twice in a hurry on a slow server -> one item
+        posts = _slow_creates(page)
+        page.fill("#capture-input", "Buy milk")
+        page.keyboard.press("Enter")
+        # S12: while the request is in flight the input keeps focus and the form says it is busy
+        out["focus_while_busy"] = page.evaluate("document.activeElement.id")
+        out["aria_busy_during"] = page.get_attribute("#capture", "aria-busy")
+        out["read_only_during"] = page.evaluate("document.getElementById('capture-input').readOnly")
+        page.keyboard.press("Enter")
+        page.wait_for_selector(".toast.show")
+        out["aria_busy_after"] = page.get_attribute("#capture", "aria-busy")
+        out["read_only_after"] = page.evaluate("document.getElementById('capture-input').readOnly")
+        out["input_after"] = page.input_value("#capture-input")
+        out["posts"] = len(posts)
+        out["milk"] = len(_items_titled(page, "Buy milk"))
+        page.unroute(CREATE)
+
+        # S06: a dated, tagged, prioritised capture is one request and one log entry
+        requests: list[str] = []
+        page.on(
+            "request",
+            lambda r: (
+                requests.append(f"{r.method} {r.url.split('/api/v1')[-1]}")
+                if "/api/v1/" in r.url and r.method != "GET"
+                else None
+            ),
+        )
+        page.fill("#capture-input", "Call Sam fri #payments !high")
+        with page.expect_response(
+            lambda r: r.url.endswith("/api/v1/items") and r.request.method == "POST"
+        ):
+            page.keyboard.press("Enter")
+        page.wait_for_timeout(300)
+        sam = _items_titled(page, "Call Sam")
+        out["sam_count"] = len(sam)
+        if sam:
+            item = sam[0]
+            out["sam_due"] = item["due_at"] is not None
+            out["sam_task"] = item["is_task"]
+            out["sam_view"] = _json(page, f"/api/v1/items/{item['id']}/view")
+            events = _json(page, "/api/v1/activity/feed?limit=50")["events"]
+            out["sam_ops"] = [e["op"] for e in events if e["item_id"] == item["id"]]
+        out["writes"] = [r for r in requests if r.startswith(("POST /items", "PATCH"))]
+    finally:
+        browser.close()
+        pw.stop()
+    return out
+
+
+async def test_s01_s06_s12_today_box_is_guarded_one_call_and_keeps_focus(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _s01_s06_s12(seeded))
+    assert out["posts"] == 1 and out["milk"] == 1, out
+    assert out["focus_while_busy"] == "capture-input"
+    assert out["aria_busy_during"] == "true" and out["read_only_during"] is True
+    assert out["aria_busy_after"] is None and out["read_only_after"] is False
+    assert out["input_after"] == ""
+    assert out["sam_count"] == 1 and out["sam_due"] is True and out["sam_task"] is True
+    assert out["sam_view"]["priority"] == "high"
+    assert "payments" in str(out["sam_view"])
+    assert out["sam_ops"] == ["add_item"]
+    assert out["writes"] == ["POST /items"], out["writes"]
+
+
+def _s03(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    pw, browser, page = _open_today(seeded)
+    try:
+        state = {"calls": 0}
+
+        def handler(route: Any) -> None:
+            if route.request.method == "POST":
+                state["calls"] += 1
+                if state["calls"] == 1:
+                    route.abort()
+                    return
+            route.continue_()
+
+        page.route(CREATE, handler)
+        page.fill("#capture-input", "Retry me")
+        page.keyboard.press("Enter")
+        page.wait_for_selector(".toast.show")
+        out["text_kept"] = page.input_value("#capture-input")
+        out["busy_cleared"] = page.get_attribute("#capture", "aria-busy")
+        page.keyboard.press("Enter")
+        expect(page.locator("#capture-input")).to_have_value("")
+        out["items"] = len(_items_titled(page, "Retry me"))
+        out["calls"] = state["calls"]
+    finally:
+        browser.close()
+        pw.stop()
+    return out
+
+
+async def test_s03_a_failed_capture_keeps_the_text_and_a_retry_makes_one_item(
+    seeded: Seeded,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _s03(seeded))
+    assert out == {"text_kept": "Retry me", "busy_cleared": None, "items": 1, "calls": 2}
+
+
+def _dialog(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    pw, browser, page = _open_today(seeded)
+    try:
+        # S10: double click Create on a slow server
+        _slow_creates(page, 0.5)
+        page.keyboard.press("c")
+        dlg = page.locator("#new-item")
+        dlg.wait_for()
+        dlg.locator("input[name=title]").fill("Dialog once")
+        create = dlg.get_by_role("button", name="Create")
+        create.dblclick()
+        dlg.wait_for(state="hidden")
+        page.wait_for_selector(".toast.show")
+        out["once"] = len(_items_titled(page, "Dialog once"))
+        page.unroute(CREATE)
+
+        # S11: a server failure shows inline, keeps the dialog open, and a retry makes one item
+        state = {"calls": 0}
+
+        def handler(route: Any) -> None:
+            if route.request.method == "POST":
+                state["calls"] += 1
+                if state["calls"] == 1:
+                    route.fulfill(
+                        status=500,
+                        content_type="application/json",
+                        body='{"code":"internal","message":"boom"}',
+                    )
+                    return
+            route.continue_()
+
+        page.route(CREATE, handler)
+        page.wait_for_timeout(700)
+        page.keyboard.press("c")
+        dlg.wait_for()
+        dlg.locator("input[name=title]").fill("Dialog retry")
+        dlg.get_by_role("button", name="Create").click()
+        expect(dlg.locator("[data-err]")).not_to_have_text("")
+        out["err_text"] = dlg.locator("[data-err]").inner_text()
+        out["still_open"] = dlg.is_visible()
+        out["title_kept"] = dlg.locator("input[name=title]").input_value()
+        dlg.get_by_role("button", name="Create").click()
+        dlg.wait_for(state="hidden")
+        out["retry"] = len(_items_titled(page, "Dialog retry"))
+    finally:
+        browser.close()
+        pw.stop()
+    return out
+
+
+async def test_s10_s11_the_dialog_creates_once_and_survives_a_failure(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _dialog(seeded))
+    assert out["once"] == 1, out
+    assert out["err_text"] and out["still_open"] is True
+    assert out["title_kept"] == "Dialog retry"
+    assert out["retry"] == 1

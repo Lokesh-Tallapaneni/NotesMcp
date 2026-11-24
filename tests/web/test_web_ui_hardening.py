@@ -51,11 +51,12 @@ def test_new_item_buttons_drawn_after_load_still_work() -> None:
     assert 'e.target.closest("[data-new-item]")' in ds
 
 
-def test_create_does_not_make_a_second_item_after_a_failed_follow_up() -> None:
+def test_the_new_item_dialog_creates_in_one_call_through_the_shared_session() -> None:
     ds = _text(STATIC / "ds.js")
-    assert "createdItem" in ds
-    assert ds.count("createdItem = null") >= 2, "the guard resets on open and on success"
-    assert "createdItem ? Promise.resolve(createdItem)" in ds
+    dialog = ds[ds.index("function wireNewItem") : ds.index("function wirePalette")]
+    assert "NM.quickAdd.session()" in dialog and "qa.submit(" in dialog
+    assert 'method: "PATCH"' not in dialog and "/priority" not in dialog, "no follow-up calls"
+    assert "createdItem" not in ds and "createKey" not in ds, "the pipeline lives in quickadd.js"
 
 
 def test_the_palette_tells_a_screen_reader_which_option_is_active() -> None:
@@ -150,13 +151,28 @@ def test_the_key_refusal_message_tells_the_user_how_to_sign_in() -> None:
     assert "Sign in with the master key at /settings/login" in ds
 
 
-def test_new_item_sends_one_idempotency_key_per_dialog_and_blocks_a_second_submit() -> None:
+def test_new_item_uses_a_fresh_session_per_opening_and_blocks_a_second_submit() -> None:
     ds = _text(STATIC / "ds.js")
     dialog = ds[ds.index("function wireNewItem") : ds.index("function wirePalette")]
-    assert "idempotency_key: createKey" in dialog
-    assert "createKey = NM.uniqueKey()" in dialog.split("function open()")[1].split("}")[0]
-    assert "if (busy) return;" in dialog
-    assert "submit.disabled = true" in dialog and "submit.disabled = false" in dialog
+    assert "qa = NM.quickAdd.session()" in dialog.split("function open()")[1].split("}")[0]
+    assert "if (qa.busy()) return;" in dialog
+    assert "NM.quickAdd.busyUi(form, form.elements.title, true)" in dialog
+    assert "NM.quickAdd.busyUi(form, form.elements.title, false)" in dialog
+
+
+def test_the_shared_quick_add_module_sends_one_key_per_request_and_loads_after_ds() -> None:
+    quick = _text(STATIC / "quickadd.js")
+    assert "idempotency_key = key" in quick and "NM.uniqueKey()" in quick
+    assert "if (inflight) return inflight;" in quick
+    shell = _text(WEB / "templates" / "shell.html")
+    assert shell.index("/static/ds.js") < shell.index("/static/quickadd.js")
+
+
+def test_the_today_capture_box_has_no_copy_of_the_create_pipeline() -> None:
+    today = _text(STATIC / "today.js")
+    assert "NM.quickAdd.session()" in today and "capture.busy()" in today
+    assert 'NM.api("/api/v1/items", {' not in today.split("capture")[1].split("load();")[0]
+    assert "NM.dateFor" not in today and "NM.parseCapture" not in today
 
 
 def test_ticking_a_checkbox_sends_the_version_it_was_read_at() -> None:

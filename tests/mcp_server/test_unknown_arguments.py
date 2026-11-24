@@ -42,13 +42,13 @@ async def test_the_refusal_is_the_error_shape_json() -> None:
             "jsonrpc": "2.0",
             "id": 1,
             "method": "tools/call",
-            "params": {"name": "add_item", "arguments": {"title": "x", "priority": 1}},
+            "params": {"name": "add_item", "arguments": {"title": "x", "urgency": 1}},
         }
     )
     payload = json.loads(resp["result"]["content"][0]["text"])
     assert resp["result"]["isError"] is True
     assert set(payload) == {"code", "message", "details"}
-    assert payload["details"]["field"] == "priority"
+    assert payload["details"]["field"] == "urgency"
 
 
 def test_an_unknown_rest_body_key_is_a_422(client: TestClient) -> None:  # noqa: F811

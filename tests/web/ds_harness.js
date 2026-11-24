@@ -24,6 +24,7 @@ const ctx = { window, document, console, setTimeout, clearTimeout, setInterval, 
 ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(process.env.DS_PATH, "utf8"), ctx);
+for (const extra of (process.env.DS_EXTRA || "").split("|").filter(Boolean)) vm.runInContext(fs.readFileSync(extra, "utf8"), ctx);
 const NM = window.NM;
 const run = vm.runInContext("(function (NM) { return (" + process.env.DS_EXPR + "); })", ctx);
 Promise.resolve(run(NM)).then(

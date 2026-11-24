@@ -21,6 +21,7 @@ from notesmcp.aggregator._row import (
 from notesmcp.aggregator.agent_rules import ensure_may_review, guard
 from notesmcp.aggregator.locks import LockRegistry
 from notesmcp.aggregator.provider import LOCAL_SOURCE, SourceProvider, is_local
+from notesmcp.cache._priorities import PRIORITY_LEVELS
 from notesmcp.core.clock import Clock
 from notesmcp.core.errors import (
     AdapterError,
@@ -113,19 +114,24 @@ def _item_request_hash(
     is_task: bool,
     due_at: datetime | None,
     snoozed_until: datetime | None,
+    priority: str | None = None,
 ) -> str:
-    """Fingerprint of an item create; title whitespace, tag case and tag order do not count."""
-    return _fingerprint(
-        {
-            "title": (title or "").strip(),
-            "body": body or "",
-            "project_id": str(project_id) if project_id is not None else None,
-            "tags": sorted({normalize_tag_name(t) for t in tags}),
-            "is_task": is_task,
-            "due_at": _instant(due_at),
-            "snoozed_until": _instant(snoozed_until),
-        }
-    )
+    """Fingerprint of an item create; title whitespace, tag case and tag order do not count.
+
+    ``priority`` joins the fingerprint only when given, so older stored keys replay as before.
+    """
+    fields: dict[str, Any] = {
+        "title": (title or "").strip(),
+        "body": body or "",
+        "project_id": str(project_id) if project_id is not None else None,
+        "tags": sorted({normalize_tag_name(t) for t in tags}),
+        "is_task": is_task,
+        "due_at": _instant(due_at),
+        "snoozed_until": _instant(snoozed_until),
+    }
+    if priority is not None:
+        fields["priority"] = priority
+    return _fingerprint(fields)
 
 
 def _project_request_hash(*, name: str, parent_id: ProjectId | None) -> str:
@@ -510,10 +516,15 @@ class WritesCollaborator:
         due_at: datetime | None = None,
         snoozed_until: datetime | None = None,
         idempotency_key: str | None = None,
+        priority: str | None = None,
     ) -> Item:
         await guard(self._cache, "add_item", item_id="new", synced=False, is_note=not is_task)
+        if priority is not None and priority not in PRIORITY_LEVELS:
+            raise ValidationError(
+                field="priority", reason=f"must be one of {', '.join(PRIORITY_LEVELS)}"
+            )
         if idempotency_key is None:
-            return await self._add_item(
+            item = await self._add_item(
                 title=title,
                 body=body,
                 project_id=project_id,
@@ -522,6 +533,8 @@ class WritesCollaborator:
                 due_at=due_at,
                 snoozed_until=snoozed_until,
             )
+            await self._ensure_priority(str(item.id), priority)
+            return item
         key = validate_idempotency_key(idempotency_key)
         tags = tuple(tags)
         request_hash = _item_request_hash(
@@ -532,12 +545,14 @@ class WritesCollaborator:
             is_task=is_task,
             due_at=due_at,
             snoozed_until=snoozed_until,
+            priority=priority,
         )
         async with self._lock(LOCAL_SOURCE):
             seen = await self._replayed_target("item", key, request_hash)
             if seen is not None:
                 row = await self._cache.get_item_row(seen)
                 if row is not None:
+                    await self._ensure_priority(seen, priority)
                     return await self._enrich(row_to_item(row))
             item = await self._add_item(
                 title=title,
@@ -549,7 +564,15 @@ class WritesCollaborator:
                 snoozed_until=snoozed_until,
             )
             await self._remember_key("item", key, str(item.id), request_hash)
+            await self._ensure_priority(str(item.id), priority)
             return item
+
+    async def _ensure_priority(self, item_id: str, level: str | None) -> None:
+        """Make ``level`` the item's priority; a no-op when none is asked for or already set."""
+        if level is None:
+            return
+        if (await self._cache.get_priorities([item_id])).get(item_id) != level:
+            await self._cache.set_priority(item_id, level)
 
     async def _add_item(
         self,
