@@ -202,6 +202,26 @@ class UnifiedCache(
         async with conn.execute("SELECT name FROM sqlite_master WHERE type='table'") as cur:
             return [row["name"] async for row in cur]
 
+    async def verify_write_path(self) -> str | None:
+        """Insert, update and delete one probe item and roll everything back.
+
+        Returns the SQLite error text when the schema cannot take an item write (a trigger or the
+        search index points at a table that is not there), otherwise ``None``. Nothing is kept: no
+        row, no change-log entry, no search entry.
+        """
+        conn = self._require_conn()
+        probe = "write-probe"
+        await conn.execute("BEGIN IMMEDIATE")
+        try:
+            await self.upsert_item(id=probe, source="local", external_id=None, title="probe")
+            await conn.execute("UPDATE items SET title = ? WHERE id = ?", ("probe edited", probe))
+            await conn.execute("DELETE FROM items WHERE id = ?", (probe,))
+        except sqlite3.Error as exc:
+            return str(exc)
+        finally:
+            await conn.execute("ROLLBACK")
+        return None
+
     async def upsert_item(
         self,
         *,

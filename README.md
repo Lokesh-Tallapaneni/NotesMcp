@@ -12,7 +12,7 @@ This installs one command, `notesmcp`, whose mode is chosen by a flag:
 
 - `notesmcp` — the stdio MCP server (what your MCP client spawns).
 - `notesmcp --web` — the web app (dashboard, REST API, `/mcp` over HTTP) at http://127.0.0.1:8765.
-- `notesmcp --doctor` — prints the redacted config and migrates the DB.
+- `notesmcp --doctor` — prints the redacted config, migrates the DB the server uses, and proves it can take a write (a probe that is rolled back). Safe on a fresh folder and on a live installation.
 
 ## Configuration
 
@@ -488,7 +488,7 @@ In v1, MCP tools accept **full 26-character ULIDs only**. Every tool response in
 
 A single SQLite file at `NOTESMCP_SQLITE_PATH`. Back it up by copying the file when nothing is running (or copy `*.db` + `*.db-wal` + `*.db-shm` together).
 
-`notesmcp --doctor` prints the resolved config (with secret-named fields redacted) and runs migrations. It's the first thing to run when something looks off.
+`notesmcp --doctor` prints the resolved config (with secret-named fields redacted), runs migrations on the database the server itself uses, and tries an item write that it always rolls back, so a damaged schema is reported instead of failing later. It is the first thing to run when something looks off, and it is safe to run before the first start and while the server is running. If it reports that the database cannot take a write and the database holds no data, delete the file (and its `-wal` and `-shm` files) and run it again; otherwise restore a backup.
 
 ## Architecture
 

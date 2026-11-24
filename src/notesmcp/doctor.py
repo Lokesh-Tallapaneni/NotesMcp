@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 
 from notesmcp.bootstrap import _resolve_source_names, build_adapter
 from notesmcp.cache.unified import FtsStatus, UnifiedCache
 from notesmcp.config import Settings
+from notesmcp.core.errors import AdapterError
 from notesmcp.core.models import is_local
 from notesmcp.credentials.master_key import read_existing as read_existing_master_key
 from notesmcp.credentials.store import CredentialStore
@@ -110,23 +112,61 @@ async def _check_search_index(settings: Settings) -> FtsStatus | None:
         await cache.close()
 
 
+async def _check_unified_database(settings: Settings) -> int:
+    """Open the database the server itself uses, report it, and prove it can take a write.
+
+    Returns the number of problems found. The legacy single-backend adapter must never touch this
+    file: it records its own migration 1 there and the server's schema is then left half built.
+    """
+    print("== Database ==")
+    cache = UnifiedCache(path=str(settings.sqlite_path))
+    try:
+        await cache.open()
+        await cache.migrate()
+        print(f"  schema versions: {await cache.schema_versions()}")
+        fts = await cache.fts_status()
+        print(f"  search index: {fts.indexed} of {fts.items} items indexed")
+        write_problem = await cache.verify_write_path()
+    except (OSError, sqlite3.Error, AdapterError) as exc:
+        print(f"FAIL: cannot open or migrate the database at {settings.sqlite_path}: {exc}")
+        return 1
+    finally:
+        await cache.close()
+    if write_problem is not None:
+        print(
+            f"FAIL: the database cannot take a write ({write_problem}). If it holds no data, "
+            f"delete {settings.sqlite_path} (and its -wal and -shm files) and run the doctor "
+            "again; otherwise restore a backup (see `notesmcp --backup`)."
+        )
+        return 1
+    if not fts.in_sync:
+        print("FAIL: search index is out of sync; run `notesmcp --reindex`")
+        return 1
+    return 0
+
+
 async def run_doctor() -> int:
     settings = Settings()
     print("== NotesMCP doctor ==")
     for k, v in _redact(settings.model_dump()).items():
         print(f"  {k}: {v}")
-    adapter = await build_adapter(settings)
-    try:
-        versions = await adapter.schema_versions()
-        print(f"  schema versions: {versions}")
-    finally:
-        await adapter.close()
-    fts = await _check_search_index(settings)
-    if fts is not None:
-        print(f"  search index: {fts.indexed} of {fts.items} items indexed")
-        if not fts.in_sync:
-            print("FAIL: search index is out of sync; run `notesmcp --reindex`")
+    if settings.storage_backend == "sqlite":
+        # The server's own store is the unified cache; inspect that, not a legacy adapter.
+        if await _check_unified_database(settings):
             return 1
+    else:
+        adapter = await build_adapter(settings)
+        try:
+            versions = await adapter.schema_versions()
+            print(f"  schema versions: {versions}")
+        finally:
+            await adapter.close()
+        fts = await _check_search_index(settings)
+        if fts is not None:
+            print(f"  search index: {fts.indexed} of {fts.items} items indexed")
+            if not fts.in_sync:
+                print("FAIL: search index is out of sync; run `notesmcp --reindex`")
+                return 1
     failures = await _check_sources(settings)
     if failures:
         print(f"FAIL: {failures} source(s) unhealthy")
