@@ -55,3 +55,6 @@ Thumbs.db
 *.log
 logs/
 .playwright-mcp/
+
+# Android build-server credentials and logs (never commit)
+android/scripts/
