@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   var NM = window.NM;
-  var state = { views: [], activeView: null, data: null, tab: "all", group: "project", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null };
+  var state = { views: [], activeView: null, data: null, tab: "all", group: "project", order: "default", source: "all", showDone: false, mine: false, q: "", sel: new Set(), focus: null, shown: 100 };
 
   var TABS = [
     ["all", "All open", function () { return true; }],
@@ -136,6 +136,10 @@
         : '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Nothing matches</b><p class="meta" style="margin:8px 0 12px">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>";
       return;
     }
+    var total = rows.length;
+    var signature = [state.tab, state.group, state.order, state.source, state.mine, state.q, state.activeView, state.showDone].join("|");
+    if (signature !== state.signature) { state.signature = signature; state.shown = 100; }
+    rows = rows.slice(0, state.shown);
     var order = [];
     var groups = {};
     rows.forEach(function (t) {
@@ -150,7 +154,9 @@
       var head = "";
       if (k) head = '<div class="group-head"><span>' + NM.esc(k) + '</span><span class="muted">' + list.length + " open</span></div>";
       return head + list.map(row).join("");
-    }).join("");
+    }).join("") + (total > rows.length
+      ? '<div class="load-more"><button type="button" class="btn" id="show-more">Show ' + Math.min(100, total - rows.length) + " more</button><span class=\"meta\"> " + rows.length + " of " + total + " shown</span></div>"
+      : "");
   }
 
   function renderBulk() {
@@ -189,6 +195,11 @@
   }
 
   function paint() { renderTabs(); renderList(); renderBulk(); }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest("#show-more")) return;
+    state.shown += 100;
+    renderList();
+  });
 
   function currentState() {
     return { tab: state.tab, group: state.group, order: state.order, mine: state.mine, showDone: state.showDone, q: state.q, source: state.source };

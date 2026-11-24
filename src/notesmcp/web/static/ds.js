@@ -482,7 +482,7 @@
   };
   NM.srcTag = function (name, ref) {
     var short = ref && String(ref).length <= 12 ? " " + NM.esc(ref) : "";
-    return '<span class="src-tag" title="' + NM.esc(name) + '">' + NM.srcCode(name) + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
+    return '<span class="src-tag" role="img" aria-label="' + NM.esc(name) + '" data-tip="' + NM.esc(name) + '">' + NM.srcCode(name) + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
   };
 
   /* Toasts stack, so a second message never takes away the first one's Undo. ``label`` names the

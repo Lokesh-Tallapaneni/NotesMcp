@@ -992,6 +992,45 @@ bdi {
     opacity: 0.55;
   }
 }
+/* A tooltip only where hover helps; the full source name is also in the Peek panel and on the item page. */
+[data-tip] {
+  position: relative;
+}
+@media (hover: hover) {
+  [data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 4px);
+    transform: translateX(-50%);
+    padding: 2px 8px;
+    border-radius: var(--r-ctl);
+    background: var(--ink);
+    color: var(--on-ink);
+    font-size: 12px;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 30;
+  }
+}
+/* M-32: the palette opens at once (it is used all day) */
+#palette[open] {
+  animation: none;
+}
+/* M-27: a chip that cannot be moved nudges back */
+.cal-chip.spring {
+  animation: chip-spring var(--t-base) var(--ease-out);
+}
+@keyframes chip-spring {
+  from {
+    transform: translateX(-8px);
+    opacity: 0.6;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
 .toast.leaving {
   opacity: 0;
   transition-duration: var(--t-fast);
@@ -1223,6 +1262,9 @@ bdi {
   dialog.sheet[open],
   .viewer {
     animation-name: dialog-fade !important;
+  }
+  .cal-chip.spring {
+    animation-name: dialog-fade;
   }
 }
 .stepper {

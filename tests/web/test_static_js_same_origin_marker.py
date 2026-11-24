@@ -56,8 +56,16 @@ def _fetch_calls() -> list[tuple[str, str]]:
     return calls
 
 
-def test_the_scan_finds_the_dashboard_calls() -> None:
-    assert len(_fetch_calls()) >= 5
+def test_every_network_call_lives_in_the_shared_helper() -> None:
+    """ds.js (NM.api, NM.upload) is the only place that talks to the server."""
+    assert {where.split(":")[0] for where, _ in _fetch_calls()} == {"ds.js"}
+    others = [
+        p.name
+        for p in STATIC.glob("*.js")
+        if p.name not in {"ds.js", "htmx.min.js"}
+        and "XMLHttpRequest" in p.read_text(encoding="utf-8")
+    ]
+    assert others == []
 
 
 @pytest.mark.parametrize(("where", "call"), _fetch_calls(), ids=[w for w, _ in _fetch_calls()])

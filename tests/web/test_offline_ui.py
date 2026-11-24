@@ -185,8 +185,6 @@ def test_a7_no_page_script_uses_the_old_review_wording() -> None:
     banned = ("waiting for your review", "waiting for review", ">Accept<", ">Revert<", '"Reverted"')
     offenders = []
     for js in sorted(STATIC.glob("*.js")):
-        if js.name == "app.js":  # retired legacy script, deleted in B10
-            continue
         text = js.read_text(encoding="utf-8")
         offenders += [f"{js.name}: {b}" for b in banned if b in text]
     assert offenders == []

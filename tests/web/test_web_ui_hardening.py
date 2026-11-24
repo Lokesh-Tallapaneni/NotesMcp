@@ -221,7 +221,7 @@ def test_only_itemactions_talks_to_the_snooze_endpoints() -> None:
     """A3: pages snooze through NM.itemActions; nothing fakes an Undo with a one-minute snooze."""
     offenders = []
     for js in sorted(STATIC.glob("*.js")):
-        if js.name in ("itemactions.js", "app.js"):  # app.js is the retired legacy script
+        if js.name == "itemactions.js":
             continue
         text = js.read_text(encoding="utf-8")
         if "/snooze" in text and "api/v1/items" in text and re.search(r'"/snooze"|/snooze"', text):
@@ -235,7 +235,7 @@ def test_only_itemactions_calls_complete_archive_and_copy_endpoints() -> None:
     """B9: Complete, Reopen, Archive, Restore use NM.itemActions; copying uses NM.copyText."""
     offenders = []
     for js in sorted(STATIC.glob("*.js")):
-        if js.name in ("itemactions.js", "app.js"):
+        if js.name == "itemactions.js":
             continue
         text = js.read_text(encoding="utf-8")
         if re.search(
@@ -245,3 +245,21 @@ def test_only_itemactions_calls_complete_archive_and_copy_endpoints() -> None:
         if js.name != "settings.js" and "navigator.clipboard" in text:
             offenders.append(f"{js.name}: clipboard")
     assert offenders == []
+
+
+def test_the_retired_legacy_shell_is_gone_and_nothing_points_at_it() -> None:
+    """B10: app.js, app.css and base.html were unused leftovers of the first dashboard."""
+    for gone in (STATIC / "app.js", STATIC / "app.css", WEB / "templates" / "base.html"):
+        assert not gone.exists(), gone.name
+    for path in [*sorted(STATIC.glob("*")), *sorted((WEB / "templates").rglob("*.html"))]:
+        if path.suffix in {".js", ".css", ".html"}:
+            text = path.read_text(encoding="utf-8")
+            assert "/static/app.js" not in text and "/static/app.css" not in text, path.name
+            assert 'extends "base.html"' not in text, path.name
+
+
+def test_source_tags_have_no_native_tooltip_but_keep_their_name_for_screen_readers() -> None:
+    text = (STATIC / "ds.js").read_text(encoding="utf-8")
+    start = text.index("NM.srcTag = function")
+    body = text[start : text.index("};", start)]
+    assert 'title="' not in body and 'aria-label="' in body and 'data-tip="' in body

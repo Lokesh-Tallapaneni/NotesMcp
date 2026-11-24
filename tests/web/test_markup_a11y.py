@@ -29,7 +29,7 @@ def test_a_bar_is_either_labelled_as_an_image_or_hidden(name: str, tag: str) -> 
     assert ('role="img"' in tag) if labelled else ('aria-hidden="true"' in tag), (name, tag)
 
 
-@pytest.mark.parametrize("template", ["base.html", "shell.html", "authbase.html"])
+@pytest.mark.parametrize("template", ["shell.html", "authbase.html"])
 def test_every_page_head_declares_an_icon(template: str) -> None:
     head = (WEB / "templates" / template).read_text("utf-8").split("</head>")[0]
     assert '<link rel="icon"' in head

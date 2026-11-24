@@ -77,7 +77,10 @@
         NM.api("/api/v1/items/" + id, { method: "PATCH", body: before ? { due: before } : { clear_due: true } }).then(load).catch(function (e) { NM.toast(e.message); return load(); });
       });
       return load();
-    }).catch(function (e) { NM.reportError(e, function () { reschedule(id, day); }); return load(); });
+    }).catch(function (e) {
+      NM.reportError(e, function () { reschedule(id, day); });
+      return load().then(function () { springBack(document.querySelector('.cal-chip[data-id="' + id + '"]')); });
+    });
   }
 
   function byDay() {
@@ -150,7 +153,20 @@
 
   var dragging = null;
   function dayOf(cell) { var p = cell.getAttribute("data-day").split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function springBack(chip) {
+    if (!chip) return;
+    chip.classList.remove("spring");
+    void chip.offsetWidth;
+    chip.classList.add("spring");
+  }
   document.addEventListener("dragstart", function (e) {
+    var locked = e.target.closest && e.target.closest(".cal-chip.locked");
+    if (locked) {
+      e.preventDefault();
+      springBack(locked);
+      NM.toast("Synced tasks change date at their source");
+      return;
+    }
     var c = e.target.closest && e.target.closest(".cal-chip[draggable=true]");
     if (!c) return;
     dragging = c.getAttribute("data-id");
