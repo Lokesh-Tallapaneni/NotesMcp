@@ -1169,12 +1169,20 @@ bdi {
     line-height: 32px;
   }
 }
+/* Reduced motion keeps fades and colour changes and drops movement (slides, shimmer, scale). */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation: none !important;
-    transition: none !important;
+    scroll-behavior: auto !important;
+    transition-property: opacity, color, background-color, border-color, box-shadow, outline-color !important;
+  }
+  .skeleton {
+    animation: none;
+    background: var(--selected);
+  }
+  .toast {
+    transform: none;
   }
 }
 .stepper {
@@ -1240,9 +1248,17 @@ dialog[open] {
     transform: none;
   }
 }
+@keyframes dialog-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   dialog[open] {
-    animation: none;
+    animation-name: dialog-fade;
   }
 }
 

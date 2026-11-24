@@ -75,9 +75,16 @@ def test_radii_and_motion_match_the_board() -> None:
     assert LIGHT["--ease"] == "cubic-bezier(0.2, 0.8, 0.2, 1)"
 
 
-def test_reduced_motion_turns_animation_off() -> None:
+def test_reduced_motion_drops_movement_but_keeps_fades_and_colour() -> None:
     block = CSS[CSS.index("@media (prefers-reduced-motion: reduce)") :]
-    assert "animation: none !important" in block and "transition: none !important" in block
+    block = block[: block.index("}\n}") + 3]
+    assert "transition: none !important" not in block and "animation: none !important" not in block
+    props = block[
+        block.index("transition-property") : block.index(
+            "!important", block.index("transition-property")
+        )
+    ]
+    assert "opacity" in props and "background-color" in props and "transform" not in props
 
 
 @pytest.mark.parametrize(
