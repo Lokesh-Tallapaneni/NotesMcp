@@ -1,0 +1,134 @@
+package app.notesmcp.android.ui.navigation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import app.notesmcp.android.R
+import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.domain.model.NavCounts
+import app.notesmcp.android.ui.common.StatusBanners
+import app.notesmcp.android.ui.common.WindowSize
+import app.notesmcp.android.ui.common.currentWindowSize
+import app.notesmcp.android.ui.designsystem.components.BottomNavBar
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
+import app.notesmcp.android.ui.designsystem.components.Fab
+import app.notesmcp.android.ui.designsystem.components.LocalSheetTracker
+import app.notesmcp.android.ui.designsystem.components.NavEntry
+import app.notesmcp.android.ui.designsystem.components.NavRail
+import app.notesmcp.android.ui.designsystem.components.SheetTracker
+import app.notesmcp.android.ui.designsystem.components.Sidebar
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+
+/** What the shell needs to draw; the stateful wrapper fills it from the app's state. */
+data class ShellState(
+    val destination: Destination,
+    val counts: NavCounts?,
+    val connection: ConnectionState,
+    val keyRejected: Boolean
+)
+
+/**
+ * The frame around every top-level screen: a bottom bar with a Menu on phones, a rail from 600 dp, a sidebar from
+ * 840 dp, and the status banners above the content. Stateless apart from whether the Menu sheet is open.
+ */
+@Composable
+fun AppShell(
+    state: ShellState,
+    onSelect: (Destination) -> Unit,
+    onSignIn: () -> Unit,
+    modifier: Modifier = Modifier,
+    windowSize: WindowSize = currentWindowSize(),
+    onQuickAdd: (() -> Unit)? = null,
+    sideInsets: WindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+    content: @Composable () -> Unit
+) {
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    val sheets = remember { SheetTracker() }
+    val all = navEntries(Destination.entries, state.counts)
+    val barDestinations = Destination.entries.filter { it.onPhoneBar }
+    val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry()
+    val onKey: (String) -> Unit = { key ->
+        if (key == Destination.MENU_KEY) menuOpen = true else onSelect(Destination.fromKey(key))
+    }
+    val phoneSelected = if (state.destination in barDestinations) state.destination.name else Destination.MENU_KEY
+    val body: @Composable () -> Unit = {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            StatusBanners(state.connection, state.keyRejected, onSignIn)
+            Box(Modifier.fillMaxSize()) {
+                content()
+                if (onQuickAdd != null && sheets.open == 0) {
+                    Fab(
+                        iconRes = R.drawable.ic_plus,
+                        description = stringResource(R.string.quick_add_title),
+                        onClick = onQuickAdd,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.lg)
+                    )
+                }
+            }
+        }
+    }
+    CompositionLocalProvider(LocalSheetTracker provides sheets) {
+        Box(modifier.fillMaxSize().background(AppTheme.colors.bg).windowInsetsPadding(sideInsets)) {
+            when (windowSize) {
+                WindowSize.COMPACT -> Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f)) { body() }
+                    BottomNavBar(phoneEntries, phoneSelected, onKey)
+                }
+                WindowSize.MEDIUM -> Row(Modifier.fillMaxSize()) {
+                    NavRail(all, state.destination.name, onKey)
+                    Box(Modifier.weight(1f)) { body() }
+                }
+                WindowSize.EXPANDED -> Row(Modifier.fillMaxSize()) {
+                    Sidebar(stringResource(R.string.app_name), all, state.destination.name, onKey)
+                    Box(Modifier.weight(1f)) { body() }
+                }
+            }
+            BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
+                MenuSheetContent(
+                    entries = navEntries(Destination.entries.filter { !it.onPhoneBar }, state.counts),
+                    selectedKey = state.destination.name,
+                    onSelect = {
+                        menuOpen = false
+                        onSelect(Destination.fromKey(it))
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun navEntries(destinations: List<Destination>, counts: NavCounts?): List<NavEntry> = destinations.map { d ->
+    val count = when (d) {
+        Destination.TODAY -> counts?.today ?: 0
+        Destination.TASKS -> counts?.tasks ?: 0
+        Destination.NOTES -> counts?.notes ?: 0
+        Destination.INBOX -> counts?.inbox ?: 0
+        Destination.SOURCES -> counts?.sourcesAttention ?: 0
+        else -> 0
+    }
+    NavEntry(d.name, stringResource(d.label), d.icon, count)
+}
+
+@Composable
+private fun menuEntry() = NavEntry(Destination.MENU_KEY, stringResource(R.string.nav_menu), R.drawable.ic_menu)

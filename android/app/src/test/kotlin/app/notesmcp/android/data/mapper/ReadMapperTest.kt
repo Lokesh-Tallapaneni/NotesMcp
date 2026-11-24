@@ -1,0 +1,220 @@
+package app.notesmcp.android.data.mapper
+
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Fixtures
+import app.notesmcp.android.data.remote.dto.ActivityDto
+import app.notesmcp.android.data.remote.dto.AgentKeysDto
+import app.notesmcp.android.data.remote.dto.AgentRulesDto
+import app.notesmcp.android.data.remote.dto.GraphDto
+import app.notesmcp.android.data.remote.dto.InboxDto
+import app.notesmcp.android.data.remote.dto.ItemPageDto
+import app.notesmcp.android.data.remote.dto.ItemViewDto
+import app.notesmcp.android.data.remote.dto.ProjectListDto
+import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.SavedViewsDto
+import app.notesmcp.android.data.remote.dto.SourceListDto
+import app.notesmcp.android.data.remote.dto.StatsDto
+import app.notesmcp.android.data.remote.dto.TodayExtrasDto
+import app.notesmcp.android.domain.model.DayCount
+import app.notesmcp.android.domain.model.KeyScope
+import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.model.WeekNumbers
+import app.notesmcp.android.domain.task.TaskGroup
+import app.notesmcp.android.domain.task.TaskOrder
+import app.notesmcp.android.domain.task.TaskTab
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class ReadMapperTest {
+    private fun <T> parse(fixture: String, strategy: DeserializationStrategy<T>): T =
+        ApiClient.defaultJson.decodeFromString(strategy, Fixtures.load(fixture))
+
+    @Test
+    fun `an overdue task item maps status priority project and tags`() {
+        val detail = parse("item_view_overdue", ItemViewDto.serializer()).toDetail()
+        assertEquals(TaskStatus.OVERDUE, detail.status)
+        assertEquals(5, detail.daysOverdue)
+        assertEquals(Priority.URGENT, detail.priority)
+        assertEquals("Payments revamp", detail.projectName)
+        assertEquals(listOf("backend"), detail.tags)
+        assertNotNull(detail.lastChange)
+        assertTrue(detail.isTask)
+    }
+
+    @Test
+    fun `a note has no status and keeps its body`() {
+        val detail = parse("item_view_note", ItemViewDto.serializer()).toDetail()
+        assertNull(detail.status)
+        assertFalse(detail.isTask)
+        assertTrue(detail.body.isNotBlank())
+    }
+
+    @Test
+    fun `every recorded item view maps without error`() {
+        listOf(
+            "item_view_agent_created", "item_view_archived", "item_view_child", "item_view_done",
+            "item_view_due_today", "item_view_fanout_blocker", "item_view_note_long", "item_view_snoozed",
+            "item_view_waiting", "item_view_with_attachment"
+        ).forEach { name -> parse(name, ItemViewDto.serializer()).toDetail() }
+    }
+
+    @Test
+    fun `a waiting item keeps what it waits on and a blocker what it holds up`() {
+        val waiting = parse("item_view_waiting", ItemViewDto.serializer()).toDetail()
+        assertEquals(TaskStatus.WAITING, waiting.status)
+        assertTrue(waiting.waitsOn.isNotEmpty())
+        val blocker = parse("item_view_fanout_blocker", ItemViewDto.serializer()).toDetail()
+        assertTrue(blocker.holdsUp.isNotEmpty())
+    }
+
+    @Test
+    fun `a status the app does not know fails loudly`() {
+        val broken = Fixtures.load("item_view_overdue").replace("\"status\": \"overdue\"", "\"status\": \"sideways\"")
+        val dto = ApiClient.defaultJson.decodeFromString(ItemViewDto.serializer(), broken)
+        try {
+            dto.toDetail()
+            fail("expected a SerializationException")
+        } catch (e: SerializationException) {
+            assertTrue(e.message.orEmpty().contains("sideways"))
+        }
+    }
+
+    @Test
+    fun `notes list maps a preview from the first non blank line`() {
+        val notes = parse("find_items_notes_compact", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
+        assertTrue(notes.isNotEmpty())
+        assertTrue(notes.all { it.preview.length <= 140 && !it.preview.contains('\n') })
+        assertTrue(notes.all { !it.isTask })
+    }
+
+    @Test
+    fun `projects drop archived ones`() {
+        val all = parse("projects_list", ProjectListDto.serializer())
+        assertEquals(3, all.toSummaries().size)
+        val withArchived = all.copy(projects = all.projects + all.projects.first().copy(id = "x", archived = true))
+        assertEquals(3, withArchived.toSummaries().size)
+    }
+
+    @Test
+    fun `project view maps counts health tasks and notes`() {
+        val detail = parse("project_view", ProjectViewDto.serializer()).toDetail()
+        assertTrue(detail.total > 0)
+        assertTrue(detail.tasks.isNotEmpty())
+        assertTrue(detail.notes.isNotEmpty())
+        assertTrue(detail.updates.isNotEmpty())
+        assertNotNull(detail.health)
+    }
+
+    @Test
+    fun `inbox and activity entries carry readable diffs`() {
+        val inbox = parse("inbox_changes", InboxDto.serializer()).toInbox()
+        assertTrue(inbox.count > 0)
+        val first = inbox.changes.first { it.diff.isNotEmpty() }
+        assertEquals("body", first.diff.first().field)
+        assertNotNull(first.diff.first().from)
+        assertNotNull(first.diff.first().to)
+        val feed = parse("activity_feed", ActivityDto.serializer()).events.map { it.toEntry() }
+        assertTrue(feed.any { it.isAgent })
+    }
+
+    @Test
+    fun `diff shapes other than pairs are shown as text and nulls are kept`() {
+        val diff = buildJsonObject {
+            put(
+                "due",
+                buildJsonArray {
+                    add(JsonNull)
+                    add("2026-11-20")
+                }
+            )
+            put("priority", "high")
+            put(
+                "tags",
+                buildJsonArray {
+                    add("a")
+                    add("b")
+                    add("c")
+                }
+            )
+        }.toDiffLines()
+        assertNull(diff.first { it.field == "due" }.from)
+        assertEquals("2026-11-20", diff.first { it.field == "due" }.to)
+        assertEquals("high", diff.first { it.field == "priority" }.to)
+        assertEquals("[\"a\",\"b\",\"c\"]", diff.first { it.field == "tags" }.to)
+        assertTrue((null as kotlinx.serialization.json.JsonObject?).toDiffLines().isEmpty())
+    }
+
+    @Test
+    fun `sources agents graph and insights map`() {
+        assertEquals("local", parse("sources", SourceListDto.serializer()).sources.first().toSummary().name)
+        val agents =
+            overview(
+                parse("agents_connected_keys", AgentKeysDto.serializer()),
+                parse("agents_rules", AgentRulesDto.serializer())
+            )
+        assertTrue(agents.keys.any { it.scope == KeyScope.ADMIN })
+        assertTrue(agents.rules.isNotEmpty())
+        val graph = parse("graph", GraphDto.serializer()).toGraph()
+        assertTrue(graph.nodes.isNotEmpty())
+        val stats =
+            insights(parse("queries_stats", StatsDto.serializer()), parse("projects_list", ProjectListDto.serializer()))
+        assertTrue(stats.byProject.any { it.projectName == "Payments revamp" })
+        assertTrue(stats.byProject.zipWithNext().all { (a, b) -> a.total >= b.total })
+    }
+
+    @Test
+    fun `insights keep a project that is missing from the list under a short id`() {
+        val stats = parse("queries_stats", StatsDto.serializer())
+        val result = insights(stats, ProjectListDto(emptyList()))
+        assertEquals(stats.byProject.size, result.byProject.size)
+        assertTrue(result.byProject.all { it.projectName.length == 6 })
+    }
+
+    @Test
+    fun `the today extras map workload week chart days recent and pinned notes`() {
+        val extras = parse("today_view", TodayExtrasDto.serializer()).toExtras()
+        val home = extras.byProject.first { it.project == "Home renovation" }
+        assertEquals(5, home.open)
+        assertEquals(3, home.waiting)
+        assertEquals(1f / 6f, home.progress, 0.0001f)
+        assertEquals(WeekNumbers(done = 4, doneLastWeek = 0, overdue = 3, open = 23), extras.week)
+        assertEquals(listOf(DayCount("2026-11-13", created = 33, done = 4)), extras.days)
+        assertEquals("Reading list", extras.recent.first().title)
+        assertEquals("Payments architecture", extras.pinned.first().title)
+    }
+
+    @Test
+    fun `the recorded saved views map to task queries`() {
+        val views = parse("saved_views", SavedViewsDto.serializer()).toViews()
+        val first = views.first { it.name == "Backend overdue" }.query
+        assertEquals(TaskTab.OVERDUE, first.tab)
+        assertEquals(TaskGroup.PROJECT, first.group)
+        assertEquals(TaskOrder.PRIORITY, first.order)
+        assertEquals("#backend", first.text)
+        val second = views.first { it.name == "Home errands" }.query
+        assertEquals(true, second.showDone)
+        assertEquals(TaskGroup.DUE, second.group)
+    }
+
+    @Test
+    fun `a list that carries tag names puts them on the note and an older server's list leaves them empty`() {
+        val withNames = parse("find_items_with_tag_names", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
+        assertEquals(listOf("alpha", "zeta"), withNames[0].tags)
+        assertEquals(emptyList<String>(), withNames[1].tags)
+        val older = parse("find_items_notes_compact", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
+        assertTrue(older.all { it.tags.isEmpty() })
+    }
+}

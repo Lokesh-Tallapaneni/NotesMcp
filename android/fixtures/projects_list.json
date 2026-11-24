@@ -1,0 +1,31 @@
+{
+  "projects": [
+    {
+      "id": "01M7B38CPEW6G3YYZT4CED1CDB",
+      "name": "Home renovation",
+      "parent_id": null,
+      "archived": false,
+      "created_at": "2026-11-13T18:38:27.534260+00:00",
+      "updated_at": "2026-11-13T18:38:27.534260+00:00"
+    },
+    {
+      "id": "01M7B38CPAEHZEJE0XDF714KJP",
+      "name": "Mobile app launch",
+      "parent_id": null,
+      "archived": false,
+      "created_at": "2026-11-13T18:38:27.530971+00:00",
+      "updated_at": "2026-11-13T18:38:27.530971+00:00"
+    },
+    {
+      "id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "name": "Payments revamp",
+      "parent_id": null,
+      "archived": false,
+      "created_at": "2026-11-13T18:38:27.527192+00:00",
+      "updated_at": "2026-11-13T18:38:27.527192+00:00"
+    }
+  ],
+  "truncated": false,
+  "total": 3,
+  "next_offset": null
+}

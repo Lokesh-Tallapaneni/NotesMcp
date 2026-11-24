@@ -1,0 +1,264 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Connection
+import app.notesmcp.android.data.remote.Fixtures
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
+import app.notesmcp.android.domain.model.Priority
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class ItemEditorTest {
+    private lateinit var server: MockWebServer
+    private var canWrite = true
+    private var online = true
+    private val refreshed = mutableListOf<Pair<String, ItemAction>>()
+    private lateinit var editor: ItemEditor
+
+    private val dispatchers = object : AppDispatchers {
+        override val main: CoroutineDispatcher = Dispatchers.Unconfined
+        override val io: CoroutineDispatcher = Dispatchers.Unconfined
+        override val default: CoroutineDispatcher = Dispatchers.Unconfined
+    }
+
+    @Before
+    fun setUp() {
+        server = MockWebServer().apply { start() }
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = "nmcp_abc.secret"
+        }
+        editor = DefaultItemEditor(
+            api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers)),
+            canWrite = { canWrite },
+            isOnline = { online },
+            afterWrite = { id, action -> refreshed += id to action }
+        )
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun reply(code: Int, body: String) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+
+    @Test
+    fun `completing sends no force flag and then refreshes what shows the item`() = runTest {
+        reply(200, Fixtures.load("item_done"))
+        val result = editor.perform("item1", ItemAction.Complete())
+        assertEquals(AppResult.Success(Unit), result)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/items/item1/done", request.path)
+        assertEquals("{}", request.body.readUtf8())
+        assertEquals(listOf("item1" to ItemAction.Complete()), refreshed)
+    }
+
+    @Test
+    fun `an edit carries the version it was read at so a stale one is refused`() = runTest {
+        reply(409, Fixtures.load("error_409_stale_edit"))
+        val result = editor.perform("item1", ItemAction.Rename(" New title ", "2026-11-13T18:38:27+00:00"))
+        assertTrue(result.errorOrNull() is AppError.Conflict)
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals(
+            """{"title":"New title","expected_updated_at":"2026-11-13T18:38:27+00:00"}""",
+            request.body.readUtf8()
+        )
+        assertTrue("a refused edit changes nothing, so nothing is re-read", refreshed.isEmpty())
+    }
+
+    @Test
+    fun `a title and body edited together go out as one request carrying both`() = runTest {
+        reply(200, Fixtures.load("item_done"))
+        val result = editor.perform("item1", ItemAction.EditTitleAndBody(" New title ", "New body", "v1"))
+        assertEquals(AppResult.Success(Unit), result)
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals(
+            """{"title":"New title","body":"New body","expected_updated_at":"v1"}""",
+            request.body.readUtf8()
+        )
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `a combined edit with a blank title is refused before any request`() = runTest {
+        val error = editor.perform("item1", ItemAction.EditTitleAndBody("  ", "New body", "v1")).errorOrNull()
+        assertTrue(error is AppError.Validation)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `completing something that waits on others reports how many`() = runTest {
+        reply(409, Fixtures.load("error_409_blocked_by_dependencies"))
+        assertEquals(AppError.Blocked(1), editor.perform("item1", ItemAction.Complete()).errorOrNull())
+        reply(200, Fixtures.load("item_done"))
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.Complete(force = true)))
+        server.takeRequest()
+        assertEquals("""{"force":true}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun `offline nothing is sent`() = runTest {
+        online = false
+        val error = editor.perform("item1", ItemAction.Archive).errorOrNull()
+        assertEquals(AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE), error)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a key that cannot write sends nothing`() = runTest {
+        canWrite = false
+        val error = editor.perform("item1", ItemAction.Pin).errorOrNull()
+        assertEquals(AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY), error)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `an item that was never sent is not edited through the server`() = runTest {
+        val error = editor.perform("local:abc", ItemAction.Archive).errorOrNull()
+        assertEquals(AppError.NotAllowed(AppError.NotAllowed.Reason.PENDING_ITEM), error)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a blank title or comment is refused before the request`() = runTest {
+        assertTrue(editor.perform("item1", ItemAction.Rename("  ", null)).errorOrNull() is AppError.Validation)
+        assertTrue(editor.perform("item1", ItemAction.Comment("")).errorOrNull() is AppError.Validation)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `priority is sent as the lower case level the server knows`() = runTest {
+        reply(200, Fixtures.load("item_priority"))
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetPriority(Priority.HIGH)))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/items/item1/priority", request.path)
+        assertEquals("""{"level":"high"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `clearing the due date sends clear_due and a read only comment maps cleanly`() = runTest {
+        reply(200, Fixtures.load("item_patch_due"))
+        editor.perform("item1", ItemAction.ClearDue)
+        assertEquals("""{"clear_due":true}""", server.takeRequest().body.readUtf8())
+        reply(400, Fixtures.load("error_400_read_only_comment"))
+        assertEquals(AppError.ReadOnlyItem, editor.perform("item1", ItemAction.Comment("hi")).errorOrNull())
+    }
+
+    @Test
+    fun `a link goes from this item to the chosen one and a dependency makes this item wait`() = runTest {
+        reply(200, Fixtures.load("links_add"))
+        reply(200, "{\"ok\": true}")
+        assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddLink("other")))
+        assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.AddWaitsOn("blocker")))
+        val link = server.takeRequest()
+        assertEquals("/api/v1/links", link.path)
+        assertEquals("""{"from_item_id":"me","to_item_id":"other","link_type":"references"}""", link.body.readUtf8())
+        val dependency = server.takeRequest()
+        assertEquals("/api/v1/dependencies/add", dependency.path)
+        assertEquals("""{"blocker_id":"blocker","blocked_id":"me"}""", dependency.body.readUtf8())
+    }
+
+    @Test
+    fun `removing a link or a dependency uses the remove calls`() = runTest {
+        reply(200, "{\"ok\": true}")
+        reply(200, "{\"ok\": true}")
+        editor.perform("me", ItemAction.RemoveLink("other"))
+        editor.perform("me", ItemAction.RemoveWaitsOn("blocker"))
+        assertEquals("/api/v1/links/remove", server.takeRequest().path)
+        assertEquals("/api/v1/dependencies/remove", server.takeRequest().path)
+    }
+
+    @Test
+    fun `removing a link sends the link's own type so a link of another type is really removed`() = runTest {
+        reply(200, "{\"removed\": true}")
+        reply(200, "{\"removed\": true}")
+        editor.perform("me", ItemAction.RemoveLink("other", "mentions"))
+        editor.perform("me", ItemAction.RemoveLink("other"))
+        assertEquals(
+            """{"from_item_id":"me","to_item_id":"other","link_type":"mentions"}""",
+            server.takeRequest().body.readUtf8()
+        )
+        assertEquals(
+            """{"from_item_id":"me","to_item_id":"other","link_type":"references"}""",
+            server.takeRequest().body.readUtf8()
+        )
+    }
+
+    @Test
+    fun `a cycle is reported and linking an item to itself is refused before any request`() = runTest {
+        reply(409, Fixtures.load("error_409_cycle"))
+        assertEquals(AppError.Cycle, editor.perform("me", ItemAction.AddWaitsOn("blocker")).errorOrNull())
+        assertTrue(editor.perform("me", ItemAction.AddLink("me")).errorOrNull() is AppError.Validation)
+        assertTrue(editor.perform("me", ItemAction.AddWaitsOn("me")).errorOrNull() is AppError.Validation)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `ticking a body checkbox sends the line and the new state and a bad line is a validation error`() = runTest {
+        reply(200, Fixtures.load("item_done"))
+        assertEquals(AppResult.Success(Unit), editor.perform("n1", ItemAction.TickBodyTask(4, true)))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/items/n1/body/task", request.path)
+        assertEquals("""{"line":4,"checked":true}""", request.body.readUtf8())
+        reply(422, Fixtures.load("error_422_validation"))
+        assertTrue(editor.perform("n1", ItemAction.TickBodyTask(99, false)).errorOrNull() is AppError.Validation)
+    }
+
+    @Test
+    fun `moving sends the project id or clear_project and tags are added or removed with a patch`() = runTest {
+        repeat(4) { reply(200, Fixtures.load("item_patch_due")) }
+        editor.perform("me", ItemAction.MoveToProject("p1"))
+        editor.perform("me", ItemAction.MoveToProject(null))
+        editor.perform("me", ItemAction.AddTag(" #Ops "))
+        editor.perform("me", ItemAction.RemoveTag("old"))
+        assertEquals("""{"project_id":"p1"}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"clear_project":true}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"add_tags":["Ops"]}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"remove_tags":["old"]}""", server.takeRequest().body.readUtf8())
+        assertTrue(editor.perform("me", ItemAction.AddTag(" # ")).errorOrNull() is AppError.Validation)
+    }
+
+    @Test
+    fun `an attachment is sent as base64 under its name and deleting one uses its id`() = runTest {
+        reply(200, Fixtures.load("item_attachments_text"))
+        reply(200, "{\"ok\": true}")
+        val file = ItemAction.AddAttachment("note.txt", "hi".toByteArray())
+        assertEquals(AppResult.Success(Unit), editor.perform("me", file))
+        assertEquals(AppResult.Success(Unit), editor.perform("me", ItemAction.DeleteAttachment("att1")))
+        val upload = server.takeRequest()
+        assertEquals("/api/v1/items/me/attachments", upload.path)
+        assertEquals("""{"file_name":"note.txt","content_base64":"aGk="}""", upload.body.readUtf8())
+        val delete = server.takeRequest()
+        assertEquals("DELETE", delete.method)
+        assertEquals("/api/v1/attachments/att1", delete.path)
+    }
+
+    @Test
+    fun `a file over 5 MB or without a name is refused before any request`() = runTest {
+        val big = ItemAction.AddAttachment("big.bin", ByteArray(MAX_ATTACHMENT_BYTES + 1))
+        assertTrue(editor.perform("me", big).errorOrNull() is AppError.Validation)
+        assertTrue(
+            editor.perform("me", ItemAction.AddAttachment(" ", ByteArray(1))).errorOrNull() is AppError.Validation
+        )
+        assertEquals(0, server.requestCount)
+    }
+}

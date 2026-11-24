@@ -1,0 +1,159 @@
+package app.notesmcp.android.ui.feature.tasks
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.SnoozeChoice
+import app.notesmcp.android.domain.edit.SnoozeChoices
+import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ToastHost
+import app.notesmcp.android.ui.designsystem.components.ToastMessage
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.item.ClockContext
+import app.notesmcp.android.ui.feature.item.labelRes
+
+/**
+ * The selection belongs to the rows in view: it is dropped when [key] (what decides which rows are shown) changes
+ * and when the screen is left, so an action never reaches a row that is no longer on screen.
+ */
+@Composable
+fun ClearSelectionWhenRowsChange(key: Any?, onEvent: (BatchEvent) -> Unit) {
+    val clear = rememberUpdatedState { onEvent(BatchEvent.ClearSelection) }
+    LaunchedEffect(key) { clear.value() }
+    DisposableEffect(Unit) { onDispose { clear.value() } }
+}
+
+/** Which batch sheet is open; drawn by the screen, outside the scrolling list. */
+enum class BatchSheet { NONE, SNOOZE, PRIORITY }
+
+/** Shown in place of the Tasks title while rows are selected: what is selected and what can be done to it. */
+@Composable
+fun BatchBar(
+    state: BatchUiState,
+    onEvent: (BatchEvent) -> Unit,
+    onOpenSheet: (BatchSheet) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val available = state.canWrite && state.online && !state.busy
+    val explain = { onEvent(BatchEvent.TappedUnavailable) }
+    val run = { action: ItemAction -> onEvent(BatchEvent.RunOnSelection(action)) }
+    Column(modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+        AppText(
+            pluralStringResource(R.plurals.batch_selected, state.selected.size, state.selected.size),
+            style = AppTheme.type.bodyStrong
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = Spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Guarded(available, explain) {
+                AppButton(
+                    stringResource(R.string.action_complete),
+                    { run(ItemAction.Complete()) },
+                    style = ButtonStyle.PRIMARY,
+                    enabled = available,
+                    loading = state.busy
+                )
+            }
+            Guarded(available, explain) {
+                AppButton(stringResource(R.string.action_snooze), {
+                    onOpenSheet(BatchSheet.SNOOZE)
+                }, enabled = available)
+            }
+            Guarded(available, explain) {
+                AppButton(stringResource(R.string.action_archive), { run(ItemAction.Archive) }, enabled = available)
+            }
+            Guarded(available, explain) {
+                AppButton(stringResource(R.string.batch_priority), {
+                    onOpenSheet(BatchSheet.PRIORITY)
+                }, enabled = available)
+            }
+            AppButton(
+                stringResource(R.string.action_cancel),
+                { onEvent(BatchEvent.ClearSelection) },
+                style = ButtonStyle.QUIET
+            )
+        }
+    }
+}
+
+/** The snooze and priority choices for the selection. */
+@Composable
+fun BatchSheets(sheet: BatchSheet, clock: ClockContext, close: () -> Unit, onEvent: (BatchEvent) -> Unit) {
+    val run = { action: ItemAction ->
+        close()
+        onEvent(BatchEvent.RunOnSelection(action))
+    }
+    BottomSheet(visible = sheet == BatchSheet.SNOOZE, onDismiss = close) {
+        AppText(stringResource(R.string.snooze_title), style = AppTheme.type.dialogTitle)
+        SnoozeChoice.entries.forEach { choice ->
+            AppButton(
+                stringResource(choice.label()),
+                { run(ItemAction.Snooze(SnoozeChoices.until(choice, clock.now, clock.zone))) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
+            )
+        }
+    }
+    BottomSheet(visible = sheet == BatchSheet.PRIORITY, onDismiss = close) {
+        AppText(stringResource(R.string.batch_priority), style = AppTheme.type.dialogTitle)
+        Priority.entries.forEach { level ->
+            AppButton(
+                stringResource(level.labelRes()),
+                { run(ItemAction.SetPriority(level)) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
+            )
+        }
+    }
+}
+
+/** The message after a batch: all done, some done, or why none were. */
+@Composable
+fun BatchToast(notice: BatchNotice?, onEvent: (BatchEvent) -> Unit, modifier: Modifier = Modifier) {
+    val text = when (notice) {
+        null -> ""
+        is BatchNotice.Done -> pluralStringResource(R.plurals.batch_done, notice.count, notice.count)
+        is BatchNotice.Partial ->
+            stringResource(R.string.batch_partial, notice.done, notice.failed, notice.firstError.message())
+        is BatchNotice.Failed -> notice.error.message()
+        is BatchNotice.Unavailable ->
+            stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
+    }
+    ToastHost(
+        message = notice?.let { ToastMessage(it.id, text) },
+        onDismiss = { id -> onEvent(BatchEvent.DismissNotice(id)) },
+        modifier = modifier
+    )
+}
+
+private fun SnoozeChoice.label(): Int = when (this) {
+    SnoozeChoice.LATER_TODAY -> R.string.snooze_later_today
+    SnoozeChoice.TOMORROW -> R.string.snooze_tomorrow
+    SnoozeChoice.WEEKEND -> R.string.snooze_weekend
+    SnoozeChoice.NEXT_WEEK -> R.string.snooze_next_week
+}

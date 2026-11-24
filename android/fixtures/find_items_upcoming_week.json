@@ -1,0 +1,147 @@
+{
+  "items": [
+    {
+      "id": "01M7B2D7VRTT3K0F81GNDPPR6X",
+      "title": "Connect screen copy review",
+      "body": "Seeded task t12.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": "2026-11-14T17:00:00+05:30",
+      "snoozed_until": null,
+      "project_id": "01M7B2D7E1KGC1V8J7XEFCH6XE",
+      "tag_ids": [
+        "01M7B2D7EPJP89SD5BPRFYZHC2"
+      ],
+      "created_at": "2026-11-13T18:23:37.848539+00:00",
+      "updated_at": "2026-11-13T18:23:37.860170+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": "01M7B2D7WWJMNAC0HMQTRBPFEA",
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B2D7KDE6EJ6Q9HD7RZRR5M",
+      "title": "Design the new checkout summary card",
+      "body": "Seeded task t04.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": "2026-11-15T17:00:00+05:30",
+      "snoozed_until": null,
+      "project_id": "01M7B2D7DQSXWJ2KNSTQV713CG",
+      "tag_ids": [
+        "01M7B2D7EPJP89SD5BPRFYZHC2"
+      ],
+      "created_at": "2026-11-13T18:23:37.581654+00:00",
+      "updated_at": "2026-11-13T18:23:37.594558+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B2D7WWJMNAC0HMQTRBPFEA",
+      "title": "Beta build for internal testers",
+      "body": "Seeded task t13.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": "2026-11-16T17:00:00+05:30",
+      "snoozed_until": null,
+      "project_id": "01M7B2D7E1KGC1V8J7XEFCH6XE",
+      "tag_ids": [],
+      "created_at": "2026-11-13T18:23:37.884697+00:00",
+      "updated_at": "2026-11-13T18:23:37.895661+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B2D7ZMNJR24Z51X4M5NW4Q",
+      "title": "Decide on crash reporting (Sentry vs none)",
+      "body": "Seeded task t16.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": "2026-11-16T17:00:00+05:30",
+      "snoozed_until": null,
+      "project_id": "01M7B2D7E1KGC1V8J7XEFCH6XE",
+      "tag_ids": [],
+      "created_at": "2026-11-13T18:23:37.972256+00:00",
+      "updated_at": "2026-11-13T18:23:39.852281+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B2D82J3KZVFFNTY6Q5SQ0R",
+      "title": "Pick paint colours",
+      "body": "Seeded task t20.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": "2026-11-17T17:00:00+05:30",
+      "snoozed_until": null,
+      "project_id": "01M7B2D7E8QYSWXTGWP8F63K08",
+      "tag_ids": [
+        "01M7B2D7EPJP89SD5BPRFYZHC2",
+        "01M7B32XG0P89DSX7JSTT6S495"
+      ],
+      "created_at": "2026-11-13T18:23:38.066844+00:00",
+      "updated_at": "2026-11-13T18:35:28.235859+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B2D7MMDBH84HC52HE8XD72",
+      "title": "Load-test the ledger service",
+      "body": "Seeded task t05.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": "2026-11-18T17:00:00+05:30",
+      "snoozed_until": null,
+      "project_id": "01M7B2D7DQSXWJ2KNSTQV713CG",
+      "tag_ids": [
+        "01M7B2D7EFHJZGEW8AWXXNTFV4"
+      ],
+      "created_at": "2026-11-13T18:23:37.620072+00:00",
+      "updated_at": "2026-11-13T18:23:37.635064+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B2D84A8PCZH5TQCZ83D721",
+      "title": "Get three quotes for the roof",
+      "body": "Seeded task t23.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": "2026-11-19T17:00:00+05:30",
+      "snoozed_until": null,
+      "project_id": "01M7B2D7E8QYSWXTGWP8F63K08",
+      "tag_ids": [
+        "01M7B2D7F3MDXBAMN3SAW84NVB",
+        "01M7B32XG0P89DSX7JSTT6S495"
+      ],
+      "created_at": "2026-11-13T18:23:38.122070+00:00",
+      "updated_at": "2026-11-13T18:35:28.174492+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    }
+  ],
+  "truncated": false,
+  "total": null,
+  "next_offset": null,
+  "next_cursor": null,
+  "has_more": false
+}

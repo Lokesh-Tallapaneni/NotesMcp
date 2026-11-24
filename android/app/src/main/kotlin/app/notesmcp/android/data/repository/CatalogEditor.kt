@@ -1,0 +1,93 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.core.result.flatMap
+import app.notesmcp.android.core.result.map
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
+import app.notesmcp.android.data.remote.dto.SyncResultDto
+import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.CatalogDone
+import app.notesmcp.android.domain.task.SavedViews
+
+/** Renaming, archiving and merging projects and tags (spec section 8). Online only, write key required. */
+interface CatalogEditor {
+    suspend fun perform(action: CatalogAction): AppResult<CatalogDone>
+}
+
+class DefaultCatalogEditor(
+    private val api: NotesApi,
+    private val canWrite: () -> Boolean,
+    private val isOnline: () -> Boolean,
+    private val afterWrite: suspend (CatalogAction) -> Unit,
+    private val canAdmin: () -> Boolean = { false }
+) : CatalogEditor {
+    override suspend fun perform(action: CatalogAction): AppResult<CatalogDone> {
+        val refusal = refusal(action) ?: invalid(action)
+        if (refusal != null) return AppResult.Failure(refusal)
+        val result = send(action)
+        if (result.errorOrNull() == null) afterWrite(action)
+        return result
+    }
+
+    private fun refusal(action: CatalogAction): AppError? = when {
+        !canWrite() -> AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY)
+        needsAdmin(action) && !canAdmin() -> AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
+        !isOnline() -> AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE)
+        else -> null
+    }
+
+    private fun needsAdmin(action: CatalogAction) =
+        action is CatalogAction.SetRule ||
+            action is CatalogAction.SyncSource ||
+            action == CatalogAction.SyncAll ||
+            action is CatalogAction.DeleteForever ||
+            action == CatalogAction.EmptyArchive
+
+    private fun invalid(action: CatalogAction): AppError? = when {
+        action is CatalogAction.CreateProject && action.name.isBlank() ->
+            AppError.Validation("name", "must not be empty")
+        action is CatalogAction.CreateTag && action.name.removePrefix("#").isBlank() ->
+            AppError.Validation("name", "must not be empty")
+        action is CatalogAction.RenameProject && action.name.isBlank() ->
+            AppError.Validation("name", "must not be empty")
+        action is CatalogAction.RenameTag && action.newName.isBlank() ->
+            AppError.Validation("name", "must not be empty")
+        action is CatalogAction.MergeTag && action.into.isBlank() -> AppError.Validation("name", "must not be empty")
+        action is CatalogAction.DeleteForever && action.ids.isEmpty() -> AppError.Validation("ids", "nothing selected")
+        action is CatalogAction.SaveView && action.name.isBlank() -> AppError.Validation("name", "must not be empty")
+        else -> null
+    }
+
+    private suspend fun send(action: CatalogAction): AppResult<CatalogDone> = when (action) {
+        is CatalogAction.SyncSource -> api.syncSource(action.name).flatMap(::syncOutcome)
+        else -> sendPlain(action).map { CatalogDone.DONE }
+    }
+
+    private suspend fun sendPlain(action: CatalogAction): AppResult<Unit> = when (action) {
+        is CatalogAction.CreateProject ->
+            api.createProject(CreateProjectRequestDto(action.name.trim(), action.idempotencyKey)).map { }
+        is CatalogAction.CreateTag -> api.createTag(action.name.trim().removePrefix("#")).map { }
+        is CatalogAction.RenameProject -> api.renameProject(action.projectId, action.name.trim())
+        is CatalogAction.ArchiveProject -> api.archiveProject(action.projectId)
+        is CatalogAction.RenameTag -> api.manageTag("rename", action.name, action.newName.trim().removePrefix("#"))
+        is CatalogAction.MergeTag -> api.manageTag("merge", action.name, action.into.trim().removePrefix("#"))
+        is CatalogAction.DeleteTag -> api.manageTag("delete", action.name, null)
+        is CatalogAction.SaveView -> api.createSavedView(action.name.trim(), SavedViews.stateOf(action.query))
+        is CatalogAction.DeleteView -> api.deleteSavedView(action.id)
+        is CatalogAction.SetRule -> api.setRule(action.rule, action.enabled)
+        is CatalogAction.SyncSource -> error("a source sync is read by syncOutcome")
+        CatalogAction.SyncAll -> api.syncAllSources()
+        is CatalogAction.DeleteForever -> api.deleteArchived(action.ids)
+        CatalogAction.EmptyArchive -> api.emptyArchive()
+    }
+}
+
+/** The sync answered: `ok` and `partial` are done, `running` goes on in the background, anything else failed. */
+internal fun syncOutcome(answer: SyncResultDto): AppResult<CatalogDone> = when (answer.outcome) {
+    "ok", "partial" -> AppResult.Success(CatalogDone.DONE)
+    "running" -> AppResult.Success(CatalogDone.STILL_RUNNING)
+    else -> AppResult.Failure(AppError.SyncFailed(answer.outcome, answer.error))
+}

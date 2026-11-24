@@ -1,0 +1,205 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.flatMap
+import app.notesmcp.android.core.result.map
+import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.data.local.ItemDao
+import app.notesmcp.android.data.local.SnapshotDao
+import app.notesmcp.android.data.mapper.insights
+import app.notesmcp.android.data.mapper.overview
+import app.notesmcp.android.data.mapper.toAttachments
+import app.notesmcp.android.data.mapper.toChanges
+import app.notesmcp.android.data.mapper.toComments
+import app.notesmcp.android.data.mapper.toDetail
+import app.notesmcp.android.data.mapper.toEntry
+import app.notesmcp.android.data.mapper.toGraph
+import app.notesmcp.android.data.mapper.toInbox
+import app.notesmcp.android.data.mapper.toNoteSummary
+import app.notesmcp.android.data.mapper.toSummaries
+import app.notesmcp.android.data.mapper.toSummary
+import app.notesmcp.android.data.mapper.toViews
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.dto.ActivityDto
+import app.notesmcp.android.data.remote.dto.AgentKeysDto
+import app.notesmcp.android.data.remote.dto.AgentRulesDto
+import app.notesmcp.android.data.remote.dto.AttachmentsDto
+import app.notesmcp.android.data.remote.dto.CommentsDto
+import app.notesmcp.android.data.remote.dto.GraphDto
+import app.notesmcp.android.data.remote.dto.HistoryDto
+import app.notesmcp.android.data.remote.dto.InboxDto
+import app.notesmcp.android.data.remote.dto.InsightsRawDto
+import app.notesmcp.android.data.remote.dto.ItemDto
+import app.notesmcp.android.data.remote.dto.ItemPageDto
+import app.notesmcp.android.data.remote.dto.ItemViewDto
+import app.notesmcp.android.data.remote.dto.PinsDto
+import app.notesmcp.android.data.remote.dto.ProjectListDto
+import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.SavedViewsDto
+import app.notesmcp.android.data.remote.dto.SourceListDto
+import app.notesmcp.android.data.remote.dto.TagListDto
+import app.notesmcp.android.domain.model.AgentsOverview
+import app.notesmcp.android.domain.model.ChangeEntry
+import app.notesmcp.android.domain.model.ChangeInfo
+import app.notesmcp.android.domain.model.Graph
+import app.notesmcp.android.domain.model.Inbox
+import app.notesmcp.android.domain.model.InboxContent
+import app.notesmcp.android.domain.model.Insights
+import app.notesmcp.android.domain.model.ItemAttachment
+import app.notesmcp.android.domain.model.ItemComment
+import app.notesmcp.android.domain.model.ItemDetail
+import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.ProjectDetail
+import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.model.SourceSummary
+import app.notesmcp.android.domain.model.TagSummary
+import app.notesmcp.android.domain.model.TodayContent
+import app.notesmcp.android.domain.model.dueEntries
+import app.notesmcp.android.domain.task.SavedView
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+private const val MAX_NOTE_PAGES = 10
+private const val MAX_ARCHIVE_PAGES = 20
+
+/**
+ * The saved, refreshable answers behind the read-only screens. Each function returns a [Resource] for one
+ * endpoint (and its arguments); screens never see DTOs.
+ */
+class ReadRepository(
+    private val api: NotesApi,
+    private val snapshots: SnapshotDao,
+    private val items: ItemDao,
+    private val json: Json,
+    private val clock: AppClock
+) {
+    private fun <R, D> resource(
+        key: String,
+        serializer: KSerializer<R>,
+        fetch: suspend () -> AppResult<R>,
+        toDomain: (R) -> D
+    ): Resource<D> = CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain)
+
+    /** One thing by id: its saved copy is dropped when the server says it no longer exists. */
+    private fun <R, D> oneThing(
+        key: String,
+        serializer: KSerializer<R>,
+        fetch: suspend () -> AppResult<R>,
+        toDomain: (R) -> D
+    ): Resource<D> = CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain, forgetWhenGone = true)
+
+    fun item(id: String): Resource<ItemDetail> =
+        oneThing("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)
+
+    /** The workload table, chart, week numbers and recent edits that sit under the Today lists. */
+    /** The Tasks views saved on the server, so the phone shows the same ones as the web. */
+    fun savedViews(): Resource<List<SavedView>> =
+        resource("saved-views", SavedViewsDto.serializer(), { api.savedViews() }, SavedViewsDto::toViews)
+
+    fun pins(): Resource<Set<String>> =
+        resource("pins", PinsDto.serializer(), { api.pins() }) { it.ids.toSet() }
+
+    fun itemHistory(id: String): Resource<List<ChangeInfo>> =
+        resource("history:$id", HistoryDto.serializer(), { api.itemHistory(id) }, HistoryDto::toChanges)
+
+    fun itemAttachments(id: String): Resource<List<ItemAttachment>> =
+        resource("attachments:$id", AttachmentsDto.serializer(), {
+            api.itemAttachments(id)
+        }, AttachmentsDto::toAttachments)
+
+    fun itemComments(id: String): Resource<List<ItemComment>> =
+        resource("comments:$id", CommentsDto.serializer(), { api.itemComments(id) }, CommentsDto::toComments)
+
+    /** Notes with the pinned ones marked, for the Notes screen. */
+    fun notesWithPins(): Resource<List<NoteSummary>> =
+        combineResources(notes(), pins()) { notes, pins -> notes.map { it.copy(pinned = it.id in pins) } }
+
+    /** Notes, newest first; follows the server's cursor for up to 1,000 notes. */
+    fun notes(): Resource<List<NoteSummary>> =
+        resource("notes", ItemPageDto.serializer(), {
+            collectPages(MAX_NOTE_PAGES, { api.notes(it) })
+        }) { page -> page.items.map { it.toNoteSummary() } }
+
+    /** Archived items among everything, page after page, so a hundred recent active items cannot hide them. */
+    fun archive(): Resource<List<NoteSummary>> =
+        resource("archive", ItemPageDto.serializer(), {
+            collectPages(MAX_ARCHIVE_PAGES, { api.archived(it) }) { it.archived }
+        }) { page -> page.items.map { it.toNoteSummary() } }
+
+    fun projects(): Resource<List<ProjectSummary>> =
+        resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)
+
+    fun project(id: String): Resource<ProjectDetail> =
+        oneThing("project:$id", ProjectViewDto.serializer(), { api.projectView(id) }, ProjectViewDto::toDetail)
+
+    fun tags(): Resource<List<TagSummary>> =
+        resource("tags", TagListDto.serializer(), { api.tags() }) { it.tags.map { tag -> tag.toSummary() } }
+
+    fun sources(): Resource<List<SourceSummary>> =
+        resource("sources", SourceListDto.serializer(), { api.sources() }) { it.sources.map { s -> s.toSummary() } }
+
+    fun inbox(): Resource<Inbox> = resource("inbox", InboxDto.serializer(), { api.inbox() }, InboxDto::toInbox)
+
+    fun activity(): Resource<List<ChangeEntry>> =
+        resource("activity", ActivityDto.serializer(), { api.activity() }) { it.events.map { e -> e.toEntry() } }
+
+    fun agents(): Resource<AgentsOverview> = resource(
+        "agents",
+        AgentsRaw.serializer(),
+        {
+            api.agentKeys().flatMap { keys -> api.agentRules().map { rules -> AgentsRaw(keys, rules) } }
+        }
+    ) { overview(it.keys, it.rules) }
+
+    fun graph(): Resource<Graph> = resource("graph", GraphDto.serializer(), { api.graph() }, GraphDto::toGraph)
+
+    fun insights(): Resource<Insights> = resource(
+        "insights",
+        InsightsRawDto.serializer(),
+        { api.stats().flatMap { stats -> api.projects().map { InsightsRawDto(stats, it) } } }
+    ) { insights(it.stats, it.projects) }
+
+    /** Agent changes, unhealthy sources and today's due tasks as one list (spec 9.2). */
+    fun inboxContent(today: Resource<TodayContent>): Resource<InboxContent> =
+        combineResources(inbox(), sources(), today) { inbox, sources, todayContent ->
+            InboxContent(
+                changes = inbox.changes,
+                sources = sources.filter {
+                    it.unconfigured ||
+                        it.error != null ||
+                        it.health == "red" ||
+                        it.health == "amber"
+                },
+                due = dueEntries(todayContent.actNow, todayContent.backFromSnooze)
+            )
+        }
+}
+
+/** The two agent answers saved together. */
+@Serializable
+data class AgentsRaw(val keys: AgentKeysDto, val rules: AgentRulesDto)
+
+/**
+ * Follows the server's cursor for up to [maxPages] pages and keeps the items [keep] accepts. Reaching the limit with
+ * more to read marks the result truncated.
+ */
+internal suspend fun collectPages(
+    maxPages: Int,
+    fetch: suspend (cursor: String?) -> AppResult<ItemPageDto>,
+    keep: (ItemDto) -> Boolean = { true }
+): AppResult<ItemPageDto> {
+    var cursor: String? = null
+    val items = mutableListOf<ItemDto>()
+    repeat(maxPages) {
+        when (val result = fetch(cursor)) {
+            is AppResult.Failure -> return result
+            is AppResult.Success -> {
+                items += result.value.items.filter(keep)
+                cursor = result.value.nextCursor.takeIf { result.value.hasMore }
+            }
+        }
+        if (cursor == null) return AppResult.Success(ItemPageDto(items.distinctBy { it.id }))
+    }
+    return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, truncated = true))
+}

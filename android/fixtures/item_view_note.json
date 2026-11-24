@@ -1,0 +1,73 @@
+{
+  "item": {
+    "id": "01M7B38DX33PVADN1NBAY7GMMF",
+    "title": "Payments architecture",
+    "body": "# Payments architecture\n\n## Services\n\n- **Ledger** owns balances\n- Gateway talks to Stripe\n- Refunds go through the [[Refund policy]] checks\n\n## Checklist\n\n- [x] Draw the flow\n- [ ] Review with finance\n- [ ] Link the runbook\n\n```kotlin\nval retry = backoff(5.seconds)\n```\n",
+    "is_task": false,
+    "done": false,
+    "done_at": null,
+    "due_at": null,
+    "snoozed_until": null,
+    "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+    "tag_ids": [
+      "01M7B38CQ2JKNC6BWXEA6JD1ZD"
+    ],
+    "created_at": "2026-11-13T18:38:28.771583+00:00",
+    "updated_at": "2026-11-13T18:38:28.771583+00:00",
+    "archived": false,
+    "source": "local",
+    "parent_id": null,
+    "body_truncated": false
+  },
+  "project_name": "Payments revamp",
+  "tag_names": [
+    "backend"
+  ],
+  "external_url": "",
+  "external_id": "01M7B38DX33PVADN1NBAY7GMMF",
+  "source": "local",
+  "meta": {},
+  "last_changed": {
+    "actor": "Android app (test)",
+    "op": "link_items",
+    "at": "2026-11-13T18:38:28.818861+00:00"
+  },
+  "links": {
+    "outgoing": [
+      {
+        "item_id": "01M7B38CTJWNW7BZBGTMQMMDRW",
+        "link_type": "references",
+        "created_at": "2026-11-13T18:38:28.818691+00:00",
+        "item_title": "Write the payments migration runbook",
+        "item_source": "local"
+      }
+    ],
+    "incoming": [
+      {
+        "item_id": "01M7B38DXBWBVX39T7HZDX8QX2",
+        "link_type": "references",
+        "created_at": "2026-11-13T18:38:28.781593+00:00",
+        "item_title": "Refund policy",
+        "item_source": "local"
+      }
+    ]
+  },
+  "relationships": {
+    "item_id": "01M7B38DX33PVADN1NBAY7GMMF",
+    "ancestors": [],
+    "children": [],
+    "progress_done": 0,
+    "progress_total": 0,
+    "progress_overdue": 0,
+    "waits_on": [],
+    "holds_up": [],
+    "root_blockers": [],
+    "is_blocked": false
+  },
+  "days_overdue": 0,
+  "placeholder": false,
+  "remote_attachments": [],
+  "priority": null,
+  "rendered_body": "<h1>Payments architecture</h1>\n<h2>Services</h2>\n<ul>\n<li><strong>Ledger</strong> owns balances</li>\n<li>Gateway talks to Stripe</li>\n<li>Refunds go through the <a class=\"wikilink\" href=\"/item/01M7B38DXBWBVX39T7HZDX8QX2\">Refund policy</a> checks</li>\n</ul>\n<h2>Checklist</h2>\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item\"><input data-task-line=\"10\" class=\"task-list-item-checkbox\" checked=\"checked\" type=\"checkbox\"> Draw the flow</li>\n<li class=\"task-list-item\"><input data-task-line=\"11\" class=\"task-list-item-checkbox\" type=\"checkbox\"> Review with finance</li>\n<li class=\"task-list-item\"><input data-task-line=\"12\" class=\"task-list-item-checkbox\" type=\"checkbox\"> Link the runbook</li>\n</ul>\n<pre><code class=\"language-kotlin\"><div class=\"highlight\"><pre><span></span><span class=\"kd\">val</span><span class=\"w\"> </span><span class=\"nv\">retry</span><span class=\"w\"> </span><span class=\"o\">=</span><span class=\"w\"> </span><span class=\"n\">backoff</span><span class=\"p\">(</span><span class=\"m\">5.</span><span class=\"n\">seconds</span><span class=\"p\">)</span>\n</pre></div>\n</code></pre>\n",
+  "status": "open"
+}

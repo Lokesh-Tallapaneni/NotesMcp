@@ -1,0 +1,193 @@
+package app.notesmcp.android.ui.feature.connect
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.notesmcp.android.R
+import app.notesmcp.android.data.repository.ConnectFailure
+import app.notesmcp.android.data.repository.ConnectStep
+import app.notesmcp.android.domain.address.AddressResult
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppCheckbox
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.AppTextField
+import app.notesmcp.android.ui.designsystem.components.Banner
+import app.notesmcp.android.ui.designsystem.components.BannerTone
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
+import app.notesmcp.android.ui.designsystem.components.Panel
+import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import app.notesmcp.android.ui.designsystem.icons.StatusIcon
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+
+@Composable
+fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    ConnectScreen(state, viewModel::onEvent, modifier)
+}
+
+@Composable
+fun ConnectScreen(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxSize().background(AppTheme.colors.bg).safeDrawingPadding().imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = Sizes.formMaxWidth)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+        ) {
+            AppText(stringResource(R.string.connect_title), style = AppTheme.type.pageTitleCompact)
+            AppText(stringResource(R.string.connect_intro), color = AppTheme.colors.ink2)
+            Fields(state, onEvent)
+            if (state.showSteps) Steps(state)
+            state.failure?.let { Banner(it.message(), tone = BannerTone.ERROR) }
+            if (state.offerInsecureOverride) {
+                InsecureOverride(state.allowInsecure) {
+                    onEvent(ConnectUiEvent.AllowInsecureChanged(it))
+                }
+            }
+            AppButton(
+                label = stringResource(if (state.working) R.string.connect_button_working else R.string.connect_button),
+                onClick = { onEvent(ConnectUiEvent.Submit) },
+                modifier = Modifier.fillMaxWidth(),
+                style = ButtonStyle.PRIMARY,
+                enabled = !state.working,
+                fillWidth = true,
+                loading = state.working
+            )
+        }
+    }
+    state.confirmDiscard?.let { unsent ->
+        ConfirmDialog(
+            title = stringResource(R.string.connect_discard_title),
+            message = pluralStringResource(R.plurals.connect_discard_message, unsent, unsent),
+            confirmLabel = stringResource(R.string.connect_discard_confirm),
+            onConfirm = { onEvent(ConnectUiEvent.ConfirmDiscard) },
+            onDismiss = { onEvent(ConnectUiEvent.CancelDiscard) },
+            cancelLabel = stringResource(R.string.action_cancel),
+            danger = true
+        )
+    }
+}
+
+@Composable
+private fun Fields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        AppTextField(
+            value = state.address,
+            onValueChange = { onEvent(ConnectUiEvent.AddressChanged(it)) },
+            label = stringResource(R.string.connect_url_label),
+            placeholder = stringResource(R.string.connect_url_placeholder),
+            error = if (state.addressMissing) stringResource(R.string.connect_error_empty) else null,
+            enabled = !state.working,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
+        )
+        AppTextField(
+            value = state.key,
+            onValueChange = { onEvent(ConnectUiEvent.KeyChanged(it)) },
+            label = stringResource(R.string.connect_key_label),
+            placeholder = stringResource(R.string.connect_key_placeholder),
+            error = if (state.keyMissing) stringResource(R.string.connect_error_key_empty) else null,
+            enabled = !state.working,
+            mono = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onEvent(ConnectUiEvent.Submit) }),
+            visualTransformation = if (state.keyVisible) VisualTransformation.None else PasswordVisualTransformation()
+        )
+        AppButton(
+            label = stringResource(if (state.keyVisible) R.string.connect_hide_key else R.string.connect_show_key),
+            onClick = { onEvent(ConnectUiEvent.ToggleKeyVisible) },
+            style = ButtonStyle.QUIET
+        )
+        AppText(
+            stringResource(R.string.connect_key_help),
+            style = AppTheme.type.secondary,
+            color = AppTheme.colors.ink3
+        )
+    }
+}
+
+@Composable
+private fun Steps(state: ConnectUiState) {
+    Panel(Modifier.fillMaxWidth()) {
+        state.steps.forEach { step ->
+            Row(
+                Modifier.padding(vertical = Spacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusIcon(
+                    when (step.status) {
+                        StepStatus.PENDING -> ItemStatus.OPEN
+                        StepStatus.RUNNING -> ItemStatus.WAITING
+                        StepStatus.DONE -> ItemStatus.DONE
+                        StepStatus.FAILED -> ItemStatus.OVERDUE
+                    }
+                )
+                AppText(stringResource(step.step.label()))
+            }
+        }
+    }
+}
+
+@Composable
+private fun InsecureOverride(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+        AppCheckbox(checked, onChange, label = stringResource(R.string.connect_allow_http))
+        AppText(stringResource(R.string.connect_allow_http), modifier = Modifier.weight(1f))
+    }
+}
+
+private fun ConnectStep.label(): Int = when (this) {
+    ConnectStep.REACHABLE -> R.string.connect_step_reachable
+    ConnectStep.KEY -> R.string.connect_step_key
+    ConnectStep.IDENTITY -> R.string.connect_step_identity
+    ConnectStep.REQUIREMENTS -> R.string.connect_step_requirements
+}
+
+@Composable
+private fun ConnectFailure.message(): String = when (this) {
+    is ConnectFailure.BadAddress -> stringResource(
+        when (reason) {
+            AddressResult.Reason.EMPTY -> R.string.connect_error_empty
+            AddressResult.Reason.MALFORMED -> R.string.connect_error_malformed
+            AddressResult.Reason.PLAIN_HTTP_PUBLIC -> R.string.connect_error_plain_http
+        }
+    )
+    ConnectFailure.Unreachable -> stringResource(R.string.connect_error_unreachable)
+    ConnectFailure.NotNotesMcp -> stringResource(R.string.connect_error_not_notesmcp)
+    ConnectFailure.KeyRejected -> stringResource(R.string.connect_error_key_rejected)
+    ConnectFailure.AgentKey -> stringResource(R.string.connect_error_agent_key)
+    is ConnectFailure.RateLimited -> stringResource(R.string.connect_error_rate_limited, seconds.toInt())
+    ConnectFailure.ServerTrouble -> stringResource(R.string.connect_error_server)
+    ConnectFailure.Unknown -> stringResource(R.string.connect_error_unknown)
+}

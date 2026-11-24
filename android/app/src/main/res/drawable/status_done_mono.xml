@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Single-colour cut-out: the mark is a hole (evenOdd), so it shows whatever is behind the icon, not #fff. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="18"
+    android:viewportHeight="18">
+  <path
+      android:pathData="M17 9A8 8 0 1 1 1 9A8 8 0 1 1 17 9ZM4.7636 9.8364L7.1636 12.2364A0.9 0.9 0 0 0 8.4492 12.2233L13.2492 7.2233A0.9 0.9 0 0 0 11.9508 5.9767L7.7869 10.3141L6.0364 8.5636A0.9 0.9 0 0 0 4.7636 9.8364Z"
+      android:fillColor="#FF000000"
+      android:fillType="evenOdd" />
+</vector>

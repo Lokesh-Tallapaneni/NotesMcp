@@ -1,0 +1,27 @@
+# Gradle / build output (root build/ keeps only screenshots/.gitkeep)
+.gradle/
+.kotlin/
+/build/*
+!/build/screenshots/
+/build/screenshots/*
+!/build/screenshots/.gitkeep
+/app/build/
+
+# Local machine config
+local.properties
+
+# IDE
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+.DS_Store
+
+# Private helper scripts (phone unlock etc.): never committed
+scripts/
+__pycache__/
+*.pyc
+
+# Local end-to-end scenario matrices and test reports (working notes)
+docs/e2e/

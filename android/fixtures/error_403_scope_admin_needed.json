@@ -1,0 +1,8 @@
+{
+  "code": "insufficient_scope",
+  "message": "this key has scope 'write' but the operation needs 'admin'",
+  "details": {
+    "needed": "admin",
+    "actual": "write"
+  }
+}

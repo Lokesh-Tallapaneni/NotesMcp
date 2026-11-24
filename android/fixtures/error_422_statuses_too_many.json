@@ -1,0 +1,8 @@
+{
+  "code": "validation",
+  "message": "ids: at most 100 ids per request",
+  "details": {
+    "field": "ids",
+    "reason": "at most 100 ids per request"
+  }
+}

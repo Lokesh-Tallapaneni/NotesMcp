@@ -1,0 +1,113 @@
+package app.notesmcp.android.ui.feature.quickadd
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.quickadd.Recognised
+import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.AppTextField
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.SegmentedControl
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+
+private const val TASK = "task"
+private const val NOTE = "note"
+
+/** The capture sheet: one line of text, what was recognised in it, task or note, an optional project. */
+@Composable
+fun QuickAddSheet(viewModel: QuickAddViewModel, visible: Boolean, onClose: () -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.saved) { if (state.saved) onClose() }
+    BottomSheet(visible = visible, onDismiss = onClose, modifier = Modifier.imePadding()) {
+        QuickAddContent(state, viewModel::onEvent)
+    }
+}
+
+@Composable
+fun ColumnScope.QuickAddContent(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Unit) {
+    AppText(stringResource(R.string.quick_add_title), style = AppTheme.type.dialogTitle)
+    AppTextField(
+        value = state.text,
+        onValueChange = { onEvent(QuickAddEvent.TextChanged(it)) },
+        placeholder = stringResource(R.string.quick_add_placeholder),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onEvent(QuickAddEvent.Save) })
+    )
+    Recognitions(state, onEvent)
+    SegmentedControl(
+        options = listOf(
+            TASK to stringResource(R.string.quick_add_task),
+            NOTE to stringResource(R.string.quick_add_note)
+        ),
+        selectedKey = if (state.isTask) TASK else NOTE,
+        onSelect = { onEvent(QuickAddEvent.TypeChanged(it == TASK)) }
+    )
+    if (state.projects.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            Chip(stringResource(R.string.quick_add_no_project), selected = state.projectId == null, onClick = {
+                onEvent(QuickAddEvent.ProjectChosen(null))
+            })
+            state.projects.forEach { project ->
+                Chip(project.name, selected = state.projectId == project.id, onClick = {
+                    onEvent(QuickAddEvent.ProjectChosen(project.id))
+                })
+            }
+        }
+    }
+    state.error?.let { AppText(it.message(), style = AppTheme.type.secondary, color = AppTheme.colors.signal) }
+    AppButton(
+        label = stringResource(R.string.quick_add_save),
+        onClick = { onEvent(QuickAddEvent.Save) },
+        modifier = Modifier.fillMaxWidth(),
+        style = ButtonStyle.PRIMARY,
+        enabled = !state.saving && state.parsed.title.isNotBlank(),
+        fillWidth = true,
+        loading = state.saving
+    )
+}
+
+/** What was understood in the line. Tapping one keeps that word as plain text in the title. */
+@Composable
+private fun Recognitions(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Unit) {
+    if (state.parsed.recognised.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        state.parsed.recognised.forEach { word ->
+            Chip(
+                label = word.text,
+                onClick = { onEvent(QuickAddEvent.Unrecognise(word.text)) },
+                trailing = stringResource(
+                    when (word.kind) {
+                        Recognised.Kind.TAG -> R.string.quick_add_kind_tag
+                        Recognised.Kind.DUE -> R.string.quick_add_kind_due
+                        Recognised.Kind.PRIORITY -> R.string.quick_add_kind_priority
+                    }
+                )
+            )
+        }
+    }
+}

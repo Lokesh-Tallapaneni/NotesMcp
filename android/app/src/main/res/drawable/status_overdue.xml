@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two-layer: body paths are #FF000000 (tint with the status colour), mark paths are #FFFFFFFF (web draws the mark #fff in both themes). Do not apply a single tint to this drawable. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="18"
+    android:viewportHeight="18">
+  <path
+      android:pathData="M9 1.5 16.5 9 9 16.5 1.5 9z"
+      android:fillColor="#FF000000" />
+  <path
+      android:pathData="M9 5v5"
+      android:fillColor="#00000000"
+      android:strokeColor="#FFFFFFFF"
+      android:strokeWidth="1.8"
+      android:strokeLineCap="round"
+      android:strokeLineJoin="miter" />
+  <path
+      android:pathData="M10 12.4A1 1 0 1 1 8 12.4A1 1 0 1 1 10 12.4Z"
+      android:fillColor="#FFFFFFFF" />
+</vector>

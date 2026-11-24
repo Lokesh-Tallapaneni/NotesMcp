@@ -1,0 +1,103 @@
+package app.notesmcp.android.domain.task
+
+import app.notesmcp.android.domain.format.dueDay
+import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.model.TaskSummary
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+
+/** The tabs of the Tasks screen (spec 9.3). [wire] is the name a saved view stores. */
+enum class TaskTab(val wire: String) {
+    ALL_OPEN("all"),
+    OVERDUE("overdue"),
+    DUE_TODAY("today"),
+    WAITING("waiting"),
+    NO_DUE("nodue")
+}
+
+/** How the list is split into sections. */
+enum class TaskGroup(val wire: String) { NONE("none"), PROJECT("project"), STATUS("status"), DUE("due") }
+
+/** How the tasks are ordered inside the list or a section. */
+enum class TaskOrder(val wire: String) { DEFAULT("default"), DUE("due"), PRIORITY("priority"), TITLE("title") }
+
+/** What the user chose: a tab, the filter text, "Show done", how to group and how to order. */
+data class TaskQuery(
+    val tab: TaskTab = TaskTab.ALL_OPEN,
+    val text: String = "",
+    val showDone: Boolean = false,
+    val group: TaskGroup = TaskGroup.NONE,
+    val order: TaskOrder = TaskOrder.DEFAULT,
+    /** Only tasks assigned to the signed-in person. */
+    val mine: Boolean = false
+)
+
+/** Counts shown in the header ("N open · N done"). */
+data class TaskTotals(val open: Int, val done: Int)
+
+/** What the server said about the whole list: how many done tasks exist, and whether it left rows out. */
+data class TaskListLimits(val doneTotal: Int, val truncated: Boolean)
+
+/** Tab, text and count rules for the Tasks screen. Pure, so every rule is unit tested. */
+object TaskFilters {
+    /**
+     * Tasks for [query]. Done tasks follow the open ones, and only appear on All open with Show done on. Due days are
+     * read in [zone], the server's, like [today].
+     */
+    fun apply(tasks: List<TaskSummary>, query: TaskQuery, today: LocalDate, zone: ZoneId? = null): List<TaskSummary> {
+        val tokens = tokensOf(query.text)
+        val matching = tasks.filter {
+            inTab(it, query.tab, today, query.showDone, zone) &&
+                matches(it, tokens) &&
+                (!query.mine || it.assignedToMe)
+        }
+        return ordered(matching, query.order, zone).sortedBy { it.done }
+    }
+
+    private fun ordered(tasks: List<TaskSummary>, order: TaskOrder, zone: ZoneId?): List<TaskSummary> = when (order) {
+        TaskOrder.DEFAULT -> tasks
+        TaskOrder.DUE -> tasks.sortedWith(compareBy(nullsLast()) { dueDay(it.dueAt, zone) })
+        TaskOrder.PRIORITY -> tasks.sortedWith(compareBy(nullsLast()) { it.priority?.ordinal })
+        TaskOrder.TITLE -> tasks.sortedBy { it.title.lowercase(Locale.ROOT) }
+    }
+
+    /** How many open tasks each tab holds, ignoring the text filter, so counts do not jump while typing. */
+    fun tabCounts(tasks: List<TaskSummary>, today: LocalDate, zone: ZoneId? = null): Map<TaskTab, Int> =
+        TaskTab.entries.associateWith { tab -> tasks.count { inTab(it, tab, today, includeDone = false, zone) } }
+
+    /** The done count comes from the server's total when known: the list may hold only some of the done tasks. */
+    fun totals(tasks: List<TaskSummary>, limits: TaskListLimits? = null): TaskTotals =
+        TaskTotals(open = tasks.count { !it.done }, done = limits?.doneTotal ?: tasks.count { it.done })
+
+    private fun inTab(
+        task: TaskSummary,
+        tab: TaskTab,
+        today: LocalDate,
+        includeDone: Boolean,
+        zone: ZoneId?
+    ): Boolean {
+        if (task.done) return includeDone && tab == TaskTab.ALL_OPEN
+        return when (tab) {
+            TaskTab.ALL_OPEN -> true
+            TaskTab.OVERDUE -> task.status == TaskStatus.OVERDUE
+            TaskTab.DUE_TODAY -> dueDay(task.dueAt, zone) == today
+            TaskTab.WAITING -> task.status == TaskStatus.WAITING
+            TaskTab.NO_DUE -> task.dueAt.isNullOrBlank()
+        }
+    }
+
+    private fun tokensOf(text: String): List<String> =
+        text.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+    /** Every word must match: "#tag" the tags, any other word the title or the project name. */
+    private fun matches(task: TaskSummary, tokens: List<String>): Boolean = tokens.all { token ->
+        if (token.startsWith("#")) {
+            val wanted = token.removePrefix("#")
+            wanted.isNotEmpty() && task.tags.any { it.lowercase(Locale.ROOT).contains(wanted) }
+        } else {
+            task.title.lowercase(Locale.ROOT).contains(token) ||
+                task.projectName?.lowercase(Locale.ROOT)?.contains(token) == true
+        }
+    }
+}

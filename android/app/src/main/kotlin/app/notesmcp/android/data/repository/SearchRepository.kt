@@ -1,0 +1,62 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.connectivity.ConnectivityMonitor
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.local.ItemDao
+import app.notesmcp.android.data.mapper.toNoteSummary
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.PaletteEntry
+import app.notesmcp.android.domain.model.SearchResults
+import app.notesmcp.android.domain.note.NoteGroups
+import kotlinx.coroutines.flow.first
+
+private const val LOCAL_LIMIT = 50
+
+interface SearchRepository {
+    /** Online: the server's search and Jump entries. Offline: saved tasks and notes, marked as saved data. */
+    suspend fun search(text: String): AppResult<SearchResults>
+}
+
+class DefaultSearchRepository(
+    private val api: NotesApi,
+    private val items: ItemDao,
+    private val notes: Resource<List<NoteSummary>>,
+    private val connectivity: ConnectivityMonitor
+) : SearchRepository {
+    override suspend fun search(text: String): AppResult<SearchResults> {
+        if (!connectivity.isOnline) return AppResult.Success(local(text))
+        return when (val found = api.search(text)) {
+            is AppResult.Failure -> found
+            is AppResult.Success -> {
+                val jump = (api.palette(text) as? AppResult.Success)?.value?.items.orEmpty()
+                    .map { PaletteEntry(it.kind, it.id, it.label, it.sub, it.href) }
+                AppResult.Success(
+                    SearchResults(
+                        found.value.items.map {
+                            it.toNoteSummary()
+                        },
+                        jump,
+                        fromSavedData = false
+                    )
+                )
+            }
+        }
+    }
+
+    private suspend fun local(text: String): SearchResults {
+        val tasks = items.searchTitles("%${escapeLike(text.trim())}%", LOCAL_LIMIT)
+            .map { NoteSummary(it.id, it.title, "", it.updatedAt, it.source, it.isTask, it.done, archived = false) }
+        val savedNotes = NoteGroups.filter(notes.observe().first()?.value.orEmpty(), text)
+        val all = (tasks + savedNotes).distinctBy { it.id }.take(LOCAL_LIMIT)
+        return SearchResults(all, emptyList(), fromSavedData = true)
+    }
+
+    /** Makes %, _ and the escape character match themselves in a LIKE pattern. */
+    private fun escapeLike(text: String): String = buildString {
+        text.forEach { char ->
+            if (char == '\\' || char == '%' || char == '_') append('\\')
+            append(char)
+        }
+    }
+}

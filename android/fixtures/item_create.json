@@ -1,0 +1,20 @@
+{
+  "id": "01M7B2NBMMCXARRXAJ096HB6QS",
+  "title": "Idem probe",
+  "body": "",
+  "is_task": true,
+  "done": false,
+  "done_at": null,
+  "due_at": null,
+  "snoozed_until": null,
+  "project_id": "01M7B2D7E1KGC1V8J7XEFCH6XE",
+  "tag_ids": [
+    "01M7B2NBKSGYZ1F2B5EFJ3PK99"
+  ],
+  "created_at": "2026-11-13T18:28:03.860035+00:00",
+  "updated_at": "2026-11-13T18:28:03.860035+00:00",
+  "archived": false,
+  "source": "local",
+  "parent_id": null,
+  "body_truncated": false
+}

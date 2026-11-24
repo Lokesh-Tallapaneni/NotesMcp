@@ -1,0 +1,79 @@
+{
+  "item": {
+    "id": "01M7B38CXBW4EGHSRP1QDC53PB",
+    "title": "Ship ledger v2 behind a flag",
+    "body": "Seeded task t06.",
+    "is_task": true,
+    "done": false,
+    "done_at": null,
+    "due_at": "2026-11-23T17:00:00+05:30",
+    "snoozed_until": null,
+    "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+    "tag_ids": [
+      "01M7B38CQ2JKNC6BWXEA6JD1ZD"
+    ],
+    "created_at": "2026-11-13T18:38:27.755745+00:00",
+    "updated_at": "2026-11-13T18:38:27.762079+00:00",
+    "archived": false,
+    "source": "local",
+    "parent_id": null,
+    "body_truncated": false
+  },
+  "project_name": "Payments revamp",
+  "tag_names": [
+    "backend"
+  ],
+  "blockers": [
+    "01M7B38CWAFG2V8W7Q4G4SDNWN"
+  ],
+  "blocked_by": [
+    "01M7B38D31A5X7AK4HTZ7X6HY9"
+  ],
+  "relationships": {
+    "item_id": "01M7B38CXBW4EGHSRP1QDC53PB",
+    "ancestors": [],
+    "children": [],
+    "progress_done": 0,
+    "progress_total": 0,
+    "progress_overdue": 0,
+    "waits_on": [
+      {
+        "id": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+        "title": "Load-test the ledger service",
+        "done": false,
+        "source": "local",
+        "is_placeholder": false,
+        "external_url": null,
+        "status": "open"
+      }
+    ],
+    "holds_up": [
+      {
+        "id": "01M7B38D31A5X7AK4HTZ7X6HY9",
+        "title": "Beta build for internal testers",
+        "done": false,
+        "source": "local",
+        "is_placeholder": false,
+        "external_url": null,
+        "status": "open"
+      }
+    ],
+    "root_blockers": [
+      {
+        "id": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+        "title": "Load-test the ledger service",
+        "done": false,
+        "source": "local",
+        "is_placeholder": false,
+        "external_url": null,
+        "status": "open"
+      }
+    ],
+    "is_blocked": true
+  },
+  "last_changed": {
+    "actor": "Android app (test)",
+    "op": "add_dependency",
+    "at": "2026-11-13T18:38:28.718477+00:00"
+  }
+}

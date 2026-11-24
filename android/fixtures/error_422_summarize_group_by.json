@@ -1,0 +1,8 @@
+{
+  "code": "validation",
+  "message": "group_by: unknown dimension 'bogus'",
+  "details": {
+    "field": "group_by",
+    "reason": "unknown dimension 'bogus'"
+  }
+}

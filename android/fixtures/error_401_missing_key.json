@@ -1,0 +1,4 @@
+{
+  "code": "missing_api_key",
+  "message": "Provide Authorization: Bearer nmcp_<prefix>.<secret> or X-NotesMCP-API-Key header."
+}

@@ -1,0 +1,449 @@
+package app.notesmcp.android.ui.feature.lists
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.model.AgentKey
+import app.notesmcp.android.domain.model.AgentRule
+import app.notesmcp.android.domain.model.AgentsOverview
+import app.notesmcp.android.domain.model.ChangeEntry
+import app.notesmcp.android.domain.model.KeyScope
+import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.SourceSummary
+import app.notesmcp.android.domain.model.TagSummary
+import app.notesmcp.android.ui.common.ChangeRow
+import app.notesmcp.android.ui.common.FieldRow
+import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.NoteRow
+import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.dateTime
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppSwitch
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
+import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
+import app.notesmcp.android.ui.feature.projects.CatalogEvent
+import app.notesmcp.android.ui.feature.projects.CatalogToast
+import app.notesmcp.android.ui.feature.projects.CatalogUiState
+import app.notesmcp.android.ui.feature.projects.NameDialog
+
+/** Tags with how many items use each. Tapping one opens Tasks filtered to that tag. */
+@Composable
+fun TagsRoute(
+    viewModel: ResourceViewModel<List<TagSummary>>,
+    catalog: CatalogActionsViewModel,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val catalogState by catalog.state.collectAsStateWithLifecycle()
+    var managing by rememberSaveable { mutableStateOf<String?>(null) }
+    var dialog by rememberSaveable { mutableStateOf(TagDialog.NONE) }
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.tags_title)) { tags ->
+            val newButton: @Composable () -> Unit = {
+                Guarded(catalogState.available, { catalog.onEvent(CatalogEvent.TappedUnavailable) }) {
+                    AppButton(
+                        stringResource(R.string.tags_new),
+                        { dialog = TagDialog.CREATE },
+                        Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                        enabled = catalogState.available
+                    )
+                }
+            }
+            tagRows(tags, newButton, onOpen) { managing = it }
+        }
+        TagMenu(managing, catalogState, catalog::onEvent, { managing = null }) { dialog = it }
+        CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+    if (dialog == TagDialog.CREATE) {
+        NameDialog(
+            stringResource(R.string.tags_new_title),
+            stringResource(R.string.tag_name_label),
+            "",
+            onSave = { name ->
+                dialog = TagDialog.NONE
+                catalog.onEvent(CatalogEvent.Run(CatalogAction.CreateTag(name)))
+            },
+            onDismiss = { dialog = TagDialog.NONE }
+        )
+    }
+    TagDialogs(managing, dialog, {
+        dialog = TagDialog.NONE
+        managing = null
+    }, catalog::onEvent)
+}
+
+/** Every row key carries a prefix, so a tag named like a fixed row ("new", "footer") cannot collide with it. */
+internal fun LazyListScope.tagRows(
+    tags: List<TagSummary>,
+    newButton: @Composable () -> Unit,
+    onOpen: (String) -> Unit,
+    onManage: (String) -> Unit
+) {
+    item(key = "new", contentType = "actions") { newButton() }
+    if (tags.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.tags_empty)) }
+    items(tags.size, key = { "tag:${tags[it].name}" }, contentType = { "tag" }) { index ->
+        val tag = tags[index]
+        ListRow(
+            RowContent("#${tag.name}", ItemStatus.NOTE, listOf(tag.itemCount.toString())),
+            { onOpen(tag.name) },
+            Modifier.padding(horizontal = Spacing.md),
+            onLongClick = { onManage(tag.name) }
+        )
+    }
+}
+
+private enum class TagDialog { NONE, CREATE, RENAME, MERGE, DELETE }
+
+@Composable
+private fun TagMenu(
+    tag: String?,
+    state: CatalogUiState,
+    onEvent: (CatalogEvent) -> Unit,
+    close: () -> Unit,
+    open: (TagDialog) -> Unit
+) {
+    val explain = { onEvent(CatalogEvent.TappedUnavailable) }
+    val choose = { which: TagDialog ->
+        if (state.available) open(which) else explain()
+    }
+    BottomSheet(visible = tag != null && !state.busy, onDismiss = close) {
+        AppText("#${tag.orEmpty()}", style = AppTheme.type.dialogTitle)
+        Guarded(state.available, explain) {
+            AppButton(stringResource(R.string.action_rename), {
+                choose(TagDialog.RENAME)
+            }, Modifier.fillMaxWidth(), ButtonStyle.QUIET, state.available, fillWidth = true)
+        }
+        Guarded(state.available, explain) {
+            AppButton(stringResource(R.string.tag_merge), {
+                choose(TagDialog.MERGE)
+            }, Modifier.fillMaxWidth(), ButtonStyle.QUIET, state.available, fillWidth = true)
+        }
+        Guarded(state.available, explain) {
+            AppButton(stringResource(R.string.tag_delete), {
+                choose(TagDialog.DELETE)
+            }, Modifier.fillMaxWidth(), ButtonStyle.DANGER, state.available, fillWidth = true)
+        }
+    }
+}
+
+@Composable
+private fun TagDialogs(tag: String?, dialog: TagDialog, close: () -> Unit, onEvent: (CatalogEvent) -> Unit) {
+    if (tag == null) return
+    when (dialog) {
+        TagDialog.NONE, TagDialog.CREATE -> Unit
+        TagDialog.RENAME -> NameDialog(
+            stringResource(R.string.tag_rename_title),
+            stringResource(R.string.tag_name_label),
+            tag,
+            onSave = { name ->
+                close()
+                onEvent(CatalogEvent.Run(CatalogAction.RenameTag(tag, name)))
+            },
+            onDismiss = close
+        )
+        TagDialog.MERGE -> NameDialog(
+            stringResource(R.string.tag_merge_title, tag),
+            stringResource(R.string.tag_merge_label),
+            "",
+            onSave = { into ->
+                close()
+                onEvent(CatalogEvent.Run(CatalogAction.MergeTag(tag, into)))
+            },
+            onDismiss = close
+        )
+        TagDialog.DELETE -> ConfirmDialog(
+            title = stringResource(R.string.tag_delete_title, tag),
+            message = stringResource(R.string.tag_delete_message),
+            confirmLabel = stringResource(R.string.tag_delete),
+            onConfirm = {
+                close()
+                onEvent(CatalogEvent.Run(CatalogAction.DeleteTag(tag)))
+            },
+            onDismiss = close,
+            cancelLabel = stringResource(R.string.action_cancel),
+            danger = true
+        )
+    }
+}
+
+/** Where items come from and whether each source is healthy. Words as well as colour for the state. */
+@Composable
+fun SourcesRoute(
+    viewModel: ResourceViewModel<List<SourceSummary>>,
+    catalog: CatalogActionsViewModel,
+    modifier: Modifier = Modifier
+) {
+    val catalogState by catalog.state.collectAsStateWithLifecycle()
+    val onCatalog = catalog::onEvent
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.sources_title)) { sources ->
+            sourceRows(sources, catalogState, onCatalog)
+        }
+        CatalogToast(catalogState.notice, onCatalog, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+internal fun LazyListScope.sourceRows(
+    sources: List<SourceSummary>,
+    catalogState: CatalogUiState,
+    onCatalog: (CatalogEvent) -> Unit
+) {
+    val explain = { onCatalog(CatalogEvent.TappedAdminOnly) }
+    item(key = "sync-all", contentType = "actions") {
+        Guarded(catalogState.adminAvailable, explain) {
+            AppButton(
+                stringResource(R.string.sources_sync_all),
+                { onCatalog(CatalogEvent.Run(CatalogAction.SyncAll)) },
+                Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                enabled = catalogState.adminAvailable
+            )
+        }
+    }
+    items(sources.size, key = { "source:${sources[it].name}" }, contentType = { "source" }) { index ->
+        SourceRow(sources[index], catalogState, onCatalog)
+    }
+}
+
+@Composable
+private fun SourceRow(source: SourceSummary, catalogState: CatalogUiState, onCatalog: (CatalogEvent) -> Unit) {
+    val state = sourceState(source)
+    Column {
+        ListRow(
+            RowContent(
+                title = source.name,
+                status = if (state.ok) ItemStatus.DONE else ItemStatus.OVERDUE,
+                meta = listOfNotNull(
+                    stringResource(state.label),
+                    stringResource(R.string.sources_items, source.itemsTotal),
+                    source.error
+                )
+            ),
+            onClick = {},
+            modifier = Modifier.padding(horizontal = Spacing.md)
+        )
+        if (source.isRemote) {
+            Guarded(catalogState.adminAvailable, { onCatalog(CatalogEvent.TappedAdminOnly) }) {
+                AppButton(
+                    stringResource(R.string.sources_sync_now),
+                    { onCatalog(CatalogEvent.Run(CatalogAction.SyncSource(source.name))) },
+                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
+                    style = ButtonStyle.QUIET,
+                    enabled = catalogState.adminAvailable
+                )
+            }
+        }
+    }
+}
+
+private data class SourceState(val ok: Boolean, val label: Int)
+
+private fun sourceState(source: SourceSummary) = when {
+    source.unconfigured -> SourceState(false, R.string.sources_needs_setup)
+    source.health == "red" || source.error != null -> SourceState(false, R.string.sources_failing)
+    source.health == "amber" || source.health == "yellow" -> SourceState(false, R.string.sources_stale)
+    !source.isRemote -> SourceState(true, R.string.sources_local)
+    else -> SourceState(true, R.string.sources_ok)
+}
+
+@Composable
+fun ArchiveRoute(
+    viewModel: ResourceViewModel<List<NoteSummary>>,
+    catalog: CatalogActionsViewModel,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val state by catalog.state.collectAsStateWithLifecycle()
+    var confirming by rememberSaveable { mutableStateOf<String?>(null) }
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.archive_title)) { items ->
+            archiveRows(items, state, catalog::onEvent, onOpen) { confirming = it }
+        }
+        CatalogToast(state.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+    confirming?.let { target ->
+        val all = target == ALL_ARCHIVED
+        ConfirmDialog(
+            title = stringResource(if (all) R.string.archive_empty_title else R.string.archive_delete_title),
+            message = stringResource(R.string.archive_delete_message),
+            confirmLabel = stringResource(R.string.archive_delete_confirm),
+            onConfirm = {
+                confirming = null
+                val action = if (all) CatalogAction.EmptyArchive else CatalogAction.DeleteForever(listOf(target))
+                catalog.onEvent(CatalogEvent.Run(action))
+            },
+            onDismiss = { confirming = null },
+            cancelLabel = stringResource(R.string.action_cancel),
+            danger = true
+        )
+    }
+}
+
+private const val ALL_ARCHIVED = "*"
+
+internal fun LazyListScope.archiveRows(
+    items: List<NoteSummary>,
+    state: CatalogUiState,
+    onCatalog: (CatalogEvent) -> Unit,
+    onOpen: (String) -> Unit,
+    askDelete: (String) -> Unit
+) {
+    val explain = { onCatalog(CatalogEvent.TappedAdminOnly) }
+    if (items.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.archive_empty)) }
+    if (items.isNotEmpty()) {
+        item(key = "empty-all", contentType = "actions") {
+            Guarded(state.adminAvailable, explain) {
+                AppButton(
+                    stringResource(R.string.archive_empty_title),
+                    { askDelete(ALL_ARCHIVED) },
+                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                    style = ButtonStyle.DANGER,
+                    enabled = state.adminAvailable
+                )
+            }
+        }
+    }
+    items(items.size, key = { "archived:${items[it].id}" }, contentType = { "archived" }) { index ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            NoteRow(items[index], onClick = { onOpen(items[index].id) }, modifier = Modifier.weight(1f))
+            Guarded(state.adminAvailable, explain) {
+                AppButton(
+                    stringResource(R.string.action_delete),
+                    { askDelete(items[index].id) },
+                    Modifier.padding(end = Spacing.md),
+                    style = ButtonStyle.QUIET,
+                    enabled = state.adminAvailable
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ActivityRoute(
+    viewModel: ResourceViewModel<List<ChangeEntry>>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ResourceRoute(viewModel, stringResource(R.string.activity_title), modifier) { events ->
+        activityRows(events, onOpen)
+    }
+}
+
+internal fun LazyListScope.activityRows(events: List<ChangeEntry>, onOpen: (String) -> Unit) {
+    if (events.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.activity_empty)) }
+    items(events.size, key = { "event:${events[it].id}" }, contentType = { "event" }) { index ->
+        ChangeRow(events[index], onClick = { onOpen(events[index].itemId) })
+    }
+}
+
+/** Which keys have connected, what each may do, and the rules that hold agent changes for review. */
+@Composable
+fun AgentsRoute(
+    viewModel: ResourceViewModel<AgentsOverview>,
+    catalog: CatalogActionsViewModel,
+    modifier: Modifier = Modifier
+) {
+    val catalogState by catalog.state.collectAsStateWithLifecycle()
+    Box(modifier) {
+        ResourceRoute(viewModel, stringResource(R.string.agents_title)) { overview ->
+            agentContent(overview, catalogState, catalog::onEvent)
+        }
+        CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+internal fun LazyListScope.agentContent(
+    overview: AgentsOverview,
+    catalogState: CatalogUiState,
+    onCatalog: (CatalogEvent) -> Unit
+) {
+    run {
+        item(key = "summary") {
+            FieldRow(stringResource(R.string.agents_pending), overview.pendingReview.toString())
+            FieldRow(stringResource(R.string.agents_changes_week), overview.changesWeek.toString())
+        }
+        item(key = "keys-title") {
+            SectionHeader(stringResource(R.string.agents_keys), count = overview.keys.size.toString())
+        }
+        items(overview.keys.size, key = { "key:${overview.keys[it].prefix}" }, contentType = { "key" }) { index ->
+            AgentKeyRow(overview.keys[index])
+        }
+        item(key = "rules-title") { SectionHeader(stringResource(R.string.agents_rules)) }
+        items(overview.rules.size, key = { "rule:${overview.rules[it].rule}" }, contentType = { "rule" }) { index ->
+            val rule = overview.rules[index]
+            RuleRow(rule, catalogState, onCatalog)
+        }
+    }
+}
+
+private fun KeyScope?.label(): Int = when (this) {
+    KeyScope.READ -> R.string.settings_scope_read
+    KeyScope.WRITE -> R.string.settings_scope_write
+    KeyScope.ADMIN -> R.string.settings_scope_admin
+    null -> R.string.settings_scope_unknown
+}
+
+/** A review rule with a switch. Only an admin key can change it; others see it dimmed and are told why. */
+@Composable
+private fun RuleRow(rule: AgentRule, state: CatalogUiState, onCatalog: (CatalogEvent) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppText(rule.label, modifier = Modifier.weight(1f).padding(end = Spacing.md))
+        Guarded(state.adminAvailable, { onCatalog(CatalogEvent.TappedAdminOnly) }) {
+            AppSwitch(
+                checked = rule.enabled,
+                onCheckedChange = { onCatalog(CatalogEvent.Run(CatalogAction.SetRule(rule.rule, it))) },
+                enabled = state.adminAvailable,
+                label = rule.label
+            )
+        }
+    }
+}
+
+@Composable
+private fun AgentKeyRow(key: AgentKey) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+            AppText(key.label.ifBlank { key.prefix }, modifier = Modifier.weight(1f), style = AppTheme.type.bodyStrong)
+            AppText(key.prefix, style = AppTheme.type.mono, color = AppTheme.colors.ink3)
+        }
+        MutedText(
+            listOfNotNull(
+                stringResource(key.scope.label()),
+                stringResource(R.string.agents_changes, key.changesToday, key.changesWeek),
+                key.lastUsedAt?.let { stringResource(R.string.agents_last_used, dateTime(it)) }
+            ).joinToString(" · ")
+        )
+    }
+}

@@ -1,0 +1,97 @@
+package app.notesmcp.android.domain.edit
+
+import app.notesmcp.android.domain.model.Priority
+
+/** One change to an item that already exists on the server. All of these need a connection and a write key. */
+sealed interface ItemAction {
+    /** [force] completes it even while it still waits on unfinished items. */
+    data class Complete(val force: Boolean = false) : ItemAction
+
+    data object Reopen : ItemAction
+
+    /** [until] is an ISO date-time with offset. */
+    data class Snooze(val until: String) : ItemAction
+
+    data object Unsnooze : ItemAction
+
+    data object Archive : ItemAction
+
+    data object Restore : ItemAction
+
+    data object Pin : ItemAction
+
+    data object Unpin : ItemAction
+
+    data class SetPriority(val level: Priority) : ItemAction
+
+    /** [expectedUpdatedAt] makes the server refuse the edit if the item changed since it was read. */
+    data class Rename(val title: String, val expectedUpdatedAt: String?) : ItemAction
+
+    data class EditBody(val body: String, val expectedUpdatedAt: String?) : ItemAction
+
+    /** A title and a body changed together; they go in one request so neither edit is lost. */
+    data class EditTitleAndBody(val title: String, val body: String, val expectedUpdatedAt: String?) : ItemAction
+
+    data class SetDue(val due: String) : ItemAction
+
+    /** Ticks or unticks the checkbox on the body's 0-based [line]. */
+    data class TickBodyTask(val line: Int, val checked: Boolean) : ItemAction
+
+    data object ClearDue : ItemAction
+
+    data class Comment(val body: String) : ItemAction
+
+    /** This item points at [toId] (a "references" link). */
+    data class AddLink(val toId: String) : ItemAction
+
+    /** Moves the item into [projectId]; null takes it out of any project. */
+    data class MoveToProject(val projectId: String?) : ItemAction
+
+    data class AddTag(val name: String) : ItemAction
+
+    /** Attaches a file (at most [MAX_ATTACHMENT_BYTES]). */
+    class AddAttachment(val fileName: String, val bytes: ByteArray) : ItemAction
+
+    data class DeleteAttachment(val id: String) : ItemAction
+
+    data class RemoveTag(val name: String) : ItemAction
+
+    /** [type] is the link's own type: the server removes only a link of exactly that type. */
+    data class RemoveLink(val toId: String, val type: String = DEFAULT_LINK_TYPE) : ItemAction
+
+    /** This item can only be finished after [blockerId]. */
+    data class AddWaitsOn(val blockerId: String) : ItemAction
+
+    data class RemoveWaitsOn(val blockerId: String) : ItemAction
+}
+
+/** The source of items made in NotesMCP itself; items from any other source are synced from a provider. */
+const val LOCAL_SOURCE = "local"
+
+/**
+ * Whether the server allows this only on a local item: a synced provider item refuses it with `read_only`.
+ * Completing, due date, priority, comments, pins, links and dependencies go to the provider or stay local.
+ */
+fun ItemAction.needsLocalItem(): Boolean = when (this) {
+    ItemAction.Archive, ItemAction.Restore, is ItemAction.Snooze, ItemAction.Unsnooze -> true
+    is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody, is ItemAction.TickBodyTask -> true
+    is ItemAction.MoveToProject, is ItemAction.AddTag, is ItemAction.RemoveTag -> true
+    else -> false
+}
+
+/** Whether the item's comment thread can look different after this action. */
+fun ItemAction.touchesComments(): Boolean = this is ItemAction.Comment
+
+/** Whether the Notes list can look different after this action. */
+fun ItemAction.touchesNotes(): Boolean = when (this) {
+    ItemAction.Pin, ItemAction.Unpin, ItemAction.Archive, ItemAction.Restore -> true
+    is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody, is ItemAction.TickBodyTask -> true
+    is ItemAction.MoveToProject, is ItemAction.AddTag, is ItemAction.RemoveTag -> true
+    else -> false
+}
+
+/** The server accepts attachments up to 5 MiB. */
+const val MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+
+/** The type of a link made by hand in the app and of a plain [[wiki link]]. */
+const val DEFAULT_LINK_TYPE = "references"

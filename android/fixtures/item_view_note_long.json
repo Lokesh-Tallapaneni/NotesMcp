@@ -1,0 +1,53 @@
+{
+  "item": {
+    "id": "01M7B38DXV6GG2ZDAS2GGTFASF",
+    "title": "Meeting notes 12 Nov",
+    "body": "Decided: Ktor client. Open: crash reporting.\n\n## Discussion\n\nWe compared Ktor and Retrofit for size, coroutine support and how well each one fits kotlinx.serialization. Ktor won on size once the OkHttp engine is shared with Coil. Retrofit stays a fallback if multipart uploads turn out awkward. The offline queue needs a stable idempotency key per create; the server keeps those keys for one day only, so the worker must retry promptly after reconnecting.\n\n## Actions\n\n- [ ] Spike the Ktor client\n- [ ] Measure APK size with and without Coil\n- [x] Book the follow-up\n",
+    "is_task": false,
+    "done": false,
+    "done_at": null,
+    "due_at": null,
+    "snoozed_until": null,
+    "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
+    "tag_ids": [],
+    "created_at": "2026-11-13T18:38:28.795474+00:00",
+    "updated_at": "2026-11-13T18:38:28.795474+00:00",
+    "archived": false,
+    "source": "local",
+    "parent_id": null,
+    "body_truncated": false
+  },
+  "project_name": "Mobile app launch",
+  "tag_names": [],
+  "external_url": "",
+  "external_id": "01M7B38DXV6GG2ZDAS2GGTFASF",
+  "source": "local",
+  "meta": {},
+  "last_changed": {
+    "actor": "Android app (test)",
+    "op": "add_item",
+    "at": "2026-11-13T18:38:28.798615+00:00"
+  },
+  "links": {
+    "outgoing": [],
+    "incoming": []
+  },
+  "relationships": {
+    "item_id": "01M7B38DXV6GG2ZDAS2GGTFASF",
+    "ancestors": [],
+    "children": [],
+    "progress_done": 0,
+    "progress_total": 0,
+    "progress_overdue": 0,
+    "waits_on": [],
+    "holds_up": [],
+    "root_blockers": [],
+    "is_blocked": false
+  },
+  "days_overdue": 0,
+  "placeholder": false,
+  "remote_attachments": [],
+  "priority": null,
+  "rendered_body": "<p>Decided: Ktor client. Open: crash reporting.</p>\n<h2>Discussion</h2>\n<p>We compared Ktor and Retrofit for size, coroutine support and how well each one fits kotlinx.serialization. Ktor won on size once the OkHttp engine is shared with Coil. Retrofit stays a fallback if multipart uploads turn out awkward. The offline queue needs a stable idempotency key per create; the server keeps those keys for one day only, so the worker must retry promptly after reconnecting.</p>\n<h2>Actions</h2>\n<ul class=\"contains-task-list\">\n<li class=\"task-list-item\"><input data-task-line=\"8\" class=\"task-list-item-checkbox\" type=\"checkbox\"> Spike the Ktor client</li>\n<li class=\"task-list-item\"><input data-task-line=\"9\" class=\"task-list-item-checkbox\" type=\"checkbox\"> Measure APK size with and without Coil</li>\n<li class=\"task-list-item\"><input data-task-line=\"10\" class=\"task-list-item-checkbox\" checked=\"checked\" type=\"checkbox\"> Book the follow-up</li>\n</ul>\n",
+  "status": "open"
+}

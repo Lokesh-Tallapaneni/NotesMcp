@@ -1,0 +1,4 @@
+{
+  "code": "csrf_blocked",
+  "message": "State-changing requests need either 'X-Requested-With: NotesMCP' or a JSON body (Content-Type: application/json)."
+}

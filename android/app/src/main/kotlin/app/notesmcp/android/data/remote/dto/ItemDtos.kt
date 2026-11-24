@@ -1,0 +1,119 @@
+package app.notesmcp.android.data.remote.dto
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** The wire shape of an item as returned by find-items, create and the single-item calls. */
+@Serializable
+data class ItemDto(
+    val id: String,
+    val title: String,
+    val body: String = "",
+    @SerialName("is_task") val isTask: Boolean = false,
+    val done: Boolean = false,
+    @SerialName("done_at") val doneAt: String? = null,
+    @SerialName("due_at") val dueAt: String? = null,
+    @SerialName("snoozed_until") val snoozedUntil: String? = null,
+    @SerialName("project_id") val projectId: String? = null,
+    @SerialName("tag_ids") val tagIds: List<String> = emptyList(),
+    /** Present on list and search results from servers that send it; null elsewhere or on older servers. */
+    @SerialName("tag_names") val tagNames: List<String>? = null,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String,
+    val archived: Boolean = false,
+    val source: String = "local",
+    @SerialName("parent_id") val parentId: String? = null,
+    @SerialName("body_truncated") val bodyTruncated: Boolean = false
+)
+
+/** One page of items. [nextCursor] drives paging; [hasMore] says whether to ask again. */
+@Serializable
+data class ItemPageDto(
+    val items: List<ItemDto>,
+    val truncated: Boolean = false,
+    val total: Int? = null,
+    @SerialName("next_cursor") val nextCursor: String? = null,
+    @SerialName("has_more") val hasMore: Boolean = false
+)
+
+/** A task row from the task list and Today views; carries display names the plain item does not. */
+@Serializable
+data class TaskRowDto(
+    val id: String,
+    val title: String,
+    val status: String,
+    @SerialName("days_overdue") val daysOverdue: Int = 0,
+    @SerialName("due_at") val dueAt: String? = null,
+    val done: Boolean = false,
+    @SerialName("assigned_to_me") val assignedToMe: Boolean = false,
+    @SerialName("project_id") val projectId: String? = null,
+    val project: String? = null,
+    val source: String = "local",
+    val ref: String = "",
+    @SerialName("waiting_on") val waitingOn: Int = 0,
+    @SerialName("holds_up") val holdsUp: Int = 0,
+    val tags: List<String> = emptyList(),
+    val priority: String? = null,
+    @SerialName("updated_at") val updatedAt: String = ""
+)
+
+@Serializable
+data class TaskListDto(
+    val tasks: List<TaskRowDto>,
+    val counts: Map<String, Int> = emptyMap(),
+    @SerialName("done_total") val doneTotal: Int = 0,
+    val truncated: Boolean = false
+)
+
+/** Minimal row used where the server only names a task (Today's "holding up" group). */
+@Serializable
+data class SlimTaskDto(val id: String, val title: String, val done: Boolean = false)
+
+/** The Today screen: groups of task rows for one local day. */
+@Serializable
+data class TodayDto(
+    val date: String,
+    @SerialName("act_now") val actNow: List<TaskRowDto> = emptyList(),
+    @SerialName("holding_up") val holdingUp: List<SlimTaskDto> = emptyList(),
+    @SerialName("rest_of_week") val restOfWeek: List<TaskRowDto> = emptyList(),
+    /** Rows here name only the task (id, title, source): the server sends no status or due date for them. */
+    @SerialName("back_from_snooze") val backFromSnooze: List<SlimTaskDto> = emptyList()
+)
+
+@Serializable
+data class ProjectDto(
+    val id: String,
+    val name: String,
+    @SerialName("parent_id") val parentId: String? = null,
+    val archived: Boolean = false,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String
+)
+
+@Serializable
+data class ProjectListDto(
+    val projects: List<ProjectDto>,
+    val total: Int = 0,
+    @SerialName("next_offset") val nextOffset: Int? = null
+)
+
+@Serializable
+data class TagDto(val name: String, @SerialName("item_count") val itemCount: Int = 0)
+
+@Serializable
+data class TagListDto(
+    val tags: List<TagDto>,
+    val total: Int = 0,
+    @SerialName("next_offset") val nextOffset: Int? = null
+)
+
+/** The sidebar counters shown as badges. */
+@Serializable
+data class NavCountsDto(
+    val inbox: Int = 0,
+    val tasks: Int = 0,
+    val notes: Int = 0,
+    val today: Int = 0,
+    @SerialName("sources_attention") val sourcesAttention: Int = 0,
+    val timezone: String? = null
+)

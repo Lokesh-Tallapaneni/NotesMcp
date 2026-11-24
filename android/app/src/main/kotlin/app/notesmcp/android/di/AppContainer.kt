@@ -1,0 +1,341 @@
+package app.notesmcp.android.di
+
+import android.content.Context
+import androidx.room.withTransaction
+import app.notesmcp.android.core.connectivity.AndroidNetworkWatcher
+import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.core.connectivity.ConnectivityMonitor
+import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
+import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
+import app.notesmcp.android.core.lock.AppLock
+import app.notesmcp.android.core.secure.AndroidSecureStore
+import app.notesmcp.android.core.secure.SecureStore
+import app.notesmcp.android.core.settings.AppSettings
+import app.notesmcp.android.core.settings.SharedPrefsSettings
+import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.core.time.ServerTimeClock
+import app.notesmcp.android.core.time.SystemAppClock
+import app.notesmcp.android.core.time.UuidIdGenerator
+import app.notesmcp.android.data.local.AppDatabase
+import app.notesmcp.android.data.outbox.DefaultOutboxRepository
+import app.notesmcp.android.data.outbox.OutboxEnvironment
+import app.notesmcp.android.data.outbox.OutboxProcessor
+import app.notesmcp.android.data.outbox.OutboxRepository
+import app.notesmcp.android.data.outbox.OutboxWindow
+import app.notesmcp.android.data.outbox.Transactor
+import app.notesmcp.android.data.outbox.WorkManagerOutboxKick
+import app.notesmcp.android.data.outbox.kickWhenKeyAccepted
+import app.notesmcp.android.data.reminder.ReminderNotifier
+import app.notesmcp.android.data.reminder.ReminderScheduler
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.RateGate
+import app.notesmcp.android.data.remote.createHttpClient
+import app.notesmcp.android.data.repository.BatchEditor
+import app.notesmcp.android.data.repository.CandidateApiFactory
+import app.notesmcp.android.data.repository.CatalogEditor
+import app.notesmcp.android.data.repository.ChangeReviewer
+import app.notesmcp.android.data.repository.CountsRepository
+import app.notesmcp.android.data.repository.DefaultBatchEditor
+import app.notesmcp.android.data.repository.DefaultCatalogEditor
+import app.notesmcp.android.data.repository.DefaultChangeReviewer
+import app.notesmcp.android.data.repository.DefaultCountsRepository
+import app.notesmcp.android.data.repository.DefaultItemEditor
+import app.notesmcp.android.data.repository.DefaultSearchRepository
+import app.notesmcp.android.data.repository.DefaultSessionRepository
+import app.notesmcp.android.data.repository.DefaultTaskRepository
+import app.notesmcp.android.data.repository.DefaultTodayRepository
+import app.notesmcp.android.data.repository.ItemEditor
+import app.notesmcp.android.data.repository.LocalDataWiper
+import app.notesmcp.android.data.repository.ReadRepository
+import app.notesmcp.android.data.repository.SearchRepository
+import app.notesmcp.android.data.repository.SessionConnection
+import app.notesmcp.android.data.repository.SessionRepository
+import app.notesmcp.android.data.repository.SignOut
+import app.notesmcp.android.data.repository.TaskRepository
+import app.notesmcp.android.data.repository.TodayRepository
+import app.notesmcp.android.data.sync.SyncEngine
+import app.notesmcp.android.data.sync.SyncScheduler
+import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.touchesComments
+import app.notesmcp.android.domain.edit.touchesNotes
+import app.notesmcp.android.domain.link.DeepLink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Builds the app's long-lived objects once and hands them out. Wiring only: no logic lives here. Anything that
+ * touches disk (the key store, the database) is opened in [warmUp], off the main thread.
+ */
+class AppContainer(context: Context) {
+    private val dispatchers = DefaultAppDispatchers
+    val clock: AppClock = SystemAppClock
+    private val appScope = CoroutineScope(SupervisorJob() + dispatchers.default)
+
+    val secureStore: SecureStore = AndroidSecureStore(context)
+    private val database: AppDatabase by lazy { AppDatabase.open(context) }
+    private val http = createHttpClient()
+
+    /** Measures the outbox's resend window on the server's clock, so a phone clock set wrong cannot stretch it. */
+    private val serverTime = ServerTimeClock(clock)
+
+    private val notesApi: NotesApi by lazy {
+        NotesApi(
+            ApiClient(
+                http,
+                SessionConnection(secureStore),
+                dispatchers,
+                RateGate(clock),
+                connectivity,
+                serverTime = serverTime
+            )
+        )
+    }
+
+    val connectivity: DefaultConnectivityMonitor = DefaultConnectivityMonitor(
+        scope = appScope,
+        watcher = AndroidNetworkWatcher(context),
+        probe = { notesApi.health() }
+    )
+    val connectivityMonitor: ConnectivityMonitor get() = connectivity
+
+    private val wiper = LocalDataWiper { withContext(dispatchers.io) { database.clearAllTables() } }
+
+    /** Reads the stored session on creation, so touch it only after [ready]. */
+    val sessionRepository: SessionRepository by lazy {
+        DefaultSessionRepository(
+            store = secureStore,
+            candidateApi = CandidateApiFactory { connection ->
+                NotesApi(ApiClient(http, connection, dispatchers, RateGate(clock)))
+            },
+            wiper = wiper,
+            unsentActions = { database.outboxDao().observeOpenCount().first() }
+        )
+    }
+
+    private val syncEngine by lazy {
+        SyncEngine(
+            notesApi,
+            database.itemDao(),
+            database.navCountsDao(),
+            database.syncStateDao(),
+            database.snapshotDao(),
+            clock,
+            onUnauthorized = { sessionRepository.markKeyRejected() }
+        )
+    }
+
+    val todayRepository: TodayRepository by lazy {
+        DefaultTodayRepository(
+            database.itemDao(),
+            database.syncStateDao(),
+            database.snapshotDao(),
+            syncEngine,
+            clock,
+            serverTimezone = { sessionRepository.account.value?.serverTimezone }
+        )
+    }
+    val taskRepository: TaskRepository by lazy {
+        DefaultTaskRepository(database.itemDao(), database.syncStateDao(), database.snapshotDao(), syncEngine)
+    }
+    val countsRepository: CountsRepository by lazy { DefaultCountsRepository(database.navCountsDao(), syncEngine) }
+
+    val syncScheduler: SyncScheduler by lazy {
+        SyncScheduler(
+            connectivity,
+            todayRepository,
+            taskRepository,
+            countsRepository,
+            sessionRepository.keyRejected
+        )
+    }
+
+    val signOut: SignOut by lazy { SignOut(sessionRepository, wiper) }
+
+    val readRepository: ReadRepository by lazy {
+        ReadRepository(notesApi, database.snapshotDao(), database.itemDao(), ApiClient.defaultJson, clock)
+    }
+
+    val searchRepository: SearchRepository by lazy {
+        DefaultSearchRepository(notesApi, database.itemDao(), readRepository.notes(), connectivity)
+    }
+
+    private val outboxKick = WorkManagerOutboxKick(context)
+
+    val outboxProcessor: OutboxProcessor by lazy {
+        OutboxProcessor(
+            api = notesApi,
+            outbox = database.outboxDao(),
+            items = database.itemDao(),
+            clock = serverTime,
+            json = ApiClient.defaultJson,
+            onUnauthorized = { sessionRepository.markKeyRejected() },
+            afterItemSent = { refreshAfterSend() },
+            staleAfter = { OutboxWindow.staleAfter(sessionRepository.account.value?.idempotencyDays) }
+        )
+    }
+
+    val outboxRepository: OutboxRepository by lazy {
+        DefaultOutboxRepository(
+            outbox = database.outboxDao(),
+            items = database.itemDao(),
+            transactor = object : Transactor {
+                override suspend fun <T> run(block: suspend () -> T): T = database.withTransaction { block() }
+            },
+            env = OutboxEnvironment(clock, UuidIdGenerator),
+            api = notesApi,
+            canWrite = { sessionRepository.account.value?.canWrite == true },
+            kick = outboxKick,
+            afterItemFound = { refreshAfterSend() }
+        )
+    }
+
+    val itemEditor: ItemEditor by lazy {
+        DefaultItemEditor(
+            api = notesApi,
+            canWrite = { sessionRepository.account.value?.canWrite == true },
+            isOnline = { connectivity.isOnline },
+            afterWrite = { id, action -> refreshAfterEdit(id, action) }
+        )
+    }
+
+    val changeReviewer: ChangeReviewer by lazy {
+        DefaultChangeReviewer(
+            api = notesApi,
+            canWrite = { sessionRepository.account.value?.canWrite == true },
+            isOnline = { connectivity.isOnline },
+            afterReview = { reverted ->
+                readRepository.inbox().refresh()
+                todayRepository.refresh()
+                countsRepository.refresh()
+                if (reverted) {
+                    taskRepository.refresh()
+                    readRepository.notes().refresh()
+                }
+            }
+        )
+    }
+
+    val catalogEditor: CatalogEditor by lazy {
+        DefaultCatalogEditor(
+            api = notesApi,
+            canWrite = { sessionRepository.account.value?.canWrite == true },
+            isOnline = { connectivity.isOnline },
+            afterWrite = { action -> refreshAfterCatalog(action) },
+            canAdmin = { sessionRepository.account.value?.canAdmin == true }
+        )
+    }
+
+    private suspend fun refreshAfterCatalog(action: CatalogAction) {
+        when (action) {
+            is CatalogAction.CreateProject -> readRepository.projects().refresh()
+            is CatalogAction.RenameProject, is CatalogAction.ArchiveProject -> {
+                readRepository.projects().refresh()
+                if (action is CatalogAction.RenameProject) readRepository.project(action.projectId).refresh()
+                todayRepository.refresh()
+            }
+            is CatalogAction.SaveView, is CatalogAction.DeleteView -> readRepository.savedViews().refresh()
+            is CatalogAction.SetRule -> readRepository.agents().refresh()
+            is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> {
+                readRepository.archive().refresh()
+                countsRepository.refresh()
+            }
+            is CatalogAction.SyncSource, CatalogAction.SyncAll -> {
+                readRepository.sources().refresh()
+                taskRepository.refresh()
+            }
+            else -> readRepository.tags().refresh()
+        }
+        taskRepository.refresh()
+    }
+
+    val settings: AppSettings = SharedPrefsSettings(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
+
+    val appLock: AppLock = AppLock(clock) { settings.lockEnabled.value }
+
+    val reminderNotifier: ReminderNotifier = ReminderNotifier(context)
+
+    val reminderScheduler: ReminderScheduler = ReminderScheduler(context)
+
+    val batchEditor: BatchEditor by lazy { DefaultBatchEditor(itemEditor) { refreshAfterBatch() } }
+
+    private suspend fun refreshAfterBatch() {
+        taskRepository.refresh()
+        todayRepository.refresh()
+        countsRepository.refresh()
+        readRepository.notes().refresh()
+    }
+
+    /** After an edit the changed item and every list that shows it are re-read, so nothing shows the old state. */
+    private suspend fun refreshAfterEdit(itemId: String, action: ItemAction) {
+        readRepository.item(itemId).refresh()
+        readRepository.itemHistory(itemId).refresh()
+        if (action.touchesComments()) readRepository.itemComments(itemId).refresh()
+        if (action is ItemAction.AddAttachment || action is ItemAction.DeleteAttachment) {
+            readRepository.itemAttachments(itemId).refresh()
+        }
+        taskRepository.refresh()
+        todayRepository.refresh()
+        countsRepository.refresh()
+        if (action.touchesNotes()) readRepository.notes().refresh()
+        if (action == ItemAction.Pin || action == ItemAction.Unpin) readRepository.pins().refresh()
+    }
+
+    /** After a queued item reaches the server the lists are refreshed so its real row replaces the pending one. */
+    private suspend fun refreshAfterSend() {
+        taskRepository.refresh()
+        readRepository.notes().refresh()
+        countsRepository.refresh()
+    }
+
+    /** Text shared into the app from another app, waiting for the quick-add sheet to take it. */
+    val sharedText = MutableStateFlow<String?>(null)
+
+    /** An item a link or a reminder asked to open; the shell opens it (after unlock) and clears it. */
+    val openItem = MutableStateFlow<String?>(null)
+
+    /** A `notesmcp://connect` link waiting to fill in the Connect screen. */
+    val connectLink = MutableStateFlow<DeepLink.Connect?>(null)
+
+    private val mutableReady = MutableStateFlow(false)
+
+    /** True once the key store and database are open, so the first screen can be chosen without disk reads. */
+    val ready: StateFlow<Boolean> = mutableReady
+
+    /** Opens the key store and database in the background; the UI waits for [ready]. */
+    fun start() {
+        appScope.launch { warmUp() }
+    }
+
+    private suspend fun warmUp() {
+        withContext(dispatchers.io) {
+            secureStore.read()
+            database.openHelper.writableDatabase
+            database.outboxDao().resetSending()
+        }
+        mutableReady.value = true
+        reminderScheduler.apply(settings.remindersEnabled.value)
+        outboxKick.kick()
+        appScope.launch {
+            connectivity.state.collect {
+                if (it == ConnectionState.ONLINE) {
+                    outboxKick.kick()
+                    sessionRepository.refreshIdentity()
+                }
+            }
+        }
+        appScope.launch { kickWhenKeyAccepted(sessionRepository.keyRejected, outboxKick) }
+        appScope.launch { sessionRepository.refreshIdentity() }
+    }
+
+    /** For background work that may start before the key store and database are open. */
+    suspend fun awaitReady() {
+        mutableReady.first { it }
+    }
+}

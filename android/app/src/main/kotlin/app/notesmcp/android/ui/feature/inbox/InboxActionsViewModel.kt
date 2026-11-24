@@ -1,0 +1,112 @@
+package app.notesmcp.android.ui.feature.inbox
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.repository.ChangeReviewer
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+private const val STOP_TIMEOUT_MS = 5_000L
+
+sealed interface ReviewNotice {
+    val id: Long
+
+    data class Accepted(override val id: Long) : ReviewNotice
+
+    data class Reverted(override val id: Long) : ReviewNotice
+
+    data class AllAccepted(override val id: Long) : ReviewNotice
+
+    data class Failed(override val id: Long, val error: AppError) : ReviewNotice
+
+    data class Unavailable(override val id: Long, val offline: Boolean) : ReviewNotice
+}
+
+data class InboxActionsUiState(
+    val canWrite: Boolean = false,
+    val online: Boolean = true,
+    /** The label of this phone's own key; changes it made are not offered for review (spec 8.1). */
+    val ownLabel: String? = null,
+    val busy: Boolean = false,
+    val notice: ReviewNotice? = null
+)
+
+sealed interface InboxActionsEvent {
+    data class Accept(val changeId: Long) : InboxActionsEvent
+
+    data class Revert(val changeId: Long) : InboxActionsEvent
+
+    data object AcceptAll : InboxActionsEvent
+
+    data object TappedUnavailable : InboxActionsEvent
+
+    data class DismissNotice(val id: Long) : InboxActionsEvent
+}
+
+/** Accept, revert and accept-all for the Inbox's agent changes. */
+class InboxActionsViewModel(
+    private val reviewer: ChangeReviewer,
+    canWrite: Flow<Boolean>,
+    online: Flow<Boolean>,
+    ownLabel: Flow<String?>
+) : ViewModel() {
+    private val local = MutableStateFlow(InboxActionsUiState())
+    private var nextNoticeId = 0L
+
+    val state: StateFlow<InboxActionsUiState> = combine(local, canWrite, online, ownLabel) {
+            current,
+            write,
+            up,
+            label
+        ->
+        current.copy(canWrite = write, online = up, ownLabel = label)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), InboxActionsUiState())
+
+    fun onEvent(event: InboxActionsEvent) {
+        when (event) {
+            is InboxActionsEvent.Accept -> run(ReviewNotice::Accepted) { reviewer.accept(event.changeId) }
+            is InboxActionsEvent.Revert -> run(ReviewNotice::Reverted) { reviewer.revert(event.changeId) }
+            InboxActionsEvent.AcceptAll -> run(ReviewNotice::AllAccepted) { reviewer.acceptAll() }
+            InboxActionsEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
+            is InboxActionsEvent.DismissNotice ->
+                local.update { if (it.notice?.id == event.id) it.copy(notice = null) else it }
+        }
+    }
+
+    private fun unavailable(): ReviewNotice {
+        val current = state.value
+        return ReviewNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
+    }
+
+    private fun run(done: (Long) -> ReviewNotice, call: suspend () -> AppResult<Unit>) {
+        val current = state.value
+        if (!current.canWrite || !current.online) {
+            local.update { it.copy(notice = unavailable()) }
+            return
+        }
+        if (current.busy) return
+        local.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val result = call()
+            local.update { it.copy(busy = false, notice = noticeFor(result, done)) }
+        }
+    }
+
+    private fun noticeFor(result: AppResult<Unit>, done: (Long) -> ReviewNotice): ReviewNotice = when (result) {
+        is AppResult.Success -> done(nextNoticeId++)
+        is AppResult.Failure -> when (result.error) {
+            AppError.Offline -> ReviewNotice.Unavailable(nextNoticeId++, offline = true)
+            // Reviewed from somewhere else in the meantime: the list refreshes and nothing is wrong.
+            AppError.AlreadyReviewed -> done(nextNoticeId++)
+            else -> ReviewNotice.Failed(nextNoticeId++, result.error)
+        }
+    }
+}

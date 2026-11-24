@@ -1,0 +1,19 @@
+{
+  "rules": [
+    {
+      "rule": "hold_synced_edits",
+      "label": "Hold agent edits to synced items",
+      "enabled": false
+    },
+    {
+      "rule": "hold_deletes",
+      "label": "Hold deletes and archives by agents",
+      "enabled": false
+    },
+    {
+      "rule": "agents_create_notes",
+      "label": "Let agents create local notes freely",
+      "enabled": true
+    }
+  ]
+}

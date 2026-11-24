@@ -1,0 +1,117 @@
+package app.notesmcp.android.ui.feature
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.notesmcp.android.domain.freshness.Freshness
+import app.notesmcp.android.domain.model.DayCount
+import app.notesmcp.android.domain.model.PinnedNote
+import app.notesmcp.android.domain.model.ProjectLoad
+import app.notesmcp.android.domain.model.RecentChange
+import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.model.TaskSummary
+import app.notesmcp.android.domain.model.TodayExtras
+import app.notesmcp.android.domain.model.WeekNumbers
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.feature.today.TodayScreen
+import app.notesmcp.android.ui.feature.today.TodayUiState
+import java.time.LocalDate
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class TodayExtrasTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private fun task(id: String, title: String) = TaskSummary(
+        id = id,
+        title = title,
+        status = TaskStatus.OPEN,
+        daysOverdue = 0,
+        dueAt = null,
+        done = false,
+        projectName = "Getting Started",
+        source = "todoist",
+        tags = emptyList(),
+        priority = null,
+        waitingOn = 0,
+        holdsUp = 0,
+        pending = false
+    )
+
+    private fun content(restOfWeek: List<TaskSummary>, withExtras: TodayExtras? = null) = TodayUiState.Content(
+        date = LocalDate.of(2026, 11, 23),
+        actNow = listOf(task("a", "Act now task")),
+        holdingUp = emptyList(),
+        restOfWeek = restOfWeek,
+        backFromSnooze = emptyList(),
+        freshness = Freshness.MinutesAgo(1),
+        refreshing = false,
+        refreshError = null,
+        extras = withExtras
+    )
+
+    private val extras = TodayExtras(
+        byProject = listOf(ProjectLoad("Getting Started", open = 14, overdue = 14, waiting = 0, done = 0)),
+        days = listOf(DayCount("2026-11-22", created = 2, done = 1), DayCount("2026-11-23", created = 3, done = 0)),
+        week = WeekNumbers(done = 1, doneLastWeek = 0, overdue = 14, open = 14),
+        recent = listOf(RecentChange("edited", "x1", "Recent edit", "2026-11-23T10:00:00+00:00")),
+        pinned = listOf(PinnedNote("n1", "Pinned note"))
+    )
+
+    private fun show(restOfWeek: List<TaskSummary>, withExtras: TodayExtras? = extras) =
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                TodayScreen(content(restOfWeek, withExtras), onEvent = {})
+            }
+        }
+
+    @Test
+    fun todayWithTasksDueThisWeekAndTheExtrasBelowItDoesNotCrash() {
+        show(listOf(task("w1", "Due later this week")))
+        rule.onNodeWithText("Rest of this week").assertIsDisplayed()
+        rule.onNodeWithText("Due later this week").assertIsDisplayed()
+    }
+
+    @Test
+    fun todayWithNothingDueThisWeekAndTheExtrasBelowItDoesNotCrash() {
+        show(emptyList())
+        rule.onNodeWithText("Rest of this week").assertIsDisplayed()
+    }
+
+    @Test
+    fun theExtrasAreReachableByScrolling() {
+        show(listOf(task("w1", "Due later this week")))
+        rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("This week"))
+        rule.onNodeWithText("This week").assertIsDisplayed()
+    }
+
+    @Test
+    fun todayWithoutTheExtrasStillShowsItsLists() {
+        show(listOf(task("w1", "Due later this week")), withExtras = null)
+        rule.onNodeWithText("Act now task").assertIsDisplayed()
+    }
+
+    @Test
+    fun listsFromAnEarlierDaySaySo() {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                TodayScreen(content(emptyList()).copy(fromEarlierDay = true), onEvent = {})
+            }
+        }
+        rule.onNodeWithText("These lists are from an earlier day", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun todaysListsHaveNoEarlierDayNotice() {
+        show(emptyList())
+        rule.onNodeWithText("These lists are from an earlier day", substring = true).assertDoesNotExist()
+    }
+}

@@ -1,0 +1,101 @@
+package app.notesmcp.android.data.mapper
+
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.local.ItemEntity
+import app.notesmcp.android.data.local.ItemStatusEntity
+import app.notesmcp.android.data.local.ItemTagEntity
+import app.notesmcp.android.data.local.ItemWithDetails
+import app.notesmcp.android.data.local.NavCountsEntity
+import app.notesmcp.android.data.local.ScopedItem
+import app.notesmcp.android.data.local.SyncedItem
+import app.notesmcp.android.data.remote.dto.NavCountsDto
+import app.notesmcp.android.data.remote.dto.SlimTaskDto
+import app.notesmcp.android.data.remote.dto.TaskRowDto
+import app.notesmcp.android.domain.model.NavCounts
+import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.model.TaskSummary
+
+/** A task row from tasks/view or today/view. An unknown status is an error, never a silent default. */
+fun TaskRowDto.toSyncedItem(syncedAt: Long): AppResult<SyncedItem> {
+    val parsed = TaskStatus.parse(status)
+        ?: return AppResult.Failure(AppError.BadResponse("unknown task status '$status'"))
+    val item = ItemEntity(
+        id = id,
+        title = title,
+        isTask = true,
+        done = done,
+        dueAt = dueAt,
+        projectName = project,
+        source = source,
+        priority = priority,
+        updatedAt = updatedAt,
+        pending = false,
+        syncedAt = syncedAt,
+        assignedToMe = assignedToMe
+    )
+    val statusRow = ItemStatusEntity(id, parsed.name, daysOverdue, waitingOn, holdsUp)
+    return AppResult.Success(SyncedItem(item, statusRow, tags))
+}
+
+/** A row that names only id, title and done (Today's "holding up"). Other columns of a known item are kept. */
+fun SlimTaskDto.toSyncedItem(syncedAt: Long): SyncedItem = SyncedItem(
+    item = ItemEntity(
+        id = id,
+        title = title,
+        isTask = true,
+        done = done,
+        dueAt = null,
+        projectName = null,
+        source = UNKNOWN_SOURCE,
+        priority = null,
+        updatedAt = "",
+        pending = false,
+        syncedAt = syncedAt
+    ),
+    status = null,
+    tags = emptyList(),
+    partial = true
+)
+
+/**
+ * Rows without a stored status (the partial rows above) are open, or done when the row says so: the server
+ * lists them only because other tasks wait on them.
+ */
+fun ItemWithDetails.toTaskSummary(): TaskSummary = summary(item, status, tags)
+
+fun ScopedItem.toTaskSummary(): TaskSummary = summary(item, status, tags)
+
+private fun summary(item: ItemEntity, status: ItemStatusEntity?, tags: List<ItemTagEntity>): TaskSummary {
+    val stored = status?.let { TaskStatus.parse(it.status) }
+    return TaskSummary(
+        id = item.id,
+        title = item.title,
+        status = stored ?: if (item.done) TaskStatus.DONE else TaskStatus.OPEN,
+        daysOverdue = status?.daysOverdue ?: 0,
+        dueAt = item.dueAt,
+        done = item.done,
+        projectName = item.projectName,
+        source = item.source,
+        tags = tags.map { it.tagName }.sorted(),
+        priority = Priority.parse(item.priority),
+        waitingOn = status?.waitingOn ?: 0,
+        holdsUp = status?.holdsUp ?: 0,
+        pending = item.pending,
+        assignedToMe = item.assignedToMe
+    )
+}
+
+fun NavCountsDto.toEntity() = NavCountsEntity(
+    inbox = inbox,
+    tasks = tasks,
+    notes = notes,
+    today = today,
+    sourcesAttention = sourcesAttention,
+    timezone = timezone
+)
+
+fun NavCountsEntity.toDomain() = NavCounts(inbox, tasks, notes, today, sourcesAttention)
+
+private const val UNKNOWN_SOURCE = "local"

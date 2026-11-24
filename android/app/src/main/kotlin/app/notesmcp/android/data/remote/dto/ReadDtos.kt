@@ -1,0 +1,301 @@
+package app.notesmcp.android.data.remote.dto
+
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+/** The full item page: the item plus everything the screen shows around it. */
+@Serializable
+data class ItemViewDto(
+    val item: ItemDto,
+    @SerialName("project_name") val projectName: String? = null,
+    @SerialName("tag_names") val tagNames: List<String> = emptyList(),
+    @SerialName("external_url") val externalUrl: String = "",
+    val source: String = "local",
+    @SerialName("last_changed") val lastChanged: LastChangedDto? = null,
+    val links: LinksDto = LinksDto(),
+    val relationships: RelationshipsDto? = null,
+    @SerialName("days_overdue") val daysOverdue: Int = 0,
+    val placeholder: Boolean = false,
+    val priority: String? = null,
+    val status: String? = null
+)
+
+@Serializable
+data class LastChangedDto(val actor: String = "", val op: String = "", val at: String = "")
+
+@Serializable
+data class LinkDto(
+    @SerialName("item_id") val itemId: String,
+    @SerialName("link_type") val linkType: String = "",
+    @SerialName("item_title") val itemTitle: String = "",
+    @SerialName("item_source") val itemSource: String = "local"
+)
+
+@Serializable
+data class LinksDto(val outgoing: List<LinkDto> = emptyList(), val incoming: List<LinkDto> = emptyList())
+
+@Serializable
+data class RelatedDto(
+    val id: String,
+    val title: String,
+    val done: Boolean = false,
+    val source: String = "local",
+    val status: String? = null
+)
+
+@Serializable
+data class RelationshipsDto(
+    val children: List<RelatedDto> = emptyList(),
+    @SerialName("progress_done") val progressDone: Int = 0,
+    @SerialName("progress_total") val progressTotal: Int = 0,
+    @SerialName("progress_overdue") val progressOverdue: Int = 0,
+    @SerialName("waits_on") val waitsOn: List<RelatedDto> = emptyList(),
+    @SerialName("holds_up") val holdsUp: List<RelatedDto> = emptyList(),
+    @SerialName("is_blocked") val isBlocked: Boolean = false
+)
+
+@Serializable
+data class ChangeDto(val op: String, val actor: String = "", val at: String = "")
+
+@Serializable
+data class HistoryDto(val changes: List<ChangeDto> = emptyList())
+
+@Serializable
+data class AttachmentDto(
+    val id: String,
+    @SerialName("file_name") val fileName: String,
+    @SerialName("mime_type") val mimeType: String = "",
+    @SerialName("size_bytes") val sizeBytes: Long = 0,
+    val url: String = ""
+)
+
+@Serializable
+data class AttachmentsDto(val attachments: List<AttachmentDto> = emptyList())
+
+@Serializable
+data class CountsDto(val done: Int = 0, val total: Int = 0, val overdue: Int = 0, val waiting: Int = 0)
+
+@Serializable
+data class ProjectUpdateDto(
+    val id: String,
+    val author: String = "",
+    val body: String = "",
+    val health: String? = null,
+    @SerialName("created_at") val createdAt: String = ""
+)
+
+@Serializable
+data class NoteRefDto(val id: String, val title: String, @SerialName("updated_at") val updatedAt: String = "")
+
+@Serializable
+data class ProjectRefDto(val id: String, val name: String, val archived: Boolean = false)
+
+@Serializable
+data class ProjectViewDto(
+    val project: ProjectRefDto,
+    val counts: CountsDto = CountsDto(),
+    @SerialName("target_at") val targetAt: String? = null,
+    @SerialName("days_to_target") val daysToTarget: Int? = null,
+    val health: String? = null,
+    @SerialName("health_reported") val healthReported: Boolean = false,
+    val updates: List<ProjectUpdateDto> = emptyList(),
+    val blocking: List<TaskRowDto> = emptyList(),
+    @SerialName("next_due") val nextDue: List<TaskRowDto> = emptyList(),
+    val tasks: List<TaskRowDto> = emptyList(),
+    val notes: List<NoteRefDto> = emptyList()
+)
+
+@Serializable
+data class ChangeEventDto(
+    val id: Long,
+    @SerialName("item_id") val itemId: String,
+    @SerialName("item_title") val itemTitle: String = "",
+    val source: String = "local",
+    val op: String,
+    val actor: String = "",
+    val at: String = "",
+    val diff: JsonObject? = null
+)
+
+@Serializable
+data class InboxDto(val count: Int = 0, val changes: List<ChangeEventDto> = emptyList())
+
+@Serializable
+data class ActivityEventDto(
+    val id: Long,
+    @SerialName("item_id") val itemId: String,
+    @SerialName("item_title") val itemTitle: String = "",
+    val source: String = "local",
+    val op: String,
+    val actor: String = "",
+    val at: String = "",
+    @SerialName("is_agent") val isAgent: Boolean = false,
+    val diff: JsonObject? = null,
+    val review: String? = null,
+    val refused: Boolean = false,
+    val needed: String? = null
+)
+
+@Serializable
+data class ActivityDto(
+    @SerialName("has_more") val hasMore: Boolean = false,
+    val events: List<ActivityEventDto> = emptyList()
+)
+
+@Serializable
+data class GraphNodeDto(
+    val id: String,
+    val title: String,
+    val status: String? = null,
+    @SerialName("due_at") val dueAt: String? = null,
+    @SerialName("days_overdue") val daysOverdue: Int = 0,
+    val source: String = "local",
+    @SerialName("parent_id") val parentId: String? = null,
+    @SerialName("waiting_on") val waitingOn: Int = 0,
+    @SerialName("is_task") val isTask: Boolean = true
+)
+
+@Serializable
+data class GraphDto(val nodes: List<GraphNodeDto> = emptyList(), val blocks: List<List<String>> = emptyList())
+
+@Serializable
+data class SourceStatsDto(
+    val total: Int = 0,
+    @SerialName("open_all") val openAll: Int = 0,
+    @SerialName("open_tasks") val openTasks: Int = 0,
+    val done: Int = 0
+)
+
+@Serializable
+data class StatsDto(
+    val total: Int = 0,
+    @SerialName("by_source") val bySource: Map<String, SourceStatsDto> = emptyMap(),
+    @SerialName("by_project") val byProject: Map<String, SourceStatsDto> = emptyMap(),
+    @SerialName("created_per_day") val createdPerDay: Map<String, Int> = emptyMap(),
+    @SerialName("done_per_day") val donePerDay: Map<String, Int> = emptyMap()
+)
+
+@Serializable
+data class AgentKeyDto(
+    val prefix: String,
+    val label: String = "",
+    val scope: String? = null,
+    @SerialName("changes_today") val changesToday: Int = 0,
+    @SerialName("changes_week") val changesWeek: Int = 0,
+    @SerialName("last_used_at") val lastUsedAt: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null
+)
+
+@Serializable
+data class AgentKeysDto(
+    val keys: List<AgentKeyDto> = emptyList(),
+    @SerialName("changes_week") val changesWeek: Int = 0,
+    @SerialName("pending_review") val pendingReview: Int = 0
+)
+
+@Serializable
+data class AgentRuleDto(val rule: String, val label: String = "", val enabled: Boolean = false)
+
+@Serializable
+data class AgentRulesDto(val rules: List<AgentRuleDto> = emptyList())
+
+@Serializable
+data class PaletteItemDto(
+    val kind: String,
+    val id: String? = null,
+    val label: String,
+    val sub: String = "",
+    val href: String = ""
+)
+
+@Serializable
+data class PaletteDto(val items: List<PaletteItemDto> = emptyList())
+
+@Serializable
+data class PinsDto(val ids: List<String> = emptyList())
+
+/** Two answers saved together: the Insights screen needs project names as well as the counts. */
+@Serializable
+data class InsightsRawDto(val stats: StatsDto, val projects: ProjectListDto)
+
+/** One `today/view` answer read as the task lists and the extras beside them, so the two always agree. */
+data class TodayAnswer(val lists: TodayDto, val extras: TodayExtrasDto)
+
+/** Decodes a single response body into both halves of [TodayAnswer]. */
+object TodayAnswerReader : DeserializationStrategy<TodayAnswer> {
+    override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): TodayAnswer {
+        val input = decoder as? JsonDecoder ?: throw SerializationException("today/view is read as JSON only")
+        val element = input.decodeJsonElement()
+        return TodayAnswer(
+            input.json.decodeFromJsonElement(TodayDto.serializer(), element),
+            input.json.decodeFromJsonElement(TodayExtrasDto.serializer(), element)
+        )
+    }
+}
+
+/** The parts of `today/view` that sit beside the task lists: workload, the 14-day chart, the week, recent edits. */
+@Serializable
+data class TodayExtrasDto(
+    @SerialName("by_project") val byProject: List<ProjectLoadDto> = emptyList(),
+    @SerialName("created_per_day") val createdPerDay: Map<String, Int> = emptyMap(),
+    @SerialName("done_per_day") val donePerDay: Map<String, Int> = emptyMap(),
+    val week: WeekDto = WeekDto(),
+    val recent: List<RecentDto> = emptyList(),
+    @SerialName("pinned_notes") val pinnedNotes: List<PinnedNoteDto> = emptyList()
+)
+
+@Serializable
+data class ProjectLoadDto(
+    val project: String,
+    val open: Int = 0,
+    val overdue: Int = 0,
+    val waiting: Int = 0,
+    val done: Int = 0
+)
+
+@Serializable
+data class WeekDto(
+    val done: Int = 0,
+    @SerialName("done_last_week") val doneLastWeek: Int = 0,
+    val overdue: Int = 0,
+    val open: Int = 0
+)
+
+@Serializable
+data class RecentDto(
+    val kind: String = "",
+    @SerialName("item_id") val itemId: String,
+    val title: String,
+    val at: String = ""
+)
+
+@Serializable
+data class PinnedNoteDto(val id: String, val title: String, @SerialName("updated_at") val updatedAt: String = "")
+
+/** One saved Tasks view. Only the choices that were set are present in [state]; booleans arrive as JSON booleans. */
+@Serializable
+data class SavedViewDto(val id: String, val name: String, val state: Map<String, JsonElement> = emptyMap())
+
+@Serializable
+data class SavedViewsDto(val views: List<SavedViewDto> = emptyList())
+
+/** Comments exist only on items from connected sources; every field is optional because sources differ. */
+@Serializable
+data class CommentDto(
+    val body: String = "",
+    val author: String = "",
+    val actor: String = "",
+    @SerialName("created_at") val createdAt: String = ""
+)
+
+@Serializable
+data class CommentsDto(val comments: List<CommentDto> = emptyList())

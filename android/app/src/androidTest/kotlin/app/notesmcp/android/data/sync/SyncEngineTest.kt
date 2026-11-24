@@ -1,0 +1,200 @@
+package app.notesmcp.android.data.sync
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.time.AppClock
+import app.notesmcp.android.data.local.AppDatabase
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Connection
+import app.notesmcp.android.data.remote.NotesApi
+import java.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class SyncEngineTest {
+    private lateinit var db: AppDatabase
+    private lateinit var server: MockWebServer
+    private lateinit var engine: SyncEngine
+    private val routes = mutableMapOf<String, MockResponse>()
+    private var unauthorized = 0
+    private var now = Instant.parse("2026-11-13T12:00:00Z")
+
+    private fun fixture(name: String): String =
+        checkNotNull(javaClass.classLoader?.getResourceAsStream("$name.json")) { "missing fixture $name" }
+            .bufferedReader().use { it.readText() }
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    routes[request.path?.substringBefore('?')] ?: MockResponse().setResponseCode(404)
+            }
+            start()
+        }
+        val dispatchers = object : AppDispatchers {
+            override val main: CoroutineDispatcher = Dispatchers.Unconfined
+            override val io: CoroutineDispatcher = Dispatchers.IO
+            override val default: CoroutineDispatcher = Dispatchers.Default
+        }
+        val connection = object : Connection {
+            override fun baseUrl() = server.url("/").toString()
+
+            override fun apiKey() = "nmcp_test.key"
+        }
+        val api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers))
+        engine =
+            SyncEngine(
+                api,
+                db.itemDao(),
+                db.navCountsDao(),
+                db.syncStateDao(),
+                db.snapshotDao(),
+                AppClock { now },
+                { unauthorized++ }
+            )
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+        db.close()
+    }
+
+    private fun ok(body: String) = MockResponse().setResponseCode(200).setBody(body)
+
+    private fun scopeIds(scope: String) = runBlocking { db.itemDao().observeScope(scope).first().map { it.item.id } }
+
+    @Test
+    fun tasksRefreshStoresEveryTaskWithItsStatusTagsAndPriority() = runBlocking {
+        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        assertTrue(engine.refreshTasks() is AppResult.Success)
+        val rows = db.itemDao().observeScope(SyncScope.TASKS_ALL).first()
+        assertTrue(rows.size > 10)
+        val withTag = rows.first { it.tags.isNotEmpty() }
+        assertTrue(withTag.status != null)
+        assertNotNull(rows.firstNotNullOfOrNull { it.item.priority })
+    }
+
+    @Test
+    fun todayRefreshFillsAllFourGroupsInOneStep() = runBlocking {
+        routes["/api/v1/today/view"] = ok(fixture("today_view"))
+        assertTrue(engine.refreshToday() is AppResult.Success)
+        assertTrue(scopeIds(SyncScope.TODAY_ACT_NOW).isNotEmpty())
+        assertTrue(scopeIds(SyncScope.TODAY_HOLDING_UP).isNotEmpty())
+        assertTrue(scopeIds(SyncScope.TODAY_REST_OF_WEEK).isNotEmpty())
+    }
+
+    @Test
+    fun aHoldingUpRowDoesNotEraseTheFullRowTasksStored() = runBlocking {
+        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        routes["/api/v1/today/view"] = ok(fixture("today_view"))
+        engine.refreshTasks()
+        engine.refreshToday()
+        val holding = db.itemDao().observeScope(SyncScope.TODAY_HOLDING_UP).first()
+        assertTrue(holding.isNotEmpty())
+        assertTrue("project kept from tasks/view", holding.any { it.item.projectName != null })
+        assertTrue(holding.all { it.status != null })
+    }
+
+    @Test
+    fun aFailedRefreshKeepsTheOldDataAndRecordsWhy() = runBlocking {
+        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        engine.refreshTasks()
+        val before = scopeIds(SyncScope.TASKS_ALL)
+        val firstSuccess = db.syncStateDao().get(SyncScope.TASKS)?.lastSuccessAt
+        now = now.plusSeconds(600)
+        routes["/api/v1/tasks/view"] = MockResponse().setResponseCode(503).setBody("down")
+        val result = engine.refreshTasks()
+        assertEquals(AppError.ServerTrouble(503), (result as AppResult.Failure).error)
+        assertEquals(before, scopeIds(SyncScope.TASKS_ALL))
+        val state = db.syncStateDao().get(SyncScope.TASKS)!!
+        assertEquals(firstSuccess, state.lastSuccessAt)
+        assertEquals(now.toEpochMilli(), state.lastAttemptAt)
+        assertEquals("ServerTrouble", state.lastError)
+    }
+
+    @Test
+    fun anUnknownStatusIsRejectedAndNothingIsHalfWritten() = runBlocking {
+        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        engine.refreshTasks()
+        val before = scopeIds(SyncScope.TASKS_ALL)
+        val broken = fixture("tasks_view").replaceFirst("\"status\": \"open\"", "\"status\": \"sideways\"")
+        routes["/api/v1/tasks/view"] = ok(broken)
+        val result = engine.refreshTasks()
+        assertTrue((result as AppResult.Failure).error is AppError.BadResponse)
+        assertEquals(before, scopeIds(SyncScope.TASKS_ALL))
+    }
+
+    @Test
+    fun openTasksAreAskedForFirstAndDoneOnesSeparately() = runBlocking {
+        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        assertTrue(engine.refreshTasks() is AppResult.Success)
+        assertEquals("false", server.takeRequest().requestUrl?.queryParameter("include_done"))
+        assertEquals("true", server.takeRequest().requestUrl?.queryParameter("include_done"))
+        val limits = decodeLimits(db.snapshotDao().observe(SyncScope.TASKS_LIMITS).first()?.json)
+        assertEquals(4, limits?.doneTotal)
+    }
+
+    @Test
+    fun aRejectedKeyIsReportedOnce() = runBlocking {
+        routes["/api/v1/tasks/view"] = MockResponse().setResponseCode(401).setBody(fixture("error_401_revoked_key"))
+        val result = engine.refreshTasks()
+        assertEquals(AppError.Unauthorized, (result as AppResult.Failure).error)
+        assertEquals(1, unauthorized)
+    }
+
+    @Test
+    fun tasksTheServerDroppedDisappearOnTheNextRefresh() = runBlocking {
+        routes["/api/v1/tasks/view"] = ok(fixture("tasks_view"))
+        engine.refreshTasks()
+        val all = scopeIds(SyncScope.TASKS_ALL)
+        val trimmed = fixture(
+            "tasks_view"
+        ).replace(Regex("\\{\\s*\"id\": \"${all.first()}\"[\\s\\S]*?\"updated_at\": \"[^\"]+\"\\s*\\},?"), "")
+        routes["/api/v1/tasks/view"] = ok(trimmed)
+        engine.refreshTasks()
+        assertTrue(all.first() !in scopeIds(SyncScope.TASKS_ALL))
+        assertEquals(all.size - 1, scopeIds(SyncScope.TASKS_ALL).size)
+    }
+
+    @Test
+    fun countsAreSavedWithTheServerTimezone() = runBlocking {
+        routes["/api/v1/nav/counts"] =
+            ok("""{"inbox":3,"tasks":9,"notes":2,"today":4,"sources_attention":1,"timezone":"Asia/Kolkata"}""")
+        engine.refreshCounts()
+        val saved = db.navCountsDao().observe().first()
+        assertEquals(9, saved?.tasks)
+        assertEquals("Asia/Kolkata", saved?.timezone)
+    }
+
+    @Test
+    fun aServerWithoutTimezoneLeavesItNull() = runBlocking {
+        routes["/api/v1/nav/counts"] = ok(fixture("nav_counts"))
+        engine.refreshCounts()
+        assertNull(db.navCountsDao().observe().first()?.timezone)
+    }
+}

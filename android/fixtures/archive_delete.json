@@ -1,0 +1,15 @@
+{
+  "deleted": [
+    "01M7B31SYDXT4ZY95SFAAAR1X4"
+  ],
+  "skipped": [
+    {
+      "id": "01M7B2D7FGZD6YR7H1PBWKYCMW",
+      "reason": "not archived"
+    },
+    {
+      "id": "NOPE",
+      "reason": "not found"
+    }
+  ]
+}

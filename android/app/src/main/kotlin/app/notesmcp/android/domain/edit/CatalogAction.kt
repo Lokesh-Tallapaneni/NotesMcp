@@ -1,0 +1,47 @@
+package app.notesmcp.android.domain.edit
+
+import app.notesmcp.android.domain.task.TaskQuery
+
+/** A change to a project, tag, saved view, agent rule or source. Rules and sync need an admin key. */
+sealed interface CatalogAction {
+    /** A new top-level project. The key lets the server recognise a repeat of the same request. */
+    data class CreateProject(val name: String, val idempotencyKey: String = java.util.UUID.randomUUID().toString()) :
+        CatalogAction
+
+    /** A new, unused tag. */
+    data class CreateTag(val name: String) : CatalogAction
+
+    data class RenameProject(val projectId: String, val name: String) : CatalogAction
+
+    data class ArchiveProject(val projectId: String) : CatalogAction
+
+    data class RenameTag(val name: String, val newName: String) : CatalogAction
+
+    /** Moves every use of [name] to the existing tag [into]. */
+    data class MergeTag(val name: String, val into: String) : CatalogAction
+
+    data class DeleteTag(val name: String) : CatalogAction
+
+    /** Saves the Tasks choices in [query] under [name]; the web shows the same view. */
+    data class SaveView(val name: String, val query: TaskQuery) : CatalogAction
+
+    data class DeleteView(val id: String) : CatalogAction
+
+    /** Admin only: delete archived items for good. */
+    data class DeleteForever(val ids: List<String>) : CatalogAction
+
+    /** Admin only: delete everything in the archive. */
+    data object EmptyArchive : CatalogAction
+
+    /** Admin only: switch an agent review rule on or off. */
+    data class SetRule(val rule: String, val enabled: Boolean) : CatalogAction
+
+    /** Admin only: sync one connected source now. */
+    data class SyncSource(val name: String) : CatalogAction
+
+    /** Admin only: sync every connected source now. */
+    data object SyncAll : CatalogAction
+}
+
+/** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
+enum class CatalogDone { DONE, STILL_RUNNING }

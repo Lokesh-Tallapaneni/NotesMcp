@@ -1,0 +1,87 @@
+{
+  "item": {
+    "id": "01M7B38D51GZ2DYW00JH13FFGF",
+    "title": "Order bathroom tiles",
+    "body": "Seeded task t18.",
+    "is_task": true,
+    "done": false,
+    "done_at": null,
+    "due_at": "2026-11-13T17:00:00+05:30",
+    "snoozed_until": null,
+    "project_id": "01M7B38CPEW6G3YYZT4CED1CDB",
+    "tag_ids": [
+      "01M7B38CQ90ZKEJ0VJ9MVWG3R2",
+      "01M7B38CQCX1KJKNKA9ZCR0E0Y"
+    ],
+    "created_at": "2026-11-13T18:38:28.001835+00:00",
+    "updated_at": "2026-11-13T18:38:28.020839+00:00",
+    "archived": false,
+    "source": "local",
+    "parent_id": null,
+    "body_truncated": false
+  },
+  "project_name": "Home renovation",
+  "tag_names": [
+    "errand",
+    "waiting-on-vendor"
+  ],
+  "external_url": "",
+  "external_id": "01M7B38D51GZ2DYW00JH13FFGF",
+  "source": "local",
+  "meta": {},
+  "last_changed": {
+    "actor": "Android app (test)",
+    "op": "set_due",
+    "at": "2026-11-13T18:38:28.024429+00:00"
+  },
+  "links": {
+    "outgoing": [],
+    "incoming": []
+  },
+  "relationships": {
+    "item_id": "01M7B38D51GZ2DYW00JH13FFGF",
+    "ancestors": [],
+    "children": [],
+    "progress_done": 0,
+    "progress_total": 0,
+    "progress_overdue": 0,
+    "waits_on": [],
+    "holds_up": [
+      {
+        "id": "01M7B38D6MHB5Q01QQXC36EYGM",
+        "title": "Book the electrician",
+        "done": false,
+        "source": "local",
+        "is_placeholder": false,
+        "external_url": null,
+        "status": "open"
+      },
+      {
+        "id": "01M7B38D732X4EQQP8SV80H2QC",
+        "title": "Pick paint colours",
+        "done": false,
+        "source": "local",
+        "is_placeholder": false,
+        "external_url": null,
+        "status": "open"
+      },
+      {
+        "id": "01M7B38D8FSJJYDY67CSKKJFHF",
+        "title": "Replace the kitchen tap",
+        "done": false,
+        "source": "local",
+        "is_placeholder": false,
+        "external_url": null,
+        "status": "open"
+      }
+    ],
+    "root_blockers": [],
+    "is_blocked": false
+  },
+  "days_overdue": 0,
+  "placeholder": false,
+  "remote_attachments": [],
+  "priority": "medium",
+  "rendered_body": "<p>Seeded task t18.</p>\n",
+  "status": "open"
+}
