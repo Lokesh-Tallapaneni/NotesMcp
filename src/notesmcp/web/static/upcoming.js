@@ -70,10 +70,14 @@
 
   function reschedule(id, day) {
     var due = serverTime(day, "12:00");
+    var was = state.tasks.concat(state.overdue).filter(function (t) { return t.id === id; })[0];
+    var before = was && was.due_at ? was.due_at : null;
     return NM.api("/api/v1/items/" + id, { method: "PATCH", body: { due: due } }).then(function () {
-      NM.toast("Moved to " + NM.day(due));
+      NM.toast("Moved to " + NM.day(due), function () {
+        NM.api("/api/v1/items/" + id, { method: "PATCH", body: before ? { due: before } : { clear_due: true } }).then(load).catch(function (e) { NM.toast(e.message); return load(); });
+      });
       return load();
-    }).catch(function (e) { NM.toast(e.message); return load(); });
+    }).catch(function (e) { NM.reportError(e, function () { reschedule(id, day); }); return load(); });
   }
 
   function byDay() {

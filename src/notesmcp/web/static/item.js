@@ -237,8 +237,15 @@
   });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "prio-sel") return;
-    var level = e.target.value;
-    NM.api("/api/v1/items/" + v.item.id + "/priority", { body: { level: level } }).then(function (r) { v.priority = r.priority; NM.toast(r.priority ? "Priority " + r.priority : "Priority cleared"); }).catch(function (err) { NM.toast(err.message); e.target.value = v.priority || "none"; });
+    var level = e.target.value, selectEl = e.target, previous = v.priority || "none";
+    function put(next, undoable) {
+      return NM.api("/api/v1/items/" + v.item.id + "/priority", { body: { level: next } }).then(function (r) {
+        v.priority = r.priority;
+        selectEl.value = r.priority || "none";
+        NM.toast(r.priority ? "Priority " + r.priority : "Priority cleared", undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
+      });
+    }
+    put(level, true).catch(function (err) { NM.reportError(err, function () { put(level, true); }); selectEl.value = v.priority || "none"; });
   });
   document.addEventListener("click", function (e) {
     var rm = e.target.closest("[data-rmtag]");
