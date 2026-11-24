@@ -75,6 +75,7 @@ def test_a_generic_rule_catches_it(text: str, rule: str) -> None:
         "alice@org.com",
         "postgresql://user:pw@127.0.0.1:5432/x",
         "mailto:a@b.c",
+        "https://unpkg.com/htmx.org@1.9.10/dist/htmx.min.js",
         "postgresql://user:pw@db.host1:5432/x",
         "return@launch and this@Activity",
         "@pytest.mark.asyncio",

@@ -68,7 +68,8 @@ ALLOWED_EMAIL = re.compile(
     r"@db\.example$|^git@github\.com$|@[a-z]\.[a-z]$|@db\.host\d*$)",
     re.IGNORECASE,
 )
-IP_HOST_RE = re.compile(r"@(?:\d{1,3}\.){3}\d{1,3}$")
+# "@" followed only by dotted numbers is an IP login or a pinned version, not an e-mail.
+IP_HOST_RE = re.compile(r"@\d+(?:\.\d+)+$")
 KOTLIN_LABEL = re.compile(r"\b(?:this|return|break|continue|super)@\w+")
 # Documented test values that are not anyone's server.
 ALLOWED_IPS = {"8.8.8.8", "9.9.9.9", "1.1.1.1", "1.2.3.4", "185.199.109.133", "192.169.1.1"}
