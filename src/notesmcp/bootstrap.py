@@ -27,6 +27,7 @@ import os
 from notesmcp.adapters.postgres.adapter import PostgresAdapter
 from notesmcp.adapters.sqlite.adapter import SQLiteAdapter
 from notesmcp.aggregator import AggregatorService, build_sources
+from notesmcp.aggregator._stub import UnconfiguredSource
 from notesmcp.cache.unified import UnifiedCache
 from notesmcp.config import Settings
 from notesmcp.core.errors import ConfigError
@@ -138,7 +139,8 @@ async def build_service(settings: Settings) -> tuple[AggregatorService, MasterKe
     logger.info(
         "opened aggregator",
         extra={
-            "sources": names,
+            "sources": [n for n in names if not isinstance(sources.get(n), UnconfiguredSource)],
+            "needs_setup": [n for n in names if isinstance(sources.get(n), UnconfiguredSource)],
             "credential_store_locked": credential_store.is_locked,
             "master_key_source": master_key.source,
         },

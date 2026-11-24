@@ -1,0 +1,89 @@
+"""First-run setup: choose the sign-in password on this computer, guarded by a console token."""
+
+from __future__ import annotations
+
+import hmac
+from typing import Any
+
+from veloce import APIRouter, RedirectResponse, Request
+
+from notesmcp.services.settings import PasswordRefused, check_new_password
+from notesmcp.web import state as app_state
+from notesmcp.web.pages.settings.security import (
+    _current_master_key,
+    _login_is_loopback,
+    start_session,
+)
+
+router = APIRouter(tags=["setup"])
+
+
+def _token_ok(request: Request, presented: str) -> bool:
+    expected = str(request.app.state.get("setup_token") or "")
+    return bool(expected) and hmac.compare_digest(presented.encode(), expected.encode())
+
+
+async def _page(
+    request: Request, *, token: str, error: str | None = None, status: int = 200
+) -> Any:
+    return app_state.templates(request).TemplateResponse(
+        "settings/setup.html",
+        {"request": request, "token": token, "error": error},
+        status_code=status,
+    )
+
+
+async def _gate(request: Request, token: str) -> Any | None:
+    """A response when setup must not run, else None."""
+    store = app_state.settings_store(request)
+    if store is None:
+        return RedirectResponse(url="/settings/login", status_code=303)
+    if await store.password_hash() is not None:
+        return RedirectResponse(url="/settings/login", status_code=303)  # already done
+    if not _login_is_loopback(request) or not _token_ok(request, token):
+        return app_state.templates(request).TemplateResponse(
+            "settings/setup.html",
+            {"request": request, "token": "", "error": None, "blocked": True},
+            status_code=403,
+        )
+    return None
+
+
+@router.get("/setup")
+async def setup_get(request: Request) -> Any:
+    token = request.query_params.get("token") or ""
+    return await _gate(request, token) or await _page(request, token=token)
+
+
+@router.post("/setup")
+async def setup_post(request: Request) -> Any:
+    form = await request.form()
+    token = str(form.get("token") or "")
+    blocked = await _gate(request, token)
+    if blocked is not None:
+        return blocked
+    store = app_state.settings_store(request)
+    assert store is not None  # _gate returned for a missing store
+    mk = _current_master_key(request)
+    try:
+        encoded = check_new_password(
+            existing_hash=None,
+            current="",
+            new_password=str(form.get("password") or ""),
+            confirm=str(form.get("confirm") or ""),
+            master_key=mk,
+        )
+    except PasswordRefused as refused:
+        return await _page(
+            request,
+            token=token,
+            error=f"{refused.field.replace('_', ' ')}: {refused.reason}",
+            status=400,
+        )
+    await store.set_password_hash(encoded)
+    resp = RedirectResponse(url="/welcome", status_code=303)
+    await start_session(request, resp, mk or "", remember=False)
+    return resp
+
+
+__all__ = ["router"]

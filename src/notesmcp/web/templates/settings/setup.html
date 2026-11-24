@@ -1,0 +1,21 @@
+{% extends "authbase.html" %}
+{% block title %}Set up · NotesMCP{% endblock %}
+{% block content %}
+{% if blocked %}
+<h1 class="h2" style="margin:0 0 4px;font-size:var(--fs-heading,20px)">Setup is only on this computer</h1>
+<p class="meta">Open the address printed in the terminal where NotesMCP started, on that computer. It carries a one-time code. If you already chose a password, <a class="link" href="/settings/login">sign in</a>.</p>
+{% else %}
+<h1 class="h2" style="margin:0 0 4px;font-size:var(--fs-heading,20px)">Choose a sign-in password</h1>
+<p class="meta" style="margin:0 0 16px">You will type this to open Settings. Your master key stays on this computer and keeps encrypting your source credentials.</p>
+<form method="post" action="/setup">
+  <input type="hidden" name="token" value="{{ token }}">
+  <label class="meta" for="password">Password (at least 10 characters)</label>
+  <input class="field" id="password" type="password" name="password" autocomplete="new-password" minlength="10" autofocus required>
+  <label class="meta" for="confirm">Repeat the password</label>
+  <input class="field" id="confirm" type="password" name="confirm" autocomplete="new-password" required>
+  {% if error %}<p class="due-over" role="alert" style="margin:6px 0 0">{{ error }}</p>{% endif %}
+  <button class="btn primary" type="submit">Set password and continue</button>
+</form>
+<p class="meta" style="margin:16px 0 0">Rather keep using the master key? Skip this: <a class="link" href="/settings/login">sign in</a> with it, and set a password later in Settings.</p>
+{% endif %}
+{% endblock %}

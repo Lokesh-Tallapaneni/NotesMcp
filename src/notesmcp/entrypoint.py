@@ -270,6 +270,7 @@ def _run_web() -> None:
             # SINGLE-PROCESS REQUIREMENT: the webhook replay cache, SSE subscriber registry and
             # agent WakeRegistry are process-local, so workers=1 is pinned here; anyone bypassing
             # this entrypoint (uvicorn CLI, PM2 cluster mode) must keep one process (README).
+            await _print_welcome(app, service, settings, master_key)
             server = build_server(
                 app, host=settings.web_host, port=settings.web_port, service=service
             )
@@ -307,6 +308,26 @@ def _run_with_cache(action: Callable[[Any], Awaitable[None]]) -> None:
             await cache.close()
 
     asyncio.run(_go())
+
+
+async def _print_welcome(app: Any, service: Any, settings: Settings, master_key: Any) -> None:
+    """Print where to open the app and, on a first run, the one-time setup address."""
+    from notesmcp.startup import key_location, open_url, welcome_banner
+
+    base = open_url(settings.web_host, settings.web_port)
+    store = app.state.get("app_settings_store")
+    first_run = store is not None and await store.password_hash() is None
+    token = app.state.get("setup_token")
+    print(
+        welcome_banner(
+            base_url=base,
+            setup_url=f"{base}/setup?token={token}" if first_run and token else None,
+            key_where=key_location(
+                getattr(master_key, "source", "env"), getattr(master_key, "path", None)
+            ),
+        ),
+        flush=True,
+    )
 
 
 async def _clear_password(cache: Any) -> None:

@@ -235,6 +235,26 @@ class SettingsAuthMiddleware(Middleware):
 
 SIGNED_IN_HINT = "nm_signed_in"
 
+
+async def start_session(
+    request: Request, resp: Response, master_key: str, *, remember: bool
+) -> None:
+    """Sign the caller in: the signed session cookie plus the UI hint cookie."""
+    max_age = REMEMBER_MAX_AGE if remember else 24 * 3600
+    resp.set_cookie(
+        COOKIE_NAME,
+        issue(master_key=master_key, epoch=await session_epoch(request), remember=remember),
+        httponly=True,
+        samesite="lax",
+        secure=_cookie_secure(request),
+        max_age=max_age,
+    )
+    # A hint for the shell (show the account row); it carries no authority.
+    resp.set_cookie(
+        SIGNED_IN_HINT, "1", samesite="lax", secure=_cookie_secure(request), max_age=max_age
+    )
+
+
 router = APIRouter(tags=["settings", "security"])
 
 
@@ -337,21 +357,8 @@ async def login_post(request: Request) -> Any:
         )
     if throttled_client:
         _login_clear(ip)
-    remember = form.get("remember") == "1"
-    max_age = REMEMBER_MAX_AGE if remember else 24 * 3600
     resp = RedirectResponse(url=next_path, status_code=303)
-    resp.set_cookie(
-        COOKIE_NAME,
-        issue(master_key=mk, epoch=await session_epoch(request), remember=remember),
-        httponly=True,
-        samesite="lax",
-        secure=_cookie_secure(request),
-        max_age=max_age,
-    )
-    # A hint for the shell (show the account row); it carries no authority.
-    resp.set_cookie(
-        SIGNED_IN_HINT, "1", samesite="lax", secure=_cookie_secure(request), max_age=max_age
-    )
+    await start_session(request, resp, mk, remember=form.get("remember") == "1")
     return resp
 
 

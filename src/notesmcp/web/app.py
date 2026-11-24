@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -99,6 +100,7 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # a hostile writer from burning through their own session cookies to
     # invalidate other tabs.
     "/settings/logout": FixedWindow(limit=30, window=60),
+    "/setup": FixedWindow(limit=10, window=60),
     # API-key mint / revoke — rare, expensive operations that also touch
     # the credential store's crypto path.
     "/api/v1/settings/api-keys": FixedWindow(limit=30, window=60),
@@ -514,6 +516,7 @@ def create_app(
     app.state.service = service
     app.state.settings = settings or Settings()
     app.state.master_key = master_key
+    app.state.setup_token = secrets.token_urlsafe(18)  # printed in the console; guards /setup
     app.state.templates = _AppStateTemplates(directory=str(_TEMPLATES_DIR), app=app)
     # `safe_url` filter — for any URL derived from upstream provider payloads
     # (external_url on items, comment attachments, etc). Only http/https/mailto

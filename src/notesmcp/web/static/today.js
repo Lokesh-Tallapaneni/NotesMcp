@@ -58,6 +58,10 @@
 
   function render(d) {
     lastData = d;
+    // A brand-new workspace shows one "Get started" card instead of nine empty blocks.
+    var fresh = !d.act_now.length && !d.rest_of_week.length && !d.by_project.length && !d.recent.length && !d.pinned_notes.length && !d.back_from_snooze.length;
+    $("getstarted").hidden = !fresh;
+    $("today-cols").hidden = fresh;
     $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     $("act-n").textContent = d.act_now.length + " item" + (d.act_now.length === 1 ? "" : "s");
     var actRows = d.act_now.slice(0, actShown);
