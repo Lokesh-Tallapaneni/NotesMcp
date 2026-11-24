@@ -237,6 +237,19 @@
     clear: function (id) { try { sessionStorage.removeItem("nm-draft:" + id); } catch (_) { /* no storage: no draft */ } },
   };
 
+  /* One vocabulary for reviewing an agent's change. The change is already applied (mode "Apply, let me
+     check"), so the choices are Keep or Undo; the old "waiting" wording is gone. */
+  NM.REVIEW = {
+    mode: "Apply, let me check",
+    modeNote: "Agents' changes are applied right away. Keep each one, or Undo it.",
+    state: "Applied · Keep or Undo",
+    keep: "Keep",
+    undo: "Undo",
+    kept: "Kept",
+    undone: "Undone",
+    pending: function (n) { return n + " agent change" + (n === 1 ? " is" : "s are") + " applied and need" + (n === 1 ? "s" : "") + " your Keep or Undo."; },
+  };
+
   NM.SOURCE_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
 
   /* Plain wording for a failed request: the server's own words when it gave some, else a sentence by status. */

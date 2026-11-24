@@ -153,8 +153,8 @@
         var did = NM.TRIED[e.op.split(":")[1]] || "change";
         return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' ' + itemRef(e) + '</div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";
       }
-      var status = e.review === "accepted" ? "accepted" : e.review === "reverted" ? "reverted" : e.revertable ? "waiting for your review" : "";
-      return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who' + (e.is_agent ? " agent" : "") + '" aria-hidden="true">' + (e.is_agent ? "AI" : "YO") + '</span><div class="grow"><div><b>' + NM.esc(e.is_agent ? e.actor : "You") + "</b> " + (tagChange(e) || NM.esc(VERB[e.op] || e.op.replace(/_/g, " ")) + " " + itemRef(e)) + "</div>" + (e.diff && !tagChange(e) ? '<div class="meta" style="margin-top:2px">' + diffLine(e.diff) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + e.id + '">Revert</button>' : "") + "</div>";
+      var status = e.review === "accepted" ? NM.REVIEW.kept : e.review === "reverted" ? NM.REVIEW.undone : e.revertable ? NM.REVIEW.state : "";
+      return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who' + (e.is_agent ? " agent" : "") + '" aria-hidden="true">' + (e.is_agent ? "AI" : "YO") + '</span><div class="grow"><div><b>' + NM.esc(e.is_agent ? e.actor : "You") + "</b> " + (tagChange(e) || NM.esc(VERB[e.op] || e.op.replace(/_/g, " ")) + " " + itemRef(e)) + "</div>" + (e.diff && !tagChange(e) ? '<div class="meta" style="margin-top:2px">' + diffLine(e.diff) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + e.id + '">' + NM.REVIEW.undo + '</button>' : "") + "</div>";
     }).join("");
   }
   function loadActivity(more) {
@@ -204,7 +204,7 @@
     var t = e.target;
     var a;
     if ((a = t.closest("[data-act-tab]"))) { state.actTab = a.getAttribute("data-act-tab"); renderFeed(); return; }
-    if ((a = t.closest("[data-act-revert]"))) { a.disabled = true; NM.api("/api/v1/inbox/changes/" + a.getAttribute("data-act-revert") + "/revert", { body: {} }).then(function () { NM.toast("Reverted"); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
+    if ((a = t.closest("[data-act-revert]"))) { a.disabled = true; NM.api("/api/v1/inbox/changes/" + a.getAttribute("data-act-revert") + "/revert", { body: {} }).then(function () { NM.toast(NM.REVIEW.undone); return loadActivity(false); }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); }); return; }
     if ((a = t.closest("[data-merge]"))) { confirmMerge(a.getAttribute("data-merge").split("|")); return; }
     var md = document.getElementById("merge-dialog");
     if (md && (t.closest("[data-merge-cancel]") || t === md)) { md.close(); return; }

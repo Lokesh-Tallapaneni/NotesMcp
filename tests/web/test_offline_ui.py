@@ -170,3 +170,23 @@ return { data: data, slowShown: appended.indexOf("nm-slow") >= 0 };
 """
     )
     assert out == {"data": {"ok": 1}, "slowShown": False}
+
+
+def test_a7_review_vocabulary_and_singular_plural_sentence() -> None:
+    out = run("""
+return { one: NM.REVIEW.pending(1), many: NM.REVIEW.pending(3), state: NM.REVIEW.state, mode: NM.REVIEW.mode };
+""")
+    assert out["one"] == "1 agent change is applied and needs your Keep or Undo."
+    assert out["many"] == "3 agent changes are applied and need your Keep or Undo."
+    assert out["state"] == "Applied · Keep or Undo" and out["mode"] == "Apply, let me check"
+
+
+def test_a7_no_page_script_uses_the_old_review_wording() -> None:
+    banned = ("waiting for your review", "waiting for review", ">Accept<", ">Revert<", '"Reverted"')
+    offenders = []
+    for js in sorted(STATIC.glob("*.js")):
+        if js.name == "app.js":  # retired legacy script, deleted in B10
+            continue
+        text = js.read_text(encoding="utf-8")
+        offenders += [f"{js.name}: {b}" for b in banned if b in text]
+    assert offenders == []

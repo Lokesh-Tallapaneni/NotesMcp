@@ -148,7 +148,7 @@ def _inbox_keys(seeded: Seeded, titles: dict[str, str]) -> dict[str, object]:
         page.wait_for_timeout(300)
         page.keyboard.press("j")
         page.keyboard.press("r")
-        page.locator(".toast.show", has_text="Reverted").wait_for()
+        page.locator(".toast.show", has_text="Undone").wait_for()
         browser.close()
     return out
 
@@ -181,8 +181,8 @@ def _mobile_inbox(seeded: Seeded) -> dict[str, object]:
         out["hints_hidden"] = phone.locator("#inbox-keys").is_hidden()
         row = phone.locator("#list .row", has_text="claude-laptop").first
         row_box = row.bounding_box()
-        accept = row.get_by_role("button", name="Accept").bounding_box()
-        revert = row.get_by_role("button", name="Revert").bounding_box()
+        accept = row.get_by_role("button", name="Keep").bounding_box()
+        revert = row.get_by_role("button", name="Undo").bounding_box()
         assert row_box and accept and revert
         out["buttons_below_text"] = accept["y"] > row_box["y"] + 40
         out["revert_left_of_accept"] = revert["x"] < accept["x"]

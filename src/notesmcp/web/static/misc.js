@@ -105,7 +105,7 @@
       var t = r[0], n = r[1], entries = [];
       function add(cat, html) { entries.push({ cat: cat, html: html }); }
       r[2].changes.forEach(function (c) {
-        add("agent", '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">Accept</button><button class="btn" data-revert="' + c.id + '">Revert</button></div></div>');
+        add("agent", '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + c.id + '">' + NM.REVIEW.undo + '</button></div></div>');
       });
       n.sources.filter(function (s) { return s.state === "setup" || s.state === "failing" || s.state === "stale"; }).forEach(function (s) {
         add("sources", '<div class="row" style="padding:12px 14px">' + NM.status(s.state === "failing" ? "overdue" : "waiting") + '<div class="grow"><div class="title">' + NM.esc(NM.srcName(s.name)) + " " + ({ setup: "needs setup", failing: "stopped syncing", stale: "is stale" }[s.state]) + '</div><div class="meta">Open Sources to fix it.</div></div><a class="btn" href="/sources">Open Sources</a></div>');
@@ -144,9 +144,10 @@
       var live = d.agents.filter(function (a) { return now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000; }).length;
       var today = k.keys.reduce(function (n, x) { return n + x.changes_today; }, 0);
       $("sub").textContent = "AI tools that read and change your work through MCP. Each has its own key, scope and history.";
-      var banner = k.pending_review ? '<div class="agent-note" style="margin:0 0 16px" role="status"><span class="who agent" aria-hidden="true">AI</span><div><b>' + k.pending_review + " agent change" + (k.pending_review === 1 ? " is" : "s are") + ' waiting for your review.</b> <a class="link" href="/inbox">Review in Inbox</a></div></div>' : "";
+      var banner = k.pending_review ? '<div class="agent-note" style="margin:0 0 16px" role="status"><span class="who agent" aria-hidden="true">AI</span><div><b>' + NM.REVIEW.pending(k.pending_review) + '</b> <a class="link" href="/inbox">Review in Inbox</a></div></div>' : "";
+      var modeLine = '<p class="meta" style="margin:0 0 12px"><b>Review mode: ' + NM.esc(NM.REVIEW.mode) + '.</b> ' + NM.esc(NM.REVIEW.modeNote) + '</p>';
       var tiles = '<div class="panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin:0 0 20px;overflow:hidden">' +
-        kpi("Live now", live, "registered in the last 5 min") + kpi("Changes today", today, "made through keys") + kpi("Changes this week", k.changes_week, k.pending_review + " to review") + kpi("Tool set", NM.esc(k.toolset), "Change with NOTESMCP_MCP_TOOLSET") + "</div>";
+        kpi("Live now", live, "registered in the last 5 min") + kpi("Changes today", today, "made through keys") + kpi("Changes this week", k.changes_week, k.pending_review + " to Keep or Undo") + kpi("Tool set", NM.esc(k.toolset), "Change with NOTESMCP_MCP_TOOLSET") + "</div>";
       var table = k.keys.length ? '<table class="grid"><thead><tr><th>Key</th><th>Access</th><th>Last call</th><th class="num">Changes today</th><th>Last action</th></tr></thead><tbody>' + k.keys.map(function (x) {
         return '<tr><td><div style="display:flex;gap:10px;align-items:center"><span class="who agent" aria-hidden="true">AI</span><div><div style="font-weight:500">' + NM.esc(x.label) + '</div><div class="meta mono">' + NM.esc(x.prefix) + (x.expires_at ? " · expires " + NM.esc(NM.day(x.expires_at)) : "") + '</div></div></div></td><td><span class="pill">' + NM.esc(SCOPE[x.scope] || x.scope) + "</span></td><td>" + (x.last_used_at ? NM.esc(NM.ago(x.last_used_at)) : '<span class="muted">never used</span>') + '</td><td class="num">' + x.changes_today + "</td><td>" + (x.last_change ? NM.esc(x.last_change.op) + ' <span class="meta">· ' + NM.esc(NM.ago(x.last_change.at)) + "</span>" : '<span class="muted">none</span>') + "</td></tr>";
       }).join("") + "</tbody></table>" : '<div class="empty">No keys yet. Create one in <a class="link" href="/settings?tab=keys">Settings</a>.</div>';
@@ -162,7 +163,7 @@
       var rulesCard = '<section class="panel" style="padding:16px 20px;margin:0 0 16px" aria-labelledby="h-rules"><h2 class="h2" id="h-rules">Review rules</h2><div id="rules">' + rules.map(function (x) {
         return '<label class="row" style="justify-content:space-between;padding:10px 0;cursor:pointer"><span>' + NM.esc(x.label) + '</span><input type="checkbox" role="switch" data-rule="' + NM.esc(x.rule) + '"' + (x.enabled ? " checked" : "") + ' aria-label="' + NM.esc(x.label) + '"></label>';
       }).join("") + '</div><p class="meta" style="margin-top:8px">A change an agent is not allowed to make is refused and shown in Activity. You are never held.</p><p id="rules-err" class="due-over" role="alert"></p></section>';
-      $("top").innerHTML = banner + tiles + rulesCard;
+      $("top").innerHTML = banner + modeLine + tiles + rulesCard;
       host.innerHTML = '<div class="section-head" style="padding:16px 14px 8px"><h2 class="h2">Keys and sessions</h2><span class="meta">' + k.keys.length + " active keys</span></div>" + table + reg + talk;
     }).catch(function (e) {
       if (e.status !== 403) return fail(e);
@@ -287,7 +288,7 @@
       var accept = rv.hasAttribute("data-accept");
       var cid = rv.getAttribute(accept ? "data-accept" : "data-revert");
       rv.disabled = true;
-      NM.api("/api/v1/inbox/changes/" + cid + "/" + (accept ? "accept" : "revert"), { body: {} }).then(function () { NM.toast(accept ? "Kept" : "Reverted"); return loadInbox(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
+      NM.api("/api/v1/inbox/changes/" + cid + "/" + (accept ? "accept" : "revert"), { body: {} }).then(function () { NM.toast(accept ? NM.REVIEW.kept : NM.REVIEW.undone); return loadInbox(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
       return;
     }
     var b = e.target.closest("[data-done]");
