@@ -73,11 +73,11 @@
   actions.KINDS = KINDS;
 
   /* Resolves { kind, ok: [ids], failed: [{id, error}], undo } like snooze(); undo reverses only what changed. */
-  actions.run = function (kind, ids) {
+  actions.run = function (kind, ids, button) {
     var spec = KINDS[kind];
-    return NM.eachLimited(ids, function (id) {
+    return NM.withBusy(button, NM.eachLimited(ids, function (id) {
       return NM.api("/api/v1/items/" + id + spec.path, { body: {} });
-    }).then(function (res) {
+    })).then(function (res) {
       var undo = res.ok.length ? function () {
         return NM.eachLimited(res.ok, function (id) { return NM.api("/api/v1/items/" + id + spec.back, { body: {} }); });
       } : null;

@@ -143,7 +143,7 @@
     if (!text) { $("cm-err").textContent = "Write a comment first."; return; }
     $("cm-err").textContent = "";
     $("cm-send").disabled = true;
-    NM.api("/api/v1/items/" + id + "/comments", { body: { body: text } }).then(function () { box.value = ""; NM.toast("Comment posted"); loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
+    NM.api("/api/v1/items/" + id + "/comments", { body: { body: text } }).then(function () { box.value = ""; loadComments(); }).catch(function (err) { $("cm-err").textContent = err.message; }).then(function () { $("cm-send").disabled = false; });
   });
 
   function load() {
@@ -178,7 +178,7 @@
   function save(body, ok, base) {
     $("err").textContent = "";
     body.expected_updated_at = base || v.item.updated_at;
-    return NM.api("/api/v1/items/" + id, { method: "PATCH", body: body }).then(function () { if (ok) NM.toast(ok); return load(); }).then(NM.refreshNav).catch(function (e) {
+    return NM.api("/api/v1/items/" + id, { method: "PATCH", body: body }).then(function () { return load(); }).then(function () { if (ok) NM.savedNote($("saved"), ok); }).then(NM.refreshNav).catch(function (e) {
       $("err").textContent = e.status === 409 ? "Someone changed this item while you were editing. Reload to see their version." : e.message;
     });
   }
@@ -261,7 +261,7 @@
         return;
       }
       if (NM.itemActions.KINDS[kind]) {
-        NM.itemActions.run(kind, [id]).then(function (res) {
+        NM.itemActions.run(kind, [id], a).then(function (res) {
           NM.itemActions.report(res, load, { retry: function () { a.click(); } });
           load(); NM.refreshNav();
         });

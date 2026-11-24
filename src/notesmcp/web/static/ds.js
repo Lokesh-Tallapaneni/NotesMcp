@@ -98,12 +98,18 @@
     NM.toast(err && err.message ? err.message : "Something went wrong.", retry && NM.isRetryable(err) ? retry : null, "Retry");
   };
 
+  /* Headers every request carries. The same-origin marker lets a cookie-signed-in browser make changes (a
+     cross-site form cannot send it). */
+  NM.requestHeaders = function () {
+    var headers = { Accept: "application/json", "X-Requested-With": "NotesMCP" };
+    var csrf = document.querySelector('meta[name="csrf"]');
+    if (csrf && csrf.content) headers["x-csrf-token"] = csrf.content;
+    return headers;
+  };
+
   NM.api = function (path, opts) {
     opts = opts || {};
-    // The same-origin marker lets a cookie-signed-in browser make changes (a cross-site form cannot send it).
-    var init = { method: opts.method || "GET", headers: { Accept: "application/json", "X-Requested-With": "NotesMCP" } };
-    var csrf = document.querySelector('meta[name="csrf"]');
-    if (csrf && csrf.content) init.headers["x-csrf-token"] = csrf.content;
+    var init = { method: opts.method || "GET", headers: NM.requestHeaders() };
     if (opts.body !== undefined) {
       init.method = opts.method || "POST";
       init.headers["Content-Type"] = "application/json";
@@ -252,6 +258,64 @@
     pending: function (n) { return n + " agent change" + (n === 1 ? " is" : "s are") + " applied and need" + (n === 1 ? "s" : "") + " your Keep or Undo."; },
   };
 
+  /* "body: must be <= 262144 bytes (got 300000)" as a sentence a person can act on. */
+  var LIMITED = { body: "The notes are", title: "The title is", name: "The name is", comment: "The comment is" };
+  NM.tooLong = function (field, limit, got) {
+    var kb = function (n) { return n >= 1024 ? Math.round(n / 1024) + " KB" : n + " bytes"; };
+    return (LIMITED[field] || "That is") + " too long: up to " + kb(limit) + " are allowed, and this is " + kb(got) + ". Shorten it and try again.";
+  };
+
+  /* A button that is working: after 300 ms it shows a busy mark (a quick action never flickers). The promise
+     passes through unchanged. */
+  NM.withBusy = function (el, promise) {
+    if (!el) return promise;
+    var timer = setTimeout(function () { el.setAttribute("aria-busy", "true"); }, 300);
+    var clear = function () { clearTimeout(timer); el.removeAttribute("aria-busy"); };
+    promise.then(clear, clear);
+    return promise;
+  };
+
+  /* One inline "Saved" beside the control, instead of a toast that repeats what is already visible. */
+  var savedTimers = {};
+  NM.savedNote = function (el, text) {
+    if (!el) return;
+    var key = el.id || "saved";
+    if (!(key in savedTimers)) savedTimers[key] = { before: el.textContent };
+    clearTimeout(savedTimers[key].timer);
+    el.textContent = text || "Saved";
+    savedTimers[key].timer = setTimeout(function () { el.textContent = savedTimers[key].before; delete savedTimers[key]; }, 2500);
+  };
+
+  /* POST JSON with upload progress and a Cancel: { promise, cancel }. onProgress gets 0..1. */
+  NM.upload = function (path, body, onProgress) {
+    var xhr = new XMLHttpRequest(), cancelled = false;
+    var promise = new Promise(function (resolve, reject) {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) { reject(NM.networkError()); return; }
+      xhr.open("POST", path);
+      var headers = NM.requestHeaders();
+      Object.keys(headers).forEach(function (k) { xhr.setRequestHeader(k, headers[k]); });
+      xhr.setRequestHeader("Content-Type", "application/json");
+      xhr.upload.onprogress = function (e) { if (onProgress && e.lengthComputable) onProgress(e.loaded / e.total); };
+      xhr.onerror = function () { reject(NM.networkError()); };
+      xhr.onabort = function () { var e = new Error("Upload cancelled"); e.code = "cancelled"; reject(e); };
+      xhr.onload = function () {
+        var data = null;
+        try { data = xhr.responseText ? JSON.parse(xhr.responseText) : null; } catch (_) { data = undefined; }
+        if (xhr.status < 200 || xhr.status >= 300 || data === undefined) {
+          if (xhr.status === 401 && NM.needsKey(data)) NM.signIn();
+          var e = new Error(NM.errorText(xhr.status, data));
+          e.status = xhr.status;
+          e.code = data && data.code;
+          reject(e);
+          return;
+        }
+        resolve(data);
+      };
+      xhr.send(JSON.stringify(body));
+    });
+    return { promise: promise, cancel: function () { cancelled = true; xhr.abort(); }, wasCancelled: function () { return cancelled; } };
+  };
+
   NM.SOURCE_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
 
   /* Plain wording for a failed request: the server's own words when it gave some, else a sentence by status. */
@@ -264,6 +328,8 @@
       return "Connect " + (named ? (NM.SOURCE_NAMES[named[1]] || named[1]) : "that source") + " to do this. Open Settings, then Connect.";
     }
     var own = data && (data.message || (typeof data.detail === "string" ? data.detail : ""));
+    var tooLong = /^(\w+): must be <= (\d+) bytes \(got (\d+)\)/.exec(own || "");
+    if (tooLong) return NM.tooLong(tooLong[1], Number(tooLong[2]), Number(tooLong[3]));
     if (own) return own;
     if (data === undefined && status >= 200 && status < 300) return "The server sent an answer this page could not read.";
     if (status === 401) return "You are not signed in, or the key was refused.";

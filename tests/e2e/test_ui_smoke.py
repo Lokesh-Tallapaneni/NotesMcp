@@ -19,6 +19,7 @@ from typing import Any, TypeVar
 import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
 
 from veloce import LiveServer  # noqa: E402
 
@@ -155,8 +156,8 @@ def _edit_note(seeded: Seeded) -> dict[str, object]:
         out["unresolved"] = page.locator(".wikilink.unresolved").count()
         page.locator("#title").fill("Ship it now")
         page.locator("#title").press("Tab")
-        page.wait_for_selector(".toast.show")
-        out["toast"] = page.locator(".toast").inner_text()
+        expect(page.locator("#saved")).to_have_text("Title saved")
+        out["toast"] = page.locator("#saved").inner_text()
         page.locator("#edit-body").click()
         page.locator("#body-text").fill("Edited body with [[Write spec]].")
         page.locator("#save-body").click()
@@ -2011,7 +2012,7 @@ def _comment_composer(seeded: Seeded) -> dict[str, object]:
         out["posted_blank"] = list(posted)
         page.get_by_label("Comment", exact=True).fill("Looks good")
         page.get_by_role("button", name="Comment", exact=True).click()
-        page.locator(".toast.show", has_text="Comment posted").wait_for()
+        expect(page.get_by_label("Comment", exact=True)).to_have_value("")
         out["posted"] = list(posted)
         out["cleared"] = page.get_by_label("Comment", exact=True).input_value()
         browser.close()

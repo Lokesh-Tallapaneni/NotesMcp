@@ -63,7 +63,10 @@ def test_the_scan_finds_the_dashboard_calls() -> None:
 @pytest.mark.parametrize(("where", "call"), _fetch_calls(), ids=[w for w, _ in _fetch_calls()])
 def test_every_data_changing_fetch_sends_the_same_origin_marker(where: str, call: str) -> None:
     if _changes_data(call):
-        assert MARKER in call, f"{where} changes data without {MARKER}"
+        # NM.requestHeaders() carries the marker for ds.js (checked below).
+        assert MARKER in call or "NM.requestHeaders()" in call, (
+            f"{where} changes data without {MARKER}"
+        )
 
 
 @pytest.mark.parametrize(
@@ -86,3 +89,9 @@ def test_every_page_carries_the_csrf_meta_for_a_signed_in_session(
         html = authed_client.get(page).text
         token = re.search(r'<meta name="csrf" content="([^"]+)">', html)
         assert token and token.group(1), page
+
+
+def test_the_shared_header_builder_carries_the_marker() -> None:
+    ds = (STATIC / "ds.js").read_text(encoding="utf-8")
+    body = ds[ds.index("NM.requestHeaders = function") :]
+    assert MARKER in body[: body.index("};")]

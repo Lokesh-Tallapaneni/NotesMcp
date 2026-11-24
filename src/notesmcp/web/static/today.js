@@ -119,7 +119,7 @@
 
   function complete(id, b) {
     b.disabled = true;
-    NM.itemActions.run("done", [id]).then(function (res) {
+    NM.itemActions.run("done", [id], b).then(function (res) {
       if (!res.ok.length) b.disabled = false;
       NM.itemActions.report(res, load, { retry: function () { complete(id, b); } });
       load(); NM.refreshNav();

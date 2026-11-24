@@ -34,11 +34,23 @@
     });
   }
 
+  /* One upload at a time, with a progress bar and a Cancel; a failed one offers Retry. */
   function upload(file) {
     if (file.size > MAX) { NM.toast(file.name + " is larger than 5 MB"); return Promise.resolve(); }
+    var box = $("att-progress"), bar = $("att-bar"), label = $("att-progress-label");
     return toBase64(file).then(function (b64) {
-      return NM.api("/api/v1/items/" + itemId + "/attachments", { body: { file_name: file.name, content_base64: b64 } });
-    }).then(function () { NM.toast("Attached " + file.name); return load(); }).catch(function (e) { NM.toast(e.message); });
+      var job = NM.upload("/api/v1/items/" + itemId + "/attachments", { file_name: file.name, content_base64: b64 }, function (done) {
+        var pct = Math.round(done * 100);
+        bar.value = pct;
+        label.textContent = "Uploading " + file.name + " · " + pct + "%";
+      });
+      box.hidden = false; bar.value = 0; label.textContent = "Uploading " + file.name + " · 0%";
+      $("att-cancel").onclick = job.cancel;
+      return job.promise.finally(function () { box.hidden = true; });
+    }).then(function () { NM.toast("Attached " + file.name); return load(); }).catch(function (e) {
+      if (e.code === "cancelled") { NM.toast("Upload of " + file.name + " cancelled"); return; }
+      NM.reportError(e, function () { upload(file); });
+    });
   }
 
   /* ---------------- viewer ---------------- */

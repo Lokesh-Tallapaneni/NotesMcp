@@ -190,3 +190,38 @@ def test_a7_no_page_script_uses_the_old_review_wording() -> None:
         text = js.read_text(encoding="utf-8")
         offenders += [f"{js.name}: {b}" for b in banned if b in text]
     assert offenders == []
+
+
+def test_b8_a_too_long_field_reads_as_a_sentence_with_the_limit() -> None:
+    out = run("""
+return NM.errorText(400, { code: "validation", message: "body: must be <= 262144 bytes (got 300000)" });
+""")
+    assert out == (
+        "The notes are too long: up to 256 KB are allowed, and this is 293 KB. Shorten it and try again."
+    )
+
+
+def test_b8_busy_mark_appears_only_after_300_ms_and_clears() -> None:
+    out = run("""
+var el = { attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; }, removeAttribute: function (k) { delete this.attrs[k]; } };
+var fast = NM.withBusy(el, new Promise(function (r) { setTimeout(r, 50); }));
+await fast;
+var afterFast = JSON.stringify(el.attrs);
+var slow = NM.withBusy(el, new Promise(function (r) { setTimeout(r, 450); }));
+await new Promise(function (r) { setTimeout(r, 350); });
+var during = JSON.stringify(el.attrs);
+await slow;
+return { afterFast: afterFast, during: during, after: JSON.stringify(el.attrs) };
+""")
+    assert out == {"afterFast": "{}", "during": '{"aria-busy":"true"}', "after": "{}"}
+
+
+def test_b8_saved_note_shows_then_restores_the_earlier_text() -> None:
+    out = run("""
+var el = { id: "saved", textContent: "Last changed by you" };
+NM.savedNote(el, "Saved");
+var shown = el.textContent;
+await new Promise(function (r) { setTimeout(r, 2700); });
+return { shown: shown, after: el.textContent };
+""")
+    assert out == {"shown": "Saved", "after": "Last changed by you"}
