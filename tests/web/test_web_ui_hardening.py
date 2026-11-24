@@ -91,11 +91,6 @@ def test_the_agents_page_explains_a_missing_admin_key() -> None:
     assert "needs an admin key" in misc and "e.status !== 403" in misc
 
 
-def test_the_api_keys_table_scrolls_instead_of_widening_the_page() -> None:
-    page = _text(WEB / "templates" / "settings" / "api_keys.html")
-    assert re.search(r'overflow-x:auto[^>]*>\s*<table class="ak-list">', page)
-
-
 def test_the_pill_style_is_shared_and_its_remove_target_is_big_enough() -> None:
     css = _text(STATIC / "ds.css")
     assert re.search(r"\.pill button\s*\{[^}]*min-width:\s*24px[^}]*min-height:\s*24px", css, re.S)

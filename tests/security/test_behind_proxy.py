@@ -165,17 +165,17 @@ def test_anonymous_traffic_through_the_proxy_does_not_lock_out_the_owner(
     _login_cookie(client, {"X-Forwarded-For": "198.51.100.50"})
     cookie = client.cookies.get(COOKIE_NAME)
     client.cookies.clear()
-    path = "/settings/security/master-key"  # 10 per minute per client
+    path = "/settings/logout"  # 30 per minute per client
     stranger = {"X-Forwarded-For": "203.0.113.66"}
-    for _ in range(10):
-        client.get(path, headers=stranger, follow_redirects=False)
-    assert client.get(path, headers=stranger, follow_redirects=False).status_code == 429
-    owner = client.get(
+    for _ in range(30):
+        client.post(path, headers=stranger, follow_redirects=False)
+    assert client.post(path, headers=stranger, follow_redirects=False).status_code == 429
+    owner = client.post(
         path,
         headers={"X-Forwarded-For": "198.51.100.50", "Cookie": f"{COOKIE_NAME}={cookie}"},
         follow_redirects=False,
     )
-    assert owner.status_code == 200
+    assert owner.status_code == 303
 
 
 # --- R3: the sign-in backoff ------------------------------------------------------------------

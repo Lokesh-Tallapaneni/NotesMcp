@@ -101,10 +101,10 @@ _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     "/settings/logout": FixedWindow(limit=30, window=60),
     # API-key mint / revoke — rare, expensive operations that also touch
     # the credential store's crypto path.
-    "/settings/security/api-keys": FixedWindow(limit=10, window=60),
-    "/settings/security/api-keys/{prefix}/revoke": FixedWindow(limit=30, window=60),
-    "/settings/security/master-key": FixedWindow(limit=10, window=60),
-    "/settings/security": FixedWindow(limit=60, window=60),
+    "/api/v1/settings/api-keys": FixedWindow(limit=30, window=60),
+    "/api/v1/settings/api-keys/{prefix}/revoke": FixedWindow(limit=30, window=60),
+    "/api/v1/settings/master-key": FixedWindow(limit=10, window=60),
+    "/api/v1/settings/security": FixedWindow(limit=60, window=60),
     # Webhook receivers — replay-guarded, but a burst of HMAC-valid deliveries
     # still costs CPU to verify. 120/min ≈ 2/s per source per client.
     "/webhooks/{source}": SlidingWindow(limit=120, window=60),

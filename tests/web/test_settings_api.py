@@ -75,20 +75,41 @@ def test_api_key_kind_defaults_to_agent(authed_client: TestClient) -> None:
     assert key["kind"] == "agent"
 
 
-def test_the_html_key_form_mints_a_person_key_and_lists_its_kind(authed_client: TestClient) -> None:
-    page = authed_client.post(
-        "/settings/security/api-keys",
-        data={"label": "my-phone", "scope": "write", "kind": "person"},
+def test_the_json_key_form_mints_a_person_key_and_lists_its_kind(authed_client: TestClient) -> None:
+    r = authed_client.post(
+        "/api/v1/settings/api-keys", json={"label": "my-phone", "scope": "write", "kind": "person"}
     )
-    assert page.status_code == 200 and "<td>person</td>" in page.text
+    assert r.status_code == 200
     (key,) = authed_client.get("/api/v1/settings/api-keys").json()["keys"]
     assert (key["label"], key["kind"]) == ("my-phone", "person")
 
 
-def test_the_html_key_form_rejects_an_unknown_kind(authed_client: TestClient) -> None:
-    page = authed_client.post("/settings/security/api-keys", data={"label": "x", "kind": "robot"})
-    assert page.status_code == 400 and "kind must be agent or person" in page.text
+def test_the_json_key_form_rejects_an_unknown_kind(authed_client: TestClient) -> None:
+    r = authed_client.post("/api/v1/settings/api-keys", json={"label": "x", "kind": "robot"})
+    assert r.status_code in (400, 422)
     assert authed_client.get("/api/v1/settings/api-keys").json()["keys"] == []
+
+
+def test_the_old_settings_pages_send_you_to_the_settings_shell(authed_client: TestClient) -> None:
+    targets = {
+        "/settings/security": "/settings?tab=access",
+        "/settings/security/api-keys": "/settings?tab=keys",
+        "/settings/security/master-key": "/settings?tab=master",
+    }
+    for old, new in targets.items():
+        r = authed_client.get(old, follow_redirects=False)
+        assert (r.status_code, r.headers["location"]) == (303, new), old
+
+
+def test_the_old_settings_forms_no_longer_exist(authed_client: TestClient) -> None:
+    for path in (
+        "/settings/security",
+        "/settings/security/api-keys",
+        "/settings/security/master-key",
+    ):
+        assert authed_client.post(
+            path, data={"label": "x"}, follow_redirects=False
+        ).status_code in (404, 405)
 
 
 def test_revoking_an_unknown_key_is_404(authed_client: TestClient) -> None:

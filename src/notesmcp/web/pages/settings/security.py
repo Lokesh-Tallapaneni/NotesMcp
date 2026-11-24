@@ -341,38 +341,8 @@ async def logout_post(request: Request) -> Any:
 
 @router.get("/settings/security")
 async def security_get(request: Request) -> Any:
-    store = app_state.settings_store(request)
-    if store is None:
-        return _error(request, "Access control unavailable in this configuration.")
-    cfg = await store.snapshot()
-    return app_state.templates(request).TemplateResponse(
-        "settings/security.html",
-        {"request": request, "cfg": cfg},
-    )
-
-
-@router.post("/settings/security")
-async def security_post(request: Request) -> Any:
-    from notesmcp.security.settings_store import AppSettings
-
-    store = app_state.settings_store(request)
-    if store is None:
-        return _error(request, "Access control unavailable in this configuration.")
-    form = await request.form()
-    origins = tuple(
-        line.strip() for line in (form.get("allowed_origins") or "").splitlines() if line.strip()
-    )
-    ips = tuple(
-        line.strip() for line in (form.get("allowed_ips") or "").splitlines() if line.strip()
-    )
-    cfg = AppSettings(
-        allowed_origins=origins,
-        allowed_ips=ips,
-        require_master_key_for_dashboard=form.get("require_master_key_for_dashboard") == "on",
-        trust_proxy_headers=form.get("trust_proxy_headers") == "on",
-    )
-    await store.save(cfg)
-    return RedirectResponse(url="/settings/security", status_code=303)
+    """The old Access control page now lives in the Settings shell."""
+    return RedirectResponse(url="/settings?tab=access", status_code=303)
 
 
 __all__ = [
