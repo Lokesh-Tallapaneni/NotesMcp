@@ -1,0 +1,30 @@
+package app.notesmcp.android.data.outbox
+
+import kotlinx.serialization.Serializable
+
+/** The body of a queued item create. [projectRef] is a real id or the temporary id of a queued project. */
+@Serializable
+data class ItemPayload(
+    val title: String,
+    val body: String,
+    val projectRef: String?,
+    val tags: List<String>,
+    val isTask: Boolean
+)
+
+/** The body of a queued project or tag create. */
+@Serializable
+data class NamePayload(val name: String)
+
+/** A call that belongs to a create but is a separate request: setting the due date or the priority. */
+@Serializable
+data class FollowUp(val kind: String, val value: String, val done: Boolean = false) {
+    companion object {
+        const val DUE = "due"
+        const val PRIORITY = "priority"
+    }
+}
+
+const val LOCAL_PREFIX = "local:"
+
+fun isLocalRef(id: String?): Boolean = id != null && id.startsWith(LOCAL_PREFIX)

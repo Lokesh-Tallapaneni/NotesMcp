@@ -1,0 +1,13 @@
+{
+  "detail": [
+    {
+      "loc": [
+        "path",
+        "change_id"
+      ],
+      "msg": "Invalid value for change_id: expected int",
+      "type": "type_error"
+    }
+  ],
+  "status_code": 422
+}

@@ -1,0 +1,75 @@
+{
+  "items": [
+    {
+      "id": "01M7B38CWAFG2V8W7Q4G4SDNWN",
+      "title": "Load-test the ledger service",
+      "body": "Seeded task t05.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": "2026-11-19T17:00:00+05:30",
+      "snoozed_until": null,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "tag_ids": [],
+      "created_at": "2026-11-13T18:38:27.722665+00:00",
+      "updated_at": "2026-11-13T18:38:27.741252+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false,
+      "snippet": "Load-test the [ledger] service"
+    },
+    {
+      "id": "01M7B38CXBW4EGHSRP1QDC53PB",
+      "title": "Ship ledger v2 behind a flag",
+      "body": "Seeded task t06.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": "2026-11-23T17:00:00+05:30",
+      "snoozed_until": null,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "tag_ids": [],
+      "created_at": "2026-11-13T18:38:27.755745+00:00",
+      "updated_at": "2026-11-13T18:38:27.762079+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false,
+      "snippet": "Ship [ledger] v2 behind a flag"
+    },
+    {
+      "id": "01M7B38DX33PVADN1NBAY7GMMF",
+      "title": "Payments architecture",
+      "body": "# Payments architecture\n\n## Services\n\n- **Ledger** owns balances\n- Gateway talks to Stripe\n- Refunds go through the [[Refund policy]] checks\n\n## Checklist\n\n- [x] Draw the flow\n- [ ] Review with finance\n- [ ] Link the runbook\n\n```kotlin\nval retry = backoff(5.seconds)\n```\n",
+      "is_task": false,
+      "done": false,
+      "done_at": null,
+      "due_at": null,
+      "snoozed_until": null,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "tag_ids": [],
+      "created_at": "2026-11-13T18:38:28.771583+00:00",
+      "updated_at": "2026-11-13T18:38:28.771583+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false,
+      "snippet": "Payments architecture Services [Ledger] owns balances Gateway talks to Stripe Refunds go"
+    }
+  ],
+  "truncated": false,
+  "total": null,
+  "next_offset": null,
+  "searched_sources": [
+    {
+      "name": "local",
+      "state": "ok",
+      "last_sync_age_secs": null
+    }
+  ],
+  "remote_hits": [],
+  "remote_status": {},
+  "did_you_mean": null,
+  "did_you_mean_count": null
+}

@@ -1,0 +1,409 @@
+package app.notesmcp.android.ui.navigation
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.notesmcp.android.data.outbox.isLocalRef
+import app.notesmcp.android.data.repository.Resource
+import app.notesmcp.android.data.repository.asResource
+import app.notesmcp.android.data.repository.mapValue
+import app.notesmcp.android.di.AppContainer
+import app.notesmcp.android.di.batchActionsFactory
+import app.notesmcp.android.di.catalogActionsFactory
+import app.notesmcp.android.di.connectFactory
+import app.notesmcp.android.di.inboxActionsFactory
+import app.notesmcp.android.di.itemActionsFactory
+import app.notesmcp.android.di.localSettingsFactory
+import app.notesmcp.android.di.queueFactory
+import app.notesmcp.android.di.quickAddFactory
+import app.notesmcp.android.di.resourceFactory
+import app.notesmcp.android.di.searchFactory
+import app.notesmcp.android.di.settingsFactory
+import app.notesmcp.android.di.tasksFactory
+import app.notesmcp.android.di.todayFactory
+import app.notesmcp.android.domain.model.Account
+import app.notesmcp.android.domain.model.InboxContent
+import app.notesmcp.android.domain.model.JumpTarget
+import app.notesmcp.android.domain.model.NavCounts
+import app.notesmcp.android.domain.task.UpcomingGroups
+import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.LocalServerZone
+import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.feature.connect.ConnectRoute
+import app.notesmcp.android.ui.feature.connect.ConnectUiEvent
+import app.notesmcp.android.ui.feature.connect.ConnectViewModel
+import app.notesmcp.android.ui.feature.inbox.InboxRoute
+import app.notesmcp.android.ui.feature.insights.InsightsRoute
+import app.notesmcp.android.ui.feature.item.ClockContext
+import app.notesmcp.android.ui.feature.item.ItemRoute
+import app.notesmcp.android.ui.feature.lists.ActivityRoute
+import app.notesmcp.android.ui.feature.lists.AgentsRoute
+import app.notesmcp.android.ui.feature.lists.ArchiveRoute
+import app.notesmcp.android.ui.feature.lists.SourcesRoute
+import app.notesmcp.android.ui.feature.lists.TagsRoute
+import app.notesmcp.android.ui.feature.map.MapRoute
+import app.notesmcp.android.ui.feature.map.TreeRoute
+import app.notesmcp.android.ui.feature.notes.NotesRoute
+import app.notesmcp.android.ui.feature.projects.ProjectRoute
+import app.notesmcp.android.ui.feature.projects.ProjectsRoute
+import app.notesmcp.android.ui.feature.queue.PendingItemRoute
+import app.notesmcp.android.ui.feature.queue.QueueRoute
+import app.notesmcp.android.ui.feature.quickadd.QuickAddEvent
+import app.notesmcp.android.ui.feature.quickadd.QuickAddSheet
+import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
+import app.notesmcp.android.ui.feature.search.SearchRoute
+import app.notesmcp.android.ui.feature.search.SearchViewModel
+import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
+import app.notesmcp.android.ui.feature.settings.SettingsRoute
+import app.notesmcp.android.ui.feature.settings.SettingsViewModel
+import app.notesmcp.android.ui.feature.tasks.TasksRoute
+import app.notesmcp.android.ui.feature.tasks.TasksViewModel
+import app.notesmcp.android.ui.feature.today.TodayRoute
+import app.notesmcp.android.ui.feature.today.TodayViewModel
+import app.notesmcp.android.ui.feature.upcoming.UpcomingRoute
+
+/**
+ * Chooses between a blank frame (key store still opening), Connect (signed out, or the key was rejected and the
+ * user chose to sign in again) and the app shell with its screens.
+ */
+@Composable
+fun AppRoot(container: AppContainer, modifier: Modifier = Modifier) {
+    val ready by container.ready.collectAsStateWithLifecycle()
+    if (!ready) {
+        Box(modifier.fillMaxSize().background(AppTheme.colors.bg))
+        return
+    }
+    val account by container.sessionRepository.account.collectAsStateWithLifecycle()
+    val keyRejected by container.sessionRepository.keyRejected.collectAsStateWithLifecycle()
+    var signingInAgain by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(keyRejected) { if (!keyRejected) signingInAgain = false }
+
+    val current = account
+    val connectLink by container.connectLink.collectAsStateWithLifecycle()
+    if (current == null || signingInAgain) {
+        val connect: ConnectViewModel = viewModel(
+            key = "connect:${current?.serverUrl}",
+            factory = container.connectFactory(current?.serverUrl.orEmpty())
+        )
+        LaunchedEffect(connectLink) {
+            connectLink?.let { connect.onEvent(ConnectUiEvent.Prefill(it.address, it.key)) }
+            container.connectLink.value = null
+        }
+        ConnectRoute(connect, modifier)
+    } else {
+        // Signed in, a connect link is dropped: another server is reached by signing out first, never by a link.
+        LaunchedEffect(connectLink) { container.connectLink.value = null }
+        Shell(container, current, keyRejected, onSignIn = { signingInAgain = true }, modifier)
+    }
+}
+
+private val PATH_TO_DESTINATION = Destination.entries.associateBy { "/" + it.name.lowercase() }
+
+@Composable
+private fun Shell(
+    container: AppContainer,
+    account: Account,
+    keyRejected: Boolean,
+    onSignIn: () -> Unit,
+    modifier: Modifier
+) {
+    var destination by rememberSaveable { mutableStateOf(Destination.TODAY) }
+    var stackText by rememberSaveable { mutableStateOf("") }
+    var pendingTagFilter by remember { mutableStateOf<String?>(null) }
+    var quickAddOpen by rememberSaveable { mutableStateOf(false) }
+    var quickAddSession by rememberSaveable { mutableStateOf(0) }
+    val shared by container.sharedText.collectAsStateWithLifecycle()
+    LaunchedEffect(shared, account.canWrite) {
+        if (opensQuickAdd(shared, account.canWrite)) {
+            quickAddOpen = true
+        } else if (shared != null) {
+            // A key that cannot write has nowhere to put the text, so it is dropped rather than left waiting.
+            container.sharedText.value = null
+        }
+    }
+    val itemToOpen by container.openItem.collectAsStateWithLifecycle()
+    // A link or a reminder opens its item over Today, so Back lands on Today.
+    LaunchedEffect(itemToOpen) {
+        val id = itemToOpen ?: return@LaunchedEffect
+        destination = Destination.TODAY
+        stackText = DetailRoute.Item(id).encode()
+        container.openItem.value = null
+    }
+    val stack = stackText.lines().mapNotNull(DetailRoute::decode)
+    val counts by container.countsRepository.observe().collectAsStateWithLifecycle(initialValue = null)
+    val inbox = remember(container) { container.readRepository.inboxContent(container.todayRepository.asResource()) }
+    val inboxList by inbox.observe().collectAsStateWithLifecycle(initialValue = null)
+    // The server's count moving means the list is behind: read it again, so the badge (from the list) follows.
+    LaunchedEffect(counts?.inbox, counts?.sourcesAttention) { if (counts != null) inbox.refresh() }
+    val connection by container.connectivityMonitor.state.collectAsStateWithLifecycle()
+
+    fun open(route: DetailRoute) {
+        stackText = (stack.map { it.encode() } + route.encode()).joinToString("\n")
+    }
+
+    fun select(target: Destination) {
+        stackText = ""
+        destination = target
+    }
+
+    fun jump(target: JumpTarget) = when (target) {
+        is JumpTarget.Item -> open(DetailRoute.Item(target.id))
+        is JumpTarget.Project -> open(DetailRoute.Project(target.id))
+        is JumpTarget.Tag -> {
+            pendingTagFilter = "#${target.name}"
+            select(Destination.TASKS)
+        }
+        is JumpTarget.Screen -> PATH_TO_DESTINATION[target.path]?.let(::select) ?: Unit
+    }
+
+    BackHandler(enabled = stack.isNotEmpty()) {
+        stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
+    }
+
+    val openQuickAdd: (() -> Unit)? = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
+    CompositionLocalProvider(
+        LocalQuickAdd provides openQuickAdd,
+        LocalServerZone provides ServerDay.zoneOf(account.serverTimezone)
+    ) {
+        AppShell(
+            state = ShellState(destination, inboxBadge(counts, inboxList?.value), connection, keyRejected),
+            onSelect = ::select,
+            onSignIn = onSignIn,
+            modifier = modifier,
+            onQuickAdd = openQuickAdd
+        ) {
+            val scope = "${account.serverUrl}:${account.prefix}"
+            val detail = stack.lastOrNull()
+            if (detail != null) {
+                DetailScreen(container, scope, detail, onBack = {
+                    stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
+                }, onOpen = ::open)
+            } else {
+                TopLevelScreen(
+                    container = container,
+                    account = account,
+                    scope = scope,
+                    destination = destination,
+                    tagFilter = pendingTagFilter,
+                    onTagFilterApplied = { pendingTagFilter = null },
+                    onOpen = ::open,
+                    onJump = ::jump
+                )
+            }
+            QuickAdd(container, scope, quickAddSession, quickAddOpen) {
+                quickAddOpen = false
+                quickAddSession++
+                container.sharedText.value = null
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAdd(container: AppContainer, scope: String, session: Int, visible: Boolean, onClose: () -> Unit) {
+    val shared by container.sharedText.collectAsStateWithLifecycle()
+    val viewModel: QuickAddViewModel =
+        viewModel(key = "quickadd:$scope:$session", factory = container.quickAddFactory())
+    val projects by container.readRepository.projects().observe().collectAsStateWithLifecycle(initialValue = null)
+    LaunchedEffect(projects) { projects?.let { viewModel.setProjects(it.value) } }
+    // Handed over once, then cleared, so a rotation cannot add the same text twice to the draft.
+    LaunchedEffect(shared, visible) {
+        val text = shared ?: return@LaunchedEffect
+        if (!visible) return@LaunchedEffect
+        viewModel.onEvent(QuickAddEvent.Shared(text.take(MAX_SHARED_TEXT)))
+        container.sharedText.value = null
+    }
+    QuickAddSheet(viewModel, visible, onClose)
+}
+
+private const val MAX_SHARED_TEXT = 2000
+
+/**
+ * The Inbox badge counts the rows the Inbox list shows, so the two always agree. Until the list has been read
+ * once there is nothing to count, and the server's figure stands in.
+ */
+internal fun inboxBadge(counts: NavCounts?, list: InboxContent?): NavCounts? =
+    if (counts == null || list == null) counts else counts.copy(inbox = list.total)
+
+/** Text shared into the app opens quick add only when the key may create things. */
+internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite
+
+@Composable
+private fun DetailScreen(
+    container: AppContainer,
+    scope: String,
+    route: DetailRoute,
+    onBack: () -> Unit,
+    onOpen: (DetailRoute) -> Unit
+) {
+    val reads = container.readRepository
+    when (route) {
+        DetailRoute.Queue -> QueueRoute(
+            viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
+            onBack = onBack
+        )
+        is DetailRoute.Item -> if (isLocalRef(route.id)) {
+            PendingItemRoute(
+                viewModel = viewModel(key = "queue:$scope", factory = container.queueFactory()),
+                localRef = route.id,
+                onBack = onBack
+            )
+        } else {
+            ItemRoute(
+                viewModel = resourceModel("item:${route.id}", scope, container, reads.item(route.id)),
+                actions = viewModel(
+                    key = "item-actions:$scope:${route.id}",
+                    factory = container.itemActionsFactory(route.id)
+                ),
+                history = resourceModel("history:${route.id}", scope, container, reads.itemHistory(route.id)),
+                projects = resourceModel("projects", scope, container, reads.projects()),
+                comments = resourceModel("comments:${route.id}", scope, container, reads.itemComments(route.id)),
+                attachments = resourceModel(
+                    "attachments:${route.id}",
+                    scope,
+                    container,
+                    reads.itemAttachments(route.id)
+                ),
+                search = viewModel(key = "picker:$scope:${route.id}", factory = container.searchFactory()),
+                clock = { container.serverClock() },
+                onBack = onBack,
+                onOpenItem = { onOpen(DetailRoute.Item(it)) },
+                onOpenProject = { onOpen(DetailRoute.Project(it)) }
+            )
+        }
+        is DetailRoute.Project -> ProjectRoute(
+            catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
+            viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
+            onBack = onBack,
+            onOpenItem = { onOpen(DetailRoute.Item(it)) }
+        )
+    }
+}
+
+@Composable
+private fun TopLevelScreen(
+    container: AppContainer,
+    account: Account,
+    scope: String,
+    destination: Destination,
+    tagFilter: String?,
+    onTagFilterApplied: () -> Unit,
+    onOpen: (DetailRoute) -> Unit,
+    onJump: (JumpTarget) -> Unit
+) {
+    val openItem: (String) -> Unit = { onOpen(DetailRoute.Item(it)) }
+    val reads = container.readRepository
+    val serverToday =
+        remember(account.serverTimezone) { ServerDay.today(container.clock.now(), account.serverTimezone) }
+    when (destination) {
+        Destination.TODAY -> {
+            val vm: TodayViewModel = viewModel(key = "today:$scope", factory = container.todayFactory())
+            TodayRoute(
+                viewModel = vm,
+                batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+                clock = { container.serverClock() },
+                onOpenItem = openItem
+            )
+        }
+        Destination.TASKS -> {
+            val vm: TasksViewModel = viewModel(key = "tasks:$scope", factory = container.tasksFactory())
+            TasksRoute(
+                viewModel = vm,
+                views = resourceModel("saved-views", scope, container, reads.savedViews()),
+                catalog = viewModel(key = "catalog-views:$scope", factory = container.catalogActionsFactory()),
+                batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
+                clock = { container.serverClock() },
+                onOpenItem = openItem,
+                initialFilter = tagFilter,
+                onFilterApplied = onTagFilterApplied
+            )
+        }
+        Destination.SETTINGS -> {
+            val vm: SettingsViewModel = viewModel(key = "settings:$scope", factory = container.settingsFactory())
+            val local: LocalSettingsViewModel = viewModel(
+                key = "local-settings",
+                factory = container.localSettingsFactory(LocalContext.current)
+            )
+            SettingsRoute(vm, local, onOpenQueue = { onOpen(DetailRoute.Queue) })
+        }
+        Destination.SEARCH -> {
+            val vm: SearchViewModel = viewModel(key = "search:$scope", factory = container.searchFactory())
+            SearchRoute(vm, onJump)
+        }
+        Destination.NOTES -> NotesRoute(
+            resourceModel("notes", scope, container, reads.notesWithPins()),
+            serverToday,
+            openItem
+        )
+        Destination.INBOX -> InboxRoute(
+            resourceModel("inbox", scope, container, reads.inboxContent(container.todayRepository.asResource())),
+            actions = viewModel(key = "inbox-actions:$scope", factory = container.inboxActionsFactory()),
+            openItem
+        )
+        Destination.UPCOMING -> UpcomingRoute(
+            resourceModel(
+                "upcoming",
+                scope,
+                container,
+                container.taskRepository.asResource().mapValue {
+                    UpcomingGroups.group(it, serverToday, ServerDay.zoneOf(account.serverTimezone))
+                }
+            ),
+            openItem
+        )
+        Destination.PROJECTS -> ProjectsRoute(
+            resourceModel("projects", scope, container, reads.projects()),
+            catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
+            onOpen = { onOpen(DetailRoute.Project(it)) }
+        )
+        Destination.TREE -> TreeRoute(resourceModel("tree", scope, container, reads.graph()), openItem)
+        Destination.MAP -> MapRoute(resourceModel("map", scope, container, reads.graph()), openItem)
+        Destination.INSIGHTS -> InsightsRoute(resourceModel("insights", scope, container, reads.insights()))
+        Destination.TAGS -> TagsRoute(
+            viewModel = resourceModel("tags", scope, container, reads.tags()),
+            catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
+            onOpen = { onJump(JumpTarget.Tag(it)) }
+        )
+        Destination.ACTIVITY -> ActivityRoute(resourceModel("activity", scope, container, reads.activity()), openItem)
+        Destination.AGENTS -> AgentsRoute(
+            resourceModel("agents", scope, container, reads.agents()),
+            catalog = viewModel(key = "catalog-admin:$scope", factory = container.catalogActionsFactory())
+        )
+        Destination.SOURCES -> SourcesRoute(
+            resourceModel("sources", scope, container, reads.sources()),
+            catalog = viewModel(key = "catalog-admin:$scope", factory = container.catalogActionsFactory())
+        )
+        Destination.ARCHIVE -> ArchiveRoute(
+            resourceModel("archive", scope, container, reads.archive()),
+            catalog = viewModel(key = "catalog-admin:$scope", factory = container.catalogActionsFactory()),
+            onOpen = openItem
+        )
+    }
+}
+
+@Composable
+private fun <D> resourceModel(
+    name: String,
+    scope: String,
+    container: AppContainer,
+    resource: Resource<D>
+): ResourceViewModel<D> = viewModel(key = "$name:$scope", factory = container.resourceFactory(resource))
+
+/** Now, and the server's zone, for the snooze and due-date choices. */
+private fun AppContainer.serverClock() =
+    ClockContext(clock.now(), ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone))

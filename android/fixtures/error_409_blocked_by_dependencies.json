@@ -1,0 +1,9 @@
+{
+  "code": "blocked_by_dependencies",
+  "message": "blocked by 1 unresolved dependencies",
+  "details": {
+    "blocker_ids": [
+      "01M7B38D31A5X7AK4HTZ7X6HY9"
+    ]
+  }
+}

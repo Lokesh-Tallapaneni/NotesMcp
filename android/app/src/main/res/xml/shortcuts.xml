@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_item"
+        android:enabled="true"
+        android:icon="@drawable/ic_plus"
+        android:shortcutShortLabel="@string/shortcut_new_item">
+        <intent
+            android:action="app.notesmcp.android.action.NEW_ITEM"
+            android:targetClass="app.notesmcp.android.MainActivity"
+            android:targetPackage="app.notesmcp.android" />
+    </shortcut>
+</shortcuts>

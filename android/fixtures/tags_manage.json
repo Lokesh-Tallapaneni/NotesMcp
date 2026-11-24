@@ -1,0 +1,5 @@
+{
+  "action": "rename",
+  "name": "dup-tag",
+  "new_name": "renamed-tag"
+}

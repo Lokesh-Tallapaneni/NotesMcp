@@ -1,0 +1,16 @@
+{
+  "sources": [
+    {
+      "name": "local",
+      "identity": "",
+      "is_remote": false,
+      "items_total": 34,
+      "assigned_to_me": 0,
+      "last_sync_at": null,
+      "last_sync_age_secs": null,
+      "health": "grey",
+      "error": null,
+      "unconfigured": false
+    }
+  ]
+}

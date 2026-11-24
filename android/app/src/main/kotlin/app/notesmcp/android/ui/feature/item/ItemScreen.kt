@@ -1,0 +1,441 @@
+package app.notesmcp.android.ui.feature.item
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.notesmcp.android.R
+import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
+import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.moveTargets
+import app.notesmcp.android.domain.model.ChangeInfo
+import app.notesmcp.android.domain.model.ItemAttachment
+import app.notesmcp.android.domain.model.ItemComment
+import app.notesmcp.android.domain.model.ItemDetail
+import app.notesmcp.android.domain.model.LinkInfo
+import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.model.RelatedItem
+import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.ui.common.Checklist
+import app.notesmcp.android.ui.common.FieldRow
+import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.MarkdownView
+import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.ResourceRoute
+import app.notesmcp.android.ui.common.ResourceState
+import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.WhileVisible
+import app.notesmcp.android.ui.common.dateTime
+import app.notesmcp.android.ui.common.opLabel
+import app.notesmcp.android.ui.common.toItemStatus
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.BottomSheet
+import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.ProgressBar
+import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.SourceTag
+import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import app.notesmcp.android.ui.designsystem.icons.StatusIcon
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.feature.projects.NameDialog
+import app.notesmcp.android.ui.feature.search.SearchViewModel
+import kotlinx.coroutines.launch
+
+/** Opens an item (task or note) and everything around it: status, body, details, relations and links. */
+@Composable
+fun ItemRoute(
+    viewModel: ResourceViewModel<ItemDetail>,
+    actions: ItemActionsViewModel,
+    history: ResourceViewModel<List<ChangeInfo>>,
+    projects: ResourceViewModel<List<ProjectSummary>>,
+    comments: ResourceViewModel<List<ItemComment>>,
+    attachments: ResourceViewModel<List<ItemAttachment>>,
+    search: SearchViewModel,
+    clock: () -> ClockContext,
+    onBack: () -> Unit,
+    onOpenItem: (String) -> Unit,
+    onOpenProject: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val actionState by actions.state.collectAsStateWithLifecycle()
+    val resource by viewModel.state.collectAsStateWithLifecycle()
+    var sheet by rememberSaveable { mutableStateOf(ItemSheet.NONE) }
+    val historyState by history.state.collectAsStateWithLifecycle()
+    val commentState by comments.state.collectAsStateWithLifecycle()
+    val projectState by projects.state.collectAsStateWithLifecycle()
+    val attachmentState by attachments.state.collectAsStateWithLifecycle()
+    WhileVisible(attachments) { attachments.keepFresh() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                when (val file = readPicked(context, uri)) {
+                    is PickedFile.Ready -> actions.onEvent(
+                        ItemActionsEvent.Run(ItemAction.AddAttachment(file.name, file.bytes))
+                    )
+                    PickedFile.TooBig -> actions.onEvent(ItemActionsEvent.ShowMessage(R.string.attachment_too_big))
+                    PickedFile.Unreadable -> actions.onEvent(
+                        ItemActionsEvent.ShowMessage(R.string.attachment_unreadable)
+                    )
+                }
+            }
+        }
+    }
+    val projectList = (projectState as? ResourceState.Content)?.value.orEmpty()
+    WhileVisible(projects) { projects.keepFresh() }
+    val detail = (resource as? ResourceState.Content)?.value
+    val onProvider = detail != null && detail.source != "local"
+    WhileVisible(history) { history.keepFresh() }
+    WhileVisible(onProvider) { if (onProvider) comments.keepFresh() }
+    val extras = ItemExtras(
+        history = (historyState as? ResourceState.Content)?.value.orEmpty(),
+        comments = if (onProvider) (commentState as? ResourceState.Content)?.value.orEmpty() else null,
+        checklist = Checklist(
+            available = actionState.canWrite && actionState.online && !actionState.busy,
+            onExplain = { actions.onEvent(ItemActionsEvent.TappedUnavailable) },
+            onTick = { line, checked -> actions.onEvent(ItemActionsEvent.Run(ItemAction.TickBodyTask(line, checked))) }
+        ),
+        relations = RelationEdits(
+            removeLink = { id ->
+                val type = detail?.links?.firstOrNull { it.id == id }?.type ?: DEFAULT_LINK_TYPE
+                actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveLink(id, type)))
+            },
+            removeWait = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveWaitsOn(it))) },
+            removeTag = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveTag(it))) }
+        ),
+        onAddComment = { sheet = ItemSheet.COMMENT },
+        files = AttachmentEdits(
+            list = (attachmentState as? ResourceState.Content)?.value.orEmpty(),
+            onAttach = { picker.launch("*/*") },
+            onDelete = { actions.onEvent(ItemActionsEvent.Run(ItemAction.DeleteAttachment(it))) }
+        )
+    )
+    Box(modifier) {
+        ResourceRoute(
+            viewModel = viewModel,
+            title = stringResource(R.string.item_title),
+            onBack = onBack,
+            subtitle = { null }
+        ) { detail ->
+            itemContent(detail, onOpenItem, onOpenProject, extras) {
+                ItemActionBar(detail, actionState, actions::onEvent, onOpenSheet = { sheet = it })
+            }
+        }
+        detail?.let {
+            ItemActionSheets(it, actionState, clock(), sheet, { next -> sheet = next }, actions::onEvent)
+            ItemPickers(it, sheet, search, { next -> sheet = next }, actions::onEvent)
+            ProjectAndTagSheets(it, projectList, sheet, { next -> sheet = next }, actions::onEvent)
+        }
+        ActionToast(actionState.notice, actions::onEvent, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+fun LazyListScope.itemContent(
+    detail: ItemDetail,
+    onOpenItem: (String) -> Unit,
+    onOpenProject: (String) -> Unit,
+    extras: ItemExtras,
+    actionBar: @Composable () -> Unit = {}
+) {
+    item(key = "headline", contentType = "headline") { Headline(detail) }
+    item(key = "actions", contentType = "actions") { actionBar() }
+    if (detail.body.isNotBlank()) {
+        item(key = "body", contentType = "body") {
+            MarkdownView(detail.body, Modifier.padding(top = Spacing.md), extras.checklist)
+        }
+        if (detail.bodyTruncated) item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
+    }
+    item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }
+    item(key = "details", contentType = "details") { Details(detail, onOpenProject) }
+    tagRemovers(detail, extras)
+    progressRow(detail)
+    related("children", R.string.item_subtasks, detail.children, onOpenItem)
+    related("waits", R.string.item_waits_on, detail.waitsOn, onOpenItem, extras, extras.onRemoveWait)
+    related("holds", R.string.item_holds_up, detail.holdsUp, onOpenItem)
+    links("links", R.string.item_links, detail.links, onOpenItem, extras, extras.onRemoveLink)
+    links("backlinks", R.string.item_linked_from, detail.backlinks, onOpenItem)
+    attachmentsSection(extras)
+    commentsSection(extras)
+    historySection(extras.history)
+    detail.lastChange?.let { change ->
+        item(key = "last-change") {
+            MutedText(stringResource(R.string.item_last_change, change.actor, opLabel(change.op), dateTime(change.at)))
+        }
+    }
+}
+
+private fun LazyListScope.progressRow(detail: ItemDetail) {
+    val progress = detail.progress ?: return
+    item(key = "progress") {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ProgressBar(progress.done.toFloat() / progress.total, Modifier.weight(1f))
+            AppText(
+                stringResource(R.string.item_progress, progress.done, progress.total),
+                modifier = Modifier.padding(start = Spacing.md),
+                style = AppTheme.type.number
+            )
+        }
+    }
+}
+
+@Composable
+private fun Headline(detail: ItemDetail) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StatusIcon(detail.status?.toItemStatus() ?: ItemStatus.NOTE)
+        AppText(statusText(detail), style = AppTheme.type.bodyStrong, modifier = Modifier.weight(1f))
+        if (detail.archived) {
+            AppText(
+                stringResource(R.string.item_archived),
+                style = AppTheme.type.secondary,
+                color = AppTheme.colors.ink3
+            )
+        }
+        SourceTag(detail.source)
+    }
+    AppText(detail.title, modifier = Modifier.padding(horizontal = Spacing.lg), style = AppTheme.type.sectionTitle)
+}
+
+@Composable
+private fun statusText(detail: ItemDetail): String = when {
+    !detail.isTask -> stringResource(R.string.item_note)
+    detail.done -> stringResource(R.string.status_done)
+    detail.status == TaskStatus.OVERDUE ->
+        pluralStringResource(R.plurals.row_overdue_days, detail.daysOverdue, detail.daysOverdue)
+    detail.status == TaskStatus.WAITING -> stringResource(R.string.status_waiting)
+    else -> stringResource(R.string.status_open)
+}
+
+@Composable
+private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit) {
+    Column {
+        detail.projectName?.let { name ->
+            val id = detail.projectId
+            if (id != null) {
+                FieldRow(stringResource(R.string.item_project), name)
+                AppButton(stringResource(R.string.item_open_project), {
+                    onOpenProject(id)
+                }, Modifier.padding(horizontal = Spacing.sm), style = ButtonStyle.QUIET)
+            } else {
+                FieldRow(stringResource(R.string.item_project), name)
+            }
+        }
+        detail.dueAt?.let { FieldRow(stringResource(R.string.item_due), dateTime(it)) }
+        detail.snoozedUntil?.let { FieldRow(stringResource(R.string.item_snoozed_until), dateTime(it)) }
+        detail.priority?.let { FieldRow(stringResource(R.string.item_priority), stringResource(it.labelRes())) }
+        if (detail.tags.isNotEmpty()) {
+            FieldRow(
+                stringResource(R.string.item_tags),
+                detail.tags.joinToString(" ") {
+                    "#$it"
+                }
+            )
+        }
+        FieldRow(stringResource(R.string.item_created), dateTime(detail.createdAt))
+        FieldRow(stringResource(R.string.item_updated), dateTime(detail.updatedAt))
+        if (detail.externalUrl.isNotBlank()) FieldRow(stringResource(R.string.item_external), detail.externalUrl)
+    }
+}
+
+internal fun Priority.labelRes(): Int = when (this) {
+    Priority.URGENT -> R.string.priority_urgent
+    Priority.HIGH -> R.string.priority_high
+    Priority.MEDIUM -> R.string.priority_medium
+    Priority.LOW -> R.string.priority_low
+}
+
+private fun LazyListScope.related(
+    key: String,
+    title: Int,
+    items: List<RelatedItem>,
+    onOpen: (String) -> Unit,
+    extras: ItemExtras? = null,
+    onRemove: ((String) -> Unit)? = null
+) {
+    if (items.isEmpty()) return
+    item(key = "$key-title") { SectionHeader(stringResource(title), count = items.size.toString()) }
+    items(items.size, key = { "$key:${items[it].id}" }, contentType = { "related" }) { index ->
+        val related = items[index]
+        val content = RowContent(
+            title = related.title,
+            status = when {
+                related.done -> ItemStatus.DONE
+                related.status == TaskStatus.WAITING -> ItemStatus.WAITING
+                related.status == TaskStatus.OVERDUE -> ItemStatus.OVERDUE
+                else -> ItemStatus.OPEN
+            },
+            source = related.source,
+            done = related.done
+        )
+        if (extras != null && onRemove != null) {
+            RemovableRow(content, { onOpen(related.id) }, extras) { onRemove(related.id) }
+        } else {
+            ListRow(content, { onOpen(related.id) }, Modifier.padding(horizontal = Spacing.md))
+        }
+    }
+}
+
+private fun LazyListScope.links(
+    key: String,
+    title: Int,
+    items: List<LinkInfo>,
+    onOpen: (String) -> Unit,
+    extras: ItemExtras? = null,
+    onRemove: ((String) -> Unit)? = null
+) {
+    if (items.isEmpty()) return
+    item(key = "$key-title") { SectionHeader(stringResource(title), count = items.size.toString()) }
+    items(items.size, key = { "$key:${items[it].type}:${items[it].id}" }, contentType = { "link" }) { index ->
+        val link = items[index]
+        val content = RowContent(
+            link.title,
+            ItemStatus.NOTE,
+            listOf(link.type.replace('_', ' ')).filter { it.isNotBlank() },
+            source = link.source
+        )
+        if (extras != null && onRemove != null) {
+            RemovableRow(content, { onOpen(link.id) }, extras) { onRemove(link.id) }
+        } else {
+            ListRow(content, { onOpen(link.id) }, Modifier.padding(horizontal = Spacing.md))
+        }
+    }
+}
+
+/** The item picker and the comment box, opened from the More sheet and the Comments section. */
+@Composable
+private fun ItemPickers(
+    detail: ItemDetail,
+    sheet: ItemSheet,
+    picker: SearchViewModel,
+    open: (ItemSheet) -> Unit,
+    onEvent: (ItemActionsEvent) -> Unit
+) {
+    val close = { open(ItemSheet.NONE) }
+    val pick = { action: ItemAction ->
+        close()
+        onEvent(ItemActionsEvent.Run(action))
+    }
+    ItemPickerSheet(
+        visible = sheet == ItemSheet.PICK_LINK,
+        title = stringResource(R.string.item_add_link),
+        search = picker,
+        excludeId = detail.id,
+        onPick = { pick(ItemAction.AddLink(it)) },
+        onClose = close
+    )
+    ItemPickerSheet(
+        visible = sheet == ItemSheet.PICK_WAITS,
+        title = stringResource(R.string.item_add_dependency),
+        search = picker,
+        excludeId = detail.id,
+        onPick = { pick(ItemAction.AddWaitsOn(it)) },
+        onClose = close
+    )
+    if (sheet == ItemSheet.COMMENT) {
+        NameDialog(
+            title = stringResource(R.string.item_add_comment),
+            label = stringResource(R.string.item_comment_label),
+            initial = "",
+            onSave = { pick(ItemAction.Comment(it)) },
+            onDismiss = close
+        )
+    }
+}
+
+private fun LazyListScope.tagRemovers(detail: ItemDetail, extras: ItemExtras) {
+    if (detail.tags.isEmpty()) return
+    item(key = "tag-remove", contentType = "actions") {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+        ) {
+            detail.tags.forEach { tag ->
+                Guarded(extras.canEdit, extras.onExplain) {
+                    AppButton(
+                        stringResource(R.string.item_remove_tag, tag),
+                        { extras.onRemoveTag(tag) },
+                        style = ButtonStyle.QUIET,
+                        enabled = extras.canEdit
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Move to a project (or out of any) and add a tag: the two edits that need a choice or a word. */
+@Composable
+private fun ProjectAndTagSheets(
+    detail: ItemDetail,
+    projects: List<ProjectSummary>,
+    sheet: ItemSheet,
+    open: (ItemSheet) -> Unit,
+    onEvent: (ItemActionsEvent) -> Unit
+) {
+    val close = { open(ItemSheet.NONE) }
+    val run = { action: ItemAction ->
+        close()
+        onEvent(ItemActionsEvent.Run(action))
+    }
+    BottomSheet(visible = sheet == ItemSheet.MOVE, onDismiss = close) {
+        AppText(stringResource(R.string.item_move), style = AppTheme.type.dialogTitle)
+        if (detail.projectId != null) {
+            AppButton(
+                stringResource(R.string.item_no_project),
+                { run(ItemAction.MoveToProject(null)) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
+            )
+        }
+        moveTargets(projects, detail.projectId).forEach { project ->
+            AppButton(
+                project.name,
+                { run(ItemAction.MoveToProject(project.id)) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
+            )
+        }
+    }
+    if (sheet == ItemSheet.TAG) {
+        NameDialog(
+            title = stringResource(R.string.item_add_tag),
+            label = stringResource(R.string.item_tag_label),
+            initial = "",
+            onSave = { run(ItemAction.AddTag(it)) },
+            onDismiss = close
+        )
+    }
+}

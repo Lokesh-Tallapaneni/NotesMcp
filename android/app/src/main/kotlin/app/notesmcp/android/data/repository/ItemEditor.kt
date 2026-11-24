@@ -1,0 +1,113 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.data.outbox.isLocalRef
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.dto.ItemPatchDto
+import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
+import java.util.Base64
+
+/** Changes to items that exist on the server (spec section 8). Everything here is online only and needs a write key. */
+interface ItemEditor {
+    /** [refreshAfter] false lets a batch refresh the lists once at the end instead of once per item. */
+    suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean = true): AppResult<Unit>
+}
+
+class DefaultItemEditor(
+    private val api: NotesApi,
+    private val canWrite: () -> Boolean,
+    private val isOnline: () -> Boolean,
+    private val afterWrite: suspend (itemId: String, action: ItemAction) -> Unit
+) : ItemEditor {
+    override suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean): AppResult<Unit> {
+        val refusal = refusal(itemId) ?: invalid(itemId, action)
+        if (refusal != null) return AppResult.Failure(refusal)
+        val result = send(itemId, action)
+        // A failed call changed nothing on the server, so the saved copies stay as they are.
+        if (refreshAfter && result.errorOrNull() == null) afterWrite(itemId, action)
+        return result
+    }
+
+    private fun refusal(itemId: String): AppError? = when {
+        isLocalRef(itemId) -> AppError.NotAllowed(AppError.NotAllowed.Reason.PENDING_ITEM)
+        !canWrite() -> AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY)
+        !isOnline() -> AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE)
+        else -> null
+    }
+
+    private fun invalid(itemId: String, action: ItemAction): AppError? = when {
+        action is ItemAction.Rename && action.title.isBlank() -> AppError.Validation("title", "must not be empty")
+        action is ItemAction.EditTitleAndBody && action.title.isBlank() ->
+            AppError.Validation("title", "must not be empty")
+        action is ItemAction.Comment && action.body.isBlank() -> AppError.Validation("body", "must not be empty")
+        action is ItemAction.AddAttachment && action.bytes.size > MAX_ATTACHMENT_BYTES ->
+            AppError.Validation("file", "larger than 5 MB")
+        action is ItemAction.AddAttachment && action.fileName.isBlank() -> AppError.Validation("file", "needs a name")
+        action is ItemAction.AddTag && action.name.trim().removePrefix("#").isBlank() ->
+            AppError.Validation("tag", "must not be empty")
+        action is ItemAction.AddLink && action.toId == itemId -> AppError.Validation("link", "cannot link to itself")
+        action is ItemAction.AddWaitsOn && action.blockerId == itemId ->
+            AppError.Validation("dependency", "cannot wait on itself")
+        else -> null
+    }
+
+    private suspend fun send(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
+        is ItemAction.Complete -> api.markDone(itemId, action.force)
+        ItemAction.Reopen -> api.reopen(itemId)
+        is ItemAction.Snooze -> api.snooze(itemId, action.until)
+        ItemAction.Unsnooze -> api.unsnooze(itemId)
+        ItemAction.Archive -> api.archive(itemId)
+        ItemAction.Restore -> api.restore(itemId)
+        ItemAction.Pin -> api.pin(itemId)
+        ItemAction.Unpin -> api.unpin(itemId)
+        is ItemAction.SetPriority -> when (val result = api.setPriority(itemId, action.level.name.lowercase())) {
+            is AppResult.Failure -> result
+            is AppResult.Success -> AppResult.Success(Unit)
+        }
+        is ItemAction.Rename ->
+            api.editItem(
+                itemId,
+                ItemPatchDto(title = action.title.trim(), expectedUpdatedAt = action.expectedUpdatedAt)
+            )
+        is ItemAction.EditBody ->
+            api.editItem(itemId, ItemPatchDto(body = action.body, expectedUpdatedAt = action.expectedUpdatedAt))
+        is ItemAction.EditTitleAndBody -> api.editItem(
+            itemId,
+            ItemPatchDto(
+                title = action.title.trim(),
+                body = action.body,
+                expectedUpdatedAt = action.expectedUpdatedAt
+            )
+        )
+        is ItemAction.SetDue -> api.editItem(itemId, ItemPatchDto(due = action.due))
+        ItemAction.ClearDue -> api.editItem(itemId, ItemPatchDto(clearDue = true))
+        is ItemAction.Comment -> api.addComment(itemId, action.body)
+        is ItemAction.TickBodyTask -> api.tickBodyTask(itemId, action.line, action.checked)
+        else -> sendRelation(itemId, action)
+    }
+
+    /** Links, dependencies, project and tags: the edits that change how an item relates to others. */
+    private suspend fun sendRelation(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
+        is ItemAction.AddLink -> api.addLink(itemId, action.toId)
+        is ItemAction.AddAttachment -> api.uploadAttachment(
+            itemId,
+            action.fileName,
+            Base64.getEncoder().encodeToString(action.bytes)
+        )
+        is ItemAction.DeleteAttachment -> api.deleteAttachment(action.id)
+        is ItemAction.RemoveLink -> api.removeLink(itemId, action.toId, action.type)
+        is ItemAction.AddWaitsOn -> api.addDependency(action.blockerId, itemId)
+        is ItemAction.RemoveWaitsOn -> api.removeDependency(action.blockerId, itemId)
+        is ItemAction.MoveToProject -> api.editItem(itemId, projectPatch(action.projectId))
+        is ItemAction.AddTag ->
+            api.editItem(itemId, ItemPatchDto(addTags = listOf(action.name.trim().removePrefix("#"))))
+        is ItemAction.RemoveTag -> api.editItem(itemId, ItemPatchDto(removeTags = listOf(action.name)))
+        else -> AppResult.Failure(AppError.Validation(null, "unsupported action"))
+    }
+
+    private fun projectPatch(projectId: String?) =
+        if (projectId == null) ItemPatchDto(clearProject = true) else ItemPatchDto(projectId = projectId)
+}

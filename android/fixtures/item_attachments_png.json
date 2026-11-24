@@ -1,0 +1,17 @@
+{
+  "attachments": [
+    {
+      "id": "01M7B38DZC7APYEZ3FD44H0M31",
+      "item_id": "01M7B38CV5R91K9YRA8X2BG6NE",
+      "file_name": "checkout-card.png",
+      "mime_type": "image/png",
+      "size_bytes": 521,
+      "source": "local",
+      "upstream_url": null,
+      "added_by": "Android app (test)",
+      "created_at": "2026-11-13T18:38:28.848557+00:00",
+      "inline": true,
+      "url": "/api/v1/attachments/01M7B38DZC7APYEZ3FD44H0M31/file"
+    }
+  ]
+}

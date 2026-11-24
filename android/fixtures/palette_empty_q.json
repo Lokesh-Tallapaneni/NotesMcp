@@ -1,0 +1,128 @@
+{
+  "items": [
+    {
+      "kind": "scope",
+      "label": "Today",
+      "sub": "",
+      "href": "/today"
+    },
+    {
+      "kind": "scope",
+      "label": "Inbox",
+      "sub": "",
+      "href": "/inbox"
+    },
+    {
+      "kind": "scope",
+      "label": "Tasks",
+      "sub": "",
+      "href": "/tasks"
+    },
+    {
+      "kind": "scope",
+      "label": "Upcoming",
+      "sub": "",
+      "href": "/upcoming"
+    },
+    {
+      "kind": "scope",
+      "label": "Notes",
+      "sub": "",
+      "href": "/notes"
+    },
+    {
+      "kind": "scope",
+      "label": "Projects",
+      "sub": "",
+      "href": "/projects"
+    },
+    {
+      "kind": "scope",
+      "label": "Tags",
+      "sub": "",
+      "href": "/tags"
+    },
+    {
+      "kind": "scope",
+      "label": "Tree",
+      "sub": "",
+      "href": "/tree"
+    },
+    {
+      "kind": "scope",
+      "label": "Map",
+      "sub": "",
+      "href": "/map"
+    },
+    {
+      "kind": "scope",
+      "label": "Insights",
+      "sub": "",
+      "href": "/insights"
+    },
+    {
+      "kind": "scope",
+      "label": "Activity",
+      "sub": "",
+      "href": "/activity"
+    },
+    {
+      "kind": "scope",
+      "label": "Agents",
+      "sub": "",
+      "href": "/agents"
+    },
+    {
+      "kind": "scope",
+      "label": "Sources",
+      "sub": "",
+      "href": "/sources"
+    },
+    {
+      "kind": "scope",
+      "label": "Archive",
+      "sub": "",
+      "href": "/archive"
+    },
+    {
+      "kind": "scope",
+      "label": "Get started",
+      "sub": "",
+      "href": "/welcome"
+    },
+    {
+      "kind": "scope",
+      "label": "Settings",
+      "sub": "",
+      "href": "/settings"
+    },
+    {
+      "kind": "command",
+      "label": "New item",
+      "sub": "C",
+      "href": "#cmd-new-item",
+      "action": "new-item"
+    },
+    {
+      "kind": "command",
+      "label": "Sync all sources now",
+      "sub": "Admin",
+      "href": "#cmd-sync-all",
+      "action": "sync-all"
+    },
+    {
+      "kind": "command",
+      "label": "Show keyboard shortcuts",
+      "sub": "?",
+      "href": "#cmd-shortcuts",
+      "action": "shortcuts"
+    },
+    {
+      "kind": "command",
+      "label": "Create an agent key",
+      "sub": "Settings",
+      "href": "#cmd-create-key",
+      "action": "create-key"
+    }
+  ]
+}

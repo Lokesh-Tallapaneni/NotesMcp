@@ -1,0 +1,8 @@
+{
+  "code": "validation",
+  "message": "title: must not be empty",
+  "details": {
+    "field": "title",
+    "reason": "must not be empty"
+  }
+}

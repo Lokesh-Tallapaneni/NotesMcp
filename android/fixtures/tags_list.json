@@ -1,0 +1,23 @@
+{
+  "tags": [
+    {
+      "name": "backend",
+      "item_count": 7
+    },
+    {
+      "name": "design",
+      "item_count": 7
+    },
+    {
+      "name": "errand",
+      "item_count": 5
+    },
+    {
+      "name": "waiting-on-vendor",
+      "item_count": 2
+    }
+  ],
+  "truncated": false,
+  "total": 4,
+  "next_offset": null
+}

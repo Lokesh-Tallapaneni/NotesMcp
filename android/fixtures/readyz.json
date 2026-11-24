@@ -1,0 +1,10 @@
+{
+  "status": "ready",
+  "database": "ok",
+  "sources": {
+    "ok": 0,
+    "stale": 0,
+    "failing": 0,
+    "not_configured": 0
+  }
+}

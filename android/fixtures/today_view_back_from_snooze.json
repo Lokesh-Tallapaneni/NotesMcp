@@ -1,0 +1,477 @@
+{
+  "date": "2026-11-15",
+  "act_now": [
+    {
+      "id": "01M7DZAM7YKADT2KBR67CQBHSY",
+      "title": "Reconcile failed refunds from last sprint",
+      "status": "overdue",
+      "days_overdue": 6,
+      "due_at": "2026-11-09T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7DZAM7YKADT2KBR67CQBHSY",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "backend"
+      ],
+      "priority": "urgent",
+      "updated_at": "2026-11-14T22:36:10.243726+00:00"
+    },
+    {
+      "id": "01M7DZAMDQ53KEV534FJK8S5SN",
+      "title": "App store screenshots",
+      "status": "overdue",
+      "days_overdue": 3,
+      "due_at": "2026-11-12T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
+      "project": "Mobile app launch",
+      "source": "local",
+      "ref": "01M7DZAMDQ53KEV534FJK8S5SN",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "design"
+      ],
+      "priority": "medium",
+      "updated_at": "2026-11-14T22:58:02.105986+00:00"
+    },
+    {
+      "id": "01M7DZAM8F4M3XKHQK6ND3VPRQ",
+      "title": "Rotate the Stripe webhook secret",
+      "status": "overdue",
+      "days_overdue": 2,
+      "due_at": "2026-11-13T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7DZAM8F4M3XKHQK6ND3VPRQ",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "backend"
+      ],
+      "priority": "high",
+      "updated_at": "2026-11-14T21:27:29.812751+00:00"
+    },
+    {
+      "id": "01M7DZAMKB50NTMB2NC1MSTCSC",
+      "title": "Order bathroom tiles",
+      "status": "overdue",
+      "days_overdue": 1,
+      "due_at": "2026-11-14T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM7G361848GJSRRB43EZ",
+      "project": "Renamed by probe",
+      "source": "local",
+      "ref": "01M7DZAMKB50NTMB2NC1MSTCSC",
+      "waiting_on": 0,
+      "holds_up": 3,
+      "tags": [
+        "errands",
+        "waiting-on-vendor"
+      ],
+      "priority": "medium",
+      "updated_at": "2026-11-14T22:58:02.105829+00:00"
+    },
+    {
+      "id": "01M7DZANAY6AGH0V107B1ZV6EK",
+      "title": "Call the bank about the card",
+      "status": "overdue",
+      "days_overdue": 1,
+      "due_at": "2026-11-14T23:31:59+00:00",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": null,
+      "project": null,
+      "source": "local",
+      "ref": "01M7DZANAY6AGH0V107B1ZV6EK",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "errands"
+      ],
+      "priority": null,
+      "updated_at": "2026-11-14T23:25:59.150432+00:00"
+    },
+    {
+      "id": "01M7DZAM8ZQ2HB08TKA1FHQXYP",
+      "title": "Write the payments migration runbook",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-15T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7DZAM8ZQ2HB08TKA1FHQXYP",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [],
+      "priority": "medium",
+      "updated_at": "2026-11-14T21:27:29.828451+00:00"
+    },
+    {
+      "id": "01M7DZAMEC4YEFQM5WZ7VF1YTF",
+      "title": "Offline queue: retry with backoff",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-15T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
+      "project": "Mobile app launch",
+      "source": "local",
+      "ref": "01M7DZAMEC4YEFQM5WZ7VF1YTF",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "backend"
+      ],
+      "priority": "urgent",
+      "updated_at": "2026-11-14T21:27:30.020924+00:00"
+    },
+    {
+      "id": "01M7DZAMKV4XCEPNXF587WB3B7",
+      "title": "Book the electrician",
+      "status": "waiting",
+      "days_overdue": 0,
+      "due_at": "2026-11-15T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM7G361848GJSRRB43EZ",
+      "project": "Renamed by probe",
+      "source": "local",
+      "ref": "01M7DZAMKV4XCEPNXF587WB3B7",
+      "waiting_on": 1,
+      "holds_up": 0,
+      "tags": [
+        "errands"
+      ],
+      "priority": null,
+      "updated_at": "2026-11-14T21:27:30.176108+00:00"
+    }
+  ],
+  "holding_up": [
+    {
+      "id": "01M7DZAM9VXDJ8D8Q6GKY4VEF8",
+      "title": "Load-test the ledger service",
+      "done": false
+    },
+    {
+      "id": "01M7DZAMAAJY5JGVVVFFDC0T3T",
+      "title": "Ship ledger v2 behind a flag",
+      "done": false
+    },
+    {
+      "id": "01M7DZAMG2SNVZGT875MHEY2SX",
+      "title": "Beta build for internal testers",
+      "done": false
+    },
+    {
+      "id": "01M7DZAMGJFPNRYQ1AKFJV4B0V",
+      "title": "Privacy declaration for the store",
+      "done": false
+    }
+  ],
+  "rest_of_week": [
+    {
+      "id": "01M7DZAMBS5H1ZWEX9NRTTAWA1",
+      "title": "Collect PCI evidence for the audit",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-16T09:00:00+00:00",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7DZAMBS5H1ZWEX9NRTTAWA1",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "backend",
+        "probe"
+      ],
+      "priority": "high",
+      "updated_at": "2026-11-15T00:55:23.927493+00:00"
+    },
+    {
+      "id": "01M7DZAMFJQ5AGMW7FGP3A378K",
+      "title": "Connect screen copy review",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-16T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
+      "project": "Mobile app launch",
+      "source": "local",
+      "ref": "01M7DZAMFJQ5AGMW7FGP3A378K",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "design"
+      ],
+      "priority": null,
+      "updated_at": "2026-11-14T21:27:30.041337+00:00"
+    },
+    {
+      "id": "01M7DZAM9EPZZ04FQ2TF1PQN1C",
+      "title": "Design the new checkout summary card",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-17T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7DZAM9EPZZ04FQ2TF1PQN1C",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "design"
+      ],
+      "priority": null,
+      "updated_at": "2026-11-14T21:27:29.843151+00:00"
+    },
+    {
+      "id": "01M7DZAMG2SNVZGT875MHEY2SX",
+      "title": "Beta build for internal testers",
+      "status": "waiting",
+      "days_overdue": 0,
+      "due_at": "2026-11-18T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
+      "project": "Mobile app launch",
+      "source": "local",
+      "ref": "01M7DZAMG2SNVZGT875MHEY2SX",
+      "waiting_on": 1,
+      "holds_up": 1,
+      "tags": [],
+      "priority": "high",
+      "updated_at": "2026-11-14T21:27:30.056000+00:00"
+    },
+    {
+      "id": "01M7DZAMJ1E066T9GJBRH2E9BH",
+      "title": "Decide on crash reporting (Sentry vs none)",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-18T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM7DR79SJDQWJKNPVW72",
+      "project": "Mobile app launch",
+      "source": "local",
+      "ref": "01M7DZAMJ1E066T9GJBRH2E9BH",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [],
+      "priority": null,
+      "updated_at": "2026-11-14T21:27:31.114159+00:00"
+    },
+    {
+      "id": "01M7DZAMM7YAN98R6RB1XTQ091",
+      "title": "Pick paint colours",
+      "status": "waiting",
+      "days_overdue": 0,
+      "due_at": "2026-11-19T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM7G361848GJSRRB43EZ",
+      "project": "Renamed by probe",
+      "source": "local",
+      "ref": "01M7DZAMM7YAN98R6RB1XTQ091",
+      "waiting_on": 1,
+      "holds_up": 0,
+      "tags": [
+        "design"
+      ],
+      "priority": null,
+      "updated_at": "2026-11-14T21:27:30.189440+00:00"
+    },
+    {
+      "id": "01M7DZAM9VXDJ8D8Q6GKY4VEF8",
+      "title": "Load-test the ledger service",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-20T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM79BMW0RY95ZQCGVH17",
+      "project": "Payments revamp",
+      "source": "local",
+      "ref": "01M7DZAM9VXDJ8D8Q6GKY4VEF8",
+      "waiting_on": 0,
+      "holds_up": 1,
+      "tags": [
+        "backend"
+      ],
+      "priority": "low",
+      "updated_at": "2026-11-14T21:27:29.856026+00:00"
+    },
+    {
+      "id": "01M7E2H1S733QJ2B0YPDR4ET5C",
+      "title": "Call Sam %23payments",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-20T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": null,
+      "project": null,
+      "source": "local",
+      "ref": "01M7E2H1S733QJ2B0YPDR4ET5C",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [],
+      "priority": "high",
+      "updated_at": "2026-11-14T22:23:26.006741+00:00"
+    },
+    {
+      "id": "01M7DZAMPD9DPJKQ9VYHNH7GAG",
+      "title": "Get three quotes for the roof",
+      "status": "open",
+      "days_overdue": 0,
+      "due_at": "2026-11-21T17:00:00+05:30",
+      "done": false,
+      "assigned_to_me": false,
+      "project_id": "01M7DZAM7G361848GJSRRB43EZ",
+      "project": "Renamed by probe",
+      "source": "local",
+      "ref": "01M7DZAMPD9DPJKQ9VYHNH7GAG",
+      "waiting_on": 0,
+      "holds_up": 0,
+      "tags": [
+        "waiting-on-vendor"
+      ],
+      "priority": "low",
+      "updated_at": "2026-11-14T21:27:30.269705+00:00"
+    }
+  ],
+  "week": {
+    "done": 4,
+    "done_last_week": 0,
+    "overdue": 5,
+    "open": 23
+  },
+  "by_project": [
+    {
+      "project": "Mobile app launch",
+      "open": 7,
+      "overdue": 1,
+      "waiting": 2,
+      "done": 1
+    },
+    {
+      "project": "No project",
+      "open": 3,
+      "overdue": 1,
+      "waiting": 0,
+      "done": 0
+    },
+    {
+      "project": "Payments revamp",
+      "open": 8,
+      "overdue": 2,
+      "waiting": 1,
+      "done": 1
+    },
+    {
+      "project": "Renamed by probe",
+      "open": 5,
+      "overdue": 1,
+      "waiting": 3,
+      "done": 1
+    }
+  ],
+  "created_per_day": {
+    "2026-11-14": 33
+  },
+  "done_per_day": {
+    "2026-11-14": 4
+  },
+  "recent": [
+    {
+      "kind": "edited",
+      "item_id": "01M7DZAMBS5H1ZWEX9NRTTAWA1",
+      "title": "Collect PCI evidence for the audit",
+      "at": "2026-11-15T00:55:23.927493+00:00"
+    },
+    {
+      "kind": "edited",
+      "item_id": "01M7DZAN501SJFRRQTK123PHW7",
+      "title": "Payments architecture",
+      "at": "2026-11-15T00:27:20.876041+00:00"
+    },
+    {
+      "kind": "edited",
+      "item_id": "01M7DZANAY6AGH0V107B1ZV6EK",
+      "title": "Call the bank about the card",
+      "at": "2026-11-14T23:25:59.150432+00:00"
+    },
+    {
+      "kind": "edited",
+      "item_id": "01M7DZAMDQ53KEV534FJK8S5SN",
+      "title": "App store screenshots",
+      "at": "2026-11-14T22:58:02.105986+00:00"
+    },
+    {
+      "kind": "edited",
+      "item_id": "01M7DZAMKB50NTMB2NC1MSTCSC",
+      "title": "Order bathroom tiles",
+      "at": "2026-11-14T22:58:02.105829+00:00"
+    },
+    {
+      "kind": "archived",
+      "item_id": "01M7DZANJMG2M2W7FDZCQGAT0E",
+      "title": "Agent: summarise open payment risks",
+      "at": "2026-11-14T22:44:27.611146+00:00"
+    }
+  ],
+  "back_from_snooze": [
+    {
+      "id": "01M7DZAMBS5H1ZWEX9NRTTAWA1",
+      "title": "Collect PCI evidence for the audit",
+      "source": "local"
+    },
+    {
+      "id": "01M7DZANAY6AGH0V107B1ZV6EK",
+      "title": "Call the bank about the card",
+      "source": "local"
+    },
+    {
+      "id": "01M7DZAMDQ53KEV534FJK8S5SN",
+      "title": "App store screenshots",
+      "source": "local"
+    },
+    {
+      "id": "01M7DZAMKB50NTMB2NC1MSTCSC",
+      "title": "Order bathroom tiles",
+      "source": "local"
+    }
+  ],
+  "pinned_notes": [
+    {
+      "id": "01M7DZAMBS5H1ZWEX9NRTTAWA1",
+      "title": "Collect PCI evidence for the audit",
+      "updated_at": "2026-11-15T00:55:23.927493+00:00"
+    },
+    {
+      "id": "01M7DZAN501SJFRRQTK123PHW7",
+      "title": "Payments architecture",
+      "updated_at": "2026-11-15T00:27:20.876041+00:00"
+    }
+  ]
+}

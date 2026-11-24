@@ -1,0 +1,294 @@
+package app.notesmcp.android.data.repository
+
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Connection
+import app.notesmcp.android.data.remote.Fixtures
+import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.edit.CatalogDone
+import app.notesmcp.android.domain.task.TaskGroup
+import app.notesmcp.android.domain.task.TaskOrder
+import app.notesmcp.android.domain.task.TaskQuery
+import app.notesmcp.android.domain.task.TaskTab
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class CatalogEditorTest {
+    private lateinit var server: MockWebServer
+    private var canWrite = true
+    private var online = true
+    private var admin = true
+    private val refreshed = mutableListOf<CatalogAction>()
+    private lateinit var editor: CatalogEditor
+
+    private val dispatchers = object : AppDispatchers {
+        override val main: CoroutineDispatcher = Dispatchers.Unconfined
+        override val io: CoroutineDispatcher = Dispatchers.Unconfined
+        override val default: CoroutineDispatcher = Dispatchers.Unconfined
+    }
+
+    @Before
+    fun setUp() {
+        server = MockWebServer().apply { start() }
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = "nmcp_abc.secret"
+        }
+        editor = DefaultCatalogEditor(
+            api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers)),
+            canWrite = { canWrite },
+            isOnline = { online },
+            afterWrite = { refreshed += it },
+            canAdmin = { admin }
+        )
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun reply(code: Int, body: String) = server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+
+    @Test
+    fun `renaming a project posts its id and the trimmed name then refreshes`() = runTest {
+        reply(200, Fixtures.load("project_get"))
+        val action = CatalogAction.RenameProject("p1", " New name ")
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(action))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/projects/rename", request.path)
+        assertEquals("""{"project_id":"p1","name":"New name"}""", request.body.readUtf8())
+        assertEquals(listOf<CatalogAction>(action), refreshed)
+    }
+
+    @Test
+    fun `archiving a project posts only its id`() = runTest {
+        reply(200, Fixtures.load("project_get"))
+        editor.perform(CatalogAction.ArchiveProject("p1"))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/projects/archive", request.path)
+        assertEquals("""{"project_id":"p1"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `tag rename merge and delete use the manage call with the right action`() = runTest {
+        reply(200, Fixtures.load("tags_manage"))
+        reply(200, Fixtures.load("tags_manage"))
+        reply(200, Fixtures.load("tags_manage"))
+        editor.perform(CatalogAction.RenameTag("a", "#b"))
+        editor.perform(CatalogAction.MergeTag("a", "b"))
+        editor.perform(CatalogAction.DeleteTag("a"))
+        assertEquals("""{"action":"rename","name":"a","new_name":"b"}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"action":"merge","name":"a","new_name":"b"}""", server.takeRequest().body.readUtf8())
+        assertEquals("""{"action":"delete","name":"a"}""", server.takeRequest().body.readUtf8())
+    }
+
+    @Test
+    fun `a failed call does not refresh and reports the error`() = runTest {
+        reply(404, Fixtures.load("error_404_project"))
+        assertEquals(AppError.NotFound, editor.perform(CatalogAction.ArchiveProject("gone")).errorOrNull())
+        assertTrue(refreshed.isEmpty())
+    }
+
+    @Test
+    fun `blank names are refused before any request`() = runTest {
+        assertTrue(editor.perform(CatalogAction.RenameProject("p", " ")).errorOrNull() is AppError.Validation)
+        assertTrue(editor.perform(CatalogAction.RenameTag("a", "")).errorOrNull() is AppError.Validation)
+        assertTrue(editor.perform(CatalogAction.MergeTag("a", "  ")).errorOrNull() is AppError.Validation)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `offline or a key that cannot write sends nothing`() = runTest {
+        online = false
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE),
+            editor.perform(CatalogAction.DeleteTag("a")).errorOrNull()
+        )
+        online = true
+        canWrite = false
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY),
+            editor.perform(CatalogAction.DeleteTag("a")).errorOrNull()
+        )
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `saving a view posts its name and state with showDone as a boolean`() = runTest {
+        reply(200, Fixtures.load("saved_view_create"))
+        val query = TaskQuery(TaskTab.OVERDUE, "#ops", true, TaskGroup.PROJECT, TaskOrder.PRIORITY)
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SaveView(" Ops ", query)))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/saved-views", request.path)
+        assertEquals(
+            """{"name":"Ops","state":{"tab":"overdue","q":"#ops","showDone":true,"group":"project","order":"priority"}}""",
+            request.body.readUtf8()
+        )
+    }
+
+    @Test
+    fun `deleting a view sends a delete and a repeat is not found`() = runTest {
+        reply(200, "{\"ok\": true}")
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.DeleteView("v1")))
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/v1/saved-views/v1", request.path)
+        reply(404, Fixtures.load("error_404_saved_view"))
+        assertEquals(AppError.NotFound, editor.perform(CatalogAction.DeleteView("v1")).errorOrNull())
+    }
+
+    @Test
+    fun `a duplicate view name is a conflict and a blank name is refused`() = runTest {
+        reply(409, Fixtures.load("error_409_saved_view_name"))
+        val duplicate = editor.perform(CatalogAction.SaveView("Same", TaskQuery())).errorOrNull()
+        assertTrue(duplicate is AppError.Conflict)
+        assertTrue(editor.perform(CatalogAction.SaveView(" ", TaskQuery())).errorOrNull() is AppError.Validation)
+    }
+
+    @Test
+    fun `an admin key switches a rule and syncs one source or all`() = runTest {
+        reply(200, Fixtures.load("agents_rules"))
+        reply(200, """{"items_upserted":3,"items_deleted":0,"duration_ms":10,"outcome":"ok","error":null}""")
+        reply(200, Fixtures.load("sources_sync_all_wait"))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SetRule("hold_deletes", true)))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SyncSource("github")))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.SyncAll))
+        val rule = server.takeRequest()
+        assertEquals("/api/v1/agents/rules", rule.path)
+        assertEquals("""{"rule":"hold_deletes","enabled":true}""", rule.body.readUtf8())
+        val one = server.takeRequest()
+        assertEquals("/api/v1/sources/sync-source", one.path)
+        assertEquals("""{"name":"github"}""", one.body.readUtf8())
+        assertEquals("/api/v1/sources/sync-all/wait", server.takeRequest().path)
+    }
+
+    @Test
+    fun `a sync still running on the server is reported as running`() = runTest {
+        reply(200, """{"items_upserted":0,"items_deleted":0,"duration_ms":0,"outcome":"running","error":null}""")
+        assertEquals(AppResult.Success(CatalogDone.STILL_RUNNING), editor.perform(CatalogAction.SyncSource("github")))
+    }
+
+    @Test
+    fun `a sync that failed on the server is a failure with its reason`() = runTest {
+        reply(200, """{"outcome":"failed","error":"401 Bad credentials","items_upserted":0}""")
+        assertEquals(
+            AppError.SyncFailed("failed", "401 Bad credentials"),
+            editor.perform(CatalogAction.SyncSource("github")).errorOrNull()
+        )
+    }
+
+    @Test
+    fun `a source that is not set up cannot sync`() = runTest {
+        reply(200, """{"items_upserted":0,"items_deleted":0,"duration_ms":0,"outcome":"not_configured","error":null}""")
+        assertEquals(
+            AppError.SyncFailed("not_configured", null),
+            editor.perform(CatalogAction.SyncSource("dropbox")).errorOrNull()
+        )
+    }
+
+    @Test
+    fun `a write key without admin is refused for rules and sync before any request`() = runTest {
+        admin = false
+        val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
+        assertEquals(denied, editor.perform(CatalogAction.SetRule("hold_deletes", true)).errorOrNull())
+        assertEquals(denied, editor.perform(CatalogAction.SyncSource("github")).errorOrNull())
+        assertEquals(denied, editor.perform(CatalogAction.SyncAll).errorOrNull())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `the server refusing a non admin key is reported as a scope problem`() = runTest {
+        reply(403, Fixtures.load("error_403_scope_admin_needed"))
+        assertEquals(AppError.Forbidden("admin"), editor.perform(CatalogAction.SyncAll).errorOrNull())
+    }
+
+    @Test
+    fun `an admin deletes archived items for good or empties the archive with the confirmation phrase`() = runTest {
+        reply(200, Fixtures.load("archive_delete"))
+        reply(200, Fixtures.load("archive_delete"))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.DeleteForever(listOf("a", "b"))))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.EmptyArchive))
+        val one = server.takeRequest()
+        assertEquals("/api/v1/archive/delete", one.path)
+        assertEquals("""{"ids":["a","b"]}""", one.body.readUtf8())
+        val all = server.takeRequest()
+        assertEquals("/api/v1/archive/empty", all.path)
+        assertEquals("""{"confirm":"EMPTY ARCHIVE"}""", all.body.readUtf8())
+    }
+
+    @Test
+    fun `permanent delete is refused for a key that is not admin and for an empty selection`() = runTest {
+        assertTrue(editor.perform(CatalogAction.DeleteForever(emptyList())).errorOrNull() is AppError.Validation)
+        admin = false
+        val denied = AppError.NotAllowed(AppError.NotAllowed.Reason.ADMIN_REQUIRED)
+        assertEquals(denied, editor.perform(CatalogAction.DeleteForever(listOf("a"))).errorOrNull())
+        assertEquals(denied, editor.perform(CatalogAction.EmptyArchive).errorOrNull())
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a new project is created with its name and a key the server can recognise`() = runTest {
+        reply(200, Fixtures.load("project_create"))
+        val action = CatalogAction.CreateProject("  Launch plan  ", idempotencyKey = "key-1")
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(action))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/projects/create", request.path)
+        assertEquals("""{"name":"Launch plan","idempotency_key":"key-1"}""", request.body.readUtf8())
+        assertEquals(listOf<CatalogAction>(action), refreshed)
+    }
+
+    @Test
+    fun `a new tag is created without a leading hash`() = runTest {
+        reply(200, Fixtures.load("tag_create"))
+        assertEquals(AppResult.Success(CatalogDone.DONE), editor.perform(CatalogAction.CreateTag(" #urgent ")))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/tags/create", request.path)
+        assertEquals("""{"name":"urgent"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `a blank name is refused before any request`() = runTest {
+        assertTrue(editor.perform(CatalogAction.CreateProject("   ")).errorOrNull() is AppError.Validation)
+        assertTrue(editor.perform(CatalogAction.CreateTag("#")).errorOrNull() is AppError.Validation)
+        assertEquals(0, server.requestCount)
+        assertTrue(refreshed.isEmpty())
+    }
+
+    @Test
+    fun `creating needs a write key and a connection`() = runTest {
+        canWrite = false
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY),
+            editor.perform(CatalogAction.CreateProject("x")).errorOrNull()
+        )
+        canWrite = true
+        online = false
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE),
+            editor.perform(CatalogAction.CreateTag("x")).errorOrNull()
+        )
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `a refused create is reported and the lists are not refreshed`() = runTest {
+        reply(422, Fixtures.load("error_422_tag_blank"))
+        assertTrue(editor.perform(CatalogAction.CreateTag("x")).errorOrNull() is AppError.Validation)
+        assertTrue(refreshed.isEmpty())
+    }
+}

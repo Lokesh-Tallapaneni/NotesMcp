@@ -1,0 +1,17 @@
+{
+  "attachments": [
+    {
+      "id": "01M7B38DZMR8WCPGQ9FY0WG4AZ",
+      "item_id": "01M7B38DXV6GG2ZDAS2GGTFASF",
+      "file_name": "minutes.txt",
+      "mime_type": "application/octet-stream",
+      "size_bytes": 38,
+      "source": "local",
+      "upstream_url": null,
+      "added_by": "Android app (test)",
+      "created_at": "2026-11-13T18:38:28.853396+00:00",
+      "inline": false,
+      "url": "/api/v1/attachments/01M7B38DZMR8WCPGQ9FY0WG4AZ/file"
+    }
+  ]
+}

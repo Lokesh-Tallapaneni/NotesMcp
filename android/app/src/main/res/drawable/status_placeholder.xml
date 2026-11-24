@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- dasharray 2.5 2.5 on r=6.5 (circumference 40.8407): browser draws 9 dashes, the last only 0.8407 long and touching the first at 3 o'clock; emitted as 8 arcs (last+first merged). Compose alternative: Stroke(pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.5f, 2.5f) scaled by size/18)). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="18"
+    android:viewportHeight="18">
+  <path
+      android:pathData="M15.4457 8.1616A6.5 6.5 0 0 1 15.0251 11.4388M13.6699 13.5213A6.5 6.5 0 0 1 11.6323 14.9431M9.2101 15.4966A6.5 6.5 0 0 1 6.7572 15.1008M4.632 13.8136A6.5 6.5 0 0 1 3.1451 11.8231M2.5136 9.4201A6.5 6.5 0 0 1 2.8299 6.9557M4.0477 4.79A6.5 6.5 0 0 1 5.9891 3.2394M8.3705 2.5306A6.5 6.5 0 0 1 10.8438 2.767M13.0477 3.9142A6.5 6.5 0 0 1 14.6602 5.8044"
+      android:fillColor="#00000000"
+      android:strokeColor="#FF000000"
+      android:strokeWidth="1.6"
+      android:strokeLineCap="butt"
+      android:strokeLineJoin="miter" />
+</vector>

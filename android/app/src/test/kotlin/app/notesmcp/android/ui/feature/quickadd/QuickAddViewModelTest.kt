@@ -1,0 +1,109 @@
+package app.notesmcp.android.ui.feature.quickadd
+
+import androidx.lifecycle.SavedStateHandle
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.outbox.OutboxRepository
+import app.notesmcp.android.domain.outbox.CheckOutcome
+import app.notesmcp.android.domain.outbox.NewItem
+import app.notesmcp.android.domain.outbox.OutboxAction
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class QuickAddViewModelTest {
+    private class NoOutbox : OutboxRepository {
+        override val actions: Flow<List<OutboxAction>> = flowOf(emptyList())
+        override val openCount: Flow<Int> = flowOf(0)
+
+        override suspend fun createItem(item: NewItem): AppResult<String> = AppResult.Success("local:1")
+
+        override suspend fun createProject(name: String): AppResult<String> = error("not used")
+
+        override suspend fun createTag(name: String): AppResult<Unit> = error("not used")
+
+        override suspend fun renamePending(localRef: String, title: String): AppResult<Unit> = error("not used")
+
+        override suspend fun discard(id: Long) = Unit
+
+        override suspend fun retry(id: Long) = Unit
+
+        override suspend fun sendAnyway(id: Long) = Unit
+
+        override suspend fun createWithoutProject(id: Long) = Unit
+
+        override suspend fun check(id: Long): AppResult<CheckOutcome> = error("not used")
+    }
+
+    private val saved = SavedStateHandle()
+
+    private fun viewModel(handle: SavedStateHandle = saved) =
+        QuickAddViewModel(NoOutbox(), { LocalDate.of(2026, 11, 24) }, { ZoneOffset.UTC }, handle)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(StandardTestDispatcher())
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `shared text fills an empty line`() = runTest {
+        val vm = viewModel()
+        vm.onEvent(QuickAddEvent.Shared("Read the RFC"))
+        assertEquals("Read the RFC", vm.state.value.text)
+    }
+
+    @Test
+    fun `a second share is added after the typed draft, not over it`() = runTest {
+        val vm = viewModel()
+        vm.onEvent(QuickAddEvent.TextChanged("Call the bank "))
+        vm.onEvent(QuickAddEvent.Shared("https://example.com/statement"))
+        assertEquals("Call the bank https://example.com/statement", vm.state.value.text)
+    }
+
+    @Test
+    fun `an empty share leaves the draft alone`() = runTest {
+        val vm = viewModel()
+        vm.onEvent(QuickAddEvent.TextChanged("Draft"))
+        vm.onEvent(QuickAddEvent.Shared(""))
+        assertEquals("Draft", vm.state.value.text)
+    }
+
+    @Test
+    fun `the draft survives the process being killed`() = runTest {
+        val vm = viewModel()
+        vm.onEvent(QuickAddEvent.TextChanged("Pay rent fri"))
+        vm.onEvent(QuickAddEvent.TypeChanged(false))
+        vm.onEvent(QuickAddEvent.ProjectChosen("p1"))
+        runCurrent()
+        val restored = viewModel(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        assertEquals("Pay rent fri", restored.state.value.text)
+        assertFalse(restored.state.value.isTask)
+        assertEquals("p1", restored.state.value.projectId)
+        assertEquals("Pay rent", restored.state.value.parsed.title)
+    }
+
+    @Test
+    fun `a fresh sheet starts empty`() = runTest {
+        val vm = viewModel(SavedStateHandle())
+        assertEquals("", vm.state.value.text)
+        assertEquals(true, vm.state.value.isTask)
+    }
+}

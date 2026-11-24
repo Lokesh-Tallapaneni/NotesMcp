@@ -1,0 +1,340 @@
+package app.notesmcp.android.ui.feature.tasks
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.notesmcp.android.R
+import app.notesmcp.android.data.outbox.isLocalRef
+import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.task.SavedView
+import app.notesmcp.android.domain.task.SectionKey
+import app.notesmcp.android.domain.task.TaskSection
+import app.notesmcp.android.domain.task.TaskTab
+import app.notesmcp.android.ui.common.ErrorState
+import app.notesmcp.android.ui.common.FreshnessFooter
+import app.notesmcp.android.ui.common.LoadingRows
+import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.ResourceState
+import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.WhileVisible
+import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.toRowContent
+import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppSwitch
+import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.AppTextField
+import app.notesmcp.android.ui.designsystem.components.Banner
+import app.notesmcp.android.ui.designsystem.components.BannerTone
+import app.notesmcp.android.ui.designsystem.components.EmptyState
+import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
+import app.notesmcp.android.ui.designsystem.components.TabItem
+import app.notesmcp.android.ui.designsystem.components.TabStrip
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.designsystem.tokens.rowMotion
+import app.notesmcp.android.ui.feature.item.ClockContext
+import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
+import app.notesmcp.android.ui.feature.projects.CatalogEvent
+import app.notesmcp.android.ui.feature.projects.CatalogToast
+import app.notesmcp.android.ui.feature.projects.NameDialog
+import java.time.Instant
+import java.time.ZoneOffset
+
+@Composable
+fun TasksRoute(
+    viewModel: TasksViewModel,
+    views: ResourceViewModel<List<SavedView>>,
+    catalog: CatalogActionsViewModel,
+    batch: BatchActionsViewModel,
+    clock: () -> ClockContext,
+    onOpenItem: (String) -> Unit,
+    initialFilter: String?,
+    onFilterApplied: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    WhileVisible(viewModel) { viewModel.keepFresh() }
+    LaunchedEffect(initialFilter) {
+        if (initialFilter != null) {
+            viewModel.onEvent(TasksUiEvent.FilterChanged(initialFilter))
+            onFilterApplied()
+        }
+    }
+    val batchState by batch.state.collectAsStateWithLifecycle()
+    ClearSelectionWhenRowsChange((state as? TasksUiState.Content)?.query, batch::onEvent)
+    val viewsState by views.state.collectAsStateWithLifecycle()
+    val catalogState by catalog.state.collectAsStateWithLifecycle()
+    WhileVisible(views) { views.keepFresh() }
+    val saved = (viewsState as? ResourceState.Content)?.value.orEmpty()
+    val sheet = (state as? TasksUiState.Content)?.let { TaskViewSheetState(it.query, saved, catalogState) }
+    TasksScreen(
+        state,
+        viewModel::onEvent,
+        modifier,
+        onOpenItem,
+        batchState,
+        batch::onEvent,
+        clock,
+        sheet,
+        catalog::onEvent
+    )
+}
+
+@Composable
+fun TasksScreen(
+    state: TasksUiState,
+    onEvent: (TasksUiEvent) -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenItem: (String) -> Unit = {},
+    batch: BatchUiState = BatchUiState(),
+    onBatch: (BatchEvent) -> Unit = {},
+    clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
+    viewSheet: TaskViewSheetState? = null,
+    onCatalog: (CatalogEvent) -> Unit = {}
+) {
+    var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
+    var viewOpen by rememberSaveable { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf(false) }
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
+            when (state) {
+                TasksUiState.Loading -> {
+                    Title(null)
+                    LoadingRows()
+                }
+                is TasksUiState.Error -> {
+                    Title(null)
+                    ErrorState(state.error, { onEvent(TasksUiEvent.Refresh) })
+                }
+                is TasksUiState.Content -> ContentBody(state, onEvent, onOpenItem, batch, onBatch, {
+                    sheet = it
+                }, viewSheet?.views.orEmpty()) {
+                    viewOpen = true
+                }
+            }
+        }
+        BatchSheets(sheet, clock(), { sheet = BatchSheet.NONE }, onBatch)
+        if (viewSheet != null) {
+            TaskViewSheet(viewOpen, viewSheet, onEvent, onCatalog, { naming = true }) { viewOpen = false }
+            if (naming) {
+                NameDialog(
+                    title = stringResource(R.string.tasks_save_view),
+                    label = stringResource(R.string.tasks_view_name),
+                    initial = "",
+                    onSave = { name ->
+                        naming = false
+                        onCatalog(CatalogEvent.Run(CatalogAction.SaveView(name, viewSheet.query)))
+                    },
+                    onDismiss = { naming = false }
+                )
+            }
+        }
+        BatchToast(batch.notice, onBatch, Modifier.align(Alignment.BottomCenter))
+        CatalogToast(viewSheet?.catalog?.notice, onCatalog, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun ContentBody(
+    state: TasksUiState.Content,
+    onEvent: (TasksUiEvent) -> Unit,
+    onOpenItem: (String) -> Unit,
+    batch: BatchUiState,
+    onBatch: (BatchEvent) -> Unit,
+    onOpenSheet: (BatchSheet) -> Unit,
+    views: List<SavedView>,
+    onOpenView: () -> Unit
+) {
+    PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
+            item(key = "title", contentType = "title") {
+                if (batch.selecting) BatchBar(batch, onBatch, onOpenSheet) else Title(state)
+            }
+            item(key = "controls", contentType = "controls") { Controls(state, onEvent, views, onOpenView) }
+            state.refreshError?.let { error ->
+                item(key = "refresh-error", contentType = "banner") {
+                    Banner(
+                        message = error.message(),
+                        tone = BannerTone.ERROR,
+                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                        actionLabel = stringResource(R.string.banner_action_retry),
+                        onAction = { onEvent(TasksUiEvent.Refresh) }
+                    )
+                }
+            }
+            if (state.truncated) {
+                item(key = "truncated", contentType = "banner") {
+                    Banner(
+                        message = stringResource(R.string.tasks_truncated),
+                        tone = BannerTone.WARNING,
+                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+                    )
+                }
+            }
+            if (state.rows.isEmpty()) {
+                item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
+            }
+            taskSections(state.sections, batch, onBatch, onOpenItem)
+            item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
+        }
+    }
+}
+
+internal fun LazyListScope.taskSections(
+    sections: List<TaskSection>,
+    batch: BatchUiState,
+    onBatch: (BatchEvent) -> Unit,
+    onOpenItem: (String) -> Unit
+) {
+    sections.forEach { section ->
+        val heading = section.key
+        if (heading != SectionKey.Everything) {
+            item(key = "section-$heading", contentType = "section") {
+                SectionHeader(heading.title(), count = section.rows.size.toString())
+            }
+        }
+        items(section.rows, key = { "$heading:${it.id}" }, contentType = { "task" }) { task ->
+            val selectable = batch.canWrite && !isLocalRef(task.id)
+            ListRow(
+                task.toRowContent(),
+                onClick = {
+                    if (batch.selecting &&
+                        selectable
+                    ) {
+                        onBatch(BatchEvent.Toggle(task.id))
+                    } else {
+                        onOpenItem(task.id)
+                    }
+                },
+                modifier = rowMotion().padding(horizontal = Spacing.md),
+                onLongClick = if (selectable) {
+                    { onBatch(BatchEvent.Toggle(task.id)) }
+                } else {
+                    null
+                },
+                selected = task.id in batch.selected
+            )
+        }
+    }
+}
+
+@Composable
+private fun Title(state: TasksUiState.Content?) {
+    Column(Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg)) {
+        AppText(stringResource(R.string.tasks_title), style = AppTheme.type.pageTitleCompact)
+        if (state != null) {
+            AppText(
+                stringResource(R.string.tasks_totals, state.totals.open, state.totals.done),
+                style = AppTheme.type.secondary,
+                color = AppTheme.colors.ink3
+            )
+        }
+    }
+}
+
+/** Saved views sit beside the built-in tabs; their keys cannot clash with a tab's name. */
+private const val VIEW_PREFIX = "view:"
+
+@Composable
+private fun Controls(
+    state: TasksUiState.Content,
+    onEvent: (TasksUiEvent) -> Unit,
+    views: List<SavedView>,
+    onOpenView: () -> Unit
+) {
+    Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+        val viewTabs = views.map { TabItem(VIEW_PREFIX + it.id, it.name, null) }
+        val activeView = views.firstOrNull { it.query == state.query }
+        TabStrip(
+            tabs = state.tabs.map { TabItem(it.tab.name, stringResource(it.tab.label()), it.count) } + viewTabs,
+            selectedKey = activeView?.let { VIEW_PREFIX + it.id } ?: state.query.tab.name,
+            onSelect = { key ->
+                val view = views.firstOrNull { VIEW_PREFIX + it.id == key }
+                if (view !=
+                    null
+                ) {
+                    onEvent(TasksUiEvent.ViewApplied(view.query))
+                } else {
+                    onEvent(TasksUiEvent.SelectTab(TaskTab.valueOf(key)))
+                }
+            }
+        )
+        AppTextField(
+            value = state.query.text,
+            onValueChange = { onEvent(TasksUiEvent.FilterChanged(it)) },
+            modifier = Modifier.padding(top = Spacing.md),
+            placeholder = stringResource(R.string.tasks_filter_placeholder)
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(top = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppText(stringResource(R.string.tasks_show_done), modifier = Modifier.weight(1f))
+            AppSwitch(
+                state.query.showDone,
+                { onEvent(TasksUiEvent.ShowDoneChanged(it)) },
+                label = stringResource(R.string.tasks_show_done)
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppText(stringResource(R.string.tasks_assigned_to_me), modifier = Modifier.weight(1f))
+            AppSwitch(
+                state.query.mine,
+                { onEvent(TasksUiEvent.MineChanged(it)) },
+                label = stringResource(R.string.tasks_assigned_to_me)
+            )
+        }
+        AppButton(
+            stringResource(R.string.tasks_view_title),
+            onOpenView,
+            Modifier.padding(top = Spacing.sm),
+            iconRes = null
+        )
+    }
+}
+
+@Composable
+private fun EmptyRows(hasAnyTasks: Boolean) {
+    if (hasAnyTasks) {
+        EmptyState(stringResource(R.string.tasks_empty_title), body = stringResource(R.string.tasks_empty_body))
+    } else {
+        EmptyState(
+            stringResource(R.string.tasks_empty_fresh_title),
+            body = stringResource(R.string.tasks_empty_fresh_body),
+            actionLabel = stringResource(R.string.empty_add_task),
+            onAction = LocalQuickAdd.current
+        )
+    }
+}
+
+private fun TaskTab.label(): Int = when (this) {
+    TaskTab.ALL_OPEN -> R.string.tasks_tab_all_open
+    TaskTab.OVERDUE -> R.string.tasks_tab_overdue
+    TaskTab.DUE_TODAY -> R.string.tasks_tab_due_today
+    TaskTab.WAITING -> R.string.tasks_tab_waiting
+    TaskTab.NO_DUE -> R.string.tasks_tab_no_due
+}

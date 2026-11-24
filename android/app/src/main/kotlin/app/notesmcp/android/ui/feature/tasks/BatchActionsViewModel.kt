@@ -1,0 +1,125 @@
+package app.notesmcp.android.ui.feature.tasks
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.data.repository.BatchEditor
+import app.notesmcp.android.data.repository.BatchResult
+import app.notesmcp.android.domain.edit.ItemAction
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+private const val STOP_TIMEOUT_MS = 5_000L
+
+sealed interface BatchNotice {
+    val id: Long
+
+    /** Every item changed. */
+    data class Done(override val id: Long, val count: Int, val action: ItemAction) : BatchNotice
+
+    /** Some changed and some did not; [firstError] explains the first that did not. */
+    data class Partial(override val id: Long, val done: Int, val failed: Int, val firstError: AppError) : BatchNotice
+
+    data class Failed(override val id: Long, val error: AppError) : BatchNotice
+
+    data class Unavailable(override val id: Long, val offline: Boolean) : BatchNotice
+}
+
+data class BatchUiState(
+    val canWrite: Boolean = false,
+    val online: Boolean = true,
+    val busy: Boolean = false,
+    val selected: Set<String> = emptySet(),
+    val notice: BatchNotice? = null
+) {
+    val selecting: Boolean get() = selected.isNotEmpty()
+}
+
+sealed interface BatchEvent {
+    data class Toggle(val id: String) : BatchEvent
+
+    data object ClearSelection : BatchEvent
+
+    /** Runs [action] on the selection. */
+    data class RunOnSelection(val action: ItemAction) : BatchEvent
+
+    /** Runs [action] on one item that is not part of a selection (the Today buttons). */
+    data class RunOn(val id: String, val action: ItemAction) : BatchEvent
+
+    data object TappedUnavailable : BatchEvent
+
+    data class DismissNotice(val id: Long) : BatchEvent
+}
+
+/** Selecting rows and acting on them one request per item, with per-item results (spec 8.2). */
+class BatchActionsViewModel(private val batch: BatchEditor, canWrite: Flow<Boolean>, online: Flow<Boolean>) :
+    ViewModel() {
+    private val local = MutableStateFlow(BatchUiState())
+    private var nextNoticeId = 0L
+
+    val state: StateFlow<BatchUiState> = combine(local, canWrite, online) { current, write, up ->
+        current.copy(canWrite = write, online = up)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), BatchUiState())
+
+    fun onEvent(event: BatchEvent) {
+        when (event) {
+            is BatchEvent.Toggle -> local.update { it.copy(selected = it.selected.toggled(event.id)) }
+            BatchEvent.ClearSelection -> local.update { it.copy(selected = emptySet()) }
+            is BatchEvent.RunOnSelection -> run(state.value.selected.toList(), event.action, clearSelection = true)
+            is BatchEvent.RunOn -> run(listOf(event.id), event.action, clearSelection = false)
+            BatchEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
+            is BatchEvent.DismissNotice -> local.update {
+                if (it.notice?.id ==
+                    event.id
+                ) {
+                    it.copy(notice = null)
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    private fun Set<String>.toggled(id: String): Set<String> = if (id in this) this - id else this + id
+
+    private fun unavailable(): BatchNotice {
+        val current = state.value
+        return BatchNotice.Unavailable(nextNoticeId++, offline = current.canWrite && !current.online)
+    }
+
+    private fun run(ids: List<String>, action: ItemAction, clearSelection: Boolean) {
+        val current = state.value
+        if (ids.isEmpty() || current.busy) return
+        if (!current.canWrite || !current.online) {
+            local.update { it.copy(notice = unavailable()) }
+            return
+        }
+        local.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val result = batch.perform(ids, action)
+            local.update { after(it, result, action, clearSelection) }
+        }
+    }
+
+    private fun after(state: BatchUiState, result: BatchResult, action: ItemAction, clear: Boolean): BatchUiState {
+        // Items that failed stay selected so the user can retry just those.
+        val remaining = if (clear) state.selected.filter { it in result.failures }.toSet() else state.selected
+        return state.copy(busy = false, selected = remaining, notice = noticeFor(result, action))
+    }
+
+    private fun noticeFor(result: BatchResult, action: ItemAction): BatchNotice {
+        val first = result.failures.values.firstOrNull()
+        return when {
+            first == null -> BatchNotice.Done(nextNoticeId++, result.succeeded, action)
+            first == AppError.Offline -> BatchNotice.Unavailable(nextNoticeId++, offline = true)
+            result.succeeded == 0 -> BatchNotice.Failed(nextNoticeId++, first)
+            else -> BatchNotice.Partial(nextNoticeId++, result.succeeded, result.failed, first)
+        }
+    }
+}

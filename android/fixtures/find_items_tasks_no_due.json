@@ -1,0 +1,67 @@
+{
+  "items": [
+    {
+      "id": "01M7B38E2CFRK1W0P5WRKYD43X",
+      "title": "Agent: summarise open payment risks",
+      "body": "",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": null,
+      "snoozed_until": null,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "tag_ids": [],
+      "created_at": "2026-11-13T18:38:28.940403+00:00",
+      "updated_at": "2026-11-13T18:38:28.940403+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B38CYT8358ETPYX66ZZ0B5",
+      "title": "Collect PCI evidence for the audit",
+      "body": "Seeded task t08.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": null,
+      "snoozed_until": null,
+      "project_id": "01M7B38CP7YJD42WH4PXCJXGQ6",
+      "tag_ids": [
+        "01M7B38CQ2JKNC6BWXEA6JD1ZD"
+      ],
+      "created_at": "2026-11-13T18:38:27.802829+00:00",
+      "updated_at": "2026-11-13T18:38:28.899608+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": null,
+      "body_truncated": false
+    },
+    {
+      "id": "01M7B38D42TAQJXC8QG64TWATG",
+      "title": "Pick an app icon",
+      "body": "Seeded task t15.",
+      "is_task": true,
+      "done": false,
+      "done_at": null,
+      "due_at": null,
+      "snoozed_until": null,
+      "project_id": "01M7B38CPAEHZEJE0XDF714KJP",
+      "tag_ids": [
+        "01M7B38CQ5S9G36FECZMJ9SYNY"
+      ],
+      "created_at": "2026-11-13T18:38:27.970908+00:00",
+      "updated_at": "2026-11-13T18:38:27.970908+00:00",
+      "archived": false,
+      "source": "local",
+      "parent_id": "01M7B38D31A5X7AK4HTZ7X6HY9",
+      "body_truncated": false
+    }
+  ],
+  "truncated": false,
+  "total": null,
+  "next_offset": null,
+  "next_cursor": null,
+  "has_more": false
+}

@@ -1,0 +1,70 @@
+package app.notesmcp.android.data.local
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MigrationTest {
+    @get:Rule
+    val helper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        AppDatabase::class.java,
+        emptyList(),
+        FrameworkSQLiteOpenHelperFactory()
+    )
+
+    @Test
+    fun migratingFromOneToTwoKeepsDataAndAddsSnapshots() {
+        helper.createDatabase(TEST_DB, 1).use { db ->
+            db.execSQL(
+                "INSERT INTO nav_counts (id, inbox, tasks, notes, today, sourcesAttention) VALUES (0, 1, 2, 3, 4, 0)"
+            )
+            db.execSQL(
+                "INSERT INTO items (id, title, isTask, done, source, updatedAt, pending, syncedAt) " +
+                    "VALUES ('a', 'Kept', 1, 0, 'local', 'x', 0, 1)"
+            )
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 2, true, MIGRATION_1_2).use { db ->
+            db.query("SELECT title FROM items WHERE id = 'a'").use {
+                it.moveToFirst()
+                assertEquals("Kept", it.getString(0))
+            }
+            db.query("SELECT tasks FROM nav_counts WHERE id = 0").use {
+                it.moveToFirst()
+                assertEquals(2, it.getInt(0))
+            }
+            db.execSQL("INSERT INTO snapshots (cacheKey, json, fetchedAt) VALUES ('notes', '{}', 1)")
+            db.query("SELECT COUNT(*) FROM snapshots").use {
+                it.moveToFirst()
+                assertEquals(1, it.getInt(0))
+            }
+        }
+    }
+
+    @Test
+    fun migratingFromThreeToFourKeepsItemsAndDefaultsAssignedToMeToFalse() {
+        helper.createDatabase(TEST_DB, 3).use { db ->
+            db.execSQL(
+                "INSERT INTO items (id, title, isTask, done, source, updatedAt, pending, syncedAt) " +
+                    "VALUES ('a', 'Kept', 1, 0, 'local', 'x', 0, 1)"
+            )
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 4, true, MIGRATION_3_4).use { db ->
+            db.query("SELECT title, assignedToMe FROM items WHERE id = 'a'").use {
+                it.moveToFirst()
+                assertEquals("Kept", it.getString(0))
+                assertEquals(0, it.getInt(1))
+            }
+        }
+    }
+
+    private companion object {
+        const val TEST_DB = "migration-test"
+    }
+}
