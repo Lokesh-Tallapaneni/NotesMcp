@@ -103,6 +103,30 @@ def test_log_lines_written_while_serving_a_request_carry_its_id(
     assert "request_id=probe-42" in capsys.readouterr().err
 
 
+def test_each_request_writes_one_access_line_through_the_configured_handler(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import asyncio
+    import re
+
+    from veloce import TestClient
+
+    from notesmcp.web.app import create_app
+    from tests.web.conftest import _build_aggregator
+
+    access = logging.getLogger("veloce.access")
+    for stray in list(access.handlers):
+        access.removeHandler(stray)
+    configure_logging(level="INFO", fmt="text")
+    client = TestClient(create_app(service=asyncio.run(_build_aggregator())))
+    client.get("/api/v1/nav/about", headers={"X-Request-ID": "probe-43"})
+    err = capsys.readouterr().err
+    assert access.handlers == []
+    lines = [line for line in err.splitlines() if '"route":"/api/v1/nav/about"' in line]
+    assert len(lines) == 1 and "veloce.access" in lines[0] and "request_id=probe-43" in lines[0]
+    assert not re.search(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d - \{", err, re.M)
+
+
 def test_lines_outside_a_request_have_no_request_id(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging(level="INFO", fmt="text")
     logging.getLogger("notesmcp.test5").info("background work")

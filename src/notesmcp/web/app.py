@@ -431,7 +431,9 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
             content_type=CONTENT_TYPE_LATEST,
         )
 
-    instrument_access_log(app, json=True)
+    # Named explicitly so Veloce does not attach its own stderr handler: that one wrote a second,
+    # unfiltered copy of every line on the event loop, past redaction and the background writer.
+    instrument_access_log(app, json=True, logger=logging.getLogger("veloce.access"))
     instrument_with_prometheus(
         app,
         registry=metrics_registry,
