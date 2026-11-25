@@ -686,3 +686,11 @@ def test_search_snippets_drop_link_targets_and_table_rules() -> None:
 
 
 SNIPPET = "[PLA-1](https://tracker.example.com/PLA-1) **fix** | Step | Cmd | |---|---| | 1 | `[kubectl]` get"
+
+
+def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
+    page = (DS.parents[1] / "templates" / "tasks.html").read_text(encoding="utf-8")
+    tasks = (DS.parent / "tasks.js").read_text(encoding="utf-8")
+    for action in ("move", "due", "tag"):
+        assert f'data-pal="{action}"' in page, action
+    assert "NM.runPaletteAction(pal.getAttribute" in tasks

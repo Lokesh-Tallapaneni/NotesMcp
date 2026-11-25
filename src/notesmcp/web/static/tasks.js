@@ -300,6 +300,9 @@
       document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", b === g ? "true" : "false"); });
       renderList(); return;
     }
+    // Move, Due and Tag ask their question in the palette, on the selected rows.
+    var pal = e.target.closest("[data-pal]");
+    if (pal && NM.runPaletteAction) { NM.runPaletteAction(pal.getAttribute("data-pal")); return; }
     var b = e.target.closest("[data-bulk]");
     if (b) {
       var k = b.getAttribute("data-bulk");
