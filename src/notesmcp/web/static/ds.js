@@ -530,6 +530,31 @@
     });
     return runs;
   };
+  /* A note's first words as plain text: no task markers, bullets, headings, link brackets or fences. */
+  NM.plainPreview = function (body, max) {
+    var t = String(body || "")
+      .replace(/```[\s\S]*?(```|$)/g, " ")
+      .replace(/^\s{0,3}(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+/gm, "")
+      .replace(/^\s{0,3}(?:[-*+]|\d+[.)])\s+/gm, "")
+      .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?)/gm, "")
+      .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, function (_, a, b) { return b || a; })
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/[`*]+|~~/g, "")
+      .replace(/\s+/g, " ")
+      .replace(/\s+([.,;:!?])/g, "$1")
+      .trim();
+    return t.length > (max || 110) ? t.slice(0, (max || 110) - 1).trimEnd() + "…" : t;
+  };
+  /* One name for who did something: an agent keeps its label, the owner is always "You".
+   * "NotesMCP" is kept for the server's own housekeeping (purging, importing). */
+  var HOUSEKEEPING = { purge_item: 1, import_remote: 1 };
+  NM.actorName = function (c) {
+    if (c.is_agent) return c.actor;
+    return c.actor === "system" && HOUSEKEEPING[c.op] ? "NotesMCP" : "You";
+  };
+  NM.authorChip = function (a) {
+    return a && a.is_agent ? '<span class="pill author-chip" title="Created by an AI tool">AI · ' + NM.esc(a.actor) + "</span>" : "";
+  };
   NM.srcCode = function (name) {
     return { azure: "AZ", github: "GH", todoist: "TD", notion: "NT", local: "MD" }[name] || String(name || "").slice(0, 2).toUpperCase();
   };

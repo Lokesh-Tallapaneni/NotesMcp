@@ -1602,3 +1602,14 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .row:hover .row-actions, .row:focus-within .row-actions, .row-actions:focus-within { opacity: 1; }
 @media (hover: none) { .row-actions { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .row-actions { transition: none; } }
+
+/* Code blocks: token colours from the design tokens (the renderer emits Pygments classes). */
+.hl code { font-family: var(--font-mono); }
+.hl .c, .hl .c1, .hl .cm, .hl .cs, .hl .cp { color: var(--ink-3); font-style: italic; }
+.hl .k, .hl .kd, .hl .kn, .hl .kp, .hl .kr, .hl .kt, .hl .ow { color: var(--signal); font-weight: 600; }
+.hl .s, .hl .s1, .hl .s2, .hl .sb, .hl .sc, .hl .se, .hl .si, .hl .sx { color: var(--positive); }
+.hl .m, .hl .mi, .hl .mf, .hl .mh, .hl .mo, .hl .il { color: var(--agent); }
+.hl .nf, .hl .nc, .hl .nd, .hl .nt { color: var(--ink); font-weight: 600; }
+.hl .o, .hl .p { color: var(--ink-2); }
+
+.author-chip { color: var(--agent); margin-left: 6px; vertical-align: middle; white-space: nowrap; }

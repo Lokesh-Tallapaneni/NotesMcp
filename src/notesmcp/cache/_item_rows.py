@@ -14,6 +14,9 @@ Projection = Literal["row", "title", "count"]
 _PROJECTIONS: dict[Projection, str] = {"row": "*", "title": "title", "count": "COUNT(*) AS n"}
 
 
+MIN_MENTION_LENGTH = 4
+
+
 class ItemRowsMixin:
     """``find_item_rows``: every item list in the app goes through this one query."""
 
@@ -157,6 +160,22 @@ class ItemRowsMixin:
             params.extend([limit, offset])
         async with conn.execute(" ".join(sql), params) as cur:
             return [dict(row) async for row in cur]
+
+    async def find_unlinked_mentions(
+        self, item_id: str, title: str, *, limit: int = 10
+    ) -> list[dict[str, Any]]:
+        """Other open items whose text names ``title`` but has no ``[[title]]`` link to it."""
+        wanted = title.strip().lower()
+        if len(wanted) < MIN_MENTION_LENGTH:
+            return []
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT id, title, is_task FROM items WHERE archived = 0 AND id != ? "
+            "AND instr(lower(body), ?) > 0 AND instr(lower(body), '[[' || ?) = 0 "
+            "ORDER BY updated_at DESC LIMIT ?",
+            (item_id, wanted, wanted, limit),
+        ) as cur:
+            return [dict(r) async for r in cur]
 
     async def count_item_rows(self, **filters: Any) -> int:
         """How many rows ``find_item_rows(**filters)`` matches, counted in SQL without paging."""

@@ -19,7 +19,8 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.wikilinks import WIKILINK, normalize_title
 
 _INTERNAL = re.compile(r"\[\[(item|project):([0-9A-Z]{26})\]\]")
-_FORMATTER = HtmlFormatter()
+# nowrap: markdown-it supplies the <pre>; the formatter's own <div><pre> would nest inside it.
+_FORMATTER = HtmlFormatter(nowrap=True)
 
 # Schemes we allow into rendered <a href="…">. javascript:, data:, vbscript:,
 # file:, and unknown schemes collapse to an empty string via safe_url() so
@@ -62,7 +63,8 @@ def _highlight(code: str, lang: str | None, attrs: object = None) -> str:
         lexer = get_lexer_by_name(lang)
     except ClassNotFound:
         return f"<pre><code>{escape(code)}</code></pre>"
-    return str(highlight(code, lexer, _FORMATTER))
+    body = str(highlight(code, lexer, _FORMATTER))
+    return f'<pre class="hl"><code class="language-{escape(lang)}">{body}</code></pre>'
 
 
 def _make_md() -> MarkdownIt:

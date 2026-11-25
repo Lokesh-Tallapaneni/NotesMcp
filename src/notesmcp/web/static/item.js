@@ -77,15 +77,21 @@
     var an = $("archived-note");
     an.hidden = !it.archived;
     an.innerHTML = it.archived ? '<span><b>Archived.</b> Hidden from views and search; this page is read only until you restore it.</span><button type="button" class="btn" data-do="restore">Restore</button>' : "";
-    $("title-st").innerHTML = NM.status(v.status);
+    $("title-st").innerHTML = it.is_task ? NM.status(v.status) : "";
+    // A note belongs under Notes in the sidebar, not Tasks.
+    var tasksLink = document.querySelector('.nav-link[href="/tasks"]'), notesLink = document.querySelector('.nav-link[href="/notes"]');
+    if (tasksLink && notesLink) {
+      if (it.is_task) { notesLink.removeAttribute("aria-current"); tasksLink.setAttribute("aria-current", "page"); }
+      else { tasksLink.removeAttribute("aria-current"); notesLink.setAttribute("aria-current", "page"); }
+    }
     $("crumbs").innerHTML = (v.project_name ? NM.esc(v.project_name) + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.esc(a.title) + "</a> › "; }).join("") + "<b>" + NM.esc(it.title) + "</b>";
     var statusText = { overdue: v.days_overdue + " days overdue", waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
-    $("meta").innerHTML = "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" +
-      "<div><dt>Due</dt><dd>" + (local ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog" style="height:28px">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" +
-      "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note") + "</dd></div>" +
+    $("meta").innerHTML = (it.is_task ? "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" : "") +
+      (it.is_task ? "<div><dt>Due</dt><dd>" + (local ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog" style="height:28px">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" : "") +
+      "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note" + (local && !it.archived ? ' <button type="button" class="btn" data-do="mktask" style="height:28px">Make it a task</button>' : "")) + "</dd></div>" +
       (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field" id="plan-sel" style="height:28px;width:auto">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
       (it.is_task && v.source === "local" ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field" id="repeat-sel" style="height:28px;width:auto"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule) + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
-      "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="height:28px;width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" +
+      (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="height:28px;width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
       (v.project_name ? "<div><dt>Project</dt><dd>" + NM.esc(v.project_name) + "</dd></div>" : "") +
       "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>";
     $("saved").textContent = v.last_changed ? "Last changed by " + (v.last_changed.actor === "local" || v.last_changed.actor === "system" ? "you" : v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
@@ -97,7 +103,7 @@
     if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(v.source) + " ↗</a>";
     if (it.is_task && !it.done) acts += '<button class="btn" data-do="done">Complete</button>';
     if (it.done) acts += '<button class="btn" data-do="undone">Reopen</button>';
-    acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';
+    if (it.is_task) acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';
     acts += it.archived ? '<button class="btn quiet" data-do="restore">Restore</button>' : '<button class="btn quiet" data-do="archive">Archive</button>';
     $("actions").innerHTML = acts;
     applySourceState();
@@ -115,6 +121,11 @@
     group("holds", r.holds_up); $("holds").innerHTML = r.holds_up.map(function (n) { return rel(n, "blocks"); }).join("");
     var out = v.links.outgoing || [], inc = v.links.incoming || [];
     group("in", inc); group("out", out);
+    $("sg-ment").hidden = !(v.mentioned_in && v.mentioned_in.length);
+    $("mentioned").innerHTML = (v.mentioned_in || []).map(function (m) {
+      return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(m.id) + '">' + NM.esc(m.title) + '</a></div><button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
+    }).join("");
+    $("author-chip").innerHTML = NM.authorChip(v.created_by);
     $("linked-in").innerHTML = inc.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.esc(l.item_title || l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }).join("");
     $("linked-out").innerHTML = out.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.esc(l.item_title || l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }).join("");
 
@@ -159,9 +170,9 @@
   var changes = [], histFilter = "all";
   function paintHistory() {
     // Filed by the key's kind (is_agent), not by its label: a person key such as a phone is "people".
-    var kindOf = function (c) { return c.actor === "system" ? "syncs" : c.is_agent ? "agents" : "people"; };
+    var kindOf = function (c) { return NM.actorName(c) === "NotesMCP" ? "syncs" : c.is_agent ? "agents" : "people"; };
     var shown = changes.filter(function (c) { return histFilter === "all" || kindOf(c) === histFilter; });
-    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c) + "<div><b>" + NM.esc(c.actor === "local" ? "You" : c.actor === "system" ? "NotesMCP" : c.actor) + "</b> " + NM.esc(opText(c.op)) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
+    $("hist").innerHTML = shown.length ? shown.map(function (c) { return '<div class="hist">' + who(c) + "<div><b>" + NM.esc(NM.actorName(c)) + "</b> " + NM.esc(opText(c.op)) + '<div class="meta">' + NM.esc(NM.ago(c.at)) + "</div></div></div>"; }).join("") : '<p class="muted">' + (changes.length ? "Nothing from " + histFilter + "." : "No changes recorded.") + "</p>";
   }
   function snoozeItem(until) {
     NM.itemActions.snooze([{ id: id, snoozed_until: v.item.snoozed_until }], until).then(function (res) {
@@ -217,14 +228,39 @@
   }
   function closeBody() { $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; }
   NM.unsaved = function () { return !!v && !$("body-edit").hidden && $("body-text").value !== v.item.body; };
+  /* Autosave: the body saves itself one second after you stop typing and when the box loses focus. */
+  var AUTOSAVE_MS = 1000, autoTimer = null, autoInflight = Promise.resolve();
+  function autosave() {
+    clearTimeout(autoTimer);
+    autoInflight = autoInflight.then(function () {
+      if (!NM.unsaved()) return null;
+      var text = $("body-text").value;
+      $("saved").textContent = "Saving…";
+      return NM.api("/api/v1/items/" + id, { method: "PATCH", body: { body: text, expected_updated_at: bodyBase } }).then(function (r) {
+        var fresh = (r.item && r.item.updated_at) || r.updated_at;
+        v.item.body = text; v.item.updated_at = fresh; bodyBase = fresh;
+        if ($("body-text").value === text) NM.draft.clear(id);
+        $("err").textContent = "";
+        NM.savedNote($("saved"), "Saved");
+      }).catch(function (e) {
+        $("saved").textContent = "";
+        $("err").textContent = e.status === 409 ? "Someone changed this item while you were editing. Reload to see their version." : NM.errorText ? NM.errorText(e) : e.message;
+      });
+    });
+    return autoInflight;
+  }
   $("body-text").addEventListener("input", function () {
     if (NM.unsaved()) NM.draft.set(id, { title: v.item.title, body: this.value, base: bodyBase });
     else NM.draft.clear(id);
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(autosave, AUTOSAVE_MS);
   });
+  $("body-text").addEventListener("blur", function () { if (NM.unsaved()) autosave(); });
   $("edit-body").addEventListener("click", function () { editBody(null); });
   $("cancel-body").addEventListener("click", function () { NM.draft.clear(id); closeBody(); });
   $("save-body").addEventListener("click", function () {
-    save({ body: $("body-text").value }, "Saved", bodyBase).then(function () { if ($("err").textContent) return; NM.draft.clear(id); closeBody(); });
+    clearTimeout(autoTimer);
+    autoInflight.then(function () { return save({ body: $("body-text").value }, "Saved", bodyBase); }).then(function () { if ($("err").textContent) return; NM.draft.clear(id); closeBody(); });
   });
   $("tag-form").addEventListener("submit", function (e) {
     e.preventDefault();
@@ -296,6 +332,7 @@
     var a = e.target.closest("[data-do]");
     if (a) {
       var kind = a.getAttribute("data-do");
+      if (kind === "mktask") { save({ is_task: true }, "Now a task"); return; }
       if (kind === "snooze") {
         NM.pickSnooze(a).then(function (c) {
           if (!c) return;
@@ -309,6 +346,18 @@
           load(); NM.refreshNav();
         });
       }
+      return;
+    }
+    var lm = e.target.closest("[data-link-mention]");
+    if (lm) {
+      lm.disabled = true;
+      var srcId = lm.getAttribute("data-link-mention"), name = v.item.title;
+      NM.api("/api/v1/items/" + srcId).then(function (src) {
+        var at = src.item.body.toLowerCase().indexOf(name.toLowerCase());
+        if (at < 0) throw new Error("That note no longer mentions this title.");
+        var linked = src.item.body.slice(0, at) + "[[" + src.item.body.slice(at, at + name.length) + "]]" + src.item.body.slice(at + name.length);
+        return NM.api("/api/v1/items/" + srcId, { method: "PATCH", body: { body: linked, expected_updated_at: src.item.updated_at } });
+      }).then(function () { NM.toast("Linked"); return load(); }).catch(function (err) { lm.disabled = false; NM.reportError(err, function () { lm.click(); }); });
       return;
     }
     var mk = e.target.closest("[data-create-title]");

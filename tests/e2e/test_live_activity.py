@@ -123,8 +123,9 @@ async def test_archive_and_item_history_attribute_real_agent_changes(seeded: See
     out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_and_history(seeded, ids))
     assert str(out["archived_by"]).endswith("claude-laptop")
     assert out["all"] == 3
-    assert len(out["syncs"]) == 1 and "NotesMCP" in out["syncs"][0]  # type: ignore[arg-type,index]
-    assert len(out["people"]) == 1 and "You" in out["people"][0]  # type: ignore[arg-type,index]
+    # The unkeyed create is the owner's own action ("You"); only housekeeping is filed under Syncs.
+    assert out["syncs"] == []
+    assert len(out["people"]) == 2 and all("You" in p for p in out["people"])  # type: ignore[arg-type,union-attr]
     assert len(out["agents"]) == 1 and "claude-laptop" in out["agents"][0]  # type: ignore[arg-type,index]
 
 
@@ -464,8 +465,11 @@ def _today_table_fit(seeded: Seeded) -> dict[str, object]:
         for name, width in (("phone", 390), ("desktop", 1280)):
             page = browser.new_context(viewport={"width": width, "height": 844}).new_page()
             page.goto(f"{seeded.base_url}/today")
+            page.wait_for_selector("#act .row, #act .empty")
+            page.wait_for_timeout(500)  # let Today finish loading before the fold is opened
             page.locator("#more-today summary").click()
             page.locator("#proj table").wait_for()
+            page.wait_for_timeout(300)  # opening the fold redraws the tables once
             box = page.locator("#proj table").bounding_box()
             assert box is not None
             out[f"{name}_fits"] = box["x"] + box["width"] <= width + 1

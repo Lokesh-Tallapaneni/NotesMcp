@@ -339,3 +339,42 @@ return [a.title, a.repeat, a.dateWord, a.tags, b.repeat, b.title, c.repeat, d.re
         "every 3 days", "Water plants", "every other week", "every weekday",
         None, "Weekly report", None, "Pay rent every month",
     ]  # fmt: skip
+
+
+def test_e7_previews_are_plain_words() -> None:
+    nl = chr(92) + "n"
+    out = run(
+        """
+var cases = [
+  "- [ ] Before launch@@- [x] Domain@@- Vendor KYC@@See [[Draft pricing page]] .",
+  "# Heading@@> quoted *bold* and `code` and [a link](https://x.test)",
+  "```js@@var secret = 1;@@```@@after the fence",
+  "snake_case_word stays",
+  "",
+];
+return cases.map(function (c) { return NM.plainPreview(c, 80); }).concat([NM.plainPreview("word ".repeat(50), 20)]);
+""".replace("@@", nl)
+    )
+    assert out == [
+        "Before launch Domain Vendor KYC See Draft pricing page.",
+        "Heading quoted bold and code and a link",
+        "after the fence",
+        "snake_case_word stays",
+        "",
+        "word word word word…",
+    ]
+
+
+def test_e7_one_name_for_the_owner() -> None:
+    out = run("""
+return [
+  NM.actorName({ actor: "local", is_agent: false, op: "update_item" }),
+  NM.actorName({ actor: "system", is_agent: false, op: "add_item" }),
+  NM.actorName({ actor: "system", is_agent: false, op: "purge_item" }),
+  NM.actorName({ actor: "Claude Desktop", is_agent: true, op: "update_item" }),
+  NM.authorChip({ actor: "Claude Desktop", is_agent: true }),
+  NM.authorChip({ actor: "local", is_agent: false }),
+];
+""")
+    assert out[:4] == ["You", "You", "NotesMCP", "Claude Desktop"]
+    assert "AI · Claude Desktop" in out[4] and out[5] == ""

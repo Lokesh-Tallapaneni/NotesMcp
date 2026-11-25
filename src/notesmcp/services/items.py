@@ -26,6 +26,20 @@ async def item_exists(svc: WriteService, item_id: str) -> bool:
     return True
 
 
+MAX_AUTHOR_IDS = 200
+
+
+async def item_authors(svc: WriteService, ids: list[str]) -> dict[str, dict[str, Any]]:
+    """Who created each of up to 200 items; empty without the aggregator's change log."""
+    from notesmcp.core.errors import ValidationError
+
+    if len(ids) > MAX_AUTHOR_IDS:
+        raise ValidationError(field="ids", reason=f"at most {MAX_AUTHOR_IDS} items at a time")
+    if not isinstance(svc, AggregatorService):
+        return {}
+    return await svc.cache.creators(ids)
+
+
 async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
     """Everything the item page shows: item, rendered body, relationships, links, history.
 
@@ -67,6 +81,8 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         "priority": None,
         "repeat": None,
         "plan": None,
+        "mentioned_in": [],
+        "created_by": None,
     }
     waiting = len(view.blockers)
     wikilinks = None
@@ -98,6 +114,12 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         out["priority"] = (await svc.cache.get_priorities([item_id])).get(item_id)
         repeat = (await svc.cache.get_recurrences([item_id])).get(item_id)
         out["plan"] = (await svc.cache.get_plans([item_id])).get(item_id)
+        out["mentioned_in"] = [
+            {"id": str(r["id"]), "title": r["title"], "is_task": bool(r["is_task"])}
+            for r in await svc.cache.find_unlinked_mentions(item_id, item.title)
+        ]
+        author = (await svc.cache.creators([item_id])).get(item_id)
+        out["created_by"] = author
         out["repeat"] = {"rule": repeat, "label": parse_rule(repeat).label()} if repeat else None
         out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
     out["rendered_body"] = render_markdown(item.body, wikilinks)

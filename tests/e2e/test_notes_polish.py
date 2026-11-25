@@ -1,0 +1,164 @@
+# ruff: noqa: E501, F811
+"""E7 in a browser: notes look like notes, autosave, AI author chip, one owner name, Mentioned in (design E07)."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from notesmcp.security.scope import Actor, acting_as
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
+
+pytestmark = pytest.mark.e2e
+
+
+def _note_page(seeded: Seeded, note_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{note_id}")
+        expect(page.locator("#title")).to_have_value("Launch checklist")
+        meta = page.locator("#meta").inner_text()
+        out["has_status"] = "Status" in meta
+        out["has_due"] = "Due" in meta
+        out["has_priority"] = page.locator("#prio-sel").count()
+        out["circle"] = page.locator("#title-st svg").count()
+        out["nav_notes"] = page.locator('.nav-link[href="/notes"]').get_attribute("aria-current")
+        out["nav_tasks"] = page.locator('.nav-link[href="/tasks"]').get_attribute("aria-current")
+        out["no_complete"] = page.get_by_role("button", name="Complete").count()
+        page.get_by_role("button", name="Make it a task").click()
+        expect(page.locator("#meta")).to_contain_text("Status")
+        out["now_task"] = page.locator("#prio-sel").count()
+        out["tasks_current"] = page.locator('.nav-link[href="/tasks"]').get_attribute(
+            "aria-current"
+        )
+        browser.close()
+    return out
+
+
+async def test_s01_a_note_does_not_look_like_a_task(seeded: Seeded) -> None:
+    note = await seeded.svc.add_item(title="Launch checklist", body="steps", is_task=False)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _note_page(seeded, str(note.id)))
+    assert not out["has_status"] and not out["has_due"] and out["has_priority"] == 0
+    assert out["circle"] == 0 and out["no_complete"] == 0
+    assert out["nav_notes"] == "page" and out["nav_tasks"] is None
+    assert out["now_task"] == 1 and out["tasks_current"] == "page"
+
+
+def _autosave(seeded: Seeded, note_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{note_id}")
+        page.wait_for_selector("#edit-body:not([hidden])")
+        page.locator("#edit-body").click()
+        page.locator("#body-text").fill("typed without pressing save")
+        expect(page.locator("#saved")).to_have_text("Saved", timeout=6000)
+        out["still_editing"] = page.locator("#body-edit").is_visible()
+        out["stored"] = page.evaluate(
+            f"fetch('/api/v1/items/{note_id}').then(r => r.json()).then(j => j.item.body)"
+        )
+        # a second edit goes through the fresh version (no conflict with itself)
+        page.locator("#body-text").fill("second edit")
+        page.locator("#title").focus()  # blur saves at once
+        expect(page.locator("#saved")).to_have_text("Saved", timeout=6000)
+        out["stored2"] = page.evaluate(
+            f"fetch('/api/v1/items/{note_id}').then(r => r.json()).then(j => j.item.body)"
+        )
+        out["err"] = page.locator("#err").inner_text()
+        browser.close()
+    return out
+
+
+async def test_s02_the_body_saves_itself(seeded: Seeded) -> None:
+    note = await seeded.svc.add_item(title="Autosave me", body="old", is_task=False)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _autosave(seeded, str(note.id)))
+    assert out["still_editing"] is True
+    assert out["stored"] == "typed without pressing save" and out["stored2"] == "second edit"
+    assert out["err"] == ""
+
+
+def _authors(seeded: Seeded, ai_id: str, mine_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/notes?note={ai_id}")
+        expect(
+            page.locator(".note-row", has_text="Summary of vendor call").locator(".author-chip")
+        ).to_be_visible()
+        out["ai_row_chip"] = (
+            page.locator(".note-row", has_text="Summary of vendor call")
+            .locator(".author-chip")
+            .inner_text()
+        )
+        out["my_row_chip"] = (
+            page.locator(".note-row", has_text="My own note").locator(".author-chip").count()
+        )
+        out["reader_chip"] = page.locator("#note-pane .author-chip").inner_text()
+        out["preview"] = (
+            page.locator(".note-row", has_text="Summary of vendor call")
+            .locator(".clamp")
+            .inner_text()
+        )
+        page.goto(f"{seeded.base_url}/item/{mine_id}")
+        expect(page.locator("#hist .hist").first).to_be_visible()
+        out["hist_names"] = [b.inner_text() for b in page.locator("#hist .hist b").all()]
+        browser.close()
+    return out
+
+
+async def test_s03_ai_notes_are_marked_and_the_owner_is_always_you(seeded: Seeded) -> None:
+    with acting_as(Actor(prefix="nmk_a", label="Claude Desktop", scope="write")):
+        ai = await seeded.svc.add_item(
+            title="Summary of vendor call",
+            body="- [ ] Before launch\n- [x] Domain\nSee [[Draft pricing page]] .",
+            is_task=False,
+        )
+    mine = await seeded.svc.add_item(title="My own note", body="plain", is_task=False)
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _authors(seeded, str(ai.id), str(mine.id))
+    )
+    assert out["ai_row_chip"] == "AI · Claude Desktop" and out["my_row_chip"] == 0
+    assert out["reader_chip"] == "AI · Claude Desktop"
+    assert out["preview"] == "Before launch Domain See Draft pricing page."
+    assert set(out["hist_names"]) == {"You"}
+
+
+def _mention(seeded: Seeded, target_id: str, source_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{target_id}")
+        expect(page.locator("#sg-ment")).to_be_visible()
+        out["listed"] = page.locator("#mentioned").inner_text()
+        page.get_by_role("button", name="Link").click()
+        expect(page.locator(".toast.show", has_text="Linked")).to_be_visible()
+        expect(page.locator("#sg-ment")).to_be_hidden()
+        out["linked_in"] = page.locator("#linked-in").inner_text()
+        out["body"] = page.evaluate(
+            f"fetch('/api/v1/items/{source_id}').then(r => r.json()).then(j => j.item.body)"
+        )
+        browser.close()
+    return out
+
+
+async def test_s04_mentioned_in_offers_a_one_click_link(seeded: Seeded) -> None:
+    target = await seeded.svc.add_item(title="Draft pricing page", is_task=False)
+    source = await seeded.svc.add_item(
+        title="Call notes", body="Talked about the draft pricing page today.", is_task=False
+    )
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _mention(seeded, str(target.id), str(source.id))
+    )
+    assert "Call notes" in out["listed"] and "Call notes" in out["linked_in"]
+    assert out["body"] == "Talked about the [[draft pricing page]] today."

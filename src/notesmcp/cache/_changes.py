@@ -303,6 +303,26 @@ class ChangesMixin:
                     out[str(row["item_id"])] = dict(row)
         return out
 
+    async def creators(self, item_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Who created each item (from its ``add_item`` change): label and whether a key made it."""
+        if not item_ids:
+            return {}
+        conn = self._require_conn()
+        out: dict[str, dict[str, Any]] = {}
+        for start in range(0, len(item_ids), 500):
+            chunk = item_ids[start : start + 500]
+            async with conn.execute(
+                "SELECT item_id, actor_label, by_agent FROM item_changes WHERE op = 'add_item' "
+                f"AND item_id IN ({','.join('?' * len(chunk))})",
+                chunk,
+            ) as cur:
+                async for row in cur:
+                    out[str(row["item_id"])] = {
+                        "actor": str(row["actor_label"]),
+                        "is_agent": bool(row["by_agent"]),
+                    }
+        return out
+
     async def get_idempotency_record(
         self, *, kind: str, key: str, not_before: datetime
     ) -> IdempotencyRecord | None:

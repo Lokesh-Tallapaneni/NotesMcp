@@ -29,7 +29,7 @@ def test_rewrites_internal_project_link() -> None:
 
 def test_code_block_highlighted() -> None:
     out = render_markdown("```python\nprint(1)\n```")
-    assert "highlight" in out  # pygments adds .highlight wrapper
+    assert '<pre class="hl">' in out and out.count("<pre") == 1  # one block, token spans inside
 
 
 def test_task_checkboxes_are_clickable_and_carry_source_line() -> None:

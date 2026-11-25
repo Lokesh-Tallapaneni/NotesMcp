@@ -3,14 +3,14 @@
   "use strict";
   var NM = window.NM;
   var $ = function (id) { return document.getElementById(id); };
-  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, pinned: [] };
+  var state = { items: [], q: "", sel: new URLSearchParams(location.search).get("note"), editing: false, view: null, pinned: [], authors: {} };
 
   function startOfDay(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
   function bucket(iso) {
     var age = (startOfDay(new Date()) - startOfDay(iso)) / 86400000;
     return age < 7 ? "This week" : "Older";
   }
-  function snippet(b) { return (b || "").replace(/[#>*`\[\]-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 110); }
+  function snippet(b) { return NM.plainPreview(b, 110); }
 
   function renderList() {
     var q = state.q.toLowerCase();
@@ -24,7 +24,7 @@
     $("note-list").innerHTML = list.map(function (i) {
       var b = rank(i) !== Infinity ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
-      return head + '<button type="button" class="note-row" data-note="' + i.id + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.esc(i.title || "(untitled)") + '</b><span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
+      return head + '<button type="button" class="note-row" data-note="' + i.id + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.esc(i.title || "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
     }).join("") + pager.footer();
   }
 
@@ -46,6 +46,7 @@
     var i = v.item, draft = NM.draft.get(i.id);
     state.base = draft ? draft.base : i.updated_at;
     $("note-pane").innerHTML = bar(v, i.id).replace('<button type="button" class="btn" data-note-edit>Edit</button>', "") +
+
       (draft ? '<p class="meta" role="status" style="margin:8px 0 0">Restored your unsaved draft from this tab.</p>' : "") +
       '<form class="doc" id="note-form"><label class="sr-only" for="note-title">Title</label><input class="field note-title-in" id="note-title" dir="auto" value="' + NM.esc(draft ? draft.title : i.title) + '" autocomplete="off"><label class="sr-only" for="note-body">Note (Markdown)</label><textarea class="field note-body-in" id="note-body" dir="auto" spellcheck="true">' + NM.esc(draft ? draft.body : i.body || "") + '</textarea><div class="note-tools" role="toolbar" aria-label="Insert"><button type="button" class="btn" data-insert="[[" aria-label="Link to an item or note">[[</button><button type="button" class="btn" data-insert="- [ ] " aria-label="Add a checkbox">&#9745;</button><button type="button" class="btn" data-insert="#" aria-label="Add a tag">#</button><button type="button" class="btn" data-insert="@" aria-label="Mention">@</button></div><div id="note-err" class="due-over" role="alert"></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-note-cancel>Cancel</button></div></form>';
     $("note-body").focus();
@@ -195,7 +196,7 @@
       var i = v.item;
       state.view = v;
       if (v.source === "local" && NM.draft.get(id)) { state.editing = true; editor(v); return; }
-      $("note-pane").innerHTML = bar(v, id) + '<article class="doc"><h2 class="note-title">' + NM.esc(i.title) + '</h2><div class="body">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
+      $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p style="margin:8px 0 0">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc"><h2 class="note-title">'  + NM.esc(i.title) + '</h2><div class="body">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
       $("note-pane").scrollTop = 0;
     }).catch(function (e) {
       $("note-pane").innerHTML = '<div class="empty due-over" role="alert">Could not open this note: ' + NM.esc(e.message) + "</div>";
@@ -204,6 +205,15 @@
 
   var pager = NM.findItemsPager("is_task=false&order_by=updated", 200);
   NM.wireLoadMore(pager, function () { state.items = pager.items; renderList(); });
+  /* Who made each note, so an AI-written one is marked in the list. One request per page of notes. */
+  function fetchAuthors(items) {
+    var missing = items.map(function (i) { return i.id; }).filter(function (id) { return !(id in state.authors); }).slice(0, 200);
+    if (!missing.length) return;
+    NM.api("/api/v1/items/authors", { body: { ids: missing } }).then(function (r) {
+      missing.forEach(function (id) { state.authors[id] = r.authors[id] || null; });
+      renderList();
+    }).catch(function () { /* the chip is a hint; the list still works without it */ });
+  }
   function load() {
     return Promise.all([pager.load(), NM.api("/api/v1/pins")]).then(function (r) {
       var d = r[0];
@@ -212,6 +222,7 @@
       // A note past the loaded pages (opened from a link) stays open; a deleted one is let go.
       if (state.sel && !d.next && !d.items.some(function (i) { return i.id === state.sel; })) state.sel = null;
       renderList();
+      fetchAuthors(d.items);
       if (state.sel && !state.view) return open(state.sel);
       if (!state.sel && d.items.length && window.innerWidth > 900) return open(d.items[0].id);
       if (!state.sel) $("note-pane").innerHTML = '<div class="empty">Select a note to read it.</div>';

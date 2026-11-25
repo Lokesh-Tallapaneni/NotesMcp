@@ -28,7 +28,7 @@ from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.inbox import review_status
 from notesmcp.services.item_updates import parse_expected, update_item_fields, with_expected
-from notesmcp.services.items import item_view
+from notesmcp.services.items import item_authors, item_view
 from notesmcp.services.pagination import clip_limit
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
 from notesmcp.web.schemas import (
@@ -494,6 +494,15 @@ async def api_item_view(
 ) -> dict[str, Any]:
     """Item, rendered Markdown body, relationships, links and last change in one call."""
     return await item_view(svc, item_id)
+
+
+@router.post("/authors")
+async def api_item_authors(
+    svc: Annotated[WriteService, Depends(get_service)],
+    ids: Annotated[list[str], Body(embed=True)],
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """Who created each of up to 200 items (label, and whether an agent key did)."""
+    return {"authors": await item_authors(svc, ids)}
 
 
 __all__ = ["router"]
