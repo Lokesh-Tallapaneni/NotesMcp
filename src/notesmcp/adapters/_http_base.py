@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 from collections.abc import Collection, Mapping
@@ -96,7 +97,9 @@ class HttpClientBase:
     # Lifecycle ----------------------------------------------------------
 
     async def open(self) -> None:
-        self._http = httpx.AsyncClient(
+        # Building the client loads TLS certificates (about 150 ms of CPU), so keep it off the loop.
+        self._http = await asyncio.to_thread(
+            httpx.AsyncClient,
             base_url=self._base_url,
             headers=self._build_auth_headers(),
             timeout=self._timeout,

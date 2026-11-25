@@ -79,3 +79,30 @@ def test_the_watchdog_turns_on_from_the_setting() -> None:
     svc = asyncio.run(_build_aggregator())
     on = create_app(service=svc, settings=Settings(event_loop_watchdog=True))
     assert on.config["EVENT_LOOP_WATCHDOG"] is True
+
+
+async def test_opening_a_source_client_builds_its_http_client_off_the_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+    import respx
+
+    from notesmcp.adapters.todoist import TodoistAdapter
+
+    loop_thread = threading.get_ident()
+    built_on: list[int] = []
+    real = httpx.AsyncClient
+
+    def spy(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        built_on.append(threading.get_ident())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", spy)
+    probe = {"sync_token": "t", "full_sync": True, "items": [], "projects": [], "labels": []}
+    with respx.mock(base_url="https://api.todoist.com") as mock:
+        mock.post("/api/v1/sync").mock(return_value=httpx.Response(200, json=probe))
+        adapter = TodoistAdapter(token="t1", cache_path=tmp_path / "td.db")
+        await adapter.open()
+        await adapter.close()
+    assert built_on, "no HTTP client was built"
+    assert loop_thread not in built_on, "the HTTP client was built on the event loop"
