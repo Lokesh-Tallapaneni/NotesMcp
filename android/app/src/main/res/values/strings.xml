@@ -308,6 +308,9 @@
 
     <!-- M3: quick add and the queue -->
     <string name="quick_add_title">New item</string>
+    <string name="quick_add_added">Added to Inbox</string>
+    <string name="quick_add_added_offline">Added. Not sent yet</string>
+    <string name="quick_add_offline_hint">You\'re offline. This will be sent when you\'re back.</string>
     <string name="quick_add_placeholder">Call Sam fri #payments !high</string>
     <string name="quick_add_task">Task</string>
     <string name="quick_add_note">Note</string>

@@ -12,12 +12,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.quickadd.Recognised
+import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -32,26 +35,49 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 private const val TASK = "task"
 private const val NOTE = "note"
 
-/** The capture sheet: one line of text, what was recognised in it, task or note, an optional project. */
+/**
+ * The capture sheet: one line of text, what was recognised in it, task or note, an optional project. The field
+ * has the cursor as soon as the sheet opens; [onSaved] hears whether the item was saved offline (not sent yet).
+ */
 @Composable
-fun QuickAddSheet(viewModel: QuickAddViewModel, visible: Boolean, onClose: () -> Unit) {
+fun QuickAddSheet(
+    viewModel: QuickAddViewModel,
+    visible: Boolean,
+    onClose: () -> Unit,
+    onSaved: (offline: Boolean) -> Unit = {}
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LaunchedEffect(state.saved) { if (state.saved) onClose() }
+    LaunchedEffect(state.saved) {
+        if (state.saved) {
+            onSaved(state.savedOffline)
+            onClose()
+        }
+    }
     BottomSheet(visible = visible, onDismiss = onClose, modifier = Modifier.imePadding()) {
-        QuickAddContent(state, viewModel::onEvent)
+        QuickAddContent(state, viewModel::onEvent, focusNow = visible)
     }
 }
 
 @Composable
-fun ColumnScope.QuickAddContent(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Unit) {
+fun ColumnScope.QuickAddContent(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Unit, focusNow: Boolean = false) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focusNow) { if (focusNow) focus.requestFocus() }
     AppText(stringResource(R.string.quick_add_title), style = AppTheme.type.dialogTitle)
     AppTextField(
         value = state.text,
         onValueChange = { onEvent(QuickAddEvent.TextChanged(it)) },
         placeholder = stringResource(R.string.quick_add_placeholder),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onEvent(QuickAddEvent.Save) })
+        keyboardActions = KeyboardActions(onDone = { onEvent(QuickAddEvent.Save) }),
+        focusRequester = focus
     )
+    if (!state.online) {
+        AppText(
+            stringResource(R.string.quick_add_offline_hint),
+            style = AppTheme.type.secondary,
+            color = AppTheme.colors.ink3
+        )
+    }
     Recognitions(state, onEvent)
     SegmentedControl(
         options = listOf(
@@ -97,8 +123,10 @@ private fun Recognitions(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Uni
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
     ) {
         state.parsed.recognised.forEach { word ->
+            val due = state.parsed.due
             Chip(
-                label = word.text,
+                // A date chip shows the day it was read as ("Fri 27 Nov"), not the word typed.
+                label = if (word.kind == Recognised.Kind.DUE && due != null) dayText(due) else word.text,
                 onClick = { onEvent(QuickAddEvent.Unrecognise(word.text)) },
                 trailing = stringResource(
                     when (word.kind) {

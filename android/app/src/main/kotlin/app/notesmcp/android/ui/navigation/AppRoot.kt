@@ -21,11 +21,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.data.repository.asResource
@@ -58,6 +61,8 @@ import app.notesmcp.android.ui.common.LocalSwipeConfig
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SwipeConfig
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
+import app.notesmcp.android.ui.designsystem.components.ToastHost
+import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
@@ -143,6 +148,7 @@ private fun Shell(
     var pendingTagFilter by remember { mutableStateOf<String?>(null) }
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
     var quickAddSession by rememberSaveable { mutableStateOf(0) }
+    var addedOffline by remember { mutableStateOf<Boolean?>(null) }
     val shared by container.sharedText.collectAsStateWithLifecycle()
     LaunchedEffect(shared, account.canWrite) {
         if (opensQuickAdd(shared, account.canWrite)) {
@@ -264,17 +270,25 @@ private fun Shell(
                     )
                 }
             }
-            QuickAdd(container, scope, quickAddSession, quickAddOpen) {
+            QuickAdd(container, scope, quickAddSession, quickAddOpen, onSaved = { addedOffline = it }) {
                 quickAddOpen = false
                 quickAddSession++
                 container.sharedText.value = null
             }
+            AddedToast(addedOffline, quickAddSession) { addedOffline = null }
         }
     }
 }
 
 @Composable
-private fun QuickAdd(container: AppContainer, scope: String, session: Int, visible: Boolean, onClose: () -> Unit) {
+private fun QuickAdd(
+    container: AppContainer,
+    scope: String,
+    session: Int,
+    visible: Boolean,
+    onSaved: (Boolean) -> Unit,
+    onClose: () -> Unit
+) {
     val shared by container.sharedText.collectAsStateWithLifecycle()
     val viewModel: QuickAddViewModel =
         viewModel(key = "quickadd:$scope:$session", factory = container.quickAddFactory())
@@ -287,10 +301,23 @@ private fun QuickAdd(container: AppContainer, scope: String, session: Int, visib
         viewModel.onEvent(QuickAddEvent.Shared(text.take(MAX_SHARED_TEXT)))
         container.sharedText.value = null
     }
-    QuickAddSheet(viewModel, visible, onClose)
+    QuickAddSheet(viewModel, visible, onClose, onSaved)
 }
 
 private const val MAX_SHARED_TEXT = 2000
+
+/** Says where a captured item went once the sheet closes: "Added to Inbox", or "Added. Not sent yet" offline. */
+@Composable
+private fun AddedToast(offline: Boolean?, session: Int, onDone: () -> Unit) {
+    val text = when (offline) {
+        null -> null
+        true -> stringResource(R.string.quick_add_added_offline)
+        false -> stringResource(R.string.quick_add_added)
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        ToastHost(message = text?.let { ToastMessage(session.toLong(), it) }, onDismiss = { onDone() })
+    }
+}
 
 /**
  * The Inbox badge counts the rows the Inbox list shows, so the two always agree. Until the list has been read

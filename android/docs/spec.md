@@ -441,6 +441,8 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - "Today", overdue and due-today are the **server's** day (`today/view.date`, row `status`, `days_overdue`); the app does not recompute them (decision 12.5). Times are formatted in the device zone.
 - Data: `today/view`. Offline: shows saved data; Complete and Snooze disabled; capture creates a queued item.
 
+**Capture sheet** (+ button, share, tile; plan D10): the field has the cursor and the keyboard as soon as the sheet opens; a recognised date chip shows the day it was read as ("Fri 27 Nov"), not the word typed; offline a line under the field says "You're offline. This will be sent when you're back."; after Add a toast confirms "Added to Inbox", or "Added. Not sent yet" when it was saved offline.
+
 ### 9.2 Inbox
 - One list that merges four kinds of entries, with filter tabs All / Changes / Sources / Due and a count on each:
   changes awaiting review (who, what happened as a sentence, Keep and Undo). The tab says "Changes", not "Agent changes", because the server cannot yet tell this phone's own writes from an agent's (it needs `actor` data in `inbox/changes`; server follow-up), sources that need attention (needs setup, failing, stale), overdue and due-today items, and items back from snooze.

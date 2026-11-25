@@ -76,7 +76,8 @@ fun AppContainer.quickAddFactory(): ViewModelProvider.Factory = viewModelFactory
             outbox = outboxRepository,
             today = { ServerDay.today(clock.now(), sessionRepository.account.value?.serverTimezone) },
             zone = { ZoneId.systemDefault() },
-            savedState = createSavedStateHandle()
+            savedState = createSavedStateHandle(),
+            online = connectivity.state.map { it == ConnectionState.ONLINE }
         )
     }
 }
