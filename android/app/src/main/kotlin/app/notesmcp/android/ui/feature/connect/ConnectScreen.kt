@@ -17,9 +17,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -94,13 +97,13 @@ fun ConnectScreen(
                 fillWidth = true
             )
             Fields(state, onEvent)
-            if (state.showSteps) Steps(state)
-            state.failure?.let { Banner(it.message(), tone = BannerTone.ERROR) }
             if (state.offerInsecureOverride) {
                 InsecureOverride(state.allowInsecure) {
                     onEvent(ConnectUiEvent.AllowInsecureChanged(it))
                 }
             }
+            // Connect sits above the checklist and the error, so what appears after a tap grows below it and the
+            // button does not move under the finger.
             AppButton(
                 label = stringResource(if (state.working) R.string.connect_button_working else R.string.connect_button),
                 onClick = { onEvent(ConnectUiEvent.Submit) },
@@ -110,6 +113,8 @@ fun ConnectScreen(
                 fillWidth = true,
                 loading = state.working
             )
+            if (state.showSteps) Steps(state)
+            state.failure?.let { Banner(it.message(), tone = BannerTone.ERROR) }
         }
     }
     state.confirmDiscard?.let { unsent ->
@@ -127,6 +132,9 @@ fun ConnectScreen(
 
 @Composable
 private fun Fields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit) {
+    val focus = remember { FocusRequester() }
+    // The address is the first thing to type, so it has the cursor on arrival.
+    LaunchedEffect(Unit) { focus.requestFocus() }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
         AppTextField(
             value = state.address,
@@ -135,7 +143,8 @@ private fun Fields(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit) {
             placeholder = stringResource(R.string.connect_url_placeholder),
             error = if (state.addressMissing) stringResource(R.string.connect_error_empty) else null,
             enabled = !state.working,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next)
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+            focusRequester = focus
         )
         AppTextField(
             value = state.key,

@@ -194,6 +194,7 @@ Suggested packages: `ui/` (theme, components, screens), `data/local` (Room), `da
 ## 5. First launch and sign-in
 
 ### 5.1 Connect screen (first launch, and after "Sign out")
+- The address field has the cursor on arrival, and Connect sits above the four-step checklist and any error, so they appear below it and the button never moves (plan C7).
 Fields:
 1. **Server URL** — free text. Examples shown: `https://notes.example.com`, `http://100.64.0.5:8765`.
 2. **API key** — password-style field with a show/hide toggle. Placeholder `nmcp_…`.
