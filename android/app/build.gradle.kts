@@ -27,6 +27,10 @@ android {
             applicationIdSuffix = providers.gradleProperty("appIdSuffix").orNull?.takeIf { it.isNotBlank() }
         }
         release {
+            // -PdebugSignRelease=true lets a release build replace the debug install on a test phone to measure real scrolling.
+            if (providers.gradleProperty("debugSignRelease").orNull == "true") {
+                signingConfig = signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
