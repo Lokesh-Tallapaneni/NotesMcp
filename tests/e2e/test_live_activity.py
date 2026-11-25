@@ -133,7 +133,7 @@ def _inbox_keys(seeded: Seeded, titles: dict[str, str]) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/inbox")
+        page.goto(f"{seeded.base_url}/review")
         page.locator("#list .row", has_text="claude-laptop").first.wait_for()
         out["hint"] = page.locator("#inbox-keys").inner_text()
         before = page.locator("#list .row").count()
@@ -176,7 +176,7 @@ def _mobile_inbox(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         phone = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
-        phone.goto(f"{seeded.base_url}/inbox")
+        phone.goto(f"{seeded.base_url}/review")
         phone.locator("#list .row", has_text="claude-laptop").first.wait_for()
         out["hints_hidden"] = phone.locator("#inbox-keys").is_hidden()
         row = phone.locator("#list .row", has_text="claude-laptop").first
@@ -191,7 +191,7 @@ def _mobile_inbox(seeded: Seeded) -> dict[str, object]:
             phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
         )
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        desktop.goto(f"{seeded.base_url}/inbox")
+        desktop.goto(f"{seeded.base_url}/review")
         desktop.locator("#list .row", has_text="claude-laptop").first.wait_for()
         out["desktop_hints"] = desktop.locator("#inbox-keys").is_visible()
         browser.close()

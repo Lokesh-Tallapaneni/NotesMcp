@@ -99,37 +99,45 @@
   }
   var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged" };
 
-  var inboxTab = "all", pendingChanges = [];
-  function loadInbox() {
-    return Promise.all([NM.api("/api/v1/today/view"), NM.api("/api/v1/nav/counts"), NM.api("/api/v1/inbox/changes")]).then(function (r) {
-      var t = r[0], n = r[1], entries = [];
-      function add(cat, html) { entries.push({ cat: cat, html: html }); }
-      r[2].changes.forEach(function (c) {
-        add("agent", '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + c.id + '">' + NM.REVIEW.undo + '</button></div></div>');
-      });
-      n.sources.filter(function (s) { return s.state === "setup" || s.state === "failing" || s.state === "stale"; }).forEach(function (s) {
-        add("sources", '<div class="row" style="padding:12px 14px">' + NM.status(s.state === "failing" ? "overdue" : "waiting") + '<div class="grow"><div class="title">' + NM.esc(NM.srcName(s.name)) + " " + ({ setup: "needs setup", failing: "stopped syncing", stale: "is stale" }[s.state]) + '</div><div class="meta">Open Sources to fix it.</div></div><a class="btn" href="/sources">Open Sources</a></div>');
-      });
-      t.act_now.forEach(function (x) {
-        add("due", '<div class="row" style="padding:12px 14px">' + NM.status(x.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(x.id) + '">' + NM.esc(x.title) + '</a><div class="meta">' + (x.status === "overdue" ? '<span class="due-over">' + x.days_overdue + " days overdue</span>" : "Due today") + " · " + NM.srcTag(x.source, x.ref) + '</div></div><button class="btn" data-done="' + x.id + '">Complete</button></div>');
-      });
-      t.back_from_snooze.forEach(function (x) {
-        add("due", '<div class="row" style="padding:12px 14px">' + NM.status("open") + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(x.id) + '">Back from snooze: ' + NM.esc(x.title) + "</a></div></div>");
-      });
-      var TABS = [["all", "All"], ["agent", "Agent changes"], ["sources", "Sources"], ["due", "Due"]];
-      var counts = {};
-      entries.forEach(function (e) { counts[e.cat] = (counts[e.cat] || 0) + 1; });
-      $("tabs").innerHTML = TABS.map(function (tb) {
-        var c = tb[0] === "all" ? entries.length : counts[tb[0]] || 0;
-        return '<button type="button" role="tab" class="tab" data-inbox-tab="' + tb[0] + '" aria-selected="' + (inboxTab === tb[0]) + '">' + tb[1] + '<span class="count">' + c + "</span></button>";
-      }).join("");
-      var shown = entries.filter(function (e) { return inboxTab === "all" || e.cat === inboxTab; });
-      $("sub").textContent = entries.length ? entries.length + (entries.length === 1 ? " thing needs" : " things need") + " you · newest first" : "Nothing needs you right now.";
-      NM.reconcile(host, shown.map(function (e) { return e.html; }).join("") || '<div class="empty">All clear.</div>');
+  var pendingChanges = [];
+
+  function changeRow(c) {
+    return '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + c.id + '">' + NM.REVIEW.undo + '</button></div></div>';
+  }
+
+  /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
+  function loadReview() {
+    return NM.api("/api/v1/inbox/changes").then(function (r) {
+      var rows = r.changes.map(changeRow);
+      $("sub").textContent = rows.length ? rows.length + (rows.length === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "Nothing to review.";
+      NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
       host.querySelectorAll(".row").forEach(function (row) { row.tabIndex = -1; });
-      if (shown.length) $("tabs").insertAdjacentHTML("beforeend", '<span class="meta" id="inbox-keys" style="margin-left:auto;align-self:center"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>A</kbd> keep an agent change · <kbd>R</kbd> revert it · <kbd>Enter</kbd> open</span>');
-      pendingChanges = r[2].changes.map(function (x) { return x.id; });
-      if ($("mark-all-read")) $("mark-all-read").hidden = !pendingChanges.length;
+      pendingChanges = r.changes.map(function (x) { return x.id; });
+      var all = $("mark-all-read");
+      if (all) {
+        all.hidden = !pendingChanges.length;
+        all.textContent = "Keep " + pendingChanges.length + (pendingChanges.length === 1 ? " change" : " changes");
+      }
+    }).catch(fail);
+  }
+
+  /* Inbox: tasks with no project and no date, until each one is given a place. */
+  var projectChoices = null;
+  function unsortedRow(t, projects) {
+    var options = '<option value="">Move to project…</option>' + projects.map(function (p) { return '<option value="' + NM.esc(p.id) + '">' + NM.esc(p.name) + "</option>"; }).join("");
+    return '<div class="row" data-key="' + NM.esc(t.id) + '" style="padding:12px 14px;align-items:center;flex-wrap:wrap;gap:8px">' + NM.status(t.status || "open") +
+      '<div class="grow" style="min-width:200px"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">captured ' + NM.esc(NM.ago(t.created_at)) + " · " + NM.srcTag(t.source, "") + "</div></div>" +
+      '<select class="field" data-move="' + NM.esc(t.id) + '" aria-label="Move ' + NM.esc(t.title) + ' to a project" style="height:32px;width:auto;max-width:200px">' + options + "</select>" +
+      '<button type="button" class="btn" data-schedule="' + NM.esc(t.id) + '">Schedule</button>' +
+      '<button type="button" class="btn" data-done="' + NM.esc(t.id) + '">Done</button></div>';
+  }
+  function loadInbox() {
+    var query = "/api/v1/queries/find-items?is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&limit=100";
+    var projects = projectChoices ? Promise.resolve(projectChoices) : NM.api("/api/v1/projects/list", { body: { include_archived: false, limit: 500 } }).then(function (r) { projectChoices = r.projects.filter(function (p) { return !p.archived; }); return projectChoices; });
+    return Promise.all([NM.api(query), projects]).then(function (r) {
+      var items = r[0].items, more = r[0].has_more;
+      $("sub").textContent = items.length ? items.length + (more ? "+" : "") + (items.length === 1 ? " task needs" : " tasks need") + " a place · no project, no date" : "Inbox zero. Everything has a place.";
+      NM.reconcile(host, items.map(function (t) { return unsortedRow(t, r[1]); }).join("") || '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Inbox zero</b><p class="meta" style="margin:8px 0 0">Tasks you capture without a project or a date wait here until you place them.</p></div>');
     }).catch(fail);
   }
 
@@ -144,7 +152,7 @@
       var live = d.agents.filter(function (a) { return now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000; }).length;
       var today = k.keys.reduce(function (n, x) { return n + x.changes_today; }, 0);
       $("sub").textContent = "AI tools that read and change your work through MCP. Each has its own key, scope and history.";
-      var banner = k.pending_review ? '<div class="agent-note" style="margin:0 0 16px" role="status"><span class="who agent" aria-hidden="true">AI</span><div><b>' + NM.REVIEW.pending(k.pending_review) + '</b> <a class="link" href="/inbox">Review in Inbox</a></div></div>' : "";
+      var banner = k.pending_review ? '<div class="agent-note" style="margin:0 0 16px" role="status"><span class="who agent" aria-hidden="true">AI</span><div><b>' + NM.REVIEW.pending(k.pending_review) + '</b> <a class="link" href="/review">Open Review</a></div></div>' : "";
       var modeLine = '<p class="meta" style="margin:0 0 12px"><b>Review mode: ' + NM.esc(NM.REVIEW.mode) + '.</b> ' + NM.esc(NM.REVIEW.modeNote) + '</p>';
       var tiles = '<div class="panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin:0 0 20px;overflow:hidden">' +
         kpi("Live now", live, "registered in the last 5 min") + kpi("Changes today", today, "made through keys") + kpi("Changes this week", k.changes_week, k.pending_review + " to Keep or Undo") + kpi("Tool set", NM.esc(k.toolset), "Change with NOTESMCP_MCP_TOOLSET") + "</div>";
@@ -246,7 +254,7 @@
     }).catch(fail);
   }
 
-  var load = { connect: loadConnect, welcome: loadWelcome, search: function () { return doSearch($("q").value); }, inbox: loadInbox, agents: loadAgents }[kind];
+  var load = { connect: loadConnect, welcome: loadWelcome, search: function () { return doSearch($("q").value); }, inbox: loadInbox, review: loadReview, agents: loadAgents }[kind];
   if (kind === "search") {
     $("search-form").addEventListener("submit", function (e) {
       e.preventDefault();
@@ -269,11 +277,9 @@
     if (e.target.id === "mark-all-read") {
       var ids = pendingChanges.slice(), markBtn = e.target;
       markBtn.disabled = true;
-      NM.eachLimited(ids, function (id) { return NM.api("/api/v1/inbox/changes/" + id + "/accept", { body: {} }); }).then(function (res) { NM.toast("Marked " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + " as kept" + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : "")); return loadInbox(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
+      NM.eachLimited(ids, function (id) { return NM.api("/api/v1/inbox/changes/" + id + "/accept", { body: {} }); }).then(function (res) { NM.toast(NM.REVIEW.kept + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : "")); return loadReview(); }).then(NM.refreshNav).catch(fail).then(function () { markBtn.disabled = false; });
       return;
     }
-    var itab = e.target.closest("[data-inbox-tab]");
-    if (itab) { inboxTab = itab.getAttribute("data-inbox-tab"); loadInbox(); return; }
     var pick = e.target.closest("[data-pick]");
     if (pick) { chosen = pick.getAttribute("data-pick"); stage = "signin"; $("err").textContent = ""; loadConnect(); return; }
     if (e.target.closest("[data-back]")) { chosen = null; stage = "choose"; loadConnect(); return; }
@@ -288,20 +294,32 @@
       var accept = rv.hasAttribute("data-accept");
       var cid = rv.getAttribute(accept ? "data-accept" : "data-revert");
       rv.disabled = true;
-      NM.api("/api/v1/inbox/changes/" + cid + "/" + (accept ? "accept" : "revert"), { body: {} }).then(function () { NM.toast(accept ? NM.REVIEW.kept : NM.REVIEW.undone); return loadInbox(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
+      NM.api("/api/v1/inbox/changes/" + cid + "/" + (accept ? "accept" : "revert"), { body: {} }).then(function () { NM.toast(accept ? NM.REVIEW.kept : NM.REVIEW.undone); return loadReview(); }).then(NM.refreshNav).catch(function (err) { rv.disabled = false; fail(err); });
+      return;
+    }
+    var sch = e.target.closest("[data-schedule]");
+    if (sch) {
+      var sid = sch.getAttribute("data-schedule");
+      NM.pickSnooze(sch).then(function (c) {
+        if (!c) return;
+        NM.api("/api/v1/items/" + sid, { method: "PATCH", body: { due: c.until.toISOString() } }).then(function () {
+          NM.toast("Scheduled for " + NM.snoozeLabel(c.until), function () { NM.api("/api/v1/items/" + sid, { method: "PATCH", body: { clear_due: true } }).then(function () { loadInbox(); NM.refreshNav(); }); });
+          loadInbox(); NM.refreshNav();
+        }).catch(function (err) { NM.reportError(err, function () { sch.click(); }); });
+      });
       return;
     }
     var b = e.target.closest("[data-done]");
     if (!b) return;
     b.disabled = true;
-    NM.itemActions.run("done", [b.getAttribute("data-done")]).then(function (res) {
+    NM.itemActions.run("done", [b.getAttribute("data-done")], b).then(function (res) {
       if (!res.ok.length) { b.disabled = false; fail(res.failed[0].error); return; }
       NM.itemActions.report(res, loadInbox);
       loadInbox(); NM.refreshNav();
     });
   });
   document.addEventListener("keydown", function (e) {
-    if (!document.querySelector('[aria-label="Inbox filters"]') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (kind !== "review" || e.metaKey || e.ctrlKey || e.altKey) return;
     var t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
     var rows = Array.prototype.slice.call(host.querySelectorAll(".row"));
@@ -320,6 +338,16 @@
     }
   });
   document.addEventListener("change", function (e) {
+    var mv = e.target.getAttribute && e.target.getAttribute("data-move");
+    if (mv && e.target.value) {
+      var pid = e.target.value, sel = e.target;
+      sel.disabled = true;
+      NM.api("/api/v1/items/" + mv, { method: "PATCH", body: { project_id: pid } }).then(function () {
+        NM.toast("Moved to " + sel.options[sel.selectedIndex].text, function () { NM.api("/api/v1/items/" + mv, { method: "PATCH", body: { clear_project: true } }).then(function () { loadInbox(); NM.refreshNav(); }); });
+        loadInbox(); NM.refreshNav();
+      }).catch(function (err) { sel.disabled = false; sel.value = ""; NM.reportError(err); });
+      return;
+    }
     if (e.target.id === "search-sort") { searchSort = e.target.value; renderSearch(); return; }
     var rule = e.target.getAttribute && e.target.getAttribute("data-rule");
     if (!rule) return;

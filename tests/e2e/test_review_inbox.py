@@ -1,0 +1,119 @@
+# ruff: noqa: F811
+"""Review (agent changes) and the Inbox (unsorted tasks) in a real browser (design D01)."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from notesmcp.security.scope import Actor, acting_as  # noqa: E402
+from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
+
+pytestmark = pytest.mark.e2e
+HDR = {"X-Requested-With": "NotesMCP"}
+
+
+def _flow(seeded: Seeded, ids: dict[str, str]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/inbox")
+        expect(page.locator("#list .row", has_text="Plumber")).to_be_visible()
+        # what does not belong here
+        text = page.locator("#list").inner_text()
+        out["no_due_task"] = "Due today" not in text and "Dated task" not in text
+        out["no_project_task"] = "Filed task" not in text
+        out["sidebar"] = {
+            "inbox": page.locator('.nav-link[href="/inbox"] .count').inner_text(),
+            "review": page.locator('.nav-link[href="/review"] .count').inner_text(),
+        }
+        # Done, with Undo
+        page.locator("#list .row", has_text="Plumber").get_by_role("button", name="Done").click()
+        toast = page.locator(".toast.show", has_text="Completed")
+        expect(toast).to_be_visible()
+        expect(page.locator("#list .row", has_text="Plumber")).to_have_count(0)
+        toast.get_by_role("button", name="Undo").click()
+        expect(page.locator("#list .row", has_text="Plumber")).to_have_count(1)
+        # Move to a project
+        row = page.locator("#list .row", has_text="Plumber")
+        row.locator("select[data-move]").select_option(label="Home")
+        expect(page.locator("#list .row", has_text="Plumber")).to_have_count(0)
+        out["moved"] = page.request.get(
+            f"{seeded.base_url}/api/v1/items/{ids['plumber']}/view", headers=HDR
+        ).json()["project_name"]
+        # Schedule
+        row = page.locator("#list .row", has_text="Electrician")
+        row.get_by_role("button", name="Schedule").click()
+        page.locator("#snooze-menu button.menu-item").nth(1).click()
+        expect(page.locator("#list .row", has_text="Electrician")).to_have_count(0)
+        out["scheduled"] = (
+            page.request.get(
+                f"{seeded.base_url}/api/v1/items/{ids['electrician']}/view", headers=HDR
+            ).json()["item"]["due_at"]
+            is not None
+        )
+        # nothing left: Inbox zero
+        expect(page.locator("#list")).to_contain_text("Inbox zero")
+        browser.close()
+    return out
+
+
+async def test_s04_s05_the_inbox_holds_only_unsorted_tasks_and_each_can_be_placed(
+    seeded: Seeded,
+) -> None:
+    svc = seeded.svc
+    # the seeded workspace already has three unsorted tasks; place them out of the way first
+    home = await svc.create_project("Home")
+    for row in await svc.cache.find_item_rows(
+        is_task=True, done=False, no_project=True, has_due=False, limit=50
+    ):
+        await svc.set_project(str(row["id"]), home.id)
+    plumber = await svc.add_item(title="Plumber", is_task=True)
+    electrician = await svc.add_item(title="Electrician", is_task=True)
+    await svc.add_item(
+        title="Dated task", is_task=True, due_at=datetime.now(UTC) + timedelta(days=2)
+    )
+    await svc.add_item(title="Filed task", is_task=True, project_id=home.id)
+    out = await asyncio.to_thread(
+        _in_browser_thread,
+        lambda: _flow(seeded, {"plumber": str(plumber.id), "electrician": str(electrician.id)}),
+    )
+    assert out["no_due_task"] and out["no_project_task"]
+    assert out["moved"] == "Home" and out["scheduled"] is True
+
+
+def _review(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/review")
+        expect(page.locator("#list .row").first).to_be_visible()
+        out["rows"] = page.locator("#list .row").count()
+        out["button"] = page.locator("#mark-all-read").inner_text()
+        out["has_tabs"] = page.locator("#tabs").count()
+        out["sidebar_review"] = page.locator('.nav-link[href="/review"] .count').inner_text()
+        out["inbox_has_agent_rows"] = False
+        page.goto(f"{seeded.base_url}/inbox")
+        page.wait_for_selector("#list")
+        out["inbox_has_agent_rows"] = page.locator("#list [data-accept]").count() > 0
+        browser.close()
+    return out
+
+
+async def test_s03_s06_review_lists_only_agent_changes_with_a_counted_keep_all(
+    seeded: Seeded,
+) -> None:
+    with acting_as(Actor(prefix="nmk_a", label="claude-laptop", scope="write")):
+        await seeded.svc.add_item(title="By an agent one", is_task=True)
+        await seeded.svc.add_item(title="By an agent two", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _review(seeded))
+    assert out["rows"] == 2 and out["button"] == "Keep 2 changes" and out["has_tabs"] == 0
+    assert out["sidebar_review"] == "2" and out["inbox_has_agent_rows"] is False

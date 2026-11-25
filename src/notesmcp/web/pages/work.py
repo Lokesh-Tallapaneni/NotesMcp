@@ -29,6 +29,11 @@ async def inbox_page(request: Request) -> Response:
     return render_page(request, "miscpage.html", "Inbox", "inbox")
 
 
+@router.get("/review")
+async def review_page(request: Request) -> Response:
+    return render_page(request, "miscpage.html", "Review", "review")
+
+
 @router.get("/welcome")
 async def welcome_page(request: Request) -> Response:
     return render_page(request, "miscpage.html", "Welcome", "welcome")

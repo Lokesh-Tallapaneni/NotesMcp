@@ -69,7 +69,7 @@ def test_a_done_task_that_woke_from_a_snooze_is_listed_as_done(client: TestClien
     from datetime import UTC, datetime, timedelta
 
     item = _task(client)
-    until = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    until = (datetime.now(UTC) + timedelta(seconds=30)).isoformat()
     client.post(f"/api/v1/items/{item}/snooze", json={"until": until}, headers=H)
     client.post(f"/api/v1/items/{item}/done", json={}, headers=H)
     back = client.get("/api/v1/today/view", headers=H).json()["back_from_snooze"]
@@ -81,7 +81,7 @@ def test_an_open_task_that_woke_from_a_snooze_is_listed_as_not_done(client: Test
     from datetime import UTC, datetime, timedelta
 
     item = _task(client)
-    until = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    until = (datetime.now(UTC) + timedelta(seconds=30)).isoformat()
     client.post(f"/api/v1/items/{item}/snooze", json={"until": until}, headers=H)
     back = client.get("/api/v1/today/view", headers=H).json()["back_from_snooze"]
     row = next((r for r in back if r["id"] == item), None)

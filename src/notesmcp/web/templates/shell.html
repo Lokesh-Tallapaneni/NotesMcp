@@ -38,6 +38,7 @@
 {% macro icon(name) -%}
 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == 'inbox' %}<path d="M2 9.5 4 3h8l2 6.5V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/>
+{%- elif name == 'review' %}<path d="m3 8.5 3 3 7-7"/><rect x="1.5" y="1.5" width="13" height="13" rx="2.5"/>
 {%- elif name == 'today' %}<circle cx="8" cy="8" r="2.6"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/>
 {%- elif name == 'upcoming' %}<rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3"/>
 {%- elif name == 'tasks' %}<rect x="2" y="2" width="12" height="12" rx="2"/><path d="m5.2 8.2 2 2 3.6-4"/>
@@ -73,7 +74,8 @@
     <button type="button" class="btn primary" data-new-item><span style="display:inline-flex;gap:8px;align-items:center">{{ icon('plus') }}New item</span><kbd>C</kbd></button>
     <a class="btn wide" id="search-jump" href="/search"><span style="display:inline-flex;gap:8px;align-items:center">{{ icon('search') }}Search or jump</span><kbd data-mod="K">Ctrl K</kbd></a>
     <nav aria-label="Primary">
-      {{ link('/inbox', 'inbox', 'Inbox', 'inbox') }}
+      {{ link('/inbox', 'inbox', 'Inbox', 'unsorted') }}
+      {{ link('/review', 'review', 'Review', 'review') }}
       {{ link('/today', 'today', 'Today', 'today') }}
       {{ link('/upcoming', 'upcoming', 'Upcoming') }}
       {{ link('/tasks', 'tasks', 'Tasks', 'tasks') }}
@@ -104,10 +106,10 @@
     <a href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if count_key %}<span class="count" data-count="{{ count_key }}"></span>{% endif %}</a>
     {%- endmacro %}
     {{ tab('/today', 'today', 'Today') }}
-    {{ tab('/inbox', 'inbox', 'Inbox', 'inbox') }}
+    {{ tab('/inbox', 'inbox', 'Inbox', 'unsorted') }}
+    {{ tab('/review', 'review', 'Review', 'review') }}
     {{ tab('/tasks', 'tasks', 'Tasks') }}
     {{ tab('/notes', 'notes', 'Notes') }}
-    {{ tab('/map', 'map', 'Map') }}
   </nav>
   <button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>
   <main class="main" id="main" tabindex="-1">

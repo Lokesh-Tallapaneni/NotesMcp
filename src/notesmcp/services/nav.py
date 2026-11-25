@@ -37,6 +37,10 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
     attention = sum(1 for s in sources if s["state"] in {"setup", "failing", "stale"})
     return {
         "inbox": await _inbox_count(agg, start, tomorrow, attention),
+        "review": await agg.cache.count_unreviewed_changes(),
+        "unsorted": await agg.cache.count_item_rows(
+            is_task=True, done=False, no_project=True, has_due=False
+        ),
         "tasks": tasks,
         "notes": notes,
         "today": due_today,
@@ -49,7 +53,10 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
 async def _inbox_count(
     agg: AggregatorService, start: datetime, tomorrow: datetime, sources_attention: int
 ) -> int:
-    """What the Inbox page lists: agent changes, source problems, due items, snooze returns."""
+    """The legacy mixed number (agent changes, source problems, due items, snooze returns).
+
+    The web app now shows ``review`` and ``unsorted`` instead; the Android Inbox still reads this.
+    """
     act_now = await agg.cache.find_item_rows(
         is_task=True, done=False, due_before=tomorrow, limit=NO_LIMIT
     )

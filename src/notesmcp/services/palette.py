@@ -82,6 +82,7 @@ async def palette_entries(svc: WriteService, q: str) -> list[dict[str, str]]:
     scopes = [
         ("today", "Today", "/today"),
         ("inbox", "Inbox", "/inbox"),
+        ("review", "Review", "/review"),
         ("tasks", "Tasks", "/tasks"),
         ("upcoming", "Upcoming", "/upcoming"),
         ("notes", "Notes", "/notes"),

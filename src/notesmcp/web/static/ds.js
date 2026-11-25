@@ -886,7 +886,8 @@
   NM.refreshNav = function () {
     return NM.api("/api/v1/nav/counts")
       .then(function (d) {
-        setCount("inbox", d.inbox);
+        setCount("unsorted", d.unsorted);
+        setCount("review", d.review);
         setCount("tasks", d.tasks);
         setCount("notes", d.notes);
         setCount("today", d.today);

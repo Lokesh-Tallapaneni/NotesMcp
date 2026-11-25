@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -105,9 +105,7 @@ def _inbox_complete_undo(seeded: Seeded, item_id: str) -> dict[str, Any]:
 
 
 async def test_inbox_complete_can_be_undone(seeded: Seeded) -> None:
-    item = await seeded.svc.add_item(
-        title="Inbox B9", is_task=True, due_at=datetime.now(UTC) - timedelta(days=1)
-    )
+    item = await seeded.svc.add_item(title="Inbox B9", is_task=True)
     out = await asyncio.to_thread(
         _in_browser_thread, lambda: _inbox_complete_undo(seeded, str(item.id))
     )

@@ -277,24 +277,6 @@ async def test_projects_and_sources_show_the_designed_columns(seeded: Seeded) ->
     assert out["source_headers"][:4] == ["Source", "State", "Last good sync", "Last attempt"]
 
 
-def _inbox_tabs(seeded: Seeded) -> list[str]:
-    with sync_api.sync_playwright() as pw:
-        browser = _launch(pw)
-        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/inbox")
-        page.get_by_role("tab", name="Sources").wait_for()
-        page.get_by_role("tab", name="Agent changes").click()
-        page.locator("#list .empty").wait_for()
-        out = [t.split("\n")[0] for t in page.locator("#tabs .tab").all_inner_texts()]
-        browser.close()
-    return out
-
-
-async def test_inbox_has_filter_tabs(seeded: Seeded) -> None:
-    tabs = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_tabs(seeded))
-    assert [t.rstrip("0123456789") for t in tabs] == ["All", "Agent changes", "Sources", "Due"]
-
-
 def _archive_bulk_restore(seeded: Seeded) -> dict[str, object]:
     out: dict[str, object] = {}
     hdr = {"X-Requested-With": "NotesMCP"}
@@ -525,9 +507,9 @@ def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
         out["quick_add"] = phone.get_by_role("dialog").first.is_visible()
         phone.keyboard.press("Escape")
         phone.get_by_role("navigation", name="Quick navigation").get_by_role(
-            "link", name="Map"
+            "link", name="Review"
         ).click()
-        phone.wait_for_url("**/map")
+        phone.wait_for_url("**/review")
         out["after_nav"] = phone.url.rsplit("/", 1)[-1]
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         desktop.goto(f"{seeded.base_url}/tasks")
@@ -540,9 +522,9 @@ def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
 
 async def test_phones_get_a_tab_bar_and_add_button_desktops_do_not(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_chrome(seeded))
-    assert out["tabs"] == ["Today", "Inbox", "Tasks", "Notes", "Map"]
+    assert out["tabs"] == ["Today", "Inbox", "Review", "Tasks", "Notes"]
     assert out["current"] == "Tasks" and out["fab"] is True and out["quick_add"] is True
-    assert out["after_nav"] == "map"
+    assert out["after_nav"] == "review"
     assert out["desktop_tabbar"] is False and out["desktop_fab"] is False
 
 
@@ -2337,13 +2319,14 @@ def _inbox_mark_all(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/inbox")
-        page.get_by_role("button", name="Mark all read").wait_for()
-        out["agent_tab"] = page.locator("[data-inbox-tab=agent]").inner_text()
-        page.get_by_role("button", name="Mark all read").click()
-        page.locator(".toast.show", has_text="as kept").wait_for()
-        page.get_by_role("button", name="Mark all read").wait_for(state="hidden")
-        out["after"] = page.locator("[data-inbox-tab=agent]").inner_text()
+        page.goto(f"{seeded.base_url}/review")
+        keep_all = page.locator("#mark-all-read")
+        keep_all.wait_for()
+        out["button"] = keep_all.inner_text()
+        keep_all.click()
+        page.locator(".toast.show", has_text="Kept").wait_for()
+        keep_all.wait_for(state="hidden")
+        out["after"] = page.locator("#sub").inner_text()
         browser.close()
     return out
 
@@ -2358,7 +2341,8 @@ async def test_mark_all_read_keeps_every_pending_agent_change(seeded: Seeded) ->
     pending = await seeded.svc.cache.count_unreviewed_changes()
     assert pending >= 2
     out = await asyncio.to_thread(_in_browser_thread, lambda: _inbox_mark_all(seeded))
-    assert f"{pending}" in str(out["agent_tab"]) and str(out["after"]).strip().endswith("0")
+    assert out["button"] == f"Keep {pending} changes"
+    assert "Nothing to review" in str(out["after"])
     assert await seeded.svc.cache.count_unreviewed_changes() == 0
 
 

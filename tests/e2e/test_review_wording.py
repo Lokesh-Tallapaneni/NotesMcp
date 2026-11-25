@@ -29,7 +29,7 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-        page.goto(f"{seeded.base_url}/inbox")
+        page.goto(f"{seeded.base_url}/review")
         row = page.locator("#list .row", has_text="claude-laptop").first
         expect(row).to_be_visible()
         out["inbox_text"] = page.locator("#list").inner_text()
@@ -41,7 +41,7 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/agents")
         expect(page.locator("#top")).to_contain_text("Review mode")
         out["agents_text"] = page.locator("#top").inner_text()
-        page.goto(f"{seeded.base_url}/inbox")
+        page.goto(f"{seeded.base_url}/review")
         page.locator("#list .row", has_text="claude-laptop").first.get_by_role(
             "button", name="Undo"
         ).click()
