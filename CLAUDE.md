@@ -79,9 +79,11 @@ These apply to every page and screen and to the Android app (`D:\dev\notesmcp-an
 - **A lasting status is a slim one-line chip** (offline, syncing), not a full-width block, and it must not push the page title.
 - **Read-only settings look like information**, never like a selectable control.
 - **Toasts:** web toasts stack up to three because each Undo targets its own item; Android shows one at a time, so the + button must never sit over a toast.
+- **Long content never widens the page.** Rendered markdown uses the shared `.md` class; titles in table cells wrap; `select.field` is capped at 320 px (a percentage does not cap a select).
+- **Projects are named by path** ("Data › API") in every picker (`NM.projectOptions`), since sibling names repeat.
 - **Same event, same words on both surfaces.** When you add or change user-visible wording, change the web helper and the Android string in the same piece of work.
 
-These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_shell_declutter.py` and `tests/web/test_ds_helpers.py` (Node harness); extend those tests when adding a rule, do not just edit this list.
+These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_shell_declutter.py`, `tests/web/test_markdown.py` and `tests/web/test_ds_helpers.py` (Node harness); extend those tests when adding a rule, do not just edit this list.
 
 ## Implementation Approach
 
