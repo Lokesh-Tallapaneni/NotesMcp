@@ -49,8 +49,8 @@ const val ROW_MAX_TAGS = 2
 @Composable
 fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent {
     val statusLabel = stringResource(status.labelRes())
+    val due = dueText()
     val parts = buildList {
-        dueText()?.let(::add)
         projectName?.let(::add)
         if (waitingOn > 0) add(stringResource(R.string.row_waits_on, waitingOn))
         if (holdsUp > 0) add(stringResource(R.string.row_holds_up, holdsUp))
@@ -65,10 +65,11 @@ fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TA
         title = title,
         status = status.toItemStatus(),
         meta = parts,
+        due = due,
         source = source,
         pending = pending,
         done = done,
-        speakable = (listOf(title, statusLabel) + parts).joinToString(", ")
+        speakable = (listOf(title, statusLabel) + listOfNotNull(due) + parts).joinToString(", ")
     )
 }
 

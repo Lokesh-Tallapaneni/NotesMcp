@@ -42,6 +42,8 @@ data class RowContent(
     val title: String,
     val status: ItemStatus,
     val meta: List<String> = emptyList(),
+    /** Due or overdue text, drawn before [meta] and never the part that is cut ("5 days overdue"). */
+    val due: String? = null,
     val source: String? = null,
     val pending: Boolean = false,
     val done: Boolean = false,
@@ -112,18 +114,36 @@ fun ListRow(
                     color = titleColor,
                     maxLines = if (LocalDensity.current.fontScale >= LARGE_FONT_SCALE) LARGE_FONT_TITLE_LINES else 1
                 )
-                if (content.meta.isNotEmpty()) {
-                    AppText(
-                        content.meta.joinToString(META_SEPARATOR),
-                        style = AppTheme.type.caption,
-                        color = colors.ink3,
-                        maxLines = META_MAX_LINES
-                    )
-                }
+                MetaLines(content.due, content.meta, colors.ink3)
             }
             if (content.pending) PendingBadge()
             if (content.source != null && showsSourceTag(LocalSourceCount.current)) SourceTag(content.source)
         }
+    }
+}
+
+/**
+ * The muted line under a title. Normally due and meta share up to two lines with due first; at large font the due
+ * text gets its own line with no limit, so it can never be the part that is cut.
+ */
+@Composable
+private fun MetaLines(due: String?, meta: List<String>, color: Color) {
+    val large = LocalDensity.current.fontScale >= LARGE_FONT_SCALE
+    if (due != null && large) {
+        AppText(due, style = AppTheme.type.caption, color = color)
+        if (meta.isNotEmpty()) {
+            AppText(meta.joinToString(META_SEPARATOR), style = AppTheme.type.caption, color = color, maxLines = 1)
+        }
+        return
+    }
+    val line = listOfNotNull(due) + meta
+    if (line.isNotEmpty()) {
+        AppText(
+            line.joinToString(META_SEPARATOR),
+            style = AppTheme.type.caption,
+            color = color,
+            maxLines = META_MAX_LINES
+        )
     }
 }
 
