@@ -7,8 +7,10 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.lock.BiometricGate
 import app.notesmcp.android.data.repository.Resource
+import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.feature.attachment.AttachmentViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
 import app.notesmcp.android.ui.feature.inbox.InboxActionsViewModel
 import app.notesmcp.android.ui.feature.item.ItemActionsViewModel
@@ -69,6 +71,11 @@ fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
 /** Search as a screen: it also keeps recent searches on this phone. */
 fun AppContainer.searchScreenFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { SearchViewModel(searchRepository, settings.recentSearches, settings::setRecentSearches) }
+}
+
+/** The viewer for one attachment: cached copy or download, previews read on the default dispatcher. */
+fun AppContainer.attachmentFactory(attachment: ItemAttachment): ViewModelProvider.Factory = viewModelFactory {
+    initializer { AttachmentViewModel(attachment, attachmentFiles::get, dispatchers.default) }
 }
 
 fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {

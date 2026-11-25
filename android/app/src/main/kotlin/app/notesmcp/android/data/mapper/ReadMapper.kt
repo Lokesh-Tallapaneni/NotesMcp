@@ -297,4 +297,4 @@ fun CommentsDto.toComments(): List<ItemComment> =
 fun HistoryDto.toChanges(): List<ChangeInfo> = changes.map { ChangeInfo(it.op, it.actor, it.at) }
 
 fun AttachmentsDto.toAttachments(): List<ItemAttachment> =
-    attachments.map { ItemAttachment(it.id, it.fileName, it.sizeBytes) }
+    attachments.map { ItemAttachment(it.id, it.fileName, it.sizeBytes, it.mimeType) }

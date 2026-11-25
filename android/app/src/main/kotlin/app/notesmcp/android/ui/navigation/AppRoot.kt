@@ -35,6 +35,7 @@ import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.data.repository.mapValue
 import app.notesmcp.android.data.repository.withQueuedChanges
 import app.notesmcp.android.di.AppContainer
+import app.notesmcp.android.di.attachmentFactory
 import app.notesmcp.android.di.batchActionsFactory
 import app.notesmcp.android.di.catalogActionsFactory
 import app.notesmcp.android.di.connectFactory
@@ -51,6 +52,7 @@ import app.notesmcp.android.di.tasksFactory
 import app.notesmcp.android.di.todayFactory
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.InboxContent
+import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.model.SourceSummary
@@ -67,6 +69,7 @@ import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
+import app.notesmcp.android.ui.feature.attachment.AttachmentRoute
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
 import app.notesmcp.android.ui.feature.connect.ConnectUiEvent
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
@@ -384,7 +387,16 @@ private fun DetailScreen(
                 clock = { container.serverClock() },
                 onBack = onBack,
                 onOpenItem = { onOpen(DetailRoute.Item(it)) },
-                onOpenProject = { onOpen(DetailRoute.Project(it)) }
+                onOpenProject = { onOpen(DetailRoute.Project(it)) },
+                onOpenAttachment = { onOpen(DetailRoute.Attachment(it.id, it.name, it.mimeType, it.sizeBytes)) }
+            )
+        }
+        is DetailRoute.Attachment -> {
+            val file = ItemAttachment(route.id, route.name, route.sizeBytes, route.mimeType)
+            AttachmentRoute(
+                viewModel(key = "attachment:$scope:${route.id}", factory = container.attachmentFactory(file)),
+                container.dispatchers.default,
+                onBack
             )
         }
         is DetailRoute.Project -> ProjectRoute(

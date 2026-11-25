@@ -47,6 +47,9 @@ sealed interface AppError {
     /** 429: wait [retryAfterSeconds] before trying again. */
     data class RateLimited(val retryAfterSeconds: Long) : AppError
 
+    /** A file is larger than the server accepts ([limitBytes]), so it was not sent or kept. */
+    data class TooLarge(val limitBytes: Long) : AppError
+
     /** The response was not the shape the app expects. */
     data class BadResponse(val detail: String) : AppError
 

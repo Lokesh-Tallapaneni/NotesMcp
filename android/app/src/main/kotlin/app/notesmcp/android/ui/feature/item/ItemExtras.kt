@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -28,6 +31,7 @@ import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
@@ -60,7 +64,12 @@ class ItemExtras(
 class RelationEdits(val removeLink: (String) -> Unit, val removeWait: (String) -> Unit, val removeTag: (String) -> Unit)
 
 /** The files on the item and what attaching or deleting one does. */
-class AttachmentEdits(val list: List<ItemAttachment>, val onAttach: () -> Unit, val onDelete: (String) -> Unit)
+class AttachmentEdits(
+    val list: List<ItemAttachment>,
+    val onAttach: () -> Unit,
+    val onDelete: (String) -> Unit,
+    val onOpen: (ItemAttachment) -> Unit = {}
+)
 
 fun LazyListScope.historySection(history: List<ChangeInfo>) {
     if (history.isEmpty()) return
@@ -126,26 +135,44 @@ fun LazyListScope.attachmentsSection(extras: ItemExtras) {
     }
 }
 
+/** Tap the file to open it in the viewer; Remove asks first, naming the file. */
 @Composable
 private fun AttachmentRow(file: ItemAttachment, extras: ItemExtras) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.lg), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            AppText(file.name)
-            val kb = (file.sizeBytes / BYTES_PER_KB).coerceAtLeast(1).toInt()
-            AppText(
-                stringResource(R.string.attachment_size_kb, kb),
-                style = AppTheme.type.caption,
-                color = AppTheme.colors.ink3
-            )
-        }
+    var confirming by rememberSaveable(file.id) { mutableStateOf(false) }
+    val kb = (file.sizeBytes / BYTES_PER_KB).coerceAtLeast(1).toInt()
+    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+        ListRow(
+            RowContent(
+                file.name,
+                ItemStatus.NOTE,
+                listOf(stringResource(R.string.attachment_size_kb, kb)),
+                iconRes = R.drawable.ic_note
+            ),
+            { extras.files.onOpen(file) },
+            Modifier.weight(1f)
+        )
         Guarded(extras.canEdit, extras.onExplain) {
             AppButton(
                 stringResource(R.string.action_remove),
-                { extras.files.onDelete(file.id) },
+                { confirming = true },
                 style = ButtonStyle.QUIET,
                 enabled = extras.canEdit
             )
         }
+    }
+    if (confirming) {
+        ConfirmDialog(
+            title = stringResource(R.string.attachment_delete_title),
+            message = stringResource(R.string.attachment_delete_message, file.name),
+            confirmLabel = stringResource(R.string.action_remove),
+            onConfirm = {
+                confirming = false
+                extras.files.onDelete(file.id)
+            },
+            onDismiss = { confirming = false },
+            cancelLabel = stringResource(R.string.action_cancel),
+            danger = true
+        )
     }
 }
 

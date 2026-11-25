@@ -7,6 +7,7 @@ import app.notesmcp.android.core.connectivity.AndroidNetworkWatcher
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.connectivity.ConnectivityMonitor
 import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
+import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
 import app.notesmcp.android.core.lock.AppLock
 import app.notesmcp.android.core.secure.AndroidSecureStore
@@ -32,6 +33,7 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.RateGate
 import app.notesmcp.android.data.remote.createHttpClient
+import app.notesmcp.android.data.repository.AttachmentFiles
 import app.notesmcp.android.data.repository.BatchEditor
 import app.notesmcp.android.data.repository.CandidateApiFactory
 import app.notesmcp.android.data.repository.CatalogEditor
@@ -63,6 +65,7 @@ import app.notesmcp.android.domain.edit.touchesComments
 import app.notesmcp.android.domain.edit.touchesNotes
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.widget.TodayWidget
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,7 +84,8 @@ import kotlinx.coroutines.withContext
 class AppContainer(context: Context) {
     private val appContext: Context = context.applicationContext
 
-    private val dispatchers = DefaultAppDispatchers
+    /** The app's coroutine dispatchers, injected wherever work must leave the main thread. */
+    val dispatchers: AppDispatchers = DefaultAppDispatchers
     val clock: AppClock = SystemAppClock
     private val appScope = CoroutineScope(SupervisorJob() + dispatchers.default)
 
@@ -112,7 +116,17 @@ class AppContainer(context: Context) {
     )
     val connectivityMonitor: ConnectivityMonitor get() = connectivity
 
-    private val wiper = LocalDataWiper { withContext(dispatchers.io) { database.clearAllTables() } }
+    /** Downloaded attachments, in the cache folder so the system can reclaim them; wiped on sign-out. */
+    val attachmentFiles: AttachmentFiles by lazy {
+        AttachmentFiles(notesApi, connectivity, File(appContext.cacheDir, ATTACHMENT_CACHE))
+    }
+
+    private val wiper = LocalDataWiper {
+        withContext(dispatchers.io) {
+            database.clearAllTables()
+            attachmentFiles.clear()
+        }
+    }
 
     /** Reads the stored session on creation, so touch it only after [ready]. */
     val sessionRepository: SessionRepository by lazy {
@@ -369,3 +383,6 @@ class AppContainer(context: Context) {
         mutableReady.first { it }
     }
 }
+
+/** Folder under the cache directory for downloaded attachments (also named in res/xml/attachment_paths.xml). */
+const val ATTACHMENT_CACHE = "attachments"

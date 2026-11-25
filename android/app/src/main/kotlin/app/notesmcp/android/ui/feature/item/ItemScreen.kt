@@ -83,6 +83,7 @@ fun ItemRoute(
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
     onOpenProject: (String) -> Unit,
+    onOpenAttachment: (ItemAttachment) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val actionState by actions.state.collectAsStateWithLifecycle()
@@ -136,7 +137,8 @@ fun ItemRoute(
         files = AttachmentEdits(
             list = (attachmentState as? ResourceState.Content)?.value.orEmpty(),
             onAttach = { picker.launch("*/*") },
-            onDelete = { actions.onEvent(ItemActionsEvent.Run(ItemAction.DeleteAttachment(it))) }
+            onDelete = { actions.onEvent(ItemActionsEvent.Run(ItemAction.DeleteAttachment(it))) },
+            onOpen = onOpenAttachment
         )
     )
     Box(modifier) {

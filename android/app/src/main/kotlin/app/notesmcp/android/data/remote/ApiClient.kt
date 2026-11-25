@@ -6,7 +6,10 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.time.ServerTimeClock
 import app.notesmcp.android.core.time.SystemAppClock
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -25,6 +28,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
 private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+private const val DOWNLOAD_BUFFER = 64 * 1024
 
 /** Where the server is and which key to send. Read on every call so a new connection takes effect at once. */
 interface Connection {
@@ -74,6 +78,66 @@ class ApiClient(
 
     suspend fun <T> delete(path: String, strategy: DeserializationStrategy<T>): AppResult<T> =
         execute(strategy) { base -> Request.Builder().url(url(base, path, emptyMap())).delete().auth(true).build() }
+
+    /**
+     * Streams [path] into [target] with the key in the header (never in the URL), reporting bytes so far and the
+     * total when known. More than [maxBytes] is refused as [AppError.TooLarge]; a partial file is always removed.
+     */
+    suspend fun download(
+        path: String,
+        target: File,
+        maxBytes: Long,
+        onProgress: (read: Long, total: Long?) -> Unit
+    ): AppResult<Unit> = withContext(dispatchers.io) {
+        val base = connection.baseUrl()?.toHttpUrlOrNull()
+            ?: return@withContext AppResult.Failure(AppError.BadResponse("no server address"))
+        val request = Request.Builder().url(url(base, path, emptyMap())).get().auth(true).build()
+        val result = try {
+            http.newCall(request).await().use { response -> save(response, target, maxBytes, onProgress) }
+        } catch (e: IOException) {
+            AppResult.Failure(ErrorMapper.fromException(e))
+        }
+        if (result is AppResult.Failure) target.delete()
+        observe(result, exemptFromLimit = false)
+        result
+    }
+
+    private fun save(
+        response: Response,
+        target: File,
+        maxBytes: Long,
+        onProgress: (Long, Long?) -> Unit
+    ): AppResult<Unit> {
+        if (!response.isSuccessful) {
+            val text = response.body?.string().orEmpty()
+            return AppResult.Failure(ErrorMapper.fromResponse(response.code, text, response.header("Retry-After")))
+        }
+        val body = response.body ?: return AppResult.Failure(AppError.BadResponse("empty file"))
+        val total = body.contentLength().takeIf { it >= 0 }
+        val fits = (total == null || total <= maxBytes) &&
+            body.byteStream().use { copyLimited(it, target, maxBytes) { read -> onProgress(read, total) } }
+        return if (fits) AppResult.Success(Unit) else AppResult.Failure(AppError.TooLarge(maxBytes))
+    }
+
+    /** Copies at most [maxBytes] into [target]; false (and a partial file) when the stream is longer. */
+    private fun copyLimited(input: InputStream, target: File, maxBytes: Long, onRead: (Long) -> Unit): Boolean {
+        target.parentFile?.mkdirs()
+        return target.outputStream().use { output -> pump(input, output, maxBytes, onRead) }
+    }
+
+    private fun pump(input: InputStream, output: OutputStream, maxBytes: Long, onRead: (Long) -> Unit): Boolean {
+        val buffer = ByteArray(DOWNLOAD_BUFFER)
+        var read = 0L
+        var count = input.read(buffer)
+        while (count >= 0) {
+            read += count
+            if (read > maxBytes) return false
+            output.write(buffer, 0, count)
+            onRead(read)
+            count = input.read(buffer)
+        }
+        return true
+    }
 
     private fun Request.Builder.auth(authenticated: Boolean): Request.Builder {
         val key = connection.apiKey()

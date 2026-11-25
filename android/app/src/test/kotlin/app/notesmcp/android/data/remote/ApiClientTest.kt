@@ -6,6 +6,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.core.result.getOrNull
 import app.notesmcp.android.core.time.ServerTimeClock
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -152,5 +154,39 @@ class ApiClientTest {
         enqueue(200, """{"status":"ok"}""")
         timed.health()
         assertEquals(Instant.parse("2026-11-24T10:00:00Z"), serverTime.now())
+    }
+
+    @Test
+    fun `an attachment downloads into the target with the key only in the header`() = runTest {
+        enqueue(200, "hello file")
+        val target = File.createTempFile("att", ".bin").apply { delete() }
+        val seen = mutableListOf<Long>()
+        val result = api.downloadAttachment("a1", target, 1_000) { read, _ -> seen += read }
+        assertEquals(AppResult.Success(Unit), result)
+        assertEquals("hello file", target.readText())
+        assertEquals(10L, seen.last())
+        val request = server.takeRequest()
+        assertEquals("/api/v1/attachments/a1/file", request.path)
+        assertEquals("Bearer nmcp_abc.secret", request.getHeader("Authorization"))
+        assertFalse(request.path.orEmpty().contains("nmcp_"))
+        target.delete()
+    }
+
+    @Test
+    fun `a file over the limit is refused and nothing partial is left`() = runTest {
+        enqueue(200, "x".repeat(2_000))
+        val target = File.createTempFile("att", ".bin").apply { delete() }
+        val result = api.downloadAttachment("a1", target, 1_000) { _, _ -> }
+        assertEquals(AppResult.Failure(AppError.TooLarge(1_000)), result)
+        assertFalse(target.exists())
+    }
+
+    @Test
+    fun `a missing attachment is an error and leaves no file`() = runTest {
+        enqueue(404, """{"code":"not_found","message":"no attachment"}""")
+        val target = File.createTempFile("att", ".bin").apply { delete() }
+        val result = api.downloadAttachment("gone", target, 1_000) { _, _ -> }
+        assertTrue(result is AppResult.Failure)
+        assertFalse(target.exists())
     }
 }

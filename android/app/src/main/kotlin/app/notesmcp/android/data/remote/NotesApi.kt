@@ -299,6 +299,14 @@ class NotesApi(private val client: ApiClient) {
         AttachmentUploadDto(fileName, contentBase64)
     )
 
+    /** The attachment's bytes into [target], at most [maxBytes]; see [ApiClient.download]. */
+    suspend fun downloadAttachment(
+        id: String,
+        target: java.io.File,
+        maxBytes: Long,
+        onProgress: (Long, Long?) -> Unit
+    ): AppResult<Unit> = client.download("api/v1/attachments/$id/file", target, maxBytes, onProgress)
+
     suspend fun deleteAttachment(id: String): AppResult<Unit> =
         client.delete("api/v1/attachments/$id", JsonElement.serializer()).map { }
 

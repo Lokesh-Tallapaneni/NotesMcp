@@ -42,6 +42,7 @@ fun AppError.message(): String = when (this) {
     is AppError.Forbidden -> stringResource(R.string.error_forbidden, neededScope)
     is AppError.RateLimited -> stringResource(R.string.error_rate_limited, retryAfterSeconds.toInt())
     is AppError.BadResponse -> stringResource(R.string.error_bad_response)
+    is AppError.TooLarge -> stringResource(R.string.error_too_large, (limitBytes / BYTES_PER_MIB).toInt())
     is AppError.Conflict -> stringResource(R.string.error_conflict)
     is AppError.Blocked -> pluralStringResource(R.plurals.error_blocked, blockerCount, blockerCount)
     AppError.Cycle -> stringResource(R.string.error_cycle)
@@ -131,3 +132,5 @@ private const val LOADING_ROWS = 6
 private val SKELETON_ICON = Spacing.xl - Spacing.xs
 private val SKELETON_TITLE = Spacing.lg
 private val SKELETON_META = Spacing.md
+
+private const val BYTES_PER_MIB = 1024 * 1024

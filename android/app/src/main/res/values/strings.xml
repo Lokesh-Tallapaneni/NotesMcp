@@ -85,6 +85,7 @@
     <string name="error_forbidden">This key is not allowed to do that. It needs %1$s access; sign in with a key that has it.</string>
     <string name="error_rate_limited">Too many requests. Try again in %1$d s.</string>
     <string name="error_bad_response">The server sent something the app doesn\'t understand. It may need an update, or this may not be a NotesMCP address.</string>
+    <string name="error_too_large">The file is larger than the server accepts (%1$d MB).</string>
     <string name="error_unknown">Something went wrong. Try again.</string>
     <string name="action_try_again">Try again</string>
 
@@ -581,6 +582,19 @@
     <string name="item_attachments">Attachments</string>
     <string name="item_add_attachment">Attach a file</string>
     <string name="attachment_size_kb">%1$d KB</string>
+    <string name="attachment_downloading">Downloading…</string>
+    <string name="attachment_open_with">Open with</string>
+    <string name="attachment_share">Share</string>
+    <string name="attachment_text_cut">Showing the first 256 KB. Use Open with for the whole file.</string>
+    <string name="attachment_markup_as_text">Shown as text. Web pages and SVG files are never run in the app; use Open with to view them in another app.</string>
+    <string name="attachment_no_preview">No preview for this kind of file.</string>
+    <string name="attachment_unreadable_preview">This file could not be read for a preview.</string>
+    <string name="attachment_open_with_hint">Use Open with to view it in another app, or Share to send it.</string>
+    <string name="attachment_image_description">Attached image. Pinch to zoom.</string>
+    <string name="attachment_pdf_page">Page %1$d of %2$d</string>
+    <string name="attachment_no_app">No app on this phone can open this file.</string>
+    <string name="attachment_delete_title">Remove this attachment?</string>
+    <string name="attachment_delete_message">"%1$s" is removed from the item on every device.</string>
     <string name="attachment_too_big">That file is larger than 5 MB.</string>
     <string name="attachment_unreadable">That file could not be read.</string>
     <string name="a11y_working">Working</string>
