@@ -229,3 +229,29 @@ async def test_s08_a_conflict_on_a_field_edit_stays_inline(seeded: Seeded) -> No
         _in_browser_thread, lambda: _conflict_on_title(seeded, str(item.id))
     )
     assert "Someone changed this item" in shown
+
+
+def _read_controls_offline(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.locator("#filter").wait_for()
+        ctx.set_offline(True)
+        page.locator("#filter").fill("Offline S10")
+        out["filter_value"] = page.locator("#filter").input_value()
+        out["filter_enabled"] = page.locator("#filter").is_enabled()
+        out["nav_links_enabled"] = all(
+            link.get_attribute("aria-disabled") != "true" for link in page.locator("nav a").all()
+        )
+        browser.close()
+    return out
+
+
+async def test_s10_filters_and_links_stay_usable_offline(seeded: Seeded) -> None:
+    await seeded.svc.add_item(title="Offline S10", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _read_controls_offline(seeded))
+    assert out["filter_enabled"] and out["filter_value"] == "Offline S10"
+    assert out["nav_links_enabled"]
