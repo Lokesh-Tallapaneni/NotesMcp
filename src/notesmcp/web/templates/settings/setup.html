@@ -13,6 +13,10 @@
   <input class="field" id="password" type="password" name="password" autocomplete="new-password" minlength="10" autofocus required>
   <label class="meta" for="confirm">Repeat the password</label>
   <input class="field" id="confirm" type="password" name="confirm" autocomplete="new-password" required>
+  <fieldset style="border:0;padding:0;margin:12px 0 0;display:grid;gap:6px"><legend class="meta" style="padding:0">Who can open NotesMCP?</legend>
+    <label style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="gate" value="signed-in" checked style="margin-top:3px"><span><b>Only me, with this password</b> (recommended)<br><span class="meta">Every page asks you to sign in, also on this computer.</span></span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="gate" value="this-computer" style="margin-top:3px"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here; Settings still ask. You can change this later in Settings.</span></span></label>
+  </fieldset>
   {% if error %}<p class="due-over" role="alert" style="margin:6px 0 0">{{ error }}</p>{% endif %}
   <button class="btn primary" type="submit">Set password and continue</button>
 </form>

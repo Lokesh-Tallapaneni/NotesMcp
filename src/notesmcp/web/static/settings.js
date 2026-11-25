@@ -37,7 +37,7 @@
   var STATE = { env: "set by environment", saved: "saved", unset: "not set" };
   function sources() {
     return NM.api("/api/v1/settings/sources").then(function (d) {
-      if (d.locked) pane.innerHTML = '<div class="panel" style="padding:16px"><b>Credential store locked.</b><p class="muted">Set NOTESMCP_MASTER_KEY and restart to save credentials.</p></div>';
+      if (d.locked) pane.innerHTML = '<div class="panel" style="padding:16px" role="alert"><b>Your source credentials are locked.</b><p class="muted" style="margin:6px 0">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. The key is read when NotesMCP starts, from the NOTESMCP_MASTER_KEY setting or the master.key file.</p><ol style="margin:6px 0 0;padding-left:20px"><li>Put the master key where NotesMCP can read it (see <a class="link" href="/settings?tab=master">Master key</a> for where it looks).</li><li>Restart NotesMCP.</li><li>Come back here to connect your sources: the forms below turn on.</li></ol></div>';
       else pane.innerHTML = "";
       pane.innerHTML += d.sources.map(function (s) {
         var editable = s.fields.length > 0;
@@ -55,11 +55,16 @@
   function access() {
     return Promise.all([NM.api("/api/v1/settings/security"), NM.api("/api/v1/settings/sign-in-password")]).then(function (r) {
       var c = r[0], pw = r[1];
+      var gated = c.require_master_key_for_dashboard;
       pane.innerHTML = '<form id="access-form" class="panel" style="padding:16px">' +
-        field("Allowed origins (one per line)", '<textarea class="field" name="origins" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_origins.join("\n")) + "</textarea>", "Browser origins allowed to call the API. Empty allows same-origin only.") +
-        field("Allowed IPs or CIDRs (one per line)", '<textarea class="field" name="ips" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_ips.join("\n")) + "</textarea>", "Empty allows every address.") +
-        '<label style="display:flex;gap:8px;margin-bottom:8px"><input type="checkbox" name="master"' + (c.require_master_key_for_dashboard ? " checked" : "") + "> Require the master key to open the dashboard</label>" +
-        '<label style="display:flex;gap:8px;margin-bottom:12px"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> Trust X-Forwarded-For from a proxy on this machine</label>" +
+        '<fieldset style="border:0;padding:0;margin:0 0 16px;display:grid;gap:8px"><legend style="padding:0;margin-bottom:6px;font-weight:600">Who can open NotesMCP?</legend>' +
+        '<label class="panel kind-card" style="display:flex;gap:10px;align-items:flex-start;padding:12px;cursor:pointer"><input type="radio" name="gate" value="signed-in"' + (gated ? " checked" : "") + ' style="margin-top:3px"><span><b>Only people who are signed in</b><br><span class="meta">Everything asks for your password, also on this computer.</span></span></label>' +
+        '<label class="panel kind-card" style="display:flex;gap:10px;align-items:flex-start;padding:12px;cursor:pointer"><input type="radio" name="gate" value="this-computer"' + (gated ? "" : " checked") + ' style="margin-top:3px"><span><b>Anyone on this computer</b><br><span class="meta">Pages open without signing in here. Settings always ask, and other computers always need a key or a sign-in.</span></span></label></fieldset>' +
+        '<details style="margin-bottom:16px"><summary style="cursor:pointer;font-weight:500">Advanced: limit by website or address</summary><div style="margin-top:12px">' +
+        field("Websites allowed to use the API (one per line)", '<textarea class="field" name="origins" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_origins.join("\n")) + "</textarea>", "Technical name: CORS origins. Leave empty to allow only pages served by NotesMCP itself.") +
+        field("Only these computers (one per line)", '<textarea class="field" name="ips" rows="3" style="height:auto;padding:8px 10px">' + NM.esc(c.allowed_ips.join("\n")) + "</textarea>", "Technical name: IP addresses or CIDR ranges. Leave empty to allow every address.") +
+        '<label style="display:flex;gap:8px;margin-bottom:4px"><input type="checkbox" name="proxy"' + (c.trust_proxy_headers ? " checked" : "") + "> I run NotesMCP behind a proxy on this computer</label>" +
+        '<span class="meta">Technical name: trust X-Forwarded-For. Turn it on only if a proxy you control forwards the real visitor address.</span></div></details>' +
         '<button class="btn primary" type="submit">Save</button></form>' +
         '<div class="panel" style="padding:16px;margin-top:12px"><b>Signed-in browsers</b><p class="meta" style="margin:6px 0 12px">Signs out every browser signed in with the master key, this one included. Use it after losing a device. The Sign out link in the sidebar ends only this browser. API keys are not affected.</p><button type="button" class="btn danger" data-sign-out-all>Sign out everywhere</button></div>' +
         '<form id="password-form" class="panel" style="padding:16px;margin-top:12px"><b>Sign-in password</b>' +
@@ -83,8 +88,8 @@
     $("revoke-type").focus();
   }
   var KIND_CHOICES = [
-    ["agent", "Agent", "an AI tool; its changes wait for your review"],
-    ["person", "Person", "an app you use yourself, like your phone; changes apply directly"]
+    ["agent", "An AI tool", "Claude or another agent. Its changes are applied and shown for you to Keep or Undo."],
+    ["person", "An app I use myself", "Like your phone. Its changes apply directly and count as yours."]
   ];
   function keys() {
     return NM.api("/api/v1/settings/api-keys").then(function (d) {
@@ -93,13 +98,13 @@
       html += '<form id="mint-form" class="panel" style="padding:16px;margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap;align-items:end">' +
         '<label style="display:grid;gap:4px">Label<input class="field" name="label" autocomplete="off"></label>' +
         '<label style="display:grid;gap:4px">Scope<select class="field" name="scope"><option value="read">read</option><option value="write" selected>write</option><option value="admin">admin</option></select></label>' +
-        '<label style="display:grid;gap:4px">Expires in (days)<input class="field" name="days" type="number" min="1" style="width:110px"></label>' +
-        '<fieldset id="mint-kind" style="border:0;padding:0;margin:0;display:grid;gap:2px;flex-basis:100%"><legend style="padding:0;margin-bottom:2px">Kind</legend>' +
-        KIND_CHOICES.map(function (c) { return '<label style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + "><span><b>" + c[1] + "</b>: " + c[2] + "</span></label>"; }).join("") +
+        '<label style="display:grid;gap:4px">Expires<select class="field" name="days"><option value="">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In a year</option></select></label>' +
+        '<fieldset id="mint-kind" style="border:0;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;flex-basis:100%"><legend style="padding:0;margin-bottom:6px">What is it for?</legend>' +
+        KIND_CHOICES.map(function (c) { return '<label class="panel kind-card" style="display:flex;gap:10px;align-items:flex-start;padding:12px;cursor:pointer"><input type="radio" name="kind" value="' + c[0] + '"' + (c[0] === "agent" ? " checked" : "") + ' style="margin-top:3px"><span><b>' + c[1] + '</b><br><span class="meta">' + c[2] + "</span></span></label>"; }).join("") +
         '</fieldset><button class="btn primary" type="submit">Create key</button></form>';
       html += d.keys.length ? '<div class="panel" style="overflow-x:auto"><table class="grid"><thead><tr><th>Key</th><th>Scope</th><th>Kind</th><th>Last used</th><th>Expires</th><th></th></tr></thead><tbody>' + d.keys.map(function (k) {
         var dead = k.revoked_at || k.expired;
-        return "<tr" + (dead ? ' style="opacity:.55"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person" : "Agent") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? NM.esc(NM.day(k.expires_at)) : "never") + '</td><td style="text-align:right">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
+        return "<tr" + (dead ? ' style="opacity:.55"' : "") + "><td>" + NM.esc(k.label) + ' <span class="mono muted">' + NM.esc(k.prefix) + "</span></td><td>" + NM.esc(k.scope) + "</td><td>" + (k.kind === "person" ? "Person app" : "AI tool") + "</td><td>" + (k.last_used_at ? NM.esc(NM.ago(k.last_used_at)) : '<span class="muted">never</span>') + "</td><td>" + (k.revoked_at ? "revoked" : k.expires_at ? '<span title="' + NM.esc(NM.day(k.expires_at)) + '">' + NM.esc(NM.until(k.expires_at)) + "</span>" : "never") + '</td><td style="text-align:right">' + (dead ? "" : '<button class="btn quiet" data-revoke="' + NM.esc(k.prefix) + '" data-label="' + NM.esc(k.label) + '">Revoke</button>') + "</td></tr>";
       }).join("") + "</tbody></table></div>" : '<div class="empty">No keys yet.</div>';
       pane.innerHTML = html;
     }).catch(fail);
@@ -214,7 +219,7 @@
       NM.api("/api/v1/settings/sources/" + name, { body: { values: values } }).then(function (r) { say(name + " connected (" + r.latency_ms + " ms). Source rebuilt."); NM.refreshNav(); return sources(); }).catch(fail);
     } else if (f.id === "access-form") {
       var lines = function (v) { return v.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); };
-      NM.api("/api/v1/settings/security", { method: "PUT", body: { allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.master.checked, trust_proxy_headers: f.elements.proxy.checked } }).then(function () { say("Saved."); }).catch(fail);
+      NM.api("/api/v1/settings/security", { method: "PUT", body: { allowed_origins: lines(f.elements.origins.value), allowed_ips: lines(f.elements.ips.value), require_master_key_for_dashboard: f.elements.gate.value === "signed-in", trust_proxy_headers: f.elements.proxy.checked } }).then(function () { say("Saved."); }).catch(fail);
     } else if (f.id === "mint-form") {
       var days = f.elements.days.value ? parseInt(f.elements.days.value, 10) : null;
       NM.api("/api/v1/settings/api-keys", { body: { label: f.elements.label.value, scope: f.elements.scope.value, kind: f.elements.kind.value, expires_days: days } }).then(function (m) { minted = m; return keys(); }).then(function () { minted = null; }).catch(fail);

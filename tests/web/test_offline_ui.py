@@ -254,3 +254,12 @@ return [first, again, updated, noNotes];
 def test_c6_one_label_per_platform(nav: str, mac: bool) -> None:
     out = run(f"var nav = {nav}; return [NM.isMac(nav), NM.keyLabel('K', nav)];")
     assert out == [mac, "⌘K" if mac else "Ctrl K"]
+
+
+def test_c7_an_expiry_reads_as_time_until_it_happens() -> None:
+    out = run("""
+var h = 3600 * 1000, d = 24 * h, now = Date.now();
+return [NM.until(null), NM.until(new Date(now - h).toISOString()), NM.until(new Date(now + 30 * 60 * 1000 + 5000).toISOString()),
+        NM.until(new Date(now + 5 * h + 5000).toISOString()), NM.until(new Date(now + 1 * d + 5000).toISOString()), NM.until(new Date(now + 29 * d + 5000).toISOString())];
+""")
+    assert out == ["", "expired", "in 30 min", "in 5 h", "in 1 day", "in 29 days"]

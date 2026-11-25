@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Settings sections are a left nav on wide screens and stay usable on narrow ones."""
 
 from __future__ import annotations
@@ -104,7 +105,7 @@ def _kind_selector(server: Server) -> dict[str, object]:
             "Math.min(...[...document.querySelectorAll('#mint-kind, #mint-kind *')]"
             ".map(e => parseFloat(getComputedStyle(e).fontSize)))"
         )
-        page.get_by_label("Person: an app you use yourself", exact=False).check()
+        page.get_by_label("An app I use myself", exact=False).check()
         page.fill("#mint-form input[name=label]", "my-phone")
         page.get_by_role("button", name="Create key").click()
         row = page.locator("tr", has_text="my-phone")
@@ -123,11 +124,11 @@ async def test_the_keys_tab_mints_a_person_key_from_the_kind_choice(
 ) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _kind_selector(locked))
     assert out["choices"] == [
-        "Agent: an AI tool; its changes wait for your review",
-        "Person: an app you use yourself, like your phone; changes apply directly",
+        "An AI tool\nClaude or another agent. Its changes are applied and shown for you to Keep or Undo.",
+        "An app I use myself\nLike your phone. Its changes apply directly and count as yours.",
     ]
     assert out["default"] == "agent" and float(str(out["smallest_px"])) >= 12
-    assert out["row_kind"] == "Person" and out["api_kind"] == "person"
+    assert out["row_kind"] == "Person app" and out["api_kind"] == "person"
 
 
 def _data_pane(server: Server) -> dict[str, object]:

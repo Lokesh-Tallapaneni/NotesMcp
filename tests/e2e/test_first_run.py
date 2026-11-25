@@ -22,7 +22,8 @@ MINE = "first-run-password-1"
 
 
 @pytest.fixture
-async def fresh() -> AsyncIterator[tuple[str, str]]:
+async def fresh(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[tuple[str, str]]:
+    monkeypatch.setenv("NOTESMCP_MASTER_KEY", "first-run-test-master-key")
     svc = await _build_aggregator()
     app = create_app(service=svc)
     async with LiveServer(app) as live:

@@ -157,3 +157,38 @@ def test_s05_the_startup_log_names_ready_sources_and_those_that_need_setup(
     record = next(r for r in caplog.records if r.getMessage() == "opened aggregator")
     assert record.sources == ["local"] and record.needs_setup == ["github"]  # type: ignore[attr-defined]
     asyncio.run(service.cache.close())
+
+
+@pytest.mark.parametrize(
+    ("gate", "expected"), [("signed-in", True), ("this-computer", False), (None, True)]
+)
+def test_c7_setup_records_who_can_open_notesmcp(
+    monkeypatch: pytest.MonkeyPatch, gate: str | None, expected: bool
+) -> None:
+    app, _svc, token = _app(monkeypatch)
+    body = {"token": token, "password": GOOD, "confirm": GOOD}
+    if gate:
+        body["gate"] = gate
+    TestClient(app).post("/setup", data=body)
+    snapshot = asyncio.run(app.state.app_settings_store.snapshot())
+    assert snapshot.require_master_key_for_dashboard is expected
+
+
+def test_c7_the_setup_page_offers_the_choice_with_the_safe_one_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, _svc, token = _app(monkeypatch)
+    page = TestClient(app).get(f"/setup?token={token}").text
+    assert page.index("Only me, with this password") < page.index("Anyone on this computer")
+    assert 'value="signed-in" checked' in page
+
+
+def test_c7_setup_refuses_when_there_is_no_master_key_to_sign_with(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, _svc, token = _app(monkeypatch)
+    monkeypatch.delenv("NOTESMCP_MASTER_KEY", raising=False)
+    app.state.master_key = None
+    r = TestClient(app).post("/setup", data={"token": token, "password": GOOD, "confirm": GOOD})
+    assert r.status_code == 500 and "no master key" in r.text
+    assert asyncio.run(app.state.app_settings_store.password_hash()) is None

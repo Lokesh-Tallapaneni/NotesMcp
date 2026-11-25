@@ -142,8 +142,8 @@ def _locked_view(server: Server) -> str:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         _sign_in(page, server)
-        page.get_by_text("Credential store locked").wait_for()
-        text = page.locator(".empty").inner_text()
+        page.get_by_text("Your source credentials are locked").wait_for()
+        text = page.locator("#locked-note").inner_text()
         has_connect = page.locator("[data-pick]").count()
         browser.close()
     return f"{text}|{has_connect}"
@@ -151,7 +151,7 @@ def _locked_view(server: Server) -> str:
 
 async def test_a_locked_credential_store_offers_no_connect_buttons(locked: Server) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _locked_view(locked))
-    assert "Credential store locked" in out and out.endswith("|0")
+    assert "Your source credentials are locked" in out and out.endswith("|0")
 
 
 @pytest.mark.parametrize("unlocked", ["running"], indirect=True)

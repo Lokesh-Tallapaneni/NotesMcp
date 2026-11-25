@@ -480,6 +480,16 @@
     if (s < 86400) return Math.floor(s / 3600) + " h ago";
     return Math.floor(s / 86400) + " d ago";
   };
+  /* The time until a moment, for an expiry: "in 29 days", or "expired". */
+  NM.until = function (iso) {
+    if (!iso) return "";
+    var s = (new Date(iso).getTime() - Date.now()) / 1000;
+    if (s <= 0) return "expired";
+    if (s < 3600) return "in " + Math.max(1, Math.floor(s / 60)) + " min";
+    if (s < 86400) return "in " + Math.floor(s / 3600) + " h";
+    var d = Math.floor(s / 86400);
+    return "in " + d + (d === 1 ? " day" : " days");
+  };
   NM.srcCode = function (name) {
     return { azure: "AZ", github: "GH", todoist: "TD", notion: "NT", local: "MD" }[name] || String(name || "").slice(0, 2).toUpperCase();
   };

@@ -30,6 +30,12 @@
   }
 
   function render() {
+    var emptyButton = document.getElementById("empty-archive");
+    if (emptyButton) {
+      var nothing = !state.items.some(function (i) { return i.archived; });
+      emptyButton.disabled = nothing;
+      emptyButton.title = nothing ? "The archive is empty" : "";
+    }
     var list = state.items.filter(function (i) { return kind !== "archive" || i.archived; }).filter(matches);
     document.getElementById("sub").textContent = list.length + (pager.next ? "+" : "") + " archived";
     if (!list.length) { host.innerHTML = '<div class="empty">' + (state.q ? "No matches." : EMPTY[kind]) + "</div>" + pager.footer(); renderBar(); return; }
