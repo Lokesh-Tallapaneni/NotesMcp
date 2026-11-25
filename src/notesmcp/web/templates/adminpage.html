@@ -9,7 +9,7 @@
     {% if nav == 'projects' %}
     <div class="seg" id="proj-group" role="group" aria-label="Grouping"><button type="button" data-group="none" aria-pressed="true">No grouping</button><button type="button" data-group="source" aria-pressed="false">By source</button></div>
     <div class="seg" id="proj-seg" role="group" aria-label="Show"></div>
-    <form id="create" style="display:flex;gap:8px"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off" maxlength="200"><select class="field" name="parent" aria-label="Inside project" style="max-width:220px"><option value="">Top level</option></select><button class="btn primary" type="submit">Create</button></form>
+    <form id="create" style="display:flex;gap:8px;flex-wrap:wrap"><input class="field" name="name" placeholder="New project name" aria-label="New project name" autocomplete="off" maxlength="200"><select class="field" name="parent" aria-label="Inside project" style="max-width:220px"><option value="">Top level</option></select><button class="btn primary" type="submit">Create</button></form>
     {% elif nav == 'tags' %}
     <input class="field" id="tag-filter" type="search" placeholder="Filter tags" aria-label="Filter tags" style="width:220px"><form id="new-tag" style="display:flex;gap:8px"><input class="field" name="name" placeholder="New tag" aria-label="New tag" autocomplete="off" style="width:160px"><button class="btn" type="submit">New tag</button></form>
     {% elif nav == 'sources' %}

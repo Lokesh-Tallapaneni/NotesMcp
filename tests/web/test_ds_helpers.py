@@ -647,6 +647,8 @@ def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving(
     page = (DS.parents[1] / "templates" / "adminpage.html").read_text(encoding="utf-8")
     admin = (DS.parent / "admin.js").read_text(encoding="utf-8")
     assert '<select class="field" name="parent" aria-label="Inside project"' in page
+    # On a phone the name, the picker and Create wrap instead of pushing Create off screen.
+    assert '<form id="create" style="display:flex;gap:8px;flex-wrap:wrap">' in page
     assert "parent_id: parent || null" in admin and "/api/v1/projects/move" in admin
     assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
     assert "NM.esc(dated[0].title)" not in admin
