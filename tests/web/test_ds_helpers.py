@@ -119,7 +119,20 @@ def test_the_item_page_puts_external_links_through_the_shared_helper() -> None:
     assert item.count("NM.safeUrl(") >= 2
 
 
-_PAGES = """(function () {
+def test_linked_item_titles_are_plain_text_on_every_page() -> None:
+    for script in sorted(DS.parent.glob("*.js")):
+        source = script.read_text(encoding="utf-8")
+        assert not re.search(r"NM\.esc\([^)]*item_title", source), script.name
+
+
+def test_long_side_lists_on_the_item_page_are_capped() -> None:
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    for host in ("linked-in", "linked-out", "mentioned", "children", "holds"):
+        assert f'capped("{host}"' in item, host
+    assert "Show all " in item
+
+
+_PAGES ="""(function () {
   const rows = Array.from({ length: 5 }, (_, i) => "r" + i), calls = [];
   const fetchPage = (token) => { calls.push(token); const at = token || 0;
     return Promise.resolve({ items: rows.slice(at, at + 2),

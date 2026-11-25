@@ -18,6 +18,14 @@
     return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div><a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>" + (pill ? '<span class="pill">' + pill + "</span>" : "") + "</div>";
   }
   function group(idBase, nodes) { $("sg-" + idBase).hidden = !nodes.length; }
+  /* A side list shows its first eight rows; the rest wait behind "Show all n" so the rail stays short. */
+  var RAIL_MAX = 8, railOpen = {}, railRows = {};
+  function capped(hostId, rows) {
+    var host = $(hostId);
+    railRows[hostId] = rows;
+    if (rows.length <= RAIL_MAX || railOpen[hostId]) { host.innerHTML = rows.join(""); return; }
+    host.innerHTML = rows.slice(0, RAIL_MAX).join("") + '<button type="button" class="link meta" data-rail-more="' + hostId + '">Show all ' + rows.length + "</button>";
+  }
 
   var SRC_TITLE = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
   var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", setup: "is not connected" };
@@ -116,21 +124,21 @@
 
     group("parent", r.ancestors); $("parent").innerHTML = r.ancestors.length ? rel(r.ancestors[r.ancestors.length - 1]) : "";
     group("children", r.children); $("child-prog").textContent = r.progress_done + " of " + r.progress_total + " done";
-    $("children").innerHTML = r.children.map(function (n) { return rel(n); }).join("");
+    capped("children", r.children.map(function (n) { return rel(n); }));
     group("waits", r.waits_on);
     var overdue = r.root_blockers.filter(function (n) { return n.status === "overdue"; }).length;
     $("waits-od").innerHTML = overdue ? '<span class="due-over">' + overdue + " overdue</span>" : "";
     $("waits").innerHTML = r.waits_on.map(function (n) { return rel(n, "depends on"); }).join("");
-    group("holds", r.holds_up); $("holds").innerHTML = r.holds_up.map(function (n) { return rel(n, "blocks"); }).join("");
+    group("holds", r.holds_up); capped("holds", r.holds_up.map(function (n) { return rel(n, "blocks"); }));
     var out = v.links.outgoing || [], inc = v.links.incoming || [];
     group("in", inc); group("out", out);
     $("sg-ment").hidden = !(v.mentioned_in && v.mentioned_in.length);
-    $("mentioned").innerHTML = (v.mentioned_in || []).map(function (m) {
+    capped("mentioned", (v.mentioned_in || []).map(function (m) {
       return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(m.id) + '">' + NM.title(m.title) + '</a></div><button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
-    }).join("");
+    }));
     $("author-chip").innerHTML = NM.authorChip(v.created_by);
-    $("linked-in").innerHTML = inc.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.esc(l.item_title || l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }).join("");
-    $("linked-out").innerHTML = out.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.esc(l.item_title || l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }).join("");
+    capped("linked-in", inc.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }));
+    capped("linked-out", out.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }));
 
     $("why").hidden = !r.waits_on.length;
     $("why-list").innerHTML = r.waits_on.map(function (n) { return rel(n, "", n.status === "overdue" ? '<span class="due-over">overdue</span>' : ""); }).join("");
@@ -184,6 +192,8 @@
     });
   }
   document.addEventListener("click", function (e) {
+    var more = e.target.closest("[data-rail-more]");
+    if (more) { var hostId = more.getAttribute("data-rail-more"); railOpen[hostId] = true; capped(hostId, railRows[hostId]); return; }
     var t = e.target.closest("[data-hist]");
     if (!t) return;
     histFilter = t.getAttribute("data-hist");
