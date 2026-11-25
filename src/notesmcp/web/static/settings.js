@@ -124,8 +124,7 @@
   /* ---------------- appearance ---------------- */
   function appearance() {
     var cur = document.documentElement.getAttribute("data-theme");
-    var pinned = NM.phoneTab()[0];
-    pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>' + '<div class="panel" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:4px">Phone tab bar</h2><p class="meta" style="margin:0 0 12px">On a phone the bar is Today, Inbox, a third tab, Search and Menu. Pick the third tab.</p><label for="phone-tab" class="sr-only">Third tab</label><select class="field" id="phone-tab" style="width:auto">' + NM.PHONE_TABS.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] === pinned ? " selected" : "") + ">" + t[1] + "</option>"; }).join("") + "</select></div>";
+    pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>';
   }
 
   function data() {
@@ -169,10 +168,6 @@
     show(tabs[next].getAttribute("data-tab"));
   });
 
-  document.addEventListener("change", function (e) {
-    if (e.target.id !== "phone-tab") return;
-    try { localStorage.setItem("nm_phone_tab", e.target.value); say("Saved."); } catch (err) { $("err").textContent = "Could not save this choice in the browser."; }
-  });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "rem-lead") return;
     NM.reminders.save({ on: NM.reminders.settings().on, lead: Number(e.target.value) });

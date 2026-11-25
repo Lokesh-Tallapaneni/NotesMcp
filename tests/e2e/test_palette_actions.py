@@ -143,26 +143,6 @@ async def test_s03_add_task_on_a_project_and_a_readable_chart(seeded: Seeded) ->
     assert out["chart"]["lastRight"] <= out["chart"]["svgRight"] + 1
 
 
-def _pin(seeded: Seeded) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    with sync_api.sync_playwright() as pw:
-        browser = _launch(pw)
-        page = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
-        page.goto(f"{seeded.base_url}/today")
-        page.evaluate("localStorage.setItem('nm_phone_tab', '/notes')")
-        page.goto(f"{seeded.base_url}/today")
-        page.locator(".tabbar").wait_for()
-        out["tabs"] = page.locator(".tabbar a span:not(.count)").all_inner_texts()
-        out["href"] = page.locator("#tab-pin a").get_attribute("href")
-        browser.close()
-    return out
-
-
-async def test_s04_the_third_phone_tab_can_be_pinned(seeded: Seeded) -> None:
-    out = await asyncio.to_thread(_in_browser_thread, lambda: _pin(seeded))
-    assert out["tabs"] == ["Today", "Inbox", "Notes", "Search"] and out["href"] == "/notes"
-
-
 def _due_undo(seeded: Seeded, item_id: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
     with sync_api.sync_playwright() as pw:

@@ -32,10 +32,10 @@ async def item_page(request: Request, item_id: str) -> Response:
     """The item shell; a missing item gets a readable 404 page, but only for a caller who could
     read items anyway, so a signed-out visitor learns nothing about which ids exist."""
     if may_read_items(request) and not await item_exists(app_state.service(request.app), item_id):
-        resp = render_page(request, "itemgone.html", "Item not found", "tasks")
+        resp = render_page(request, "itemgone.html", "Item not found", "tasks", fab=False)
         resp.status_code = 404
         return resp
-    return render_page(request, "itempage.html", "Item", "tasks", item_id=item_id)
+    return render_page(request, "itempage.html", "Item", "tasks", item_id=item_id, fab=False)
 
 
 __all__ = ["router"]

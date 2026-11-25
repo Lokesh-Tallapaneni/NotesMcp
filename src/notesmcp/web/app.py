@@ -161,6 +161,12 @@ def _may_see_key_details(request: Any) -> bool:
     return bool(getattr(request.state, "signed_in", False))
 
 
+def _source_names(app: Veloce) -> list[str]:
+    """The enabled sources, rendered into the shell so source chips are decided on first paint."""
+    svc = app.state.get("service")
+    return list(svc.sources) if isinstance(svc, AggregatorService) else []
+
+
 class _AppStateTemplates(Jinja2Templates):
     """Jinja2Templates that auto-injects master_key context from ``app.state``.
 
@@ -193,6 +199,7 @@ class _AppStateTemplates(Jinja2Templates):
         mk = self._app.state.get("master_key") if _may_see_key_details(request) else None
         context.setdefault("master_key_source", getattr(mk, "source", None))
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
+        context.setdefault("source_names", _source_names(self._app))
         if request is not None and "csrf_token" not in context:
             from notesmcp.web.pages.settings import current_csrf_token
 

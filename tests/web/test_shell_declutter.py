@@ -1,0 +1,114 @@
+"""The page shell: source list, phone tab bar, where the + button shows, Today's sections."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.aggregator.registry import build_sources
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.cache.unified import UnifiedCache
+from notesmcp.config import Settings
+from notesmcp.credentials.store import CredentialStore
+from notesmcp.web.app import create_app
+from tests.web.conftest import client  # noqa: F401
+
+
+async def _service(names: list[str]) -> AggregatorService:
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    await cache.migrate()
+    settings = Settings()
+    store = CredentialStore(cache=cache, master_key=None)
+    sources = await build_sources(
+        names=names, cache=cache, settings=settings, credential_store=store
+    )
+    return AggregatorService(
+        cache=cache, sources=sources, settings=settings, credential_store=store
+    )
+
+
+def _body_tag(html: str) -> str:
+    match = re.search(r"<body[^>]*>", html)
+    assert match, "no <body> tag"
+    return match.group(0)
+
+
+def _tabbar(html: str) -> str:
+    return html[
+        html.index('<nav class="tabbar"') : html.index("</nav>", html.index('<nav class="tabbar"'))
+    ]
+
+
+def test_the_shell_names_the_enabled_sources_so_chips_are_decided_on_first_paint(client) -> None:  # noqa: F811
+    assert 'data-sources="local"' in _body_tag(client.get("/today").text)
+
+
+def test_two_sources_are_both_named_in_the_shell() -> None:
+    svc = asyncio.run(_service(["local", "github"]))
+    body = _body_tag(TestClient(create_app(service=svc)).get("/tasks").text)
+    assert 'data-sources="local,github"' in body
+
+
+def test_the_tasks_list_starts_without_the_source_column_for_one_source(client) -> None:  # noqa: F811
+    html = client.get("/tasks").text
+    assert re.search(r'class="panel task-list no-proj no-src"', html)
+
+
+def test_the_phone_tab_bar_is_today_inbox_tasks_notes_and_menu(client) -> None:  # noqa: F811
+    bar = _tabbar(client.get("/today").text)
+    assert re.findall(r'<a href="(/[a-z]+)"', bar) == ["/today", "/inbox", "/tasks", "/notes"]
+    assert 'id="tab-menu"' in bar and 'aria-controls="side"' in bar
+    assert "/upcoming" not in bar and "/map" not in bar and "/search" not in bar
+
+
+def test_upcoming_and_map_stay_reachable_in_the_sidebar(client) -> None:  # noqa: F811
+    html = client.get("/today").text
+    side = html[html.index('<aside class="side"') : html.index("</aside>")]
+    assert 'href="/upcoming"' in side and 'href="/map"' in side
+
+
+def test_there_is_no_separate_floating_menu_button_and_search_is_a_header_icon(client) -> None:  # noqa: F811
+    html = client.get("/today").text
+    assert 'id="menu-btn"' not in html
+    assert 'class="phone-search" href="/search"' in html
+
+
+@pytest.mark.parametrize("path", ["/today", "/inbox", "/tasks", "/notes", "/upcoming", "/projects"])
+def test_the_add_button_shows_where_adding_is_the_natural_action(client, path: str) -> None:  # noqa: F811
+    html = client.get(path).text
+    assert 'class="fab"' in html and "has-fab" in _body_tag(html)
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/map", "/insights", "/sources", "/search", "/agents", "/activity", "/archive", "/welcome"],
+)
+def test_the_add_button_is_hidden_where_adding_is_not_the_point(client, path: str) -> None:  # noqa: F811
+    html = client.get(path).text
+    assert 'class="fab"' not in html and "has-fab" not in _body_tag(html)
+
+
+def test_the_item_page_has_no_add_button(client) -> None:  # noqa: F811
+    item = client.post("/api/v1/items", json={"title": "Call Sam", "is_task": True}).json()
+    html = client.get(f"/item/{item['id']}").text
+    assert 'class="fab"' not in html
+
+
+def test_today_has_no_rest_of_the_week_section_but_links_to_upcoming(client) -> None:  # noqa: F811
+    html = client.get("/today").text
+    assert "Rest of this week" not in html and 'id="week"' not in html
+    assert '<a class="link" href="/upcoming" id="see-upcoming">See upcoming</a>' in html
+
+
+@pytest.mark.parametrize("section", ["hold-sec", "recent-sec", "snz-sec", "pin-sec"])
+def test_today_sections_that_may_be_empty_start_hidden(client, section: str) -> None:  # noqa: F811
+    html = client.get("/today").text
+    assert re.search(rf'<section [^>]*id="{section}" hidden>', html)
+
+
+def test_the_today_api_still_returns_the_rest_of_the_week(client) -> None:  # noqa: F811
+    assert "rest_of_week" in client.get("/api/v1/today/view").json()

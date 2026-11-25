@@ -498,7 +498,7 @@ def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         phone = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
-        phone.goto(f"{seeded.base_url}/upcoming")
+        phone.goto(f"{seeded.base_url}/tasks")
         phone.locator(".tabbar").wait_for()
         out["tabs"] = phone.locator(".tabbar a span:not(.count)").all_inner_texts()
         out["current"] = phone.locator(".tabbar a[aria-current=page]").inner_text().split("\n")[0]
@@ -530,8 +530,8 @@ async def test_phones_get_a_tab_bar_and_add_button_desktops_do_not(seeded: Seede
     with acting_as(Actor(prefix="nmk_t", label="tab-agent", scope="write")):
         await seeded.svc.add_item(title="Agent made this", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_chrome(seeded))
-    assert out["tabs"] == ["Today", "Inbox", "Upcoming", "Search"]
-    assert out["current"] == "Upcoming" and out["fab"] is True and out["quick_add"] is True
+    assert out["tabs"] == ["Today", "Inbox", "Tasks", "Notes"]
+    assert out["current"] == "Tasks" and out["fab"] is True and out["quick_add"] is True
     assert out["menu_opens"] is True and out["menu_review_badge"] == "1"
     assert out["after_nav"] == "inbox"
     assert out["desktop_tabbar"] is False and out["desktop_fab"] is False
@@ -861,7 +861,7 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
         page.locator("[data-bulk=snooze]").click()
         menu.wait_for()
         menu.get_by_role("menuitem", name="Tomorrow").click()
-        page.locator(".toast.show", has_text="Snoozed 1 task until").wait_for()
+        page.locator(".toast.show", has_text="Snoozed until").wait_for()
         out["toast"] = page.locator(".toast.show").inner_text()
         snoozed = page.request.get(f"{base}/api/v1/items/{ids[0]}", headers=hdr).json()["item"][
             "snoozed_until"
@@ -2434,7 +2434,7 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         dialog.get_by_label("Title").fill("Call Sam fri #payments")
         dialog.locator("#ni-chips .chip", has_text="Tag").wait_for()
         dialog.get_by_role("button", name="Create").click()
-        page.locator(".toast.show", has_text="Created").wait_for()
+        page.locator(".toast.show", has_text="Added").wait_for()
         found = page.request.post(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]
@@ -2467,7 +2467,7 @@ def _today_capture(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/today")
         page.get_by_label("Quick capture").locator("input").fill("Pay rent tomorrow #home")
         page.keyboard.press("Enter")
-        page.locator(".toast.show", has_text="Captured").wait_for()
+        page.locator(".toast.show", has_text="Added: Pay rent").wait_for()
         items = page.request.post(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]
