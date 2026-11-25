@@ -499,6 +499,20 @@ def test_a_capture_confirms_where_the_item_went(item: dict[str, Any], text: str)
     assert run_ds(f"NM.addedText({json.dumps(item)})") == text
 
 
+def test_a_capture_into_a_project_names_the_project() -> None:
+    item = {"title": "Fix retry", "is_task": True, "project_id": "p1"}
+    assert (
+        run_ds(f'NM.addedText({json.dumps(item)}, "Data › API")')
+        == "Added to Data › API: Fix retry"
+    )
+
+
+def test_the_new_item_dialog_can_file_into_a_project_and_starts_in_the_current_one() -> None:
+    shell = (DS.parents[1] / "templates" / "shell.html").read_text(encoding="utf-8")
+    assert '<select class="field" name="project"' in shell
+    assert "projectId: projectId || null" in DS.read_text(encoding="utf-8")
+
+
 def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
     static = DS.parent
     for name in ("admin.js", "misc.js"):

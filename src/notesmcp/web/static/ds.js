@@ -730,8 +730,8 @@
   };
 
   /* The toast after a capture: where the item went and its title. */
-  NM.addedText = function (item) {
-    var where = !item.is_task ? "Notes" : !item.due_at && !item.project_id ? "Inbox" : "";
+  NM.addedText = function (item, projectName) {
+    var where = item.project_id && projectName ? projectName : !item.is_task ? "Notes" : !item.due_at && !item.project_id ? "Inbox" : "";
     return (where ? "Added to " + where : "Added") + ": " + NM.plainTitle(item.title);
   };
 
@@ -1206,12 +1206,24 @@
     var chips = NM.captureChips(form.elements.title, chipsEl);
     // One shared session per opening: a double click or a retry after a lost answer returns the first item.
     var qa = NM.quickAdd.session();
+    // On a project's page a new item starts in that project; anywhere else in none.
+    var here = (/^\/projects\/([0-9A-Z]{26})/.exec(location.pathname) || [])[1] || "";
+    var projectsLoaded = null;
+    function fillProjects() {
+      var pick = form.elements.project;
+      if (!pick) return;
+      projectsLoaded = projectsLoaded || NM.api("/api/v1/projects/list", { body: { limit: 500 } }).then(function (r) { return r.projects; });
+      projectsLoaded.then(function (list) {
+        pick.innerHTML = '<option value="">No project</option>' + NM.projectOptions(list, here);
+      }).catch(function () { projectsLoaded = null; });
+    }
     function open() {
       err.textContent = "";
       form.reset();
       chips.reset();
       qa = NM.quickAdd.session();
       NM.quickAdd.busyUi(form, form.elements.title, false);
+      fillProjects();
       dlg.showModal();
       form.elements.title.focus();
     }
@@ -1233,10 +1245,12 @@
       }
       err.textContent = "";
       NM.quickAdd.busyUi(form, form.elements.title, true);
-      qa.submit(title, { ignored: chips.ignored(), body: form.elements.body.value, isTask: form.elements.kind.value === "task" })
+      var pick = form.elements.project, projectId = pick ? pick.value : "";
+      var projectName = projectId ? pick.options[pick.selectedIndex].textContent : "";
+      qa.submit(title, { ignored: chips.ignored(), body: form.elements.body.value, isTask: form.elements.kind.value === "task", projectId: projectId || null })
         .then(function (item) {
           dlg.close();
-          NM.toast(NM.addedText(item), function () {
+          NM.toast(NM.addedText(item, projectName), function () {
             NM.itemActions.run("archive", [item.id]).then(NM.refreshNav);
           });
           NM.refreshNav();
