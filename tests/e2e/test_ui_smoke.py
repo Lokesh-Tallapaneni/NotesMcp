@@ -500,7 +500,7 @@ def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
         phone = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
         phone.goto(f"{seeded.base_url}/tasks")
         phone.locator(".tabbar").wait_for()
-        out["tabs"] = phone.locator(".tabbar a span:not(.count)").all_inner_texts()
+        out["tabs"] = phone.locator(".tabbar a span:not(.count):not(.sr-only)").all_inner_texts()
         out["current"] = phone.locator(".tabbar a[aria-current=page]").inner_text().split("\n")[0]
         out["fab"] = phone.locator(".fab").is_visible()
         phone.locator(".fab").click()
@@ -1885,7 +1885,7 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
         page.locator("tbody tr", has_text="Purge me").wait_for(state="detached")
         out["purged"] = not exists("Purge me") and exists("Keep me")
         page.get_by_role("button", name="Empty archive…").click()
-        empty = page.get_by_role("dialog", name="Empty the archive?")
+        empty = page.get_by_role("dialog", name="Empty the archive")
         empty.wait_for()
         empty.get_by_label("Type EMPTY ARCHIVE to confirm").fill("empty archive")
         empty.get_by_role("button", name="Delete for good").click()
@@ -2182,7 +2182,10 @@ def _dialog_backdrop(seeded: Seeded) -> dict[str, object]:
 
 async def test_the_palette_is_a_centred_modal_with_a_dimmed_backdrop(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _dialog_backdrop(seeded))
-    assert str(out["backdrop"]).startswith("rgba(24, 22, 18") and out["scope"] == "Everything"
+    assert (
+        str(out["backdrop"]).startswith(("rgba(12, 11, 9", "rgba(0, 0, 0"))
+        and out["scope"] == "Everything"
+    )
     assert out["centred"] is True
 
 

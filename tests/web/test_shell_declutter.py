@@ -112,3 +112,23 @@ def test_today_sections_that_may_be_empty_start_hidden(client, section: str) -> 
 
 def test_the_today_api_still_returns_the_rest_of_the_week(client) -> None:  # noqa: F811
     assert "rest_of_week" in client.get("/api/v1/today/view").json()
+
+
+def test_nav_badges_have_words_for_screen_readers(client) -> None:  # noqa: F811
+    html = client.get("/today").text
+    assert '<span class="count" data-count="unsorted" aria-hidden="true">' in html
+    assert '<span class="sr-only" data-count-label="unsorted">' in html
+    menu = re.search(r'<button type="button" class="tab-menu"[^>]*>', html)
+    assert menu and "aria-label" not in menu.group(0)
+    assert 'data-count-label="review"' in html[menu.end() : html.index("</button>", menu.end())]
+
+
+def test_offline_is_a_slim_status_chip(client) -> None:  # noqa: F811
+    chip = '<div id="offline" class="status-chip" role="status" hidden>'
+    assert chip in client.get("/today").text
+
+
+def test_tasks_has_one_add_and_no_peek_until_a_row_is_picked(client) -> None:  # noqa: F811
+    html = client.get("/tasks").text
+    assert "New task</button>" not in html.split('<div class="cols')[0]
+    assert '<div class="cols no-peek" id="task-cols">' in html

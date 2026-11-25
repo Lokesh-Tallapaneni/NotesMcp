@@ -491,3 +491,39 @@ def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
     for name in ("admin.js", "misc.js"):
         text = (static / name).read_text(encoding="utf-8")
         assert "NM.diff(" in text and "var VERB" not in text and "fieldLabel" not in text, name
+
+
+# --- round 2: badge words, grouped repeats, recent items ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "n", "label"),
+    [
+        ("unsorted", 3, "3 to sort"),
+        ("review", 1, "1 change to review"),
+        ("review", 6, "6 changes to review"),
+        ("today", 2, "2 due today"),
+        ("notes", 0, ""),
+    ],
+)
+def test_a_nav_badge_has_words_for_screen_readers(key: str, n: int, label: str) -> None:
+    assert run_ds(f"NM.countLabel({json.dumps(key)}, {n})") == label
+
+
+def test_more_than_three_repeats_in_a_row_become_one_group() -> None:
+    out = run_ds(
+        'NM.groupRepeats(["a","a","a","a","a","b","c","c","c"], function (x) { return x; })'
+        ".map(function (g) { return [g.key, g.items.length]; })"
+    )
+    assert out == [["a", 5], ["b", 1], ["c", 1], ["c", 1], ["c", 1]]
+
+
+def test_recent_items_are_newest_first_unique_and_at_most_six() -> None:
+    out = run_ds(
+        "(() => { const m = new Map(); const st = { getItem: (k) => m.has(k) ? m.get(k) : null,"
+        " setItem: (k, v) => m.set(k, v) }; const r = NM.recentItems(st);"
+        " for (let i = 0; i < 8; i++) r.add({ id: 'i' + i, title: '[T' + i + '](http://x)', is_task: true });"
+        " r.add({ id: 'i3', title: 'again', is_task: false });"
+        " return r.list().map((x) => x.id + ':' + x.title); })()"
+    )
+    assert out == ["i3:again", "i7:T7", "i6:T6", "i5:T5", "i4:T4", "i2:T2"]

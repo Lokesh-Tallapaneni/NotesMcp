@@ -643,6 +643,45 @@
     return out;
   };
 
+  /* What a nav badge means, for a screen reader ("3 to sort"); "" when there is nothing. */
+  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["due today", "due today"], tasks: ["open task", "open tasks"], notes: ["note", "notes"] };
+  NM.countLabel = function (key, n) {
+    if (!(n > 0)) return "";
+    var w = COUNT_WORDS[key] || ["", ""];
+    return (n + " " + (n === 1 ? w[0] : w[1])).trim();
+  };
+
+  /* Runs of more than ``limit`` (default 3) neighbours with the same key collapse into one group, so
+     six "created" lines read as one; shorter runs stay as single entries. Returns [{key, items}]. */
+  NM.groupRepeats = function (list, keyOf, limit) {
+    var max = limit == null ? 3 : limit, out = [], run = [];
+    function flush() {
+      if (run.length > max) out.push({ key: keyOf(run[0]), items: run });
+      else run.forEach(function (x) { out.push({ key: keyOf(x), items: [x] }); });
+      run = [];
+    }
+    list.forEach(function (x) {
+      if (run.length && keyOf(run[0]) !== keyOf(x)) flush();
+      run.push(x);
+    });
+    flush();
+    return out;
+  };
+
+  /* Items opened lately, newest first, kept in this browser (at most 6): the palette shows them before typing. */
+  NM.RECENT_KEY = "nm-recent-items";
+  NM.recentItems = function (storage) {
+    function read() { try { return JSON.parse(storage.getItem(NM.RECENT_KEY) || "[]"); } catch (_) { return []; } }
+    return {
+      list: read,
+      add: function (item) {
+        if (!item || !item.id) return;
+        var next = [{ id: item.id, title: NM.plainTitle(item.title), is_task: !!item.is_task }].concat(read().filter(function (x) { return x.id !== item.id; })).slice(0, 6);
+        try { storage.setItem(NM.RECENT_KEY, JSON.stringify(next)); } catch (_) { /* nothing to keep it in */ }
+      },
+    };
+  };
+
   /* The toast after a capture: where the item went and its title. */
   NM.addedText = function (item) {
     var where = !item.is_task ? "Notes" : !item.due_at && !item.project_id ? "Inbox" : "";
@@ -993,6 +1032,9 @@
     document.querySelectorAll('[data-count="' + key + '"]').forEach(function (el) {
       el.textContent = n > 0 ? n : "";
     });
+    document.querySelectorAll('[data-count-label="' + key + '"]').forEach(function (el) {
+      el.textContent = NM.countLabel(key, n);
+    });
   }
   var SRC_NOTE = { ok: "", stale: "stale", failing: "sync failing", setup: "needs setup" };
   function renderSources(list) {
@@ -1198,9 +1240,9 @@
     var preview = document.getElementById("palette-preview");
     var items = [], active = 0, timer = null, seq = 0, views = {}, infos = {};
     var ctx = { ids: [] }, ctxView = null, mode = null;
-    var GROUPS = { more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
+    var GROUPS = { recent: "Recent", more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
     function ordered(list) {
-      var order = ["action", "choice", "run", "top", "item", "note", "more", "scope", "project", "tag", "source", "person", "command"];
+      var order = ["action", "choice", "recent", "run", "top", "item", "note", "more", "scope", "project", "tag", "source", "person", "command"];
       return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
     }
     function showPreview(it) {
@@ -1257,6 +1299,8 @@
           if (firstHit !== -1) found[firstHit] = Object.assign({}, found[firstHit], { top: true });
         }
         var acts = NM.paletteActions ? NM.paletteActions.entries(ctx, ctxView, input.value) : [];
+        // Before anything is typed: the items opened lately, then the screens the server lists.
+        if (!input.value.trim()) acts = acts.concat(NM.recentItems(window.localStorage).list().map(function (r) { return { kind: r.is_task ? "item" : "note", group: "recent", id: r.id, label: r.title, sub: "", href: "/item/" + encodeURIComponent(r.id) }; }));
         items = ordered(acts.concat(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; }))); active = 0; paint();
         var ids = items.filter(function (x) { return x.kind === "item" && x.id; }).map(function (x) { return x.id; });
         if (ids.length) NM.statuses(ids).then(function (found2) { if (mine === seq) { infos = found2; paint(); } });
