@@ -419,12 +419,16 @@ def _attachment_flow(seeded: Seeded) -> dict[str, object]:
         out["zoom"] = page.locator(".v-actions .v-dim").inner_text()
         page.keyboard.press("ArrowRight")
         out["second"] = page.locator(".v-bar b").inner_text()
-        out["no_preview"] = page.locator(".v-file p").inner_text()
+        page.locator("#v-text", has_text="hello").wait_for()
+        out["text_preview"] = page.locator("#v-text").inner_text()
         page.keyboard.press("Escape")
         out["closed"] = page.get_by_role("dialog").count()
         out["focus_back"] = page.evaluate("document.activeElement.getAttribute('data-att-open')")
-        page.locator("[data-att-del]").first.click()
+        page.get_by_role("button", name="Remove shot.png").click()
+        out["asks_first"] = page.locator(".att-name").count()
+        page.locator("[data-att-del]").click()
         page.locator(".att").nth(1).wait_for(state="detached")
+        out["toast"] = page.locator(".toast.show").last.inner_text()
         out["after_remove"] = page.locator(".att-name").all_inner_texts()
         browser.close()
     return out
@@ -436,9 +440,10 @@ async def test_item_attachments_upload_view_navigate_and_remove(seeded: Seeded) 
     assert out["names"] == ["shot.png", "notes.txt"] and out["thumb_is_image"] == 1
     assert out["viewer_title"] == "shot.png" and out["counter"] == "1 of 2"
     assert out["zoom"] == "125%"
-    assert out["second"] == "notes.txt" and "No preview" in str(out["no_preview"])
+    assert out["second"] == "notes.txt" and out["text_preview"] == "hello"
     assert out["closed"] == 0 and out["focus_back"] == "0"
-    assert out["after_remove"] == ["notes.txt"]
+    assert out["asks_first"] == 2
+    assert out["after_remove"] == ["notes.txt"] and "Removed: shot.png" in str(out["toast"])
 
 
 def _search_and_palette(seeded: Seeded) -> dict[str, object]:

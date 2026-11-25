@@ -446,6 +446,22 @@
     return max ? NM.clip(text, max) : text;
   };
 
+  /* What a file is, in a word a person reads ("PNG image", "PDF", "CSV"); unknown is "File". */
+  function extension(name) {
+    var m = /\.([A-Za-z0-9]{1,8})$/.exec(String(name || ""));
+    return m ? m[1].toLowerCase() : "";
+  }
+  NM.fileKind = function (name, mime) {
+    mime = String(mime || "");
+    if (mime === "application/pdf") return "PDF";
+    if (mime.indexOf("image/") === 0) return mime.slice(6).toUpperCase() + " image";
+    var ext = extension(name);
+    return ext ? ext.toUpperCase() : "File";
+  };
+  var TEXT_FILES = ["txt", "md", "markdown", "csv", "tsv", "json", "log", "xml", "html", "htm", "svg", "yml", "yaml", "toml", "ini", "cfg", "conf", "js", "ts", "py", "rb", "go", "rs", "java", "kt", "c", "h", "cpp", "cs", "css", "sh", "ps1", "sql", "env", "diff", "patch"];
+  /* Files the attachment viewer shows as plain text (never as markup). */
+  NM.isTextFile = function (name) { return TEXT_FILES.indexOf(extension(name)) !== -1; };
+
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   NM.day = function (iso) {

@@ -540,3 +540,50 @@ def test_recent_items_are_newest_first_unique_and_at_most_six() -> None:
         " return r.list().map((x) => x.id + ':' + x.title); })()"
     )
     assert out == ["i3:again", "i7:T7", "i6:T6", "i5:T5", "i4:T4", "i2:T2"]
+
+
+@pytest.mark.parametrize(
+    ("name", "mime", "kind"),
+    [
+        ("spec.pdf", "application/pdf", "PDF"),
+        ("shot.png", "image/png", "PNG image"),
+        ("export.csv", "application/octet-stream", "CSV"),
+        ("config.JSON", "application/octet-stream", "JSON"),
+        ("bundle.zip", "application/octet-stream", "ZIP"),
+        ("Makefile", "application/octet-stream", "File"),
+    ],
+)
+def test_a_file_is_named_by_what_it_is(name: str, mime: str, kind: str) -> None:
+    assert run_ds(f"NM.fileKind({json.dumps(name)}, {json.dumps(mime)})") == kind
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("notes.txt", True),
+        ("README.md", True),
+        ("page.html", True),
+        ("icon.svg", True),
+        ("a.csv", True),
+        ("report.docx", False),
+        ("bundle.zip", False),
+        ("noext", False),
+    ],
+)
+def test_text_files_are_the_ones_the_viewer_shows_as_text(name: str, text: bool) -> None:
+    assert run_ds(f"NM.isTextFile({json.dumps(name)})") is text
+
+
+def test_the_attachment_picker_is_a_button_and_files_can_be_dropped_or_pasted() -> None:
+    page = (DS.parents[1] / "templates" / "itempage.html").read_text(encoding="utf-8")
+    script = (DS.parent / "attachments.js").read_text(encoding="utf-8")
+    assert '<button type="button" class="btn" id="att-add">Add file</button>' in page
+    assert '<label class="btn" for="att-file"' not in page
+    for event in ('"drop"', '"paste"', '"dragover"'):
+        assert event in script, event
+
+
+def test_removing_an_attachment_asks_first_and_names_the_file() -> None:
+    script = (DS.parent / "attachments.js").read_text(encoding="utf-8")
+    assert "data-att-ask" in script and "Delete for good" in script
+    assert 'NM.toast("Removed: "' in script
