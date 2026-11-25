@@ -184,6 +184,15 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
                 enabled = true,
                 onChange = { onEvent(LocalSettingsEvent.SetReminders(it)) }
             )
+            SwitchRow(
+                label = stringResource(R.string.settings_wallpaper),
+                hint = stringResource(
+                    if (state.wallpaperAvailable) R.string.settings_wallpaper_hint else R.string.settings_wallpaper_old
+                ),
+                checked = state.wallpaperColors && state.wallpaperAvailable,
+                enabled = state.wallpaperAvailable,
+                onChange = { onEvent(LocalSettingsEvent.SetWallpaperColors(it)) }
+            )
             AppText(stringResource(R.string.settings_swipe), style = AppTheme.type.bodyStrong)
             AppText(
                 stringResource(R.string.settings_swipe_hint),
@@ -197,14 +206,12 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
                 style = ButtonStyle.QUIET,
                 fillWidth = true
             )
-            SwitchRow(
-                label = stringResource(R.string.settings_wallpaper),
-                hint = stringResource(
-                    if (state.wallpaperAvailable) R.string.settings_wallpaper_hint else R.string.settings_wallpaper_old
-                ),
-                checked = state.wallpaperColors && state.wallpaperAvailable,
-                enabled = state.wallpaperAvailable,
-                onChange = { onEvent(LocalSettingsEvent.SetWallpaperColors(it)) }
+            AppButton(
+                stringResource(R.string.settings_swipe_left, state.swipeEnd.label()),
+                { onEvent(LocalSettingsEvent.CycleSwipeEnd) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
             )
             AppText(stringResource(R.string.settings_phone_bar), style = AppTheme.type.bodyStrong)
             AppButton(
@@ -213,13 +220,6 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
                     stringResource(Destination.thirdTabOf(state.phoneThird).label)
                 ),
                 { onEvent(LocalSettingsEvent.CyclePhoneThirdTab) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
-            AppButton(
-                stringResource(R.string.settings_swipe_left, state.swipeEnd.label()),
-                { onEvent(LocalSettingsEvent.CycleSwipeEnd) },
                 Modifier.fillMaxWidth(),
                 style = ButtonStyle.QUIET,
                 fillWidth = true
