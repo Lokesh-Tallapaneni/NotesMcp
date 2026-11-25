@@ -1,6 +1,14 @@
 package app.notesmcp.android.ui.navigation
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,11 +16,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -20,6 +30,7 @@ import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.data.repository.asResource
 import app.notesmcp.android.data.repository.mapValue
+import app.notesmcp.android.data.repository.withQueuedChanges
 import app.notesmcp.android.di.AppContainer
 import app.notesmcp.android.di.batchActionsFactory
 import app.notesmcp.android.di.catalogActionsFactory
@@ -42,8 +53,11 @@ import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.LocalServerZone
+import app.notesmcp.android.ui.common.LocalSwipeConfig
 import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.common.SwipeConfig
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
 import app.notesmcp.android.ui.feature.connect.ConnectUiEvent
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
@@ -136,6 +150,14 @@ private fun Shell(
             container.sharedText.value = null
         }
     }
+    val screenToOpen by container.openScreen.collectAsStateWithLifecycle()
+    // A launcher shortcut or the widget opens a main screen directly.
+    LaunchedEffect(screenToOpen) {
+        val screen = screenToOpen ?: return@LaunchedEffect
+        stackText = ""
+        destination = Destination.entries.firstOrNull { it.name.equals(screen, ignoreCase = true) } ?: Destination.TODAY
+        container.openScreen.value = null
+    }
     val itemToOpen by container.openItem.collectAsStateWithLifecycle()
     // A link or a reminder opens its item over Today, so Back lands on Today.
     LaunchedEffect(itemToOpen) {
@@ -171,39 +193,69 @@ private fun Shell(
         is JumpTarget.Screen -> PATH_TO_DESTINATION[target.path]?.let(::select) ?: Unit
     }
 
-    BackHandler(enabled = stack.isNotEmpty()) {
-        stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
+    var predictiveProgress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(enabled = stack.isNotEmpty()) { gesture ->
+        try {
+            gesture.collect { predictiveProgress = backProgress(it.progress) }
+            stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
+        } finally {
+            predictiveProgress = 0f
+        }
     }
 
     val openQuickAdd: (() -> Unit)? = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
+    val phoneThird by container.settings.phoneThirdTab.collectAsStateWithLifecycle()
+    val swipeStart by container.settings.swipeStart.collectAsStateWithLifecycle()
+    val swipeEnd by container.settings.swipeEnd.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalQuickAdd provides openQuickAdd,
-        LocalServerZone provides ServerDay.zoneOf(account.serverTimezone)
+        LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
+        LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd)
     ) {
         AppShell(
-            state = ShellState(destination, inboxBadge(counts, inboxList?.value), connection, keyRejected),
+            state = ShellState(
+                destination,
+                inboxBadge(counts, inboxList?.value),
+                connection,
+                keyRejected,
+                Destination.thirdTabOf(phoneThird)
+            ),
             onSelect = ::select,
             onSignIn = onSignIn,
             modifier = modifier,
             onQuickAdd = openQuickAdd
         ) {
             val scope = "${account.serverUrl}:${account.prefix}"
-            val detail = stack.lastOrNull()
-            if (detail != null) {
-                DetailScreen(container, scope, detail, onBack = {
-                    stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
-                }, onOpen = ::open)
-            } else {
-                TopLevelScreen(
-                    container = container,
-                    account = account,
-                    scope = scope,
-                    destination = destination,
-                    tagFilter = pendingTagFilter,
-                    onTagFilterApplied = { pendingTagFilter = null },
-                    onOpen = ::open,
-                    onJump = ::jump
-                )
+            val reduced = AppTheme.reduceMotion
+            AnimatedContent(
+                targetState = NavState(stack.size, stack.lastOrNull()),
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val shown = predictiveProgress
+                    translationX = shown * size.width * PREDICTIVE_BACK_SHIFT
+                    val scale = 1f - shown * (1f - PREDICTIVE_BACK_SCALE)
+                    scaleX = scale
+                    scaleY = scale
+                },
+                transitionSpec = { screenTransition(initialState.depth, targetState.depth, reduced) },
+                label = "screen"
+            ) { shown ->
+                val detail = shown.route
+                if (detail != null) {
+                    DetailScreen(container, scope, detail, onBack = {
+                        stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
+                    }, onOpen = ::open)
+                } else {
+                    TopLevelScreen(
+                        container = container,
+                        account = account,
+                        scope = scope,
+                        destination = destination,
+                        tagFilter = pendingTagFilter,
+                        onTagFilterApplied = { pendingTagFilter = null },
+                        onOpen = ::open,
+                        onJump = ::jump
+                    )
+                }
             }
             QuickAdd(container, scope, quickAddSession, quickAddOpen) {
                 quickAddOpen = false
@@ -265,7 +317,12 @@ private fun DetailScreen(
             )
         } else {
             ItemRoute(
-                viewModel = resourceModel("item:${route.id}", scope, container, reads.item(route.id)),
+                viewModel = resourceModel(
+                    "item:${route.id}",
+                    scope,
+                    container,
+                    reads.item(route.id).withQueuedChanges(container.queuedChanges)
+                ),
                 actions = viewModel(
                     key = "item-actions:$scope:${route.id}",
                     factory = container.itemActionsFactory(route.id)
@@ -407,3 +464,23 @@ private fun <D> resourceModel(
 /** Now, and the server's zone, for the snooze and due-date choices. */
 private fun AppContainer.serverClock() =
     ClockContext(clock.now(), ServerDay.zoneOf(sessionRepository.account.value?.serverTimezone))
+
+/** The screen underneath moves a quarter of its width while the new one slides over it. */
+private const val BEHIND_SLIDE_DIVISOR = 4
+
+/** What the animated area shows: the top-level screen (depth 0) or the detail on top of the stack. */
+private data class NavState(val depth: Int, val route: DetailRoute?)
+
+/** Forward slides in from the right, back slides out to it; with reduced motion both only fade. */
+private fun screenTransition(from: Int, to: Int, reduced: Boolean): ContentTransform {
+    val fade = Motion.feedback<Float>(Motion.BASE)
+    if (reduced || navDirection(from, to) == NavDirection.NONE) return fadeIn(fade) togetherWith fadeOut(fade)
+    val move = tween<androidx.compose.ui.unit.IntOffset>(Motion.SLOW, easing = Motion.easing)
+    return if (navDirection(from, to) == NavDirection.FORWARD) {
+        (slideInHorizontally(move) { it } + fadeIn(fade)) togetherWith
+            (slideOutHorizontally(move) { -it / BEHIND_SLIDE_DIVISOR } + fadeOut(fade))
+    } else {
+        (slideInHorizontally(move) { -it / BEHIND_SLIDE_DIVISOR } + fadeIn(fade)) togetherWith
+            (slideOutHorizontally(move) { it } + fadeOut(fade))
+    }
+}

@@ -55,7 +55,7 @@ class ErrorMessageTest {
     fun aSyncedItemTellsYouWhereToChangeIt() = says(AppError.ReadOnlyItem, "Change it in that source")
 
     @Test
-    fun aMissingItemTellsYouToRefresh() = says(AppError.NotFound, "pull down to refresh")
+    fun aMissingItemTellsYouToRefresh() = says(AppError.NotFound, "refresh to see the latest")
 
     @Test
     fun aViewOnlyKeyTellsYouWhatWouldWork() = says(

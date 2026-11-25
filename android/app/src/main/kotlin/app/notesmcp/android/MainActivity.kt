@@ -29,7 +29,8 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) handle(intent)
         hideFromRecentsWhileLocked()
         setContent {
-            AppTheme {
+            val wallpaper by container.settings.wallpaperColors.collectAsStateWithLifecycle()
+            AppTheme(wallpaperColors = wallpaper) {
                 val locked by container.appLock.locked.collectAsStateWithLifecycle()
                 LockGate(locked, lockScreen = { LockScreen(onUnlock = ::askToUnlock) }, app = { AppRoot(container) })
             }
@@ -85,6 +86,7 @@ class MainActivity : FragmentActivity() {
             ACTION_NEW_ITEM -> container.sharedText.value = ""
             Intent.ACTION_VIEW -> when (val link = DeepLink.parse(intent.dataString)) {
                 is DeepLink.Item -> container.openItem.value = link.id
+                is DeepLink.Go -> container.openScreen.value = link.screen
                 is DeepLink.Connect -> container.connectLink.value = link
                 null -> AppLog.warn("refused a link that is not an item or connect link")
             }

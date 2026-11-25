@@ -1,0 +1,28 @@
+package app.notesmcp.android.ui
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Text the person reads lives in strings.xml and names the places the web app really has (design A11). */
+class StringsTest {
+    private val main = File("src/main")
+    private val strings = File(main, "res/values/strings.xml").readText()
+
+    @Test
+    fun `help text names the API keys tab of the web app`() {
+        assertFalse("Settings → Keys is not a place in the web app", strings.contains("Settings → Keys"))
+        assertEquals(2, Regex("Settings → API keys").findAll(strings).count())
+    }
+
+    @Test
+    fun `the Undo label comes from strings and not from a literal`() {
+        assertTrue(strings.contains("<string name=\"action_undo\">Undo</string>"))
+        val literal = Regex("""AppText\("Undo\"""")
+        val offenders = File(main, "kotlin").walkTopDown().filter { it.extension == "kt" }
+            .filter { literal.containsMatchIn(it.readText()) }.map { it.name }.toList()
+        assertEquals(emptyList<String>(), offenders)
+    }
+}

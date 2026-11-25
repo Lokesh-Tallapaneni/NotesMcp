@@ -8,6 +8,7 @@ import app.notesmcp.android.data.repository.ItemEditor
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.LOCAL_SOURCE
 import app.notesmcp.android.domain.edit.needsLocalItem
+import app.notesmcp.android.domain.edit.queueable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -29,6 +30,9 @@ sealed interface ActionNotice {
 
     data class Unavailable(override val id: Long, val offline: Boolean) : ActionNotice
 
+    /** The phone is offline: the change is kept and sent when the connection is back. */
+    data class Queued(override val id: Long, val action: ItemAction) : ActionNotice
+
     data class Message(override val id: Long, val messageRes: Int) : ActionNotice
 
     /** The item comes from [source], which does not let this be changed from here. */
@@ -46,6 +50,9 @@ data class ItemActionsUiState(
     /** Where the item comes from, once the page has it. */
     val source: String? = null
 ) {
+    /** Complete, reopen, snooze and due date still work offline: they wait in the queue. */
+    val canQueue: Boolean get() = canWrite && !busy
+
     /** A provider's item: archive, snooze, edit, move and tags are refused by the server, so they are not offered. */
     val providerItem: Boolean get() = source != null && source != LOCAL_SOURCE
 }
@@ -117,7 +124,7 @@ class ItemActionsViewModel(
 
     private fun run(action: ItemAction) {
         val current = state.value
-        if (!current.canWrite || !current.online) {
+        if (!current.canWrite || (!current.online && !action.queueable())) {
             local.update { it.copy(notice = unavailableNotice()) }
             return
         }
@@ -129,7 +136,7 @@ class ItemActionsViewModel(
         local.update { it.copy(busy = true) }
         viewModelScope.launch {
             val result = editor.perform(itemId, action)
-            local.update { finished(it, action, result) }
+            local.update { finished(it, action, result, queued = !current.online) }
         }
     }
 
@@ -140,9 +147,21 @@ class ItemActionsViewModel(
         else -> ActionNotice.Failed(nextNoticeId++, error)
     }
 
-    private fun finished(state: ItemActionsUiState, action: ItemAction, result: AppResult<Unit>): ItemActionsUiState =
+    private fun finished(
+        state: ItemActionsUiState,
+        action: ItemAction,
+        result: AppResult<Unit>,
+        queued: Boolean
+    ): ItemActionsUiState =
         when (result) {
-            is AppResult.Success -> state.copy(busy = false, notice = ActionNotice.Done(nextNoticeId++, action))
+            is AppResult.Success -> state.copy(
+                busy = false,
+                notice = if (queued) {
+                    ActionNotice.Queued(nextNoticeId++, action)
+                } else {
+                    ActionNotice.Done(nextNoticeId++, action)
+                }
+            )
             is AppResult.Failure -> state.copy(
                 busy = false,
                 forceCompleteOffered = result.error is AppError.Blocked && action is ItemAction.Complete,

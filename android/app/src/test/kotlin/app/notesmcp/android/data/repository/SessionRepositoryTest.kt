@@ -302,7 +302,7 @@ class SessionRepositoryTest {
     @Test
     fun `the same server under a new address keeps the queue and the saved copies`() = runTest {
         serverWithId("srv-1")
-        store.session = stored("http://100.64.0.5:8767", "srv-1")
+        store.session = stored("http://203.0.113.9:8767", "srv-1")
         unsent = 2
         val outcome = connect()
         assertTrue(outcome is ConnectOutcome.Connected)

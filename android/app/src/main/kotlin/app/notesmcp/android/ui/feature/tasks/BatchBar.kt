@@ -19,8 +19,11 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
+import app.notesmcp.android.domain.edit.inverse
 import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.ui.common.CompleteHaptic
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.buzzes
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -56,6 +59,7 @@ fun BatchBar(
     modifier: Modifier = Modifier
 ) {
     val available = state.canWrite && state.online && !state.busy
+    val queueAvailable = state.canWrite && !state.busy
     val explain = { onEvent(BatchEvent.TappedUnavailable) }
     val run = { action: ItemAction -> onEvent(BatchEvent.RunOnSelection(action)) }
     Column(modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
@@ -68,19 +72,19 @@ fun BatchBar(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Guarded(available, explain) {
+            Guarded(queueAvailable, explain) {
                 AppButton(
                     stringResource(R.string.action_complete),
                     { run(ItemAction.Complete()) },
                     style = ButtonStyle.PRIMARY,
-                    enabled = available,
+                    enabled = queueAvailable,
                     loading = state.busy
                 )
             }
-            Guarded(available, explain) {
+            Guarded(queueAvailable, explain) {
                 AppButton(stringResource(R.string.action_snooze), {
                     onOpenSheet(BatchSheet.SNOOZE)
-                }, enabled = available)
+                }, enabled = queueAvailable)
             }
             Guarded(available, explain) {
                 AppButton(stringResource(R.string.action_archive), { run(ItemAction.Archive) }, enabled = available)
@@ -135,9 +139,18 @@ fun BatchSheets(sheet: BatchSheet, clock: ClockContext, close: () -> Unit, onEve
 /** The message after a batch: all done, some done, or why none were. */
 @Composable
 fun BatchToast(notice: BatchNotice?, onEvent: (BatchEvent) -> Unit, modifier: Modifier = Modifier) {
+    CompleteHaptic(
+        id = notice?.id,
+        completed = (notice as? BatchNotice.Done)?.action?.buzzes() == true
+    )
     val text = when (notice) {
         null -> ""
-        is BatchNotice.Done -> pluralStringResource(R.plurals.batch_done, notice.count, notice.count)
+        is BatchNotice.Done ->
+            if (notice.queued) {
+                pluralStringResource(R.plurals.batch_queued, notice.count, notice.count)
+            } else {
+                pluralStringResource(R.plurals.batch_done, notice.count, notice.count)
+            }
         is BatchNotice.Partial ->
             stringResource(R.string.batch_partial, notice.done, notice.failed, notice.firstError.message())
         is BatchNotice.Failed -> notice.error.message()
@@ -145,7 +158,10 @@ fun BatchToast(notice: BatchNotice?, onEvent: (BatchEvent) -> Unit, modifier: Mo
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
     }
     ToastHost(
-        message = notice?.let { ToastMessage(it.id, text) },
+        message = notice?.let { shown ->
+            val undo = (shown as? BatchNotice.Done)?.takeIf { it.changed.isNotEmpty() && it.action.inverse() != null }
+            ToastMessage(shown.id, text, undo = undo?.let { { onEvent(BatchEvent.Undo(shown.id)) } })
+        },
         onDismiss = { id -> onEvent(BatchEvent.DismissNotice(id)) },
         modifier = modifier
     )

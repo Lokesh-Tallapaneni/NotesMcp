@@ -1,0 +1,35 @@
+package app.notesmcp.android.ui.common
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import app.notesmcp.android.core.settings.SwipeAction
+import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.swipe.toItemAction
+import app.notesmcp.android.ui.designsystem.components.SwipeRow
+import java.time.Instant
+import java.time.ZoneId
+
+/** What the two swipe directions do on this phone (Settings > Swipe actions). */
+data class SwipeConfig(val start: SwipeAction, val end: SwipeAction)
+
+val LocalSwipeConfig = compositionLocalOf { SwipeConfig(SwipeAction.DEFAULT_START, SwipeAction.DEFAULT_END) }
+
+/**
+ * Wraps a task row so it can be swiped, running the chosen action through [run]. Rows that cannot be edited
+ * (view-only key, a local draft, while selecting) are left as plain rows.
+ */
+@Composable
+fun SwipeableTaskRow(
+    enabled: Boolean,
+    run: (ItemAction) -> Unit,
+    content: @Composable () -> Unit
+) {
+    val config = LocalSwipeConfig.current
+    val zone = LocalServerZone.current ?: ZoneId.systemDefault()
+    SwipeRow(
+        startAction = config.start,
+        endAction = config.end,
+        enabled = enabled,
+        onSwipe = { action -> action.toItemAction(Instant.now(), zone)?.let(run) }
+    ) { content() }
+}

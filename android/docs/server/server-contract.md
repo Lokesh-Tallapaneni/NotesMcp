@@ -33,7 +33,7 @@ Contents: 1 Conventions · 2 Authentication · 3 Errors · 4 Pagination and comp
 - **"Today" is the UTC day.** `today/view.date`, `nav/counts.today`, task `status` (`overdue`),
   `days_overdue`, `tasks/view.counts.due_today`, week buckets and "back from snooze" all use
   `datetime.now(UTC)` and UTC midnight, not `NOTESMCP_DISPLAY_TIMEZONE`. Observed: at
-  00:08 local time (UTC+05:30) on 14 Nov, `today_view.date` was `"2026-11-13"`.
+  00:08 IST on 14 Nov, `today_view.date` was `"2026-11-13"`.
 - **Status rule** (`services/_shared.py`): `done` if done; else `overdue` if `due_at < UTC midnight
   today` (date granularity: a task due today at 17:00 is still `open` at 23:54); else `waiting`
   if it has open blockers; else `open`. `placeholder` for provider placeholders. `days_overdue`

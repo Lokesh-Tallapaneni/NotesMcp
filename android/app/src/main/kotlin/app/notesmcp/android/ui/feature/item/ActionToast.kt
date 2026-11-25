@@ -5,6 +5,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.ui.common.CompleteHaptic
+import app.notesmcp.android.ui.common.buzzes
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.ToastHost
 import app.notesmcp.android.ui.designsystem.components.ToastMessage
@@ -12,9 +14,15 @@ import app.notesmcp.android.ui.designsystem.components.ToastMessage
 /** The one-line message after an action: what happened, or why it did not. */
 @Composable
 fun ActionToast(notice: ActionNotice?, onEvent: (ItemActionsEvent) -> Unit, modifier: Modifier = Modifier) {
+    CompleteHaptic(
+        id = notice?.id,
+        completed = (notice as? ActionNotice.Done)?.action?.buzzes() == true ||
+            (notice as? ActionNotice.Queued)?.action?.buzzes() == true
+    )
     val text = when (notice) {
         null -> null
         is ActionNotice.Done -> stringResource(notice.action.doneLabel())
+        is ActionNotice.Queued -> stringResource(R.string.notice_queued)
         is ActionNotice.Failed -> notice.error.message()
         is ActionNotice.Message -> stringResource(notice.messageRes)
         is ActionNotice.ReadOnly -> stringResource(R.string.item_read_only_source, notice.source)
@@ -44,7 +52,8 @@ private fun ItemAction.doneLabel(): Int = when (this) {
     is ItemAction.MoveToProject -> R.string.notice_done_saved
     is ItemAction.RemoveTag -> R.string.notice_done_removed
     is ItemAction.RemoveLink, is ItemAction.RemoveWaitsOn -> R.string.notice_done_removed
-    is ItemAction.SetPriority, is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody,
+    is ItemAction.SetPriority, is ItemAction.SetRepeat, is ItemAction.SetPlan,
+    is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody,
     is ItemAction.TickBodyTask,
     is ItemAction.SetDue, ItemAction.ClearDue -> R.string.notice_done_saved
 }

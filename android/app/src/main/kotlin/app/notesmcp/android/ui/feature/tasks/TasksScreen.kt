@@ -35,6 +35,7 @@ import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.toRowContent
@@ -216,25 +217,30 @@ internal fun LazyListScope.taskSections(
         }
         items(section.rows, key = { "$heading:${it.id}" }, contentType = { "task" }) { task ->
             val selectable = batch.canWrite && !isLocalRef(task.id)
-            ListRow(
-                task.toRowContent(),
-                onClick = {
-                    if (batch.selecting &&
-                        selectable
-                    ) {
-                        onBatch(BatchEvent.Toggle(task.id))
+            SwipeableTaskRow(
+                enabled = selectable && !batch.selecting && !batch.busy,
+                run = { onBatch(BatchEvent.RunOn(task.id, it)) }
+            ) {
+                ListRow(
+                    task.toRowContent(),
+                    onClick = {
+                        if (batch.selecting &&
+                            selectable
+                        ) {
+                            onBatch(BatchEvent.Toggle(task.id))
+                        } else {
+                            onOpenItem(task.id)
+                        }
+                    },
+                    modifier = rowMotion().padding(horizontal = Spacing.md),
+                    onLongClick = if (selectable) {
+                        { onBatch(BatchEvent.Toggle(task.id)) }
                     } else {
-                        onOpenItem(task.id)
-                    }
-                },
-                modifier = rowMotion().padding(horizontal = Spacing.md),
-                onLongClick = if (selectable) {
-                    { onBatch(BatchEvent.Toggle(task.id)) }
-                } else {
-                    null
-                },
-                selected = task.id in batch.selected
-            )
+                        null
+                    },
+                    selected = task.id in batch.selected
+                )
+            }
         }
     }
 }

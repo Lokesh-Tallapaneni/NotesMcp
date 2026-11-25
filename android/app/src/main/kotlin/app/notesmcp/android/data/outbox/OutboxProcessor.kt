@@ -11,6 +11,8 @@ import app.notesmcp.android.data.local.OutboxType
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.dto.CreateItemRequestDto
 import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
+import app.notesmcp.android.data.remote.dto.ItemPatchDto
+import app.notesmcp.android.domain.outbox.ChangeKind
 import app.notesmcp.android.domain.outbox.Problem
 import java.time.Duration
 import kotlinx.coroutines.sync.Mutex
@@ -106,7 +108,9 @@ class OutboxProcessor(
     }
 
     private suspend fun send(row: OutboxEntity): Step {
-        val sentLongAgo = row.firstSentAt != null &&
+        // A change to an existing item is safe to send again: complete, snooze and due set a state.
+        val sentLongAgo = row.type != OutboxType.ITEM_ACTION.name &&
+            row.firstSentAt != null &&
             row.serverId == null &&
             Duration.ofMillis(now() - row.firstSentAt) > staleAfter()
         if (sentLongAgo) return needsAttention(row, Problem.MaybeExists)
@@ -114,6 +118,33 @@ class OutboxProcessor(
             OutboxType.CREATE_ITEM -> sendItem(row)
             OutboxType.CREATE_PROJECT -> sendProject(row)
             OutboxType.CREATE_TAG -> sendTag(row)
+            OutboxType.ITEM_ACTION -> sendChange(row)
+        }
+    }
+
+    private suspend fun sendChange(start: OutboxEntity): Step {
+        val change = json.decodeFromString(ItemChangePayload.serializer(), start.payload)
+        val sending = start.copy(
+            state = OutboxState.SENDING.name,
+            firstSentAt = start.firstSentAt ?: now(),
+            attempts = start.attempts + 1
+        )
+        outbox.update(sending)
+        val result: AppResult<Unit> = when (ChangeKind.valueOf(change.kind)) {
+            ChangeKind.COMPLETE -> api.markDone(change.itemId, false)
+            ChangeKind.REOPEN -> api.reopen(change.itemId)
+            ChangeKind.SNOOZE -> api.snooze(change.itemId, change.value.orEmpty())
+            ChangeKind.UNSNOOZE -> api.unsnooze(change.itemId)
+            ChangeKind.SET_DUE -> api.editItem(change.itemId, ItemPatchDto(due = change.value))
+            ChangeKind.CLEAR_DUE -> api.editItem(change.itemId, ItemPatchDto(clearDue = true))
+        }
+        return when (result) {
+            is AppResult.Failure -> failed(sending, result.error)
+            is AppResult.Success -> {
+                outbox.update(sending.copy(state = OutboxState.DONE.name, lastError = null))
+                afterItemSent()
+                Step.Continue
+            }
         }
     }
 

@@ -105,9 +105,11 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.biometric)
+    implementation(libs.play.code.scanner)
     // biometric 1.1.0 brings fragment 1.2.5, which rejects Activity Result request codes (file picker, permissions).
     implementation(libs.androidx.fragment)
     implementation(libs.okhttp)

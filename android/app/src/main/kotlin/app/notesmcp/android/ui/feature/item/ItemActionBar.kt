@@ -52,6 +52,8 @@ fun ItemActionBar(
     modifier: Modifier = Modifier
 ) {
     val available = state.canWrite && state.online && !state.busy
+    // Complete, reopen, snooze and the due date wait in the queue when offline.
+    val queueAvailable = state.canQueue
     // Archive, snooze and edits are refused for a provider's item, so they are dimmed and explain why.
     val localAvailable = available && !state.providerItem
     val explainLocal = {
@@ -64,7 +66,8 @@ fun ItemActionBar(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             if (detail.isTask) {
-                TaskButtons(detail, ButtonsState(available, localAvailable, state.busy), onEvent, explainLocal, run) {
+                val buttons = ButtonsState(queueAvailable, queueAvailable && !state.providerItem, state.busy)
+                TaskButtons(detail, buttons, onEvent, explainLocal, run, { onOpenSheet(ItemSheet.DUE) }) {
                     onOpenSheet(ItemSheet.SNOOZE)
                 }
             }
@@ -117,6 +120,7 @@ private fun TaskButtons(
     onEvent: (ItemActionsEvent) -> Unit,
     explainLocal: () -> Unit,
     run: (ItemAction) -> Unit,
+    openDue: () -> Unit,
     openSnooze: () -> Unit
 ) {
     val available = buttons.available
@@ -135,6 +139,9 @@ private fun TaskButtons(
         }
     }
     if (detail.done) return
+    Guarded(available, { onEvent(ItemActionsEvent.TappedUnavailable) }) {
+        AppButton(stringResource(R.string.action_due), openDue, enabled = available)
+    }
     val localAvailable = buttons.localAvailable
     Guarded(localAvailable, explainLocal) {
         if (detail.snoozedUntil != null) {
@@ -198,6 +205,13 @@ private fun ActionSheets(
         }
         if (detail.isTask) {
             ChoiceButton(stringResource(R.string.due_title)) { open(ItemSheet.DUE) }
+            ChoiceButton(stringResource(R.string.plan_today)) { choose(ItemAction.SetPlan("today")) }
+            ChoiceButton(stringResource(R.string.plan_evening)) { choose(ItemAction.SetPlan("today", true)) }
+            ChoiceButton(stringResource(R.string.plan_tomorrow)) { choose(ItemAction.SetPlan("tomorrow")) }
+            ChoiceButton(stringResource(R.string.plan_clear)) { choose(ItemAction.SetPlan("none")) }
+            RepeatChoice.entries.forEach { repeat ->
+                ChoiceButton(stringResource(repeat.label)) { choose(ItemAction.SetRepeat(repeat.rule)) }
+            }
             Priority.entries.forEach { level ->
                 ChoiceButton(stringResource(R.string.priority_set, stringResource(level.labelRes()))) {
                     choose(ItemAction.SetPriority(level))

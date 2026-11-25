@@ -30,6 +30,7 @@ import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.itemCountText
 import app.notesmcp.android.ui.common.message
@@ -230,27 +231,7 @@ private fun LazyListScope.section(
         }
     }
     items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
-        val id = tasks[index].id
-        val selectable = selection != null && selection.state.canWrite && !isLocalRef(id)
-        ListRow(
-            tasks[index].toRowContent(),
-            onClick = {
-                if (selectable &&
-                    selection?.state?.selecting == true
-                ) {
-                    selection.onEvent(BatchEvent.Toggle(id))
-                } else {
-                    onOpenItem(id)
-                }
-            },
-            modifier = rowMotion().padding(horizontal = Spacing.md),
-            onLongClick = if (selectable) {
-                { selection?.onEvent(BatchEvent.Toggle(id)) }
-            } else {
-                null
-            },
-            selected = selection != null && id in selection.state.selected
-        )
+        TodayTaskRow(tasks[index], selection, onOpenItem, rowMotion())
     }
 }
 
@@ -283,3 +264,38 @@ private fun Header(date: LocalDate?) {
 
 /** Row selection on Today: the batch state, what to do with it, and how to open its sheets. */
 class RowSelection(val state: BatchUiState, val onEvent: (BatchEvent) -> Unit, val openSheet: (BatchSheet) -> Unit)
+
+@Composable
+private fun TodayTaskRow(
+    task: TaskSummary,
+    selection: RowSelection?,
+    onOpenItem: (String) -> Unit,
+    motion: Modifier
+) {
+    val id = task.id
+    val selectable = selection != null && selection.state.canWrite && !isLocalRef(id)
+    SwipeableTaskRow(
+        enabled = selectable && selection?.state?.selecting != true && selection?.state?.busy != true,
+        run = { selection?.onEvent(BatchEvent.RunOn(id, it)) }
+    ) {
+        ListRow(
+            task.toRowContent(),
+            onClick = {
+                if (selectable &&
+                    selection?.state?.selecting == true
+                ) {
+                    selection.onEvent(BatchEvent.Toggle(id))
+                } else {
+                    onOpenItem(id)
+                }
+            },
+            modifier = motion.padding(horizontal = Spacing.md),
+            onLongClick = if (selectable) {
+                { selection?.onEvent(BatchEvent.Toggle(id)) }
+            } else {
+                null
+            },
+            selected = selection != null && id in selection.state.selected
+        )
+    }
+}

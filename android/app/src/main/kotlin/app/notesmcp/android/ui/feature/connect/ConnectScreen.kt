@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.connect
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -48,11 +50,29 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 @Composable
 fun ConnectRoute(viewModel: ConnectViewModel, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    ConnectScreen(state, viewModel::onEvent, modifier)
+    val context = LocalContext.current
+    ConnectScreen(state, viewModel::onEvent, modifier, onScan = {
+        startQrScan(context) { result ->
+            when (result) {
+                is ScanResult.Link -> viewModel.onEvent(ConnectUiEvent.Prefill(result.address, result.key))
+                ScanResult.NotOurs -> Toast.makeText(context, R.string.connect_scan_not_ours, Toast.LENGTH_LONG).show()
+                ScanResult.Unavailable -> Toast.makeText(
+                    context,
+                    R.string.connect_scan_unavailable,
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    })
 }
 
 @Composable
-fun ConnectScreen(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit, modifier: Modifier = Modifier) {
+fun ConnectScreen(
+    state: ConnectUiState,
+    onEvent: (ConnectUiEvent) -> Unit,
+    modifier: Modifier = Modifier,
+    onScan: () -> Unit = {}
+) {
     Box(
         modifier.fillMaxSize().background(AppTheme.colors.bg).safeDrawingPadding().imePadding(),
         contentAlignment = Alignment.TopCenter
@@ -67,6 +87,12 @@ fun ConnectScreen(state: ConnectUiState, onEvent: (ConnectUiEvent) -> Unit, modi
         ) {
             AppText(stringResource(R.string.connect_title), style = AppTheme.type.pageTitleCompact)
             AppText(stringResource(R.string.connect_intro), color = AppTheme.colors.ink2)
+            AppButton(
+                label = stringResource(R.string.connect_scan),
+                onClick = onScan,
+                modifier = Modifier.fillMaxWidth(),
+                fillWidth = true
+            )
             Fields(state, onEvent)
             if (state.showSteps) Steps(state)
             state.failure?.let { Banner(it.message(), tone = BannerTone.ERROR) }

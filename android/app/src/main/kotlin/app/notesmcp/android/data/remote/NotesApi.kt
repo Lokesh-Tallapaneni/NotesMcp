@@ -9,6 +9,7 @@ import app.notesmcp.android.data.remote.dto.ApiHealthDto
 import app.notesmcp.android.data.remote.dto.AttachmentUploadDto
 import app.notesmcp.android.data.remote.dto.AttachmentsDto
 import app.notesmcp.android.data.remote.dto.BodyTaskRequestDto
+import app.notesmcp.android.data.remote.dto.ChangedDto
 import app.notesmcp.android.data.remote.dto.CommentRequestDto
 import app.notesmcp.android.data.remote.dto.CommentsDto
 import app.notesmcp.android.data.remote.dto.ConnectedKeysDto
@@ -33,6 +34,7 @@ import app.notesmcp.android.data.remote.dto.ManageTagRequestDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.PaletteDto
 import app.notesmcp.android.data.remote.dto.PinsDto
+import app.notesmcp.android.data.remote.dto.PlanRequestDto
 import app.notesmcp.android.data.remote.dto.PriorityRequestDto
 import app.notesmcp.android.data.remote.dto.PriorityResultDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
@@ -40,6 +42,7 @@ import app.notesmcp.android.data.remote.dto.ProjectIdRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
 import app.notesmcp.android.data.remote.dto.RenameProjectRequestDto
+import app.notesmcp.android.data.remote.dto.RepeatRequestDto
 import app.notesmcp.android.data.remote.dto.RuleRequestDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SnoozeRequestDto
@@ -227,6 +230,18 @@ class NotesApi(private val client: ApiClient) {
         "api/v1/items/$itemId",
         ApiClient.defaultJson.encodeToString(DueRequestDto.serializer(), DueRequestDto(due)),
         ItemDto.serializer()
+    )
+
+    suspend fun setRepeat(itemId: String, rule: String): AppResult<ChangedDto> = client.post(
+        "api/v1/items/$itemId/repeat",
+        ApiClient.defaultJson.encodeToString(RepeatRequestDto.serializer(), RepeatRequestDto(rule)),
+        strategy = ChangedDto.serializer()
+    )
+
+    suspend fun setPlan(itemId: String, day: String, evening: Boolean): AppResult<ChangedDto> = client.post(
+        "api/v1/items/$itemId/plan",
+        ApiClient.defaultJson.encodeToString(PlanRequestDto.serializer(), PlanRequestDto(day, evening)),
+        strategy = ChangedDto.serializer()
     )
 
     suspend fun setPriority(itemId: String, level: String): AppResult<PriorityResultDto> = client.post(

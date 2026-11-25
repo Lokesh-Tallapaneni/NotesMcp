@@ -83,7 +83,7 @@ data class ScopedItem(
 data class SnapshotEntity(@PrimaryKey val cacheKey: String, val json: String, val fetchedAt: Long)
 
 /** What an outbox action does. */
-enum class OutboxType { CREATE_ITEM, CREATE_PROJECT, CREATE_TAG }
+enum class OutboxType { CREATE_ITEM, CREATE_PROJECT, CREATE_TAG, ITEM_ACTION }
 
 /** Where an outbox action is. NEEDS_ATTENTION is never retried until the user decides. */
 enum class OutboxState { PENDING, SENDING, DONE, NEEDS_ATTENTION }

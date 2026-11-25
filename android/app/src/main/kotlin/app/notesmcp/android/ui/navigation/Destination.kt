@@ -5,15 +5,15 @@ import androidx.annotation.StringRes
 import app.notesmcp.android.R
 
 /** The top-level screens reachable from the bar, rail, sidebar or the phone's Menu sheet. */
-enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int, val onPhoneBar: Boolean = false) {
-    TODAY(R.string.nav_today, R.drawable.ic_today, onPhoneBar = true),
-    INBOX(R.string.nav_inbox, R.drawable.ic_inbox, onPhoneBar = true),
-    TASKS(R.string.nav_tasks, R.drawable.ic_tasks, onPhoneBar = true),
-    NOTES(R.string.nav_notes, R.drawable.ic_notes, onPhoneBar = true),
+enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
+    TODAY(R.string.nav_today, R.drawable.ic_today),
+    INBOX(R.string.nav_inbox, R.drawable.ic_inbox),
+    TASKS(R.string.nav_tasks, R.drawable.ic_tasks),
+    NOTES(R.string.nav_notes, R.drawable.ic_notes),
     UPCOMING(R.string.nav_upcoming, R.drawable.ic_upcoming),
     PROJECTS(R.string.nav_projects, R.drawable.ic_projects),
     TREE(R.string.nav_tree, R.drawable.ic_tree),
-    MAP(R.string.nav_map, R.drawable.ic_map, onPhoneBar = true),
+    MAP(R.string.nav_map, R.drawable.ic_map),
     INSIGHTS(R.string.nav_insights, R.drawable.ic_insights),
     TAGS(R.string.nav_tags, R.drawable.ic_tags),
     ACTIVITY(R.string.nav_activity, R.drawable.ic_activity),
@@ -25,6 +25,17 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int, va
 
     companion object {
         const val MENU_KEY = "MENU"
+
+        /** The choices for the phone bar's third place; Upcoming unless the person pinned another. */
+        val THIRD_TAB_CHOICES = listOf(UPCOMING, TASKS, NOTES, MAP)
+        val DEFAULT_THIRD_TAB = UPCOMING
+
+        /** The phone bar: Today, Inbox, a third place, Search, then Menu (added by the shell). */
+        fun phoneBar(third: Destination): List<Destination> = listOf(TODAY, INBOX, third, SEARCH)
+
+        /** A stored name for the third place; anything that is not a listed choice gives the default. */
+        fun thirdTabOf(raw: String?): Destination =
+            THIRD_TAB_CHOICES.firstOrNull { it.name == raw } ?: DEFAULT_THIRD_TAB
 
         fun fromKey(key: String): Destination = entries.firstOrNull { it.name == key } ?: TODAY
     }

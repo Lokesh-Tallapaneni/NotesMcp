@@ -6,6 +6,8 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.data.repository.BatchEditor
 import app.notesmcp.android.data.repository.BatchResult
 import app.notesmcp.android.domain.edit.ItemAction
+import app.notesmcp.android.domain.edit.inverse
+import app.notesmcp.android.domain.edit.queueable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,7 +23,14 @@ sealed interface BatchNotice {
     val id: Long
 
     /** Every item changed. */
-    data class Done(override val id: Long, val count: Int, val action: ItemAction) : BatchNotice
+    data class Done(
+        override val id: Long,
+        val count: Int,
+        val action: ItemAction,
+        val queued: Boolean = false,
+        /** The items that changed, so Undo reverses exactly those. */
+        val changed: List<String> = emptyList()
+    ) : BatchNotice
 
     /** Some changed and some did not; [firstError] explains the first that did not. */
     data class Partial(override val id: Long, val done: Int, val failed: Int, val firstError: AppError) : BatchNotice
@@ -52,6 +61,9 @@ sealed interface BatchEvent {
     /** Runs [action] on one item that is not part of a selection (the Today buttons). */
     data class RunOn(val id: String, val action: ItemAction) : BatchEvent
 
+    /** Reverses the change that notice [noticeId] reported. */
+    data class Undo(val noticeId: Long) : BatchEvent
+
     data object TappedUnavailable : BatchEvent
 
     data class DismissNotice(val id: Long) : BatchEvent
@@ -73,6 +85,7 @@ class BatchActionsViewModel(private val batch: BatchEditor, canWrite: Flow<Boole
             BatchEvent.ClearSelection -> local.update { it.copy(selected = emptySet()) }
             is BatchEvent.RunOnSelection -> run(state.value.selected.toList(), event.action, clearSelection = true)
             is BatchEvent.RunOn -> run(listOf(event.id), event.action, clearSelection = false)
+            is BatchEvent.Undo -> undo(event.noticeId)
             BatchEvent.TappedUnavailable -> local.update { it.copy(notice = unavailable()) }
             is BatchEvent.DismissNotice -> local.update {
                 if (it.notice?.id ==
@@ -86,6 +99,18 @@ class BatchActionsViewModel(private val batch: BatchEditor, canWrite: Flow<Boole
         }
     }
 
+    private fun undo(noticeId: Long) {
+        val done = state.value.notice as? BatchNotice.Done ?: return
+        val back = done.action.inverse()
+        if (done.id != noticeId || back == null || done.changed.isEmpty()) return
+        local.update { it.copy(notice = null) }
+        viewModelScope.launch {
+            val result = batch.perform(done.changed, back)
+            // The undo itself reports plainly: no Undo of an Undo.
+            local.update { it.copy(notice = noticeFor(result, back, queued = !state.value.online, undoable = false)) }
+        }
+    }
+
     private fun Set<String>.toggled(id: String): Set<String> = if (id in this) this - id else this + id
 
     private fun unavailable(): BatchNotice {
@@ -96,27 +121,43 @@ class BatchActionsViewModel(private val batch: BatchEditor, canWrite: Flow<Boole
     private fun run(ids: List<String>, action: ItemAction, clearSelection: Boolean) {
         val current = state.value
         if (ids.isEmpty() || current.busy) return
-        if (!current.canWrite || !current.online) {
+        if (!current.canWrite || (!current.online && !action.queueable())) {
             local.update { it.copy(notice = unavailable()) }
             return
         }
         local.update { it.copy(busy = true) }
         viewModelScope.launch {
             val result = batch.perform(ids, action)
-            local.update { after(it, result, action, clearSelection) }
+            local.update { after(it, result, Run(ids, action, clearSelection, queued = !current.online)) }
         }
     }
 
-    private fun after(state: BatchUiState, result: BatchResult, action: ItemAction, clear: Boolean): BatchUiState {
+    /** What was asked: the items, the change, whether it clears the selection, and whether it was queued offline. */
+    private data class Run(val ids: List<String>, val action: ItemAction, val clear: Boolean, val queued: Boolean)
+
+    private fun after(state: BatchUiState, result: BatchResult, run: Run): BatchUiState {
         // Items that failed stay selected so the user can retry just those.
-        val remaining = if (clear) state.selected.filter { it in result.failures }.toSet() else state.selected
-        return state.copy(busy = false, selected = remaining, notice = noticeFor(result, action))
+        val remaining = if (run.clear) state.selected.filter { it in result.failures }.toSet() else state.selected
+        val notice = noticeFor(result, run.action, run.queued, ids = run.ids)
+        return state.copy(busy = false, selected = remaining, notice = notice)
     }
 
-    private fun noticeFor(result: BatchResult, action: ItemAction): BatchNotice {
+    private fun noticeFor(
+        result: BatchResult,
+        action: ItemAction,
+        queued: Boolean,
+        undoable: Boolean = true,
+        ids: List<String> = emptyList()
+    ): BatchNotice {
         val first = result.failures.values.firstOrNull()
         return when {
-            first == null -> BatchNotice.Done(nextNoticeId++, result.succeeded, action)
+            first == null -> BatchNotice.Done(
+                nextNoticeId++,
+                result.succeeded,
+                action,
+                queued,
+                changed = if (undoable) ids.filter { it !in result.failures } else emptyList()
+            )
             first == AppError.Offline -> BatchNotice.Unavailable(nextNoticeId++, offline = true)
             result.succeeded == 0 -> BatchNotice.Failed(nextNoticeId++, first)
             else -> BatchNotice.Partial(nextNoticeId++, result.succeeded, result.failed, first)

@@ -44,7 +44,9 @@ data class ShellState(
     val destination: Destination,
     val counts: NavCounts?,
     val connection: ConnectionState,
-    val keyRejected: Boolean
+    val keyRejected: Boolean,
+    /** What the phone bar shows in its third place (Settings). */
+    val phoneThird: Destination = Destination.DEFAULT_THIRD_TAB
 )
 
 /**
@@ -65,7 +67,7 @@ fun AppShell(
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val sheets = remember { SheetTracker() }
     val all = navEntries(Destination.entries, state.counts)
-    val barDestinations = Destination.entries.filter { it.onPhoneBar }
+    val barDestinations = Destination.phoneBar(state.phoneThird)
     val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry()
     val onKey: (String) -> Unit = { key ->
         if (key == Destination.MENU_KEY) menuOpen = true else onSelect(Destination.fromKey(key))
@@ -105,7 +107,7 @@ fun AppShell(
             }
             BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
                 MenuSheetContent(
-                    entries = navEntries(Destination.entries.filter { !it.onPhoneBar }, state.counts),
+                    entries = navEntries(Destination.entries.filter { it !in barDestinations }, state.counts),
                     selectedKey = state.destination.name,
                     onSelect = {
                         menuOpen = false

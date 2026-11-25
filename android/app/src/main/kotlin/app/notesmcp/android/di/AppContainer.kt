@@ -1,6 +1,7 @@
 package app.notesmcp.android.di
 
 import android.content.Context
+import androidx.glance.appwidget.updateAll
 import androidx.room.withTransaction
 import app.notesmcp.android.core.connectivity.AndroidNetworkWatcher
 import app.notesmcp.android.core.connectivity.ConnectionState
@@ -61,11 +62,15 @@ import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.touchesComments
 import app.notesmcp.android.domain.edit.touchesNotes
 import app.notesmcp.android.domain.link.DeepLink
+import app.notesmcp.android.widget.TodayWidget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -74,6 +79,8 @@ import kotlinx.coroutines.withContext
  * touches disk (the key store, the database) is opened in [warmUp], off the main thread.
  */
 class AppContainer(context: Context) {
+    private val appContext: Context = context.applicationContext
+
     private val dispatchers = DefaultAppDispatchers
     val clock: AppClock = SystemAppClock
     private val appScope = CoroutineScope(SupervisorJob() + dispatchers.default)
@@ -196,12 +203,18 @@ class AppContainer(context: Context) {
         )
     }
 
+    /** The person's queued changes to existing items, laid over what the item page shows. */
+    val queuedChanges: kotlinx.coroutines.flow.Flow<List<app.notesmcp.android.domain.outbox.QueuedChange>> by lazy {
+        outboxRepository.actions.map { rows -> rows.mapNotNull { it.change } }
+    }
+
     val itemEditor: ItemEditor by lazy {
         DefaultItemEditor(
             api = notesApi,
             canWrite = { sessionRepository.account.value?.canWrite == true },
             isOnline = { connectivity.isOnline },
-            afterWrite = { id, action -> refreshAfterEdit(id, action) }
+            afterWrite = { id, action -> refreshAfterEdit(id, action) },
+            queue = { id, action -> outboxRepository.queueChange(id, action) }
         )
     }
 
@@ -300,6 +313,9 @@ class AppContainer(context: Context) {
     /** An item a link or a reminder asked to open; the shell opens it (after unlock) and clears it. */
     val openItem = MutableStateFlow<String?>(null)
 
+    /** A launcher shortcut or the widget asked for this main screen (a key from [DeepLink.SCREENS]). */
+    val openScreen = MutableStateFlow<String?>(null)
+
     /** A `notesmcp://connect` link waiting to fill in the Connect screen. */
     val connectLink = MutableStateFlow<DeepLink.Connect?>(null)
 
@@ -322,6 +338,13 @@ class AppContainer(context: Context) {
         mutableReady.value = true
         reminderScheduler.apply(settings.remindersEnabled.value)
         outboxKick.kick()
+        appScope.launch {
+            // The widget redraws when Today's "act now" list or the lock setting changes.
+            val rows = todayRepository.observe().map { today -> today.actNow.map { it.id to it.title } }
+            combine(rows, settings.lockEnabled) { list, lock -> list to lock }
+                .distinctUntilChanged()
+                .collect { TodayWidget().updateAll(appContext) }
+        }
         appScope.launch {
             connectivity.state.collect {
                 if (it == ConnectionState.ONLINE) {

@@ -10,6 +10,7 @@ import app.notesmcp.android.domain.reminder.Reminder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -47,5 +48,12 @@ class ReminderNotificationTest {
         assertEquals("notesmcp://item/01M7B2D7FGZD6YR7H1PBWKYCMW", intent.dataString)
         assertEquals(MainActivity::class.java.name, intent.component?.className)
         assertFalse(intent.toUri(0).contains("lawyer"))
+    }
+
+    @Test
+    fun the_notification_has_complete_and_snooze_buttons_that_carry_the_task() {
+        val actions = build().actions
+        assertEquals(listOf("Complete", "Snooze"), actions.map { it.title.toString() })
+        assertTrue(build().publicVersion.actions == null)
     }
 }

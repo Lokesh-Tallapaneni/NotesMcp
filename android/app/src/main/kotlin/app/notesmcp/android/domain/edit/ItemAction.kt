@@ -24,6 +24,12 @@ sealed interface ItemAction {
 
     data class SetPriority(val level: Priority) : ItemAction
 
+    /** Repeats a local task: [rule] is a phrase the server reads (daily, weekly, every weekday, none to stop). */
+    data class SetRepeat(val rule: String) : ItemAction
+
+    /** Plans the task for [day] (today, tomorrow, a date, or none), apart from its deadline. */
+    data class SetPlan(val day: String, val evening: Boolean = false) : ItemAction
+
     /** [expectedUpdatedAt] makes the server refuse the edit if the item changed since it was read. */
     data class Rename(val title: String, val expectedUpdatedAt: String?) : ItemAction
 
@@ -76,6 +82,13 @@ fun ItemAction.needsLocalItem(): Boolean = when (this) {
     ItemAction.Archive, ItemAction.Restore, is ItemAction.Snooze, ItemAction.Unsnooze -> true
     is ItemAction.Rename, is ItemAction.EditBody, is ItemAction.EditTitleAndBody, is ItemAction.TickBodyTask -> true
     is ItemAction.MoveToProject, is ItemAction.AddTag, is ItemAction.RemoveTag -> true
+    else -> false
+}
+
+/** The actions that can wait in the outbox while offline; each one is safe to send again (spec A10). */
+fun ItemAction.queueable(): Boolean = when (this) {
+    is ItemAction.Complete -> !force
+    ItemAction.Reopen, is ItemAction.Snooze, ItemAction.Unsnooze, is ItemAction.SetDue, ItemAction.ClearDue -> true
     else -> false
 }
 

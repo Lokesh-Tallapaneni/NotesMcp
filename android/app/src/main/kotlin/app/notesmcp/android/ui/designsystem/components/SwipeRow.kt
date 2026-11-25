@@ -1,0 +1,107 @@
+package app.notesmcp.android.ui.designsystem.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import app.notesmcp.android.R
+import app.notesmcp.android.core.settings.SwipeAction
+import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+
+private const val TRIGGER_FRACTION = 0.4f
+private val MIN_TRIGGER = 96.dp
+
+@Composable
+fun SwipeAction.label(): String = stringResource(
+    when (this) {
+        SwipeAction.NONE -> R.string.swipe_none
+        SwipeAction.COMPLETE -> R.string.swipe_complete
+        SwipeAction.SNOOZE_TOMORROW -> R.string.swipe_snooze_tomorrow
+        SwipeAction.ARCHIVE -> R.string.swipe_archive
+    }
+)
+
+/**
+ * Lets a row be swiped: to the right runs [startAction], to the left [endAction]. A swipe past 40% of the row (or
+ * 96 dp) fires [onSwipe] once and the row springs back; the caller's data change removes it, and its Undo brings
+ * it back. The same actions are exposed to TalkBack as custom actions, so no gesture is required.
+ */
+@Composable
+fun SwipeRow(
+    startAction: SwipeAction,
+    endAction: SwipeAction,
+    enabled: Boolean,
+    onSwipe: (SwipeAction) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    if (!enabled || (startAction == SwipeAction.NONE && endAction == SwipeAction.NONE)) {
+        Box(modifier) { content() }
+        return
+    }
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val minTrigger = with(LocalDensity.current) { MIN_TRIGGER.toPx() }
+    val width = remember { floatArrayOf(0f) }
+    val chosen = if (offset.value >= 0f) startAction else endAction
+    val reduce = AppTheme.reduceMotion
+    val spoken = listOf(startAction, endAction).filter { it != SwipeAction.NONE }.map { action ->
+        CustomAccessibilityAction(action.name) {
+            onSwipe(action)
+            true
+        }
+    }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .semantics { customActions = spoken }
+            .draggable(
+                orientation = Orientation.Horizontal,
+                state = rememberDraggableState { delta ->
+                    scope.launch { offset.snapTo(offset.value + delta) }
+                },
+                onDragStopped = {
+                    val past = abs(offset.value) >= maxOf(width[0] * TRIGGER_FRACTION, minTrigger)
+                    val action = if (offset.value >= 0f) startAction else endAction
+                    if (past && action != SwipeAction.NONE) onSwipe(action)
+                    if (reduce) offset.snapTo(0f) else offset.animateTo(0f)
+                }
+            )
+    ) {
+        if (offset.value != 0f && chosen != SwipeAction.NONE) {
+            Box(
+                Modifier.matchParentSize().background(AppTheme.colors.selected).padding(horizontal = Spacing.lg),
+                contentAlignment = if (offset.value > 0f) Alignment.CenterStart else Alignment.CenterEnd
+            ) { AppText(chosen.label(), style = AppTheme.type.bodyStrong) }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .background(AppTheme.colors.surface)
+                .onSizeChanged { width[0] = it.width.toFloat() }
+        ) { content() }
+    }
+}

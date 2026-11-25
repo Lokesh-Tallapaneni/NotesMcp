@@ -16,6 +16,7 @@ import app.notesmcp.android.ui.designsystem.tokens.AppColors
 import app.notesmcp.android.ui.designsystem.tokens.AppTypography
 import app.notesmcp.android.ui.designsystem.tokens.DarkColors
 import app.notesmcp.android.ui.designsystem.tokens.LightColors
+import app.notesmcp.android.ui.designsystem.tokens.withWallpaperAccent
 
 private val LocalColors = staticCompositionLocalOf { LightColors }
 private val LocalTypography = staticCompositionLocalOf { AppTypography() }
@@ -50,9 +51,13 @@ fun rememberSystemReduceMotion(): Boolean {
 fun AppTheme(
     dark: Boolean = isSystemInDarkTheme(),
     reduceMotion: Boolean = rememberSystemReduceMotion(),
+    wallpaperColors: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colors = if (dark) DarkColors else LightColors
+    val base = if (dark) DarkColors else LightColors
+    val context = LocalContext.current
+    val accent = if (wallpaperColors) systemAccent(context, dark) else null
+    val colors = if (accent != null) base.withWallpaperAccent(accent) else base
     val selection =
         TextSelectionColors(handleColor = colors.ink, backgroundColor = colors.ink.copy(alpha = SELECTION_ALPHA))
     CompositionLocalProvider(
@@ -65,6 +70,13 @@ fun AppTheme(
 }
 
 private const val SELECTION_ALPHA = 0.2f
+
+/** The phone's wallpaper accent (Android 12 and later), darker for the light theme and lighter for the dark one. */
+private fun systemAccent(context: android.content.Context, dark: Boolean): Color? {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return null
+    val id = if (dark) android.R.color.system_accent1_200 else android.R.color.system_accent1_700
+    return Color(context.getColor(id))
+}
 
 /** A colour with an alpha, for tints. */
 fun Color.tint(alpha: Float): Color = copy(alpha = alpha)

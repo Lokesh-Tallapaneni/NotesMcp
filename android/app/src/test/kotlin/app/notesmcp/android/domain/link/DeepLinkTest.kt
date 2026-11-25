@@ -60,4 +60,15 @@ class DeepLinkTest {
             "notesmcp://" + "x".repeat(5000)
         ).forEach { assertNull(it, DeepLink.parse(it)) }
     }
+
+    @Test
+    fun `go links open only the listed main screens`() {
+        assertEquals(DeepLink.Go("today"), DeepLink.parse("notesmcp://go/today"))
+        assertEquals(DeepLink.Go("inbox"), DeepLink.parse("notesmcp://go/inbox"))
+        assertEquals(DeepLink.Go("search"), DeepLink.parse(DeepLink.goUri("search")))
+        assertNull(DeepLink.parse("notesmcp://go/settings"))
+        assertNull(DeepLink.parse("notesmcp://go/today?x=1"))
+        assertNull(DeepLink.parse("notesmcp://go/"))
+        assertNull(DeepLink.parse("notesmcp://go/today/extra"))
+    }
 }

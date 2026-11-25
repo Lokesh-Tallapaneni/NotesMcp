@@ -1,0 +1,57 @@
+package app.notesmcp.android.domain.widget
+
+import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.model.TaskSummary
+import app.notesmcp.android.domain.model.TodayContent
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WidgetModelTest {
+    private fun task(n: Int) = TaskSummary(
+        id = "t$n",
+        title = "Task $n",
+        status = TaskStatus.OPEN,
+        done = false,
+        projectName = null,
+        dueAt = null,
+        daysOverdue = 0,
+        waitingOn = 0,
+        holdsUp = 0,
+        priority = null,
+        tags = emptyList(),
+        source = "local",
+        pending = false
+    )
+
+    private fun today(count: Int) = TodayContent(
+        date = LocalDate.of(2026, 11, 25),
+        actNow = (1..count).map(::task),
+        holdingUp = emptyList(),
+        restOfWeek = emptyList(),
+        backFromSnooze = emptyList()
+    )
+
+    @Test
+    fun `the first few titles are shown with the full count`() {
+        val state = widgetState(today(6), lockEnabled = false)
+        assertEquals(6, state.count)
+        assertEquals(listOf("Task 1", "Task 2", "Task 3", "Task 4"), state.titles)
+        assertFalse(state.hidden)
+    }
+
+    @Test
+    fun `with the app lock on only the count is shown`() {
+        val state = widgetState(today(3), lockEnabled = true)
+        assertEquals(3, state.count)
+        assertTrue(state.titles.isEmpty() && state.hidden)
+    }
+
+    @Test
+    fun `nothing due, or no data yet, is an empty widget and never hidden`() {
+        assertEquals(WidgetState(0, emptyList(), false), widgetState(today(0), lockEnabled = true))
+        assertEquals(WidgetState(0, emptyList(), false), widgetState(null, lockEnabled = false))
+    }
+}

@@ -25,6 +25,20 @@ data class FollowUp(val kind: String, val value: String, val done: Boolean = fal
     }
 }
 
+/**
+ * A change to an item that already exists on the server, queued while offline. [kind] is a [ChangeKind] name.
+ * [previousDone] and [previousDue] remember what the phone showed before, so throwing the change away puts it back.
+ */
+@Serializable
+data class ItemChangePayload(
+    val itemId: String,
+    val itemTitle: String,
+    val kind: String,
+    val value: String? = null,
+    val previousDone: Boolean? = null,
+    val previousDue: String? = null
+)
+
 const val LOCAL_PREFIX = "local:"
 
 fun isLocalRef(id: String?): Boolean = id != null && id.startsWith(LOCAL_PREFIX)

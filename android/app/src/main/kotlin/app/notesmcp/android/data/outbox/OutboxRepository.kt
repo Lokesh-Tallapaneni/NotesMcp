@@ -14,13 +14,11 @@ import app.notesmcp.android.data.local.OutboxState
 import app.notesmcp.android.data.local.OutboxType
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.TaskStatus
-import app.notesmcp.android.domain.outbox.ActionKind
-import app.notesmcp.android.domain.outbox.ActionState
 import app.notesmcp.android.domain.outbox.CheckOutcome
 import app.notesmcp.android.domain.outbox.NewItem
 import app.notesmcp.android.domain.outbox.OutboxAction
-import app.notesmcp.android.domain.outbox.Problem
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -51,6 +49,12 @@ interface OutboxRepository {
 
     suspend fun createTag(name: String): AppResult<Unit>
 
+    /**
+     * Queues a change to an item that exists on the server (complete, reopen, snooze, unsnooze, due date) while
+     * offline. The lists show it at once; a later change of the same kind to the same item replaces it.
+     */
+    suspend fun queueChange(itemId: String, action: ItemAction): AppResult<Unit>
+
     /** Pending items are the one thing that can be edited offline, because they exist only on the phone. */
     suspend fun renamePending(localRef: String, title: String): AppResult<Unit>
 
@@ -75,7 +79,7 @@ class DefaultOutboxRepository(
     private val kick: OutboxKick,
     private val afterItemFound: suspend () -> Unit = {}
 ) : OutboxRepository {
-    override val actions: Flow<List<OutboxAction>> = outbox.observeOpen().map { rows -> rows.map(::toAction) }
+    override val actions: Flow<List<OutboxAction>> = outbox.observeOpen().map { rows -> rows.map { it.toAction(json) } }
     override val openCount: Flow<Int> = outbox.observeOpenCount()
 
     private val json: Json = ApiClient.defaultJson
@@ -151,6 +155,14 @@ class DefaultOutboxRepository(
         return AppResult.Success(Unit)
     }
 
+    private val changes = ItemChangeQueue(outbox, items, transactor, json, ids, ::newRow)
+
+    override suspend fun queueChange(itemId: String, action: ItemAction): AppResult<Unit> {
+        val result = changes.enqueue(itemId, action, canWrite())
+        if (result is AppResult.Success) kick.kick()
+        return result
+    }
+
     private fun rejection(text: String): AppError? = when {
         !canWrite() -> AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY)
         text.isBlank() -> AppError.Validation("title", "must not be empty")
@@ -191,6 +203,7 @@ class DefaultOutboxRepository(
         transactor.run {
             if (row.type == OutboxType.CREATE_PROJECT.name) releaseDependants(row.localRef)
             if (row.type == OutboxType.CREATE_ITEM.name) items.discardPending(row.localRef)
+            if (row.type == OutboxType.ITEM_ACTION.name) changes.restoreDisplay(row)
             outbox.delete(id)
         }
     }
@@ -266,6 +279,7 @@ class DefaultOutboxRepository(
     private suspend fun findOnServer(row: OutboxEntity): AppResult<String?> {
         val since = row.firstSentAt ?: return AppResult.Success(null)
         return when (OutboxType.valueOf(row.type)) {
+            OutboxType.ITEM_ACTION -> AppResult.Success(null)
             OutboxType.CREATE_ITEM -> findItem(row, since)
             OutboxType.CREATE_PROJECT -> findNamed(row) { name ->
                 api.projects().map { list -> list.projects.firstOrNull { sameName(it.name, name) }?.id }
@@ -308,28 +322,6 @@ class DefaultOutboxRepository(
             outbox.update(row.copy(state = OutboxState.DONE.name, serverId = serverId, lastError = null))
             items.discardPending(row.localRef)
         }
-    }
-
-    private fun toAction(row: OutboxEntity): OutboxAction {
-        val kind = when (OutboxType.valueOf(row.type)) {
-            OutboxType.CREATE_ITEM -> ActionKind.ITEM
-            OutboxType.CREATE_PROJECT -> ActionKind.PROJECT
-            OutboxType.CREATE_TAG -> ActionKind.TAG
-        }
-        val title = when (kind) {
-            ActionKind.ITEM -> json.decodeFromString(ItemPayload.serializer(), row.payload).title
-            else -> json.decodeFromString(NamePayload.serializer(), row.payload).name
-        }
-        return OutboxAction(
-            id = row.id,
-            kind = kind,
-            title = title,
-            localRef = row.localRef,
-            state = ActionState.valueOf(row.state.takeIf { it != OutboxState.DONE.name } ?: OutboxState.PENDING.name),
-            problem = Problem.decode(row.lastError),
-            attempts = row.attempts,
-            sentBefore = row.firstSentAt != null
-        )
     }
 }
 

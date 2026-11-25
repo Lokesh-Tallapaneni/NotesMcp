@@ -1,6 +1,7 @@
 package app.notesmcp.android.data.repository
 
 import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.domain.outbox.withQueued
 import java.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -68,3 +69,18 @@ fun TaskRepository.asResource(): Resource<List<app.notesmcp.android.domain.model
 
         override suspend fun refresh(): AppResult<Unit> = this@asResource.refresh()
     }
+
+/** [this] with the queued changes of the person laid over it (see [withQueued]); refresh still reads the server. */
+fun Resource<app.notesmcp.android.domain.model.ItemDetail>.withQueuedChanges(
+    queued: Flow<List<app.notesmcp.android.domain.outbox.QueuedChange>>
+): Resource<app.notesmcp.android.domain.model.ItemDetail> {
+    val inner = this
+    return object : Resource<app.notesmcp.android.domain.model.ItemDetail> {
+        override fun observe(): Flow<Cached<app.notesmcp.android.domain.model.ItemDetail>?> =
+            combine(inner.observe(), queued) { saved, changes ->
+                saved?.let { Cached(it.value.withQueued(changes), it.fetchedAt) }
+            }
+
+        override suspend fun refresh(): AppResult<Unit> = inner.refresh()
+    }
+}

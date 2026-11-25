@@ -22,7 +22,7 @@ PKG="app.notesmcp.android$APP_ID_SUFFIX"
 ACTIVITY="$PKG/${PHONE_ACTIVITY:-app.notesmcp.android.MainActivity}"   # PHONE_ACTIVITY=.gallery.GalleryActivity for the debug gallery
 APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
 TEST_APK="$ROOT/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
-# PHONE_PREBUILT=1: install the APKs built on the build server (a local remote-build script) and build nothing here.
+# PHONE_PREBUILT=1: install the APKs built on a remote build host (a local script) and build nothing here.
 if [ "${PHONE_PREBUILT:-}" = "1" ]; then
   APK="$ROOT/build/remote/apk/debug/app-debug.apk"
   TEST_APK="$ROOT/build/remote/apk/androidTest/debug/app-debug-androidTest.apk"

@@ -1,0 +1,21 @@
+{
+  "banned": [
+    "Revert",
+    "Reverted",
+    "Accepted",
+    "Accept all",
+    "Master passphrase",
+    "Invalid passphrase",
+    "waiting for review",
+    "waiting for your review",
+    "Credential store",
+    "Settings → Keys"
+  ],
+  "why": {
+    "Revert": "an agent's change is undone: say Undo",
+    "Accepted": "a change you approve is Kept",
+    "Master passphrase": "it is the master key, and it is not what you sign in with once a password is set",
+    "Credential store": "say source credentials",
+    "Settings → Keys": "the tab is called API keys"
+  }
+}

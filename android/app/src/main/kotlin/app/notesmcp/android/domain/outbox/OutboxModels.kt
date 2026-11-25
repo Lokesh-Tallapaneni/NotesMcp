@@ -14,7 +14,13 @@ data class NewItem(
     val priority: Priority?
 )
 
-enum class ActionKind { ITEM, PROJECT, TAG }
+enum class ActionKind { ITEM, PROJECT, TAG, CHANGE }
+
+/** The changes to an existing item that can wait in the queue while the phone is offline. */
+enum class ChangeKind { COMPLETE, REOPEN, SNOOZE, UNSNOOZE, SET_DUE, CLEAR_DUE }
+
+/** One queued change to [itemId]; [value] is the date-time for snooze and due. */
+data class QueuedChange(val itemId: String, val kind: ChangeKind, val value: String?)
 
 enum class ActionState { PENDING, SENDING, NEEDS_ATTENTION }
 
@@ -88,7 +94,9 @@ data class OutboxAction(
     val problem: Problem?,
     val attempts: Int,
     /** True when a request for it already left the phone, so sending it again could make a duplicate. */
-    val sentBefore: Boolean
+    val sentBefore: Boolean,
+    /** Set for a queued change to an existing item. */
+    val change: QueuedChange? = null
 )
 
 /** What "Check" found out about an action that may already exist on the server. */

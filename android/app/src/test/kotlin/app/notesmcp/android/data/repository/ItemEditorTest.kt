@@ -28,6 +28,7 @@ class ItemEditorTest {
     private var canWrite = true
     private var online = true
     private val refreshed = mutableListOf<Pair<String, ItemAction>>()
+    private val queued = mutableListOf<Pair<String, ItemAction>>()
     private lateinit var editor: ItemEditor
 
     private val dispatchers = object : AppDispatchers {
@@ -48,7 +49,11 @@ class ItemEditorTest {
             api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers)),
             canWrite = { canWrite },
             isOnline = { online },
-            afterWrite = { id, action -> refreshed += id to action }
+            afterWrite = { id, action -> refreshed += id to action },
+            queue = { id, action ->
+                queued += id to action
+                AppResult.Success(Unit)
+            }
         )
     }
 
@@ -124,6 +129,62 @@ class ItemEditorTest {
     }
 
     @Test
+    fun `offline complete reopen snooze unsnooze and due changes are queued, not sent`() = runTest {
+        online = false
+        val actions = listOf(
+            ItemAction.Complete(),
+            ItemAction.Reopen,
+            ItemAction.Snooze("2026-11-20T09:00:00+00:00"),
+            ItemAction.Unsnooze,
+            ItemAction.SetDue("2026-11-21T09:00:00+00:00"),
+            ItemAction.ClearDue
+        )
+        actions.forEach { assertEquals(AppResult.Success(Unit), editor.perform("item1", it)) }
+        assertEquals(actions.map { "item1" to it }, queued)
+        assertEquals(0, server.requestCount)
+        assertTrue("a queued change is not a refresh of the lists", refreshed.isEmpty())
+    }
+
+    @Test
+    fun `offline a forced completion is refused because only the server knows what it waits on`() = runTest {
+        online = false
+        val error = editor.perform("item1", ItemAction.Complete(force = true)).errorOrNull()
+        assertEquals(AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE), error)
+        assertTrue(queued.isEmpty())
+    }
+
+    @Test
+    fun `offline an edit that is not queueable is still refused`() = runTest {
+        online = false
+        listOf(ItemAction.Pin, ItemAction.Restore, ItemAction.Rename("x", "t")).forEach {
+            assertEquals(
+                AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE),
+                editor.perform("item1", it).errorOrNull()
+            )
+        }
+        assertTrue(queued.isEmpty())
+    }
+
+    @Test
+    fun `offline a key that cannot write queues nothing`() = runTest {
+        online = false
+        canWrite = false
+        assertEquals(
+            AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY),
+            editor.perform("item1", ItemAction.Complete()).errorOrNull()
+        )
+        assertTrue(queued.isEmpty())
+    }
+
+    @Test
+    fun `online a change is sent at once and never queued`() = runTest {
+        reply(200, Fixtures.load("item_done"))
+        editor.perform("item1", ItemAction.Complete())
+        assertTrue(queued.isEmpty())
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
     fun `a key that cannot write sends nothing`() = runTest {
         canWrite = false
         val error = editor.perform("item1", ItemAction.Pin).errorOrNull()
@@ -152,6 +213,27 @@ class ItemEditorTest {
         val request = server.takeRequest()
         assertEquals("/api/v1/items/item1/priority", request.path)
         assertEquals("""{"level":"high"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `a repeat is sent as the phrase and a plan as a day and an evening flag`() = runTest {
+        reply(200, """{"repeat":{"rule":"weeks:1","label":"Weekly"}}""")
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetRepeat("weekly")))
+        val repeat = server.takeRequest()
+        assertEquals("/api/v1/items/item1/repeat", repeat.path)
+        assertEquals("""{"rule":"weekly"}""", repeat.body.readUtf8())
+        reply(200, """{"plan":{"day":"2026-11-25","evening":true}}""")
+        assertEquals(AppResult.Success(Unit), editor.perform("item1", ItemAction.SetPlan("today", evening = true)))
+        val plan = server.takeRequest()
+        assertEquals("/api/v1/items/item1/plan", plan.path)
+        assertEquals("""{"day":"today","evening":true}""", plan.body.readUtf8())
+    }
+
+    @Test
+    fun `a repeat the server refuses for a synced task comes back as an error and nothing is changed`() = runTest {
+        reply(422, """{"detail":"repeating is available for local tasks; this one lives in todoist"}""")
+        val result = editor.perform("item1", ItemAction.SetRepeat("daily"))
+        assertTrue(result is AppResult.Failure)
     }
 
     @Test

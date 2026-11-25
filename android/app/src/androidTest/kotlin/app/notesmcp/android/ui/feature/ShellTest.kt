@@ -58,9 +58,9 @@ class ShellTest {
     }
 
     @Test
-    fun compactBarShowsTheMainDestinationsMapAndMenu() {
+    fun compactBarShowsTodayInboxUpcomingSearchAndMenu() {
         shell(WindowSize.COMPACT)
-        listOf("Today", "Inbox", "Tasks", "Notes", "Map", "Menu").forEach {
+        listOf("Today", "Inbox", "Upcoming", "Search", "Menu").forEach {
             rule.onNodeWithText(it).assertIsDisplayed()
         }
         rule.onNodeWithText("content").assertIsDisplayed()
@@ -70,7 +70,7 @@ class ShellTest {
     fun theMenuSheetHoldsEverythingElse() {
         shell(WindowSize.COMPACT)
         rule.onNodeWithText("Menu").performClick()
-        listOf("Upcoming", "Projects", "Tags", "Activity", "Agents", "Sources", "Archive", "Search", "Settings")
+        listOf("Tasks", "Notes", "Map", "Projects", "Tags", "Activity", "Agents", "Sources", "Archive", "Settings")
             .forEach { rule.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
     }
 
@@ -97,7 +97,7 @@ class ShellTest {
     }
 
     @Test
-    fun theMapIsOnTheBarSoTheMenuDoesNotRepeatIt() {
+    fun theMapIsOnlyInTheMenuAndAppearsThereOnce() {
         shell(WindowSize.COMPACT)
         rule.onNodeWithText("Menu").performClick()
         rule.onAllNodesWithText("Map").assertCountEquals(1)
@@ -134,14 +134,14 @@ class ShellTest {
     @Test
     fun compactHasBadgesOnTheBar() {
         shell(WindowSize.COMPACT)
-        rule.onNodeWithText("23").assertIsDisplayed()
+        rule.onNodeWithText("1").assertIsDisplayed()
         rule.onNodeWithText("4").assertIsDisplayed()
     }
 
     @Test
     fun theCurrentDestinationIsSelected() {
-        shell(WindowSize.COMPACT)
-        rule.onNodeWithText("Tasks").assertIsSelected()
+        shell(WindowSize.COMPACT, destination = Destination.INBOX)
+        rule.onNodeWithText("Inbox").assertIsSelected()
     }
 
     @Test

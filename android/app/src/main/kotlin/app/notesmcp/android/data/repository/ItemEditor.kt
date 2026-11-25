@@ -8,9 +8,13 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
+import app.notesmcp.android.domain.edit.queueable
 import java.util.Base64
 
-/** Changes to items that exist on the server (spec section 8). Everything here is online only and needs a write key. */
+/**
+ * Changes to items that exist on the server (spec section 8). They need a write key and a connection, except complete,
+ * reopen, snooze and due date, which wait in the outbox while offline (spec A10).
+ */
 interface ItemEditor {
     /** [refreshAfter] false lets a batch refresh the lists once at the end instead of once per item. */
     suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean = true): AppResult<Unit>
@@ -20,21 +24,24 @@ class DefaultItemEditor(
     private val api: NotesApi,
     private val canWrite: () -> Boolean,
     private val isOnline: () -> Boolean,
-    private val afterWrite: suspend (itemId: String, action: ItemAction) -> Unit
+    private val afterWrite: suspend (itemId: String, action: ItemAction) -> Unit,
+    /** Keeps an action for later when the phone is offline; only [queueable] actions get here. */
+    private val queue: suspend (itemId: String, action: ItemAction) -> AppResult<Unit>
 ) : ItemEditor {
     override suspend fun perform(itemId: String, action: ItemAction, refreshAfter: Boolean): AppResult<Unit> {
-        val refusal = refusal(itemId) ?: invalid(itemId, action)
+        val refusal = refusal(itemId, action) ?: invalid(itemId, action)
         if (refusal != null) return AppResult.Failure(refusal)
+        if (!isOnline()) return queue(itemId, action)
         val result = send(itemId, action)
         // A failed call changed nothing on the server, so the saved copies stay as they are.
         if (refreshAfter && result.errorOrNull() == null) afterWrite(itemId, action)
         return result
     }
 
-    private fun refusal(itemId: String): AppError? = when {
+    private fun refusal(itemId: String, action: ItemAction): AppError? = when {
         isLocalRef(itemId) -> AppError.NotAllowed(AppError.NotAllowed.Reason.PENDING_ITEM)
         !canWrite() -> AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY)
-        !isOnline() -> AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE)
+        !isOnline() && !action.queueable() -> AppError.NotAllowed(AppError.NotAllowed.Reason.OFFLINE)
         else -> null
     }
 
@@ -54,6 +61,19 @@ class DefaultItemEditor(
         else -> null
     }
 
+    /** Repeat and plan share one answer shape: only success matters to the app. */
+    private suspend fun schedule(itemId: String, action: ItemAction): AppResult<Unit> {
+        val result = when (action) {
+            is ItemAction.SetRepeat -> api.setRepeat(itemId, action.rule)
+            is ItemAction.SetPlan -> api.setPlan(itemId, action.day, action.evening)
+            else -> return AppResult.Failure(AppError.Validation("action", "is not a schedule change"))
+        }
+        return when (result) {
+            is AppResult.Failure -> result
+            is AppResult.Success -> AppResult.Success(Unit)
+        }
+    }
+
     private suspend fun send(itemId: String, action: ItemAction): AppResult<Unit> = when (action) {
         is ItemAction.Complete -> api.markDone(itemId, action.force)
         ItemAction.Reopen -> api.reopen(itemId)
@@ -67,6 +87,7 @@ class DefaultItemEditor(
             is AppResult.Failure -> result
             is AppResult.Success -> AppResult.Success(Unit)
         }
+        is ItemAction.SetRepeat, is ItemAction.SetPlan -> schedule(itemId, action)
         is ItemAction.Rename ->
             api.editItem(
                 itemId,

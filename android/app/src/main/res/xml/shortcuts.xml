@@ -10,4 +10,37 @@
             android:targetClass="app.notesmcp.android.MainActivity"
             android:targetPackage="app.notesmcp.android" />
     </shortcut>
+    <shortcut
+        android:shortcutId="today"
+        android:enabled="true"
+        android:icon="@drawable/ic_today"
+        android:shortcutShortLabel="@string/shortcut_today">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="notesmcp://go/today"
+            android:targetClass="app.notesmcp.android.MainActivity"
+            android:targetPackage="app.notesmcp.android" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="inbox"
+        android:enabled="true"
+        android:icon="@drawable/ic_inbox"
+        android:shortcutShortLabel="@string/shortcut_inbox">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="notesmcp://go/inbox"
+            android:targetClass="app.notesmcp.android.MainActivity"
+            android:targetPackage="app.notesmcp.android" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@drawable/ic_search"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="notesmcp://go/search"
+            android:targetClass="app.notesmcp.android.MainActivity"
+            android:targetPackage="app.notesmcp.android" />
+    </shortcut>
 </shortcuts>

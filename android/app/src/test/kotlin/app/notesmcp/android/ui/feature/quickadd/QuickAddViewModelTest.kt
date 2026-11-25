@@ -3,6 +3,7 @@ package app.notesmcp.android.ui.feature.quickadd
 import androidx.lifecycle.SavedStateHandle
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.OutboxRepository
+import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.outbox.CheckOutcome
 import app.notesmcp.android.domain.outbox.NewItem
 import app.notesmcp.android.domain.outbox.OutboxAction
@@ -34,6 +35,8 @@ class QuickAddViewModelTest {
         override suspend fun createProject(name: String): AppResult<String> = error("not used")
 
         override suspend fun createTag(name: String): AppResult<Unit> = error("not used")
+
+        override suspend fun queueChange(itemId: String, action: ItemAction): AppResult<Unit> = error("not used")
 
         override suspend fun renamePending(localRef: String, title: String): AppResult<Unit> = error("not used")
 

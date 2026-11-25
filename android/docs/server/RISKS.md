@@ -54,7 +54,7 @@ fix. "Spec" = `claudedocs/android-app-spec.md`. Fixtures are in `fixtures/`. Ord
 
 6. **"Today", overdue and week boundaries are UTC, not the user's time zone.**
    `services/today.py`, `nav.py`, `tasks.py`, `_shared.py` use `datetime.now(UTC)` and UTC
-   midnight. At 00:08 local time (UTC+05:30) on 14 Nov `today/view.date` was `"2026-11-13"`; a task due 17:00 IST
+   midnight. At 00:08 IST on 14 Nov `today/view.date` was `"2026-11-13"`; a task due 17:00 IST
    today was in `rest_of_week`, not `act_now`. Spec 12.3 "show in the device's time zone" will
    then disagree with server-computed `status`, `days_overdue`, `counts.due_today`,
    `nav/counts.today` for up to 5.5 h a day in India (and differently elsewhere).

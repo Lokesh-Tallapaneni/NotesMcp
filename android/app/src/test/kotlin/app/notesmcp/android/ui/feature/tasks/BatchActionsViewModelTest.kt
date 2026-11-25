@@ -117,4 +117,43 @@ class BatchActionsViewModelTest {
         assertTrue(batch.calls.isEmpty())
         assertEquals(null, model.state.value.notice)
     }
+
+    @Test
+    fun `undo reverses exactly the items that changed`() = runTest {
+        batch.failures = mapOf("b" to AppError.Blocked(1))
+        val model = model()
+        model.onEvent(BatchEvent.Toggle("a"))
+        model.onEvent(BatchEvent.Toggle("b"))
+        model.onEvent(BatchEvent.RunOnSelection(ItemAction.Complete()))
+        val notice = model.state.value.notice as BatchNotice.Partial
+        assertEquals(1, notice.done)
+        batch.failures = emptyMap()
+        model.onEvent(BatchEvent.RunOn("c", ItemAction.Archive))
+        val done = model.state.value.notice as BatchNotice.Done
+        assertEquals(listOf("c"), done.changed)
+        model.onEvent(BatchEvent.Undo(done.id))
+        assertEquals(listOf("c") to ItemAction.Restore, batch.calls.last())
+        val after = model.state.value.notice as BatchNotice.Done
+        assertTrue("an undo cannot itself be undone", after.changed.isEmpty())
+    }
+
+    @Test
+    fun `undo of an older notice does nothing`() = runTest {
+        val model = model()
+        model.onEvent(BatchEvent.RunOn("a", ItemAction.Complete()))
+        val first = (model.state.value.notice as BatchNotice.Done).id
+        model.onEvent(BatchEvent.RunOn("b", ItemAction.Complete()))
+        val calls = batch.calls.size
+        model.onEvent(BatchEvent.Undo(first))
+        assertEquals(calls, batch.calls.size)
+    }
+
+    @Test
+    fun `actions with no exact opposite offer no undo`() = runTest {
+        val model = model()
+        model.onEvent(BatchEvent.RunOn("a", ItemAction.AddTag("x")))
+        val notice = model.state.value.notice as BatchNotice.Done
+        model.onEvent(BatchEvent.Undo(notice.id))
+        assertEquals(1, batch.calls.size)
+    }
 }

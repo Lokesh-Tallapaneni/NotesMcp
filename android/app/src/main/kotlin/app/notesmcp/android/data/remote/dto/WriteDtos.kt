@@ -24,6 +24,19 @@ data class PriorityRequestDto(val level: String)
 data class PriorityResultDto(val priority: String? = null)
 
 @Serializable
+data class RepeatRequestDto(val rule: String)
+
+@Serializable
+data class PlanRequestDto(val day: String, val evening: Boolean = false)
+
+/** The server's answer to repeat and plan calls is read for success only. */
+@Serializable
+data class ChangedDto(
+    val repeat: kotlinx.serialization.json.JsonElement? = null,
+    val plan: kotlinx.serialization.json.JsonElement? = null
+)
+
+@Serializable
 data class CreateProjectRequestDto(val name: String, @SerialName("idempotency_key") val idempotencyKey: String)
 
 @Serializable

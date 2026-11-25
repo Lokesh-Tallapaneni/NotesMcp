@@ -2,6 +2,7 @@ package app.notesmcp.android.ui.designsystem.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -34,6 +35,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,12 +43,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Radii
@@ -54,8 +60,6 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import kotlinx.coroutines.delay
 
-private const val TOAST_WITH_UNDO_MS = 7000L
-private const val TOAST_PLAIN_MS = 3500L
 private val DIALOG_MAX_WIDTH = 420.dp
 private val TOAST_MAX_WIDTH = 480.dp
 
@@ -66,52 +70,126 @@ class SheetTracker {
 
 val LocalSheetTracker = compositionLocalOf<SheetTracker?> { null }
 
-/** One message shown in the toast. [undo] adds an Undo button and the longer 7 s lifetime. */
+/** One message shown in the toast. [undo] adds an Undo button and the longer lifetime. */
 data class ToastMessage(val id: Long, val text: String, val undo: (() -> Unit)? = null)
 
-/** Single-slot toast at the bottom: ink fill, 12/16 padding, auto-dismiss (7 s with Undo, 3.5 s without). */
+/** The one timing spec for toasts, the same numbers as the web app (`NM.TOAST_TIMING`). */
+object ToastTiming {
+    const val PLAIN_MS = 4000L
+    const val ACTION_MS = 8000L
+    const val MAX_SHOWN = 3
+
+    fun lifetimeMs(message: ToastMessage): Long = if (message.undo != null) ACTION_MS else PLAIN_MS
+}
+
+/** The toasts on screen: newest last, at most [ToastTiming.MAX_SHOWN]; an id already shown is not added twice. */
+class ToastQueue(private val max: Int = ToastTiming.MAX_SHOWN) {
+    private val shown = mutableListOf<ToastMessage>()
+    val items: List<ToastMessage> get() = shown.toList()
+
+    fun add(message: ToastMessage) {
+        if (shown.any { it.id == message.id }) return
+        shown += message
+        while (shown.size > max) shown.removeAt(0)
+    }
+
+    fun remove(id: Long) {
+        shown.removeAll { it.id == id }
+    }
+}
+
+/**
+ * Toasts at the bottom: up to three stack, each with its own lifetime (4 s, 8 s with Undo), fading out when it
+ * ends, paused while a finger is on it, and closable with the x. A new message joins the stack instead of replacing
+ * the one before it, so an Undo is not lost (spec B3).
+ */
 @Composable
 fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modifier = Modifier) {
-    val colors = AppTheme.colors
+    val queue = remember { ToastQueue() }
+    var version by remember { mutableIntStateOf(0) }
     LaunchedEffect(message?.id) {
-        val current = message ?: return@LaunchedEffect
-        delay(if (current.undo != null) TOAST_WITH_UNDO_MS else TOAST_PLAIN_MS)
-        onDismiss(current.id)
+        message?.let {
+            queue.add(it)
+            version++
+        }
     }
+    @Suppress("UNUSED_EXPRESSION")
+    version
     Box(
         modifier.fillMaxWidth().navigationBarsPadding().padding(Spacing.lg),
         contentAlignment = Alignment.BottomCenter
     ) {
-        AnimatedVisibility(
-            visible = message != null,
-            enter =
-            fadeIn(Motion.feedback()) +
-                slideInVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it / 2 },
-            exit =
-            fadeOut(Motion.feedback()) +
-                slideOutVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it / 2 }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val shown = message ?: return@AnimatedVisibility
-            Row(
-                Modifier
-                    .widthIn(max = TOAST_MAX_WIDTH)
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .clip(Radii.control)
-                    .background(colors.ink)
-                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppText(shown.text, Modifier.weight(1f, fill = false), color = colors.onInk)
-                val undo = shown.undo
-                if (undo != null) {
-                    TouchTarget({
-                        undo()
-                        onDismiss(shown.id)
-                    }) {
-                        AppText("Undo", style = AppTheme.type.button, color = colors.onInk)
+            queue.items.forEach { toast ->
+                key(toast.id) {
+                    ToastCard(toast, onClosed = {
+                        queue.remove(toast.id)
+                        version++
+                        onDismiss(toast.id)
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToastCard(toast: ToastMessage, onClosed: () -> Unit) {
+    val colors = AppTheme.colors
+    val dismissLabel = stringResource(R.string.toast_dismiss)
+    val visible = remember { MutableTransitionState(false).apply { targetState = true } }
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(toast.id, held) {
+        if (!held) {
+            delay(ToastTiming.lifetimeMs(toast))
+            visible.targetState = false
+        }
+    }
+    LaunchedEffect(visible.currentState, visible.targetState) {
+        if (!visible.currentState && !visible.targetState) onClosed()
+    }
+    AnimatedVisibility(
+        visibleState = visible,
+        enter =
+        fadeIn(Motion.feedback()) + slideInVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it / 2 },
+        exit =
+        fadeOut(Motion.feedback()) + slideOutVertically(Motion.movement(reduced = AppTheme.reduceMotion)) { it / 2 }
+    ) {
+        Row(
+            Modifier
+                .widthIn(max = TOAST_MAX_WIDTH)
+                .semantics { liveRegion = LiveRegionMode.Polite }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) held = awaitPointerEvent().changes.any { it.pressed }
                     }
                 }
+                .clip(Radii.control)
+                .background(colors.ink)
+                .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppText(toast.text, Modifier.weight(1f, fill = false), color = colors.onInk)
+            val undo = toast.undo
+            if (undo != null) {
+                TouchTarget({
+                    undo()
+                    visible.targetState = false
+                }) {
+                    AppText(stringResource(R.string.action_undo), style = AppTheme.type.button, color = colors.onInk)
+                }
+            }
+            TouchTarget({ visible.targetState = false }) {
+                AppText(
+                    "×",
+                    Modifier.semantics { contentDescription = dismissLabel },
+                    style = AppTheme.type.button,
+                    color = colors.onInk
+                )
             }
         }
     }

@@ -13,8 +13,10 @@ import app.notesmcp.android.MainActivity
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.domain.reminder.Reminder
+import app.notesmcp.android.domain.reminder.ReminderAction
 
 private const val CHANNEL_ID = "reminders"
+private const val REQUEST_SPREAD = 31
 
 /** Shows the due-task notifications. Nothing leaves the phone: the text is the task title and "Due now". */
 class ReminderNotifier(private val context: Context) {
@@ -52,6 +54,23 @@ internal fun openIntent(context: Context, reminder: Reminder): Intent =
     Intent(Intent.ACTION_VIEW, Uri.parse(DeepLink.itemUri(reminder.itemId)), context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
+private fun actionIntent(context: Context, reminder: Reminder, action: ReminderAction): PendingIntent {
+    val intent = Intent(context, ReminderActionReceiver::class.java)
+        .setAction("app.notesmcp.android.REMINDER_${action.wire.uppercase()}")
+        .putExtra(EXTRA_ITEM_ID, reminder.itemId)
+        .putExtra(EXTRA_ACTION, action.wire)
+        .putExtra(EXTRA_NOTIFICATION_ID, reminder.key.hashCode())
+    return PendingIntent.getBroadcast(
+        context,
+        reminder.key.hashCode() * REQUEST_SPREAD + action.ordinal,
+        intent,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+}
+
+private fun buttonFor(context: Context, reminder: Reminder, action: ReminderAction, label: Int) =
+    NotificationCompat.Action.Builder(0, context.getString(label), actionIntent(context, reminder, action)).build()
+
 /** On a secure lock screen the task's title is hidden: the public version says only that something is due. */
 internal fun reminderNotification(context: Context, reminder: Reminder, open: PendingIntent): Notification {
     val dueNow = context.getString(R.string.reminder_due_now)
@@ -69,5 +88,7 @@ internal fun reminderNotification(context: Context, reminder: Reminder, open: Pe
         .setCategory(NotificationCompat.CATEGORY_REMINDER)
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setPublicVersion(public)
+        .addAction(buttonFor(context, reminder, ReminderAction.COMPLETE, R.string.reminder_complete))
+        .addAction(buttonFor(context, reminder, ReminderAction.SNOOZE, R.string.reminder_snooze))
         .build()
 }

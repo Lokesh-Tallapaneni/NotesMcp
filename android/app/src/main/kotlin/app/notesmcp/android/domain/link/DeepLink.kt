@@ -20,6 +20,9 @@ private val ADDRESS = Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE)
 sealed interface DeepLink {
     data class Item(val id: String) : DeepLink
 
+    /** Opens one of the main screens (`go/today`): what the launcher shortcuts and the widget use. */
+    data class Go(val screen: String) : DeepLink
+
     /** Fills in the Connect screen; it never connects by itself. */
     data class Connect(val address: String?, val key: String?) : DeepLink {
         override fun toString(): String = "Connect(address=$address, key=${if (key == null) "none" else "set"})"
@@ -28,12 +31,18 @@ sealed interface DeepLink {
     companion object {
         fun itemUri(id: String): String = "$SCHEME://item/$id"
 
+        fun goUri(screen: String): String = "$SCHEME://go/$screen"
+
+        /** The screens a link may open; anything else is refused. */
+        val SCREENS = setOf("today", "inbox", "search", "upcoming", "tasks", "notes")
+
         fun parse(text: String?): DeepLink? {
             val uri = text?.takeIf { it.isNotBlank() && it.length <= MAX_LINK }?.let(::uriOrNull)
             if (uri == null || !isPlain(uri)) return null
             return when (uri.host) {
                 "item" -> item(uri)
                 "connect" -> connect(uri)
+                "go" -> go(uri)
                 else -> null
             }
         }
@@ -54,6 +63,11 @@ sealed interface DeepLink {
         private fun item(uri: URI): DeepLink? {
             val id = uri.rawPath?.removePrefix("/")?.takeIf { uri.rawQuery == null && ITEM_ID.matches(it) }
             return id?.let(::Item)
+        }
+
+        private fun go(uri: URI): DeepLink? {
+            val screen = uri.rawPath?.removePrefix("/")?.takeIf { uri.rawQuery == null && it in SCREENS }
+            return screen?.let(::Go)
         }
 
         private fun connect(uri: URI): DeepLink? {

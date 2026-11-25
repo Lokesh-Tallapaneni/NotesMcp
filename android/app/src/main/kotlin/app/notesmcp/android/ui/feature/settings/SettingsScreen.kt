@@ -38,9 +38,11 @@ import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
+import app.notesmcp.android.ui.designsystem.components.label
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
+import app.notesmcp.android.ui.navigation.Destination
 
 @Composable
 fun SettingsRoute(
@@ -181,6 +183,46 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
                 checked = state.remindersEnabled,
                 enabled = true,
                 onChange = { onEvent(LocalSettingsEvent.SetReminders(it)) }
+            )
+            AppText(stringResource(R.string.settings_swipe), style = AppTheme.type.bodyStrong)
+            AppText(
+                stringResource(R.string.settings_swipe_hint),
+                style = AppTheme.type.secondary,
+                color = AppTheme.colors.ink3
+            )
+            AppButton(
+                stringResource(R.string.settings_swipe_right, state.swipeStart.label()),
+                { onEvent(LocalSettingsEvent.CycleSwipeStart) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
+            )
+            SwitchRow(
+                label = stringResource(R.string.settings_wallpaper),
+                hint = stringResource(
+                    if (state.wallpaperAvailable) R.string.settings_wallpaper_hint else R.string.settings_wallpaper_old
+                ),
+                checked = state.wallpaperColors && state.wallpaperAvailable,
+                enabled = state.wallpaperAvailable,
+                onChange = { onEvent(LocalSettingsEvent.SetWallpaperColors(it)) }
+            )
+            AppText(stringResource(R.string.settings_phone_bar), style = AppTheme.type.bodyStrong)
+            AppButton(
+                stringResource(
+                    R.string.settings_phone_third,
+                    stringResource(Destination.thirdTabOf(state.phoneThird).label)
+                ),
+                { onEvent(LocalSettingsEvent.CyclePhoneThirdTab) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
+            )
+            AppButton(
+                stringResource(R.string.settings_swipe_left, state.swipeEnd.label()),
+                { onEvent(LocalSettingsEvent.CycleSwipeEnd) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
             )
         }
     }

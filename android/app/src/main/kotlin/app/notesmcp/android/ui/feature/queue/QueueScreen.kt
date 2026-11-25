@@ -87,7 +87,7 @@ private fun ActionCard(action: OutboxAction, onEvent: (QueueEvent) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AppText(action.title, modifier = Modifier.weight(1f), style = AppTheme.type.bodyStrong)
-                PendingBadge(label = stringResource(action.kind.label()))
+                PendingBadge(label = stringResource(action.label()))
             }
             AppText(stateText(action), style = AppTheme.type.secondary, color = AppTheme.colors.ink2)
             Buttons(action, onEvent)
@@ -132,8 +132,19 @@ private fun Buttons(action: OutboxAction, onEvent: (QueueEvent) -> Unit) {
     }
 }
 
+private fun app.notesmcp.android.domain.outbox.OutboxAction.label(): Int = when (change?.kind) {
+    app.notesmcp.android.domain.outbox.ChangeKind.COMPLETE -> R.string.queue_change_complete
+    app.notesmcp.android.domain.outbox.ChangeKind.REOPEN -> R.string.queue_change_reopen
+    app.notesmcp.android.domain.outbox.ChangeKind.SNOOZE -> R.string.queue_change_snooze
+    app.notesmcp.android.domain.outbox.ChangeKind.UNSNOOZE -> R.string.queue_change_unsnooze
+    app.notesmcp.android.domain.outbox.ChangeKind.SET_DUE, app.notesmcp.android.domain.outbox.ChangeKind.CLEAR_DUE ->
+        R.string.queue_change_due
+    null -> kind.label()
+}
+
 private fun ActionKind.label(): Int = when (this) {
     ActionKind.ITEM -> R.string.queue_kind_item
     ActionKind.PROJECT -> R.string.queue_kind_project
     ActionKind.TAG -> R.string.queue_kind_tag
+    ActionKind.CHANGE -> R.string.queue_kind_change
 }

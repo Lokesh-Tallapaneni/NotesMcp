@@ -11,15 +11,19 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.core.time.IdGenerator
 import app.notesmcp.android.data.local.AppDatabase
+import app.notesmcp.android.data.local.ItemEntity
 import app.notesmcp.android.data.local.OutboxState
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.outbox.ActionState
+import app.notesmcp.android.domain.outbox.ChangeKind
 import app.notesmcp.android.domain.outbox.CheckOutcome
 import app.notesmcp.android.domain.outbox.NewItem
 import app.notesmcp.android.domain.outbox.Problem
+import app.notesmcp.android.domain.outbox.QueuedChange
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.CoroutineDispatcher
@@ -779,5 +783,149 @@ class OutboxTest {
         repository.retry(repository.actions.first().single().id)
         assertTrue(processor.processAll().finished)
         assertEquals(2, creates().size)
+    }
+
+    // --- A10: changes to existing items wait in the outbox while offline -------------------------------------------
+
+    private fun savedItem(id: String, done: Boolean = false, due: String? = null) = runBlocking {
+        db.itemDao().insertPending(
+            ItemEntity(
+                id = id, title = "Item $id", isTask = true, done = done, dueAt = due, projectName = null,
+                source = "local", priority = null, updatedAt = "2026-11-13T12:00:00+00:00", pending = false,
+                syncedAt = 0L
+            )
+        )
+    }
+
+    private fun changes() = runBlocking { repository.actions.first().mapNotNull { it.change } }
+
+    @Test
+    fun a_queued_completion_shows_done_at_once_and_is_one_open_action() = runBlocking {
+        savedItem("t1")
+        assertEquals(AppResult.Success(Unit), repository.queueChange("t1", ItemAction.Complete()))
+        assertTrue(db.itemDao().getItem("t1")!!.done)
+        assertEquals(listOf(QueuedChange("t1", ChangeKind.COMPLETE, null)), changes())
+        assertEquals(1, kicks)
+        assertEquals(0, requests.size)
+    }
+
+    @Test
+    fun a_later_change_of_the_same_kind_replaces_the_unsent_one_and_keeps_the_original_state() = runBlocking {
+        savedItem("t1")
+        repository.queueChange("t1", ItemAction.Complete())
+        repository.queueChange("t1", ItemAction.Reopen)
+        assertEquals(listOf(QueuedChange("t1", ChangeKind.REOPEN, null)), changes())
+        assertFalse(db.itemDao().getItem("t1")!!.done)
+        // throwing the replacement away puts back what the list showed before the first change
+        repository.discard(repository.actions.first().single().id)
+        assertFalse(db.itemDao().getItem("t1")!!.done)
+        assertTrue(changes().isEmpty())
+    }
+
+    @Test
+    fun different_kinds_for_one_item_wait_side_by_side_in_order() = runBlocking {
+        savedItem("t1")
+        repository.queueChange("t1", ItemAction.SetDue("2026-11-21T09:00:00+00:00"))
+        repository.queueChange("t1", ItemAction.Snooze("2026-11-22T09:00:00+00:00"))
+        repository.queueChange("t1", ItemAction.Complete())
+        assertEquals(
+            listOf(ChangeKind.SET_DUE, ChangeKind.SNOOZE, ChangeKind.COMPLETE),
+            changes().map { it.kind }
+        )
+    }
+
+    @Test
+    fun throwing_a_queued_completion_away_restores_the_list() = runBlocking {
+        savedItem("t1", done = false, due = "2026-11-15T09:00:00+00:00")
+        repository.queueChange("t1", ItemAction.Complete())
+        repository.queueChange("t1", ItemAction.ClearDue)
+        repository.actions.first().forEach { repository.discard(it.id) }
+        val back = db.itemDao().getItem("t1")!!
+        assertFalse(back.done)
+        assertEquals("2026-11-15T09:00:00+00:00", back.dueAt)
+    }
+
+    @Test
+    fun a_key_that_cannot_write_queues_nothing_and_an_unsent_item_is_refused() = runBlocking {
+        savedItem("t1")
+        canWrite = false
+        assertEquals(
+            AppResult.Failure(AppError.NotAllowed(AppError.NotAllowed.Reason.READ_ONLY_KEY)),
+            repository.queueChange("t1", ItemAction.Complete())
+        )
+        canWrite = true
+        assertEquals(
+            AppResult.Failure(AppError.NotAllowed(AppError.NotAllowed.Reason.PENDING_ITEM)),
+            repository.queueChange("local:abc", ItemAction.Complete())
+        )
+        assertEquals(
+            AppResult.Failure(AppError.Validation(null, "cannot be queued")),
+            repository.queueChange("t1", ItemAction.Archive)
+        )
+        assertTrue(changes().isEmpty())
+    }
+
+    @Test
+    fun the_processor_sends_each_queued_change_in_order_and_marks_them_done() = runBlocking {
+        savedItem("t1")
+        on("/api/v1/items/t1/due") { ok("{}") }
+        on("/api/v1/items/t1/done") { ok("{}") }
+        on("/api/v1/items/t1/snooze") { ok("{}") }
+        on("/api/v1/items/t1", method = "PATCH") { ok(itemJson("t1")) }
+        repository.queueChange("t1", ItemAction.SetDue("2026-11-21T09:00:00+00:00"))
+        repository.queueChange("t1", ItemAction.Snooze("2026-11-22T09:00:00+00:00"))
+        repository.queueChange("t1", ItemAction.Complete())
+        val outcome = processor.processAll()
+        assertTrue(outcome.finished)
+        assertEquals(
+            listOf("PATCH /api/v1/items/t1", "POST /api/v1/items/t1/snooze", "POST /api/v1/items/t1/done"),
+            requests.map { "${it.method} ${it.path}" }
+        )
+        assertEquals(3, sent)
+        assertTrue(repository.actions.first().isEmpty())
+    }
+
+    @Test
+    fun a_change_the_server_cannot_reach_waits_and_is_sent_again_with_nothing_lost() = runBlocking {
+        savedItem("t1")
+        on("/api/v1/items/t1/done") { MockResponse().setResponseCode(503).setBody("{}") }
+        repository.queueChange("t1", ItemAction.Complete())
+        val first = processor.processAll()
+        assertFalse(first.finished)
+        assertEquals(1, repository.actions.first().size)
+        handlers.clear()
+        on("/api/v1/items/t1/done") { ok("{}") }
+        now = now.plus(Duration.ofMinutes(20))
+        assertTrue(processor.processAll().finished)
+        assertTrue(repository.actions.first().isEmpty())
+    }
+
+    @Test
+    fun an_item_that_is_gone_stops_the_change_for_the_user_and_does_not_hold_the_rest() = runBlocking {
+        savedItem("t1")
+        savedItem("t2")
+        on("/api/v1/items/t1/done") { MockResponse().setResponseCode(404).setBody("""{"code":"not_found"}""") }
+        on("/api/v1/items/t2/done") { ok("{}") }
+        repository.queueChange("t1", ItemAction.Complete())
+        repository.queueChange("t2", ItemAction.Complete())
+        processor.processAll()
+        val left = repository.actions.first()
+        assertEquals(1, left.size)
+        assertEquals(ActionState.NEEDS_ATTENTION, left.single().state)
+        assertEquals(Problem.NotFound, left.single().problem)
+        assertEquals("t1", left.single().change!!.itemId)
+    }
+
+    @Test
+    fun a_change_sent_long_ago_is_still_sent_again_because_it_only_sets_a_state() = runBlocking {
+        savedItem("t1")
+        on("/api/v1/items/t1/done") { MockResponse().setResponseCode(503).setBody("{}") }
+        repository.queueChange("t1", ItemAction.Complete())
+        remembering.processAll()
+        handlers.clear()
+        on("/api/v1/items/t1/done") { ok("{}") }
+        now = now.plus(Duration.ofHours(48))
+        remembering.processAll()
+        assertTrue(repository.actions.first().isEmpty())
     }
 }

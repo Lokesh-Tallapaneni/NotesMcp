@@ -89,6 +89,9 @@
     <string name="action_try_again">Try again</string>
 
     <!-- Connect -->
+    <string name="connect_scan">Scan QR code</string>
+    <string name="connect_scan_not_ours">That code is not a NotesMCP connect code. Make one in Settings, Connect a phone.</string>
+    <string name="connect_scan_unavailable">Scanning is not available on this phone. Open your camera app and point it at the code instead.</string>
     <string name="connect_title">Connect to your server</string>
     <string name="connect_discard_title">Connect and lose unsent changes?</string>
     <plurals name="connect_discard_message">
@@ -101,7 +104,7 @@
     <string name="connect_url_placeholder">https://notes.example.com</string>
     <string name="connect_key_label">API key</string>
     <string name="connect_key_placeholder">nmcp_…</string>
-    <string name="connect_key_help">Create a person key with write access in the NotesMCP web app under Settings → Keys.</string>
+    <string name="connect_key_help">Create a person key with write access in the NotesMCP web app under Settings → API keys.</string>
     <string name="connect_show_key">Show key</string>
     <string name="connect_hide_key">Hide key</string>
     <string name="connect_button">Connect</string>
@@ -117,7 +120,7 @@
     <string name="connect_error_unreachable">Can\'t reach the server. Check the address and your connection.</string>
     <string name="connect_error_not_notesmcp">This doesn\'t look like a NotesMCP server.</string>
     <string name="connect_error_key_rejected">That key was not accepted.</string>
-    <string name="connect_error_agent_key">This is an agent key. Create a person key in the web app under Settings → Keys.</string>
+    <string name="connect_error_agent_key">This is an agent key. Create a person key in the web app under Settings → API keys.</string>
     <string name="connect_error_rate_limited">The server asked the app to wait. Try again in %1$d s.</string>
     <string name="connect_error_server">The server answered with an error. Try again in a moment.</string>
     <string name="connect_error_unknown">Could not connect. Try again.</string>
@@ -132,7 +135,7 @@
     <string name="settings_scope_write">view and edit</string>
     <string name="settings_scope_admin">full access</string>
     <string name="settings_scope_unknown">unknown</string>
-    <string name="settings_agent_notice">This server treats the app like an AI agent: your changes will wait for review in the Inbox.</string>
+    <string name="settings_agent_notice">This server treats the app like an AI agent: your changes are applied right away, and the owner can Keep or Undo them in the Inbox.</string>
     <string name="settings_timezone_notice">The server\'s time zone is %1$s, this phone\'s is %2$s. Dates follow the server.</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_title">Sign out?</string>
@@ -230,7 +233,7 @@
     <string name="inbox_tab_due">Due</string>
     <string name="inbox_empty">Nothing waiting for you.</string>
     <string name="agents_title">Agents</string>
-    <string name="agents_pending">Changes waiting for review</string>
+    <string name="agents_pending">Applied, to Keep or Undo</string>
     <string name="agents_changes_week">Changes this week</string>
     <string name="agents_keys">Connected keys</string>
     <string name="agents_rules">Review rules</string>
@@ -288,6 +291,12 @@
     <string name="queue_kind_item">Item</string>
     <string name="queue_kind_project">Project</string>
     <string name="queue_kind_tag">Tag</string>
+    <string name="queue_kind_change">Change</string>
+    <string name="queue_change_complete">Mark done</string>
+    <string name="queue_change_reopen">Reopen</string>
+    <string name="queue_change_snooze">Snooze</string>
+    <string name="queue_change_unsnooze">Unsnooze</string>
+    <string name="queue_change_due">Due date</string>
     <string name="queue_discard">Discard</string>
     <string name="queue_check">Check</string>
     <string name="queue_send_anyway">Send anyway</string>
@@ -324,7 +333,7 @@
     <string name="error_sync_not_configured">This source is not set up on the server yet, so it cannot sync.</string>
     <string name="error_sync_rate_limited">The source asked for a pause (rate limit), so this sync was skipped. Try again later.</string>
     <string name="error_read_only_item">This item belongs to a connected source and can\'t be changed from here. Change it in that source.</string>
-    <string name="error_not_found">This no longer exists. It may have been deleted somewhere else; pull down to refresh.</string>
+    <string name="error_not_found">This no longer exists. It may have been deleted somewhere else; refresh to see the latest.</string>
     <string name="error_route_missing">The server needs an update for this feature.</string>
     <string name="error_needs_connection">You\'re offline. This needs a connection.</string>
     <string name="error_view_only_key">This key can only view. Sign in with a key that can write to change things.</string>
@@ -332,7 +341,10 @@
     <string name="error_pending_item">This item has not been sent yet. Edit it from Waiting to send.</string>
     <string name="action_complete">Complete</string>
     <string name="action_reopen">Reopen</string>
+    <string name="action_undo">Undo</string>
+    <string name="toast_dismiss">Dismiss</string>
     <string name="action_snooze">Snooze</string>
+    <string name="action_due">Due</string>
     <string name="action_unsnooze">Unsnooze</string>
     <string name="action_archive">Archive</string>
     <string name="action_restore">Restore</string>
@@ -356,6 +368,7 @@
     <string name="force_complete_message">This still waits on other items. Completing it will not finish them.</string>
     <string name="force_complete_confirm">Complete anyway</string>
     <string name="notice_done_complete">Marked done.</string>
+    <string name="notice_queued">Saved on this phone. It is sent when you are back online.</string>
     <string name="notice_done_reopen">Reopened.</string>
     <string name="notice_done_snooze">Snoozed.</string>
     <string name="notice_done_unsnooze">Back in your list.</string>
@@ -367,15 +380,19 @@
     <string name="notice_done_comment">Comment added.</string>
     <string name="a11y_unavailable">Unavailable right now</string>
     <string name="a11y_explain_unavailable">Hear why this is unavailable</string>
-    <string name="inbox_accept">Accept</string>
-    <string name="inbox_revert">Revert</string>
-    <string name="inbox_accept_all">Accept all</string>
-    <string name="inbox_notice_accepted">Accepted.</string>
-    <string name="inbox_notice_reverted">Reverted.</string>
-    <string name="inbox_notice_all_accepted">All changes accepted.</string>
+    <string name="inbox_accept">Keep</string>
+    <string name="inbox_revert">Undo</string>
+    <string name="inbox_accept_all">Keep all</string>
+    <string name="inbox_notice_accepted">Kept.</string>
+    <string name="inbox_notice_reverted">Undone.</string>
+    <string name="inbox_notice_all_accepted">All changes kept.</string>
     <plurals name="batch_selected">
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="batch_queued">
+        <item quantity="one">%1$d change saved. It is sent when you are back online.</item>
+        <item quantity="other">%1$d changes saved. They are sent when you are back online.</item>
     </plurals>
     <plurals name="batch_done">
         <item quantity="one">%1$d item updated.</item>
@@ -416,6 +433,8 @@
     <string name="today_recent">Recent changes</string>
     <string name="reminder_channel">Task reminders</string>
     <string name="reminder_due_now">Due now</string>
+    <string name="reminder_complete">Complete</string>
+    <string name="reminder_snooze">Snooze</string>
     <string name="reminder_public_title">A task is due</string>
     <string name="lock_title">NotesMCP is locked</string>
     <string name="lock_body">Use your screen lock to open it.</string>
@@ -482,4 +501,36 @@
     <string name="attachment_too_big">That file is larger than 5 MB.</string>
     <string name="attachment_unreadable">That file could not be read.</string>
     <string name="a11y_working">Working</string>
+    <string name="swipe_none">Nothing</string>
+    <string name="swipe_complete">Complete</string>
+    <string name="swipe_snooze_tomorrow">Snooze until tomorrow</string>
+    <string name="swipe_archive">Archive</string>
+    <string name="settings_swipe">Swipe actions</string>
+    <string name="settings_swipe_hint">Swipe a task in a list. The toast that follows has Undo. TalkBack lists the same actions on each row.</string>
+    <string name="settings_swipe_right">Swipe right: %1$s</string>
+    <string name="settings_swipe_left">Swipe left: %1$s</string>
+    <string name="shortcut_today">Today</string>
+    <string name="shortcut_inbox">Inbox</string>
+    <string name="shortcut_search">Search</string>
+    <string name="widget_title">Today</string>
+    <string name="widget_empty">Nothing due. Tap to open.</string>
+    <string name="widget_description">Tasks that need you today</string>
+    <plurals name="widget_count">
+        <item quantity="one">%1$d task needs you</item>
+        <item quantity="other">%1$d tasks need you</item>
+    </plurals>
+    <string name="settings_phone_bar">Phone bar</string>
+    <string name="settings_phone_third">Third tab: %1$s</string>
+    <string name="settings_wallpaper">Wallpaper colours</string>
+    <string name="settings_wallpaper_hint">Tints the app with your wallpaper accent. Overdue, waiting and done colours stay as they are.</string>
+    <string name="settings_wallpaper_old">Needs Android 12 or later.</string>
+    <string name="plan_today">Plan for today</string>
+    <string name="plan_evening">Plan for this evening</string>
+    <string name="plan_tomorrow">Plan for tomorrow</string>
+    <string name="plan_clear">Remove the plan</string>
+    <string name="repeat_daily">Repeat daily</string>
+    <string name="repeat_weekdays">Repeat every weekday</string>
+    <string name="repeat_weekly">Repeat weekly</string>
+    <string name="repeat_monthly">Repeat monthly</string>
+    <string name="repeat_none">Stop repeating</string>
 </resources>
