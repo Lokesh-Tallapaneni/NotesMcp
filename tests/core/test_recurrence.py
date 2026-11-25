@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -78,3 +79,51 @@ def test_s04_the_text_sent_to_todoist(text: str, phrase: str) -> None:
     from notesmcp.core.recurrence import todoist_phrase
 
     assert todoist_phrase(parse_rule(text)) == phrase
+
+
+NEW_YORK = ZoneInfo("America/New_York")
+
+
+def _local(year: int, month: int, day: int, hour: int = 0) -> datetime:
+    return datetime(year, month, day, hour, tzinfo=NEW_YORK).astimezone(UTC)
+
+
+def _shown(moment: datetime) -> str:
+    return moment.astimezone(NEW_YORK).strftime("%a %d %b %H:%M")
+
+
+def test_a_weekly_repeat_keeps_its_local_weekday_and_hour_when_the_clocks_go_back() -> None:
+    due = _local(2026, 10, 30)  # Fri, before the 1 Nov change
+    nxt = next_due(Rule(1, "weeks"), due, after=_local(2026, 10, 30, 12), zone=NEW_YORK)
+    assert _shown(nxt) == "Fri 06 Nov 00:00"
+
+
+def test_a_weekly_repeat_keeps_its_local_hour_when_the_clocks_go_forward() -> None:
+    due = _local(2026, 3, 6, 9)  # Fri 9:00, before the 8 Mar change
+    nxt = next_due(Rule(1, "weeks"), due, after=_local(2026, 3, 6, 12), zone=NEW_YORK)
+    assert _shown(nxt) == "Fri 13 Mar 09:00"
+
+
+def test_every_weekday_skips_the_local_weekend_across_the_change() -> None:
+    due = _local(2026, 10, 30)  # Fri
+    nxt = next_due(Rule(1, "weekdays"), due, after=_local(2026, 10, 30, 12), zone=NEW_YORK)
+    assert _shown(nxt) == "Mon 02 Nov 00:00"
+
+
+def test_a_local_evening_task_does_not_skip_a_weekday_because_it_is_the_next_day_in_utc() -> None:
+    due = _local(2026, 10, 29, 21)  # Thu 21:00 New York is already Fri in UTC
+    nxt = next_due(Rule(1, "weekdays"), due, after=_local(2026, 10, 29, 22), zone=NEW_YORK)
+    assert _shown(nxt) == "Fri 30 Oct 21:00"
+
+
+def test_a_monthly_repeat_stays_on_the_first_at_local_midnight() -> None:
+    due = _local(2026, 10, 1)
+    nxt = next_due(Rule(1, "months"), due, after=_local(2026, 10, 1, 12), zone=NEW_YORK)
+    assert _shown(nxt) == "Sun 01 Nov 00:00"
+
+
+def test_a_zone_without_clock_changes_behaves_as_before() -> None:
+    kolkata = ZoneInfo("Asia/Kolkata")
+    due = datetime(2026, 10, 30, 0, tzinfo=kolkata).astimezone(UTC)
+    nxt = next_due(Rule(1, "weeks"), due, after=due + timedelta(hours=1), zone=kolkata)
+    assert nxt == due + timedelta(weeks=1)
