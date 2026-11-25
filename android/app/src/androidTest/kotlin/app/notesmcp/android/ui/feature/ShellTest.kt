@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -174,6 +175,13 @@ class ShellTest {
         val toast = rule.onNodeWithText("Completed: Call Sam").getUnclippedBoundsInRoot()
         val plus = rule.onNodeWithContentDescription("New item").getUnclippedBoundsInRoot()
         assertTrue("the toast ends above the + button", toast.bottom <= plus.top)
+    }
+
+    @Test
+    fun barBadgesAreNotClippedByTheSelectedPill() {
+        shell(WindowSize.COMPACT, destination = Destination.TODAY)
+        val badge = rule.onNodeWithContentDescription("4 need action", useUnmergedTree = true)
+        assertEquals(badge.getUnclippedBoundsInRoot(), badge.getBoundsInRoot())
     }
 
     @Test

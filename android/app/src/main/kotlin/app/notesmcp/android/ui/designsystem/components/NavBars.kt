@@ -76,16 +76,23 @@ fun BottomNavBar(
                     ) {
                         // The selected place gets a pill behind its icon; the label keeps one weight so its width
                         // never changes and a long label at large font cannot push into its neighbour.
-                        Box(
-                            Modifier
-                                .clip(Radii.full)
-                                .background(if (selected) colors.selected else Color.Transparent)
-                                .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
-                        ) {
-                            AppIcon(entry.iconRes, tint = if (selected) colors.ink else colors.ink2, size = BAR_ICON)
+                        // Only the pill is clipped: the badge sits outside it, so it is never cut.
+                        Box {
+                            Box(
+                                Modifier
+                                    .clip(Radii.full)
+                                    .background(if (selected) colors.selected else Color.Transparent)
+                                    .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
+                            ) {
+                                AppIcon(
+                                    entry.iconRes,
+                                    tint = if (selected) colors.ink else colors.ink2,
+                                    size = BAR_ICON
+                                )
+                            }
                             CountBadge(
                                 entry.count,
-                                Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp),
+                                Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = (-4).dp),
                                 entry.countDescription
                             )
                         }
@@ -136,16 +143,23 @@ fun NavRail(
                     ) {
                         // The selected place gets a pill behind its icon; the label keeps one weight so its width
                         // never changes and a long label at large font cannot push into its neighbour.
-                        Box(
-                            Modifier
-                                .clip(Radii.full)
-                                .background(if (selected) colors.selected else Color.Transparent)
-                                .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
-                        ) {
-                            AppIcon(entry.iconRes, tint = if (selected) colors.ink else colors.ink2, size = BAR_ICON)
+                        // Only the pill is clipped: the badge sits outside it, so it is never cut.
+                        Box {
+                            Box(
+                                Modifier
+                                    .clip(Radii.full)
+                                    .background(if (selected) colors.selected else Color.Transparent)
+                                    .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
+                            ) {
+                                AppIcon(
+                                    entry.iconRes,
+                                    tint = if (selected) colors.ink else colors.ink2,
+                                    size = BAR_ICON
+                                )
+                            }
                             CountBadge(
                                 entry.count,
-                                Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp),
+                                Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = (-4).dp),
                                 entry.countDescription
                             )
                         }
