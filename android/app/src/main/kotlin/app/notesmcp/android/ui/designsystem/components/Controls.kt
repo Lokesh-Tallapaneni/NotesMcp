@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
@@ -72,21 +74,65 @@ fun AppSwitch(
         toggleState = ToggleableState(checked),
         description = label
     ) {
+        SwitchTrack(track, knobX, enabled)
+    }
+}
+
+/**
+ * A label and a switch where the whole row (at least 56 dp tall) is the switch: one target, read as the label
+ * with on or off, so a small track is never the only place to tap.
+ */
+@Composable
+fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val colors = AppTheme.colors
+    val track by animateColorAsState(if (checked) colors.ink else colors.lineStrong, Motion.feedback(), label = "track")
+    val travel = SWITCH_WIDTH - SWITCH_KNOB - SWITCH_INSET * 2
+    val knobX by animateDpAsState(
+        targetValue = if (checked) SWITCH_INSET + travel else SWITCH_INSET,
+        animationSpec = Motion.movement(reduced = AppTheme.reduceMotion),
+        label = "knob"
+    )
+    TouchTarget(
+        { onCheckedChange(!checked) },
+        modifier.fillMaxWidth(),
+        enabled,
+        Role.Switch,
+        toggleState = ToggleableState(checked),
+        description = label
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Sizes.listRow),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppText(label, modifier = Modifier.weight(1f).disabledLook(enabled))
+            SwitchTrack(track, knobX, enabled)
+        }
+    }
+}
+
+@Composable
+private fun SwitchTrack(track: Color, knobX: Dp, enabled: Boolean) {
+    Box(
+        Modifier
+            .disabledLook(enabled)
+            .size(SWITCH_WIDTH, SWITCH_HEIGHT)
+            .clip(CircleShape)
+            .background(track)
+    ) {
         Box(
             Modifier
-                .disabledLook(enabled)
-                .size(SWITCH_WIDTH, SWITCH_HEIGHT)
+                .offset(x = knobX, y = (SWITCH_HEIGHT - SWITCH_KNOB) / 2)
+                .size(SWITCH_KNOB)
                 .clip(CircleShape)
-                .background(track)
-        ) {
-            Box(
-                Modifier
-                    .offset(x = knobX, y = (SWITCH_HEIGHT - SWITCH_KNOB) / 2)
-                    .size(SWITCH_KNOB)
-                    .clip(CircleShape)
-                    .background(colors.surface)
-            )
-        }
+                .background(AppTheme.colors.surface)
+        )
     }
 }
 

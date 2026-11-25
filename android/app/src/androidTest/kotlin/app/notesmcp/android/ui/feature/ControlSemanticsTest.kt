@@ -26,6 +26,7 @@ import app.notesmcp.android.ui.designsystem.components.AppRadio
 import app.notesmcp.android.ui.designsystem.components.AppSwitch
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Chip
+import app.notesmcp.android.ui.designsystem.components.SwitchRow
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import org.junit.Assert.assertEquals
@@ -57,6 +58,17 @@ class ControlSemanticsTest {
         var value = false
         show { AppSwitch(checked = value, onCheckedChange = { value = it }, label = "Show done") }
         rule.onNodeWithContentDescription("Show done").performClick()
+        assertTrue(value)
+    }
+
+    @Test
+    fun aSwitchRowIsOneTallTargetThatToggles() {
+        var value = false
+        show { SwitchRow("Review agent deletes", checked = value, onCheckedChange = { value = it }) }
+        val row = rule.onNodeWithContentDescription("Review agent deletes")
+        row.assertIsOff()
+        row.assertHeightIsAtLeast(Sizes.listRow)
+        row.performClick()
         assertTrue(value)
     }
 

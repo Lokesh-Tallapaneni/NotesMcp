@@ -35,6 +35,7 @@ import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
+import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.RowContent
@@ -88,11 +89,12 @@ internal fun LazyListScope.projectRows(
             )
         }
     }
-    if (projects.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.projects_empty)) }
+    if (projects.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.projects_empty)) }
     items(projects.size, key = { "project:${projects[it].id}" }, contentType = { "project" }) { index ->
         val project = projects[index]
         ListRow(
-            RowContent(project.name, ItemStatus.OPEN),
+            // A folder, not the open ring, so a project never reads as an unchecked task.
+            RowContent(project.name, ItemStatus.OPEN, iconRes = R.drawable.ic_projects),
             { onOpen(project.id) },
             Modifier.padding(horizontal = Spacing.md)
         )

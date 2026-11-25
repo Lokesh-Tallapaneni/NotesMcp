@@ -36,7 +36,6 @@ import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppSwitch
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
@@ -44,6 +43,7 @@ import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
+import app.notesmcp.android.ui.designsystem.components.SwitchRow
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -231,10 +231,11 @@ internal fun LazyListScope.sourceRows(
     }
 }
 
+/** A source and its Sync now on one line, so the action sits with the status it changes. */
 @Composable
 private fun SourceRow(source: SourceSummary, catalogState: CatalogUiState, onCatalog: (CatalogEvent) -> Unit) {
     val state = sourceState(source)
-    Column {
+    Row(Modifier.fillMaxWidth().padding(end = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
         ListRow(
             RowContent(
                 title = source.name,
@@ -246,14 +247,13 @@ private fun SourceRow(source: SourceSummary, catalogState: CatalogUiState, onCat
                 )
             ),
             onClick = {},
-            modifier = Modifier.padding(horizontal = Spacing.md)
+            modifier = Modifier.weight(1f).padding(start = Spacing.md)
         )
         if (source.isRemote) {
             Guarded(catalogState.adminAvailable, { onCatalog(CatalogEvent.TappedAdminOnly) }) {
                 AppButton(
                     stringResource(R.string.sources_sync_now),
                     { onCatalog(CatalogEvent.Run(CatalogAction.SyncSource(source.name))) },
-                    Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
                     style = ButtonStyle.QUIET,
                     enabled = catalogState.adminAvailable
                 )
@@ -430,22 +430,17 @@ private fun KeyScope?.label(): Int = when (this) {
     null -> R.string.settings_scope_unknown
 }
 
-/** A review rule with a switch. Only an admin key can change it; others see it dimmed and are told why. */
+/** A review rule as one 56 dp switch row. Only an admin key can change it; others see it dimmed and are told why. */
 @Composable
 private fun RuleRow(rule: AgentRule, state: CatalogUiState, onCatalog: (CatalogEvent) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AppText(rule.label, modifier = Modifier.weight(1f).padding(end = Spacing.md))
-        Guarded(state.adminAvailable, { onCatalog(CatalogEvent.TappedAdminOnly) }) {
-            AppSwitch(
-                checked = rule.enabled,
-                onCheckedChange = { onCatalog(CatalogEvent.Run(CatalogAction.SetRule(rule.rule, it))) },
-                enabled = state.adminAvailable,
-                label = rule.label
-            )
-        }
+    Guarded(state.adminAvailable, { onCatalog(CatalogEvent.TappedAdminOnly) }) {
+        SwitchRow(
+            label = rule.label,
+            checked = rule.enabled,
+            onCheckedChange = { onCatalog(CatalogEvent.Run(CatalogAction.SetRule(rule.rule, it))) },
+            modifier = Modifier.padding(horizontal = Spacing.lg),
+            enabled = state.adminAvailable
+        )
     }
 }
 

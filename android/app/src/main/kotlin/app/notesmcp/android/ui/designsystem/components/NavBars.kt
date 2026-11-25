@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -49,7 +50,7 @@ fun BottomNavBar(
     val colors = AppTheme.colors
     Column(modifier.background(colors.surface)) {
         Divider()
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(Sizes.tabBarHeight)) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = Sizes.tabBarHeight)) {
             entries.forEach { entry ->
                 val selected = entry.key == selectedKey
                 TouchTarget(
@@ -64,13 +65,21 @@ fun BottomNavBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Box {
+                        // The selected place gets a pill behind its icon; the label keeps one weight so its width
+                        // never changes and a long label at large font cannot push into its neighbour.
+                        Box(
+                            Modifier
+                                .clip(Radii.full)
+                                .background(if (selected) colors.selected else Color.Transparent)
+                                .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
+                        ) {
                             AppIcon(entry.iconRes, tint = if (selected) colors.ink else colors.ink2, size = BAR_ICON)
                             CountBadge(entry.count, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp))
                         }
                         AppText(
                             entry.label,
-                            style = if (selected) AppTheme.type.tabSelected else AppTheme.type.caption,
+                            modifier = Modifier.padding(horizontal = Spacing.xxs),
+                            style = AppTheme.type.caption,
                             color = if (selected) colors.ink else colors.ink2,
                             maxLines = 1
                         )
@@ -112,13 +121,21 @@ fun NavRail(
                             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box {
+                        // The selected place gets a pill behind its icon; the label keeps one weight so its width
+                        // never changes and a long label at large font cannot push into its neighbour.
+                        Box(
+                            Modifier
+                                .clip(Radii.full)
+                                .background(if (selected) colors.selected else Color.Transparent)
+                                .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
+                        ) {
                             AppIcon(entry.iconRes, tint = if (selected) colors.ink else colors.ink2, size = BAR_ICON)
                             CountBadge(entry.count, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp))
                         }
                         AppText(
                             entry.label,
-                            style = if (selected) AppTheme.type.tabSelected else AppTheme.type.caption,
+                            modifier = Modifier.padding(horizontal = Spacing.xxs),
+                            style = AppTheme.type.caption,
                             color = if (selected) colors.ink else colors.ink2,
                             maxLines = 1
                         )
