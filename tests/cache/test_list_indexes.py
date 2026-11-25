@@ -83,6 +83,14 @@ async def test_per_source_counts_answer_from_the_index(
     assert "COVERING INDEX idx_items_source_state" in plans[0], plans
 
 
+@pytest.mark.parametrize("include_archived", [True, False])
+async def test_tag_counts_read_item_flags_from_an_index(
+    cache: UnifiedCache, include_archived: bool
+) -> None:
+    plans = await _plans_of(cache, lambda: cache.tag_counts(include_archived=include_archived))
+    assert "COVERING INDEX idx_items_id_state" in plans[0], plans
+
+
 async def test_unlinked_mentions_search_the_index_not_every_body(cache: UnifiedCache) -> None:
     plans = await _plans_of(cache, lambda: cache.find_unlinked_mentions("I0", "Draft pricing"))
     assert "VIRTUAL TABLE INDEX" in plans[0] and "SCAN i " not in plans[0] + " ", plans
