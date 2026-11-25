@@ -162,3 +162,37 @@ async def test_s04_mentioned_in_offers_a_one_click_link(seeded: Seeded) -> None:
     )
     assert "Call notes" in out["listed"] and "Call notes" in out["linked_in"]
     assert out["body"] == "Talked about the [[draft pricing page]] today."
+
+
+def _item_editor(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        page.wait_for_selector("#edit-body:not([hidden])")
+        page.locator("#edit-body").click()
+        out["tools"] = [
+            b.get_attribute("aria-label") for b in page.locator("#body-tools [data-insert]").all()
+        ]
+        page.locator("#body-text").fill("")
+        page.get_by_role("button", name="Add a checkbox").click()
+        out["checkbox"] = page.locator("#body-text").input_value()
+        page.locator("#body-text").press_sequentially("see [[Draft pri")
+        expect(page.get_by_role("listbox", name="Link to an item or note")).to_be_visible()
+        page.keyboard.press("Enter")
+        out["linked"] = page.locator("#body-text").input_value()
+        expect(page.get_by_role("listbox", name="Link to an item or note")).to_have_count(0)
+        browser.close()
+    return out
+
+
+async def test_s05_the_item_page_editor_has_the_notes_toolbar_and_link_picker(
+    seeded: Seeded,
+) -> None:
+    await seeded.svc.add_item(title="Draft pricing page", is_task=False)
+    note = await seeded.svc.add_item(title="Shared editor", body="x", is_task=False)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _item_editor(seeded, str(note.id)))
+    assert out["tools"] == ["Link to an item or note", "Add a checkbox", "Add a tag", "Mention"]
+    assert out["checkbox"] == "- [ ] "
+    assert out["linked"].endswith("see [[Draft pricing page]]")

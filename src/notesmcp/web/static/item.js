@@ -228,6 +228,9 @@
   }
   function closeBody() { $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; }
   NM.unsaved = function () { return !!v && !$("body-edit").hidden && $("body-text").value !== v.item.body; };
+  // The same insert toolbar and [[ picker as the Notes page.
+  $("body-tools").innerHTML = NM.bodyEditor.toolsHtml("body-text");
+  NM.bodyEditor.attach($("body-text"), { onCreated: function () { NM.refreshNav(); } });
   /* Autosave: the body saves itself one second after you stop typing and when the box loses focus. */
   var AUTOSAVE_MS = 1000, autoTimer = null, autoInflight = Promise.resolve();
   function autosave() {
