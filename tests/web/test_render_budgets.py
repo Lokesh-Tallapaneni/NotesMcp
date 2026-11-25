@@ -41,6 +41,16 @@ def test_moving_the_task_cursor_fetches_only_where_it_stops() -> None:
     assert "clearTimeout(peekTimer)" in peek and "setTimeout(" in peek
 
 
+def test_the_notes_list_asks_for_previews_not_whole_notes() -> None:
+    js = (STATIC / "notes.js").read_text(encoding="utf-8")
+    assert 'findItemsPager("is_task=false&compact=true' in js
+
+
+def test_the_projects_page_reads_per_project_figures_not_the_tasks_view() -> None:
+    js = (STATIC / "admin.js").read_text(encoding="utf-8")
+    assert "/api/v1/tasks/by-project" in js and "/api/v1/tasks/view" not in js
+
+
 def test_the_tasks_list_draws_a_page_at_a_time() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
     assert "rows = rows.slice(0, state.shown);" in js

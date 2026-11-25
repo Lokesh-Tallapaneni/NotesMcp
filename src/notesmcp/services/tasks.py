@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import UTC
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.cache.unified import NO_LIMIT
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.relationships import open_blockers
 from notesmcp.services._shared import (
@@ -58,6 +59,50 @@ async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> d
         "truncated": len(rows) >= TASK_ROW_CAP,
         "now": now.astimezone(UTC).isoformat(),
     }
+
+
+async def tasks_by_project(agg: AggregatorService) -> dict[str, Any]:
+    """Open-task figures per project for the Projects page, over every open task (no row cap).
+
+    Per project: open, overdue, waiting and dated counts, the next task due, and the source most
+    of its open tasks come from. ``open_tasks`` is the total; tasks without a project are left out.
+    """
+    now = agg.local_day.now()
+    rows = await agg.cache.find_item_rows(
+        is_task=True,
+        done=False,
+        limit=NO_LIMIT,
+        projection="summary",
+        include_snoozed=True,
+        order_by="due",
+        order="asc",
+    )
+    graph = await agg.relationship_graph()
+    figures: dict[str, dict[str, Any]] = {}
+    sources: dict[str, Counter[str]] = defaultdict(Counter)
+    for row in rows:
+        if not row["project_id"]:
+            continue
+        pid = str(row["project_id"])
+        entry = figures.setdefault(
+            pid, {"open": 0, "overdue": 0, "waiting": 0, "dated": 0, "next_due": None}
+        )
+        status = task_status(row, len(open_blockers(graph, str(row["id"]))), now)
+        entry["open"] += 1
+        if status in ("overdue", "waiting"):
+            entry[status] += 1
+        if row["due_at"]:
+            entry["dated"] += 1
+            if entry["next_due"] is None:  # rows come earliest due first
+                entry["next_due"] = {
+                    "id": str(row["id"]),
+                    "title": row["title"],
+                    "due_at": row["due_at"],
+                }
+        sources[pid][str(row["source"])] += 1
+    for pid, entry in figures.items():
+        entry["source"] = sources[pid].most_common(1)[0][0]
+    return {"open_tasks": len(rows), "projects": figures}
 
 
 async def task_statuses(agg: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:

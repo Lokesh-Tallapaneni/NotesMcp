@@ -19,11 +19,11 @@
     return Promise.all([
       NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } }),
       NM.api("/api/v1/queries/stats"),
-      NM.api("/api/v1/tasks/view"),
+      NM.api("/api/v1/tasks/by-project"),
     ]).then(function (r) {
-      var counts = r[1].by_project, tasks = r[2].tasks, all = r[0].projects;
+      var counts = r[1].by_project, open = r[2], all = r[0].projects;
       var active = all.filter(function (p) { return !p.archived; }), archived = all.filter(function (p) { return p.archived; });
-      $("sub").textContent = active.length + (active.length === 1 ? " project · " : " projects · ") + tasks.length + " open tasks";
+      $("sub").textContent = active.length + (active.length === 1 ? " project · " : " projects · ") + open.open_tasks + " open tasks";
       var seg = $("proj-seg");
       if (seg) {
         seg.innerHTML = '<button type="button" data-show="active" aria-pressed="' + !state.showArchived + '">Active</button><button type="button" data-show="archived" aria-pressed="' + state.showArchived + '">Archived ' + archived.length + "</button>";
@@ -34,13 +34,9 @@
       var rows = tree.map(function (e) { return e.project; }).filter(function (p) { return state.showArchived ? p.archived : !p.archived; });
       var pick = $("create") && $("create").elements.parent;
       if (pick && document.activeElement !== pick) { var keep = pick.value; pick.innerHTML = '<option value="">Top level</option>' + NM.projectOptions(active, keep); }
-      var srcOf = function (p) {
-        var counts = {};
-        tasks.filter(function (t) { return t.project_id === p.id; }).forEach(function (t) { counts[t.source] = (counts[t.source] || 0) + 1; });
-        var top = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })[0];
-        return top || "local";
-      };
-      rows.forEach(function (p) { p.source = srcOf(p); });
+      // Per-project open-task figures come from the server, so they count every open task.
+      var NONE = { open: 0, overdue: 0, waiting: 0, dated: 0, next_due: null, source: "local" };
+      rows.forEach(function (p) { p.source = (open.projects[p.id] || NONE).source; });
       var grouped = state.projGroup === "source";
       if (grouped) rows = rows.slice().sort(function (a, b) { return a.source.localeCompare(b.source) || entryOf[a.id].path.localeCompare(entryOf[b.id].path); });
       var lastSource = null;
@@ -49,12 +45,9 @@
       host.innerHTML = '<table class="grid"><thead><tr><th>Project</th><th>Health</th><th>Progress</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th>Next due</th><th></th></tr></thead><tbody>' +
         rows.map(function (p) {
           var c = counts[p.id] || { open_all: 0, done: 0, total: 0 };
-          var mine = tasks.filter(function (t) { return t.project_id === p.id; });
-          var overdue = mine.filter(function (t) { return t.status === "overdue"; }).length;
-          var waiting = mine.filter(function (t) { return t.status === "waiting"; }).length;
-          var dated = mine.filter(function (t) { return t.due_at; }).sort(function (a, b) { return a.due_at < b.due_at ? -1 : 1; });
-          var health = overdue ? ["overdue", "Off track", "due-over"] : waiting ? ["waiting", "Blocked work", "due-wait"] : mine.length && !dated.length ? ["open", "No dates", "muted"] : ["done", "On track", ""];
-          var total = c.done + mine.length, pct = total ? Math.round(c.done / total * 100) : 0;
+          var f = open.projects[p.id] || NONE, overdue = f.overdue, waiting = f.waiting, next = f.next_due;
+          var health = overdue ? ["overdue", "Off track", "due-over"] : waiting ? ["waiting", "Blocked work", "due-wait"] : f.open && !f.dated ? ["open", "No dates", "muted"] : ["done", "On track", ""];
+          var total = c.done + f.open, pct = total ? Math.round(c.done / total * 100) : 0;
           var entry = entryOf[p.id], indent = grouped || state.showArchived ? 0 : entry.depth;
           var where = entry.parentPath && (grouped || state.showArchived || !indent) ? "in " + NM.esc(entry.parentPath) + " · " : "";
           var name = state.editing === p.id
@@ -63,11 +56,11 @@
             : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + "</div>";
           // Archiving cannot be undone from the app, so it asks once, naming the project and its open work.
           var actions = p.archived ? "" : state.confirm === "archive:" + p.id
-            ? '<span class="meta" style="margin-right:6px">Archive ' + NM.esc(p.name) + (mine.length ? " with " + mine.length + (mine.length === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + p.id + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
+            ? '<span class="meta" style="margin-right:6px">Archive ' + NM.esc(p.name) + (f.open ? " with " + f.open + (f.open === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + p.id + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
             : '<button class="btn quiet" data-edit="' + p.id + '">Rename</button><button class="btn quiet" data-move="' + p.id + '">Move</button><button class="btn quiet" data-archive-ask="' + p.id + '">Archive</button>';
           var groupRow = "";
           if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(p.source) + "</b></td></tr>"; }
-          return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500;white-space:nowrap">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div style="display:flex;gap:8px;align-items:center"><div class="bar" role="img" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + mine.length + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (dated.length ? NM.title(dated[0].title) + ' <span class="meta">· ' + NM.esc(NM.day(dated[0].due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
+          return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500;white-space:nowrap">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div style="display:flex;gap:8px;align-items:center"><div class="bar" role="img" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + f.open + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (next ? NM.title(next.title) + ' <span class="meta">· ' + NM.esc(NM.day(next.due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
         }).join("") + "</tbody></table>";
     });
   }

@@ -22,6 +22,12 @@ async def api_task_statuses(agg: _Agg, ids: str = "") -> dict[str, dict[str, Any
     return await tasks_service.task_statuses(agg, wanted)
 
 
+@router.get("/by-project")
+async def api_tasks_by_project(agg: _Agg) -> dict[str, Any]:
+    """Open, overdue, waiting and dated task counts and the next due task, per project."""
+    return await tasks_service.tasks_by_project(agg)
+
+
 @router.get("/view")
 async def api_tasks_view(agg: _Agg, include_done: bool = False) -> dict[str, Any]:
     """Every open task with status, project, dependency counts and tags."""

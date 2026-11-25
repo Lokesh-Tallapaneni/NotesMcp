@@ -126,7 +126,8 @@
     });
   }
 
-  var pager = NM.findItemsPager("is_task=false&order_by=updated", 200);
+  // Rows show a snippet and the filter reads title and preview; the full note loads when opened.
+  var pager = NM.findItemsPager("is_task=false&compact=true&order_by=updated", 200);
   NM.wireLoadMore(pager, function () { state.items = pager.items; renderList(); });
   /* Who made each note, so an AI-written one is marked in the list. One request per page of notes. */
   function fetchAuthors(items) {

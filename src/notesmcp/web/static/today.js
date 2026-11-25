@@ -75,9 +75,11 @@
     $("getstarted").hidden = !fresh;
     $("today-cols").hidden = fresh;
     $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-    $("act-n").textContent = d.act_now.length + " item" + (d.act_now.length === 1 ? "" : "s");
+    // The server lists at most 100 overdue tasks and says how many it left out; the count covers all.
+    var hiddenOverdue = d.overdue_hidden || 0, actTotal = d.act_now.length + hiddenOverdue;
+    $("act-n").textContent = actTotal + " item" + (actTotal === 1 ? "" : "s");
     var actRows = d.act_now.slice(0, actShown);
-    NM.reconcile($("act"), d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.'));
+    NM.reconcile($("act"), d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : hiddenOverdue ? '<div class="load-more"><a class="link" href="/tasks">' + hiddenOverdue + " more overdue on Tasks</a></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.'));
 
     [["planned", d.planned], ["evening", d.planned_evening]].forEach(function (g) {
       $(g[0] + "-sec").hidden = !g[1].length;

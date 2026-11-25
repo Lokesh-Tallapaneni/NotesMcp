@@ -17,6 +17,9 @@ from notesmcp.services._shared import (
     task_status,
 )
 
+# Today lists at most this many overdue tasks; the response says how many there are in all.
+ACT_NOW_OVERDUE_SHOWN = 100
+
 
 async def close_the_day(agg: AggregatorService) -> dict[str, Any]:
     """What the day came to: finished today, still open from today, and what is set for tomorrow."""
@@ -95,11 +98,15 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
         due = parse_time(row["due_at"])
         return due is not None and lo <= due < hi
 
-    act_raw = [
+    act_all = [
         r for r in open_rows if status[str(r["id"])] == "overdue" or due_between(r, start, tomorrow)
     ]
+    # The oldest overdue tasks are listed up to a cap; the rest are counted and live on Tasks.
+    overdue_ids = [str(r["id"]) for r in act_all if status[str(r["id"])] == "overdue"]
+    hidden = set(overdue_ids[ACT_NOW_OVERDUE_SHOWN:])
+    act_raw = [r for r in act_all if str(r["id"]) not in hidden]
     plans = await agg.cache.get_plans(up_to=today.isoformat())
-    in_act = {str(r["id"]) for r in act_raw}
+    in_act = {str(r["id"]) for r in act_all}
     planned_raw = [r for r in open_rows if str(r["id"]) in plans and str(r["id"]) not in in_act]
     week_raw = [r for r in open_rows if due_between(r, tomorrow, week_end)]
     listed_ids = list(dict.fromkeys(str(r["id"]) for r in act_raw + planned_raw + week_raw))
@@ -162,6 +169,8 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
     return {
         "date": today.isoformat(),
         "act_now": act_now,
+        "overdue_total": len(overdue_ids),
+        "overdue_hidden": len(hidden),
         "planned": planned_today,
         "planned_evening": planned_evening,
         "holding_up": holding_up,
