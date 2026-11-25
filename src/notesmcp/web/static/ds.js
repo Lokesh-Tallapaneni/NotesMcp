@@ -1383,6 +1383,8 @@
       dlg.showModal(); query(); input.focus();
     }
     var ui = { close: function () { dlg.close(); }, mode: function (spec) { mode = spec; input.value = ""; input.placeholder = spec.placeholder; input.focus(); query(); } };
+    /* Opens the palette straight into one action (the item page's "Set" buttons use it). */
+    NM.runPaletteAction = function (id) { open(); NM.paletteActions.run(id, ctx, ui); };
     function runCommand(id) {
       dlg.close();
       if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }

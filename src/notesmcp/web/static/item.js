@@ -103,8 +103,9 @@
       (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field" id="plan-sel" style="width:auto">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
       (it.is_task && (v.source === "local" || v.source === "todoist") ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field" id="repeat-sel" style="width:auto"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(Todoist repeats it)</span>' : "")) + "</dd></div>" : "") +
       (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
-      (v.project_name ? "<div><dt>Project</dt><dd>" + NM.esc(v.project_name) + "</dd></div>" : "") +
-      "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>";
+      // Project is set here, in the open; Source only shows when there is more than one.
+      (local || v.project_name ? "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (local && !it.archived ? ' <button type="button" class="btn quiet" data-pal="move" style="height:28px">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>" : "") +
+      (NM.srcTag(v.source, v.external_id) ? "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>" : "");
     $("saved").textContent = v.last_changed ? "Last changed by " + (v.last_changed.actor === "local" || v.last_changed.actor === "system" ? "you" : v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
     $("body-view").innerHTML = v.rendered_body || '<p class="muted">No notes yet.</p>';
     $("edit-body").hidden = !local;
@@ -130,6 +131,9 @@
     $("waits-od").innerHTML = overdue ? '<span class="due-over">' + overdue + " overdue</span>" : "";
     $("waits").innerHTML = r.waits_on.map(function (n) { return rel(n, "depends on"); }).join("");
     group("holds", r.holds_up); capped("holds", r.holds_up.map(function (n) { return rel(n, "blocks"); }));
+    $("sg-place").hidden = !local || it.archived;
+    $("place-blocker").hidden = !it.is_task;
+    $("place-parent").textContent = r.ancestors.length ? "Change parent" : "Put under another item";
     var out = v.links.outgoing || [], inc = v.links.incoming || [];
     group("in", inc); group("out", out);
     $("sg-ment").hidden = !(v.mentioned_in && v.mentioned_in.length);
@@ -192,6 +196,8 @@
     });
   }
   document.addEventListener("click", function (e) {
+    var pal = e.target.closest("[data-pal]");
+    if (pal && NM.runPaletteAction) { NM.runPaletteAction(pal.getAttribute("data-pal")); return; }
     var more = e.target.closest("[data-rail-more]");
     if (more) { var hostId = more.getAttribute("data-rail-more"); railOpen[hostId] = true; capped(hostId, railRows[hostId]); return; }
     var t = e.target.closest("[data-hist]");

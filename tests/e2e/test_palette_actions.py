@@ -27,7 +27,7 @@ def _palette_flow(seeded: Seeded, item_id: str, project_name: str) -> dict[str, 
         expect(page.locator("#palette-list .pal-group", has_text="Actions")).to_be_visible()
         out["actions"] = [
             r.inner_text().split("\n")[0] for r in page.locator("#palette-list .pal-row").all()
-        ][:9]
+        ][:12]
         # a typed fragment narrows the actions
         page.locator("#palette-input").fill("mov")
         expect(page.locator("#palette-list .pal-row", has_text="Move to project")).to_be_visible()
@@ -38,7 +38,9 @@ def _palette_flow(seeded: Seeded, item_id: str, project_name: str) -> dict[str, 
         )
         page.locator("#palette-input").fill(project_name[:4])
         page.locator("#palette-list .pal-row", has_text=project_name).first.click()
-        expect(page.locator(".toast.show", has_text="Moved 1 item")).to_be_visible()
+        expect(
+            page.locator(".toast.show", has_text="Moved to " + project_name + ": Palette target")
+        ).to_be_visible()
         expect(page.locator("#meta")).to_contain_text(project_name)
         # Add tag
         page.keyboard.press("Control+k")
@@ -76,7 +78,13 @@ async def test_s01_palette_runs_actions_on_the_item_in_view(seeded: Seeded) -> N
     out = await asyncio.to_thread(
         _in_browser_thread, lambda: _palette_flow(seeded, str(item.id), project.name)
     )
-    assert out["actions"][:3] == ["Complete", "Snooze…", "Move to project…"]
+    assert out["actions"][:5] == [
+        "Complete",
+        "Snooze…",
+        "Move to project…",
+        "Put under another item…",
+        "Waits on another item…",
+    ]
     assert "Copy link" in out["actions"] and "Archive" in out["actions"]
     assert out["after_done"][0] == "Reopen"
     assert out["see_all"].startswith("See all results for")
@@ -169,3 +177,35 @@ async def test_s05_a_due_date_set_from_the_palette_can_be_undone(seeded: Seeded)
     item = await seeded.svc.add_item(title="Due undo target", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _due_undo(seeded, str(item.id)))
     assert out["after_set"] is not None and out["after_undo"] is None
+
+
+def _place_flow(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        expect(page.locator("#title")).to_have_value("Placed task")
+        out["project_field"] = page.locator("#meta").inner_text()
+        page.get_by_role("button", name="Add what it waits on").click()
+        expect(page.locator("#palette-input")).to_have_attribute(
+            "placeholder", "Waits on which item? Type to search"
+        )
+        page.locator("#palette-input").fill("Ship it")
+        page.locator("#palette-list .pal-row", has_text="Ship it").first.click()
+        expect(page.locator(".toast.show", has_text="now waits on Ship it")).to_be_visible()
+        expect(page.locator("#waits")).to_contain_text("Ship it")
+        page.get_by_role("button", name="Put under another item").click()
+        page.locator("#palette-input").fill("Launch epic")
+        page.locator("#palette-list .pal-row", has_text="Launch epic").first.click()
+        expect(page.locator("#crumbs")).to_contain_text("Launch epic")
+        out["parent_button"] = page.locator("#place-parent").inner_text()
+        browser.close()
+    return out
+
+
+async def test_an_item_page_sets_its_project_parent_and_what_it_waits_on(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="Placed task", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _place_flow(seeded, str(item.id)))
+    assert "Project\nNone" in out["project_field"] and "Source" not in out["project_field"]
+    assert out["parent_button"] == "Change parent"
