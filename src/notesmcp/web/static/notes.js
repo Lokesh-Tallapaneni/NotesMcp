@@ -119,7 +119,7 @@
       var i = v.item;
       state.view = v;
       if (v.source === "local" && NM.draft.get(id)) { state.editing = true; editor(v); return; }
-      $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p style="margin:8px 0 0">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc"><h2 class="note-title">'  + NM.title(i.title) + '</h2><div class="body">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
+      $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p style="margin:8px 0 0">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc"><h2 class="note-title">'  + NM.title(i.title) + '</h2><div class="body md">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
       $("note-pane").scrollTop = 0;
     }).catch(function (e) {
       $("note-pane").innerHTML = '<div class="empty due-over" role="alert">Could not open this note: ' + NM.esc(e.message) + "</div>";

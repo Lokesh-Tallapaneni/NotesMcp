@@ -8,7 +8,10 @@ from html import escape
 from urllib.parse import quote
 
 from markdown_it import MarkdownIt
+from markdown_it.renderer import RendererHTML
 from markdown_it.token import Token
+from markdown_it.utils import EnvType, OptionsDict
+from mdit_py_plugins.footnote import footnote_plugin
 from mdit_py_plugins.tasklists import tasklists_plugin
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
@@ -67,13 +70,49 @@ def _highlight(code: str, lang: str | None, attrs: object = None) -> str:
     return f'<pre class="hl"><code class="language-{escape(lang)}">{body}</code></pre>'
 
 
+def _is_external(url: str) -> bool:
+    lowered = url.strip().lower()
+    return lowered.startswith(("http://", "https://", "//"))
+
+
+def _render_link_open(
+    renderer: RendererHTML, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType
+) -> str:
+    """An off-site link opens in a new tab and gets neither our window nor our address."""
+    token = tokens[idx]
+    if _is_external(str(token.attrGet("href") or "")):
+        token.attrSet("target", "_blank")
+        token.attrSet("rel", "noopener noreferrer")
+    return renderer.renderToken(tokens, idx, options, env)
+
+
+def _render_image(
+    renderer: RendererHTML, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType
+) -> str:
+    """Off-site images become a link: the page policy only loads images from this server."""
+    token = tokens[idx]
+    src = str(token.attrGet("src") or "")
+    alt = renderer.renderInlineAsText(token.children or [], options, env)
+    if _is_external(src):
+        label = escape(alt or src)
+        return (
+            f'<a class="ext-image" href="{escape(src)}" target="_blank" '
+            f'rel="noopener noreferrer">Image: {label}</a>'
+        )
+    token.attrSet("loading", "lazy")
+    return renderer.image(tokens, idx, options, env)
+
+
 def _make_md() -> MarkdownIt:
     md = MarkdownIt(
         "commonmark",
         {"html": False, "linkify": True, "typographer": True, "highlight": _highlight},
     )
-    md.enable("table")
+    md.enable(["table", "linkify", "strikethrough"])
     md.use(tasklists_plugin)
+    md.use(footnote_plugin)
+    md.add_render_rule("link_open", _render_link_open)
+    md.add_render_rule("image", _render_image)
     return md
 
 

@@ -1,4 +1,7 @@
 import re
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -89,3 +92,121 @@ def test_every_checkbox_the_page_offers_can_be_ticked() -> None:
     assert offered == task_lines(body)
     for line in offered:
         toggle_task_line(body, line, True)
+
+
+def test_a_bare_web_address_becomes_a_link() -> None:
+    out = render_markdown("See https://example.com/runbooks/api and www.example.org today.")
+    assert '<a href="https://example.com/runbooks/api"' in out
+    assert 'href="http://www.example.org"' in out
+
+
+def test_an_off_site_link_opens_in_a_new_tab_without_our_window() -> None:
+    out = render_markdown("[dashboard](https://grafana.example.com/d/1) and //cdn.example.com/x")
+    assert 'href="https://grafana.example.com/d/1" target="_blank" rel="noopener noreferrer"' in out
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["[item](/item/01ABCDEFGHIJKLMNOPQRSTUVWX)", "[mail](mailto:a@example.com)", "[x](#top)"],
+)
+def test_in_app_and_mail_links_stay_in_the_same_tab(body: str) -> None:
+    assert "target=" not in render_markdown(body)
+
+
+def test_an_off_site_image_becomes_a_link_because_the_page_policy_blocks_it() -> None:
+    out = render_markdown("![architecture diagram](https://placehold.co/600x200.png)")
+    assert "<img" not in out
+    assert '<a class="ext-image" href="https://placehold.co/600x200.png"' in out
+    assert "Image: architecture diagram</a>" in out
+
+
+def test_an_inline_image_still_shows_and_loads_lazily() -> None:
+    out = render_markdown("![dot](data:image/png;base64,iVBORw0KGgo=)")
+    assert '<img src="data:image/png;base64,iVBORw0KGgo=" alt="dot" loading="lazy"' in out
+
+
+def test_footnotes_render_as_footnotes_not_as_a_link_to_their_text() -> None:
+    out = render_markdown("Claim[^1].\n\n[^1]: The source.")
+    assert 'class="footnote-ref"' in out and 'class="footnotes"' in out
+    assert 'href="The' not in out
+
+
+def test_strikethrough_renders() -> None:
+    assert "<s>gone</s>" in render_markdown("~~gone~~")
+
+
+# Every probe from the sanitiser audit; none may produce markup that runs script.
+_HOSTILE = [
+    "<script>window.x=1</script>",
+    '<img src=x onerror="window.x=2">',
+    '<iframe src="https://example.com"></iframe>',
+    "<style>body{display:none}</style>",
+    "<svg><script>window.x=3</script></svg>",
+    "<svg onload=alert(1)>",
+    '<a href="javascript:alert(1)">x</a>',
+    "[x](javascript:alert(1))",
+    "[x](JaVaScRiPt:alert(1))",
+    "[x](  javascript:alert(1))",
+    "[x](java\tscript:alert(1))",
+    "[x](data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==)",
+    "[x](vbscript:msgbox(1))",
+    "[x](file:///etc/passwd)",
+    "![x](javascript:alert(1))",
+    "![x](data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+)",
+    "<javascript:alert(1)>",
+    'javascript:alert(1) and https://ok.example.com/"onmouseover="alert(1)',
+    '[x](https://ok.example.com "t\\" onmouseover=alert(1)")',
+    "[[<img src=x onerror=alert(1)>]]",
+    '[[a" onclick="alert(1)]]',
+    '```js" onload="alert(1)\ncode\n```',
+    "```<img src=x onerror=alert(1)>\ncode\n```",
+    "x[^1]\n\n[^1]: <img src=x onerror=alert(1)>",
+    "[x]: javascript:alert(1)\n\n[link][x]",
+]
+_BAD_TAGS = {"script", "iframe", "style", "svg", "object", "embed", "link", "meta", "base", "form"}
+_BAD_URL = re.compile(r"^\s*(javascript|vbscript|data:text|data:image/svg|file):", re.I)
+
+
+class _Markup(HTMLParser):
+    """Collects what a browser would treat as real elements and attributes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.problems: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _BAD_TAGS:
+            self.problems.append(tag)
+        for name, value in attrs:
+            if name.startswith("on"):
+                self.problems.append(f"{tag}[{name}]")
+            if name in {"href", "src"} and _BAD_URL.match(unquote(value or "")):
+                self.problems.append(f"{tag}[{name}={value}]")
+
+
+@pytest.mark.parametrize("body", _HOSTILE)
+def test_hostile_markup_never_reaches_the_page_as_markup(body: str) -> None:
+    for wikilinks in (None, {}):
+        parser = _Markup()
+        parser.feed(render_markdown(body, wikilinks))
+        assert parser.problems == []
+
+
+_WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
+
+
+def test_every_rendered_body_uses_the_one_prose_style() -> None:
+    assert 'id="body-view" class="body md"' in (_WEB / "templates" / "itempage.html").read_text(
+        encoding="utf-8"
+    )
+    notes = (_WEB / "static" / "notes.js").read_text(encoding="utf-8")
+    line = next(text for text in notes.splitlines() if "rendered_body" in text)
+    assert 'class="body md"' in line
+
+
+def test_the_prose_style_keeps_long_words_and_wide_tables_inside_the_column() -> None:
+    css = (_WEB / "static" / "ds.css").read_text(encoding="utf-8")
+    md = re.search(r"\n\.md \{([^}]*)\}", css)
+    table = re.search(r"\n\.md table \{([^}]*)\}", css)
+    assert md and "overflow-wrap: anywhere" in md.group(1)
+    assert table and "overflow-x: auto" in table.group(1)
