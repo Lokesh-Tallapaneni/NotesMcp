@@ -159,7 +159,9 @@ class ItemRowsMixin:
         named_clauses, named_params = search_filters_sql(named)
         wheres.extend(named_clauses)
         params.extend(named_params)
-        sort_expr = f"COALESCE({ORDER_BY_COLUMN[order_by]}, '')"
+        # Only due_at can be NULL; wrapping a NOT NULL column would stop the index serving the sort.
+        column = ORDER_BY_COLUMN[order_by]
+        sort_expr = f"COALESCE({column}, '')" if column == "due_at" else column
         direction = ORDER_DIRECTION[order]
         if after is not None:
             # Keyset paging: continue strictly after the last row seen, in sort order.

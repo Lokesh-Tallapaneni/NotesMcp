@@ -91,6 +91,46 @@ async def test_tag_counts_read_item_flags_from_an_index(
     assert "COVERING INDEX idx_items_id_state" in plans[0], plans
 
 
+@pytest.mark.parametrize(
+    ("order_by", "index"), [("updated", "idx_items_updated"), ("created", "idx_items_created")]
+)
+async def test_newest_first_lists_read_in_index_order(
+    cache: UnifiedCache, order_by: str, index: str
+) -> None:
+    plans = await _plans_of(
+        cache,
+        lambda: cache.find_item_rows(
+            order_by=order_by,  # type: ignore[arg-type]
+            order="desc",
+            limit=30,
+            include_archived=True,
+            include_snoozed=True,
+        ),
+    )
+    assert f"SCAN items USING INDEX {index}" in plans[0], plans
+    assert "TEMP B-TREE" not in plans[0], plans
+
+
+async def test_snooze_returns_are_found_through_an_index(cache: UnifiedCache) -> None:
+    window = (datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 2, tzinfo=UTC))
+    plans = await _plans_of(
+        cache,
+        lambda: cache.find_item_rows(snoozed_between=window, include_snoozed=True, limit=-1),
+    )
+    assert "SEARCH items USING INDEX idx_items_snoozed" in plans[0], plans
+
+
+async def test_newest_first_paging_keeps_a_stable_order(cache: UnifiedCache) -> None:
+    conn = cache._require_conn()
+    await conn.execute("UPDATE items SET updated_at = '2026-01-01T00:00:00+00:00'")
+    first = await cache.find_item_rows(limit=2, include_archived=True)
+    last = first[-1]
+    rest = await cache.find_item_rows(
+        limit=10, include_archived=True, after=(str(last["updated_at"]), str(last["id"]))
+    )
+    assert [r["id"] for r in first + rest] == ["I2", "I1", "I0"]
+
+
 async def test_unlinked_mentions_search_the_index_not_every_body(cache: UnifiedCache) -> None:
     plans = await _plans_of(cache, lambda: cache.find_unlinked_mentions("I0", "Draft pricing"))
     assert "VIRTUAL TABLE INDEX" in plans[0] and "SCAN i " not in plans[0] + " ", plans
