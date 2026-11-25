@@ -399,6 +399,7 @@ class StatsResponse(BaseModel):
     by_project: dict[str, dict[str, int]]
     created_per_day: dict[str, int]
     done_per_day: dict[str, int]
+    done_unreviewed: int = 0
 
 
 class ItemsListResponse(BaseModel):

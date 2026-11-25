@@ -171,6 +171,7 @@ class ViewsCollaborator:
             "done_per_day": await self._cache.daily_counts(
                 "done_at", since=since, zone=self._day.zone_name, source=source
             ),
+            "done_unreviewed": await self._cache.count_unreviewed_completions(since),
         }
 
     async def resolve_titles(self, titles: Iterable[str]) -> dict[str, list[str]]:

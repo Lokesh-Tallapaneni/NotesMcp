@@ -90,7 +90,8 @@
       Object.keys(s.done_per_day).forEach(function (k) { ds += s.done_per_day[k]; });
       $("lg-c").textContent = cs; $("lg-d").textContent = ds;
       NM.fitChart($("flow"), function (width) { return chart(s.created_per_day, s.done_per_day, days, width); });
-      $("flow-note").textContent = cs > ds ? "More is coming in than going out: " + cs + " created and " + ds + " done." : cs + " created and " + ds + " done.";
+      var unreviewed = s.done_unreviewed ? " (" + s.done_unreviewed + " of the done by an agent, not yet reviewed)" : "";
+      $("flow-note").textContent = (cs > ds ? "More is coming in than going out: " + cs + " created and " + ds + " done." : cs + " created and " + ds + " done.") + unreviewed;
     }).catch(function (e) { $("flow").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</div>"; });
   }
 

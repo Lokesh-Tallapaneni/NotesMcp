@@ -94,7 +94,7 @@
     NM.fitChart($("chart"), function (width) { return chart(d.created_per_day, d.done_per_day, width) + caption; });
 
     $("stats").innerHTML =
-      '<div><div class="meta">Done</div><div class="n">' + d.week.done + '</div><div class="meta">' + d.week.done_last_week + " last week</div></div>" +
+      '<div><div class="meta">Done</div><div class="n">' + d.week.done + '</div><div class="meta">' + d.week.done_last_week + " last week</div>" + (d.week.done_unreviewed ? '<div class="meta" data-unreviewed>' + d.week.done_unreviewed + " by an agent, not yet reviewed</div>" : "") + "</div>" +
       '<div><div class="meta">Open</div><div class="n">' + d.week.open + '</div><div class="meta">tasks</div></div>' +
       '<div><div class="meta">Overdue</div><div class="n ' + (d.week.overdue ? "due-over" : "") + '">' + d.week.overdue + '</div><div class="meta">need you</div></div>';
 

@@ -196,6 +196,18 @@ class ChangesMixin:
             row = await cur.fetchone()
         return int(row[0]) if row else 0
 
+    async def count_unreviewed_completions(self, since: datetime) -> int:
+        """Tasks an agent completed since ``since`` that are still done and not yet reviewed."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT COUNT(DISTINCT c.item_id) FROM item_changes c JOIN items i ON i.id = c.item_id "
+            "WHERE c.reviewed_at IS NULL AND c.by_agent = 1 AND c.op = 'mark_done' "
+            "AND i.done = 1 AND datetime(i.done_at) >= datetime(?)",
+            (since.isoformat(),),
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row[0]) if row else 0
+
     async def get_change(self, change_id: int) -> dict[str, Any] | None:
         conn = self._require_conn()
         async with conn.execute("SELECT * FROM item_changes WHERE id = ?", (change_id,)) as cur:

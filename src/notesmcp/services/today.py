@@ -89,6 +89,7 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
         "week": {
             "done": await completed_between(week_start, now + timedelta(days=1)),
             "done_last_week": await completed_between(last_week_start, week_start),
+            "done_unreviewed": await agg.cache.count_unreviewed_completions(week_start),
             "overdue": sum(1 for r in rows if r["status"] == "overdue"),
             "open": len(rows),
         },
