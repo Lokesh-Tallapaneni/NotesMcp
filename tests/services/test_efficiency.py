@@ -262,6 +262,40 @@ async def test_the_item_page_of_an_archived_item_still_works(agg: AggregatorServ
     assert view["relationships"]["waits_on"] == []
 
 
+# ---------------------------------------------------------------- today shapes only listed rows
+
+
+async def test_today_shapes_listed_tasks_and_still_counts_every_open_one(
+    agg: AggregatorService,
+) -> None:
+    now = datetime.now(UTC)
+    project = await agg.create_project("P")
+    due = await agg.add_item(title="due now", is_task=True, due_at=now + timedelta(seconds=30))
+    await agg.add_tags(due.id, ["urgent-ish"])
+    await agg.cache.set_priority(str(due.id), "high")
+    blocker = await agg.add_item(title="blocker", is_task=True, project_id=project.id)
+    waiting = await agg.add_item(title="later", is_task=True, project_id=project.id)
+    await agg.add_dependency(blocker.id, waiting.id)
+    asked: list[str] = []
+    original = today.tag_names
+
+    async def recording(agg: AggregatorService, ids: list[str]) -> Any:
+        asked.extend(ids)
+        return await original(agg, ids)
+
+    today.tag_names = recording  # type: ignore[assignment]
+    try:
+        view = await today.today_view(agg)
+    finally:
+        today.tag_names = original
+    [row] = [r for r in view["act_now"] if r["id"] == str(due.id)]
+    assert row["tags"] == ["urgent-ish"] and row["priority"] == "high"
+    assert set(asked) == {str(due.id)}
+    assert view["week"]["open"] == 3
+    [p] = [b for b in view["by_project"] if b["project"] == "P"]
+    assert p["open"] == 2 and p["waiting"] == 1
+
+
 # ---------------------------------------------------------------- list views skip bodies
 
 
