@@ -72,6 +72,17 @@ async def test_due_badge_count_answers_from_the_index(cache: UnifiedCache) -> No
     assert "COVERING INDEX idx_items_state" in plans[0], plans
 
 
+@pytest.mark.parametrize("assigned", [None, True])
+async def test_per_source_counts_answer_from_the_index(
+    cache: UnifiedCache, assigned: bool | None
+) -> None:
+    plans = await _plans_of(
+        cache,
+        lambda: cache.count_items(source="local", assigned_to_me=assigned, include_archived=False),
+    )
+    assert "COVERING INDEX idx_items_source_state" in plans[0], plans
+
+
 async def test_waiting_check_looks_up_dependencies_by_blocked_item(cache: UnifiedCache) -> None:
     plans = await _plans_of(
         cache,
