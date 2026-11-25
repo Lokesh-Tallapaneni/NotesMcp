@@ -40,6 +40,9 @@ sealed interface LocalSettingsEvent {
     data object CyclePhoneThirdTab : LocalSettingsEvent
 
     data class SetWallpaperColors(val on: Boolean) : LocalSettingsEvent
+
+    /** Asks the launcher to place the Today widget; the screen does this because it needs a Context. */
+    data object AddWidget : LocalSettingsEvent
 }
 
 /** The two choices that stay on this phone: the app lock and due-date reminders. */
@@ -73,6 +76,7 @@ class LocalSettingsViewModel(
         when (event) {
             is LocalSettingsEvent.SetLock -> setLock(event.on)
             LocalSettingsEvent.CycleSwipeStart -> settings.setSwipeStart(settings.swipeStart.value.next())
+            LocalSettingsEvent.AddWidget -> Unit
             is LocalSettingsEvent.SetWallpaperColors -> settings.setWallpaperColors(event.on)
             LocalSettingsEvent.CyclePhoneThirdTab ->
                 settings.setPhoneThirdTab(nextThirdTab(settings.phoneThirdTab.value))

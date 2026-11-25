@@ -43,6 +43,7 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.navigation.Destination
+import app.notesmcp.android.widget.requestPinTodayWidget
 
 @Composable
 fun SettingsRoute(
@@ -59,8 +60,10 @@ fun SettingsRoute(
         if (granted) local.onEvent(LocalSettingsEvent.SetReminders(true))
     }
     val context = LocalContext.current
-    val onLocal = { event: LocalSettingsEvent ->
-        if (event is LocalSettingsEvent.SetReminders && event.on && !notificationsGranted(context)) {
+    val onLocal: (LocalSettingsEvent) -> Unit = { event ->
+        if (event == LocalSettingsEvent.AddWidget) {
+            requestPinTodayWidget(context)
+        } else if (event is LocalSettingsEvent.SetReminders && event.on && !notificationsGranted(context)) {
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             remindersDenied = false
@@ -192,6 +195,13 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
                 checked = state.wallpaperColors && state.wallpaperAvailable,
                 enabled = state.wallpaperAvailable,
                 onChange = { onEvent(LocalSettingsEvent.SetWallpaperColors(it)) }
+            )
+            AppButton(
+                stringResource(R.string.settings_add_widget),
+                { onEvent(LocalSettingsEvent.AddWidget) },
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.QUIET,
+                fillWidth = true
             )
             AppText(stringResource(R.string.settings_swipe), style = AppTheme.type.bodyStrong)
             AppText(

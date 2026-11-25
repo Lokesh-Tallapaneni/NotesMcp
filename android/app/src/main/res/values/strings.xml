@@ -533,4 +533,5 @@
     <string name="repeat_weekly">Repeat weekly</string>
     <string name="repeat_monthly">Repeat monthly</string>
     <string name="repeat_none">Stop repeating</string>
+    <string name="settings_add_widget">Add the Today widget to the home screen</string>
 </resources>
