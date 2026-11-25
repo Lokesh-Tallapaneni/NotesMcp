@@ -51,7 +51,7 @@
     var ids = ctx.ids, plural = function (n) { return n + (n === 1 ? " item" : " items"); };
     if (id === "done" || id === "undone" || id === "archive") {
       ui.close();
-      return NM.itemActions.run(id, ids).then(function (res) { NM.itemActions.report(res, reload, { retry: function () { pa.run(id, ctx, ui); } }); reload(); });
+      return NM.itemActions.run(id, ids).then(function (res) { NM.itemActions.report(res, reload, { title: ctx.title, retry: function () { pa.run(id, ctx, ui); } }); reload(); });
     }
     if (id === "link") {
       ui.close();
@@ -72,7 +72,7 @@
       ui.close();
       return NM.pickSnooze(document.body).then(function (c) {
         if (!c) return;
-        return NM.itemActions.snooze(ids, c.until).then(function (res) { NM.itemActions.reportSnooze(res, c.until, reload, ids.length > 1); reload(); });
+        return NM.itemActions.snooze(ids, c.until).then(function (res) { NM.itemActions.reportSnooze(res, c.until, reload, ids.length > 1, null, ctx.title); reload(); });
       });
     }
     if (id === "move") {

@@ -38,6 +38,7 @@
     return NM.api("/api/v1/queries/summarize", { body: { group_by: ["source", "status"], is_task: true } }).then(function (d) {
       var list = pivot(d.rows);
       var max = list.length ? list[0].total : 1;
+      $("load-sec").hidden = !list.length;
       $("load").innerHTML = list.length ? list.map(function (m) {
         return '<div style="display:grid;grid-template-columns:140px 1fr 40px;gap:12px;align-items:center;padding:8px 0"><span>' + NM.esc(NM.srcName(m.name)) + '</span><div class="bar" role="img" aria-label="' + m.overdue + " overdue, " + m.waiting + " waiting, " + m.open + ' ready" style="display:flex;overflow:hidden">' + COLS.map(function (c) { return m[c[0]] ? '<i style="width:' + (m[c[0]] / max * 100) + "%;background:" + STATUS_COLOR[c[0]] + '"></i>' : ""; }).join("") + '</div><b class="num">' + m.total + "</b></div>";
       }).join("") : '<div class="empty">No open tasks yet.</div>';

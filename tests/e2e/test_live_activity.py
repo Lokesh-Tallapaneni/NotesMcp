@@ -417,7 +417,7 @@ def _priority_flow(seeded: Seeded) -> dict[str, object]:
         dialog.get_by_label("Title").fill("Ship report !urgent")
         dialog.locator("#ni-chips .chip", has_text="Priority urgent").wait_for()
         dialog.get_by_role("button", name="Create").click()
-        page.locator(".toast.show", has_text="Created").wait_for()
+        page.locator(".toast.show", has_text="Added").wait_for()
         page.locator(".task", has_text="Ship report").locator(".prio-urgent").wait_for()
         out["row_chip"] = (
             page.locator(".task", has_text="Ship report").locator(".prio").inner_text()

@@ -21,7 +21,7 @@
       if (state.source !== "all" && t.source !== state.source) return false;
       if (state.mine && !t.assigned_to_me) return false;
       if (!q) return true;
-      return (t.title + " " + (t.project || "") + " " + t.tags.map(function (x) { return "#" + x; }).join(" ")).toLowerCase().indexOf(q) !== -1;
+      return (NM.plainTitle(t.title) + " " + (t.project || "") + " " + t.tags.map(function (x) { return "#" + x; }).join(" ")).toLowerCase().indexOf(q) !== -1;
     });
     if (state.order === "due") rows.sort(function (a, b) { return (a.due_at || "9999") < (b.due_at || "9999") ? -1 : (a.due_at || "9999") > (b.due_at || "9999") ? 1 : 0; });
     else if (state.order === "priority") rows.sort(function (a, b) { return RANK[a.priority || "none"] - RANK[b.priority || "none"]; });
@@ -80,6 +80,8 @@
     host.innerHTML += state.views.map(function (v) {
       return '<span class="tab-wrap" style="display:inline-flex;align-items:center"><button type="button" role="tab" class="tab" data-view="' + v.id + '" aria-selected="' + (state.activeView === v.id) + '" aria-keyshortcuts="Delete" title="Saved view (press Delete to remove it)">' + NM.esc(v.name) + '</button><button type="button" class="btn quiet" data-view-del="' + v.id + '" aria-hidden="true" tabindex="-1" style="min-width:28px;padding:0 6px">×</button></span>';
     }).join("");
+    var on = host.querySelector('[aria-selected="true"]');
+    if (on && on.scrollIntoView && host.scrollWidth > host.clientWidth) on.scrollIntoView({ block: "nearest", inline: "nearest" });
     document.getElementById("sub").textContent =
       state.data.tasks.length + " open · " + state.data.done_total + " done" + (state.data.truncated ? " · showing the first " + state.data.tasks.length : "");
   }
@@ -100,22 +102,23 @@
     var cls = t.status === "overdue" ? "due-over" : "";
     return '<span class="' + cls + '">' + NM.esc(NM.day(t.due_at)) + "</span>";
   }
+  /* Due or overdue text first, then priority and links, then at most two tags. */
   function subline(t) {
     var bits = [];
+    if (t.status === "overdue") bits.push('<span class="due-over">' + NM.overdueLabel(t.days_overdue) + "</span>");
     if (t.priority) bits.push(NM.priorityChip(t.priority));
-    if (t.status === "overdue") bits.push('<span class="due-over">' + t.days_overdue + " day" + (t.days_overdue === 1 ? "" : "s") + " overdue</span>");
     if (t.status === "waiting") bits.push('<span class="due-wait">Waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) bits.push("holds up " + t.holds_up);
-    t.tags.forEach(function (x) { bits.push('<span class="tag">#' + NM.esc(x) + "</span>"); });
-    return bits.join(" · ");
+    bits.push(NM.tagLine(t.tags, 2));
+    return bits.filter(Boolean).join(" · ");
   }
 
   function row(t) {
     return (
       '<div class="task" tabindex="0" data-id="' + t.id + '" aria-current="' + (state.focus === t.id) + '">' +
-      '<input type="checkbox" aria-label="Select ' + NM.esc(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
+      '<input type="checkbox" aria-label="Select ' + NM.title(t.title) + '"' + (state.sel.has(t.id) ? " checked" : "") + ">" +
       NM.status(t.status) +
-      '<div style="min-width:0"><div class="t-title">' + NM.esc(t.title) + '</div><div class="meta">' + subline(t) + "</div></div>" +
+      '<div style="min-width:0"><div class="t-title">' + NM.title(t.title, "(untitled)") + '</div><div class="meta">' + subline(t) + "</div></div>" +
       '<div class="t-proj muted">' + NM.esc(t.project || "") + "</div>" +
       "<div>" + dueCell(t) + "</div>" +
       '<div class="t-src">' + NM.srcTag(t.source, t.ref) + "</div></div>"
@@ -125,6 +128,12 @@
   function renderList() {
     var rows = visible();
     var host = document.getElementById("list");
+    // Drop a column that would be blank on every row: Project when grouped by it or unused, Source with one source.
+    var panel = host.closest ? host.closest(".task-list") : null;
+    if (panel) {
+      panel.classList.toggle("no-proj", state.group === "project" || !rows.some(function (t) { return t.project; }));
+      panel.classList.toggle("no-src", !NM.sourceNames || NM.sourceNames.length < 2);
+    }
     if (!rows.length) {
       var total = state.data.tasks.length, filters = [];
       if (state.q) filters.push("“" + state.q + "”");
@@ -172,11 +181,11 @@
     if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; return; }
     host.innerHTML =
       '<div style="display:flex;justify-content:space-between"><span class="muted">Peek</span><a class="link" href="/item/' + encodeURIComponent(t.id) + '">Open full page</a></div>' +
-      '<h2 class="h2" style="display:flex;gap:8px;align-items:center;margin-top:10px">' + NM.status(t.status) + NM.esc(t.title) + "</h2>" +
+      '<h2 class="h2" style="display:flex;gap:8px;align-items:center;margin-top:10px">' + NM.status(t.status) + NM.title(t.title, "(untitled)") + "</h2>" +
       "<dl><dt>Status</dt><dd>" + ({ overdue: t.days_overdue + " days overdue", waiting: "Waiting on " + t.waiting_on, open: "Open", done: "Done" }[t.status]) + "</dd>" +
       "<dt>Due</dt><dd>" + (t.due_at ? NM.esc(NM.day(t.due_at)) : "—") + "</dd>" +
       "<dt>Project</dt><dd>" + NM.esc(t.project || "—") + "</dd>" +
-      "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + '</dd></dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
+      (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
       '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" data-act="done" data-id="' + t.id + '">Complete</button><button class="btn" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>';
     NM.api("/api/v1/items/" + id + "/relationships").then(function (r) {
       var el = document.getElementById("peek-rel");
@@ -184,7 +193,7 @@
       function list(title, nodes) {
         if (!nodes.length) return "";
         return "<h3 style='margin:12px 0 4px;font-size:13px;color:var(--ink)'>" + title + "</h3>" + nodes.map(function (n) {
-          return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0">' + NM.status(n.done ? "done" : "waiting") + '<a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.esc(n.title) + "</a></div>";
+          return '<div style="display:flex;gap:8px;align-items:center;padding:4px 0">' + NM.status(n.done ? "done" : "waiting") + '<a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title, "(untitled)") + "</a></div>";
         }).join("");
       }
       el.innerHTML = list("Waits on", r.waits_on) + list("Holds up", r.holds_up) || "No dependencies.";
@@ -230,9 +239,17 @@
     });
   }
 
+  /* The title of the one task an action is for, so its toast can name it ("" for several). */
+  function titleFor(ids) {
+    if (ids.length !== 1 || !state.data) return "";
+    var hit = state.data.tasks.filter(function (t) { return t.id === ids[0]; })[0];
+    return hit ? hit.title : "";
+  }
+
   function snoozeTasks(ids, until) {
+    var title = titleFor(ids);
     return NM.itemActions.snooze(ids, until).then(function (res) {
-      NM.itemActions.reportSnooze(res, until, load, true, function () { snoozeTasks(ids, until); });
+      NM.itemActions.reportSnooze(res, until, load, true, function () { snoozeTasks(ids, until); }, title);
       state.sel = new Set(res.failed.map(function (f) { return f.id; }));
       return load().then(NM.refreshNav);
     });
@@ -240,8 +257,9 @@
 
   function act(kind, ids, until) {
     if (kind === "snooze") return snoozeTasks(ids, until);
+    var title = titleFor(ids);
     return NM.itemActions.run(kind, ids).then(function (res) {
-      NM.itemActions.report(res, load, { countLabel: true, keepSelectedNote: true, retry: function () { act(kind, ids); } });
+      NM.itemActions.report(res, load, { title: title, countLabel: true, keepSelectedNote: true, retry: function () { act(kind, ids); } });
       state.sel = new Set(res.failed.map(function (f) { return f.id; }));
       return load().then(NM.refreshNav);
     });

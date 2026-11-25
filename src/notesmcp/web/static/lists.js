@@ -26,7 +26,7 @@
     if (kind === "archive") right = '<button class="btn" data-restore="' + i.id + '">Restore</button>';
     else right = '<span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span>";
     var lead = NM.status(i.done ? "done" : "open");
-    return '<div class="row" style="padding:8px 14px">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.esc(i.title || "(untitled)") + "</a>" + '<div class="meta">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
+    return '<div class="row" style="padding:8px 14px">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + "</a>" + '<div class="meta">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
   }
 
   function render() {
@@ -52,7 +52,7 @@
   }
   function renderArchive(list) {
     host.innerHTML = '<table class="grid"><thead><tr><th style="width:36px"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th>Removed in</th><th></th></tr></thead><tbody>' + list.map(function (i) {
-      return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.esc(i.title || "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.esc(i.title || "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + removedIn(i) + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
+      return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.title(i.title, "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + removedIn(i) + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
     }).join("") + "</tbody></table>" + pager.footer();
     renderBar();
   }
@@ -132,9 +132,10 @@
     var b = e.target.closest("[data-restore]");
     if (!b) return;
     b.disabled = true;
-    NM.itemActions.run("restore", [b.getAttribute("data-restore")]).then(function (res) {
+    var rid = b.getAttribute("data-restore"), was = state.items.filter(function (i) { return i.id === rid; })[0];
+    NM.itemActions.run("restore", [rid]).then(function (res) {
       if (!res.ok.length) b.disabled = false;
-      NM.itemActions.report(res, load);
+      NM.itemActions.report(res, load, { title: was ? was.title : "" });
       load(); NM.refreshNav();
     });
   });

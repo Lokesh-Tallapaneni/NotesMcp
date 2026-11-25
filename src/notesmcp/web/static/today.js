@@ -12,12 +12,12 @@
     if (t.project) meta.push(NM.esc(t.project));
     if (t.status === "waiting") meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) meta.push("holds up " + t.holds_up);
-    t.tags.forEach(function (x) { meta.push('<span class="tag">#' + NM.esc(x) + "</span>"); });
+    // No tags on Today: the due text and the project are what order the day.
     // The circle completes the task; Snooze shows on hover or focus (always on touch screens).
     var btns = actions ? '<div class="row-actions"><button class="btn quiet" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>' : "";
-    var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + t.id + '" aria-label="Complete: ' + NM.esc(t.title) + '">' + NM.status(t.status) + "</button>" : NM.status(t.status);
+    var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + t.id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status) + "</button>" : NM.status(t.status);
     return (
-      '<div class="row" data-key="' + t.id + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">' + meta.join(" · ") + "</div></div>" + btns + "</div>"
+      '<div class="row" data-key="' + t.id + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + meta.filter(Boolean).join(" · ") + "</div></div>" + btns + "</div>"
     );
   }
 
@@ -40,11 +40,17 @@
   }
 
   /* The blocks keep the height they had last time (this tab), so a populated Today does not jump while it loads. */
-  var HEIGHT_KEY = "nm-today-heights", BLOCKS = ["act", "hold", "week", "proj", "chart", "stats", "recent", "snz", "pin"];
+  /* A section that may be empty ("hold-sec" around "hold") starts shown again if it had rows last time. */
+  var HEIGHT_KEY = "nm-today-heights", BLOCKS = ["act", "proj", "chart", "stats", "hold", "recent", "snz", "pin"];
+  var OPTIONAL = { hold: 1, recent: 1, snz: 1, pin: 1 };
   function reserveHeights() {
     try {
       var saved = JSON.parse(sessionStorage.getItem(HEIGHT_KEY) || "{}");
-      BLOCKS.forEach(function (id) { if (saved[id]) $(id).style.minHeight = saved[id] + "px"; });
+      BLOCKS.forEach(function (id) {
+        if (!saved[id]) return;
+        $(id).style.minHeight = saved[id] + "px";
+        if (OPTIONAL[id]) $(id + "-sec").hidden = false;
+      });
     } catch (_) { /* no storage: the template's own minimum heights apply */ }
   }
   function rememberHeights() {
@@ -73,16 +79,15 @@
       NM.reconcile($(g[0]), g[1].map(function (t) { return taskRow(t, true); }).join(""));
     });
 
+    // A section with nothing in it is not drawn; the rest of the week lives on Upcoming.
     var chain = d.holding_up.slice().reverse();
-    if (chain.length > 1) {
-      $("hold").innerHTML = '<div class="chain">' + chain.map(function (n, i) {
-        return (i ? '<span class="muted">waits on</span>' : "") + '<a class="chip" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(i === chain.length - 1 ? "overdue" : "waiting") + NM.esc(n.title) + "</a>";
-      }).join("") + "</div><p class=\"muted\">" + (chain.length - 1) + " item" + (chain.length === 2 ? " is" : "s are") + " queued behind <b>" + NM.esc(chain[chain.length - 1].title) + "</b>.</p>";
-    } else $("hold").innerHTML = empty("Nothing is waiting on anything else.");
-
-    NM.reconcile($("week"), d.rest_of_week.length ? d.rest_of_week.map(function (t) { return taskRow(t, false); }).join("") : empty("Nothing else due this week."));
+    $("hold-sec").hidden = chain.length < 2;
+    $("hold").innerHTML = chain.length < 2 ? "" : '<div class="chain">' + chain.map(function (n, i) {
+      return (i ? '<span class="muted">waits on</span>' : "") + '<a class="chip" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(i === chain.length - 1 ? "overdue" : "waiting") + NM.title(n.title) + "</a>";
+    }).join("") + "</div><p class=\"muted\">" + (chain.length - 1) + " item" + (chain.length === 2 ? " is" : "s are") + " queued behind <b>" + NM.title(chain[chain.length - 1].title) + "</b>.</p>";
 
     var rows = d.by_project;
+    $("proj-sec").hidden = !rows.length;
     $("proj-n").textContent = d.week.open + " open";
     $("proj").innerHTML = rows.length
       ? '<table class="grid"><thead><tr><th>Project</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th class="num">Done</th><th class="num">Progress</th><th style="width:26%">Share of open work</th></tr></thead><tbody>' +
@@ -90,7 +95,7 @@
           var total = r.open + r.done, pct = total ? Math.round(r.done / total * 100) : 0, share = d.week.open ? r.open / d.week.open : 0;
           return "<tr><td>" + NM.esc(r.project) + '</td><td class="num">' + r.open + '</td><td class="num ' + (r.overdue ? "due-over" : "muted") + '">' + r.overdue + '</td><td class="num ' + (r.waiting ? "due-wait" : "muted") + '">' + r.waiting + '</td><td class="num">' + r.done + '</td><td class="num"><b>' + pct + '%</b></td><td><div class="bar" role="img" aria-label="' + Math.round(share * 100) + '% of open work"><i style="width:' + Math.round(share * 100) + '%"></i></div></td></tr>';
         }).join("") + "</tbody></table>"
-      : empty("No projects yet.");
+      : "";
 
     var cs = 0, ds = 0;
     Object.keys(d.created_per_day).forEach(function (k) { cs += d.created_per_day[k]; });
@@ -104,17 +109,20 @@
       '<div><div class="meta">Open</div><div class="n">' + d.week.open + '</div><div class="meta">tasks</div></div>' +
       '<div><div class="meta">Overdue</div><div class="n ' + (d.week.overdue ? "due-over" : "") + '">' + d.week.overdue + '</div><div class="meta">need you</div></div>';
 
-    $("recent").innerHTML = d.recent.length ? d.recent.map(function (e) {
-      return '<div class="row" style="min-height:48px"><span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓" }[e.kind] || "·") + '</span><div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.esc(e.title) + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
-    }).join("") : empty("No changes yet.");
+    $("recent-sec").hidden = !d.recent.length;
+    $("recent").innerHTML = d.recent.map(function (e) {
+      return '<div class="row" style="min-height:48px"><span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓", completed: "✓" }[e.kind] || "·") + '</span><div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.title(e.title, "(untitled)") + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
+    }).join("");
 
-    $("snz").innerHTML = d.back_from_snooze.length ? d.back_from_snooze.map(function (t) {
-      return '<div class="row" style="min-height:44px">' + NM.status("open") + '<a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + "</a></div>";
-    }).join("") : empty("Nothing woke up today.");
+    $("snz-sec").hidden = !d.back_from_snooze.length;
+    $("snz").innerHTML = d.back_from_snooze.map(function (t) {
+      return '<div class="row" style="min-height:44px">' + NM.status("open") + '<a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + "</a></div>";
+    }).join("");
 
-    $("pin").innerHTML = d.pinned_notes.length ? d.pinned_notes.map(function (n) {
-      return '<div class="row" style="min-height:44px"><div class="grow"><a class="title" href="/notes?note=' + n.id + '">' + NM.esc(n.title || "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
-    }).join("") : empty("Pin a note to keep it here.");
+    $("pin-sec").hidden = !d.pinned_notes.length;
+    $("pin").innerHTML = d.pinned_notes.map(function (n) {
+      return '<div class="row" style="min-height:44px"><div class="grow"><a class="title" href="/notes?note=' + n.id + '">' + NM.title(n.title, "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
+    }).join("");
     BLOCKS.forEach(function (id) { $(id).style.minHeight = ""; });
     rememberHeights();
   }
@@ -128,7 +136,7 @@
   /* --- close the day: what got done, what slipped, what is set for tomorrow --- */
   var closeData = null;
   function listOf(title, rows, empty) {
-    return '<h3 class="h3" style="margin:12px 0 4px">' + NM.esc(title) + " <span class=\"meta\">" + rows.length + "</span></h3>" + (rows.length ? '<ul class="plain" style="margin:0;padding-left:18px">' + rows.map(function (r) { return '<li><a class="link" href="/item/' + encodeURIComponent(r.id) + '">' + NM.esc(r.title) + "</a></li>"; }).join("") + "</ul>" : '<p class="meta" style="margin:0">' + NM.esc(empty) + "</p>");
+    return '<h3 class="h3" style="margin:12px 0 4px">' + NM.esc(title) + " <span class=\"meta\">" + rows.length + "</span></h3>" + (rows.length ? '<ul class="plain" style="margin:0;padding-left:18px">' + rows.map(function (r) { return '<li><a class="link" href="/item/' + encodeURIComponent(r.id) + '">' + NM.title(r.title, "(untitled)") + "</a></li>"; }).join("") + "</ul>" : '<p class="meta" style="margin:0">' + NM.esc(empty) + "</p>");
   }
   function openCloseDay() {
     var dlg = $("close-dialog");
@@ -182,18 +190,27 @@
     complete(id, b);
   });
 
+  /* The title of a task on the page, so its toast can name it. */
+  function titleOf(id) {
+    if (!lastData) return "";
+    var hit = lastData.act_now.concat(lastData.planned, lastData.planned_evening).filter(function (t) { return t.id === id; })[0];
+    return hit ? hit.title : "";
+  }
+
   function snoozeTask(id, until) {
+    var title = titleOf(id);
     NM.itemActions.snooze([id], until).then(function (res) {
-      NM.itemActions.reportSnooze(res, until, load, false, function () { snoozeTask(id, until); });
+      NM.itemActions.reportSnooze(res, until, load, false, function () { snoozeTask(id, until); }, title);
       load(); NM.refreshNav();
     });
   }
 
   function complete(id, b) {
+    var title = titleOf(id);
     b.disabled = true;
     NM.itemActions.run("done", [id], b).then(function (res) {
       if (!res.ok.length) b.disabled = false;
-      NM.itemActions.report(res, load, { retry: function () { complete(id, b); } });
+      NM.itemActions.report(res, load, { title: title, retry: function () { complete(id, b); } });
       load(); NM.refreshNav();
     });
   }
@@ -210,7 +227,7 @@
       if (!it) return;
       input.value = "";
       captureChips.reset();
-      NM.toast('Captured "' + it.title + '"', function () { NM.itemActions.run("archive", [it.id]).then(load); });
+      NM.toast(NM.addedText(it), function () { NM.itemActions.run("archive", [it.id]).then(load); });
       load(); NM.refreshNav();
     }).catch(function (err) { NM.reportError(err, function () { form.requestSubmit(); }); })
       .then(function () { NM.quickAdd.busyUi(form, input, false); });

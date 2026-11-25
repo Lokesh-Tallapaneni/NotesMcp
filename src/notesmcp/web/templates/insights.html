@@ -13,7 +13,7 @@
 <section class="panel" style="padding:16px 20px;margin:0 0 20px" aria-labelledby="h-open">
   <div class="section-head" style="margin:0 0 12px"><h2 class="h2" id="h-open">Open work</h2>
     <label class="meta" style="display:flex;gap:8px;align-items:center">Rows
-      <select class="field" id="g1" aria-label="Rows" style="height:32px"><option value="project">Project</option><option value="assignee">Assignee</option><option value="source">Source</option><option value="tag">Tag</option><option value="due_week">Due</option></select></label>
+      <select class="field" id="g1" aria-label="Rows"><option value="project">Project</option><option value="assignee">Assignee</option><option value="source">Source</option><option value="tag">Tag</option><option value="due_week">Due</option></select></label>
   </div>
   <div id="pivot" style="overflow-x:auto"></div>
   <p class="meta" id="pivot-note" style="margin:12px 0 0">Shading shows count, not urgency.</p>
@@ -31,7 +31,7 @@
     <div id="who"></div>
   </section>
 </div>
-<section class="panel" style="padding:16px 20px;margin-top:20px" aria-labelledby="h-load">
+<section class="panel" style="padding:16px 20px;margin-top:20px" aria-labelledby="h-load" id="load-sec">
   <div class="section-head" style="margin:0 0 12px"><h2 class="h2" id="h-load">Workload by source</h2><a class="link meta" href="/sources">Source health</a></div>
   <div id="load"></div>
 </section>
