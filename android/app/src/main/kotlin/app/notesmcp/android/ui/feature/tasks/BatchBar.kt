@@ -216,6 +216,7 @@ private fun doneText(notice: BatchNotice.Done): String {
             ?.let { stringResource(R.string.toast_snoozed_until, dayText(it), title) }
             ?: stringResource(R.string.toast_snoozed, title)
         ItemAction.Archive -> stringResource(R.string.toast_archived, title)
+        ItemAction.Restore -> stringResource(R.string.toast_restored, title)
         else -> stringResource(R.string.toast_updated, title)
     }
     return if (notice.queued) stringResource(R.string.toast_not_sent_yet, done) else done

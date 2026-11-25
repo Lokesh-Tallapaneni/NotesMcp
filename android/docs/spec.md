@@ -511,6 +511,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: `sources`, `sources/sync-rules`. **Gap:** `sources` has `last_sync_at` but no separate last-attempt time; the app shows last good sync and `error` only (Appendix C).
 
 ### 9.14 Archive
+- Each row ends in a menu button (plan B2): Restore (the toast says "Restored: <title>" and has Undo) or Delete for good, which asks first. "Empty the archive" asks first and names the count ("All 12 archived items are removed from every device. This cannot be undone."). Deleting for good has no Undo because the server removes the item at once; a delayed delete would be a silent best-effort write.
 - Archived items with who archived them and "removed in N days"; Restore (online, write key), Delete for good and Empty archive with a typed confirmation (online, **admin key only**; others get "Open in browser") [0.4].
 - Data: there is no archive listing endpoint [R#16]. The app walks `find-items?include_archived=true&compact=true&limit=500` by cursor and keeps rows with `archived: true`. "Who archived" and when come from `activity/feed` events with `op: "archive_item"` (within `days`, max 365); "removed in N days" = `sources/sync-rules.archive_retention_days` minus days since that event. Without a feed event, who is "unknown" and the date falls back to `updated_at` (approximate).
 

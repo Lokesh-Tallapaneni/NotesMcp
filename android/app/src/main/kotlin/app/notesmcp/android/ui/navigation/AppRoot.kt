@@ -487,6 +487,7 @@ private fun TopLevelScreen(
         Destination.ARCHIVE -> ArchiveRoute(
             resourceModel("archive", scope, container, reads.archive()),
             catalog = viewModel(key = "catalog-admin:$scope", factory = container.catalogActionsFactory()),
+            batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
             onOpen = openItem
         )
     }

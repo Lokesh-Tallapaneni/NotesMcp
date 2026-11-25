@@ -443,6 +443,7 @@
     <string name="toast_snoozed_until">Snoozed until %1$s: %2$s</string>
     <string name="toast_snoozed">Snoozed: %1$s</string>
     <string name="toast_archived">Archived: %1$s</string>
+    <string name="toast_restored">Restored: %1$s</string>
     <string name="toast_updated">Updated: %1$s</string>
     <string name="toast_not_sent_yet">%1$s. Not sent yet.</string>
     <string name="batch_partial">%1$d updated, %2$d not. %3$s</string>
@@ -536,6 +537,12 @@
     <string name="archive_delete_title">Delete for good?</string>
     <string name="archive_delete_message">This cannot be undone. It is removed from every device.</string>
     <string name="archive_delete_confirm">Delete for good</string>
+    <string name="archive_restore">Restore</string>
+    <string name="archive_row_menu">More for %1$s</string>
+    <plurals name="archive_empty_message">
+        <item quantity="one">The %1$d archived item is removed from every device. This cannot be undone.</item>
+        <item quantity="other">All %1$d archived items are removed from every device. This cannot be undone.</item>
+    </plurals>
     <string name="item_move">Move to a project</string>
     <string name="item_no_project">No project</string>
     <string name="item_add_tag">Add a tag</string>
