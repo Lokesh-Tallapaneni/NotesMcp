@@ -76,7 +76,7 @@ data class ItemDetail(
     val blocks: List<MarkdownBlock> = Markdown.blocks(body)
 )
 
-data class ProjectSummary(val id: String, val name: String, val archived: Boolean)
+data class ProjectSummary(val id: String, val name: String, val archived: Boolean, val parentId: String? = null)
 
 data class ProjectUpdate(
     val id: String,

@@ -10,6 +10,7 @@ import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.domain.task.SavedViews
 
 /** Renaming, archiving and merging projects and tags (spec section 8). Online only, write key required. */
@@ -46,9 +47,15 @@ class DefaultCatalogEditor(
             action is CatalogAction.DeleteForever ||
             action == CatalogAction.EmptyArchive
 
+    private fun tooLong() = AppError.Validation("name", "at most ${ProjectTree.MAX_NAME} characters")
+
     private fun invalid(action: CatalogAction): AppError? = when {
         action is CatalogAction.CreateProject && action.name.isBlank() ->
             AppError.Validation("name", "must not be empty")
+        action is CatalogAction.CreateProject && action.name.trim().length > ProjectTree.MAX_NAME -> tooLong()
+        action is CatalogAction.RenameProject && action.name.trim().length > ProjectTree.MAX_NAME -> tooLong()
+        action is CatalogAction.MoveProject && action.parentId == action.projectId ->
+            AppError.Validation("parent_id", "a project cannot be its own parent")
         action is CatalogAction.CreateTag && action.name.removePrefix("#").isBlank() ->
             AppError.Validation("name", "must not be empty")
         action is CatalogAction.RenameProject && action.name.isBlank() ->
@@ -68,7 +75,9 @@ class DefaultCatalogEditor(
 
     private suspend fun sendPlain(action: CatalogAction): AppResult<Unit> = when (action) {
         is CatalogAction.CreateProject ->
-            api.createProject(CreateProjectRequestDto(action.name.trim(), action.idempotencyKey)).map { }
+            api.createProject(CreateProjectRequestDto(action.name.trim(), action.idempotencyKey, action.parentId)).map {
+            }
+        is CatalogAction.MoveProject -> api.moveProject(action.projectId, action.parentId)
         is CatalogAction.CreateTag -> api.createTag(action.name.trim().removePrefix("#")).map { }
         is CatalogAction.RenameProject -> api.renameProject(action.projectId, action.name.trim())
         is CatalogAction.ArchiveProject -> api.archiveProject(action.projectId)

@@ -28,18 +28,27 @@ fun NameDialog(
     label: String,
     initial: String,
     onSave: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    maxLength: Int? = null,
+    extra: @Composable () -> Unit = {}
 ) {
     var text by rememberSaveable(initial) { mutableStateOf(initial) }
+    val tooLong = maxLength != null && text.trim().length > maxLength
     AppDialog(title, onDismiss) {
-        AppTextField(text, { text = it }, label = label)
+        AppTextField(
+            text,
+            { text = it },
+            label = label,
+            error = if (tooLong) stringResource(R.string.name_too_long, maxLength ?: 0, text.trim().length) else null
+        )
+        extra()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             AppButton(stringResource(R.string.action_cancel), onDismiss, style = ButtonStyle.QUIET)
             AppButton(
                 stringResource(R.string.action_save),
                 { onSave(text) },
                 style = ButtonStyle.PRIMARY,
-                enabled = text.isNotBlank() && text != initial
+                enabled = text.isNotBlank() && text != initial && !tooLong
             )
         }
     }
@@ -68,6 +77,7 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.CreateProject, is CatalogAction.CreateTag -> R.string.notice_done_created
     is CatalogAction.RenameProject, is CatalogAction.RenameTag -> R.string.notice_done_renamed
     is CatalogAction.ArchiveProject -> R.string.notice_done_archive
+    is CatalogAction.MoveProject -> R.string.notice_done_moved
     is CatalogAction.MergeTag -> R.string.notice_done_merged
     is CatalogAction.DeleteTag, is CatalogAction.DeleteView -> R.string.notice_done_deleted
     is CatalogAction.SaveView -> R.string.notice_done_view_saved

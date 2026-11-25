@@ -136,7 +136,7 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
 )
 
 fun ProjectListDto.toSummaries(): List<ProjectSummary> =
-    projects.filter { !it.archived }.map { ProjectSummary(it.id, it.name, it.archived) }
+    projects.filter { !it.archived }.map { ProjectSummary(it.id, it.name, it.archived, it.parentId) }
 
 fun ProjectViewDto.toDetail(): ProjectDetail = ProjectDetail(
     id = project.id,

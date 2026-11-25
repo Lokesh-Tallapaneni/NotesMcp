@@ -12,14 +12,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.domain.quickadd.Recognised
+import app.notesmcp.android.ui.common.LocalRecentProjects
+import app.notesmcp.android.ui.common.ProjectPicker
 import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -29,6 +35,7 @@ import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.SegmentedControl
+import app.notesmcp.android.ui.designsystem.components.ValueRow
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
@@ -53,13 +60,33 @@ fun QuickAddSheet(
             onClose()
         }
     }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val recent = LocalRecentProjects.current
     BottomSheet(visible = visible, onDismiss = onClose, modifier = Modifier.imePadding()) {
-        QuickAddContent(state, viewModel::onEvent, focusNow = visible)
+        QuickAddContent(state, viewModel::onEvent, focusNow = visible && !picking) { picking = true }
     }
+    ProjectPicker(
+        visible = visible && picking,
+        title = stringResource(R.string.project_choose_title),
+        nodes = ProjectTree.ordered(state.projects),
+        recentIds = recent.ids,
+        onPick = { id ->
+            picking = false
+            id?.let(recent.picked)
+            viewModel.onEvent(QuickAddEvent.ProjectChosen(id))
+        },
+        onDismiss = { picking = false },
+        noneLabel = stringResource(R.string.quick_add_no_project)
+    )
 }
 
 @Composable
-fun ColumnScope.QuickAddContent(state: QuickAddUiState, onEvent: (QuickAddEvent) -> Unit, focusNow: Boolean = false) {
+fun ColumnScope.QuickAddContent(
+    state: QuickAddUiState,
+    onEvent: (QuickAddEvent) -> Unit,
+    focusNow: Boolean = false,
+    onPickProject: () -> Unit = {}
+) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(focusNow) { if (focusNow) focus.requestFocus() }
     AppText(stringResource(R.string.quick_add_title), style = AppTheme.type.dialogTitle)
@@ -87,20 +114,13 @@ fun ColumnScope.QuickAddContent(state: QuickAddUiState, onEvent: (QuickAddEvent)
         selectedKey = if (state.isTask) TASK else NOTE,
         onSelect = { onEvent(QuickAddEvent.TypeChanged(it == TASK)) }
     )
+    // One row, not a chip per project: with many projects the picker searches them by full path.
     if (state.projects.isNotEmpty()) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-        ) {
-            Chip(stringResource(R.string.quick_add_no_project), selected = state.projectId == null, onClick = {
-                onEvent(QuickAddEvent.ProjectChosen(null))
-            })
-            state.projects.forEach { project ->
-                Chip(project.name, selected = state.projectId == project.id, onClick = {
-                    onEvent(QuickAddEvent.ProjectChosen(project.id))
-                })
-            }
-        }
+        ValueRow(
+            stringResource(R.string.quick_add_project),
+            onPickProject,
+            value = ProjectTree.pathOf(state.projectId, state.projects) ?: stringResource(R.string.quick_add_no_project)
+        )
     }
     state.error?.let { AppText(it.message(), style = AppTheme.type.secondary, color = AppTheme.colors.signal) }
     AppButton(

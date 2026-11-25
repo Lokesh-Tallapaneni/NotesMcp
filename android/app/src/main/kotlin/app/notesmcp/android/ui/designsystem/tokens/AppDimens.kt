@@ -51,6 +51,9 @@ object Sizes {
     val sheetGrab = 36.dp
     val contentMaxWidth = 720.dp
     val formMaxWidth = 480.dp
+
+    /** The scrolling list inside a picker sheet, so its search box stays in view. */
+    val sheetList = 420.dp
 }
 
 /**

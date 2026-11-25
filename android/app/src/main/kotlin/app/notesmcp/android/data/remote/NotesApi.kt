@@ -31,6 +31,7 @@ import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.LinkRequestDto
 import app.notesmcp.android.data.remote.dto.ManageTagRequestDto
+import app.notesmcp.android.data.remote.dto.MoveProjectRequestDto
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.PaletteDto
 import app.notesmcp.android.data.remote.dto.PinsDto
@@ -299,14 +300,6 @@ class NotesApi(private val client: ApiClient) {
         AttachmentUploadDto(fileName, contentBase64)
     )
 
-    /** The attachment's bytes into [target], at most [maxBytes]; see [ApiClient.download]. */
-    suspend fun downloadAttachment(
-        id: String,
-        target: java.io.File,
-        maxBytes: Long,
-        onProgress: (Long, Long?) -> Unit
-    ): AppResult<Unit> = client.download("api/v1/attachments/$id/file", target, maxBytes, onProgress)
-
     suspend fun deleteAttachment(id: String): AppResult<Unit> =
         client.delete("api/v1/attachments/$id", JsonElement.serializer()).map { }
 
@@ -318,6 +311,12 @@ class NotesApi(private val client: ApiClient) {
     suspend fun revertChange(changeId: Long): AppResult<Unit> = action("inbox/changes/$changeId/revert")
 
     suspend fun acceptAllChanges(): AppResult<Unit> = action("inbox/changes/accept-all")
+
+    suspend fun moveProject(projectId: String, parentId: String?): AppResult<Unit> = postJson(
+        "projects/move",
+        MoveProjectRequestDto.serializer(),
+        MoveProjectRequestDto(projectId, parentId)
+    )
 
     suspend fun renameProject(projectId: String, name: String): AppResult<Unit> = postJson(
         "projects/rename",

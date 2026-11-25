@@ -26,7 +26,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
 import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.edit.moveTargets
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.ItemAttachment
@@ -37,11 +36,14 @@ import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RelatedItem
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.common.Checklist
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.MarkdownBlockView
 import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.ProjectPicker
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
@@ -52,7 +54,6 @@ import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.common.toItemStatus
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
-import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.ListRow
@@ -134,6 +135,7 @@ fun ItemRoute(
             removeTag = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveTag(it))) }
         ),
         onAddComment = { sheet = ItemSheet.COMMENT },
+        projectPath = ProjectTree.pathOf(detail?.projectId, projectList),
         files = AttachmentEdits(
             list = (attachmentState as? ResourceState.Content)?.value.orEmpty(),
             onAttach = { picker.launch("*/*") },
@@ -182,7 +184,7 @@ fun LazyListScope.itemContent(
         if (detail.bodyTruncated) item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
     }
     item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }
-    item(key = "details", contentType = "details") { Details(detail, onOpenProject) }
+    item(key = "details", contentType = "details") { Details(detail, onOpenProject, extras.projectPath) }
     tagChips(detail, extras)
     progressRow(detail)
     related("children", R.string.item_subtasks, detail.children, onOpenItem)
@@ -262,12 +264,12 @@ private fun statusText(detail: ItemDetail): String = when {
 }
 
 @Composable
-private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit) {
+private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, projectPath: String?) {
     Column {
         detail.projectName?.let { name ->
             val id = detail.projectId
             if (id != null) {
-                FieldRow(stringResource(R.string.item_project), name)
+                FieldRow(stringResource(R.string.item_project), projectPath ?: name)
                 AppButton(stringResource(R.string.item_open_project), {
                     onOpenProject(id)
                 }, Modifier.padding(horizontal = Spacing.sm), style = ButtonStyle.LINK)
@@ -431,27 +433,20 @@ private fun ProjectAndTagSheets(
         close()
         onEvent(ItemActionsEvent.Run(action))
     }
-    BottomSheet(visible = sheet == ItemSheet.MOVE, onDismiss = close) {
-        AppText(stringResource(R.string.item_move), style = AppTheme.type.dialogTitle)
-        if (detail.projectId != null) {
-            AppButton(
-                stringResource(R.string.item_no_project),
-                { run(ItemAction.MoveToProject(null)) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
-        }
-        moveTargets(projects, detail.projectId).forEach { project ->
-            AppButton(
-                project.name,
-                { run(ItemAction.MoveToProject(project.id)) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
-        }
-    }
+    val recent = LocalRecentProjects.current
+    // Full paths, search and recent first, as in every project picker.
+    ProjectPicker(
+        visible = sheet == ItemSheet.MOVE,
+        title = stringResource(R.string.item_move),
+        nodes = ProjectTree.ordered(projects).filter { it.project.id != detail.projectId },
+        recentIds = recent.ids,
+        onPick = { id ->
+            id?.let(recent.picked)
+            run(ItemAction.MoveToProject(id))
+        },
+        onDismiss = close,
+        noneLabel = if (detail.projectId != null) stringResource(R.string.item_no_project) else null
+    )
     if (sheet == ItemSheet.TAG) {
         NameDialog(
             title = stringResource(R.string.item_add_tag),

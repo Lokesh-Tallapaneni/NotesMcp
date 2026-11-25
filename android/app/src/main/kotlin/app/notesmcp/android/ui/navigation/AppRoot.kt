@@ -55,13 +55,17 @@ import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.NavCounts
+import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.SourceSummary
+import app.notesmcp.android.domain.search.RecentSearches
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.LocalOpenSearch
 import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.LocalSwipeConfig
+import app.notesmcp.android.ui.common.RecentProjects
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SwipeConfig
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
@@ -227,6 +231,7 @@ private fun Shell(
     }
 
     val openQuickAdd: (() -> Unit)? = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
+    val recentProjects by container.settings.recentProjects.collectAsStateWithLifecycle()
     val swipeStart by container.settings.swipeStart.collectAsStateWithLifecycle()
     val swipeEnd by container.settings.swipeEnd.collectAsStateWithLifecycle()
     CompositionLocalProvider(
@@ -234,7 +239,10 @@ private fun Shell(
         LocalOpenSearch provides { select(Destination.SEARCH) }.takeIf { destination != Destination.SEARCH },
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
         LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd),
-        LocalSourceCount provides enabledSourceCount(sources?.value)
+        LocalSourceCount provides enabledSourceCount(sources?.value),
+        LocalRecentProjects provides RecentProjects(recentProjects) { id ->
+            container.settings.setRecentProjects(RecentSearches.add(container.settings.recentProjects.value, id))
+        }
     ) {
         AppShell(
             state = ShellState(
@@ -315,6 +323,14 @@ private fun QuickAdd(
 }
 
 private const val MAX_SHARED_TEXT = 2000
+
+/** The saved project list, for paths and pickers on pages that show one project or item. */
+@Composable
+private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
+    val resource = remember(container) { container.readRepository.projects() }
+    val saved by resource.observe().collectAsStateWithLifecycle(initialValue = null)
+    return saved?.value.orEmpty()
+}
 
 /** Says where a captured item went once the sheet closes: "Added to Inbox", or "Added. Not sent yet" offline. */
 @Composable
@@ -401,6 +417,7 @@ private fun DetailScreen(
         }
         is DetailRoute.Project -> ProjectRoute(
             catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
+            projects = rememberProjects(container),
             viewModel = resourceModel("project:${route.id}", scope, container, reads.project(route.id)),
             onBack = onBack,
             onOpenItem = { onOpen(DetailRoute.Item(it)) }

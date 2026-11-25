@@ -37,7 +37,11 @@ data class ChangedDto(
 )
 
 @Serializable
-data class CreateProjectRequestDto(val name: String, @SerialName("idempotency_key") val idempotencyKey: String)
+data class CreateProjectRequestDto(
+    val name: String,
+    @SerialName("idempotency_key") val idempotencyKey: String,
+    @SerialName("parent_id") val parentId: String? = null
+)
 
 @Serializable
 data class CreateTagRequestDto(val name: String)
@@ -70,6 +74,13 @@ data class CommentRequestDto(val body: String)
 
 @Serializable
 data class RenameProjectRequestDto(@SerialName("project_id") val projectId: String, val name: String)
+
+/** A null [parentId] is left out of the body, which the server reads as the top level. */
+@Serializable
+data class MoveProjectRequestDto(
+    @SerialName("project_id") val projectId: String,
+    @SerialName("parent_id") val parentId: String?
+)
 
 @Serializable
 data class ProjectIdRequestDto(@SerialName("project_id") val projectId: String)

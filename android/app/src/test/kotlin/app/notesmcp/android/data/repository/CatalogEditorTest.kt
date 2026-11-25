@@ -76,6 +76,34 @@ class CatalogEditorTest {
     }
 
     @Test
+    fun `a sub-project is created with its parent`() = runTest {
+        reply(200, Fixtures.load("project_get"))
+        editor.perform(CatalogAction.CreateProject("Refunds", idempotencyKey = "k1", parentId = "p1"))
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body, body.contains("\"parent_id\":\"p1\""))
+    }
+
+    @Test
+    fun `moving to the top level sends no parent, which the server reads as top level`() = runTest {
+        reply(200, Fixtures.load("project_get"))
+        editor.perform(CatalogAction.MoveProject("p2", null))
+        val request = server.takeRequest()
+        assertEquals("/api/v1/projects/move", request.path)
+        assertEquals("""{"project_id":"p2"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `a project name over 200 characters or a self parent is refused before sending`() = runTest {
+        val long = editor.perform(CatalogAction.CreateProject("x".repeat(201)))
+        assertTrue(long is AppResult.Failure && long.error is AppError.Validation)
+        val rename = editor.perform(CatalogAction.RenameProject("p1", "y".repeat(201)))
+        assertTrue(rename is AppResult.Failure && rename.error is AppError.Validation)
+        val self = editor.perform(CatalogAction.MoveProject("p1", "p1"))
+        assertTrue(self is AppResult.Failure && self.error is AppError.Validation)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun `archiving a project posts only its id`() = runTest {
         reply(200, Fixtures.load("project_get"))
         editor.perform(CatalogAction.ArchiveProject("p1"))

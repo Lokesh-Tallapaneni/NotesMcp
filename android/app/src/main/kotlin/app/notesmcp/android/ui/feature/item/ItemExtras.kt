@@ -51,6 +51,8 @@ class ItemExtras(
     val checklist: Checklist,
     val relations: RelationEdits,
     val onAddComment: () -> Unit,
+    /** The item's project by full path ("Payments / Ledger"), when the project list is saved. */
+    val projectPath: String? = null,
     val files: AttachmentEdits
 ) {
     val canEdit: Boolean get() = checklist.available

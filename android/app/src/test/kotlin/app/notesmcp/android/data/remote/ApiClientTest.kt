@@ -34,6 +34,7 @@ class ApiClientTest {
     }
 
     private lateinit var api: NotesApi
+    private lateinit var files: FileApi
 
     @Before
     fun setUp() {
@@ -43,7 +44,9 @@ class ApiClientTest {
 
             override fun apiKey(): String? = key
         }
-        api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers))
+        val client = ApiClient(OkHttpClient(), connection, dispatchers)
+        api = NotesApi(client)
+        files = FileApi(client)
     }
 
     @After
@@ -161,7 +164,7 @@ class ApiClientTest {
         enqueue(200, "hello file")
         val target = File.createTempFile("att", ".bin").apply { delete() }
         val seen = mutableListOf<Long>()
-        val result = api.downloadAttachment("a1", target, 1_000) { read, _ -> seen += read }
+        val result = files.downloadAttachment("a1", target, 1_000) { read, _ -> seen += read }
         assertEquals(AppResult.Success(Unit), result)
         assertEquals("hello file", target.readText())
         assertEquals(10L, seen.last())
@@ -176,7 +179,7 @@ class ApiClientTest {
     fun `a file over the limit is refused and nothing partial is left`() = runTest {
         enqueue(200, "x".repeat(2_000))
         val target = File.createTempFile("att", ".bin").apply { delete() }
-        val result = api.downloadAttachment("a1", target, 1_000) { _, _ -> }
+        val result = files.downloadAttachment("a1", target, 1_000) { _, _ -> }
         assertEquals(AppResult.Failure(AppError.TooLarge(1_000)), result)
         assertFalse(target.exists())
     }
@@ -185,7 +188,7 @@ class ApiClientTest {
     fun `a missing attachment is an error and leaves no file`() = runTest {
         enqueue(404, """{"code":"not_found","message":"no attachment"}""")
         val target = File.createTempFile("att", ".bin").apply { delete() }
-        val result = api.downloadAttachment("gone", target, 1_000) { _, _ -> }
+        val result = files.downloadAttachment("gone", target, 1_000) { _, _ -> }
         assertTrue(result is AppResult.Failure)
         assertFalse(target.exists())
     }

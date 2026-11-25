@@ -3,7 +3,7 @@ package app.notesmcp.android.data.repository
 import app.notesmcp.android.core.connectivity.ConnectivityMonitor
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
-import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.FileApi
 import app.notesmcp.android.domain.attachment.AttachmentKinds
 import app.notesmcp.android.domain.model.ItemAttachment
 import java.io.File
@@ -12,11 +12,7 @@ import java.io.File
  * Attachment files kept in the app's cache folder ([root], wiped on sign-out). A file is downloaded once with the
  * key in the request header, written under a sanitised name, and read from the cache afterwards and while offline.
  */
-class AttachmentFiles(
-    private val api: NotesApi,
-    private val connectivity: ConnectivityMonitor,
-    private val root: File
-) {
+class AttachmentFiles(private val api: FileApi, private val connectivity: ConnectivityMonitor, private val root: File) {
     /** Where [attachment] lives in the cache, downloaded or not. */
     fun fileFor(attachment: ItemAttachment): File =
         File(File(root, AttachmentKinds.safeFileName(attachment.id)), AttachmentKinds.safeFileName(attachment.name))

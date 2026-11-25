@@ -30,6 +30,7 @@ import app.notesmcp.android.data.outbox.kickWhenKeyAccepted
 import app.notesmcp.android.data.reminder.ReminderNotifier
 import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.FileApi
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.RateGate
 import app.notesmcp.android.data.remote.createHttpClient
@@ -96,18 +97,19 @@ class AppContainer(context: Context) {
     /** Measures the outbox's resend window on the server's clock, so a phone clock set wrong cannot stretch it. */
     private val serverTime = ServerTimeClock(clock)
 
-    private val notesApi: NotesApi by lazy {
-        NotesApi(
-            ApiClient(
-                http,
-                SessionConnection(secureStore),
-                dispatchers,
-                RateGate(clock),
-                connectivity,
-                serverTime = serverTime
-            )
+    /** One client for JSON and file transfers, so they share the rate gate and the connectivity observer. */
+    private val apiClient: ApiClient by lazy {
+        ApiClient(
+            http,
+            SessionConnection(secureStore),
+            dispatchers,
+            RateGate(clock),
+            connectivity,
+            serverTime = serverTime
         )
     }
+
+    private val notesApi: NotesApi by lazy { NotesApi(apiClient) }
 
     val connectivity: DefaultConnectivityMonitor = DefaultConnectivityMonitor(
         scope = appScope,
@@ -118,7 +120,7 @@ class AppContainer(context: Context) {
 
     /** Downloaded attachments, in the cache folder so the system can reclaim them; wiped on sign-out. */
     val attachmentFiles: AttachmentFiles by lazy {
-        AttachmentFiles(notesApi, connectivity, File(appContext.cacheDir, ATTACHMENT_CACHE))
+        AttachmentFiles(FileApi(apiClient), connectivity, File(appContext.cacheDir, ATTACHMENT_CACHE))
     }
 
     private val wiper = LocalDataWiper {
@@ -269,6 +271,10 @@ class AppContainer(context: Context) {
     private suspend fun refreshAfterCatalog(action: CatalogAction) {
         when (action) {
             is CatalogAction.CreateProject -> readRepository.projects().refresh()
+            is CatalogAction.MoveProject -> {
+                readRepository.projects().refresh()
+                readRepository.project(action.projectId).refresh()
+            }
             is CatalogAction.RenameProject, is CatalogAction.ArchiveProject -> {
                 readRepository.projects().refresh()
                 if (action is CatalogAction.RenameProject) readRepository.project(action.projectId).refresh()

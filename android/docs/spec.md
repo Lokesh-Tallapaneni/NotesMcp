@@ -443,7 +443,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - "Today", overdue and due-today are the **server's** day (`today/view.date`, row `status`, `days_overdue`); the app does not recompute them (decision 12.5). Times are formatted in the device zone.
 - Data: `today/view`. Offline: shows saved data; Complete and Snooze disabled; capture creates a queued item.
 
-**Capture sheet** (+ button, share, tile; plan D10): the field has the cursor and the keyboard as soon as the sheet opens; a recognised date chip shows the day it was read as ("Fri 27 Nov"), not the word typed; offline a line under the field says "You're offline. This will be sent when you're back."; after Add a toast confirms "Added to Inbox", or "Added. Not sent yet" when it was saved offline.
+**Capture sheet** (+ button, share, tile; plan D10): the project is one "Project" row showing the chosen path (or No project) that opens the searchable project picker; the field has the cursor and the keyboard as soon as the sheet opens; a recognised date chip shows the day it was read as ("Fri 27 Nov"), not the word typed; offline a line under the field says "You're offline. This will be sent when you're back."; after Add a toast confirms "Added to Inbox", or "Added. Not sent yet" when it was saved offline.
 
 ### 9.2 Inbox
 - One list that merges four kinds of entries, with filter tabs All / Changes / Sources / Due and a count on each:
@@ -486,6 +486,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: the cached `tasks/view?include_done=true` rows (they carry `due_at` and `status`); `GET queries/find-items` with encoded `due_after`/`due_before` plus `tasks/statuses` only for ranges the Tasks set does not cover (7.2). Day columns follow the server's day (12.5).
 
 ### 9.7 Projects and Project page
+- Projects are a tree: the list indents sub-projects, and a project page shows its breadcrumb ("Payments / Ledger") above the title. **New project** first asks where it goes (Top level or inside a project), then its name; a project page also has **New sub-project** and **Move** (into any project except itself and its own sub-projects, or to the top level). Names are at most 200 characters (the dialog says so and Save is disabled beyond). Archive asks first and names the project. All of these need a connection and a write key (the standard message otherwise). Projects are shown by full path in every picker (capture sheet, Move to a project, item page), with search and recently picked projects first (`ProjectPicker`, `ProjectTree`).
 - Projects list: health (on track / at risk / off track from overdue and blocked work), progress bar, open / overdue / waiting counts, next due, Create project (works offline, queued), Rename and Archive (online).
 - Project page: status updates timeline, target date, blockers, next due, open tasks, notes, burn-up chart.
 - Data: `projects/list`, `projects/{id}/view`, `projects/{id}/updates`. `projects/list` has no counts or health [R#16]: list counts come from `today/view.by_project` (open, overdue, waiting, done, keyed by project **name**); health, progress and next due need `projects/{id}/view`, fetched for rows on screen and cached (Appendix C).

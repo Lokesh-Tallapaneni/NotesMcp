@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature.projects
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,10 +24,13 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.model.ProjectDetail
 import app.notesmcp.android.domain.model.ProjectSummary
+import app.notesmcp.android.domain.project.ProjectTree
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.NoteRow
+import app.notesmcp.android.ui.common.ProjectPicker
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
@@ -51,25 +56,54 @@ fun ProjectsRoute(
     modifier: Modifier = Modifier
 ) {
     val catalogState by catalog.state.collectAsStateWithLifecycle()
-    var naming by rememberSaveable { mutableStateOf(false) }
+    val saved by viewModel.state.collectAsStateWithLifecycle()
+    val nodes = ProjectTree.ordered((saved as? ResourceState.Content)?.value.orEmpty())
+    val recent = LocalRecentProjects.current
+    // Where the new project goes is chosen first; the name dialog then says where it will be created.
+    var choosingParent by rememberSaveable { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf<String?>(null) }
     Box(modifier) {
         ResourceRoute(viewModel, stringResource(R.string.projects_title)) { projects ->
-            projectRows(projects, catalogState.available, catalog::onEvent, { naming = true }, onOpen)
+            projectRows(projects, catalogState.available, catalog::onEvent, { choosingParent = true }, onOpen)
         }
         CatalogToast(catalogState.notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
-    }
-    if (naming) {
-        NameDialog(
-            title = stringResource(R.string.projects_new_title),
-            label = stringResource(R.string.project_name_label),
-            initial = "",
-            onSave = { name ->
-                naming = false
-                catalog.onEvent(CatalogEvent.Run(CatalogAction.CreateProject(name)))
+        ProjectPicker(
+            visible = choosingParent,
+            title = stringResource(R.string.projects_new_where),
+            nodes = nodes,
+            recentIds = recent.ids,
+            onPick = { id ->
+                choosingParent = false
+                naming = id ?: TOP_LEVEL
             },
-            onDismiss = { naming = false }
+            onDismiss = { choosingParent = false },
+            noneLabel = stringResource(R.string.project_top_level)
         )
     }
+    naming?.let { where ->
+        val parent = where.takeUnless { it == TOP_LEVEL }
+        NewProjectDialog(ProjectTree.pathOf(parent, nodes.map { it.project }), { naming = null }) { name ->
+            naming = null
+            parent?.let(recent.picked)
+            catalog.onEvent(CatalogEvent.Run(CatalogAction.CreateProject(name, parentId = parent)))
+        }
+    }
+}
+
+private const val TOP_LEVEL = "<top>"
+
+/** Name a new project; [parentPath] (null for top level) is said in the title so its place is never a surprise. */
+@Composable
+internal fun NewProjectDialog(parentPath: String?, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    NameDialog(
+        title = parentPath?.let { stringResource(R.string.projects_new_inside, it) }
+            ?: stringResource(R.string.projects_new_title),
+        label = stringResource(R.string.project_name_label),
+        initial = "",
+        onSave = onSave,
+        onDismiss = onDismiss,
+        maxLength = ProjectTree.MAX_NAME
+    )
 }
 
 internal fun LazyListScope.projectRows(
@@ -90,13 +124,14 @@ internal fun LazyListScope.projectRows(
         }
     }
     if (projects.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.projects_empty)) }
-    items(projects.size, key = { "project:${projects[it].id}" }, contentType = { "project" }) { index ->
-        val project = projects[index]
+    val nodes = ProjectTree.ordered(projects)
+    items(nodes.size, key = { "project:${nodes[it].project.id}" }, contentType = { "project" }) { index ->
+        val node = nodes[index]
         ListRow(
-            // A folder, not the open ring, so a project never reads as an unchecked task.
-            RowContent(project.name, ItemStatus.OPEN, iconRes = R.drawable.ic_projects),
-            { onOpen(project.id) },
-            Modifier.padding(horizontal = Spacing.md)
+            // A folder, not the open ring, so a project never reads as an unchecked task; nesting by indent.
+            RowContent(node.project.name, ItemStatus.OPEN, speakable = node.path, iconRes = R.drawable.ic_projects),
+            { onOpen(node.project.id) },
+            Modifier.padding(start = Spacing.md + Spacing.xl * node.depth, end = Spacing.md)
         )
     }
 }
@@ -106,6 +141,7 @@ internal fun LazyListScope.projectRows(
 fun ProjectRoute(
     viewModel: ResourceViewModel<ProjectDetail>,
     catalog: CatalogActionsViewModel,
+    projects: List<ProjectSummary>,
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -119,7 +155,11 @@ fun ProjectRoute(
         if (notice is CatalogNotice.Done && notice.action is CatalogAction.ArchiveProject) onBack()
     }
     Box(modifier) {
-        ResourceRoute(viewModel, stringResource(R.string.project_title), onBack = onBack) { project ->
+        // The breadcrumb ("Payments / Ledger") sits above the title, so a sub-project is never mistaken.
+        val crumb = { project: ProjectDetail ->
+            ProjectTree.ancestors(project.id, projects).joinToString(ProjectTree.SEPARATOR) { it.name }.ifBlank { null }
+        }
+        ResourceRoute(viewModel, stringResource(R.string.project_title), onBack = onBack, subtitle = crumb) { project ->
             projectHeader(project)
             projectActions(catalogState, catalog::onEvent) { dialog = it }
             projectUpdates(project)
@@ -128,10 +168,12 @@ fun ProjectRoute(
         }
         CatalogToast(notice, catalog::onEvent, Modifier.align(Alignment.BottomCenter))
     }
-    if (current != null) ProjectDialogs(current, dialog, { dialog = ProjectDialog.NONE }, catalog::onEvent)
+    if (current != null) {
+        ProjectDialogs(current, projects, dialog, { dialog = ProjectDialog.NONE }, catalog::onEvent)
+    }
 }
 
-private enum class ProjectDialog { NONE, RENAME, ARCHIVE }
+private enum class ProjectDialog { NONE, RENAME, ARCHIVE, MOVE, NEW_INSIDE }
 
 private fun LazyListScope.projectActions(
     state: CatalogUiState,
@@ -140,13 +182,23 @@ private fun LazyListScope.projectActions(
 ) {
     item(key = "actions", contentType = "actions") {
         Row(
-            Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg, vertical = Spacing.sm),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
         ) {
             val explain = { onEvent(CatalogEvent.TappedUnavailable) }
             Guarded(state.available, explain) {
                 AppButton(stringResource(R.string.action_rename), {
                     open(ProjectDialog.RENAME)
+                }, enabled = state.available)
+            }
+            Guarded(state.available, explain) {
+                AppButton(stringResource(R.string.project_move), {
+                    open(ProjectDialog.MOVE)
+                }, enabled = state.available)
+            }
+            Guarded(state.available, explain) {
+                AppButton(stringResource(R.string.project_new_inside), {
+                    open(ProjectDialog.NEW_INSIDE)
                 }, enabled = state.available)
             }
             Guarded(state.available, explain) {
@@ -161,12 +213,31 @@ private fun LazyListScope.projectActions(
 @Composable
 private fun ProjectDialogs(
     project: ProjectDetail,
+    projects: List<ProjectSummary>,
     dialog: ProjectDialog,
     close: () -> Unit,
     onEvent: (CatalogEvent) -> Unit
 ) {
+    val recent = LocalRecentProjects.current
     when (dialog) {
         ProjectDialog.NONE -> Unit
+        ProjectDialog.MOVE -> ProjectPicker(
+            visible = true,
+            title = stringResource(R.string.project_move_title),
+            nodes = ProjectTree.moveTargets(project.id, projects),
+            recentIds = recent.ids,
+            onPick = { parent ->
+                close()
+                parent?.let(recent.picked)
+                onEvent(CatalogEvent.Run(CatalogAction.MoveProject(project.id, parent)))
+            },
+            onDismiss = close,
+            noneLabel = stringResource(R.string.project_top_level)
+        )
+        ProjectDialog.NEW_INSIDE -> NewProjectDialog(ProjectTree.pathOf(project.id, projects) ?: project.name, close) {
+            close()
+            onEvent(CatalogEvent.Run(CatalogAction.CreateProject(it, parentId = project.id)))
+        }
         ProjectDialog.RENAME -> NameDialog(
             title = stringResource(R.string.project_rename_title),
             label = stringResource(R.string.project_name_label),
@@ -175,7 +246,8 @@ private fun ProjectDialogs(
                 close()
                 onEvent(CatalogEvent.Run(CatalogAction.RenameProject(project.id, name)))
             },
-            onDismiss = close
+            onDismiss = close,
+            maxLength = ProjectTree.MAX_NAME
         )
         ProjectDialog.ARCHIVE -> ConfirmDialog(
             title = stringResource(R.string.project_archive_title),

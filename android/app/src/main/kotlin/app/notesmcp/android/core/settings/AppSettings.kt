@@ -13,6 +13,7 @@ private const val KEY_SWIPE_END = "swipe_end"
 private const val RETIRED_KEY_THIRD_TAB = "phone_third_tab"
 private const val KEY_WALLPAPER = "wallpaper_colors"
 private const val KEY_RECENT_SEARCHES = "recent_searches"
+private const val KEY_RECENT_PROJECTS = "recent_projects"
 private const val RECENT_SEPARATOR = "\n"
 private const val KEY_NOTIFIED = "reminders_notified"
 private const val MAX_NOTIFIED = 200
@@ -43,6 +44,11 @@ interface AppSettings {
     val recentSearches: StateFlow<List<String>>
 
     fun setRecentSearches(searches: List<String>)
+
+    /** Project ids picked lately, newest first; kept on this phone only. */
+    val recentProjects: StateFlow<List<String>>
+
+    fun setRecentProjects(ids: List<String>)
 
     /** Reminder keys already shown, so a task is announced once per due date. */
     fun notified(): Set<String>
@@ -108,6 +114,17 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     override fun setRecentSearches(searches: List<String>) {
         prefs.edit().putString(KEY_RECENT_SEARCHES, searches.joinToString(RECENT_SEPARATOR)).apply()
         recent.value = searches
+    }
+
+    private val recentProject = MutableStateFlow(
+        prefs.getString(KEY_RECENT_PROJECTS, null).orEmpty().split(RECENT_SEPARATOR).filter { it.isNotBlank() }
+    )
+
+    override val recentProjects: StateFlow<List<String>> = recentProject
+
+    override fun setRecentProjects(ids: List<String>) {
+        prefs.edit().putString(KEY_RECENT_PROJECTS, ids.joinToString(RECENT_SEPARATOR)).apply()
+        recentProject.value = ids
     }
 
     override fun notified(): Set<String> = prefs.getStringSet(KEY_NOTIFIED, emptySet()).orEmpty().toSet()
