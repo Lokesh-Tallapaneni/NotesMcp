@@ -60,3 +60,21 @@ def test_s03_weekdays_skip_the_weekend() -> None:
     friday = _d(2026, 11, 27)
     assert friday.weekday() == 4
     assert next_due(Rule(1, "weekdays"), friday, after=friday) == _d(2026, 11, 30)
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"),
+    [
+        ("daily", "every day"),
+        ("weekly", "every week"),
+        ("every other week", "every 2 weeks"),
+        ("every 3 days", "every 3 days"),
+        ("monthly", "every month"),
+        ("yearly", "every year"),
+        ("every weekday", "every weekday"),
+    ],
+)
+def test_s04_the_text_sent_to_todoist(text: str, phrase: str) -> None:
+    from notesmcp.core.recurrence import todoist_phrase
+
+    assert todoist_phrase(parse_rule(text)) == phrase

@@ -105,6 +105,11 @@ class UnconfiguredSource:
     ) -> None:
         raise NotConfiguredError(self.name)
 
+    async def set_repeat(
+        self, *, external_id: str, external_url: str | None, phrase: str | None
+    ) -> None:
+        raise NotConfiguredError(self.name)
+
     async def remove_remote_label(
         self, *, external_id: str, external_url: str | None, label: str
     ) -> None:

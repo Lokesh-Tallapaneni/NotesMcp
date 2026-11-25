@@ -422,6 +422,8 @@ class AggregatorService:
 
     add_remote_label = Delegate("_writes", WritesCollaborator.add_remote_label)
 
+    set_remote_repeat = Delegate("_writes", WritesCollaborator.set_remote_repeat)
+
     remove_remote_label = Delegate("_writes", WritesCollaborator.remove_remote_label)
 
     set_project = Delegate("_writes", WritesCollaborator.set_project)

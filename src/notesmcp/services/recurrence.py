@@ -6,7 +6,8 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
-from notesmcp.core.recurrence import parse_rule
+from notesmcp.core.ids import as_item_id
+from notesmcp.core.recurrence import parse_rule, todoist_phrase
 from notesmcp.services._shared import require_item
 
 CLEAR = "none"
@@ -25,10 +26,15 @@ async def set_recurrence(agg: AggregatorService, item_id: str, text: str) -> dic
     row = await require_item(agg, item_id)
     if not bool(row["is_task"]):
         raise ValidationError(field="repeat", reason="only tasks can repeat; this item is a note")
+    if row["source"] == "todoist":
+        return await _set_at_todoist(agg, item_id, text)
     if row["source"] != "local":
         raise ValidationError(
             field="repeat",
-            reason=f"repeating is available for local tasks; this one lives in {row['source']}",
+            reason=(
+                "repeating is available for local and Todoist tasks; "
+                f"this one lives in {row['source']}"
+            ),
         )
     if text.strip().lower() == CLEAR:
         await agg.cache.set_recurrence(item_id, None)
@@ -36,3 +42,13 @@ async def set_recurrence(agg: AggregatorService, item_id: str, text: str) -> dic
     rule = parse_rule(text)
     await agg.cache.set_recurrence(item_id, rule.key())
     return {"repeat": {"rule": rule.key(), "label": rule.label()}}
+
+
+async def _set_at_todoist(agg: AggregatorService, item_id: str, text: str) -> dict[str, Any]:
+    """Todoist keeps the repeat itself: send it there and report what it will now do."""
+    if text.strip().lower() == CLEAR:
+        await agg.set_remote_repeat(as_item_id(item_id), None)
+        return {"repeat": None}
+    rule = parse_rule(text)
+    await agg.set_remote_repeat(as_item_id(item_id), todoist_phrase(rule))
+    return {"repeat": {"rule": None, "label": todoist_phrase(rule), "managed_by": "todoist"}}

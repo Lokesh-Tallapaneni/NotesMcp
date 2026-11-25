@@ -59,6 +59,14 @@ class Rule:
         return f"Every {self.interval} {self.unit}"
 
 
+def todoist_phrase(rule: Rule) -> str:
+    """The text Todoist reads as the same repeat ("every 2 weeks", "every weekday")."""
+    if rule.unit == "weekdays":
+        return "every weekday"
+    singular = {"days": "day", "weeks": "week", "months": "month", "years": "year"}[rule.unit]
+    return f"every {singular}" if rule.interval == 1 else f"every {rule.interval} {rule.unit}"
+
+
 def parse_rule(text: str) -> Rule:
     """Read daily, every 2 weeks, every other month, every weekday, or a stored key."""
     raw = " ".join(text.lower().split())

@@ -184,3 +184,43 @@ async def test_import_remote_marks_assigned_to_me_from_the_identity(
     row = await cache.get_item_row(item_id)
     assert row is not None
     assert row["assigned_to_me"] == assigned
+
+
+async def _repeat(
+    cache: UnifiedCache, phrase: str | None, due: dict[str, object] | None
+) -> list[object]:
+    src = _make_source(cache)
+    with respx.mock(base_url="https://api.todoist.com", assert_all_called=False) as mock:
+        route = mock.post("/api/v1/sync").mock(side_effect=_answer_commands("ok"))
+        mock.get("/api/v1/tasks/task-42").mock(
+            return_value=Response(200, json={"id": "task-42", "due": due})
+        )
+        await src.set_repeat(external_id="task-42", external_url=None, phrase=phrase)
+    sent = []
+    for call in route.calls:
+        form = parse_qs(call.request.content.decode())
+        if "commands" in form:
+            sent += json.loads(form["commands"][0])
+    return sent
+
+
+@pytest.mark.asyncio
+async def test_set_repeat_sends_the_phrase_as_the_due_string(cache: UnifiedCache) -> None:
+    (command,) = await _repeat(cache, "every 2 weeks", None)  # type: ignore[misc]
+    assert command["type"] == "item_update"  # type: ignore[index]
+    assert command["args"] == {"id": "task-42", "due": {"string": "every 2 weeks"}}  # type: ignore[index]
+
+
+@pytest.mark.asyncio
+async def test_stopping_a_repeat_keeps_the_date_and_drops_the_recurrence(
+    cache: UnifiedCache,
+) -> None:
+    (command,) = await _repeat(cache, None, _RECURRING_DUE)  # type: ignore[misc]
+    assert command["args"] == {"id": "task-42", "due": {"date": "2026-06-29"}}  # type: ignore[index]
+
+
+@pytest.mark.asyncio
+async def test_stopping_a_repeat_on_a_task_that_does_not_repeat_sends_nothing(
+    cache: UnifiedCache,
+) -> None:
+    assert await _repeat(cache, None, {"date": "2026-06-29", "is_recurring": False}) == []

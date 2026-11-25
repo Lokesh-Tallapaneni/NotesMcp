@@ -90,8 +90,7 @@
       (it.is_task ? "<div><dt>Due</dt><dd>" + (local ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog" style="height:28px">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" : "") +
       "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note" + (local && !it.archived ? ' <button type="button" class="btn" data-do="mktask" style="height:28px">Make it a task</button>' : "")) + "</dd></div>" +
       (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field" id="plan-sel" style="height:28px;width:auto">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
-      (it.is_task && v.repeat && v.repeat.managed_by ? '<div><dt>Repeat</dt><dd>' + NM.esc(v.repeat.label) + ' <span class="meta">(set in ' + NM.esc(SRC_TITLE[v.source] || v.source) + ")</span></dd></div>" : "") +
-      (it.is_task && v.source === "local" ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field" id="repeat-sel" style="height:28px;width:auto"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule) + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
+      (it.is_task && (v.source === "local" || v.source === "todoist") ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field" id="repeat-sel" style="height:28px;width:auto"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(Todoist repeats it)</span>' : "")) + "</dd></div>" : "") +
       (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="height:28px;width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
       (v.project_name ? "<div><dt>Project</dt><dd>" + NM.esc(v.project_name) + "</dd></div>" : "") +
       "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>";
@@ -305,12 +304,13 @@
   });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "repeat-sel") return;
-    var rule = e.target.value, selectEl = e.target, previous = v.repeat ? v.repeat.rule : "none";
+    var rule = e.target.value, selectEl = e.target, previous = v.repeat ? v.repeat.rule || "__keep" : "none";
+    if (rule === "__keep") return;
     function put(next, undoable) {
       return NM.api("/api/v1/items/" + v.item.id + "/repeat", { body: { rule: next } }).then(function (r) {
         v.repeat = r.repeat;
         selectEl.value = r.repeat ? r.repeat.rule : "none";
-        NM.toast(r.repeat ? r.repeat.label + ": finishing it creates the next one" : "Stopped repeating", undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
+        NM.toast(r.repeat ? r.repeat.label + (r.repeat.managed_by ? ": Todoist moves the date when you finish it" : ": finishing it creates the next one") : "Stopped repeating", undoable && previous !== "__keep" ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
       });
     }
     put(rule, true).catch(function (err) { NM.reportError(err, function () { put(rule, true); }); selectEl.value = v.repeat ? v.repeat.rule : "none"; });

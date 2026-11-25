@@ -160,6 +160,7 @@ _LOGGED_OPS = frozenset(
         "set_remote_status",
         "add_remote_label",
         "remove_remote_label",
+        "set_remote_repeat",
         "set_project",
         "add_tags",
         "remove_tags",
@@ -197,6 +198,7 @@ _NO_DIFF_OPS = frozenset(
         "set_remote_status",
         "add_remote_label",
         "remove_remote_label",
+        "set_remote_repeat",
         "add_dependency",
         "remove_dependency",
         "set_parent",
@@ -1093,6 +1095,14 @@ class WritesCollaborator:
         # piggy-back on the existing strong-ref set so the task isn't GC'd
         # mid-flight.
         self._sync.spawn_on_access_sync(source_name)
+
+    async def set_remote_repeat(self, item_id: ItemId, phrase: str | None) -> None:
+        """Make a provider task repeat at its source (Todoist repeats the task itself)."""
+        row = await self._require_item(str(item_id))
+        self._require_provider_item(row, "set_remote_repeat")
+        await self._guard_row(row, "set_remote_repeat")
+        async with self._locks[str(row["source"])]:
+            await self._remote_write(row, op="set_repeat", phrase=phrase)
 
     async def add_remote_label(self, item_id: ItemId, label: str) -> Item:
         """Add a label to the remote item AND mirror as a local tag.

@@ -300,6 +300,25 @@ class TodoistSource(BaseSource):
         resp = await self._client.request("POST", f"/api/v1/tasks/{external_id}", json=payload)
         self._client.require_ok(resp, "todoist task update")
 
+    async def set_repeat(
+        self, *, external_id: str, external_url: str | None, phrase: str | None
+    ) -> None:
+        """Make the task repeat (``phrase`` such as "every week") or stop repeating (None).
+
+        Todoist owns the repeat: completing the task moves its date. Stopping keeps the current
+        date and drops the recurrence, so the task is not left without a date.
+        """
+        await self._ensure_open()
+        if phrase is not None:
+            await self._run_command("item_update", {"id": external_id, "due": {"string": phrase}})
+            return
+        due = (await self._fetch_task(external_id)).get("due")
+        if not (isinstance(due, dict) and due.get("is_recurring") and due.get("date")):
+            return
+        await self._run_command(
+            "item_update", {"id": external_id, "due": {"date": str(due["date"])[:10]}}
+        )
+
     async def add_comment(self, *, external_id: str, external_url: str | None, body: str) -> None:
         """Add a comment to the Todoist task."""
         if not body or not body.strip():

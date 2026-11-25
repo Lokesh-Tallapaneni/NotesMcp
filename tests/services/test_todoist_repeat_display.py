@@ -36,3 +36,33 @@ async def test_s03_a_local_rule_wins_over_nothing_and_local_tasks_are_untouched(
     agg = await _build_aggregator()
     item = await agg.add_item(title="Local", is_task=True)
     assert (await item_view(agg, str(item.id)))["repeat"] is None
+
+
+class _FakeTodoist:
+    def __init__(self) -> None:
+        self.calls: list[str | None] = []
+
+    async def set_repeat(
+        self, *, external_id: str, external_url: str | None, phrase: str | None
+    ) -> None:
+        self.calls.append(phrase)
+
+
+async def test_s04_setting_a_repeat_on_a_todoist_task_goes_to_todoist() -> None:
+    from notesmcp.services import recurrence
+
+    agg = await _build_aggregator()
+    item = await agg.add_item(title="Water plants", is_task=True)
+    conn = agg.cache._require_conn()
+    await conn.execute(
+        "UPDATE items SET source = 'todoist', external_id = 't1', "
+        "external_url = 'https://x.test/t1' WHERE id = ?",
+        (str(item.id),),
+    )
+    fake = _FakeTodoist()
+    agg._sources["todoist"] = fake  # type: ignore[assignment]
+    out = await recurrence.set_recurrence(agg, str(item.id), "every other week")
+    assert out == {"repeat": {"rule": None, "label": "every 2 weeks", "managed_by": "todoist"}}
+    assert await recurrence.set_recurrence(agg, str(item.id), "none") == {"repeat": None}
+    assert fake.calls == ["every 2 weeks", None]
+    assert await agg.cache.get_recurrences() == {}
