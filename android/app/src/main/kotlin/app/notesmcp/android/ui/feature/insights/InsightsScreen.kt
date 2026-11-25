@@ -11,12 +11,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.Insights
+import app.notesmcp.android.ui.common.ActivityChart
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.designsystem.components.AppText
-import app.notesmcp.android.ui.designsystem.components.BarChart
-import app.notesmcp.android.ui.designsystem.components.BarPair
 import app.notesmcp.android.ui.designsystem.components.Panel
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -38,17 +37,7 @@ fun InsightsRoute(viewModel: ResourceViewModel<Insights>, modifier: Modifier = M
         }
         if (insights.days.isNotEmpty()) {
             item(key = "chart-title") { SectionHeader(stringResource(R.string.insights_chart)) }
-            item(key = "chart") {
-                val created = insights.days.sumOf { it.created }
-                val done = insights.days.sumOf { it.done }
-                BarChart(
-                    data = insights.days.map { BarPair(it.day, it.created, it.done) },
-                    firstLabel = stringResource(R.string.insights_created),
-                    secondLabel = stringResource(R.string.insights_done),
-                    description = stringResource(R.string.insights_chart_description, created, done),
-                    modifier = Modifier.padding(horizontal = Spacing.lg)
-                )
-            }
+            item(key = "chart") { ActivityChart(insights.days) }
         }
         if (insights.byProject.isNotEmpty()) {
             item(key = "projects-title") { SectionHeader(stringResource(R.string.insights_by_project)) }

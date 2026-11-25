@@ -287,6 +287,7 @@
     <string name="insights_done">Done</string>
     <string name="insights_created">Created</string>
     <string name="insights_chart">Created vs done · last 14 days</string>
+    <string name="insights_chart_summary">%1$d created, %2$d done in %3$d days</string>
     <string name="insights_chart_description">Created versus done per day: %1$d created and %2$d done in the last 14 days.</string>
     <string name="insights_by_project">Open work by project</string>
     <string name="insights_project_counts">%1$d open · %2$d done</string>

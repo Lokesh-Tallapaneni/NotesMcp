@@ -495,6 +495,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: `graph`.
 
 ### 9.10 Insights
+- "Created vs done" (here and on Today, one `ActivityChart`, plan B5): a one-line summary ("16 created, 0 done in 14 days"), then all 14 calendar days ending on the latest active day (quiet days drawn as zero, `ChartDays.fill`), created in ink and done in the positive colour, each non-zero bar with its value above it, and every other day labelled with its day of the month.
 - Open work table with a "rows" selector (project / assignee / source / tag / due), created-vs-done chart (4 weeks or a quarter), workload by source, who changed things this week, Export CSV (shares the file through Android's share sheet).
 - Data: `queries/summarize`, `queries/stats`, `activity/feed`.
 
