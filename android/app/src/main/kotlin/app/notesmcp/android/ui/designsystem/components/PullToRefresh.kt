@@ -93,8 +93,9 @@ fun PullToRefreshBox(
                         delay(SETTLE_MS.toLong())
                         if (!refreshingNow) pull.animateTo(0f, tween(SETTLE_MS))
                     }
-                } else if (!refreshing) {
-                    pull.animateTo(0f, tween(SETTLE_MS))
+                } else if (!refreshing && pull.value > 0f) {
+                    // Settle beside the fling, not before it: awaiting this would hold every fling for SETTLE_MS.
+                    scope.launch { pull.animateTo(0f, tween(SETTLE_MS)) }
                 }
                 return Velocity.Zero
             }
