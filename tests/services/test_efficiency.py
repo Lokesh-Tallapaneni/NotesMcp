@@ -228,7 +228,7 @@ def test_accept_all_accepts_every_agent_change_in_one_statement(client: TestClie
     assert len(client.get("/api/v1/inbox/changes").json()["changes"]) == 3
     done = client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H)
     assert done.json() == {"accepted": 3}
-    assert client.get("/api/v1/inbox/changes").json() == {"count": 0, "changes": []}
+    assert client.get("/api/v1/inbox/changes").json() == {"count": 0, "changes": [], "names": {}}
     assert client.post("/api/v1/inbox/changes/accept-all", json={}, headers=H).json() == {
         "accepted": 0
     }

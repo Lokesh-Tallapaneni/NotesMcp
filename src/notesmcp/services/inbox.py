@@ -33,12 +33,57 @@ def review_status(row: dict[str, Any]) -> str | None:
     return str(row["review_state"]) if row["reviewed_at"] is not None else "pending"
 
 
+async def _names(agg: AggregatorService, diffs: list[dict[str, Any] | None]) -> dict[str, str]:
+    """Names for the project and parent ids a diff mentions, so a change can say "Home"."""
+    ids: set[tuple[str, str]] = set()
+    for diff in diffs:
+        for key in ("project_id", "parent_id"):
+            for value in (diff or {}).get(key, []):
+                if value:
+                    ids.add((key, str(value)))
+    names: dict[str, str] = {}
+    for key, value in ids:
+        row = (
+            await agg.cache.get_project_row(value)
+            if key == "project_id"
+            else await agg.cache.get_item_row(value)
+        )
+        if row is not None:
+            names[value] = str(row.get("name") or row.get("title") or "")
+    return names
+
+
+async def _preview(agg: AggregatorService, row: dict[str, Any]) -> dict[str, Any] | None:
+    """A new item as it looks now: title, project, due date and the start of its notes."""
+    if row["op"] != "add_item":
+        return None
+    item = await agg.cache.get_item_row(str(row["item_id"]))
+    if item is None:
+        return None
+    project = (
+        await agg.cache.get_project_row(str(item["project_id"])) if item.get("project_id") else None
+    )
+    body = str(item.get("body") or "").strip()
+    return {
+        "title": item["title"],
+        "project": project["name"] if project else None,
+        "due_at": item.get("due_at"),
+        "is_task": bool(item.get("is_task")),
+        "excerpt": body[:160] + ("…" if len(body) > 160 else ""),
+    }
+
+
 async def unreviewed_changes(agg: AggregatorService, limit: int) -> dict[str, Any]:
-    """Unreviewed changes by API keys, newest first, each with the field-by-field diff."""
+    """Unreviewed changes by API keys, newest first: diff, a preview for creates, and names."""
     rows = await agg.cache.list_unreviewed_changes(limit=max(1, min(limit, MAX_REVIEW_ROWS)))
+    diffs = [json.loads(r["diff"]) for r in rows]
     return {
         "count": await agg.cache.count_unreviewed_changes(),
-        "changes": [{**_change_row(r), "diff": json.loads(r["diff"])} for r in rows],
+        "changes": [
+            {**_change_row(r), "diff": diff, "preview": await _preview(agg, r)}
+            for r, diff in zip(rows, diffs, strict=True)
+        ],
+        "names": await _names(agg, diffs),
     }
 
 
@@ -55,8 +100,10 @@ async def activity_feed(
     limit = max(1, min(limit, MAX_FEED_ROWS))
     since = datetime.now(UTC) - timedelta(days=max(1, min(days, 365)))
     rows = await agg.cache.list_changes(limit=limit + 1, offset=max(0, offset), since=since)
+    names = await _names(agg, [json.loads(r["diff"]) if r["diff"] else None for r in rows[:limit]])
     return {
         "has_more": len(rows) > limit,
+        "names": names,
         "events": [
             {
                 **_change_row(r),

@@ -1,0 +1,102 @@
+# ruff: noqa: E501, F811
+"""D2 in a browser: runs are grouped, diffs read in plain words, Agents shows who is active (design D02)."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from notesmcp.security import api_keys as ak  # noqa: E402
+from notesmcp.security.scope import Actor, acting_as  # noqa: E402
+from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
+
+pytestmark = pytest.mark.e2e
+
+
+def _review(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/review")
+        head = page.locator(".group-head", has_text="claude-laptop")
+        expect(head).to_be_visible()
+        out["head"] = head.inner_text()
+        out["rows"] = page.locator("#list .row").count()
+        card = page.locator(".preview-card")
+        out["card"] = card.inner_text()
+        out["no_mono_box"] = page.locator("#list .mono").count() == 0
+        out["move_line"] = page.locator(".diff-lines li", has_text="Project").first.inner_text()
+        # keep the whole run
+        head.get_by_role("button", name="Keep 3").click()
+        expect(page.locator(".toast.show", has_text="Kept 3 changes")).to_be_visible()
+        expect(page.locator("#list .row", has_text="Summary of vendor call")).to_have_count(0)
+        browser.close()
+    return out
+
+
+async def test_s01_a_run_is_grouped_with_a_preview_and_plain_diffs(seeded: Seeded) -> None:
+    home = await seeded.svc.create_project("Home")
+    other = await seeded.svc.add_item(title="paint the door", is_task=True)
+    with acting_as(Actor(prefix="nmk_a", label="claude-laptop", scope="write")):
+        await seeded.svc.add_item(
+            title="Summary of vendor call",
+            body="Agreed on the new price.",
+            is_task=True,
+            project_id=home.id,
+            due_at=datetime.now(UTC) + timedelta(days=3),
+        )
+        await seeded.svc.set_project(other.id, home.id)
+        await seeded.svc.update_item(other.id, title="paint the front door")
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _review(seeded))
+    assert "3 changes" in out["head"] and "claude-laptop" in out["head"] and out["rows"] == 3
+    assert (
+        "Summary of vendor call" in out["card"]
+        and "in Home" in out["card"]
+        and "Agreed on the new price." in out["card"]
+    )
+    assert out["no_mono_box"] is True and out["move_line"] == "Project: none → Home"
+
+
+def _agents(seeded: Seeded, busy_token: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.request.get(
+            f"{seeded.base_url}/api/v1/nav/counts",
+            headers={"Authorization": f"Bearer {busy_token}"},
+        )
+        page.goto(f"{seeded.base_url}/agents")
+        expect(page.locator("#list table").first).to_be_visible()
+        text = page.locator("#list").inner_text() + page.locator("#top").inner_text()
+        out["active"] = "Active now" in text
+        out["never"] = "Never used" in text
+        out["no_register_jargon"] = "agent_register" not in text
+        out["tile"] = page.locator("#top").inner_text()
+        details = page.locator("details.coordination")
+        out["collapsed"] = details.get_attribute("open") is None
+        out["form_hidden"] = page.locator("#thread-text").is_hidden()
+        details.locator("summary").click()
+        out["form_visible"] = page.locator("#thread-text").is_visible()
+        browser.close()
+    return out
+
+
+async def test_s02_agents_show_status_from_key_use_and_hide_coordination(seeded: Seeded) -> None:
+    busy = await ak.mint(
+        seeded.svc.cache, label="busy tool", scope="write", expires_at=None, kind="agent"
+    )
+    await ak.mint(
+        seeded.svc.cache, label="quiet tool", scope="write", expires_at=None, kind="agent"
+    )
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _agents(seeded, busy.token))
+    assert out["active"] and out["never"] and out["no_register_jargon"]
+    assert "Active now" in out["tile"]
+    assert out["collapsed"] and out["form_hidden"] and out["form_visible"]

@@ -1685,6 +1685,7 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{base}/agents")
+        page.get_by_text("Agent coordination (advanced)").click()
         page.get_by_label("Message every agent").wait_for()
         out["empty_hint"] = page.locator("#thread").inner_text()
         page.get_by_role("button", name="Send").click()
@@ -1719,6 +1720,7 @@ def _agent_thread_ui(seeded: Seeded) -> dict[str, object]:
             lambda route: route.fulfill(json={"messages": msgs, "next_cursor": "01"}),
         )
         page.reload()
+        page.get_by_text("Agent coordination (advanced)").click()
         page.locator("#thread .row").first.wait_for()
         out["order"] = [t.split("\n")[0] for t in page.locator("#thread .row").all_inner_texts()]
         out["bodies"] = page.locator("#thread").inner_text()

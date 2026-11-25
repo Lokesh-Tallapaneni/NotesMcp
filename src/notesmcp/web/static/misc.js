@@ -91,24 +91,40 @@
     if (Array.isArray(v)) return v.length ? v.map(function (x) { return "#" + x; }).join(" ") : "none";
     return NM.clip(v, 80);
   }
-  function diffHtml(diff) {
-    if (diff.__created__) return '<div class="mono" style="padding:6px 8px;background:var(--selected);border-radius:6px;margin-top:6px">+ created “' + NM.esc(show(diff.__created__[1])) + "”</div>";
-    return '<div class="mono" style="padding:6px 8px;background:var(--selected);border-radius:6px;margin-top:6px">' + Object.keys(diff).map(function (k) {
-      return NM.esc(NM.fieldLabel(k)) + ': <span style="color:var(--signal);text-decoration:line-through">' + NM.esc(NM.fieldValue(k, diff[k][0])) + '</span> → <span style="color:var(--positive)">' + NM.esc(NM.fieldValue(k, diff[k][1])) + "</span>";
-    }).join("<br>") + "</div>";
+  var names = {};
+  function previewCard(p, title) {
+    if (!p) return '<div class="meta" style="margin-top:4px">New: “' + NM.esc(show(title)) + "”</div>";
+    var bits = [p.is_task ? "Task" : "Note"];
+    if (p.project) bits.push("in " + p.project);
+    if (p.due_at) bits.push("due " + NM.day(p.due_at));
+    return '<div class="panel preview-card" style="padding:8px 12px;margin-top:6px"><b>' + NM.esc(p.title) + '</b><div class="meta">' + NM.esc(bits.join(" · ")) + "</div>" + (p.excerpt ? '<div class="meta" style="margin-top:4px;white-space:normal">' + NM.esc(p.excerpt) + "</div>" : "") + "</div>";
+  }
+  function plainDiff(diff) {
+    return '<ul class="diff-lines" style="list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px">' + Object.keys(diff).map(function (k) {
+      return "<li>" + NM.esc(NM.fieldLabel(k)) + ': <span class="muted">' + NM.esc(NM.fieldValue(k, diff[k][0], names)) + "</span> → <b>" + NM.esc(NM.fieldValue(k, diff[k][1], names)) + "</b></li>";
+    }).join("") + "</ul>";
+  }
+  function diffHtml(diff, preview) {
+    if (diff.__created__) return previewCard(preview, diff.__created__[1]);
+    return plainDiff(diff);
   }
   var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged" };
 
   var pendingChanges = [];
 
   function changeRow(c) {
-    return '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + c.id + '">' + NM.REVIEW.undo + '</button></div></div>';
+    return '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + c.id + '">' + NM.REVIEW.undo + '</button></div></div>';
   }
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
   function loadReview() {
     return NM.api("/api/v1/inbox/changes").then(function (r) {
-      var rows = r.changes.map(changeRow);
+      names = r.names || {};
+      var rows = NM.groupRuns(r.changes).map(function (run) {
+        if (run.changes.length < 2) return changeRow(run.changes[0]);
+        var ids = run.changes.map(function (c) { return c.id; }).join(","), n = run.changes.length;
+        return '<div class="group-head" data-key="run:' + run.changes[0].id + '" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px"><span><b>' + NM.esc(run.actor) + "</b> · " + n + " changes · " + NM.esc(NM.ago(run.newest)) + '</span><span style="display:flex;gap:8px"><button type="button" class="btn" data-keep-group="' + ids + '">Keep ' + n + '</button><button type="button" class="btn" data-undo-group="' + ids + '">Undo ' + n + "</button></span></div>" + run.changes.map(changeRow).join("");
+      });
       $("sub").textContent = rows.length ? rows.length + (rows.length === 1 ? " change is" : " changes are") + " applied and waiting for your Keep or Undo · newest first" : "Nothing to review.";
       NM.reconcile(host, rows.join("") || '<div class="empty">Nothing to review. When an agent changes something, it shows up here.</div>');
       host.querySelectorAll(".row").forEach(function (row) { row.tabIndex = -1; });
@@ -149,22 +165,22 @@
   function loadAgents() {
     return Promise.all([NM.api("/api/v1/agents/list"), NM.api("/api/v1/agents/connected-keys"), NM.api("/api/v1/agents/thread?limit=30"), NM.api("/api/v1/agents/rules")]).then(function (r) {
       var d = r[0], k = r[1], now = Date.now(), thread = r[2].messages.slice().reverse(), rules = r[3].rules;
-      var live = d.agents.filter(function (a) { return now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000; }).length;
+      var live = k.live_now;
       var today = k.keys.reduce(function (n, x) { return n + x.changes_today; }, 0);
       $("sub").textContent = "AI tools that read and change your work through MCP. Each has its own key, scope and history.";
       var banner = k.pending_review ? '<div class="agent-note" style="margin:0 0 16px" role="status"><span class="who agent" aria-hidden="true">AI</span><div><b>' + NM.REVIEW.pending(k.pending_review) + '</b> <a class="link" href="/review">Open Review</a></div></div>' : "";
       var modeLine = '<p class="meta" style="margin:0 0 12px"><b>Review mode: ' + NM.esc(NM.REVIEW.mode) + '.</b> ' + NM.esc(NM.REVIEW.modeNote) + '</p>';
       var tiles = '<div class="panel" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));margin:0 0 20px;overflow:hidden">' +
-        kpi("Live now", live, "registered in the last 5 min") + kpi("Changes today", today, "made through keys") + kpi("Changes this week", k.changes_week, k.pending_review + " to Keep or Undo") + kpi("Tool set", NM.esc(k.toolset), "Change with NOTESMCP_MCP_TOOLSET") + "</div>";
-      var table = k.keys.length ? '<table class="grid"><thead><tr><th>Key</th><th>Access</th><th>Last call</th><th class="num">Changes today</th><th>Last action</th></tr></thead><tbody>' + k.keys.map(function (x) {
-        return '<tr><td><div style="display:flex;gap:10px;align-items:center"><span class="who agent" aria-hidden="true">AI</span><div><div style="font-weight:500">' + NM.esc(x.label) + '</div><div class="meta mono">' + NM.esc(x.prefix) + (x.expires_at ? " · expires " + NM.esc(NM.day(x.expires_at)) : "") + '</div></div></div></td><td><span class="pill">' + NM.esc(SCOPE[x.scope] || x.scope) + "</span></td><td>" + (x.last_used_at ? NM.esc(NM.ago(x.last_used_at)) : '<span class="muted">never used</span>') + '</td><td class="num">' + x.changes_today + "</td><td>" + (x.last_change ? NM.esc(x.last_change.op) + ' <span class="meta">· ' + NM.esc(NM.ago(x.last_change.at)) + "</span>" : '<span class="muted">none</span>') + "</td></tr>";
+        kpi("Active now", live, "keys used in the last 5 minutes") + kpi("Changes today", today, "made through keys") + kpi("Changes this week", k.changes_week, k.pending_review + " to Keep or Undo") + kpi("Tool set", NM.esc(k.toolset), "Change with NOTESMCP_MCP_TOOLSET") + "</div>";
+      var table = k.keys.length ? '<table class="grid"><thead><tr><th>Key</th><th>Access</th><th>Status</th><th class="num">Changes today</th><th>Last action</th></tr></thead><tbody>' + k.keys.map(function (x) {
+        return '<tr><td><div style="display:flex;gap:10px;align-items:center"><span class="who agent" aria-hidden="true">AI</span><div><div style="font-weight:500">' + NM.esc(x.label) + '</div><div class="meta mono">' + NM.esc(x.prefix) + (x.expires_at ? " · expires " + NM.esc(NM.day(x.expires_at)) : "") + '</div></div></div></td><td><span class="pill">' + NM.esc(SCOPE[x.scope] || x.scope) + "</span></td><td>" + (x.status === "active" ? '<span style="color:var(--positive)">● Active now</span>' : x.status === "idle" ? "Idle · last seen " + NM.esc(NM.ago(x.last_used_at)) : '<span class="muted">Never used</span>') + '</td><td class="num">' + x.changes_today + "</td><td>" + (x.last_change ? NM.esc(x.last_change.op) + ' <span class="meta">· ' + NM.esc(NM.ago(x.last_change.at)) + "</span>" : '<span class="muted">none</span>') + "</td></tr>";
       }).join("") + "</tbody></table>" : '<div class="empty">No keys yet. Create one in <a class="link" href="/settings?tab=keys">Settings</a>.</div>';
       var reg = d.agents.length ? '<div class="section-head" style="padding:16px 14px 8px"><h2 class="h2">Registered agents</h2><span class="meta">' + d.agents.length + " · you are " + NM.esc(d.you) + '</span></div><table class="grid"><thead><tr><th>Agent</th><th>Prefix</th><th>Last seen</th></tr></thead><tbody>' + d.agents.map(function (a) {
         var on = now - new Date(a.last_seen_at).getTime() < 5 * 60 * 1000;
         return "<tr><td>" + NM.esc(a.display_name) + (a.prefix === d.you ? ' <span class="meta">(you)</span>' : "") + '</td><td class="mono">' + NM.esc(a.prefix) + "</td><td>" + (on ? '<span style="color:var(--positive)">● live</span>' : NM.esc(NM.ago(a.last_seen_at))) + "</td></tr>";
-      }).join("") + "</tbody></table>" : '<p class="meta" style="padding:12px 14px">No agents have registered yet. An agent calls <span class="mono">agent_register</span> after connecting with a key.</p>';
+      }).join("") + "</tbody></table>" : '<p class="meta" style="padding:12px 14px">No agent has introduced itself yet. The keys above show when each tool was last used.</p>';
       var nameOf = function (prefix) { var a = d.agents.filter(function (x) { return x.prefix === prefix; })[0]; return a ? a.display_name : prefix; };
-      var talk = '<div class="section-head" style="padding:16px 14px 8px"><h2 class="h2">Messages between agents</h2><span class="meta">agents coordinate here so they do not edit the same item</span></div><div id="thread" style="padding:0 14px">' + (thread.length ? thread.map(function (m) {
+      var talk = '<details class="coordination" style="margin-top:8px"><summary style="cursor:pointer;padding:12px 14px;font-weight:600">Agent coordination (advanced)</summary><p class="meta" style="padding:0 14px">Agents use this to tell each other what they are working on, so two of them do not edit the same item. You rarely need it: a message you send here reaches every agent.</p>' + '<div class="section-head" style="padding:16px 14px 8px"><h2 class="h2">Messages between agents</h2><span class="meta">agents coordinate here so they do not edit the same item</span></div><div id="thread" style="padding:0 14px">' + (thread.length ? thread.map(function (m) {
         var me = m.from_prefix === d.you;
         return '<div class="row" style="align-items:flex-start;padding:12px 0"><span class="who' + (me ? "" : " agent") + '" aria-hidden="true">' + (me ? "YO" : "AI") + '</span><div class="grow"><div><b>' + NM.esc(me ? "You" : nameOf(m.from_prefix)) + '</b> <span class="meta">to ' + NM.esc(nameOf(m.to_prefix)) + " · " + NM.esc(NM.ago(m.created_at)) + '</span></div><div style="white-space:pre-wrap">' + NM.esc(m.body) + "</div></div></div>";
       }).join("") : '<p class="meta" style="padding:12px 0">No messages yet.</p>') + '</div><form id="thread-form" style="display:flex;gap:8px;padding:12px 14px 16px"><input class="field" id="thread-text" style="flex:1" placeholder="Message every agent..." aria-label="Message every agent" autocomplete="off"><button class="btn primary" type="submit">Send</button></form><p id="thread-err" class="due-over" role="alert" style="padding:0 14px"></p><p class="meta" style="padding:0 14px 12px">Agents read this thread through the <span class="mono">agent_recv</span> tool.</p>';
@@ -238,7 +254,7 @@
       if (stage === "signin") {
         host.innerHTML = head + '<h2 class="h2" style="margin:24px 0 16px;font-size:20px">Sign in to ' + NM.esc(s.title) + '</h2><form id="connect-form" style="max-width:760px">' + s.fields.map(function (f) {
           return '<label style="display:grid;gap:4px;margin-bottom:14px"><span style="font-weight:500">' + NM.esc(f.label) + (f.required ? " *" : "") + '</span><input class="field" name="' + NM.esc(f.key) + '" type="' + (f.kind === "secret" ? "password" : "text") + '" autocomplete="off"' + (f.state === "env" ? " disabled" : "") + ' placeholder="' + (f.state === "unset" ? "" : "leave blank to keep") + '"' + (f.required && f.state === "unset" ? " required" : "") + '><span class="meta">' + NM.esc(f.help || "") + (f.kind === "secret" ? " Stored encrypted on the server, never shown again." : "") + "</span></label>";
-        }).join("") + '<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:16px;margin-top:8px"><button class="btn quiet" type="button" data-back>Back</button><button class="btn primary" type="submit" id="connect-go">Test connection</button></div></form>';
+        }).join("") + '<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:16px;margin-top:8px"><button class="btn quiet" type="button" data-back>Back</button><button class="btn primary" type="submit" id="connect-go">Test connection</button></div></form>' + '</details>';
         return;
       }
       if (stage === "check") {
@@ -287,6 +303,17 @@
     if (go) {
       go.disabled = true; go.textContent = "Syncing…";
       NM.api("/api/v1/sources/sync-source", { body: { name: chosen } }).then(function (r) { synced = r; stage = "sync"; NM.refreshNav(); return loadConnect(); }).catch(function (err) { go.disabled = false; go.textContent = "Run first sync"; fail(err); });
+      return;
+    }
+    var grp = e.target.closest("[data-keep-group],[data-undo-group]");
+    if (grp) {
+      var keepIt = grp.hasAttribute("data-keep-group");
+      var ids2 = grp.getAttribute(keepIt ? "data-keep-group" : "data-undo-group").split(",");
+      grp.disabled = true;
+      NM.eachLimited(ids2, function (id) { return NM.api("/api/v1/inbox/changes/" + id + (keepIt ? "/accept" : "/revert"), { body: {} }); }).then(function (res) {
+        NM.toast((keepIt ? NM.REVIEW.kept : NM.REVIEW.undone) + " " + res.ok.length + (res.ok.length === 1 ? " change" : " changes") + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""));
+        return loadReview();
+      }).then(NM.refreshNav).catch(function (err) { grp.disabled = false; fail(err); });
       return;
     }
     var rv = e.target.closest("[data-accept],[data-revert]");

@@ -8,6 +8,18 @@ from typing import Any
 from notesmcp.aggregator import AggregatorService
 from notesmcp.security import api_keys as ak
 
+ACTIVE_WINDOW = timedelta(minutes=5)
+
+
+def key_status(last_used_at: str | datetime | None, now: datetime) -> str:
+    """``active``: used in the last five minutes; ``idle``: used before that; ``never``: unused."""
+    if not last_used_at:
+        return "never"
+    used = datetime.fromisoformat(last_used_at) if isinstance(last_used_at, str) else last_used_at
+    if used.tzinfo is None:
+        used = used.replace(tzinfo=UTC)
+    return "active" if now - used < ACTIVE_WINDOW else "idle"
+
 
 async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
     """Active API keys with their scope, last use and last change (who is connected)."""
@@ -25,6 +37,7 @@ async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
             "scope": k.scope,
             "kind": k.kind,
             "last_used_at": k.last_used_at,
+            "status": key_status(k.last_used_at, now),
             "expires_at": k.expires_at,
             "last_change": changes.get(k.prefix),
         }
@@ -33,6 +46,7 @@ async def connected_keys(agg: AggregatorService) -> dict[str, Any]:
     ]
     return {
         "keys": keys,
+        "live_now": sum(1 for k in keys if k["status"] == "active"),
         "toolset": agg.settings.mcp_toolset,
         "changes_week": sum(week.get(str(k["prefix"]), 0) for k in keys),
         "pending_review": await agg.cache.count_unreviewed_changes(),

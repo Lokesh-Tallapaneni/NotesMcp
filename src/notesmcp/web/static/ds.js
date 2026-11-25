@@ -465,12 +465,12 @@
   NM.fieldLabel = function (key) {
     return FIELD_LABELS[key] || key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, " ");
   };
-  NM.fieldValue = function (key, value) {
+  NM.fieldValue = function (key, value, names) {
     if (value === null || value === undefined || value === "") return "none";
     if (key === "is_task") return value ? "Task" : "Note";
     if (value === true) return "yes";
     if (value === false) return "no";
-    if (key === "project_id" || key === "parent_id") return "set";
+    if (key === "project_id" || key === "parent_id") return (names && names[value]) || "set";
     if (Array.isArray(value)) return value.length ? value.map(function (x) { return "#" + x; }).join(" ") : "none";
     var text = String(value);
     if (/^\d{4}-\d{2}-\d{2}T/.test(text)) return NM.day(text);
@@ -514,6 +514,21 @@
     if (s < 86400) return "in " + Math.floor(s / 3600) + " h";
     var d = Math.floor(s / 86400);
     return "in " + d + (d === 1 ? " day" : " days");
+  };
+  /* "Due date: none -> Fri 27 Nov" for one changed field; values are named (projects, dates, tags). */
+  NM.changeLine = function (key, before, after, names) {
+    return NM.fieldLabel(key) + ": " + NM.fieldValue(key, before, names) + " → " + NM.fieldValue(key, after, names);
+  };
+  /* Changes by one agent close together (within two minutes) form one run, newest first. */
+  NM.RUN_GAP_MS = 120000;
+  NM.groupRuns = function (changes) {
+    var runs = [];
+    changes.forEach(function (c) {
+      var last = runs[runs.length - 1];
+      var near = last && last.actor === c.actor && Math.abs(new Date(last.oldest).getTime() - new Date(c.at).getTime()) <= NM.RUN_GAP_MS;
+      if (near) { last.changes.push(c); last.oldest = c.at; } else runs.push({ actor: c.actor, newest: c.at, oldest: c.at, changes: [c] });
+    });
+    return runs;
   };
   NM.srcCode = function (name) {
     return { azure: "AZ", github: "GH", todoist: "TD", notion: "NT", local: "MD" }[name] || String(name || "").slice(0, 2).toUpperCase();

@@ -125,12 +125,12 @@
     var what = { rename_tag: "renamed the tag " + from + " to " + to, merge_tag: "merged the tag " + from + " into " + to, delete_tag: "deleted the tag " + from }[e.op];
     return what ? '<a class="link" href="/tags">' + what + "</a>" : null;
   }
-  state.actTab = "all"; state.actKind = "all"; state.actOp = "all"; state.feed = [];
+  state.actTab = "all"; state.actKind = "all"; state.actOp = "all"; state.feed = []; state.names = {};
   function show(v) { if (v === null || v === undefined || v === "") return "none"; if (Array.isArray(v)) return v.join(", ") || "none"; return NM.clip(v, 60); }
   function diffLine(d) {
     if (!d) return "";
     if (d.__created__) return "New: “" + NM.esc(show(d.__created__[1])) + "”";
-    return Object.keys(d).map(function (k) { return NM.esc(NM.fieldLabel(k)) + ' <span style="color:var(--signal);text-decoration:line-through">' + NM.esc(NM.fieldValue(k, d[k][0])) + '</span> → <span style="color:var(--positive)">' + NM.esc(NM.fieldValue(k, d[k][1])) + "</span>"; }).join(" · ");
+    return Object.keys(d).map(function (k) { return NM.esc(NM.fieldLabel(k)) + ' <span style="color:var(--signal);text-decoration:line-through">' + NM.esc(NM.fieldValue(k, d[k][0], state.names)) + '</span> → <span style="color:var(--positive)">' + NM.esc(NM.fieldValue(k, d[k][1], state.names)) + "</span>"; }).join(" · ");
   }
   function dayKey(iso) { var d = new Date(iso); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function renderFeed() {
@@ -161,6 +161,7 @@
     if (!more) state.feed = [];
     return NM.api("/api/v1/activity/feed?limit=50&offset=" + state.feed.length).then(function (d) {
       state.feed = state.feed.concat(d.events);
+      state.names = Object.assign(state.names || {}, d.names || {});
       $("more-wrap").hidden = !d.has_more;
       renderFeed();
     });

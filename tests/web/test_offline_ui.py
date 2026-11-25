@@ -295,3 +295,30 @@ def test_c8_a_conflict_that_explains_itself_keeps_its_own_words() -> None:
         'return NM.errorText(409, { code: "conflict", message: "a saved view named X already exists" });'
     )
     assert out == "a saved view named X already exists"
+
+
+def test_d2_changes_by_one_agent_close_together_form_one_run() -> None:
+    out = run("""
+var t = function (min) { return new Date(Date.UTC(2026, 10, 25, 12, 0, 0) - min * 60000).toISOString(); };
+var changes = [
+  { id: 1, actor: "claude", at: t(0) }, { id: 2, actor: "claude", at: t(1) }, { id: 3, actor: "claude", at: t(2.5) },
+  { id: 4, actor: "claude", at: t(20) }, { id: 5, actor: "cursor", at: t(20.5) }, { id: 6, actor: "cursor", at: t(21) },
+];
+return NM.groupRuns(changes).map(function (r) { return [r.actor, r.changes.map(function (c) { return c.id; })]; });
+""")
+    assert out == [["claude", [1, 2, 3]], ["claude", [4]], ["cursor", [5, 6]]]
+
+
+def test_d2_a_change_line_names_the_values() -> None:
+    out = run("""
+var names = { p1: "Home" };
+return [NM.changeLine("project_id", null, "p1", names), NM.changeLine("project_id", "p1", null, names),
+        NM.changeLine("project_id", null, "p9", names), NM.changeLine("is_task", false, true), NM.changeLine("tags", ["a"], ["a", "b"])];
+""")
+    assert out == [
+        "Project: none → Home",
+        "Project: Home → none",
+        "Project: none → set",
+        "Type: Note → Task",
+        "Tags: #a → #a #b",
+    ]
