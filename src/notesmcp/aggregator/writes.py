@@ -49,6 +49,7 @@ from notesmcp.core.models import (
     Tag,
     first_line,
     normalize_tag_name,
+    normalize_tag_names,
     validate_body,
     validate_project_name,
     validate_title,
@@ -589,7 +590,7 @@ class WritesCollaborator:
         due_at: datetime | None,
         snoozed_until: datetime | None,
     ) -> Item:
-        body = body or ""
+        body = validate_body(body)
         effective_title = validate_title(title or first_line(body))
         if project_id is not None:
             proj = await self._cache.get_project_row(str(project_id))
@@ -599,8 +600,8 @@ class WritesCollaborator:
             raise ValidationError(field="snoozed_until", reason="must be in the future")
 
         tag_ids_list: list[TagId] = []
-        for t in tags:
-            tag = await self._get_or_create_tag(normalize_tag_name(t))
+        for t in normalize_tag_names(tags):
+            tag = await self._get_or_create_tag(t)
             tag_ids_list.append(tag.id)
         tag_ids = frozenset(tag_ids_list)
 
@@ -1216,8 +1217,8 @@ class WritesCollaborator:
         async with self._expected_lock(expected_updated_at):
             row = await self._require_local(str(item_id))
             self._check_expected(row, expected_updated_at)
-            for n in names:
-                tag = await self._get_or_create_tag(normalize_tag_name(n))
+            for n in normalize_tag_names(names):
+                tag = await self._get_or_create_tag(n)
                 await self._cache.add_item_tag(item_id=str(item_id), tag_id=str(tag.id))
             now = self._clock()
             merged = {**row, "updated_at": now.isoformat()}

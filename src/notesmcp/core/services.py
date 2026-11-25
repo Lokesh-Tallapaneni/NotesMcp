@@ -22,6 +22,7 @@ from notesmcp.core.models import (
     first_line,
     is_local,
     normalize_tag_name,
+    normalize_tag_names,
     validate_body,
     validate_project_name,
     validate_title,
@@ -107,8 +108,8 @@ class ItemService:
             raise ValidationError(field="snoozed_until", reason="must be in the future")
 
         tag_ids_list: list[TagId] = []
-        for t in tags:
-            tag = await self._adapter.get_or_create_tag(normalize_tag_name(t))
+        for t in normalize_tag_names(tags):
+            tag = await self._adapter.get_or_create_tag(t)
             tag_ids_list.append(tag.id)
         tag_ids = frozenset(tag_ids_list)
 
@@ -247,8 +248,8 @@ class ItemService:
     async def add_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
         current = await self._adapter.get_item(item_id)
         new_ids_list: list[TagId] = []
-        for n in names:
-            tag = await self._adapter.get_or_create_tag(normalize_tag_name(n))
+        for n in normalize_tag_names(names):
+            tag = await self._adapter.get_or_create_tag(n)
             new_ids_list.append(tag.id)
         new_ids = frozenset(new_ids_list)
         updated = replace(current, tag_ids=current.tag_ids | new_ids, updated_at=self._clock())

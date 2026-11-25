@@ -1,6 +1,6 @@
 """Frozen domain value objects and query parameter container."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
@@ -11,6 +11,10 @@ from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 
 MAX_TITLE_LEN: Final[int] = 200
+# Tag names and how many one write may add: a tag is a short label, and each one is a row and a
+# search-index rewrite.
+MAX_TAG_LEN: Final[int] = 100
+MAX_TAGS_PER_CALL: Final[int] = 50
 # Item body length ceiling — bounds a single POST /api/v1/items or set_body call
 # so an unbounded string can't be pushed into a SQLite TEXT field. 256 KiB
 # is generous (fits a longer note, pasted stack trace, or a small screenshot
@@ -83,11 +87,21 @@ class Tag:
 
 
 def normalize_tag_name(name: str) -> str:
-    """Lowercase, trim, and hyphenate a tag name; raise ValidationError if empty."""
+    """Lowercase, trim, and hyphenate a tag name; raise ValidationError if empty or too long."""
     cleaned = name.strip().lower().replace(" ", "-")
     if not cleaned:
         raise ValidationError(field="tags", reason="tag name must not be empty")
+    if len(cleaned) > MAX_TAG_LEN:
+        raise ValidationError(field="tags", reason=f"tag name must be <= {MAX_TAG_LEN} chars")
     return cleaned
+
+
+def normalize_tag_names(names: Iterable[str]) -> list[str]:
+    """``normalize_tag_name`` for each of at most ``MAX_TAGS_PER_CALL`` names, order kept."""
+    listed = list(names)
+    if len(listed) > MAX_TAGS_PER_CALL:
+        raise ValidationError(field="tags", reason=f"at most {MAX_TAGS_PER_CALL} tags per call")
+    return [normalize_tag_name(n) for n in listed]
 
 
 def first_line(body: str) -> str:
