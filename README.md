@@ -176,7 +176,7 @@ Settings, or `kind` in `POST /api/v1/settings/api-keys`; default `agent`):
 
 Keys minted before kinds existed are agents. An agent's change can be accepted or reverted by you
 (the dashboard or a person key) or by an admin key that did not make it; the agent itself, and
-other agent keys below admin, get `403 review_not_allowed`. Accept all is refused for every agent
+other agent keys below admin, get `403 review_not_allowed`. Keep all (the accept-all call) is refused for every agent
 key. `GET /api/v1/agents/whoami` (MCP `agent_whoami`) tells a key its own `scope` and `kind`.
 
 Every item change records the key label and request id: the item page says "Edited by claude-laptop",

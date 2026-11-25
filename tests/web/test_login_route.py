@@ -36,7 +36,7 @@ def test_login_wrong_passphrase_401(monkeypatch: pytest.MonkeyPatch) -> None:
         follow_redirects=False,
     )
     assert r.status_code == 401
-    assert "Invalid passphrase" in r.text
+    assert "Invalid master key" in r.text
 
 
 def test_login_empty_master_key_rejects(monkeypatch: pytest.MonkeyPatch) -> None:

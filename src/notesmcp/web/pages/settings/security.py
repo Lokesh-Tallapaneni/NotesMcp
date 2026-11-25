@@ -349,7 +349,7 @@ async def login_post(request: Request) -> Any:
                 "next_path": next_path,
                 "error": "Invalid password."
                 if password_hash is not None
-                else "Invalid passphrase.",
+                else "Invalid master key.",
                 "password_set": password_hash is not None,
                 "key_file": _key_file_hint(request),
             },

@@ -74,7 +74,7 @@ async def settings_source_post(
     if store.is_locked:
         return settings_error(
             request,
-            "Credential store locked — set NOTESMCP_MASTER_KEY to enable saves.",
+            "Your source credentials are locked: set NOTESMCP_MASTER_KEY to enable saves.",
         )
 
     src = sources[source_name]

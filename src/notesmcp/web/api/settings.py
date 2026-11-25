@@ -161,7 +161,7 @@ def _editable_schema(svc: AggregatorService, name: str) -> CredentialSchema:
     if name not in sources:
         raise ValidationError(field="name", reason=f"unknown source: {name}")
     if svc.credential_store.is_locked:
-        raise ConfigError("Credential store locked: set NOTESMCP_MASTER_KEY to enable saves.")
+        raise ConfigError("Your source credentials are locked: set NOTESMCP_MASTER_KEY.")
     schema = _schema_for(name, sources[name])
     if schema is None:
         raise ValidationError(field="name", reason=f"no credential schema for {name}")
@@ -429,7 +429,7 @@ async def settings_master_key_rotate(
 ) -> dict[str, Any]:
     store = svc.credential_store
     if store.is_locked:
-        raise ConfigError("Credential store is locked: cannot rotate the master key.")
+        raise ConfigError("Your source credentials are locked: cannot rotate the master key.")
     try:
         master_key = await rotate_master_key(
             store,

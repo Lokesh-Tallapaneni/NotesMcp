@@ -263,3 +263,35 @@ return [NM.until(null), NM.until(new Date(now - h).toISOString()), NM.until(new 
         NM.until(new Date(now + 5 * h + 5000).toISOString()), NM.until(new Date(now + 1 * d + 5000).toISOString()), NM.until(new Date(now + 29 * d + 5000).toISOString())];
 """)
     assert out == ["", "expired", "in 30 min", "in 5 h", "in 1 day", "in 29 days"]
+
+
+@pytest.mark.parametrize(
+    ("status", "data", "expected"),
+    [
+        (409, {"code": "conflict"}, "conflict"),
+        (409, None, "conflict"),
+        (409, {"code": "already_reviewed"}, "already_reviewed"),
+        (409, {"code": "cycle_detected"}, "cycle"),
+        (400, {"code": "read_only", "message": "x"}, "read_only"),
+        (404, None, "not_found"),
+        (500, None, "server_error"),
+        (401, None, "unauthorized"),
+    ],
+)
+def test_c8_shared_situations_use_the_shared_sentences(
+    status: int, data: object, expected: str
+) -> None:
+    out = run(f"return [NM.errorText({status}, {json.dumps(data)}), NM.ERROR_TEXT['{expected}']];")
+    assert out[0] == out[1]
+
+
+def test_c8_a_rate_limit_without_a_known_wait_says_so_plainly() -> None:
+    out = run("return NM.errorText(429, null);")
+    assert out == "Too many requests. Wait a moment and try again."
+
+
+def test_c8_a_conflict_that_explains_itself_keeps_its_own_words() -> None:
+    out = run(
+        'return NM.errorText(409, { code: "conflict", message: "a saved view named X already exists" });'
+    )
+    assert out == "a saved view named X already exists"

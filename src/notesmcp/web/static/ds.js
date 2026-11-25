@@ -321,11 +321,36 @@
 
   NM.SOURCE_NAMES = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
 
+  /* The sentences both apps say for the shared situations (claudedocs/wording/errors.json; a test keeps
+     this copy and the Android strings identical to it). {scope} and {seconds} are filled in by the caller. */
+  NM.ERROR_TEXT = {
+      "server_error": "The server had a problem. Try again in a moment.",
+      "unauthorized": "The server no longer accepts your key. Open Settings and sign in with a new one.",
+      "forbidden_scope": "This key is not allowed to do that. It needs {scope} access; sign in with a key that has it.",
+      "not_found": "This no longer exists. It may have been deleted somewhere else; refresh to see the latest.",
+      "conflict": "This changed somewhere else. Your edit was not saved; the latest version is shown.",
+      "read_only": "This item belongs to a connected source and can't be changed from here. Change it in that source.",
+      "rate_limited": "Too many requests. Try again in {seconds} s.",
+      "already_reviewed": "This change was already reviewed.",
+      "cycle": "That would make the items wait on each other. Remove one of the waits first.",
+      "offline": "You're offline. This needs a connection.",
+      "view_only_key": "This key can only view. Sign in with a key that can write to change things.",
+      "rate_limited_soon": "Too many requests. Wait a moment and try again."
+  };
+  function said(id, fill) {
+    return NM.ERROR_TEXT[id].replace(/\{(\w+)\}/g, function (_m, k) { return fill && fill[k] != null ? fill[k] : "{" + k + "}"; });
+  }
+
   /* Plain wording for a failed request: the server's own words when it gave some, else a sentence by status. */
   NM.errorText = function (status, data) {
     if (NM.needsKey(data)) {
       return "This page needs a valid API key, or to be opened on the server's own computer. Sign in with the master key at /settings/login to use it from this browser.";
     }
+    var code = data && data.code;
+    if (code === "already_reviewed") return said("already_reviewed");
+    if (code === "cycle_detected") return said("cycle");
+    if (code === "read_only") return said("read_only");
+    if ((code === "conflict" || status === 409) && !(data && data.message)) return said("conflict");
     if (data && data.code === "source_not_configured") {
       var named = /source '([^']+)'/.exec(data.message || "");
       return "Connect " + (named ? (NM.SOURCE_NAMES[named[1]] || named[1]) : "that source") + " to do this. Open Settings, then Connect.";
@@ -335,11 +360,11 @@
     if (tooLong) return NM.tooLong(tooLong[1], Number(tooLong[2]), Number(tooLong[3]));
     if (own) return own;
     if (data === undefined && status >= 200 && status < 300) return "The server sent an answer this page could not read.";
-    if (status === 401) return "You are not signed in, or the key was refused.";
-    if (status === 403) return "This key is not allowed to do that.";
-    if (status === 404) return "That could not be found.";
-    if (status === 429) return "Too many requests. Wait a moment and try again.";
-    if (status >= 500) return "The server had a problem. Try again in a moment.";
+    if (status === 401) return said("unauthorized");
+    if (status === 403) return said("forbidden_scope", { scope: "the right" });
+    if (status === 404) return said("not_found");
+    if (status === 429) return said("rate_limited_soon");
+    if (status >= 500) return said("server_error");
     return "Something went wrong (code " + status + ").";
   };
 
