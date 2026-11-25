@@ -4,6 +4,14 @@ All notable changes to NotesMCP are recorded here. Format follows [Keep a Change
 
 ## [Unreleased]
 
+### Changed
+- **Performance at 20,000 items** (audit: `claudedocs/audit-performance-web.md`; seed and bench: `scripts/seed_scale.py`, `scripts/bench_scale.py`): migrations 0028-0031 add indexes for list state, per-source counts, tag counts, the "waiting on" check, newest-first sorts and snooze returns; list views no longer load item bodies; the dependency graph is reused until the database changes; "mentioned in" uses the search index; Today shapes only the tasks it lists; the export is encoded off the event loop; the Tree draws parentless items 200 at a time; Upcoming, Inbox, search and reminders ask for compact rows; the Tasks peek fetches only where the cursor rests. Tasks view 701 -> 152 ms, sidebar counts 599 -> 60 ms, summarize 2,079 -> 157 ms, item page 525 -> 20 ms.
+- `find_items` / `GET /api/v1/queries/find-items` take `archived_only=true`; the Archive page uses it (one request instead of paging through every item).
+
+### Fixed
+- **Live-update streams end when the browser leaves:** the server now notices a dropped `/api/v1/events` connection within 2 s; before, every page load left a subscriber behind until the 200 cap refused new streams.
+- **One access log line per request**, written by the configured handler (Veloce's own handler wrote an extra, unredacted copy on the event loop).
+
 ### Added
 - **Everyday-use round (A, B, C):** `--doctor` now checks the database the server uses and proves it can take a write; one capture pipeline (one request, idempotent, `priority` on `add_item`); Undo for snooze, complete, archive, restore, drag-to-date and priority through one shared module; offline writes paused with a reason and plain network errors with Retry; a request timeout with "Still working..."; reviews read "Applied - Keep or Undo"; sign out for this browser only, "Keep me signed in", a "Session ended" notice; reduced motion keeps fades; toasts group, close and pause; lists update by id with `NM.reconcile`; live "N new changes - Show" from the event stream (`item_changed` on `/api/v1/events`); Tasks pages 100 rows; the old Access, API keys and Master key pages redirect into Settings; a separate sign-in password (`notesmcp --reset-password`), a console welcome with a one-time `/setup`, a Get-started card, Connect an AI tool and Connect a phone (QR) in Settings -> MCP, a README that walks install to deploy, and a one-time "Updated" notice (`GET /api/v1/nav/about`).
 - **Server instance id:** `GET /health` (no key) and `GET /api/v1/health` (MCP `health`) return `instance_id`, a random 32-hex id made on first use and kept in `app_settings`, so it survives restarts, upgrades and a change of address. A client (the Android app) compares it to tell whether it reached the same server before replaying queued work. The value is random and says nothing else about the server.
