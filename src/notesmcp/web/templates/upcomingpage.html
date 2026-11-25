@@ -14,7 +14,7 @@
 .cal-chip .st{width:12px;height:12px;flex:none}
 .cal-chip.wait{background:var(--wait-soft,#f6ecd5)}
 .cal-chip.over{background:color-mix(in srgb,var(--signal) 14%,var(--surface))}
-.cal-chip:hover{background:var(--line-strong)}
+@media (hover:hover){.cal-chip:hover{background:var(--line-strong)}}
 .cal-chip.locked{opacity:.75}
 .cal-chip[draggable=true]{cursor:grab}
 .cal-cell.over{outline:2px solid var(--ink);outline-offset:-2px;background:var(--selected)}

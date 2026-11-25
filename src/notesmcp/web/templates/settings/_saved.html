@@ -114,7 +114,7 @@
   color:var(--text-3);
 }
 .commit-strip__actions a{color:var(--amber);border-bottom:1px dotted var(--amber-dim)}
-.commit-strip__actions a:hover{border-bottom-style:solid}
+@media (hover:hover){.commit-strip__actions a:hover{border-bottom-style:solid}}
 .commit-strip__actions .primary{
   font-weight:700;
   font-size: var(--fs-caption);
@@ -124,14 +124,14 @@
   color:var(--amber);
   text-decoration:none;
   border-bottom:1px solid var(--amber-dim);
-  transition:all .15s ease;
+  transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease);
 }
-.commit-strip__actions .primary:hover{
+@media (hover:hover){.commit-strip__actions .primary:hover{
   background:var(--amber);
   color:var(--ink-0);
   border-color:var(--amber);
   border-bottom-color:var(--amber);
-}
+}}
 </style>
 
 <div class="commit-strip">

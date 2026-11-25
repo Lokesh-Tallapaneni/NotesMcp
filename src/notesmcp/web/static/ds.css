@@ -9,6 +9,7 @@
   --surface: #fbfaf8;
   --sidebar: #eeede8;
   --selected: #e1ded6;
+  --hover: #d9d5cb;
   --ink: #16140f;
   --ink-2: #56524a;
   --ink-3: #625e55;
@@ -37,6 +38,10 @@
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   --t-loop: 1400ms;
   --sidebar-w: 248px;
+  --select-h: 32px;
+  --hit: 24px;
+  --tabbar-h: 56px;
+  --fab-clearance: calc(140px + env(safe-area-inset-bottom));
 }
 
 :root[data-theme="dark"] {
@@ -45,6 +50,7 @@
   --surface: #1b1a17;
   --sidebar: #181714;
   --selected: #2a2823;
+  --hover: #37342e;
   --ink: #ece8df;
   --ink-2: #b8b2a5;
   --ink-3: #a39d90;
@@ -70,6 +76,7 @@
 }
 html {
   background: var(--bg);
+  scroll-padding-block: 16px calc(var(--tabbar-h) + 16px);
 }
 body.v3 {
   margin: 0;
@@ -241,8 +248,10 @@ body.v3 :focus-visible {
   color: var(--ink);
   transition: background var(--t-fast) var(--ease);
 }
-.nav-link:hover {
-  background: color-mix(in srgb, var(--selected) 55%, transparent);
+@media (hover: hover) {
+  .nav-link:hover {
+    background: var(--hover);
+  }
 }
 .nav-link[aria-current="page"] {
   background: var(--selected);
@@ -383,7 +392,13 @@ h2.h2 {
 }
 @media (hover: hover) {
   .btn:hover {
-    background: var(--selected);
+    background: var(--hover);
+  }
+  .btn.primary:hover {
+    background: color-mix(in srgb, var(--ink) 88%, var(--bg));
+  }
+  .btn.quiet:hover {
+    background: var(--hover);
   }
 }
 .btn:active {
@@ -394,15 +409,9 @@ h2.h2 {
   border-color: var(--ink);
   color: var(--on-ink);
 }
-.btn.primary:hover {
-  background: color-mix(in srgb, var(--ink) 88%, var(--bg));
-}
 .btn.quiet {
   border-color: transparent;
   background: transparent;
-}
-.btn.quiet:hover {
-  background: var(--selected);
 }
 .btn[disabled] {
   opacity: 0.5;
@@ -412,9 +421,6 @@ h2.h2 {
   width: 16px;
   height: 16px;
   flex: none;
-}
-.btn.menu-btn {
-  display: none;
 }
 kbd {
   font: 500 12px/1 var(--font-mono);
@@ -430,7 +436,7 @@ kbd {
   color: var(--on-ink);
 }
 .field {
-  height: 32px;
+  height: var(--select-h);
   padding: 0 10px;
   border: 1px solid var(--line-ctl);
   border-radius: var(--r-ctl);
@@ -603,9 +609,6 @@ kbd {
 .row:last-child {
   border-bottom: 0;
 }
-.row:hover {
-  background: color-mix(in srgb, var(--selected) 40%, transparent);
-}
 .row .grow {
   flex: 1;
   min-width: 0;
@@ -618,8 +621,13 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.row .title:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .row:hover {
+    background: var(--hover);
+  }
+  .row .title:hover {
+    text-decoration: underline;
+  }
 }
 .cols {
   display: grid;
@@ -708,10 +716,14 @@ kbd {
 .dp-day.today {
   border-color: var(--ink);
 }
-.dp-day:hover,
 .dp-day:focus-visible {
-  background: var(--selected);
+  background: var(--hover);
   outline: none;
+}
+@media (hover: hover) {
+  .dp-day:hover {
+    background: var(--hover);
+  }
 }
 body.v3 .dp-day[aria-pressed="true"] {
   background: var(--ink);
@@ -749,15 +761,23 @@ body.v3 .dp-day[aria-pressed="true"] {
   text-align: left;
   cursor: pointer;
 }
-.menu-item:hover,
 .menu-item:focus-visible {
-  background: var(--selected);
+  background: var(--hover);
   outline: none;
+}
+@media (hover: hover) {
+  .menu-item:hover {
+    background: var(--hover);
+  }
 }
 .menu-sep {
   height: 1px;
   margin: 4px 6px;
   background: var(--line);
+}
+body.v3 select.field {
+  height: var(--select-h);
+  font-size: 13px;
 }
 body.v3 .field[aria-invalid="true"] {
   border-color: var(--signal);
@@ -821,22 +841,38 @@ table.grid th.num {
   cursor: pointer;
   transition: background var(--t-fast) var(--ease);
 }
-.task:hover {
-  background: color-mix(in srgb, var(--selected) 40%, transparent);
+@media (hover: hover) {
+  .task:hover {
+    background: var(--hover);
+  }
 }
+/* A column that would be blank on every row is dropped: Project when grouped by project or when no
+   row has one, Source when only one source is enabled. */
+@media (min-width: 861px) {
+  .task-list.no-proj .task {
+    grid-template-columns: 28px 22px minmax(0, 1fr) 110px 90px;
+  }
+  .task-list.no-src .task {
+    grid-template-columns: 28px 22px minmax(0, 1fr) 150px 110px;
+  }
+  .task-list.no-proj.no-src .task {
+    grid-template-columns: 28px 22px minmax(0, 1fr) 110px;
+  }
+}
+.task-list.no-proj .t-proj,
+.task-list.no-src .t-src {
+  display: none;
+}
+/* The J/K cursor row: tinted, plus a bar on its leading edge so it is visible without colour. */
 .task[aria-current="true"] {
-  background: var(--selected);
+  background: var(--hover);
+  box-shadow: inset 2px 0 0 var(--ink);
 }
 .task .t-title {
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.task input[type="checkbox"] {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--ink);
 }
 .bulkbar {
   position: sticky;
@@ -857,8 +893,10 @@ table.grid th.num {
   color: var(--on-ink);
   border-color: color-mix(in srgb, var(--on-ink) 45%, transparent);
 }
-.bulkbar .btn:hover {
-  background: color-mix(in srgb, var(--on-ink) 14%, transparent);
+@media (hover: hover) {
+  .bulkbar .btn:hover {
+    background: color-mix(in srgb, var(--on-ink) 14%, transparent);
+  }
 }
 /* Titles come from people, agents and sources: each is isolated and takes its own direction, so a
    right-to-left title or a stray bidi override cannot reorder the text around it. */
@@ -1066,9 +1104,13 @@ bdi {
   height: 28px;
   border-radius: var(--r-ctl);
 }
-.toast .toast-x:hover,
 .toast .toast-x:focus-visible {
   background: color-mix(in srgb, var(--on-ink) 18%, transparent);
+}
+@media (hover: hover) {
+  .toast .toast-x:hover {
+    background: color-mix(in srgb, var(--on-ink) 18%, transparent);
+  }
 }
 .toast .btn {
   background: transparent;
@@ -1113,7 +1155,8 @@ bdi {
   }
 }
 .tabbar,
-.fab {
+.fab,
+.phone-search {
   display: none;
 }
 @media (max-width: 860px) {
@@ -1126,7 +1169,7 @@ bdi {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 20;
-    height: 56px;
+    height: var(--tabbar-h);
     padding-bottom: env(safe-area-inset-bottom);
     background: var(--surface);
     border-top: 1px solid var(--line);
@@ -1153,6 +1196,7 @@ bdi {
     font-size: 12px;
     cursor: pointer;
   }
+  .tabbar .tab-menu[aria-expanded="true"],
   .tabbar a[aria-current="page"] {
     color: var(--ink);
     font-weight: 600;
@@ -1226,20 +1270,49 @@ bdi {
     z-index: 30;
     background: rgba(0, 0, 0, 0.4);
   }
-  .btn.menu-btn {
+  /* Search is a header icon on a phone; the bar holds Today, Inbox, Tasks, Notes and Menu. */
+  .phone-search {
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
     position: absolute;
-    top: 14px;
-    right: 16px;
-    height: 36px;
-    margin: 0 !important;
+    top: 12px;
+    right: 12px;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--r-ctl);
+    color: var(--ink-2);
   }
+  .phone-search svg {
+    width: 20px;
+    height: 20px;
+  }
+  /* Lists end above the tab bar, and above the + button where there is one, so neither covers a row. */
   .main {
     position: relative;
-    padding: 16px 16px 140px;
+    padding: 16px 16px calc(var(--tabbar-h) + 24px + env(safe-area-inset-bottom));
+  }
+  body.has-fab .main {
+    padding-bottom: var(--fab-clearance);
   }
   .page-head {
-    padding-right: 72px;
+    padding-right: 48px;
+  }
+  /* Tabs stay on one line and scroll sideways instead of wrapping. */
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tabs .tab,
+  .tabs .tab-wrap {
+    flex: none;
+  }
+  .task-head {
+    display: none;
   }
   #capture {
     display: none;
@@ -1418,23 +1491,25 @@ dialog[open] {
   background: var(--sidebar);
 }
 
+/* Drawn 18 by 18, hit 24 by 24: a transparent 3px border around the drawn box widens the target. */
 body.v3 input[type="checkbox"] {
   appearance: none;
   flex: none;
   display: inline-grid;
   place-content: center;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  border: 1.5px solid var(--line-ctl);
-  border-radius: 4px;
-  background: var(--surface);
+  width: var(--hit);
+  height: var(--hit);
+  margin: -3px;
+  border: 3px solid transparent;
+  border-radius: 7px;
+  background: var(--surface) padding-box;
+  box-shadow: inset 0 0 0 1.5px var(--line-ctl);
   cursor: pointer;
-  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+  transition: background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
 }
 body.v3 input[type="checkbox"]:checked {
-  background: var(--ink);
-  border-color: var(--ink);
+  background: var(--ink) padding-box;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
 }
 body.v3 input[type="checkbox"]:checked::after {
   content: "";
@@ -1446,16 +1521,19 @@ body.v3 input[type="checkbox"]:checked::after {
 }
 body.v3 input[type="checkbox"]:focus-visible {
   outline: 2px solid var(--ink);
-  outline-offset: 2px;
+  outline-offset: -1px;
 }
+/* Drawn 38 by 22, hit 40 by 24. */
 body.v3 input[type="checkbox"][role="switch"] {
-  width: 38px;
-  height: 22px;
+  width: 40px;
+  height: var(--hit);
+  margin: -1px;
+  border-width: 1px;
   border-radius: 999px;
   place-content: center start;
   padding: 2px;
-  background: var(--line-strong);
-  border-color: transparent;
+  background: var(--line-strong) padding-box;
+  box-shadow: none;
 }
 body.v3 input[type="checkbox"][role="switch"]::after {
   content: "";
@@ -1468,7 +1546,8 @@ body.v3 input[type="checkbox"][role="switch"]::after {
   transition: transform var(--t-fast) var(--ease-out);
 }
 body.v3 input[type="checkbox"][role="switch"]:checked {
-  background: var(--ink);
+  background: var(--ink) padding-box;
+  box-shadow: none;
 }
 body.v3 input[type="checkbox"][role="switch"]:checked::after {
   transform: translateX(16px);
@@ -1482,6 +1561,9 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 
 
 @media (pointer: coarse) {
+  :root {
+    --select-h: 44px;
+  }
   body.v3 .btn,
   body.v3 .field,
   body.v3 .tab,
@@ -1489,8 +1571,11 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
     min-height: 44px;
   }
   body.v3 input[type="checkbox"]:not([role="switch"]) {
-    width: 24px;
-    height: 24px;
+    width: var(--hit);
+    height: var(--hit);
+    margin: 0;
+    border-width: 0;
+    border-radius: 4px;
   }
   body.v3 input[type="checkbox"]:not([role="switch"]):checked::after {
     width: 12px;
@@ -1499,6 +1584,8 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   body.v3 input[type="checkbox"][role="switch"] {
     width: 48px;
     height: 28px;
+    margin: 0;
+    border-width: 0;
   }
   body.v3 input[type="checkbox"][role="switch"]::after {
     width: 24px;
@@ -1613,10 +1700,12 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 
 /* Act now rows: the status circle completes; Snooze appears on hover or focus (always on touch). */
 .status-btn { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; color: inherit; }
-.status-btn:hover .st, .status-btn:focus-visible .st { filter: drop-shadow(0 0 0 var(--ink)); opacity: 0.7; }
+.status-btn:focus-visible .st { opacity: 0.7; }
+@media (hover: hover) { .status-btn:hover .st { opacity: 0.7; } }
 .status-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .row-actions { opacity: 0; transition: opacity var(--t-fast) var(--ease); }
-.row:hover .row-actions, .row:focus-within .row-actions, .row-actions:focus-within { opacity: 1; }
+.row:focus-within .row-actions, .row-actions:focus-within { opacity: 1; }
+@media (hover: hover) { .row:hover .row-actions { opacity: 1; } }
 @media (hover: none) { .row-actions { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .row-actions { transition: none; } }
 
@@ -1637,3 +1726,8 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 
 /* A button sizes to its text instead of wrapping inside banners and rows. */
 .btn { white-space: nowrap; flex: none; }
+
+/* Today ends its own list with one link to the rest of the week (Upcoming). */
+.see-upcoming {
+  margin: 16px 0 0;
+}

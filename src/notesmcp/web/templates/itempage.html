@@ -12,7 +12,7 @@
 .titlebar .st{width:22px;height:22px}
 body.v3 .title-in{flex:1;min-width:0;font:600 28px/36px var(--font-ui);border:1px solid transparent;border-radius:var(--r-ctl);background:transparent;padding:2px 6px;margin-left:-6px;color:var(--ink)}
 .title-in{resize:none;overflow:hidden;display:block;overflow-wrap:anywhere;white-space:pre-wrap}
-.title-in:hover{border-color:var(--line)}
+@media (hover:hover){.title-in:hover{border-color:var(--line)}}
 .title-in:focus{border-color:var(--line-ctl);background:var(--surface);outline:none}
 body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-mono);padding:12px;border:1px solid var(--line-ctl);border-radius:var(--r-ctl);background:var(--surface)}
 .metacard{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px 20px;padding:14px 16px;margin:0 0 20px}
@@ -31,7 +31,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
 .att-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px}
 .att{min-width:0}
 .att-open{display:flex;align-items:center;justify-content:center;width:100%;height:92px;padding:0;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--surface);cursor:pointer;overflow:hidden}
-.att-open:hover{border-color:var(--line-strong)}
+@media (hover:hover){.att-open:hover{border-color:var(--line-strong)}}
 .att-open img{width:100%;height:100%;object-fit:cover}
 .att-kind{font:600 13px/20px var(--font-mono);color:var(--ink-2)}
 .att-name{margin-top:6px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -41,7 +41,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
 .v-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .v-dim{color:var(--v-dim);font-size:13px}
 .vbtn{display:inline-flex;align-items:center;justify-content:center;min-width:36px;min-height:36px;padding:0 12px;border:1px solid var(--v-line);border-radius:var(--r-ctl);background:transparent;color:var(--v-fg);font:500 13px var(--font-ui);cursor:pointer;text-decoration:none}
-.vbtn:hover{background:#25231d}
+@media (hover:hover){.vbtn:hover{background:#25231d}}
 .vbtn:focus-visible,.v-nav:focus-visible,.v-thumb:focus-visible{outline:2px solid var(--v-fg);outline-offset:2px}
 .v-body{display:grid;grid-template-columns:minmax(0,1fr) 260px;flex:1;min-height:0}
 .v-stage{position:relative;display:flex;align-items:center;justify-content:center;overflow:auto;padding:24px}
@@ -61,7 +61,6 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
   .topbar{padding-right:72px;flex-wrap:wrap;gap:8px}
   #actions{position:fixed;inset:auto 0 56px 0;z-index:19;padding:8px 16px;background:var(--surface);border-top:1px solid var(--line);gap:8px}
   #actions .btn{flex:1}
-  .fab{display:none!important}
   .main{padding-bottom:200px}
 }
 </style>{% endblock %}

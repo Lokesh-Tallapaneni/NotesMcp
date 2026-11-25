@@ -1,0 +1,139 @@
+"""Stylesheet rules for interaction: hover only where hovering exists, a visible highlight, targets
+of at least 24 px, one select height, named transitions."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
+CSS = (WEB / "static" / "ds.css").read_text(encoding="utf-8")
+TEMPLATES = sorted((WEB / "templates").rglob("*.html"))
+STYLE = re.compile(r"<style[^>]*>(.*?)</style>", re.S)
+
+
+def _stylesheets() -> list[tuple[str, str]]:
+    sheets = [("ds.css", CSS)]
+    for template in TEMPLATES:
+        for block in STYLE.findall(template.read_text(encoding="utf-8")):
+            sheets.append((template.name, block))
+    return sheets
+
+
+def _rules_outside_hover_media(css: str) -> list[str]:
+    """Selectors with :hover whose enclosing at-rules do not include (hover: hover)."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    found, stack, prelude = [], [], ""
+    for char in css:
+        if char == "{":
+            head = " ".join(prelude.split())
+            if (
+                not head.startswith("@")
+                and ":hover" in head
+                and not any(re.search(r"hover:\s*hover", p) for p in stack)
+            ):
+                found.append(head)
+            stack.append(head)
+            prelude = ""
+        elif char == "}":
+            if stack:
+                stack.pop()
+            prelude = ""
+        elif char == ";":
+            prelude = ""
+        else:
+            prelude += char
+    return found
+
+
+def _block(css: str, selector: str) -> str:
+    start = css.index(selector)
+    return css[css.index("{", start) + 1 : css.index("}", start)]
+
+
+def test_the_scanner_finds_a_bare_hover_and_accepts_a_wrapped_one() -> None:
+    assert _rules_outside_hover_media(".a:hover{color:red}") == [".a:hover"]
+    assert _rules_outside_hover_media("@media (hover: hover){.a:hover{color:red}}") == []
+
+
+@pytest.mark.parametrize(("name", "css"), _stylesheets(), ids=[n for n, _ in _stylesheets()])
+def test_every_hover_rule_is_inside_a_hover_media_query(name: str, css: str) -> None:
+    assert _rules_outside_hover_media(css) == [], name
+
+
+@pytest.mark.parametrize(("name", "css"), _stylesheets(), ids=[n for n, _ in _stylesheets()])
+def test_no_transition_animates_every_property(name: str, css: str) -> None:
+    assert re.search(r"transition\s*:\s*all\b", css) is None, name
+
+
+def test_scroll_padding_keeps_focus_clear_of_the_tab_bar() -> None:
+    assert "scroll-padding-block:" in _block(CSS, "\nhtml {")
+
+
+def test_the_hit_area_token_is_24px() -> None:
+    assert "--hit: 24px;" in CSS
+
+
+def test_checkboxes_are_drawn_18px_inside_a_24px_target() -> None:
+    box = _block(CSS, 'body.v3 input[type="checkbox"] {')
+    assert "width: var(--hit)" in box and "height: var(--hit)" in box
+    assert "border: 3px solid transparent" in box  # 24 - 2 * 3 = 18 drawn
+
+
+def test_switches_have_a_24px_tall_target() -> None:
+    switch = _block(CSS, 'body.v3 input[type="checkbox"][role="switch"] {')
+    assert "height: var(--hit)" in switch and "width: 40px" in switch
+
+
+def test_a_tag_remove_button_is_at_least_24px() -> None:
+    button = _block(CSS, ".pill button {")
+    assert "min-width: 24px" in button and "min-height: 24px" in button
+
+
+def test_the_keyboard_cursor_row_has_a_bar_as_well_as_a_tint() -> None:
+    cursor = _block(CSS, '.task[aria-current="true"] {')
+    assert "background: var(--hover)" in cursor and "inset 2px 0 0 var(--ink)" in cursor
+
+
+def test_selects_take_their_height_from_one_token() -> None:
+    assert "height: var(--select-h)" in _block(CSS, "body.v3 select.field {")
+    inline = re.compile(r'<select[^>]*style="[^"]*height\s*:', re.I)
+    sources = [*(WEB / "static").glob("*.js"), *TEMPLATES]
+    assert [p.name for p in sources if inline.search(p.read_text(encoding="utf-8"))] == []
+
+
+def test_the_floating_add_button_reserves_room_at_the_end_of_lists() -> None:
+    assert "--fab-clearance:" in CSS
+    assert "padding-bottom: var(--fab-clearance)" in _block(CSS, "body.has-fab .main {")
+
+
+def test_phone_tab_strips_stay_on_one_line() -> None:
+    phone = CSS[CSS.index("@media (max-width: 860px)") :]
+    tabs = _block(phone, "  .tabs {")
+    assert "flex-wrap: nowrap" in tabs and "overflow-x: auto" in tabs
+
+
+def _luminance(hex_colour: str) -> float:
+    channels = [int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(a: str, b: str) -> float:
+    high, low = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def _tokens(selector: str) -> dict[str, str]:
+    return dict(re.findall(r"(--[\w-]+):\s*([^;]+);", _block(CSS, selector)))
+
+
+@pytest.mark.parametrize(
+    "selector", [':root,\n:root[data-theme="light"]', ':root[data-theme="dark"]']
+)
+def test_the_hover_tint_stands_out_from_the_surfaces(selector: str) -> None:
+    tokens = _tokens(selector)
+    assert _contrast(tokens["--hover"], tokens["--surface"]) >= 1.3
+    assert _contrast(tokens["--hover"], tokens["--bg"]) >= 1.3
