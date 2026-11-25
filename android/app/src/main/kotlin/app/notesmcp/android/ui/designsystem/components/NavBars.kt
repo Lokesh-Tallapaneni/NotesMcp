@@ -50,7 +50,9 @@ fun BottomNavBar(
     val colors = AppTheme.colors
     Column(modifier.background(colors.surface)) {
         Divider()
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().heightIn(min = Sizes.tabBarHeight)) {
+        // Each item is at least the bar height and may grow with the font; the bar wraps them. An item must not use
+        // fillMaxHeight here: the bar has no fixed height, so that would stretch it over the whole screen.
+        Row(Modifier.fillMaxWidth().navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
             entries.forEach { entry ->
                 val selected = entry.key == selectedKey
                 TouchTarget(
@@ -58,7 +60,7 @@ fun BottomNavBar(
                     role = Role.Tab,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .heightIn(min = Sizes.tabBarHeight)
                         .semantics { this.selected = selected }
                 ) {
                     Column(

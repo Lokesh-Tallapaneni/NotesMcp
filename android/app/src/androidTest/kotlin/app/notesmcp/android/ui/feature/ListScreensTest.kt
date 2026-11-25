@@ -128,7 +128,8 @@ class ListScreensTest {
         rule.onNodeWithText("Reconcile refunds").assertIsDisplayed()
         rule.onNodeWithText("5 days overdue", substring = true).assertIsDisplayed()
         rule.onNodeWithText("What's holding things up").assertIsDisplayed()
-        rule.onNodeWithText("Nothing else due this week.").assertIsDisplayed()
+        rule.onNodeWithText("Rest of this week").assertDoesNotExist()
+        rule.onNodeWithText("See upcoming").assertIsDisplayed()
         rule.onNodeWithText("Updated 3 min ago").assertIsDisplayed()
         rule.onNodeWithText("Back from snooze").assertDoesNotExist()
     }
