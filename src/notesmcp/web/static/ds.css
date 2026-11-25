@@ -42,6 +42,8 @@
   --hit: 24px;
   --tabbar-h: 56px;
   --fab-clearance: calc(140px + env(safe-area-inset-bottom));
+  --scrim: rgba(12, 11, 9, 0.55);
+  --chip-h: 28px;
 }
 
 :root[data-theme="dark"] {
@@ -66,6 +68,7 @@
   --agent-bg: #232b38;
   --on-ink: #141311;
   --shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  --scrim: rgba(0, 0, 0, 0.6);
 }
 
 * {
@@ -874,19 +877,78 @@ table.grid th.num {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Selecting rows lays the action bar over the top of the page instead of pushing the list down. */
 .bulkbar {
-  position: sticky;
-  top: 8px;
-  z-index: 5;
+  position: fixed;
+  top: 12px;
+  left: calc(var(--sidebar-w) + 32px);
+  right: 32px;
+  z-index: 25;
+  box-shadow: var(--shadow);
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
   padding: 10px 12px;
-  margin: 12px 0;
+  margin: 0;
   border-radius: var(--r-panel);
   background: var(--ink);
   color: var(--on-ink);
+}
+@media (max-width: 860px) {
+  .bulkbar {
+    left: 16px;
+    right: 16px;
+  }
+}
+/* A row's selection box shows on hover, on focus, once anything is selected, or where there is no hover. */
+@media (hover: hover) {
+  .task-list:not(.selecting) .task input[type="checkbox"]:not(:checked) {
+    opacity: 0;
+  }
+  .task-list .task:hover input[type="checkbox"],
+  .task-list .task:focus-within input[type="checkbox"] {
+    opacity: 1;
+  }
+}
+/* Without a selected row the peek panel is not drawn and the list takes the width. */
+.cols.no-peek {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cols.no-peek > .peek {
+  display: none;
+}
+/* A status that lasts (offline) is a slim one-line chip, not a block that pushes the page down. */
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: var(--chip-h);
+  margin: 0 0 12px;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--wait);
+  border-radius: 999px;
+  background: var(--wait-soft);
+  color: var(--ink);
+  font-size: 12px;
+}
+.status-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.v3 .status-chip .btn {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+/* Read-only facts (the tool set agents see) are shown as information, never as a choice. */
+.info-card {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
 }
 .bulkbar .btn {
   background: transparent;
@@ -1268,7 +1330,7 @@ bdi {
     position: fixed;
     inset: 0;
     z-index: 30;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--scrim);
   }
   /* Search is a header icon on a phone; the bar holds Today, Inbox, Tasks, Notes and Menu. */
   .phone-search {
@@ -1297,6 +1359,10 @@ bdi {
   }
   .page-head {
     padding-right: 48px;
+  }
+  /* The status chip and the page head leave room for the search icon in the corner. */
+  .main > .status-chip {
+    max-width: calc(100% - 48px);
   }
   /* Tabs stay on one line and scroll sideways instead of wrapping. */
   .tabs {
@@ -1417,8 +1483,9 @@ mark {
   padding: 0 1px;
 }
 
+/* Every modal dims the page behind it the same way, so the dialog does not compete with it. */
 dialog::backdrop {
-  background: rgba(24, 22, 18, 0.45);
+  background: var(--scrim);
 }
 dialog[open] {
   animation: dialog-in var(--t-base) var(--ease-out);

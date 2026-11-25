@@ -137,3 +137,27 @@ def test_the_hover_tint_stands_out_from_the_surfaces(selector: str) -> None:
     tokens = _tokens(selector)
     assert _contrast(tokens["--hover"], tokens["--surface"]) >= 1.3
     assert _contrast(tokens["--hover"], tokens["--bg"]) >= 1.3
+
+
+def test_every_modal_dims_the_page_with_one_scrim_token() -> None:
+    assert "background: var(--scrim)" in _block(CSS, "dialog::backdrop {")
+    assert "--scrim:" in CSS
+
+
+def test_the_selection_bar_overlays_the_page_instead_of_pushing_the_list() -> None:
+    bar = _block(CSS, ".bulkbar {")
+    assert "position: fixed" in bar and "position: sticky" not in bar
+
+
+def test_row_checkboxes_only_hide_where_hover_exists() -> None:
+    hover = CSS[CSS.index(".task-list:not(.selecting)") :]
+    assert "opacity: 0" in hover[: hover.index("}")]
+
+
+def test_the_peek_panel_is_not_drawn_without_a_selected_row() -> None:
+    assert "display: none" in _block(CSS, ".cols.no-peek > .peek {")
+
+
+def test_a_lasting_status_is_a_slim_chip() -> None:
+    assert "--chip-h: 28px;" in CSS
+    assert "min-height: var(--chip-h)" in _block(CSS, ".status-chip {")
