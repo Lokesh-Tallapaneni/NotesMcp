@@ -125,6 +125,8 @@
       guard.done();
       if (init.method !== "GET" && r.ok) NM.noteOwnWrite();
       return r.text().then(function (t) {
+        // opts.text: the body as it is (an attachment shown as text), not parsed as JSON.
+        if (opts.text && r.ok) return t;
         var data = null;
         try { data = t ? JSON.parse(t) : null; } catch (_) { data = undefined; }
         if (!r.ok || data === undefined) {

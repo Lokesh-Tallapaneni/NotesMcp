@@ -95,10 +95,7 @@
   }
   /* Text files are shown as text, never as markup, so HTML and SVG appear as their source. */
   function showText(a) {
-    fetch(a.url, { credentials: "same-origin" }).then(function (r) {
-      if (!r.ok) throw new Error("Could not load the file (" + r.status + ").");
-      return r.text();
-    }).then(function (text) {
+    NM.api(a.url, { text: true }).then(function (text) {
       var pre = $("v-text");
       if (pre && view && list[view.i] === a) pre.textContent = text;
     }).catch(function (e) {
