@@ -1070,7 +1070,7 @@ def _link_picker(seeded: Seeded) -> dict[str, object]:
         area.press_sequentially(" and [[Wallet copy deck")
         menu.wait_for()
         menu.locator("button").last.click()
-        page.locator(".toast.show", has_text="Created note").wait_for()
+        page.locator(".toast.show", has_text="Added to Notes").wait_for()
         out["with_created"] = area.input_value()
         titles = [
             i["title"]
@@ -1417,8 +1417,12 @@ def _today_pinned(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{base}/today")
-        page.locator("#pin .empty").wait_for()
-        out["empty"] = page.locator("#pin").inner_text()
+        page.locator("#act").wait_for()
+        page.wait_for_function(
+            "!document.getElementById('getstarted').hidden"
+            " || !!document.querySelector('#act .row, #act .empty')"
+        )
+        out["empty_hidden"] = page.locator("#pin-sec").is_hidden()
         made = page.request.post(
             f"{base}/api/v1/items", data={"title": "Kickoff notes"}, headers=hdr
         ).json()["id"]
@@ -1432,9 +1436,9 @@ def _today_pinned(seeded: Seeded) -> dict[str, object]:
     return out
 
 
-async def test_today_shows_pinned_notes_and_an_empty_hint(seeded: Seeded) -> None:
+async def test_today_shows_pinned_notes_and_hides_the_section_when_empty(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _today_pinned(seeded))
-    assert "Pin a note" in str(out["empty"])
+    assert out["empty_hidden"] is True
     assert out["href"] == f"/notes?note={out['id']}"
 
 
