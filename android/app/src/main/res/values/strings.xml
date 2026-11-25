@@ -326,7 +326,7 @@
     <string name="action_ok">OK</string>
     <string name="queue_title">Waiting to send</string>
     <string name="queue_empty">Everything has been sent.</string>
-    <string name="queue_open">Waiting to send (%1$d)</string>
+    <string name="queue_open_label">Waiting to send</string>
     <string name="queue_waiting">Waiting for a connection. It will be sent as soon as there is one.</string>
     <string name="queue_sending">Sending…</string>
     <string name="queue_kind_item">Item</string>
@@ -561,8 +561,8 @@
     <string name="swipe_archive">Archive</string>
     <string name="settings_swipe">Swipe actions</string>
     <string name="settings_swipe_hint">Swipe a task in a list. The toast that follows has Undo. TalkBack lists the same actions on each row.</string>
-    <string name="settings_swipe_right">Swipe right: %1$s</string>
-    <string name="settings_swipe_left">Swipe left: %1$s</string>
+    <string name="settings_swipe_right_label">Swipe right</string>
+    <string name="settings_swipe_left_label">Swipe left</string>
     <string name="shortcut_today">Today</string>
     <string name="shortcut_inbox">Inbox</string>
     <string name="shortcut_search">Search</string>

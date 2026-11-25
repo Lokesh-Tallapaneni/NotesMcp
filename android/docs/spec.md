@@ -529,6 +529,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Floating + button opens a bottom sheet: title, optional notes, Task / Note switch, project, "Recognised 3 things" chips for dates, `#tags` and `!priority` that can be undone with a tap. **Works offline** (queued). Opened also by the share sheet and the app shortcut.
 
 ### 9.18 Settings
+- Choices are left-aligned rows with the current value and a chevron ("Swipe right   Complete  >", "Waiting to send   2  >"), the whole row a 48 dp target (`ValueRow`, plan B3). Sign out is the last thing in the scrolling page, never pinned over it.
 - **Account:** server URL, key prefix and label, scope, kind (person / agent / "not reported"), server time zone, connection state, Sign out, Change server. Scope and kind come from 5.1 steps 3–4.
 - **Sync:** last sync times, "Waiting to send (N)" queue screen, Refresh now, Clear saved data.
 - **Appearance:** theme (System / Light / Dark), text size follows system.

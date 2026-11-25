@@ -38,6 +38,7 @@ import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
+import app.notesmcp.android.ui.designsystem.components.ValueRow
 import app.notesmcp.android.ui.designsystem.components.label
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
@@ -104,7 +105,7 @@ fun SettingsScreen(
             state.timezoneMismatch?.let {
                 Banner(stringResource(R.string.settings_timezone_notice, it.server, it.device))
             }
-            AppButton(stringResource(R.string.queue_open, state.pendingCount), onOpenQueue)
+            ValueRow(stringResource(R.string.queue_open_label), onOpenQueue, value = state.pendingCount.toString())
             if (local != null) PhonePanel(local, onLocal, remindersDenied)
             if (state.account?.canWrite == false) {
                 Banner(stringResource(R.string.quick_add_view_only))
@@ -195,32 +196,22 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
                 enabled = state.wallpaperAvailable,
                 onChange = { onEvent(LocalSettingsEvent.SetWallpaperColors(it)) }
             )
-            AppButton(
-                stringResource(R.string.settings_add_widget),
-                { onEvent(LocalSettingsEvent.AddWidget) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
+            ValueRow(stringResource(R.string.settings_add_widget), { onEvent(LocalSettingsEvent.AddWidget) })
             AppText(stringResource(R.string.settings_swipe), style = AppTheme.type.bodyStrong)
             AppText(
                 stringResource(R.string.settings_swipe_hint),
                 style = AppTheme.type.secondary,
                 color = AppTheme.colors.ink3
             )
-            AppButton(
-                stringResource(R.string.settings_swipe_right, state.swipeStart.label()),
+            ValueRow(
+                stringResource(R.string.settings_swipe_right_label),
                 { onEvent(LocalSettingsEvent.CycleSwipeStart) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
+                value = state.swipeStart.label()
             )
-            AppButton(
-                stringResource(R.string.settings_swipe_left, state.swipeEnd.label()),
+            ValueRow(
+                stringResource(R.string.settings_swipe_left_label),
                 { onEvent(LocalSettingsEvent.CycleSwipeEnd) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
+                value = state.swipeEnd.label()
             )
         }
     }

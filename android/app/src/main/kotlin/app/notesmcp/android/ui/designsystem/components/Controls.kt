@@ -37,6 +37,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Radii
@@ -274,5 +275,24 @@ fun LabeledRow(label: String, modifier: Modifier = Modifier, trailing: @Composab
     ) {
         AppText(label, modifier = Modifier.weight(1f))
         trailing()
+    }
+}
+
+/**
+ * A settings row: label on the left, the current value and a chevron on the right, the whole row one 48 dp target.
+ * Reads as something to tap, unlike centred text in a box.
+ */
+@Composable
+fun ValueRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, value: String? = null) {
+    TouchTarget(onClick, modifier.fillMaxWidth(), role = Role.Button) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppText(label, modifier = Modifier.weight(1f))
+            if (value != null) AppText(value, color = AppTheme.colors.ink3, maxLines = 1)
+            AppIcon(R.drawable.ic_chevron_right, tint = AppTheme.colors.ink3)
+        }
     }
 }
