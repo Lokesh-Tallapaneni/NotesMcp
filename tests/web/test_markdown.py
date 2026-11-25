@@ -210,3 +210,11 @@ def test_the_prose_style_keeps_long_words_and_wide_tables_inside_the_column() ->
     table = re.search(r"\n\.md table \{([^}]*)\}", css)
     assert md and "overflow-wrap: anywhere" in md.group(1)
     assert table and "overflow-x: auto" in table.group(1)
+
+
+def test_an_unmatched_wiki_link_is_styled_as_the_element_the_renderer_draws() -> None:
+    out = render_markdown("see [[No such page]]", {})
+    assert '<span class="wikilink unresolved"' in out
+    css = (_WEB / "static" / "ds.css").read_text(encoding="utf-8")
+    rule = re.search(r"\n\.md \.wikilink\.unresolved \{([^}]*)\}", css)
+    assert rule and "dashed" in rule.group(1) and "var(--wait)" in rule.group(1)

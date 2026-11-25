@@ -401,9 +401,12 @@ button.link {
 .md a {
   text-underline-offset: 3px;
 }
-.md a.unresolved {
+/* [[Title]] with no match is a "create it" button drawn as a span; it must not read as plain text. */
+.md .wikilink.unresolved {
   color: var(--wait);
-  text-decoration-style: dashed;
+  text-decoration: underline dashed;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 .md code {
   font-family: var(--font-mono);
