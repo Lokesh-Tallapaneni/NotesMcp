@@ -69,7 +69,7 @@
   function render() {
     var it = v.item, r = v.relationships, local = v.source === "local";
     document.title = it.title + " · NotesMCP";
-    $("title").value = it.title; $("title").disabled = !local;
+    $("title").value = it.title; $("title").disabled = !local; fitTitle();
     $("title-h").textContent = it.title;
     syncNote(v);
     remoteFiles(v);
@@ -185,6 +185,15 @@
     });
   }
 
+  /* The title wraps instead of clipping: the box grows with its text. */
+  function fitTitle() {
+    var el = $("title");
+    el.style.height = "auto";
+    el.style.height = el.scrollHeight + 2 + "px";
+  }
+  $("title").addEventListener("input", fitTitle);
+  $("title").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
+  window.addEventListener("resize", fitTitle);
   $("title").addEventListener("change", function () {
     var t = this.value.trim();
     if (!t) { $("err").textContent = "Title cannot be empty."; this.value = v.item.title; return; }

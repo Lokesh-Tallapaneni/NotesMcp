@@ -11,6 +11,7 @@
 .titlebar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .titlebar .st{width:22px;height:22px}
 body.v3 .title-in{flex:1;min-width:0;font:600 28px/36px var(--font-ui);border:1px solid transparent;border-radius:var(--r-ctl);background:transparent;padding:2px 6px;margin-left:-6px;color:var(--ink)}
+.title-in{resize:none;overflow:hidden;display:block;overflow-wrap:anywhere;white-space:pre-wrap}
 .title-in:hover{border-color:var(--line)}
 .title-in:focus{border-color:var(--line-ctl);background:var(--surface);outline:none}
 body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-mono);padding:12px;border:1px solid var(--line-ctl);border-radius:var(--r-ctl);background:var(--surface)}
@@ -75,7 +76,7 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
 <div class="cols" data-item="{{ item_id }}" id="page" style="margin-top:0">
   <article class="doc" aria-labelledby="title-h">
     <h1 class="sr-only" id="title-h"></h1>
-    <div class="titlebar"><span id="title-st"></span><input class="title-in" id="title" dir="auto" aria-label="Title" autocomplete="off" disabled></div>
+    <div class="titlebar"><span id="title-st"></span><textarea class="title-in" id="title" dir="auto" rows="1" aria-label="Title" autocomplete="off" spellcheck="true" disabled></textarea></div>
     <div id="archived-note" class="note-banner" role="status" hidden></div>
     <div id="sync-note" class="note-banner warn" role="status" hidden></div>
     <section id="no-access" class="panel" hidden style="padding:16px;margin:0 0 16px" aria-labelledby="na-h"></section>
