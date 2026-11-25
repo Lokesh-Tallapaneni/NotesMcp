@@ -669,3 +669,20 @@ def test_a_project_page_shows_its_path_sub_projects_and_add_above_the_list() -> 
     assert page.index('id="add-task"') < page.index('<div id="tasks">')
     assert 'id="crumbs"' in page and 'id="sub-sec" hidden' in page
     assert "NM.projectTree(" in script and '$("sub-sec").hidden = !kids.length' in script
+
+
+def test_search_snippets_drop_link_targets_and_table_rules() -> None:
+    script = (DS.parent / "misc.js").read_text(encoding="utf-8")
+    body = script[script.index("function unlinked(s)") :]
+    body = body[: body.index("\n  }")]
+    out = subprocess.run(
+        ["node", "-e", body + "}; process.stdout.write(unlinked(process.argv[1]))", SNIPPET],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout
+    assert out == "[PLA-1] fix Step Cmd 1 [kubectl] get"
+
+
+SNIPPET = "[PLA-1](https://tracker.example.com/PLA-1) **fix** | Step | Cmd | |---|---| | 1 | `[kubectl]` get"
