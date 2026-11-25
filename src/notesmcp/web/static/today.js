@@ -125,6 +125,41 @@
     render(lastData);
   });
 
+  /* --- close the day: what got done, what slipped, what is set for tomorrow --- */
+  var closeData = null;
+  function listOf(title, rows, empty) {
+    return '<h3 class="h3" style="margin:12px 0 4px">' + NM.esc(title) + " <span class=\"meta\">" + rows.length + "</span></h3>" + (rows.length ? '<ul class="plain" style="margin:0;padding-left:18px">' + rows.map(function (r) { return '<li><a class="link" href="/item/' + encodeURIComponent(r.id) + '">' + NM.esc(r.title) + "</a></li>"; }).join("") + "</ul>" : '<p class="meta" style="margin:0">' + NM.esc(empty) + "</p>");
+  }
+  function openCloseDay() {
+    var dlg = $("close-dialog");
+    $("close-body").innerHTML = '<div class="skeleton" style="width:60%"></div>';
+    $("close-slip").hidden = true;
+    if (!dlg.open) dlg.showModal();
+    return NM.api("/api/v1/today/close").then(function (c) {
+      closeData = c;
+      $("close-body").innerHTML = listOf("Done today", c.done, "Nothing finished yet.") + listOf("Still open from today", c.slipped, "Nothing slipped.") + listOf("Set for tomorrow", c.tomorrow, "Nothing planned for tomorrow.");
+      $("close-slip").hidden = !c.slipped.some(function (r) { return !r.deadline; });
+    }).catch(function (e) { $("close-body").innerHTML = '<p class="due-over" role="alert">Could not load: ' + NM.esc(e.message) + "</p>"; });
+  }
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("#close-day")) { openCloseDay(); return; }
+    if (e.target.closest("#close-done")) { $("close-dialog").close(); return; }
+    var slip = e.target.closest("#close-slip");
+    if (!slip || !closeData) return;
+    var ids = closeData.slipped.filter(function (r) { return !r.deadline; }).map(function (r) { return r.id; });
+    slip.disabled = true;
+    NM.eachLimited(ids, function (id) { return NM.api("/api/v1/items/" + id + "/plan", { body: { day: "tomorrow" } }); }).then(function (res) {
+      slip.disabled = false;
+      var moved = res.ok.length;
+      NM.toast("Planned " + moved + (moved === 1 ? " task" : " tasks") + " for tomorrow" + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), moved ? function () {
+        NM.eachLimited(ids, function (id) { return NM.api("/api/v1/items/" + id + "/plan", { body: { day: "none" } }); }).then(load);
+      } : null);
+      $("close-dialog").close();
+      return load();
+    }).catch(function (err) { slip.disabled = false; NM.reportError(err, null); });
+  });
+  document.addEventListener("toggle", function (e) { if (e.target.id === "more-today" && e.target.open && lastData) render(lastData); }, true);
+
   function load() {
     return NM.api("/api/v1/today/view").then(render).catch(function (e) {
       $("act").innerHTML = '<div class="empty due-over" role="alert">Could not load Today: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';

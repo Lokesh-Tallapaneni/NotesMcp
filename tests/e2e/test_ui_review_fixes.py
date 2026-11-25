@@ -67,6 +67,8 @@ def _chart_scales(base: str) -> dict[str, float]:
             for width in (1280, 390):
                 page = browser.new_context(viewport={"width": width, "height": 844}).new_page()
                 page.goto(f"{base}/{path}")
+                if path == "today":
+                    page.locator("#more-today summary").click()
                 page.locator("svg.chart").first.wait_for()
                 page.wait_for_timeout(300)
                 out[f"{path}@{width}"] = page.evaluate(

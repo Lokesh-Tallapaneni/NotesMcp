@@ -23,7 +23,7 @@
 <div class="cols" id="today-cols">
   <div>
     <section aria-labelledby="h-act">
-      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-act">Act now</h2><span class="meta" id="act-n"></span></div>
+      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-act">Act now</h2><span style="display:flex;gap:12px;align-items:center"><span class="meta" id="act-n"></span><button type="button" class="btn quiet" id="close-day">Close the day</button></span></div>
       <div id="act" style="min-height:220px"><div class="skeleton" style="margin:16px 0;width:70%"></div></div>
     </section>
 
@@ -46,6 +46,8 @@
       <div id="week" style="min-height:96px"></div>
     </section>
 
+    <details class="fold" id="more-today" style="margin-top:24px">
+    <summary class="h2" style="cursor:pointer">Projects and the 14-day chart</summary>
     <section class="section" aria-labelledby="h-proj">
       <div class="section-head"><h2 class="h2" id="h-proj">Open work by project</h2><span class="meta" id="proj-n"></span></div>
       <div id="proj" style="overflow-x:auto;min-height:150px"></div>
@@ -57,6 +59,7 @@
         <div class="legend meta"><span><i class="sw" style="background:var(--line-strong)"></i>Created <b id="lg-c"></b></span><span><i class="sw" style="background:var(--ink)"></i>Done <b id="lg-d"></b></span></div></div>
       <div id="chart" style="padding-top:12px;min-height:180px"></div>
     </section>
+    </details>
   </div>
 
   <aside aria-label="Summary">
@@ -78,5 +81,13 @@
     </section>
   </aside>
 </div>
+<dialog id="close-dialog" aria-labelledby="h-close" style="max-width:560px;width:calc(100% - 32px)">
+  <h2 class="h2" id="h-close" style="margin-top:0">Close the day</h2>
+  <div id="close-body" aria-live="polite"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+    <button type="button" class="btn" id="close-slip" hidden>Move planned tasks to tomorrow</button>
+    <button type="button" class="btn primary" id="close-done">Done for today</button>
+  </div>
+</dialog>
 {% endblock %}
 {% block scripts %}<script src="/static/today.js?v={{ asset_v }}"></script>{% endblock %}

@@ -17,6 +17,53 @@ from notesmcp.services._shared import (
 )
 
 
+async def close_the_day(agg: AggregatorService) -> dict[str, Any]:
+    """What the day came to: finished today, still open from today, and what is set for tomorrow."""
+    day = agg.local_day
+    today = day.today()
+    start = day.start_of(today)
+    tomorrow_start = day.start_of(today + timedelta(days=1))
+    after_tomorrow = day.start_of(today + timedelta(days=2))
+    finished = await agg.cache.find_item_rows(
+        is_task=True, done=True, done_after=start, limit=NO_LIMIT, order_by="updated", order="desc"
+    )
+    open_rows = await agg.cache.find_item_rows(
+        is_task=True, done=False, limit=NO_LIMIT, order_by="due", order="asc"
+    )
+    plans = await agg.cache.get_plans()
+
+    def brief(row: dict[str, Any]) -> dict[str, Any]:
+        return {"id": str(row["id"]), "title": row["title"], "due_at": row["due_at"]}
+
+    def due_in(row: dict[str, Any], lo: datetime, hi: datetime) -> bool:
+        due = parse_time(row["due_at"])
+        return due is not None and lo <= due < hi
+
+    def planned_for(row: dict[str, Any], iso: str) -> bool:
+        return plans.get(str(row["id"]), {}).get("day") == iso
+
+    today_iso = today.isoformat()
+    tomorrow_iso = (today + timedelta(days=1)).isoformat()
+    beginning = datetime.min.replace(tzinfo=start.tzinfo)
+    slipped = [
+        {**brief(r), "deadline": due_in(r, beginning, tomorrow_start)}
+        for r in open_rows
+        if due_in(r, beginning, tomorrow_start)
+        or (str(r["id"]) in plans and str(plans[str(r["id"])]["day"]) <= today_iso)
+    ]
+    coming = [
+        brief(r)
+        for r in open_rows
+        if due_in(r, tomorrow_start, after_tomorrow) or planned_for(r, tomorrow_iso)
+    ]
+    return {
+        "date": today_iso,
+        "done": [brief(r) for r in finished],
+        "slipped": slipped,
+        "tomorrow": coming,
+    }
+
+
 async def today_view(agg: AggregatorService) -> dict[str, Any]:
     """Everything the Today page shows, in one call."""
     day = agg.local_day

@@ -21,4 +21,10 @@ async def api_today_view(agg: _Agg) -> dict[str, Any]:
     return await today_service.today_view(agg)
 
 
+@router.get("/close")
+async def api_close_the_day(agg: _Agg) -> dict[str, Any]:
+    """The end-of-day summary: done today, still open from today, and set for tomorrow."""
+    return await today_service.close_the_day(agg)
+
+
 __all__ = ["router"]

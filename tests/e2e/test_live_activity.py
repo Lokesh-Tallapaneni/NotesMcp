@@ -464,6 +464,7 @@ def _today_table_fit(seeded: Seeded) -> dict[str, object]:
         for name, width in (("phone", 390), ("desktop", 1280)):
             page = browser.new_context(viewport={"width": width, "height": 844}).new_page()
             page.goto(f"{seeded.base_url}/today")
+            page.locator("#more-today summary").click()
             page.locator("#proj table").wait_for()
             box = page.locator("#proj table").bounding_box()
             assert box is not None
