@@ -74,6 +74,11 @@ These apply to every page and screen and to the Android app (`D:\dev\notesmcp-an
 - **Phone navigation** is Today, Inbox, Tasks, Notes + Menu on both surfaces; Search is a header icon, Upcoming and Map live in Menu.
 - **Highlight must be visible.** Hover and selection tint at least 1.3:1 against the surface; the J/K cursor row has a visible bar; every `:hover` rule sits inside `@media (hover: hover)`.
 - **Targets and sizes:** at least 24x24 CSS px (48 dp on Android) including checkboxes, toggles and remove buttons (enlarge the hit area, not the drawn size); selects share one height token; motion uses `--t-*` tokens, never `transition: all`.
+- **Repeated events collapse.** More than three identical events in a row are one line ("6 items created", `NM.groupRepeats`); never group changes that can still be undone.
+- **Destructive actions confirm and name the count** ("delete 5 items for good?"). A permanent delete is never one tap.
+- **A lasting status is a slim one-line chip** (offline, syncing), not a full-width block, and it must not push the page title.
+- **Read-only settings look like information**, never like a selectable control.
+- **Toasts:** web toasts stack up to three because each Undo targets its own item; Android shows one at a time, so the + button must never sit over a toast.
 - **Same event, same words on both surfaces.** When you add or change user-visible wording, change the web helper and the Android string in the same piece of work.
 
 These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_shell_declutter.py` and `tests/web/test_ds_helpers.py` (Node harness); extend those tests when adding a rule, do not just edit this list.
