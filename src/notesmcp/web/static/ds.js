@@ -1092,9 +1092,10 @@
     var list = document.getElementById("palette-list");
     var preview = document.getElementById("palette-preview");
     var items = [], active = 0, timer = null, seq = 0, views = {}, infos = {};
-    var GROUPS = { top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
+    var ctx = { ids: [] }, ctxView = null, mode = null;
+    var GROUPS = { more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
     function ordered(list) {
-      var order = ["run", "top", "item", "note", "scope", "project", "tag", "source", "person", "command"];
+      var order = ["action", "choice", "run", "top", "item", "note", "more", "scope", "project", "tag", "source", "person", "command"];
       return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
     }
     function showPreview(it) {
@@ -1135,6 +1136,14 @@
     }
     function query() {
       var mine = ++seq;
+      if (mode) {
+        mode.choices(input.value).then(function (choices) {
+          if (mine !== seq) return;
+          items = choices.map(function (c) { return { kind: "choice", group: "choice", label: c.label, sub: c.sub, value: c.value, href: "#" }; });
+          active = 0; paint();
+        }).catch(function () { items = []; paint(); });
+        return;
+      }
       NM.api("/api/v1/palette?q=" + encodeURIComponent(input.value)).then(function (d) {
         if (mine !== seq) return;
         var found = d.items, firstHit = -1;
@@ -1142,12 +1151,27 @@
           for (var k = 0; k < found.length; k++) { if (found[k].kind === "item" || found[k].kind === "note") { firstHit = k; break; } }
           if (firstHit !== -1) found[firstHit] = Object.assign({}, found[firstHit], { top: true });
         }
-        items = ordered(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; })); active = 0; paint();
+        var acts = NM.paletteActions ? NM.paletteActions.entries(ctx, ctxView, input.value) : [];
+        items = ordered(acts.concat(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; }))); active = 0; paint();
         var ids = items.filter(function (x) { return x.kind === "item" && x.id; }).map(function (x) { return x.id; });
         if (ids.length) NM.statuses(ids).then(function (found2) { if (mine === seq) { infos = found2; paint(); } });
       }).catch(function () { items = []; paint(); });
     }
-    function open() { input.value = ""; dlg.showModal(); query(); input.focus(); }
+    function open() {
+      input.value = ""; mode = null; input.placeholder = PLACEHOLDER;
+      ctx = NM.paletteActions ? NM.paletteActions.context() : { ids: [] }; ctxView = null;
+      // With one item in scope, its view decides whether to offer Complete or Reopen, Pin or Unpin.
+      if (ctx.ids.length === 1) {
+        var asked = ctx.ids[0];
+        Promise.all([NM.api("/api/v1/items/" + asked + "/view"), NM.api("/api/v1/pins")]).then(function (r) {
+          if (ctx.ids[0] !== asked) return;
+          ctxView = Object.assign({}, r[0], { pinned: r[1].ids.indexOf(asked) !== -1 });
+          if (!mode) query();
+        }).catch(function () { /* the actions still show, without the state-specific wording */ });
+      }
+      dlg.showModal(); query(); input.focus();
+    }
+    var ui = { close: function () { dlg.close(); }, mode: function (spec) { mode = spec; input.value = ""; input.placeholder = spec.placeholder; input.focus(); query(); } };
     function runCommand(id) {
       dlg.close();
       if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
@@ -1157,10 +1181,13 @@
     }
     function go(i, newTab) {
       if (!items[i]) return;
+      if (items[i].kind === "choice") { if (mode) mode.apply(items[i].value); return; }
+      if (items[i].paletteAction) { NM.paletteActions.run(items[i].paletteAction, ctx, ui); return; }
       if (items[i].action) { runCommand(items[i].action); return; }
       if (newTab) window.open(items[i].href, "_blank", "noopener");
       else location.href = items[i].href;
     }
+    var PLACEHOLDER = input.getAttribute("placeholder") || "";
     var btn = document.getElementById("search-jump");
     if (btn) btn.addEventListener("click", function (e) { e.preventDefault(); open(); });
     document.addEventListener("keydown", function (e) {
@@ -1171,6 +1198,7 @@
       if (e.key === "ArrowDown") { e.preventDefault(); active = Math.min(items.length - 1, active + 1); paint(); }
       else if (e.key === "ArrowUp") { e.preventDefault(); active = Math.max(0, active - 1); paint(); }
       else if (e.key === "Enter") { e.preventDefault(); go(active, e.ctrlKey || e.metaKey); }
+      else if (e.key === "Backspace" && mode && !input.value) { mode = null; input.placeholder = PLACEHOLDER; query(); }
     });
     list.addEventListener("click", function (e) { var li = e.target.closest("[data-i]"); if (li) go(parseInt(li.getAttribute("data-i"), 10)); });
     dlg.addEventListener("click", function (e) { if (e.target === dlg) dlg.close(); });
@@ -1287,11 +1315,26 @@
     if (!navigator.onLine) { show(true); NM.setWritesPaused(true); }
   }
 
+  /* The third phone tab is Upcoming unless the person pinned Tasks, Notes or Map (Settings > Appearance). */
+  NM.PHONE_TABS = [["/upcoming", "Upcoming", "upcoming"], ["/tasks", "Tasks", "tasks"], ["/notes", "Notes", "notes"], ["/map", "Map", "map"]];
+  NM.phoneTab = function () {
+    try { var href = localStorage.getItem("nm_phone_tab"); return NM.PHONE_TABS.filter(function (t) { return t[0] === href; })[0] || NM.PHONE_TABS[0]; } catch (e) { return NM.PHONE_TABS[0]; }
+  };
+  function applyPhoneTab() {
+    var slot = document.getElementById("tab-pin"), choice = NM.phoneTab();
+    if (!slot || choice[0] === "/upcoming") return;
+    var link = slot.querySelector("a"), icon = document.querySelector('.nav-link[href="' + choice[0] + '"] svg');
+    if (!link) return;
+    link.setAttribute("href", choice[0]);
+    link.querySelector("span").textContent = choice[1];
+    if (icon) link.querySelector("svg").outerHTML = icon.outerHTML;
+    if (window.location.pathname.indexOf(choice[0]) === 0) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
+  }
   /* --- theme + mobile menu ---------------------------------------------------------------- */
   function wireChrome() {
     var side = document.getElementById("side");
     var scrim = document.getElementById("scrim");
-    var menu = document.getElementById("menu-btn");
+    var menu = document.getElementById("tab-menu") || document.getElementById("menu-btn");
     var narrow = window.matchMedia ? window.matchMedia("(max-width: 860px)") : { matches: false };
     // A closed off-canvas menu is not reachable: it would otherwise add many invisible Tab stops.
     function syncInert() {
@@ -1310,6 +1353,7 @@
       }
     }
     syncInert();
+    applyPhoneTab();
     if (narrow.addEventListener) narrow.addEventListener("change", syncInert);
     if (menu) {
       menu.addEventListener("click", function () {

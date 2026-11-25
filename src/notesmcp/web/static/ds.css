@@ -1130,7 +1130,8 @@ bdi {
     background: var(--surface);
     border-top: 1px solid var(--line);
   }
-  .tabbar a {
+  .tabbar a,
+  .tabbar .tab-menu {
     position: relative;
     flex: 1;
     display: flex;
@@ -1142,6 +1143,14 @@ bdi {
     font-size: 12px;
     color: var(--ink-2);
     text-decoration: none;
+  }
+  .tabbar .tab-menu {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
   }
   .tabbar a[aria-current="page"] {
     color: var(--ink);
@@ -1365,8 +1374,15 @@ dialog[open] {
 }
 
 @media (max-width: 600px) {
-  #act [data-act] {
+  /* The circle completes the task; Snooze is on the item page on a phone. */
+  #act .row-actions {
     display: none;
+  }
+}
+@media (hover: none) {
+  .status-btn {
+    min-width: 36px;
+    min-height: 36px;
   }
 }
 

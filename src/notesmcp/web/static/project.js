@@ -13,9 +13,10 @@
   function line(t, detail) {
     return '<div class="row" style="min-height:48px">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
   }
-  function burnup(points) {
-    var W = 520, H = 200, left = 34, base = H - 28, top = 14, max = Math.max.apply(null, points.map(function (p) { return p.scope; }).concat([1]));
-    var x = function (i) { return left + i * ((W - left - 12) / Math.max(points.length - 1, 1)); }, y = function (v) { return base - v / max * (base - top); };
+  function burnup(points, width) {
+    // Drawn at the real width, so text keeps the type scale instead of scaling with the SVG; the right pad keeps the last date inside.
+    var W = width || 520, H = 200, left = 34, base = H - 28, top = 14, max = Math.max.apply(null, points.map(function (p) { return p.scope; }).concat([1]));
+    var x = function (i) { return left + i * ((W - left - 30) / Math.max(points.length - 1, 1)); }, y = function (v) { return base - v / max * (base - top); };
     var line = function (key, color, dash) { return '<polyline fill="none" stroke="' + color + '" stroke-width="2"' + (dash ? ' stroke-dasharray="5 4"' : "") + ' points="' + points.map(function (p, i) { return x(i) + "," + y(p[key]); }).join(" ") + '"/>'; };
     var labels = points.map(function (p, i) { return '<text x="' + x(i) + '" y="' + (H - 8) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + NM.esc(new Date(p.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })) + "</text>"; }).join("");
     var last = points[points.length - 1];
@@ -30,7 +31,7 @@
     $("sub").textContent = c.total + " task" + (c.total === 1 ? "" : "s") + (d.target_at ? " · target " + NM.day(d.target_at) : "") + (d.project.archived ? " · archived" : "");
     $("set-target").textContent = d.target_at ? "Change target" : "Set target";
     $("tiles").innerHTML = tile("Done", c.done, "of " + c.total) + tile("Overdue", c.overdue, "", c.overdue ? "due-over" : "") + tile("Waiting", c.waiting, "", c.waiting ? "due-wait" : "") + tile("Open", c.total - c.done, "") + tile("Days to target", d.days_to_target === null ? "—" : d.days_to_target, d.days_to_target !== null && d.days_to_target < 0 ? "past" : "", d.days_to_target !== null && d.days_to_target < 0 ? "due-over" : "");
-    $("burn").innerHTML = burnup(d.burnup);
+    NM.fitChart($("burn"), function (width) { return burnup(d.burnup, width); });
     $("updates").innerHTML = d.updates.length ? d.updates.map(function (u) {
       var mine = u.author === "web" || u.author === "local";
       var h = u.health ? ' <span class="pill ' + HEALTH[u.health][1] + '">' + HEALTH[u.health][0] + "</span>" : "";
@@ -70,6 +71,20 @@
     NM.api("/api/v1/projects/" + encodeURIComponent(pid) + "/updates", { body: { body: body, health: health } }).then(function () { dlg.close(); NM.toast("Update posted"); return load(); }).catch(function (err) { $("ud-err").textContent = err.message; }).then(function () { $("ud-send").disabled = false; });
   });
   load();
+  /* "+ Add task": the same capture parser as everywhere, with the project already chosen. */
+  var capture = NM.quickAdd.session();
+  $("add-task").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var input = $("add-task-input"), form = this;
+    if (capture.busy() || !input.value.trim()) return;
+    $("add-task-err").textContent = "";
+    NM.quickAdd.busyUi(form, input, true);
+    capture.submit(input.value, { projectId: pid, isTask: true }).then(function (item) {
+      input.value = "";
+      NM.toast('Added "' + item.title + '"', function () { return NM.itemActions.run("archive", [item.id]).then(function () { return load(); }); });
+      return load();
+    }).catch(function (err) { $("add-task-err").textContent = err.message; }).then(function () { NM.quickAdd.busyUi(form, input, false); input.focus(); });
+  });
   var refresh = NM.live(load, 60000);
   document.addEventListener("nm:changed", refresh);
 })();

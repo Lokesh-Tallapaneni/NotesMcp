@@ -498,7 +498,7 @@ def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         phone = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
-        phone.goto(f"{seeded.base_url}/tasks")
+        phone.goto(f"{seeded.base_url}/upcoming")
         phone.locator(".tabbar").wait_for()
         out["tabs"] = phone.locator(".tabbar a span:not(.count)").all_inner_texts()
         out["current"] = phone.locator(".tabbar a[aria-current=page]").inner_text().split("\n")[0]
@@ -506,10 +506,14 @@ def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
         phone.locator(".fab").click()
         out["quick_add"] = phone.get_by_role("dialog").first.is_visible()
         phone.keyboard.press("Escape")
+        phone.get_by_role("button", name="Menu").click()
+        out["menu_opens"] = phone.locator("#side.open").count() == 1
+        out["menu_review_badge"] = phone.locator("#tab-menu .count").inner_text()
+        phone.keyboard.press("Escape")
         phone.get_by_role("navigation", name="Quick navigation").get_by_role(
-            "link", name="Review"
+            "link", name="Inbox"
         ).click()
-        phone.wait_for_url("**/review")
+        phone.wait_for_url("**/inbox")
         out["after_nav"] = phone.url.rsplit("/", 1)[-1]
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         desktop.goto(f"{seeded.base_url}/tasks")
@@ -521,10 +525,15 @@ def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
 
 
 async def test_phones_get_a_tab_bar_and_add_button_desktops_do_not(seeded: Seeded) -> None:
+    from notesmcp.security.scope import Actor, acting_as
+
+    with acting_as(Actor(prefix="nmk_t", label="tab-agent", scope="write")):
+        await seeded.svc.add_item(title="Agent made this", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_chrome(seeded))
-    assert out["tabs"] == ["Today", "Inbox", "Review", "Tasks", "Notes"]
-    assert out["current"] == "Tasks" and out["fab"] is True and out["quick_add"] is True
-    assert out["after_nav"] == "review"
+    assert out["tabs"] == ["Today", "Inbox", "Upcoming", "Search"]
+    assert out["current"] == "Upcoming" and out["fab"] is True and out["quick_add"] is True
+    assert out["menu_opens"] is True and out["menu_review_badge"] == "1"
+    assert out["after_nav"] == "inbox"
     assert out["desktop_tabbar"] is False and out["desktop_fab"] is False
 
 
@@ -2226,12 +2235,9 @@ def _mobile_today(seeded: Seeded) -> dict[str, object]:
         )
         phone.goto(f"{base}/today")
         phone.locator("#act .row").first.wait_for()
-        menu = phone.get_by_role("button", name="Menu").bounding_box()
-        title = phone.locator("h1").bounding_box()
-        assert menu and title
-        out["menu_beside_title"] = menu["y"] < title["y"] + title["height"]
         out["capture_hidden"] = phone.locator("#capture").is_hidden()
-        out["row_buttons_hidden"] = phone.locator("#act [data-act]").first.is_hidden()
+        out["row_buttons_hidden"] = phone.locator("#act [data-act=snooze]").first.is_hidden()
+        out["circle_visible"] = phone.locator("#act [data-act=done]").first.is_visible()
         out["tabbar"] = phone.locator(".tabbar").is_visible()
         desktop = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         desktop.goto(f"{base}/today")
@@ -2245,9 +2251,9 @@ def _mobile_today(seeded: Seeded) -> dict[str, object]:
 async def test_mobile_today_has_a_compact_header_and_plain_rows(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_today(seeded))
     assert out == {
-        "menu_beside_title": True,
         "capture_hidden": True,
         "row_buttons_hidden": True,
+        "circle_visible": True,
         "tabbar": True,
         "desktop_capture": True,
         "desktop_buttons": True,

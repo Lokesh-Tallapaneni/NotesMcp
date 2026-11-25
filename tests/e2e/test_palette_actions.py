@@ -1,0 +1,161 @@
+# ruff: noqa: E501, F811
+"""E8 in a browser: Ctrl+K runs actions on the item in view; + Add task on a project; chart text; pinned phone tab (design E08)."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
+
+pytestmark = pytest.mark.e2e
+
+
+def _palette_flow(seeded: Seeded, item_id: str, project_name: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        expect(page.locator("#title")).to_have_value("Palette target")
+        page.keyboard.press("Control+k")
+        expect(page.locator("#palette-list .pal-group", has_text="Actions")).to_be_visible()
+        out["actions"] = [
+            r.inner_text().split("\n")[0] for r in page.locator("#palette-list .pal-row").all()
+        ][:9]
+        # a typed fragment narrows the actions
+        page.locator("#palette-input").fill("mov")
+        expect(page.locator("#palette-list .pal-row", has_text="Move to project")).to_be_visible()
+        # Move to project: second question inside the palette
+        page.locator("#palette-list .pal-row", has_text="Move to project").first.click()
+        expect(page.locator("#palette-input")).to_have_attribute(
+            "placeholder", "Move to which project?"
+        )
+        page.locator("#palette-input").fill(project_name[:4])
+        page.locator("#palette-list .pal-row", has_text=project_name).first.click()
+        expect(page.locator(".toast.show", has_text="Moved 1 item")).to_be_visible()
+        expect(page.locator("#meta")).to_contain_text(project_name)
+        # Add tag
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("tag")
+        page.locator("#palette-list .pal-row", has_text="Add tag").first.click()
+        page.locator("#palette-input").fill("urgent-ish")
+        page.locator("#palette-list .pal-row", has_text="urgent-ish").first.click()
+        expect(page.locator("#tags")).to_contain_text("#urgent-ish")
+        # Complete, then the same palette offers Reopen
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("complete")
+        page.locator("#palette-list .pal-row", has_text="Complete").first.click()
+        expect(page.locator(".toast.show", has_text="Completed")).to_be_visible()
+        expect(page.get_by_role("button", name="Reopen")).to_be_visible()
+        page.keyboard.press("Control+k")
+        expect(page.locator("#palette-list .pal-row", has_text="Reopen")).to_be_visible()
+        out["after_done"] = [
+            r.inner_text().split("\n")[0] for r in page.locator("#palette-list .pal-row").all()
+        ][:3]
+        # typing words that are not actions still offers the Search page
+        page.locator("#palette-input").fill("zzz nothing")
+        expect(page.locator("#palette-list .pal-row", has_text="See all results")).to_be_visible()
+        out["see_all"] = (
+            page.locator("#palette-list .pal-row", has_text="See all results")
+            .first.inner_text()
+            .split("\n")[0]
+        )
+        browser.close()
+    return out
+
+
+async def test_s01_palette_runs_actions_on_the_item_in_view(seeded: Seeded) -> None:
+    project = await seeded.svc.create_project("Launch plan")
+    item = await seeded.svc.add_item(title="Palette target", is_task=True)
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _palette_flow(seeded, str(item.id), project.name)
+    )
+    assert out["actions"][:3] == ["Complete", "Snooze…", "Move to project…"]
+    assert "Copy link" in out["actions"] and "Archive" in out["actions"]
+    assert out["after_done"][0] == "Reopen"
+    assert out["see_all"].startswith("See all results for")
+
+
+def _tasks_selection(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/tasks")
+        page.wait_for_selector(".task[data-id]")
+        rows = page.locator(".task[data-id] input[type=checkbox]")
+        rows.nth(0).check()
+        rows.nth(1).check()
+        page.keyboard.press("Control+k")
+        row = page.locator("#palette-list .pal-row", has_text="2 selected").filter(has_text="Archive")
+        expect(row).to_be_visible()
+        out["scope"] = row.first.inner_text()
+        out["no_copy_link"] = page.locator("#palette-list .pal-row", has_text="Copy link").count()
+        row.first.click()
+        expect(page.locator(".toast.show", has_text="Archived 2 tasks")).to_be_visible()
+        browser.close()
+    return out
+
+
+async def test_s02_palette_acts_on_the_selected_rows(seeded: Seeded) -> None:
+    for t in ("Sel A", "Sel B", "Sel C"):
+        await seeded.svc.add_item(title=t, is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _tasks_selection(seeded))
+    assert "2 selected" in out["scope"] and out["no_copy_link"] == 0
+
+
+def _project_page(seeded: Seeded, project_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
+        page.goto(f"{seeded.base_url}/projects/{project_id}")
+        page.get_by_label("Add task to this project").fill("Order samples fri #launch")
+        page.get_by_role("button", name="Add", exact=True).click()
+        expect(page.locator("#tasks", has_text="Order samples")).to_be_visible()
+        out["tasks_n"] = page.locator("#tasks-n").inner_text()
+        out["input_cleared"] = page.get_by_label("Add task to this project").input_value() == ""
+        # the burn-up text is drawn at the type scale and the last date stays inside the chart
+        out["chart"] = page.evaluate(
+            "(() => { const s = document.querySelector('#burn svg'); const r = s.getBoundingClientRect(); const vb = s.viewBox.baseVal;"
+            " const t = [...s.querySelectorAll('text')]; const last = t[t.length - 1].getBoundingClientRect();"
+            " return { scale: r.width / vb.width, lastRight: last.right, svgRight: r.right }; })()"
+        )
+        browser.close()
+    return out
+
+
+async def test_s03_add_task_on_a_project_and_a_readable_chart(seeded: Seeded) -> None:
+    project = await seeded.svc.create_project("Harbor launch")
+    out = await asyncio.to_thread(
+        _in_browser_thread, lambda: _project_page(seeded, str(project.id))
+    )
+    assert out["tasks_n"] == "1 open" and out["input_cleared"] is True
+    assert 0.95 <= out["chart"]["scale"] <= 1.05
+    assert out["chart"]["lastRight"] <= out["chart"]["svgRight"] + 1
+
+
+def _pin(seeded: Seeded) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
+        page.goto(f"{seeded.base_url}/today")
+        page.evaluate("localStorage.setItem('nm_phone_tab', '/notes')")
+        page.goto(f"{seeded.base_url}/today")
+        page.locator(".tabbar").wait_for()
+        out["tabs"] = page.locator(".tabbar a span:not(.count)").all_inner_texts()
+        out["href"] = page.locator("#tab-pin a").get_attribute("href")
+        browser.close()
+    return out
+
+
+async def test_s04_the_third_phone_tab_can_be_pinned(seeded: Seeded) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _pin(seeded))
+    assert out["tabs"] == ["Today", "Inbox", "Notes", "Search"] and out["href"] == "/notes"

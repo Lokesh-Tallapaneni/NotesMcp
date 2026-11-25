@@ -182,6 +182,17 @@ async def palette_entries(svc: WriteService, q: str) -> list[dict[str, str]]:
                     )
 
     items.extend(_commands(q))
+    if q:
+        # The palette is for jumping and acting; browsing every match is the Search page's job.
+        items.append(
+            {
+                "kind": "run",
+                "group": "more",
+                "label": f"See all results for “{q}”",
+                "sub": "Search page",
+                "href": "/search?" + urlencode({"q": q}),
+            },
+        )
 
     # De-dupe by (kind, href), preserving order; cap
     seen: set[tuple[str, str]] = set()

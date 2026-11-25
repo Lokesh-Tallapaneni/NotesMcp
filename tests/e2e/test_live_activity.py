@@ -223,12 +223,10 @@ def _mobile_item(seeded: Seeded, item_id: str) -> dict[str, object]:
         phone.goto(f"{seeded.base_url}/item/{item_id}")
         phone.locator("#actions .btn").first.wait_for()
         bar = phone.locator("#actions").bounding_box()
-        menu = phone.get_by_role("button", name="Menu").bounding_box()
         tabbar = phone.locator(".tabbar").bounding_box()
-        assert bar and menu and tabbar
+        assert bar and tabbar
         out["bar_above_tabbar"] = abs((bar["y"] + bar["height"]) - tabbar["y"]) < 2
         out["bar_full_width"] = bar["width"] >= 388
-        out["menu_clear_of_bar"] = menu["y"] + menu["height"] < bar["y"]
         out["fab_hidden"] = phone.locator(".fab").is_hidden()
         out["no_overflow"] = bool(
             phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -242,7 +240,7 @@ def _mobile_item(seeded: Seeded, item_id: str) -> dict[str, object]:
 async def test_mobile_item_has_a_bottom_action_bar_and_nothing_overlaps(seeded: Seeded) -> None:
     item = await seeded.svc.add_item(title="Phone item", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_item(seeded, str(item.id)))
-    assert out["bar_above_tabbar"] and out["bar_full_width"] and out["menu_clear_of_bar"]
+    assert out["bar_above_tabbar"] and out["bar_full_width"]
     assert out["fab_hidden"] and out["no_overflow"]
     assert "Complete" in out["actions"] and "Archive" in out["actions"]  # type: ignore[operator]
 

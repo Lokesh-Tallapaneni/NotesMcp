@@ -408,6 +408,8 @@
   });
   loadViews();
   load();
+  /* Ctrl+K acts on the selected rows, or the row you are on. */
+  NM.paletteSelection = function () { return state.sel.size ? Array.from(state.sel) : state.focus ? [state.focus] : []; };
   var refresh = NM.live(load, 60000);
   document.addEventListener("nm:changed", refresh);
 })();
