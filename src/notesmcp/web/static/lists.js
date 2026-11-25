@@ -67,7 +67,10 @@
   function askPurge(ids, emptyAll) {
     purge = { ids: ids, emptyAll: emptyAll };
     var d = document.getElementById("purge-dialog");
-    document.getElementById("pg-h").textContent = emptyAll ? "Empty the archive?" : "Delete " + ids.length + (ids.length === 1 ? " item" : " items") + " for good?";
+    // The question names how many go, so nobody empties an archive by accident.
+    var local = state.items.filter(function (i) { return i.archived && i.source === "local"; }).length;
+    var n = emptyAll ? local + (pager.next ? "+" : "") : String(ids.length);
+    document.getElementById("pg-h").textContent = (emptyAll ? "Empty the archive: delete " : "Delete ") + n + (n === "1" ? " item" : " items") + " for good?";
     document.getElementById("pg-body").textContent = emptyAll ? "Every archived local item is deleted with its attachments. Archived items synced from a source are kept; remove those at the source. This cannot be undone." : "They are deleted with their attachments and cannot be restored. Synced items are skipped; remove those at the source.";
     document.getElementById("pg-label").textContent = emptyAll ? "Type EMPTY ARCHIVE to confirm" : "Type DELETE to confirm";
     document.getElementById("pg-confirm").value = "";
