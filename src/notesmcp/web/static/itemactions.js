@@ -50,11 +50,14 @@
   };
 
   /* Toast for a snooze result: names failures, offers Undo only for what changed, and reports a
-   * failed Undo. countLabel forces "Snoozed 1 task until" (Tasks page). reload() runs after Undo so the page shows the true state. */
-  actions.reportSnooze = function (res, until, reload, countLabel, retry) {
+   * failed Undo. One task with its ``title`` reads "Snoozed until Thu 08:30: Call Sam"; countLabel forces
+   * "Snoozed 1 task until" when there is no title. reload() runs after Undo so the page shows the true state. */
+  actions.reportSnooze = function (res, until, reload, countLabel, retry, title) {
     var n = res.ok.length, bad = res.failed.length;
     if (!n) { if (bad) NM.reportError(res.failed[0].error, retry); else NM.toast("Nothing was snoozed"); return; }
-    var text = "Snoozed " + (countLabel || n > 1 ? n + " task" + (n === 1 ? "" : "s") + " " : "") + "until " + NM.snoozeLabel(until) + (bad ? "; " + bad + " failed (" + res.failed[0].error.message + ")" : "");
+    var named = n === 1 && !bad && title;
+    var text = named ? "Snoozed until " + NM.snoozeLabel(until) + ": " + NM.plainTitle(title)
+      : "Snoozed " + (countLabel || n > 1 ? n + " task" + (n === 1 ? "" : "s") + " " : "") + "until " + NM.snoozeLabel(until) + (bad ? "; " + bad + " failed (" + res.failed[0].error.message + ")" : "");
     NM.toast(text, function () {
       res.undo().then(function (u) {
         if (u.failed.length) NM.toast("Could not undo " + u.failed.length + " of " + n + ": " + u.failed[0].error.message);
@@ -85,13 +88,14 @@
     });
   };
 
-  /* The toast for a run() result: "Completed" or "Completed 3 tasks" (countLabel), failures named, Undo only
-     for what changed, Retry when nothing went through and trying again can help. reload() runs after Undo. */
+  /* The toast for a run() result: "Completed: Call Sam" for one task with opts.title, else "Completed" or
+     "Completed 3 tasks" (countLabel); failures named, Undo only for what changed, Retry when nothing went
+     through and trying again can help. reload() runs after Undo. */
   actions.report = function (res, reload, opts) {
     opts = opts || {};
     var past = KINDS[res.kind].past, n = res.ok.length, bad = res.failed.length;
     if (!n) { if (bad) NM.reportError(res.failed[0].error, opts.retry); return; }
-    var text = past + (opts.countLabel || n > 1 ? " " + n + " task" + (n === 1 ? "" : "s") : "") +
+    var text = n === 1 && !bad && opts.title ? past + ": " + NM.plainTitle(opts.title) : past + (opts.countLabel || n > 1 ? " " + n + " task" + (n === 1 ? "" : "s") : "") +
       (bad ? "; " + bad + " failed (" + res.failed[0].error.message + ")." + (opts.keepSelectedNote ? " They are still selected." : "") : "");
     NM.toast(text, function () {
       res.undo().then(function (u) {

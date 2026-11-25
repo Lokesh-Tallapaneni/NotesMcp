@@ -181,8 +181,10 @@ def test_activity_never_links_a_tag_change_to_an_item_page() -> None:
     admin = _text(STATIC / "admin.js")
     assert "function tagChange(e)" in admin and 'href="/tags"' in admin
     assert "tagChange(e) || " in admin
+    # The verb for every op lives once, in ds.js, shared by Activity and Review.
+    verbs = _text(STATIC / "ds.js")
     for verb in ("rename_tag", "merge_tag", "delete_tag", "restore_item", "unsnooze"):
-        assert f"{verb}: " in admin, verb
+        assert f"{verb}: " in verbs, verb
 
 
 def test_the_item_page_says_an_item_is_gone_instead_of_a_raw_error() -> None:

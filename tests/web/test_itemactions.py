@@ -210,3 +210,35 @@ await NM.copyText("x", "Link copied");
 return toasts;
 """)
     assert out == ["Link copied", "Clipboard is not available here"]
+
+
+def test_one_task_toast_names_the_task_and_keeps_its_undo() -> None:
+    out = run("""
+var toasts = [];
+NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
+NM.api = function () { return Promise.resolve({}); };
+var r = await NM.itemActions.run("done", ["a"]);
+NM.itemActions.report(r, function () {}, { title: "Call [Sam](http://x)", countLabel: true });
+var two = await NM.itemActions.run("archive", ["a", "b"]);
+NM.itemActions.report(two, function () {}, { title: "ignored for two" });
+return toasts;
+""")
+    assert out == [
+        {"text": "Completed: Call Sam", "undo": True},
+        {"text": "Archived 2 tasks", "undo": True},
+    ]
+
+
+def test_one_snoozed_task_toast_names_the_task() -> None:
+    out = run("""
+var toasts = [];
+NM.toast = function (text, fn) { toasts.push({ text: text, undo: !!fn }); };
+var until = new Date(2030, 0, 3, 8, 30);
+var res = await NM.itemActions.snooze(["a"], until);
+NM.itemActions.reportSnooze(res, until, function () {}, true, null, "Water plants");
+return toasts;
+""")
+    assert len(out) == 1 and out[0]["undo"] is True
+    assert out[0]["text"].startswith("Snoozed until ") and out[0]["text"].endswith(
+        " 08:30: Water plants"
+    )

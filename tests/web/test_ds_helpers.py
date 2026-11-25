@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -19,11 +20,19 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 HARNESS = Path(__file__).with_name("ds_harness.js")
 
 
-def run_ds(expression: str) -> Any:
-    """Evaluate ``expression`` with ``NM`` in scope after loading ds.js; returns its JSON."""
+def run_ds(expression: str, body: dict[str, str] | None = None) -> Any:
+    """Evaluate ``expression`` with ``NM`` in scope after loading ds.js; returns its JSON.
+
+    ``body`` sets attributes on <body> before ds.js loads (as the server renders them).
+    """
     done = subprocess.run(
         ["node", str(HARNESS)],
-        env={**os.environ, "DS_PATH": str(DS), "DS_EXPR": expression},
+        env={
+            **os.environ,
+            "DS_PATH": str(DS),
+            "DS_EXPR": expression,
+            "DS_BODY_ATTRS": json.dumps(body or {}),
+        },
         capture_output=True,
         text=True,
         timeout=30,
@@ -366,3 +375,119 @@ def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
 def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
     actions = (DS.parent / "itemactions.js").read_text(encoding="utf-8")
     assert "NM.eachLimited(res.ok," in actions and "Promise.all(ids.map" not in actions
+
+
+# --- row declutter: source chips, tags, titles, change sentences --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [({"data-sources": "local"}, False), ({"data-sources": "local,github"}, True), ({}, False)],
+)
+def test_a_source_chip_shows_only_with_two_or_more_sources(
+    body: dict[str, str], shown: bool
+) -> None:
+    out = run_ds('NM.srcTag("github", "#12")', body)
+    assert ("src-tag" in out) is shown
+
+
+def test_the_source_list_comes_from_the_page_before_any_request() -> None:
+    assert run_ds("NM.sourceNames", {"data-sources": "local,todoist"}) == ["local", "todoist"]
+
+
+@pytest.mark.parametrize(
+    ("tags", "text"),
+    [([], ""), (["a"], "#a"), (["a", "b"], "#a #b"), (["a", "b", "c", "d"], "#a #b +2")],
+)
+def test_a_tag_line_shows_two_tags_then_a_count(tags: list[str], text: str) -> None:
+    html = run_ds(f"NM.tagLine({json.dumps(tags)}, 2)")
+    assert " ".join(part for part in re.sub(r"<[^>]+>", " ", html).split()) == text
+
+
+def test_a_tag_line_escapes_tag_names() -> None:
+    assert "<b>" not in run_ds('NM.tagLine(["<b>"], 2)')
+
+
+@pytest.mark.parametrize(
+    ("title", "shown"),
+    [
+        ("Todoist on mobile ([Watch](https://youtu.be/3VVTwfjs))", "Todoist on mobile (Watch)"),
+        ("Read **this** `now`", "Read this now"),
+        ("See [[Plan|the plan]]", "See the plan"),
+        ("#1 priority: 2. draft", "#1 priority: 2. draft"),
+        ("a <script> & b", "a &lt;script&gt; &amp; b"),
+        ("  spaced\n out  ", "spaced out"),
+    ],
+)
+def test_a_row_title_is_plain_escaped_text(title: str, shown: str) -> None:
+    assert run_ds(f"NM.title({json.dumps(title)})") == shown
+
+
+def test_an_empty_title_uses_the_fallback() -> None:
+    assert run_ds('[NM.title(null, "(untitled)"), NM.title("", "x")]') == ["(untitled)", "x"]
+
+
+DUE = "2026-11-27T17:00:00+05:30"
+
+
+@pytest.mark.parametrize(
+    ("diff", "sentences"),
+    [
+        ({"__created__": [None, "Call Sam"]}, ["Created"]),
+        ({"done": [False, True], "done_at": [None, DUE]}, ["Marked done"]),
+        ({"done": [True, False]}, ["Reopened"]),
+        ({"body": ["old", "new text"]}, ["Edited the note"]),
+        ({"priority": [None, "high"]}, ["Priority set to High"]),
+        ({"priority": ["high", None]}, ["Priority removed"]),
+        ({"tags": [["a"], ["a", "b"]]}, ["Tagged #b"]),
+        ({"tags": [["a", "b"], ["b"]]}, ["Untagged #a"]),
+        ({"due_at": [DUE, None]}, ["Due date removed"]),
+        ({"snoozed_until": [DUE, None]}, ["Woken from snooze"]),
+        ({"title": ["Old", "New [x](http://y)"]}, ["Renamed to “New x”"]),
+        ({"archived": [False, True]}, ["Archived"]),
+    ],
+)
+def test_a_change_reads_as_sentences(diff: dict[str, Any], sentences: list[str]) -> None:
+    assert run_ds(f"NM.diff({json.dumps(diff)}, {{}})") == sentences
+
+
+def test_a_date_change_is_a_day_never_a_timestamp() -> None:
+    out = run_ds(
+        f'NM.diff({{"due_at": [null, "{DUE}"], "snoozed_until": [null, "{DUE}"], "due": ["{DUE}", "{DUE}"]}})'
+    )
+    assert out[0].startswith("Due set to ") and out[1].startswith("Snoozed until ")
+    assert out[2].startswith("Due changed to ")
+    for line in out:
+        assert not re.search(r"\d{4}-\d{2}-\d{2}|T\d{2}:|_", line), line
+
+
+def test_an_unknown_field_is_named_in_words_not_as_a_key() -> None:
+    out = run_ds('NM.diff({"story_points": [1, 3]})')
+    assert out == ["Story points changed to 3"]
+
+
+def test_one_verb_list_names_every_operation() -> None:
+    assert run_ds('[NM.verb("mark_done"), NM.verb("set_due"), NM.verb("brand_new_op")]') == [
+        "completed",
+        "changed the due date of",
+        "brand new op",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("item", "text"),
+    [
+        ({"title": "Call [Sam](http://x)", "is_task": True}, "Added to Inbox: Call Sam"),
+        ({"title": "Pay rent", "is_task": True, "due_at": DUE}, "Added: Pay rent"),
+        ({"title": "Trip ideas", "is_task": False}, "Added to Notes: Trip ideas"),
+    ],
+)
+def test_a_capture_confirms_where_the_item_went(item: dict[str, Any], text: str) -> None:
+    assert run_ds(f"NM.addedText({json.dumps(item)})") == text
+
+
+def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
+    static = DS.parent
+    for name in ("admin.js", "misc.js"):
+        text = (static / name).read_text(encoding="utf-8")
+        assert "NM.diff(" in text and "var VERB" not in text and "fieldLabel" not in text, name

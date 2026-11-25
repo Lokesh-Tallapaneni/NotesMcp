@@ -51,7 +51,7 @@
           var total = c.done + mine.length, pct = total ? Math.round(c.done / total * 100) : 0;
           var name = state.editing === p.id
             ? '<form data-rename="' + p.id + '" style="display:flex;gap:6px"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
-            : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + NM.srcTag(p.source, "") + " · " + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + "</div>";
+            : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + "</div>";
           var actions = p.archived ? "" : '<button class="btn quiet" data-edit="' + p.id + '">Rename</button><button class="btn quiet" data-archive="' + p.id + '">Archive</button>';
           var groupRow = "";
           if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(p.source) + "</b></td></tr>"; }
@@ -112,11 +112,10 @@
   }
 
   /* ---------------- activity ---------------- */
-  var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from" };
   /* A tag change is not an item: say what happened to which tag, and link to the Tags page. */
   // A deleted item has nothing to open, so its title is plain text.
   function itemRef(e) {
-    var title = NM.esc(e.item_title || e.item_id);
+    var title = NM.title(e.item_title, e.item_id);
     return e.item_exists ? '<a class="link" href="/item/' + encodeURIComponent(e.item_id) + '">' + title + "</a>" : "<span>" + title + "</span>";
   }
 
@@ -126,11 +125,10 @@
     return what ? '<a class="link" href="/tags">' + what + "</a>" : null;
   }
   state.actTab = "all"; state.actKind = "all"; state.actOp = "all"; state.feed = []; state.names = {};
-  function show(v) { if (v === null || v === undefined || v === "") return "none"; if (Array.isArray(v)) return v.join(", ") || "none"; return NM.clip(v, 60); }
-  function diffLine(d) {
-    if (!d) return "";
-    if (d.__created__) return "New: “" + NM.esc(show(d.__created__[1])) + "”";
-    return Object.keys(d).map(function (k) { return NM.esc(NM.fieldLabel(k)) + ' <span style="color:var(--signal);text-decoration:line-through">' + NM.esc(NM.fieldValue(k, d[k][0], state.names)) + '</span> → <span style="color:var(--positive)">' + NM.esc(NM.fieldValue(k, d[k][1], state.names)) + "</span>"; }).join(" · ");
+  // The verb already says what these did ("completed", "created"), so a sentence would repeat it.
+  var SAID_BY_VERB = { add_item: 1, mark_done: 1, mark_undone: 1, archive_item: 1, restore_item: 1 };
+  function diffLine(d, op) {
+    return SAID_BY_VERB[op] ? "" : NM.diff(d, state.names).map(NM.esc).join(" · ");
   }
   function dayKey(iso) { var d = new Date(iso); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function renderFeed() {
@@ -141,8 +139,8 @@
     var shown = ev.filter(function (e) { return (state.actTab === "all" || (state.actTab === "agents") === e.is_agent) && KINDS[state.actKind](e) && (state.actOp === "all" || e.op === state.actOp); });
     state.shownFeed = shown;
     var ops = Object.keys(ev.reduce(function (m, e) { m[e.op] = 1; return m; }, {})).sort();
-    $("tabs").insertAdjacentHTML("beforeend", '<select class="field" id="act-op" aria-label="Action" style="margin-left:auto;height:32px"><option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(o.indexOf("refused:") === 0 ? "refused write" : (VERB[o] || o)) + "</option>"; }).join("") + '</select><button type="button" class="btn" id="act-export" style="height:32px">Export CSV</button><select class="field" id="act-kind" aria-label="Kind of change" style="height:32px">' + [["all", "All changes"], ["review", "Waiting for review"], ["refused", "Refused writes"]].map(function (k) { return '<option value="' + k[0] + '"' + (state.actKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select>");
-    $("sub").textContent = "Every change, who made it and where it came from. Agent changes can be reverted from here until you review them.";
+    $("tabs").insertAdjacentHTML("beforeend", '<select class="field" id="act-op" aria-label="Action" style="margin-left:auto"><option value="all">Any action</option>' + ops.map(function (o) { return '<option value="' + NM.esc(o) + '"' + (state.actOp === o ? " selected" : "") + ">" + NM.esc(o.indexOf("refused:") === 0 ? "refused write" : NM.verb(o)) + "</option>"; }).join("") + '</select><button type="button" class="btn" id="act-export" style="height:32px">Export CSV</button><select class="field" id="act-kind" aria-label="Kind of change">' + [["all", "All changes"], ["review", "Waiting for review"], ["refused", "Refused writes"]].map(function (k) { return '<option value="' + k[0] + '"' + (state.actKind === k[0] ? " selected" : "") + ">" + k[1] + "</option>"; }).join("") + "</select>");
+    $("sub").textContent = "Every change, who made it and where it came from. A change made through a key can be undone from here until you review it.";
     if (!shown.length) { host.innerHTML = '<div class="empty">No activity in this range.</div>'; return; }
     var last = null;
     host.innerHTML = shown.map(function (e) {
@@ -154,7 +152,7 @@
         return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' ' + itemRef(e) + '</div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";
       }
       var status = e.review === "accepted" ? NM.REVIEW.kept : e.review === "reverted" ? NM.REVIEW.undone : e.revertable ? NM.REVIEW.state : "";
-      return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who' + (e.is_agent ? " agent" : "") + '" aria-hidden="true">' + (e.is_agent ? "AI" : "YO") + '</span><div class="grow"><div><b>' + NM.esc(e.is_agent ? e.actor : "You") + "</b> " + (tagChange(e) || NM.esc(VERB[e.op] || e.op.replace(/_/g, " ")) + " " + itemRef(e)) + "</div>" + (e.diff && !tagChange(e) ? '<div class="meta" style="margin-top:2px">' + diffLine(e.diff) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + e.id + '">' + NM.REVIEW.undo + '</button>' : "") + "</div>";
+      return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who' + (e.is_agent ? " agent" : "") + '" aria-hidden="true">' + (e.is_agent ? "AI" : "YO") + '</span><div class="grow"><div><b>' + NM.esc(e.is_agent ? e.actor : "You") + "</b> " + (tagChange(e) || NM.esc(NM.verb(e.op)) + " " + itemRef(e)) + "</div>" + (e.diff && !tagChange(e) && diffLine(e.diff, e.op) ? '<div class="meta" style="margin-top:2px">' + diffLine(e.diff, e.op) + "</div>" : "") + (status ? '<div class="meta">' + status + "</div>" : "") + '</div><span class="meta nums">' + time + "</span>" + (e.revertable ? '<button class="btn" data-act-revert="' + e.id + '">' + NM.REVIEW.undo + '</button>' : "") + "</div>";
     }).join("");
   }
   function loadActivity(more) {

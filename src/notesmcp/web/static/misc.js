@@ -12,7 +12,8 @@
   function snippet(s) {
     return NM.esc(s || "").replace(/\[([^\]]+)\]/g, "<mark>$1</mark>");
   }
-  function marked(title, snip) {
+  function marked(raw, snip) {
+    var title = NM.plainTitle(raw);
     var m = /\[([^\]]+)\]/.exec(snip || "");
     if (!m || title.toLowerCase().indexOf(m[1].toLowerCase()) === -1) return NM.esc(title);
     var at = title.toLowerCase().indexOf(m[1].toLowerCase());
@@ -20,7 +21,7 @@
   }
   function bodySnippet(i) {
     var plain = (i.snippet || "").replace(/[\[\]]/g, "");
-    return plain.trim() && plain.trim() !== i.title.trim() ? '<div class="meta" style="white-space:normal;margin-top:2px">' + snippet(i.snippet) + "</div>" : "";
+    return plain.trim() && plain.trim() !== NM.plainTitle(i.title) ? '<div class="meta" style="white-space:normal;margin-top:2px">' + snippet(i.snippet) + "</div>" : "";
   }
   function freshness(list) {
     return list.map(function (x) {
@@ -47,20 +48,20 @@
     $("sub").textContent = d.items.length + (d.truncated ? "+" : "") + " result" + (d.items.length === 1 ? "" : "s") + (note.length ? " · " + note.map(function (x) { return NM.srcName(x.name) + " is " + x.state; }).join(", ") + ", so results may be incomplete" : "");
     var head = '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><span class="meta">In</span>' + chips.map(function (ch) {
       return '<button type="button" class="chip" data-search-in="' + ch[0] + '" aria-pressed="' + (searchIn === ch[0]) + '">' + ch[1] + " " + ch[2] + "</button>";
-    }).join("") + '<label class="meta" style="margin-left:auto;display:flex;gap:8px;align-items:center">Sort <select class="field" id="search-sort" aria-label="Sort" style="height:32px"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="edited"' + (searchSort === "edited" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px">' + freshness(d.searched_sources) + "</div>";
+    }).join("") + '<label class="meta" style="margin-left:auto;display:flex;gap:8px;align-items:center">Sort <select class="field" id="search-sort" aria-label="Sort"><option value="best"' + (searchSort === "best" ? " selected" : "") + '>Best match</option><option value="edited"' + (searchSort === "edited" ? " selected" : "") + '>Recently edited</option><option value="due"' + (searchSort === "due" ? " selected" : "") + '>Due date</option></select></label></div><div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px">' + freshness(d.searched_sources) + "</div>";
     var shown = (searchIn === "tasks" ? tasks : searchIn === "notes" ? notes : d.items).slice();
     if (searchSort === "edited") shown.sort(function (a, b) { return String(b.updated_at || "") < String(a.updated_at || "") ? -1 : 1; });
     else if (searchSort === "due") shown.sort(function (a, b) { return String(a.due_at || "9999") < String(b.due_at || "9999") ? -1 : 1; });
     var body = "";
     if (searchIn !== "remote" && shown.length) {
       var top = shown[0], rest = shown.slice(1);
-      body += '<div class="panel" style="padding:16px 20px;margin-bottom:8px"><div class="meta">Top result</div><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><span style="display:inline-flex;vertical-align:middle;margin-right:8px">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title" style="font-size:20px;line-height:28px;font-weight:600" href="/item/' + encodeURIComponent(top.id) + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta" style="margin-top:4px">' + NM.srcTag(top.source, "") + (top.due_at ? " · due " + NM.esc(NM.day(top.due_at)) : "") + '</div></div><a class="btn" href="/item/' + encodeURIComponent(top.id) + '">Open</a></div></div>';
+      body += '<div class="panel" style="padding:16px 20px;margin-bottom:8px"><div class="meta">Top result</div><div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><span style="display:inline-flex;vertical-align:middle;margin-right:8px">' + NM.itemIcon(top, hitInfo(top)) + '</span><a class="title" style="font-size:20px;line-height:28px;font-weight:600" href="/item/' + encodeURIComponent(top.id) + '">' + marked(top.title || "(untitled)", top.snippet) + "</a>" + bodySnippet(top) + '<div class="meta" style="margin-top:4px">' + [NM.srcTag(top.source, ""), top.due_at ? "due " + NM.esc(NM.day(top.due_at)) : ""].filter(Boolean).join(" · ") + '</div></div><a class="btn" href="/item/' + encodeURIComponent(top.id) + '">Open</a></div></div>';
       var t = rest.filter(function (i) { return i.is_task; }), n = rest.filter(function (i) { return !i.is_task; });
       body += section("Tasks", t) + section("Notes", n);
     }
     if ((searchIn === "all" || searchIn === "remote") && d.remote_hits.length) {
       body += '<div class="panel" style="padding:16px 20px;margin-top:24px;border-style:dashed"><div style="display:flex;justify-content:space-between;gap:12px"><h2 class="h2">Not synced yet</h2><span class="meta">Found by searching the source directly</span></div><p class="meta" style="margin:4px 0 8px">These match but are not in NotesMCP because they sit in something you do not sync.</p>' + d.remote_hits.map(function (h, k) {
-        return '<div class="row" style="padding:10px 0;align-items:center"><div class="grow"><a class="title" href="' + NM.esc(h.url || "#") + '" target="_blank" rel="noopener noreferrer">' + NM.esc(h.title) + '</a><div class="meta">' + NM.esc(h.source) + " · " + NM.esc(h.external_id || "") + '</div></div><button type="button" class="btn" data-import="' + k + '">Import</button></div>';
+        return '<div class="row" style="padding:10px 0;align-items:center"><div class="grow"><a class="title" href="' + NM.esc(h.url || "#") + '" target="_blank" rel="noopener noreferrer">' + NM.title(h.title, "(untitled)") + '</a><div class="meta">' + NM.esc(h.source) + " · " + NM.esc(h.external_id || "") + '</div></div><button type="button" class="btn" data-import="' + k + '">Import</button></div>';
       }).join("") + "</div>";
     }
     var none = "No matches for “" + NM.esc(found.query) + "”.";
@@ -84,36 +85,24 @@
   }
 
   /* ---------------- inbox ---------------- */
-  function show(v) {
-    if (v === null || v === undefined || v === "") return "none";
-    if (v === true) return "yes";
-    if (v === false) return "no";
-    if (Array.isArray(v)) return v.length ? v.map(function (x) { return "#" + x; }).join(" ") : "none";
-    return NM.clip(v, 80);
-  }
   var names = {};
-  function previewCard(p, title) {
-    if (!p) return '<div class="meta" style="margin-top:4px">New: “' + NM.esc(show(title)) + "”</div>";
+  /* A created item shows as a small card; any other change as sentences (NM.diff), never field names. */
+  function previewCard(p) {
     var bits = [p.is_task ? "Task" : "Note"];
     if (p.project) bits.push("in " + p.project);
     if (p.due_at) bits.push("due " + NM.day(p.due_at));
-    return '<div class="panel preview-card" style="padding:8px 12px;margin-top:6px"><b>' + NM.esc(p.title) + '</b><div class="meta">' + NM.esc(bits.join(" · ")) + "</div>" + (p.excerpt ? '<div class="meta" style="margin-top:4px;white-space:normal">' + NM.esc(p.excerpt) + "</div>" : "") + "</div>";
-  }
-  function plainDiff(diff) {
-    return '<ul class="diff-lines" style="list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px">' + Object.keys(diff).map(function (k) {
-      return "<li>" + NM.esc(NM.fieldLabel(k)) + ': <span class="muted">' + NM.esc(NM.fieldValue(k, diff[k][0], names)) + "</span> → <b>" + NM.esc(NM.fieldValue(k, diff[k][1], names)) + "</b></li>";
-    }).join("") + "</ul>";
+    return '<div class="panel preview-card" style="padding:8px 12px;margin-top:6px"><b>' + NM.title(p.title, "(untitled)") + '</b><div class="meta">' + NM.esc(bits.join(" · ")) + "</div>" + (p.excerpt ? '<div class="meta" style="margin-top:4px;white-space:normal">' + NM.esc(p.excerpt) + "</div>" : "") + "</div>";
   }
   function diffHtml(diff, preview) {
-    if (diff.__created__) return previewCard(preview, diff.__created__[1]);
-    return plainDiff(diff);
+    if (diff.__created__ && preview) return previewCard(preview);
+    var lines = NM.diff(diff, names);
+    return lines.length ? '<ul class="diff-lines" style="list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px">' + lines.map(function (l) { return "<li>" + NM.esc(l) + "</li>"; }).join("") + "</ul>" : "";
   }
-  var VERB = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged" };
 
   var pendingChanges = [];
 
   function changeRow(c) {
-    return '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(VERB[c.op] || c.op) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.esc(c.item_title || c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + " · " + NM.srcTag(c.source || "local", "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + c.id + '">' + NM.REVIEW.undo + '</button></div></div>';
+    return '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(c.actor) + "</b> " + NM.esc(NM.verb(c.op)) + ' <a class="link" href="/item/' + encodeURIComponent(c.item_id) + '">' + NM.title(c.item_title, c.item_id) + '</a></div>' + diffHtml(c.diff, c.preview) + '<div class="meta" style="margin-top:6px">' + NM.esc(NM.REVIEW.state) + " · " + NM.esc(NM.ago(c.at)) + (NM.srcTag(c.source || "local", "") ? " · " + NM.srcTag(c.source || "local", "") : "") + '</div></div><div class="inbox-actions" style="display:flex;gap:8px"><button class="btn primary" data-accept="' + c.id + '">' + NM.REVIEW.keep + '</button><button class="btn" data-revert="' + c.id + '">' + NM.REVIEW.undo + '</button></div></div>';
   }
 
   /* Review: the agents' changes that are already applied and wait for Keep or Undo. */
@@ -137,13 +126,19 @@
     }).catch(fail);
   }
 
+  /* The title shown in the row a control sits in, for a toast that names the item. */
+  function rowTitle(el) {
+    var row = el.closest(".row"), link = row && row.querySelector("a.title");
+    return link ? link.textContent : "";
+  }
+
   /* Inbox: tasks with no project and no date, until each one is given a place. */
   var projectChoices = null;
   function unsortedRow(t, projects) {
     var options = '<option value="">Move to project…</option>' + projects.map(function (p) { return '<option value="' + NM.esc(p.id) + '">' + NM.esc(p.name) + "</option>"; }).join("");
     return '<div class="row" data-key="' + NM.esc(t.id) + '" style="padding:12px 14px;align-items:center;flex-wrap:wrap;gap:8px">' + NM.status(t.status || "open") +
-      '<div class="grow" style="min-width:200px"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">captured ' + NM.esc(NM.ago(t.created_at)) + " · " + NM.srcTag(t.source, "") + "</div></div>" +
-      '<select class="field" data-move="' + NM.esc(t.id) + '" aria-label="Move ' + NM.esc(t.title) + ' to a project" style="height:32px;width:auto;max-width:200px">' + options + "</select>" +
+      '<div class="grow" style="min-width:200px"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + ["captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source, "")].filter(Boolean).join(" · ") + "</div></div>" +
+      '<select class="field" data-move="' + NM.esc(t.id) + '" aria-label="Move ' + NM.title(t.title) + ' to a project" style="width:auto;max-width:200px">' + options + "</select>" +
       '<button type="button" class="btn" data-schedule="' + NM.esc(t.id) + '">Schedule</button>' +
       '<button type="button" class="btn" data-done="' + NM.esc(t.id) + '">Done</button></div>';
   }
@@ -287,7 +282,7 @@
     if (imp && found) {
       var h = found.remote_hits[parseInt(imp.getAttribute("data-import"), 10)];
       imp.disabled = true;
-      NM.api("/api/v1/queries/import-remote", { body: { source: h.source, external_id: h.external_id } }).then(function () { NM.toast("Imported " + h.title); return doSearch($("q").value); }).catch(function (err) { imp.disabled = false; NM.toast(err.message); });
+      NM.api("/api/v1/queries/import-remote", { body: { source: h.source, external_id: h.external_id } }).then(function () { NM.toast("Imported: " + NM.plainTitle(h.title)); return doSearch($("q").value); }).catch(function (err) { imp.disabled = false; NM.toast(err.message); });
       return;
     }
     if (e.target.id === "mark-all-read") {
@@ -326,11 +321,11 @@
     }
     var sch = e.target.closest("[data-schedule]");
     if (sch) {
-      var sid = sch.getAttribute("data-schedule");
+      var sid = sch.getAttribute("data-schedule"), schTitle = rowTitle(sch);
       NM.pickSnooze(sch).then(function (c) {
         if (!c) return;
         NM.api("/api/v1/items/" + sid, { method: "PATCH", body: { due: c.until.toISOString() } }).then(function () {
-          NM.toast("Scheduled for " + NM.snoozeLabel(c.until), function () { NM.api("/api/v1/items/" + sid, { method: "PATCH", body: { clear_due: true } }).then(function () { loadInbox(); NM.refreshNav(); }); });
+          NM.toast("Scheduled for " + NM.snoozeLabel(c.until) + (schTitle ? ": " + schTitle : ""), function () { NM.api("/api/v1/items/" + sid, { method: "PATCH", body: { clear_due: true } }).then(function () { loadInbox(); NM.refreshNav(); }); });
           loadInbox(); NM.refreshNav();
         }).catch(function (err) { NM.reportError(err, function () { sch.click(); }); });
       });
@@ -339,9 +334,10 @@
     var b = e.target.closest("[data-done]");
     if (!b) return;
     b.disabled = true;
+    var doneTitle = rowTitle(b);
     NM.itemActions.run("done", [b.getAttribute("data-done")], b).then(function (res) {
       if (!res.ok.length) { b.disabled = false; fail(res.failed[0].error); return; }
-      NM.itemActions.report(res, loadInbox);
+      NM.itemActions.report(res, loadInbox, { title: doneTitle });
       loadInbox(); NM.refreshNav();
     });
   });
@@ -367,10 +363,10 @@
   document.addEventListener("change", function (e) {
     var mv = e.target.getAttribute && e.target.getAttribute("data-move");
     if (mv && e.target.value) {
-      var pid = e.target.value, sel = e.target;
+      var pid = e.target.value, sel = e.target, movedTitle = rowTitle(sel);
       sel.disabled = true;
       NM.api("/api/v1/items/" + mv, { method: "PATCH", body: { project_id: pid } }).then(function () {
-        NM.toast("Moved to " + sel.options[sel.selectedIndex].text, function () { NM.api("/api/v1/items/" + mv, { method: "PATCH", body: { clear_project: true } }).then(function () { loadInbox(); NM.refreshNav(); }); });
+        NM.toast("Moved to " + sel.options[sel.selectedIndex].text + (movedTitle ? ": " + movedTitle : ""), function () { NM.api("/api/v1/items/" + mv, { method: "PATCH", body: { clear_project: true } }).then(function () { loadInbox(); NM.refreshNav(); }); });
         loadInbox(); NM.refreshNav();
       }).catch(function (err) { sel.disabled = false; sel.value = ""; NM.reportError(err); });
       return;
