@@ -130,6 +130,10 @@
   function diffLine(d, op) {
     return SAID_BY_VERB[op] ? "" : NM.diff(d, state.names).map(NM.esc).join(" · ");
   }
+  function repeatRow(items, time) {
+    var e = items[0], names = items.slice(0, 3).map(function (x) { return NM.title(x.item_title, x.item_id); }).join(", ");
+    return '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who' + (e.is_agent ? " agent" : "") + '" aria-hidden="true">' + (e.is_agent ? "AI" : "YO") + '</span><div class="grow"><div><b>' + NM.esc(e.is_agent ? e.actor : "You") + "</b> " + NM.esc(NM.verb(e.op)) + " " + items.length + ' items</div><div class="meta" style="margin-top:2px">' + names + (items.length > 3 ? " and " + (items.length - 3) + " more" : "") + '</div></div><span class="meta nums">' + time + "</span></div>";
+  }
   function dayKey(iso) { var d = new Date(iso); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function renderFeed() {
     var ev = state.feed;
@@ -143,10 +147,14 @@
     $("sub").textContent = "Every change, who made it and where it came from. A change made through a key can be undone from here until you review it.";
     if (!shown.length) { host.innerHTML = '<div class="empty">No activity in this range.</div>'; return; }
     var last = null;
-    host.innerHTML = shown.map(function (e) {
-      var k = dayKey(e.at), head = "";
+    // More than three of the same plain change in a row ("You created" six times) read as one line.
+    var groupable = function (e) { return !e.refused && !e.revertable && !tagChange(e); };
+    var keyOf = function (e) { return groupable(e) ? [dayKey(e.at), e.actor, e.is_agent, e.op].join("|") : "one:" + e.id; };
+    host.innerHTML = NM.groupRepeats(shown, keyOf).map(function (g) {
+      var e = g.items[0], k = dayKey(e.at), head = "";
       if (k !== last) { last = k; head = '<div class="group-head"><span>' + NM.esc(NM.day(e.at)) + "</span></div>"; }
       var time = new Date(e.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      if (g.items.length > 1) return head + repeatRow(g.items, time);
       if (e.refused) {
         var did = NM.TRIED[e.op.split(":")[1]] || "change";
         return head + '<div class="row" style="padding:12px 14px;align-items:flex-start"><span class="who agent" aria-hidden="true">AI</span><div class="grow"><div><b>' + NM.esc(e.actor) + "</b> tried to " + did + ' ' + itemRef(e) + '</div><div class="meta">Refused: this key does not have ' + NM.esc(e.needed || "write") + " access. Nothing changed.</div></div>" + '<span class="meta nums">' + time + "</span></div>";

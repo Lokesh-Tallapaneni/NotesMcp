@@ -23,6 +23,11 @@
 
   function empty(msg) { return '<div class="empty">' + msg + "</div>"; }
 
+  /* The count above a bar, when the bar is wide enough to label and not zero. */
+  function value(cx, top, n, bw) {
+    return n && bw / 2 - 4 >= 12 ? '<text x="' + cx + '" y="' + (top - 4) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + n + "</text>" : "";
+  }
+
   function chart(created, done, W) {
     var days = [];
     for (var i = 13; i >= 0; i--) { var d = new Date(); d.setDate(d.getDate() - i); days.push(d.toISOString().slice(0, 10)); }
@@ -32,6 +37,7 @@
       var x = pad + idx * bw, c = (created[k] || 0) / max * (H - 40), dn = (done[k] || 0) / max * (H - 40);
       return '<rect x="' + (x + 3) + '" y="' + (H - 24 - c) + '" width="' + (bw / 2 - 4) + '" height="' + c + '" fill="var(--line-strong)"><title>' + k + " created " + (created[k] || 0) + "</title></rect>" +
         '<rect x="' + (x + bw / 2) + '" y="' + (H - 24 - dn) + '" width="' + (bw / 2 - 4) + '" height="' + dn + '" fill="var(--ink)"><title>' + k + " done " + (done[k] || 0) + "</title></rect>" +
+        value(x + 3 + (bw / 2 - 4) / 2, H - 24 - c, created[k] || 0, bw) + value(x + bw / 2 + (bw / 2 - 4) / 2, H - 24 - dn, done[k] || 0, bw) +
         (idx % step === 0 ? '<text x="' + (x + bw / 2) + '" y="' + (H - 8) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + Number(k.slice(8)) + "</text>" : "");
     }).join("");
     return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Created versus done per day">' +
@@ -110,8 +116,14 @@
       '<div><div class="meta">Overdue</div><div class="n ' + (d.week.overdue ? "due-over" : "") + '">' + d.week.overdue + '</div><div class="meta">need you</div></div>';
 
     $("recent-sec").hidden = !d.recent.length;
-    $("recent").innerHTML = d.recent.map(function (e) {
-      return '<div class="row" style="min-height:48px"><span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓", completed: "✓" }[e.kind] || "·") + '</span><div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.title(e.title, "(untitled)") + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
+    // More than three of the same kind in a row ("created" six times) read as one line.
+    $("recent").innerHTML = NM.groupRepeats(d.recent, function (e) { return e.kind; }).map(function (g) {
+      var e = g.items[0], icon = '<span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓", completed: "✓" }[e.kind] || "·") + "</span>";
+      if (g.items.length > 1) {
+        var names = g.items.slice(0, 3).map(function (x) { return NM.title(x.title, "(untitled)"); }).join(", ");
+        return '<div class="row" style="min-height:48px">' + icon + '<div class="grow"><b>' + g.items.length + " items " + NM.esc(e.kind) + '</b><div class="meta">' + names + (g.items.length > 3 ? " and " + (g.items.length - 3) + " more" : "") + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
+      }
+      return '<div class="row" style="min-height:48px">' + icon + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.title(e.title, "(untitled)") + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
     }).join("");
 
     $("snz-sec").hidden = !d.back_from_snooze.length;
