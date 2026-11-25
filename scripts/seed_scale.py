@@ -581,7 +581,6 @@ async def seed(db: Path, profile: Profile, seed_value: int, anchor: date) -> dic
     for sql in triggers:
         await conn.execute(sql)
     await conn.execute("COMMIT")
-    await conn.execute("PRAGMA optimize")
     await cache.close()
     return {
         "projects": len(projects),
