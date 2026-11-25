@@ -1,0 +1,53 @@
+"""Plans: the day (and part of the day) a person means to do a task, apart from its deadline."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+import aiosqlite
+
+
+class PlansMixin:
+    """Set, clear and read the plan for an item."""
+
+    if TYPE_CHECKING:
+
+        def _require_conn(self) -> aiosqlite.Connection: ...
+
+    async def set_plan(self, item_id: str, plan_date: str | None, *, evening: bool = False) -> None:
+        """Plan an item for a local day (``YYYY-MM-DD``); ``None`` clears the plan."""
+        conn = self._require_conn()
+        if plan_date is None:
+            await conn.execute("DELETE FROM item_plans WHERE item_id = ?", (item_id,))
+            return
+        await conn.execute(
+            "INSERT INTO item_plans (item_id, plan_date, evening, set_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(item_id) DO UPDATE SET plan_date = excluded.plan_date, "
+            "evening = excluded.evening, set_at = excluded.set_at",
+            (item_id, plan_date, int(evening), datetime.now(UTC).isoformat()),
+        )
+
+    async def get_plans(
+        self, item_ids: list[str] | None = None, *, up_to: str | None = None
+    ) -> dict[str, dict[str, object]]:
+        """Plan per item id; ``up_to`` keeps plans for that day or earlier (they roll over)."""
+        conn = self._require_conn()
+        if item_ids is not None and not item_ids:
+            return {}
+        wheres: list[str] = []
+        params: list[str] = []
+        if item_ids is not None:
+            wheres.append(f"item_id IN ({','.join('?' * len(item_ids))})")
+            params += item_ids
+        if up_to is not None:
+            wheres.append("plan_date <= ?")
+            params.append(up_to)
+        sql = "SELECT item_id, plan_date, evening FROM item_plans"
+        if wheres:
+            sql += " WHERE " + " AND ".join(wheres)
+        async with conn.execute(sql, params) as cur:
+            return {
+                str(r["item_id"]): {"day": str(r["plan_date"]), "evening": bool(r["evening"])}
+                async for r in cur
+            }

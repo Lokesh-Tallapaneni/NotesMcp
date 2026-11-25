@@ -66,6 +66,7 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         "remote_attachments": [],
         "priority": None,
         "repeat": None,
+        "plan": None,
     }
     waiting = len(view.blockers)
     wikilinks = None
@@ -96,6 +97,7 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         out["placeholder"] = bool(raw.get("is_placeholder"))
         out["priority"] = (await svc.cache.get_priorities([item_id])).get(item_id)
         repeat = (await svc.cache.get_recurrences([item_id])).get(item_id)
+        out["plan"] = (await svc.cache.get_plans([item_id])).get(item_id)
         out["repeat"] = {"rule": repeat, "label": parse_rule(repeat).label()} if repeat else None
         out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
     out["rendered_body"] = render_markdown(item.body, wikilinks)

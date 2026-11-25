@@ -25,6 +25,7 @@ from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
 from notesmcp.cache._item_rows import ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
+from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
 from notesmcp.cache._project_updates import ProjectUpdatesMixin
 from notesmcp.cache._purge import PurgeMixin
@@ -62,6 +63,7 @@ class UnifiedCache(
     ItemRowsMixin,
     PinsMixin,
     ProjectUpdatesMixin,
+    PlansMixin,
     PrioritiesMixin,
     RecurrenceMixin,
     PurgeMixin,

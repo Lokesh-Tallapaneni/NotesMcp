@@ -43,6 +43,18 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
         return due is not None and lo <= due < hi
 
     act_now = [r for r in rows if r["status"] == "overdue" or due_between(r, start, tomorrow)]
+    plans = await agg.cache.get_plans(up_to=today.isoformat())
+    in_act = {str(r["id"]) for r in act_now}
+    planned = [
+        {**r, "plan": plans[str(r["id"])]}
+        for r in rows
+        if str(r["id"]) in plans and str(r["id"]) not in in_act
+    ]
+    # A plan that slipped to a later day rolls over as an ordinary planned task, never as late.
+    planned_evening = [
+        r for r in planned if r["plan"]["evening"] and r["plan"]["day"] == today.isoformat()
+    ]
+    planned_today = [r for r in planned if r not in planned_evening]
     rest_of_week = [r for r in rows if due_between(r, tomorrow, week_end)]
 
     chain = longest_waiting_chain(graph)
@@ -84,6 +96,8 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
     return {
         "date": today.isoformat(),
         "act_now": act_now,
+        "planned": planned_today,
+        "planned_evening": planned_evening,
         "holding_up": holding_up,
         "rest_of_week": rest_of_week,
         "week": {

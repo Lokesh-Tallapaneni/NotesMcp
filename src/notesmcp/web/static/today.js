@@ -59,13 +59,19 @@
   function render(d) {
     lastData = d;
     // A brand-new workspace shows one "Get started" card instead of nine empty blocks.
-    var fresh = !d.act_now.length && !d.rest_of_week.length && !d.by_project.length && !d.recent.length && !d.pinned_notes.length && !d.back_from_snooze.length;
+    var fresh = !d.act_now.length && !d.planned.length && !d.planned_evening.length && !d.rest_of_week.length && !d.by_project.length && !d.recent.length && !d.pinned_notes.length && !d.back_from_snooze.length;
     $("getstarted").hidden = !fresh;
     $("today-cols").hidden = fresh;
     $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     $("act-n").textContent = d.act_now.length + " item" + (d.act_now.length === 1 ? "" : "s");
     var actRows = d.act_now.slice(0, actShown);
     NM.reconcile($("act"), d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.'));
+
+    [["planned", d.planned], ["evening", d.planned_evening]].forEach(function (g) {
+      $(g[0] + "-sec").hidden = !g[1].length;
+      $(g[0] + "-n").textContent = g[1].length + " item" + (g[1].length === 1 ? "" : "s");
+      NM.reconcile($(g[0]), g[1].map(function (t) { return taskRow(t, true); }).join(""));
+    });
 
     var chain = d.holding_up.slice().reverse();
     if (chain.length > 1) {
