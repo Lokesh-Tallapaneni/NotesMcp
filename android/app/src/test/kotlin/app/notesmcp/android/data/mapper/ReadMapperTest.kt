@@ -15,6 +15,7 @@ import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.DayCount
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.Priority
@@ -60,6 +61,7 @@ class ReadMapperTest {
         assertNull(detail.status)
         assertFalse(detail.isTask)
         assertTrue(detail.body.isNotBlank())
+        assertEquals(Markdown.blocks(detail.body), detail.blocks)
     }
 
     @Test

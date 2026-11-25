@@ -114,6 +114,12 @@ private fun TaskItem(block: MarkdownBlock.Task, checklist: Checklist?) {
     }
 }
 
+/** One block of a body on its own, for lists that draw a long body lazily, block by block. */
+@Composable
+fun MarkdownBlockView(block: MarkdownBlock, checklist: Checklist?, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(horizontal = Spacing.lg)) { BlockView(block, checklist) }
+}
+
 @Composable
 private fun BlockView(block: MarkdownBlock, checklist: Checklist?) {
     val colors = AppTheme.colors

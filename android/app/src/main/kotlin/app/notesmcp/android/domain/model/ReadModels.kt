@@ -1,5 +1,7 @@
 package app.notesmcp.android.domain.model
 
+import app.notesmcp.android.domain.format.Markdown
+import app.notesmcp.android.domain.format.MarkdownBlock
 /** A note or task in a plain list: Notes, Archive, Search. [preview] is the first line of the body. */
 data class NoteSummary(
     val id: String,
@@ -66,7 +68,12 @@ data class ItemDetail(
     val holdsUp: List<RelatedItem>,
     val progress: Progress?,
     val links: List<LinkInfo>,
-    val backlinks: List<LinkInfo>
+    val backlinks: List<LinkInfo>,
+    /**
+     * The body read into blocks once, where the detail is built (off the main thread), so the item page can draw a
+     * large body block by block instead of parsing and composing all of it in one frame.
+     */
+    val blocks: List<MarkdownBlock> = Markdown.blocks(body)
 )
 
 data class ProjectSummary(val id: String, val name: String, val archived: Boolean)

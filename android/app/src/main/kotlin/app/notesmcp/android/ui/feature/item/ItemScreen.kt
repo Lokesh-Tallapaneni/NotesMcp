@@ -40,7 +40,7 @@ import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.ui.common.Checklist
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
-import app.notesmcp.android.ui.common.MarkdownView
+import app.notesmcp.android.ui.common.MarkdownBlockView
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
@@ -169,8 +169,13 @@ fun LazyListScope.itemContent(
     item(key = "headline", contentType = "headline") { Headline(detail) }
     item(key = "actions", contentType = "actions") { actionBar() }
     if (detail.body.isNotBlank()) {
-        item(key = "body", contentType = "body") {
-            MarkdownView(detail.body, Modifier.padding(top = Spacing.md), extras.checklist)
+        // Block by block: a 500 KB body composed as one item froze the page for seconds.
+        items(detail.blocks.size, key = { "body:$it" }, contentType = { "block" }) { index ->
+            MarkdownBlockView(
+                detail.blocks[index],
+                extras.checklist,
+                Modifier.padding(top = if (index == 0) Spacing.md else Spacing.sm)
+            )
         }
         if (detail.bodyTruncated) item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
     }
