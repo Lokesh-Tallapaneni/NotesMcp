@@ -230,7 +230,7 @@ private fun Shell(
             onSelect = ::select,
             onSignIn = onSignIn,
             modifier = modifier,
-            onQuickAdd = openQuickAdd
+            onQuickAdd = openQuickAdd.takeIf { Destination.showsAddButton(destination, stack.lastOrNull()) }
         ) {
             val scope = "${account.serverUrl}:${account.prefix}"
             val reduced = AppTheme.reduceMotion

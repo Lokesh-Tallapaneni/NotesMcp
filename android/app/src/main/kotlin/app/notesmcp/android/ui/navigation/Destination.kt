@@ -38,6 +38,16 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
             THIRD_TAB_CHOICES.firstOrNull { it.name == raw } ?: DEFAULT_THIRD_TAB
 
         fun fromKey(key: String): Destination = entries.firstOrNull { it.name == key } ?: TODAY
+
+        /** Screens where adding an item is not the natural action, so the + button is not drawn over them. */
+        val WITHOUT_ADD_BUTTON = setOf(SEARCH, MAP, INSIGHTS, SOURCES, SETTINGS, AGENTS, ACTIVITY, ARCHIVE)
+
+        /** Whether the + button belongs on [destination], or on [detail] when a page is open over it. */
+        fun showsAddButton(destination: Destination, detail: DetailRoute?): Boolean = when (detail) {
+            is DetailRoute.Item -> false
+            null -> destination !in WITHOUT_ADD_BUTTON
+            else -> true
+        }
     }
 }
 
