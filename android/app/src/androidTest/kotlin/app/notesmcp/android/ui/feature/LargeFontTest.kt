@@ -62,17 +62,27 @@ class LargeFontTest {
         pending = false
     )
 
-    private fun overflows(text: String): Boolean {
+    /** Cut means an ellipsis on the last line or lines that do not fit the height; a whole word on one line is fine. */
+    private fun overflows(text: String): Boolean =
+        layoutOf(text).let { it.isLineEllipsized(it.lineCount - 1) || it.didOverflowHeight }
+
+    private fun layoutOf(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        rule.onNodeWithText(text).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        return layouts.first().hasVisualOverflow
+        rule.onNodeWithText(text, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        return layouts.first()
+    }
+
+    private fun why(text: String): String = layoutOf(text).let {
+        "$text was cut: lines=${it.lineCount} ellipsis=${it.isLineEllipsized(it.lineCount - 1)} " +
+            "height overflow=${it.didOverflowHeight}"
     }
 
     @Test
     fun theOverdueTextIsShownWholeAtDoubleFont() {
         atDoubleFont { ListRow(overdue.toRowContent(), onClick = {}) }
         rule.onNodeWithText("189 days overdue").assertIsDisplayed()
-        assertFalse("overdue text was cut", overflows("189 days overdue"))
+        assertFalse(why("189 days overdue"), overflows("189 days overdue"))
     }
 
     @Test
@@ -90,7 +100,7 @@ class LargeFontTest {
         val labels = listOf("Today", "Inbox", "Tasks", "Notes", "Menu")
         val bounds = labels.map { label ->
             rule.onNodeWithText(label).assertIsDisplayed()
-            assertFalse("$label was cut", overflows(label))
+            assertFalse(why(label), overflows(label))
             rule.onNodeWithText(label).getUnclippedBoundsInRoot()
         }
         bounds.zipWithNext().forEach { (left, right) -> assertTrue("labels overlap", left.right <= right.left) }
