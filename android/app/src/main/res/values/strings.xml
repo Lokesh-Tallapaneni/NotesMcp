@@ -46,6 +46,7 @@
     <string name="tasks_tab_waiting">Waiting</string>
     <string name="tasks_tab_no_due">No due date</string>
     <string name="tasks_totals">%1$d open · %2$d done</string>
+    <string name="tasks_totals_at_least">%1$d+ open · %2$d done</string>
     <string name="tasks_truncated">The server sent only part of your tasks, so not every task is listed here. The done total still counts all of them.</string>
     <string name="tasks_filter_placeholder">Filter by title, #tag or project</string>
     <string name="tasks_filter_open">Filter tasks</string>

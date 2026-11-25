@@ -129,11 +129,15 @@ fun TasksScreen(
                     Title(null)
                     ErrorState(state.error, { onEvent(TasksUiEvent.Refresh) })
                 }
-                is TasksUiState.Content -> ContentBody(state, onEvent, onOpenItem, batch, onBatch, {
-                    sheet = it
-                }, viewSheet?.views.orEmpty()) {
-                    viewOpen = true
-                }
+                is TasksUiState.Content -> ContentBody(
+                    state,
+                    onEvent,
+                    onOpenItem,
+                    batch,
+                    onBatch,
+                    { sheet = it },
+                    viewSheet?.views.orEmpty()
+                ) { viewOpen = true }
             }
         }
         BatchSheets(sheet, clock(), { sheet = BatchSheet.NONE }, onBatch)
@@ -262,8 +266,10 @@ private fun Title(state: TasksUiState.Content?, actions: (@Composable () -> Unit
         Column(Modifier.weight(1f)) {
             AppText(stringResource(R.string.tasks_title), style = AppTheme.type.pageTitleCompact)
             if (state != null) {
+                // A cut list only knows its own rows, so the open figure is a lower bound and says so.
+                val totals = if (state.truncated) R.string.tasks_totals_at_least else R.string.tasks_totals
                 AppText(
-                    stringResource(R.string.tasks_totals, state.totals.open, state.totals.done),
+                    stringResource(totals, state.totals.open, state.totals.done),
                     style = AppTheme.type.secondary,
                     color = AppTheme.colors.ink3
                 )

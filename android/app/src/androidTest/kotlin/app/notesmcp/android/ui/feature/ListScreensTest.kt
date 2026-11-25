@@ -199,6 +199,12 @@ class ListScreensTest {
     }
 
     @Test
+    fun aCutListSaysItsOpenCountIsALowerBound() {
+        tasks(tasksContent(listOf(task("a", "A"), task("b", "B"))).copy(truncated = true))
+        rule.onNodeWithText("2+ open · 0 done").assertIsDisplayed()
+    }
+
+    @Test
     fun aPendingTaskIsMarked() {
         tasks(tasksContent(listOf(task("a", "Typed offline", pending = true))))
         rule.onNodeWithText("Pending").assertIsDisplayed()
