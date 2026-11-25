@@ -56,6 +56,7 @@ import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TodayContent
 import app.notesmcp.android.domain.model.dueEntries
 import app.notesmcp.android.domain.task.SavedView
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -72,14 +73,16 @@ class ReadRepository(
     private val snapshots: SnapshotDao,
     private val items: ItemDao,
     private val json: Json,
-    private val clock: AppClock
+    private val clock: AppClock,
+    /** Where saved answers are decoded and encoded: never the main thread. */
+    private val work: CoroutineDispatcher
 ) {
     private fun <R, D> resource(
         key: String,
         serializer: KSerializer<R>,
         fetch: suspend () -> AppResult<R>,
         toDomain: (R) -> D
-    ): Resource<D> = CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain)
+    ): Resource<D> = DispatchedResource(CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain), work)
 
     /** One thing by id: its saved copy is dropped when the server says it no longer exists. */
     private fun <R, D> oneThing(
@@ -87,7 +90,10 @@ class ReadRepository(
         serializer: KSerializer<R>,
         fetch: suspend () -> AppResult<R>,
         toDomain: (R) -> D
-    ): Resource<D> = CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain, forgetWhenGone = true)
+    ): Resource<D> = DispatchedResource(
+        CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain, forgetWhenGone = true),
+        work
+    )
 
     fun item(id: String): Resource<ItemDetail> =
         oneThing("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)

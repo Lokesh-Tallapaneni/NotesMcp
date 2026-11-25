@@ -166,7 +166,14 @@ class AppContainer(context: Context) {
     val signOut: SignOut by lazy { SignOut(sessionRepository, wiper) }
 
     val readRepository: ReadRepository by lazy {
-        ReadRepository(notesApi, database.snapshotDao(), database.itemDao(), ApiClient.defaultJson, clock)
+        ReadRepository(
+            notesApi,
+            database.snapshotDao(),
+            database.itemDao(),
+            ApiClient.defaultJson,
+            clock,
+            dispatchers.default
+        )
     }
 
     val searchRepository: SearchRepository by lazy {

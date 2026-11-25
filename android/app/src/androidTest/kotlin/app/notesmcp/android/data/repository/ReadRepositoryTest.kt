@@ -82,7 +82,7 @@ class ReadRepositoryTest {
             override fun apiKey() = "nmcp_test.key"
         }
         val api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers))
-        reads = ReadRepository(api, db.snapshotDao(), db.itemDao(), ApiClient.defaultJson, clock)
+        reads = ReadRepository(api, db.snapshotDao(), db.itemDao(), ApiClient.defaultJson, clock, Dispatchers.IO)
         search = DefaultSearchRepository(api, db.itemDao(), reads.notes(), connectivity)
     }
 
