@@ -238,6 +238,12 @@
       var s = chosen && cards.filter(function (c) { return c.name === chosen; })[0];
       if (!s) { chosen = null; stage = "choose"; }
       $("sub").textContent = stage === "choose" ? "Pick a tool to pull work from. Credentials are stored encrypted on this server." : "";
+      // Nothing to connect: say so once and where to change it, without the four-step wizard.
+      if (stage === "choose" && !cards.length && !d.locked) {
+        $("sub").textContent = "";
+        host.innerHTML = '<p class="muted" id="nothing-to-connect" style="max-width:640px">There is nothing to connect: every enabled source works without signing in. To add GitHub, Todoist, Notion or Azure DevOps, list them in <span class="mono">NOTESMCP_SOURCES</span> and restart NotesMCP.</p>';
+        return;
+      }
       var head = stepper();
       if (stage === "choose") {
         host.innerHTML = head + (d.locked ? '<div class="panel" id="locked-note" role="alert" style="padding:16px"><b>Your source credentials are locked.</b><p class="muted" style="margin:6px 0">NotesMCP keeps tokens encrypted with the master key, and this run has no key to unlock them. Put the master key where NotesMCP can read it (<a class="link" href="/settings?tab=master">where it looks</a>), restart NotesMCP, and come back.</p><ol class="muted" aria-label="What comes next" style="margin:6px 0 0;padding-left:20px"><li>Choose a source</li><li>Sign in to it</li><li>Check the connection</li><li>First sync</li></ol></div>' : '<div class="panel" style="overflow:hidden">' + (cards.map(function (x) {
