@@ -97,4 +97,40 @@ class SyncSchedulerTest {
         assertEquals(app.notesmcp.android.OFFLINE, result)
         assertEquals(1, scenario.today.refreshCount)
     }
+
+    @Test
+    fun `a saved answer younger than the fresh window is not fetched again at once`() = runTest {
+        var calls = 0
+        backgroundScope.launch {
+            scenario.scheduler.keepFresh(300_000L, {
+                calls++
+                AppResult.Success(Unit)
+            }, { 10_000L }) { }
+        }
+        runCurrent()
+        assertEquals(0, calls)
+        advanceTimeBy(289_999)
+        assertEquals(0, calls)
+        advanceTimeBy(2)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `an older or missing answer is fetched at once`() = runTest {
+        var calls = 0
+        backgroundScope.launch {
+            scenario.scheduler.keepFresh(300_000L, {
+                calls++
+                AppResult.Success(Unit)
+            }, { FRESH_ENOUGH_MS }) { }
+        }
+        backgroundScope.launch {
+            scenario.scheduler.keepFresh(300_000L, {
+                calls++
+                AppResult.Success(Unit)
+            }) { }
+        }
+        runCurrent()
+        assertEquals(2, calls)
+    }
 }

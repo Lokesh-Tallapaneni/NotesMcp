@@ -181,7 +181,13 @@ private fun Shell(
     val inbox = remember(container) { container.readRepository.inboxContent(container.todayRepository.asResource()) }
     val inboxList by inbox.observe().collectAsStateWithLifecycle(initialValue = null)
     // The server's count moving means the list is behind: read it again, so the badge (from the list) follows.
-    LaunchedEffect(counts?.inbox, counts?.sourcesAttention) { if (counts != null) inbox.refresh() }
+    var seenCounts by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(counts?.inbox, counts?.sourcesAttention) {
+        val now = counts?.let { it.inbox to it.sourcesAttention } ?: return@LaunchedEffect
+        // The first figures at launch are not a change; the screens read their own data when shown.
+        if (seenCounts != null && seenCounts != now) inbox.refresh()
+        seenCounts = now
+    }
     val connection by container.connectivityMonitor.state.collectAsStateWithLifecycle()
     val sourceList = remember(container) { container.readRepository.sources() }
     val sources by sourceList.observe().collectAsStateWithLifecycle(initialValue = null)
