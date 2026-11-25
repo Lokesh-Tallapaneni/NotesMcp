@@ -54,6 +54,7 @@ import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.data.remote.dto.TagCreatedDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
+import app.notesmcp.android.data.remote.dto.TasksByProjectDto
 import app.notesmcp.android.data.remote.dto.TodayAnswer
 import app.notesmcp.android.data.remote.dto.TodayAnswerReader
 import app.notesmcp.android.data.remote.dto.WhoamiDto
@@ -176,10 +177,11 @@ class NotesApi(private val client: ApiClient) {
         return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
     }
 
-    /** One page of every item, archived ones included; the server has no archived-only filter. */
+    /** One page of archived items. An older server ignores `archived_only` and sends every item; the caller filters. */
     suspend fun archived(cursor: String? = null): AppResult<ItemPageDto> {
         val query = buildMap {
             put("include_archived", "true")
+            put("archived_only", "true")
             put("compact", "true")
             put("order_by", "updated")
             put("order", "desc")
@@ -188,6 +190,9 @@ class NotesApi(private val client: ApiClient) {
         }
         return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
     }
+
+    suspend fun tasksByProject(): AppResult<TasksByProjectDto> =
+        client.get("api/v1/tasks/by-project", strategy = TasksByProjectDto.serializer())
 
     suspend fun projectView(id: String): AppResult<ProjectViewDto> =
         client.get("api/v1/projects/$id/view", strategy = ProjectViewDto.serializer())

@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.core.os.ConfigurationCompat
@@ -72,13 +73,24 @@ fun TodayRoute(
     clock: () -> ClockContext,
     onOpenItem: (String) -> Unit,
     onOpenUpcoming: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenTasks: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
     ClearSelectionWhenRowsChange(Unit, batch::onEvent)
     WhileVisible(viewModel) { viewModel.keepFresh() }
-    TodayScreen(state, viewModel::onEvent, modifier, onOpenItem, batchState, batch::onEvent, clock, onOpenUpcoming)
+    TodayScreen(
+        state,
+        viewModel::onEvent,
+        modifier,
+        onOpenItem,
+        batchState,
+        batch::onEvent,
+        clock,
+        onOpenUpcoming,
+        onOpenTasks
+    )
 }
 
 @Composable
@@ -90,7 +102,8 @@ fun TodayScreen(
     batch: BatchUiState = BatchUiState(),
     onBatch: (BatchEvent) -> Unit = {},
     clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
-    onOpenUpcoming: () -> Unit = {}
+    onOpenUpcoming: () -> Unit = {},
+    onOpenTasks: () -> Unit = {}
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -126,7 +139,8 @@ fun TodayScreen(
                             sheet = it
                         },
                         state.extras,
-                        onOpenUpcoming
+                        onOpenUpcoming,
+                        onOpenTasks
                     )
                 }
             }
@@ -167,7 +181,8 @@ internal fun LazyListScope.contentItems(
     onOpenItem: (String) -> Unit,
     selection: RowSelection,
     extras: TodayExtras?,
-    onOpenUpcoming: () -> Unit = {}
+    onOpenUpcoming: () -> Unit = {},
+    onOpenTasks: () -> Unit = {}
 ) {
     item(key = "header", contentType = "header") {
         SelectionHeader(selection.state, selection.onEvent, selection.openSheet) { Header(state.date) }
@@ -184,7 +199,7 @@ internal fun LazyListScope.contentItems(
         }
     }
     if (state.fromEarlierDay) item(key = "earlier-day", contentType = "banner") { EarlierDayNotice() }
-    sections(state, onOpenItem, selection, onOpenUpcoming)
+    sections(state, onOpenItem, selection, onOpenUpcoming, onOpenTasks)
     extras?.let { todayExtraSections(it, onOpenItem) }
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
 }
@@ -194,12 +209,20 @@ private fun LazyListScope.sections(
     state: TodayUiState.Content,
     onOpenItem: (String) -> Unit,
     selection: RowSelection,
-    onOpenUpcoming: () -> Unit
+    onOpenUpcoming: () -> Unit,
+    onOpenTasks: () -> Unit
 ) {
-    section("act", R.string.today_act_now, state.actNow, onOpenItem, true, selection)
+    section("act", R.string.today_act_now, state.actNow, onOpenItem, true, selection, state.actNowHidden)
+    if (state.actNowHidden > 0) {
+        item(key = "act-more", contentType = "link") {
+            LinkRow(pluralStringResource(R.plurals.today_see_more, state.actNowHidden, state.actNowHidden), onOpenTasks)
+        }
+    }
     section("hold", R.string.today_holding, state.holdingUp, onOpenItem, selection = selection)
     section("snooze", R.string.today_back_from_snooze, state.backFromSnooze, onOpenItem)
-    item(key = "see-upcoming", contentType = "link") { SeeUpcomingRow(onOpenUpcoming) }
+    item(key = "see-upcoming", contentType = "link") {
+        LinkRow(stringResource(R.string.today_see_upcoming), onOpenUpcoming)
+    }
 }
 
 private fun LazyListScope.section(
@@ -208,20 +231,24 @@ private fun LazyListScope.section(
     tasks: List<TaskSummary>,
     onOpenItem: (String) -> Unit,
     showCount: Boolean = false,
-    selection: RowSelection? = null
+    selection: RowSelection? = null,
+    hidden: Int = 0
 ) {
     if (tasks.isEmpty()) return
-    item(key = "$key-title", contentType = "section") { SectionTitle(title, if (showCount) tasks.size else null) }
+    // The count includes rows the server left out, so "Act now" never reads smaller than the work there is.
+    item(key = "$key-title", contentType = "section") {
+        SectionTitle(title, if (showCount) tasks.size + hidden else null)
+    }
     items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
         TodayTaskRow(tasks[index], selection, onOpenItem, rowMotion())
     }
 }
 
-/** Replaces the old "Rest of this week" list: the week lives on Upcoming, one tap away. */
+/** A row that leads to another screen: "See upcoming", "See 40 more in Tasks". */
 @Composable
-private fun SeeUpcomingRow(onOpenUpcoming: () -> Unit) {
+private fun LinkRow(label: String, onClick: () -> Unit) {
     TouchTarget(
-        onClick = onOpenUpcoming,
+        onClick = onClick,
         role = Role.Button,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -231,7 +258,7 @@ private fun SeeUpcomingRow(onOpenUpcoming: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             AppText(
-                stringResource(R.string.today_see_upcoming),
+                label,
                 modifier = Modifier.weight(1f),
                 style = AppTheme.type.bodyStrong,
                 color = AppTheme.colors.ink2

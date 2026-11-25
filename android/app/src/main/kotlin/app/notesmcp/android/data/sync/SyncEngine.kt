@@ -17,6 +17,7 @@ import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.task.TaskListLimits
+import app.notesmcp.android.domain.task.TaskTab
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -82,7 +83,7 @@ class SyncEngine(
                     items.replaceScopes(
                         resolved + (SyncScope.TODAY_HOLDING_UP to today.holdingUp.map { it.toSyncedItem(now) })
                     )
-                    val view = encodeTodayView(StoredToday(today.date, result.value.extras))
+                    val view = encodeTodayView(StoredToday(today.date, result.value.extras, today.overdueHidden))
                     snapshots.save(SnapshotEntity(SyncScope.TODAY_VIEW, view, now))
                     AppResult.Success(Unit)
                 }
@@ -154,26 +155,39 @@ internal fun mergeTaskLists(open: TaskListDto, withDone: TaskListDto?): TaskList
     val openIds = openRows.mapTo(mutableSetOf()) { it.id }
     val doneRows = withDone?.tasks.orEmpty().filter { it.done && it.id !in openIds }.distinctBy { it.id }
     val truncated = open.truncated || doneRows.size < open.doneTotal
-    return TaskListParts(openRows + doneRows, TaskListLimits(open.doneTotal, truncated))
+    val tabCounts = open.tabCounts.orEmpty().mapNotNull { (wire, count) ->
+        TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to count }
+    }.toMap()
+    return TaskListParts(openRows + doneRows, TaskListLimits(open.doneTotal, truncated, tabCounts))
 }
 
 @Serializable
-private data class StoredLimits(val doneTotal: Int, val truncated: Boolean)
+private data class StoredLimits(
+    val doneTotal: Int,
+    val truncated: Boolean,
+    val tabCounts: Map<String, Int> = emptyMap()
+)
 
 private val storedJson = Json { ignoreUnknownKeys = true }
 
 internal fun encodeLimits(limits: TaskListLimits): String =
-    storedJson.encodeToString(StoredLimits.serializer(), StoredLimits(limits.doneTotal, limits.truncated))
+    storedJson.encodeToString(
+        StoredLimits.serializer(),
+        StoredLimits(limits.doneTotal, limits.truncated, limits.tabCounts.mapKeys { it.key.wire })
+    )
 
 /** Null for nothing stored; a row that does not parse is a bug in this file, so it is not hidden. */
 fun decodeLimits(json: String?): TaskListLimits? {
     val stored = json?.let { storedJson.decodeFromString(StoredLimits.serializer(), it) } ?: return null
-    return TaskListLimits(stored.doneTotal, stored.truncated)
+    val tabCounts = stored.tabCounts.mapNotNull { (wire, count) ->
+        TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to count }
+    }.toMap()
+    return TaskListLimits(stored.doneTotal, stored.truncated, tabCounts)
 }
 
 /** The day Today's lists were made for, as the server wrote it, and the extras from the same answer. */
 @Serializable
-data class StoredToday(val date: String, val extras: TodayExtrasDto)
+data class StoredToday(val date: String, val extras: TodayExtrasDto, val overdueHidden: Int = 0)
 
 internal fun encodeTodayView(view: StoredToday): String = storedJson.encodeToString(StoredToday.serializer(), view)
 

@@ -3,6 +3,7 @@ package app.notesmcp.android.data.sync
 import app.notesmcp.android.data.remote.dto.TaskListDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
 import app.notesmcp.android.domain.task.TaskListLimits
+import app.notesmcp.android.domain.task.TaskTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -59,5 +60,22 @@ class TaskListMergeTest {
         val limits = TaskListLimits(doneTotal = 2500, truncated = true)
         assertEquals(limits, decodeLimits(encodeLimits(limits)))
         assertNull(decodeLimits(null))
+    }
+
+    @Test
+    fun `the server's tab counts are kept by tab and survive being stored, unknown tabs dropped`() {
+        val open = TaskListDto(
+            listOf(row("o1")),
+            truncated = true,
+            tabCounts = mapOf("all" to 2612, "overdue" to 340, "someday" to 1)
+        )
+        val limits = mergeTaskLists(open, null).limits
+        assertEquals(mapOf(TaskTab.ALL_OPEN to 2612, TaskTab.OVERDUE to 340), limits.tabCounts)
+        assertEquals(limits, decodeLimits(encodeLimits(limits)))
+    }
+
+    @Test
+    fun `limits stored before tab counts existed still read`() {
+        assertEquals(TaskListLimits(5, false), decodeLimits("""{"doneTotal":5,"truncated":false}"""))
     }
 }

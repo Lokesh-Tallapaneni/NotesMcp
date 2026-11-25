@@ -75,7 +75,8 @@ class TodayViewModel(
                 refreshing = refreshState.refreshing,
                 refreshError = refreshState.error?.inlineNoticeOrNull(),
                 fromEarlierDay = content.fromEarlierDay,
-                extras = content.extras
+                extras = content.extras,
+                actNowHidden = content.actNowHidden
             )
         }
     }

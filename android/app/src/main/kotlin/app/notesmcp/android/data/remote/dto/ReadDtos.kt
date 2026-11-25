@@ -221,6 +221,18 @@ data class PaletteDto(val items: List<PaletteItemDto> = emptyList())
 @Serializable
 data class PinsDto(val ids: List<String> = emptyList())
 
+/** One project's open-task figures from `tasks/by-project`. */
+@Serializable
+data class ProjectTaskFiguresDto(val open: Int = 0, val overdue: Int = 0, val waiting: Int = 0)
+
+/** `tasks/by-project`: figures per project id; a project with no open task is left out. */
+@Serializable
+data class TasksByProjectDto(val projects: Map<String, ProjectTaskFiguresDto> = emptyMap())
+
+/** The project list and, from servers that have `tasks/by-project`, the open-task count of each. */
+@Serializable
+data class ProjectsWithCountsDto(val projects: ProjectListDto, val counts: TasksByProjectDto? = null)
+
 /** Two answers saved together: the Insights screen needs project names as well as the counts. */
 @Serializable
 data class InsightsRawDto(val stats: StatsDto, val projects: ProjectListDto)

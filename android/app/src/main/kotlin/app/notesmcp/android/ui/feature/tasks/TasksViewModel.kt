@@ -117,7 +117,7 @@ class TasksViewModel(
         val rows = TaskFilters.apply(tasks, currentQuery, today, zone)
         return TasksUiState.Content(
             totals = TaskFilters.totals(tasks, list.limits),
-            tabs = TaskFilters.tabCounts(tasks, today, zone).map { (tab, count) -> TabCount(tab, count) },
+            tabs = TaskFilters.tabCounts(tasks, today, zone, list.limits).map { (tab, count) -> TabCount(tab, count) },
             query = currentQuery,
             rows = rows,
             sections = TaskSections.of(rows, currentQuery.group, today, zone),

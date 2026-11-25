@@ -30,6 +30,7 @@ import app.notesmcp.android.domain.task.SavedView
 import app.notesmcp.android.domain.task.SectionKey
 import app.notesmcp.android.domain.task.TaskSection
 import app.notesmcp.android.domain.task.TaskTab
+import app.notesmcp.android.domain.task.TaskTotals
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.HeaderIconButton
@@ -205,7 +206,7 @@ private fun ContentBody(
             if (state.truncated) {
                 item(key = "truncated", contentType = "banner") {
                     Banner(
-                        message = stringResource(R.string.tasks_truncated),
+                        message = truncatedText(state.totals),
                         tone = BannerTone.WARNING,
                         modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
                     )
@@ -272,8 +273,9 @@ private fun Title(state: TasksUiState.Content?, actions: (@Composable () -> Unit
         Column(Modifier.weight(1f)) {
             AppText(stringResource(R.string.tasks_title), style = AppTheme.type.pageTitleCompact)
             if (state != null) {
-                // A cut list only knows its own rows, so the open figure is a lower bound and says so.
-                val totals = if (state.truncated) R.string.tasks_totals_at_least else R.string.tasks_totals
+                // A cut list without the server's count only knows its own rows: the figure is a lower bound.
+                val exact = !state.truncated || state.totals.open != state.totals.listed
+                val totals = if (exact) R.string.tasks_totals else R.string.tasks_totals_at_least
                 AppText(
                     stringResource(totals, state.totals.open, state.totals.done),
                     style = AppTheme.type.secondary,
@@ -357,4 +359,12 @@ private fun TaskTab.label(): Int = when (this) {
     TaskTab.DUE_TODAY -> R.string.tasks_tab_due_today
     TaskTab.WAITING -> R.string.tasks_tab_waiting
     TaskTab.NO_DUE -> R.string.tasks_tab_no_due
+}
+
+/** With the server's count the banner says exactly how much is shown ("the first 2,000 of 2,612"). */
+@Composable
+private fun truncatedText(totals: TaskTotals): String = if (totals.open > totals.listed) {
+    stringResource(R.string.tasks_truncated_of, totals.listed, totals.open)
+} else {
+    stringResource(R.string.tasks_truncated)
 }

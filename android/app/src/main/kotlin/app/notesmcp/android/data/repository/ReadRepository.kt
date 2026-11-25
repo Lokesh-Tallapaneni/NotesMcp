@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.result.map
@@ -35,6 +36,7 @@ import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.PinsDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
@@ -135,6 +137,34 @@ class ReadRepository(
 
     fun projects(): Resource<List<ProjectSummary>> =
         resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)
+
+    /** After a project write: the plain list (pickers) and the one with counts (Projects screen). */
+    suspend fun refreshProjects() {
+        projects().refresh()
+        projectsWithCounts().refresh()
+    }
+
+    /** Projects with each one's open-task count; a server without `tasks/by-project` gives the list alone. */
+    fun projectsWithCounts(): Resource<List<ProjectSummary>> = resource(
+        "projects-counts",
+        ProjectsWithCountsDto.serializer(),
+        {
+            api.projects().flatMap { list ->
+                when (val counts = api.tasksByProject()) {
+                    is AppResult.Success -> AppResult.Success(ProjectsWithCountsDto(list, counts.value))
+                    is AppResult.Failure ->
+                        if (counts.error ==
+                            AppError.NotFound
+                        ) {
+                            AppResult.Success(ProjectsWithCountsDto(list))
+                        } else {
+                            counts
+                        }
+                }
+            }
+        },
+        ProjectsWithCountsDto::toSummaries
+    )
 
     fun project(id: String): Resource<ProjectDetail> =
         oneThing("project:$id", ProjectViewDto.serializer(), { api.projectView(id) }, ProjectViewDto::toDetail)

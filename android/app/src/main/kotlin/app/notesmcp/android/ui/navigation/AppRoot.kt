@@ -448,7 +448,8 @@ private fun TopLevelScreen(
                 batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
                 clock = { container.serverClock() },
                 onOpenItem = openItem,
-                onOpenUpcoming = { onJump(JumpTarget.Screen("/upcoming")) }
+                onOpenUpcoming = { onJump(JumpTarget.Screen("/upcoming")) },
+                onOpenTasks = { onJump(JumpTarget.Screen("/tasks")) }
             )
         }
         Destination.TASKS -> {
@@ -498,7 +499,7 @@ private fun TopLevelScreen(
             openItem
         )
         Destination.PROJECTS -> ProjectsRoute(
-            resourceModel("projects", scope, container, reads.projects()),
+            resourceModel("projects-counts", scope, container, reads.projectsWithCounts()),
             catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
             onOpen = { onOpen(DetailRoute.Project(it)) }
         )

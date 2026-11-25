@@ -9,11 +9,15 @@ import app.notesmcp.android.data.remote.dto.GraphDto
 import app.notesmcp.android.data.remote.dto.InboxDto
 import app.notesmcp.android.data.remote.dto.ItemPageDto
 import app.notesmcp.android.data.remote.dto.ItemViewDto
+import app.notesmcp.android.data.remote.dto.ProjectDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
+import app.notesmcp.android.data.remote.dto.ProjectTaskFiguresDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.StatsDto
+import app.notesmcp.android.data.remote.dto.TasksByProjectDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.DayCount
@@ -245,5 +249,18 @@ class ReadMapperTest {
         assertEquals(emptyList<String>(), withNames[1].tags)
         val older = parse("find_items_notes_compact", ItemPageDto.serializer()).items.map { it.toNoteSummary() }
         assertTrue(older.all { it.tags.isEmpty() })
+    }
+
+    @Test
+    fun `projects get their open count from by-project, zero when left out, unknown without it`() {
+        val list = ProjectListDto(
+            listOf(
+                ProjectDto("p1", "Payments", createdAt = "2026-01-01T00:00:00Z", updatedAt = "2026-01-01T00:00:00Z"),
+                ProjectDto("p2", "Ledger", createdAt = "2026-01-01T00:00:00Z", updatedAt = "2026-01-01T00:00:00Z")
+            )
+        )
+        val counts = TasksByProjectDto(mapOf("p1" to ProjectTaskFiguresDto(open = 7)))
+        assertEquals(listOf(7, 0), ProjectsWithCountsDto(list, counts).toSummaries().map { it.openTasks })
+        assertEquals(listOf(null, null), ProjectsWithCountsDto(list).toSummaries().map { it.openTasks })
     }
 }

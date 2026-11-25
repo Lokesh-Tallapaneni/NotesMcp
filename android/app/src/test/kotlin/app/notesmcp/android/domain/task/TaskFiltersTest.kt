@@ -129,4 +129,28 @@ class TaskFiltersTest {
     fun `the done total comes from the server when it says how many there are`() {
         assertEquals(TaskTotals(open = 4, done = 900), TaskFilters.totals(tasks, TaskListLimits(900, truncated = true)))
     }
+
+    @Test
+    fun `a cut list takes tab and open counts from the server and keeps the listed figure`() {
+        val limits = TaskListLimits(
+            900,
+            truncated = true,
+            tabCounts = mapOf(
+                TaskTab.ALL_OPEN to 2612,
+                TaskTab.OVERDUE to 340
+            )
+        )
+        val counts = TaskFilters.tabCounts(tasks, today, limits = limits)
+        assertEquals(2612, counts[TaskTab.ALL_OPEN])
+        assertEquals(340, counts[TaskTab.OVERDUE])
+        assertEquals(1, counts[TaskTab.DUE_TODAY])
+        assertEquals(TaskTotals(open = 2612, done = 900, listed = 4), TaskFilters.totals(tasks, limits))
+    }
+
+    @Test
+    fun `a whole list keeps its own live counts even when the server sent some`() {
+        val limits = TaskListLimits(1, truncated = false, tabCounts = mapOf(TaskTab.ALL_OPEN to 99))
+        assertEquals(4, TaskFilters.tabCounts(tasks, today, limits = limits)[TaskTab.ALL_OPEN])
+        assertEquals(4, TaskFilters.totals(tasks, limits).open)
+    }
 }

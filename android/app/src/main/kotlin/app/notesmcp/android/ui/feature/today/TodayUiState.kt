@@ -33,7 +33,9 @@ sealed interface TodayUiState {
         val refreshError: AppError?,
         /** The lists are an earlier day's (no refresh since midnight); the screen says so. */
         val fromEarlierDay: Boolean = false,
-        val extras: TodayExtras? = null
+        val extras: TodayExtras? = null,
+        /** Overdue tasks the server left out of [actNow]; a row leads to them on Tasks. */
+        val actNowHidden: Int = 0
     ) : TodayUiState
 }
 

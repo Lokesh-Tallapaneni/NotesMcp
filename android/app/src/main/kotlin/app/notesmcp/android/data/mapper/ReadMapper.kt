@@ -14,6 +14,7 @@ import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.LinkDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
 import app.notesmcp.android.data.remote.dto.RelatedDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceDto
@@ -137,6 +138,11 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
 
 fun ProjectListDto.toSummaries(): List<ProjectSummary> =
     projects.filter { !it.archived }.map { ProjectSummary(it.id, it.name, it.archived, it.parentId) }
+
+/** With counts, a project the server left out of `tasks/by-project` has no open task (0); without, unknown (null). */
+fun ProjectsWithCountsDto.toSummaries(): List<ProjectSummary> = projects.toSummaries().map { project ->
+    project.copy(openTasks = counts?.let { it.projects[project.id]?.open ?: 0 })
+}
 
 fun ProjectViewDto.toDetail(): ProjectDetail = ProjectDetail(
     id = project.id,

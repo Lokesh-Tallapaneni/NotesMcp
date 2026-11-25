@@ -129,7 +129,15 @@ internal fun LazyListScope.projectRows(
         val node = nodes[index]
         ListRow(
             // A folder, not the open ring, so a project never reads as an unchecked task; nesting by indent.
-            RowContent(node.project.name, ItemStatus.OPEN, speakable = node.path, iconRes = R.drawable.ic_projects),
+            RowContent(
+                node.project.name,
+                ItemStatus.OPEN,
+                meta = node.project.openTasks?.let {
+                    listOf(pluralStringResource(R.plurals.project_open_tasks, it, it))
+                }.orEmpty(),
+                speakable = node.path,
+                iconRes = R.drawable.ic_projects
+            ),
             { onOpen(node.project.id) },
             Modifier.padding(start = Spacing.md + Spacing.xl * node.depth, end = Spacing.md)
         )

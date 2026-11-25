@@ -9,6 +9,7 @@ import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
+import app.notesmcp.android.data.remote.dto.TasksByProjectDto
 import app.notesmcp.android.data.remote.dto.TodayDto
 import app.notesmcp.android.data.remote.dto.WhoamiDto
 import kotlinx.serialization.DeserializationStrategy
@@ -129,5 +130,29 @@ class DtoParsingTest {
         val json = """{"date":"2026-11-15","back_from_snooze":[{"id":"a","title":"Old shape","source":"local"}]}"""
         val today = ApiClient.defaultJson.decodeFromString(TodayDto.serializer(), json)
         assertEquals(false, today.backFromSnooze.single().toSyncedItem(1L).item.done)
+    }
+
+    @Test
+    fun `newer servers' overdue cap, tab counts and per-project counts parse, and older answers still do`() {
+        val today = ApiClient.defaultJson.decodeFromString(
+            TodayDto.serializer(),
+            """{"date":"2026-11-26","act_now":[],"overdue_total":340,"overdue_hidden":240}"""
+        )
+        assertEquals(340, today.overdueTotal)
+        assertEquals(240, today.overdueHidden)
+        val oldToday = ApiClient.defaultJson.decodeFromString(TodayDto.serializer(), """{"date":"2026-11-26"}""")
+        assertNull(oldToday.overdueTotal)
+        assertEquals(0, oldToday.overdueHidden)
+        val tasks = ApiClient.defaultJson.decodeFromString(
+            TaskListDto.serializer(),
+            """{"tasks":[],"truncated":true,"tab_counts":{"all":2612,"overdue":340,"today":12,"waiting":40,"nodue":900}}"""
+        )
+        assertEquals(2612, tasks.tabCounts?.get("all"))
+        assertNull(ApiClient.defaultJson.decodeFromString(TaskListDto.serializer(), """{"tasks":[]}""").tabCounts)
+        val byProject = ApiClient.defaultJson.decodeFromString(
+            TasksByProjectDto.serializer(),
+            """{"open_tasks":5,"projects":{"p1":{"open":5,"overdue":1,"waiting":0,"dated":3,"next_due":null,"source":"local"}}}"""
+        )
+        assertEquals(5, byProject.projects["p1"]?.open)
     }
 }

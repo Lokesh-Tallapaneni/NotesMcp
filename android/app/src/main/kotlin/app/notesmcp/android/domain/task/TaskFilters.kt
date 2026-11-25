@@ -33,11 +33,17 @@ data class TaskQuery(
     val mine: Boolean = false
 )
 
-/** Counts shown in the header ("N open · N done"). */
-data class TaskTotals(val open: Int, val done: Int)
+/** Counts shown in the header ("N open · N done"); [listed] is how many open rows the phone actually holds. */
+data class TaskTotals(val open: Int, val done: Int, val listed: Int = open)
 
-/** What the server said about the whole list: how many done tasks exist, and whether it left rows out. */
-data class TaskListLimits(val doneTotal: Int, val truncated: Boolean)
+/**
+ * What the server said about the whole list: how many done tasks exist, whether it left rows out, and (newer servers)
+ * the open count of every tab, counted over all rows.
+ */
+data class TaskListLimits(val doneTotal: Int, val truncated: Boolean, val tabCounts: Map<TaskTab, Int> = emptyMap()) {
+    /** The server's counts stand in for the phone's only when the list is cut; otherwise the rows are exact. */
+    val serverCounts: Map<TaskTab, Int> get() = if (truncated) tabCounts else emptyMap()
+}
 
 /** Tab, text and count rules for the Tasks screen. Pure, so every rule is unit tested. */
 object TaskFilters {
@@ -62,13 +68,31 @@ object TaskFilters {
         TaskOrder.TITLE -> tasks.sortedBy { it.title.lowercase(Locale.ROOT) }
     }
 
-    /** How many open tasks each tab holds, ignoring the text filter, so counts do not jump while typing. */
-    fun tabCounts(tasks: List<TaskSummary>, today: LocalDate, zone: ZoneId? = null): Map<TaskTab, Int> =
-        TaskTab.entries.associateWith { tab -> tasks.count { inTab(it, tab, today, includeDone = false, zone) } }
+    /**
+     * How many open tasks each tab holds, ignoring the text filter, so counts do not jump while typing. When the
+     * server cut the list, its own counts ([TaskListLimits.serverCounts]) are used: the rows here are only part.
+     */
+    fun tabCounts(
+        tasks: List<TaskSummary>,
+        today: LocalDate,
+        zone: ZoneId? = null,
+        limits: TaskListLimits? = null
+    ): Map<TaskTab, Int> {
+        val server = limits?.serverCounts.orEmpty()
+        return TaskTab.entries.associateWith { tab ->
+            server[tab] ?: tasks.count { inTab(it, tab, today, includeDone = false, zone) }
+        }
+    }
 
-    /** The done count comes from the server's total when known: the list may hold only some of the done tasks. */
-    fun totals(tasks: List<TaskSummary>, limits: TaskListLimits? = null): TaskTotals =
-        TaskTotals(open = tasks.count { !it.done }, done = limits?.doneTotal ?: tasks.count { it.done })
+    /** Done and (for a cut list) open counts come from the server's totals when known. */
+    fun totals(tasks: List<TaskSummary>, limits: TaskListLimits? = null): TaskTotals {
+        val listed = tasks.count { !it.done }
+        return TaskTotals(
+            open = limits?.serverCounts?.get(TaskTab.ALL_OPEN) ?: listed,
+            done = limits?.doneTotal ?: tasks.count { it.done },
+            listed = listed
+        )
+    }
 
     private fun inTab(
         task: TaskSummary,

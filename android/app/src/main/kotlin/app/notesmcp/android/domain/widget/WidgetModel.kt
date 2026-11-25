@@ -14,7 +14,7 @@ data class WidgetState(val count: Int, val titles: List<String>, val hidden: Boo
 fun widgetState(content: TodayContent?, lockEnabled: Boolean, max: Int = WIDGET_MAX_ROWS): WidgetState {
     val rows = content?.actNow.orEmpty()
     return WidgetState(
-        count = rows.size,
+        count = content?.actNowCount ?: 0,
         titles = if (lockEnabled) emptyList() else rows.take(max).map { it.title },
         hidden = lockEnabled && rows.isNotEmpty()
     )

@@ -61,6 +61,7 @@ Notes: a body that fails validation is answered `422` **before** the scope check
   Too Many Requests
   ```
 - Tighter per-route limits a client could meet: `sources/sync-all` 10/min (admin only). [SC §5]
+- Static files (dashboard assets) no longer count toward the limit; the API limit is unchanged. Live-update (SSE) streams free their slot within 2 s of a disconnect; the app holds none open.
 
 ### 0.6 Body versus query parameters
 A route reads a JSON body only for parameters it declares as body fields; everything else is a **query parameter, even on POST**, and unknown body fields are **silently ignored**. [SC §1]
@@ -87,6 +88,8 @@ Three shapes exist; the client accepts all three (mapping in Appendix D). [R#13,
 {"code": "insufficient_scope", "message": "this key has scope 'write' but the operation needs 'admin'",
  "details": {"needed": "admin", "actual": "write"}}
 {"code": "validation", "message": "title: must not be empty", "details": {"field": "title", "reason": "must not be empty"}}
+// Input limits answered this way (422): titles and project names at most 200 characters, tag names at most 100,
+// at most 50 tags per write, and a wrong JSON type (a number for a title). The app shows "field: reason".
 // gate 401: code and message only, no details, no x-request-id
 {"code": "missing_api_key", "message": "Provide Authorization: Bearer nmcp_<prefix>.<secret> or X-NotesMCP-API-Key header."}
 {"code": "invalid_api_key", "message": "Token is invalid or revoked."}
@@ -297,12 +300,14 @@ The server has one read endpoint per screen; the app uses them rather than many 
 | Screen / need | Call | Parameters | Notes |
 |---|---|---|---|
 | Counts, sources, sidebar | `GET /api/v1/nav/counts` | — | tiny; refreshed most often; will carry `timezone` (12.5) |
-| Today | `GET /api/v1/today/view` | — | act-now, holding-up chain, rest of week, by project, chart maps, recent, back from snooze, pinned notes |
-| Tasks | `GET /api/v1/tasks/view` | query `include_done=true|false` | capped at 2000 rows (`truncated: true`); rows carry status, project name, **tag names**, priority |
+| Today | `GET /api/v1/today/view` | — | act-now, holding-up chain, rest of week, by project, chart maps, recent, back from snooze, pinned notes. Newer servers cap act-now's overdue rows at the 100 oldest and add `overdue_total` and `overdue_hidden`: the Act now count includes the hidden ones and a "See N more in Tasks" row leads to them (both fields optional; absent means nothing hidden) |
+| Tasks | `GET /api/v1/tasks/view` | query `include_done=true|false` | capped at 2000 rows (`truncated: true`); rows carry status, project name, **tag names**, priority. Newer servers add `tab_counts` (`all`, `overdue`, `today`, `waiting`, `nodue`, counted over every row): when the list is cut, the tab counts and the header's open figure come from it and the banner says "the first N of M"; a whole list keeps its own live counts. Without it a cut list shows "N+ open" |
 | Status of specific ids | `GET /api/v1/tasks/statuses` | query `ids=a,b,c` (comma list, max 100) | tasks only; notes and unknown ids omitted; 101 ids → `422` |
 | Item page | `GET /api/v1/items/{id}/view` | — | item, `tag_names`, `project_name`, relationships, links, last change, priority; body is rendered natively from `item.body` (not `rendered_body`, which is HTML with web links) [R#19b] |
 | Item extras | `GET items/{id}/history`, `/comments`, `/attachments`, `/links` | query `limit` (history, comments: 50, max 500) | fetched when the tab opens; comments only for provider items (9.5) |
-| Notes list | `GET /api/v1/queries/find-items` | query `is_task=false&compact=true&order_by=updated&order=desc&limit=100`, then `cursor=<next_cursor>` | follow `has_more`/`next_cursor`; keep `order_by`/`order` identical across pages [SC §4] |
+| Notes list | `GET /api/v1/queries/find-items` | query `is_task=false&compact=true&order_by=updated&order=desc&limit=100`, then `cursor=<next_cursor>` | follow `has_more`/`next_cursor`; keep `order_by`/`order` identical across pages [SC §4]. Newer servers send a 280-character `body` preview in compact rows (the field stays a string; the note page reads the full body from `items/{id}/view`) |
+| Archive | `GET /api/v1/queries/find-items` | query `include_archived=true&archived_only=true&compact=true&order_by=updated&order=desc&limit=500`, then `cursor` | an older server ignores `archived_only` and sends every item, so the app still keeps only `archived` rows (up to 20 pages) |
+| Project open counts | `GET /api/v1/tasks/by-project` | — | `projects: {id: {open, overdue, waiting, dated, next_due, source}}`, projects without open tasks left out; shown as "N open" on Projects rows. A server without it (`404`) gives the list without counts |
 | Projects | `POST /api/v1/projects/list`; `GET /api/v1/projects/{id}/view`; `GET projects/{id}/updates` | body `{"limit":100,"offset":0,"include_archived":false}`; updates query `limit=50` | list has no counts or health; those come from the view (Appendix C) |
 | Tags | `POST /api/v1/tags/list` | body `{"offset":0}` (fixed page 200) | names and counts, no ids |
 | Map / Tree | `GET /api/v1/graph` | — | `nodes[]` and `blocks: [[blocker, blocked], …]`; archived excluded |

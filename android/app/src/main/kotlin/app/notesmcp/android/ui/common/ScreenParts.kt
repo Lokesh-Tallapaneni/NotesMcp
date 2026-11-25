@@ -56,7 +56,12 @@ fun AppError.message(): String = when (this) {
     AppError.NotFound -> stringResource(R.string.error_not_found)
     AppError.RouteMissing -> stringResource(R.string.error_route_missing)
     is AppError.Refused -> message.ifBlank { stringResource(R.string.error_refused) }
-    is AppError.Validation -> reason.ifBlank { stringResource(R.string.error_validation) }
+    is AppError.Validation -> when {
+        reason.isBlank() -> stringResource(R.string.error_validation)
+        field.isNullOrBlank() -> reason
+        // The server names the field ("title", "tags"), so the person knows which input to change.
+        else -> stringResource(R.string.error_validation_field, field, reason)
+    }
     is AppError.NotAllowed -> stringResource(
         when (reason) {
             AppError.NotAllowed.Reason.OFFLINE -> R.string.error_needs_connection

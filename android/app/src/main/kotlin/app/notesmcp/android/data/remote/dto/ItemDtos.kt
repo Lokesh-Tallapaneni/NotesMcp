@@ -62,7 +62,9 @@ data class TaskListDto(
     val tasks: List<TaskRowDto>,
     val counts: Map<String, Int> = emptyMap(),
     @SerialName("done_total") val doneTotal: Int = 0,
-    val truncated: Boolean = false
+    val truncated: Boolean = false,
+    /** Open tasks per tab ("all", "overdue", "today", "waiting", "nodue"), counted over every row; newer servers. */
+    @SerialName("tab_counts") val tabCounts: Map<String, Int>? = null
 )
 
 /** Minimal row used where the server only names a task (Today's "holding up" group). */
@@ -77,7 +79,11 @@ data class TodayDto(
     @SerialName("holding_up") val holdingUp: List<SlimTaskDto> = emptyList(),
     @SerialName("rest_of_week") val restOfWeek: List<TaskRowDto> = emptyList(),
     /** Rows here name only the task (id, title, source): the server sends no status or due date for them. */
-    @SerialName("back_from_snooze") val backFromSnooze: List<SlimTaskDto> = emptyList()
+    @SerialName("back_from_snooze") val backFromSnooze: List<SlimTaskDto> = emptyList(),
+    /** Newer servers cap the overdue rows in [actNow] at the oldest 100 and say how many there are in all. */
+    @SerialName("overdue_total") val overdueTotal: Int? = null,
+    /** Overdue tasks left out of [actNow]; they are on the Tasks screen. */
+    @SerialName("overdue_hidden") val overdueHidden: Int = 0
 )
 
 @Serializable
