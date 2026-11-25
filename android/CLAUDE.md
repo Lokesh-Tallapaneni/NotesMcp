@@ -170,6 +170,22 @@ The design system is the only place visual decisions are made.
 
 ---
 
+## 8a. UI consistency rules (shared with the web app)
+
+The same rules are in the NotesMCP web repo's `CLAUDE.md`. A change to one of these patterns lands on both surfaces in the same piece of work, or the report says why not. Evidence and decisions: the web repo's `claudedocs/design-intent.md` and `claudedocs/ui-declutter-plan.md`; Android decisions are in `docs/DECISIONS.md` (entry 62).
+
+- **Rows show only what differs from the default.** The source tag appears only with two or more sources (`LocalSourceCount`). A row shows at most two tags then "+n" (`TaskSummary.toRowContent`); Today rows show none. Due or overdue text comes first and is never what gets truncated.
+- **Nothing empty is drawn as a section.** A group with no content is not rendered; a screen with nothing shows one empty state. No header plus a muted "nothing here" line.
+- **Titles are plain text.** Row titles and their spoken text come from `Markdown.plainTitle()` (done in the mappers), never the raw title.
+- **Change history is sentences.** Use `ChangeSentences` (never field names, `__created__`, ISO timestamps or `old -> new`). A new field gets a sentence and a unit test.
+- **Toasts name the action and the item** ("Completed: <title>", "Added to Inbox") and keep Undo; a new toast replaces the previous one. No "1 item updated".
+- **One primary add per screen, and it never covers content.** The + button is hidden on item, search, map, insights, sources, settings, agents, activity and archive; lists pad by `Sizes.fabClearance`.
+- **First screen:** the first list row starts in the top third on a phone; tab strips are one line (scroll sideways, never wrap); a screen header carries at most search plus one filter control.
+- **Phone navigation** is Today, Inbox, Tasks, Notes + Menu (same as the web phone bar); Search is a header icon; Upcoming and Map live in Menu. Do not reintroduce a configurable third tab.
+- **Shell layout:** a bottom or side bar must not use `fillMaxHeight` inside a column that measures it first (it swallows the content area); give each item a minimum height and let the bar wrap its items.
+- **Large text:** titles may use two lines; labels in bars stay one line with a fixed weight; test at font scale 1.6.
+- **Same event, same words on both surfaces.** Change the Android string and the web helper together.
+
 ## 9. Data layer rules
 
 ### 9.1 Local database (Room)
