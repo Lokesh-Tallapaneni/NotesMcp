@@ -12,6 +12,8 @@ private const val KEY_SWIPE_END = "swipe_end"
 /** Written by older versions that let the phone bar's third tab be chosen; the bar is fixed now. */
 private const val RETIRED_KEY_THIRD_TAB = "phone_third_tab"
 private const val KEY_WALLPAPER = "wallpaper_colors"
+private const val KEY_RECENT_SEARCHES = "recent_searches"
+private const val RECENT_SEPARATOR = "\n"
 private const val KEY_NOTIFIED = "reminders_notified"
 private const val MAX_NOTIFIED = 200
 
@@ -36,6 +38,11 @@ interface AppSettings {
     fun setLockEnabled(enabled: Boolean)
 
     fun setRemindersEnabled(enabled: Boolean)
+
+    /** What was searched lately, newest first; kept on this phone only. */
+    val recentSearches: StateFlow<List<String>>
+
+    fun setRecentSearches(searches: List<String>)
 
     /** Reminder keys already shown, so a task is announced once per due date. */
     fun notified(): Set<String>
@@ -90,6 +97,17 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     override fun setRemindersEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_REMINDERS, enabled).apply()
         reminders.value = enabled
+    }
+
+    private val recent = MutableStateFlow(
+        prefs.getString(KEY_RECENT_SEARCHES, null).orEmpty().split(RECENT_SEPARATOR).filter { it.isNotBlank() }
+    )
+
+    override val recentSearches: StateFlow<List<String>> = recent
+
+    override fun setRecentSearches(searches: List<String>) {
+        prefs.edit().putString(KEY_RECENT_SEARCHES, searches.joinToString(RECENT_SEPARATOR)).apply()
+        recent.value = searches
     }
 
     override fun notified(): Set<String> = prefs.getStringSet(KEY_NOTIFIED, emptySet()).orEmpty().toSet()

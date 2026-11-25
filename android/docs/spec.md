@@ -513,6 +513,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: there is no archive listing endpoint [R#16]. The app walks `find-items?include_archived=true&compact=true&limit=500` by cursor and keeps rows with `archived: true`. "Who archived" and when come from `activity/feed` events with `op: "archive_item"` (within `days`, max 365); "removed in N days" = `sources/sync-rules.archive_retention_days` minus days since that event. Without a feed event, who is "unknown" and the date falls back to `updated_at` (approximate).
 
 ### 9.15 Search
+- Opens with the cursor in the box and the keyboard up (plan A5). While empty it lists the last five searches (kept on the phone, newest first; pressing Search or opening a result keeps the text) and a short Jump to list: Upcoming, Projects, Map, Tags, Insights.
 - Query box with filters Everything / Tasks / Notes / Not synced, sort (best match, recently edited, due date), a top result card, grouped results with status icons, highlighted matches, plain-text snippets.
 - Offline: searches the local database and says so. "Not synced yet" (remote hits) needs the server.
 - Data: `POST queries/search?text=…&compact=true&limit=50&offset=…` with **no JSON body** [R#4]. Results have `snippet` with `[term]` marks and no status: statuses come from `tasks/statuses` (100 ids per call). Results have `tag_ids: []` even for tagged items [R#12, P], so result rows show tags only from the local cache. Sorting other than best match is done on the loaded page.

@@ -7,11 +7,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,8 +39,30 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 fun SearchRoute(viewModel: SearchViewModel, onJump: (JumpTarget) -> Unit, modifier: Modifier = Modifier) {
     val text by viewModel.text.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
-    SearchScreen(text, state, viewModel::onTextChanged, onJump, modifier, viewModel::retry)
+    val recent by viewModel.recent.collectAsStateWithLifecycle()
+    SearchScreen(
+        text,
+        state,
+        viewModel::onTextChanged,
+        onJump = {
+            viewModel.rememberSearch()
+            onJump(it)
+        },
+        modifier = modifier,
+        onRetry = viewModel::retry,
+        recent = recent,
+        onSearch = viewModel::rememberSearch
+    )
 }
+
+/** Short ways into the screens people look for most, shown while nothing is typed. */
+private val QUICK_JUMPS = listOf(
+    Triple(R.string.nav_upcoming, R.drawable.ic_upcoming, "/upcoming"),
+    Triple(R.string.nav_projects, R.drawable.ic_projects, "/projects"),
+    Triple(R.string.nav_map, R.drawable.ic_map, "/map"),
+    Triple(R.string.nav_tags, R.drawable.ic_tags, "/tags"),
+    Triple(R.string.nav_insights, R.drawable.ic_insights, "/insights")
+)
 
 @Composable
 fun SearchScreen(
@@ -45,8 +71,13 @@ fun SearchScreen(
     onTextChanged: (String) -> Unit,
     onJump: (JumpTarget) -> Unit,
     modifier: Modifier = Modifier,
-    onRetry: () -> Unit = {}
+    onRetry: () -> Unit = {},
+    recent: List<String> = emptyList(),
+    onSearch: () -> Unit = {}
 ) {
+    val focus = remember { FocusRequester() }
+    // Search opens ready to type, as on the web.
+    LaunchedEffect(Unit) { focus.requestFocus() }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             PageHeader(stringResource(R.string.search_title))
@@ -55,15 +86,40 @@ fun SearchScreen(
                 onValueChange = onTextChanged,
                 modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
                 placeholder = stringResource(R.string.search_placeholder),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                focusRequester = focus
             )
             when (state) {
-                SearchUiState.Idle -> MutedText(stringResource(R.string.search_hint))
+                SearchUiState.Idle -> LazyColumn(Modifier.fillMaxSize()) { idleRows(recent, onTextChanged, onJump) }
                 SearchUiState.Loading -> LoadingRows(rows = 3)
                 is SearchUiState.Error -> ErrorState(state.error, onRetry)
                 is SearchUiState.Results -> Results(state, onJump)
             }
         }
+    }
+}
+
+/** Nothing typed: recent searches (tap to search again), then a short Jump to list. */
+internal fun LazyListScope.idleRows(recent: List<String>, onPick: (String) -> Unit, onJump: (JumpTarget) -> Unit) {
+    if (recent.isNotEmpty()) {
+        item(key = "recent-title") { SectionHeader(stringResource(R.string.search_recent)) }
+        items(recent.size, key = { "recent:${recent[it]}" }, contentType = { "recent" }) { index ->
+            ListRow(
+                RowContent(recent[index], ItemStatus.NOTE, iconRes = R.drawable.ic_search),
+                { onPick(recent[index]) },
+                Modifier.padding(horizontal = Spacing.md)
+            )
+        }
+    }
+    item(key = "quick-title") { SectionHeader(stringResource(R.string.search_jump)) }
+    items(QUICK_JUMPS.size, key = { "quick:${QUICK_JUMPS[it].third}" }, contentType = { "quick" }) { index ->
+        val (label, icon, path) = QUICK_JUMPS[index]
+        ListRow(
+            RowContent(stringResource(label), ItemStatus.NOTE, iconRes = icon),
+            { onJump(JumpTarget.Screen(path)) },
+            Modifier.padding(horizontal = Spacing.md)
+        )
     }
 }
 

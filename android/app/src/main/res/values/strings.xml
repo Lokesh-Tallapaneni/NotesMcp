@@ -302,7 +302,7 @@
     <!-- Search and Jump -->
     <string name="search_title">Search</string>
     <string name="search_placeholder">Search or jump</string>
-    <string name="search_hint">Type to search your tasks and notes, or jump to a screen.</string>
+    <string name="search_recent">Recent searches</string>
     <string name="search_jump">Jump to</string>
     <string name="search_results">Results</string>
     <string name="search_none">Nothing found.</string>

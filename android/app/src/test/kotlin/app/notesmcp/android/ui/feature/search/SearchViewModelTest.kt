@@ -9,6 +9,7 @@ import app.notesmcp.android.domain.model.PaletteEntry
 import app.notesmcp.android.domain.model.SearchResults
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -161,5 +162,22 @@ class SearchViewModelTest {
         assertNull(JumpTarget.from(entry("command", href = "#cmd-sync-all")))
         assertNull(JumpTarget.from(entry("item", id = null)))
         assertNull(JumpTarget.from(entry("scope", href = "javascript:alert(1)")))
+    }
+
+    @Test
+    fun `pressing Search keeps the text as a recent search`() = runTest {
+        val kept = MutableStateFlow(listOf("rent"))
+        val model = SearchViewModel(search, kept) { kept.value = it }
+        model.onTextChanged("pay")
+        model.rememberSearch()
+        assertEquals(listOf("pay", "rent"), kept.value)
+    }
+
+    @Test
+    fun `nothing typed keeps nothing`() = runTest {
+        var saves = 0
+        val model = SearchViewModel(search, MutableStateFlow(emptyList())) { saves++ }
+        model.rememberSearch()
+        assertEquals(0, saves)
     }
 }

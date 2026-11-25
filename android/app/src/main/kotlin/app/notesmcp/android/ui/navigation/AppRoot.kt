@@ -45,6 +45,7 @@ import app.notesmcp.android.di.queueFactory
 import app.notesmcp.android.di.quickAddFactory
 import app.notesmcp.android.di.resourceFactory
 import app.notesmcp.android.di.searchFactory
+import app.notesmcp.android.di.searchScreenFactory
 import app.notesmcp.android.di.settingsFactory
 import app.notesmcp.android.di.tasksFactory
 import app.notesmcp.android.di.todayFactory
@@ -437,7 +438,7 @@ private fun TopLevelScreen(
             SettingsRoute(vm, local, onOpenQueue = { onOpen(DetailRoute.Queue) })
         }
         Destination.SEARCH -> {
-            val vm: SearchViewModel = viewModel(key = "search:$scope", factory = container.searchFactory())
+            val vm: SearchViewModel = viewModel(key = "search:$scope", factory = container.searchScreenFactory())
             SearchRoute(vm, onJump)
         }
         Destination.NOTES -> NotesRoute(

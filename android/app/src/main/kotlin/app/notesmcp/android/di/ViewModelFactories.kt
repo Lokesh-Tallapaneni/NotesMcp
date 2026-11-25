@@ -66,6 +66,11 @@ fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { SearchViewModel(searchRepository) }
 }
 
+/** Search as a screen: it also keeps recent searches on this phone. */
+fun AppContainer.searchScreenFactory(): ViewModelProvider.Factory = viewModelFactory {
+    initializer { SearchViewModel(searchRepository, settings.recentSearches, settings::setRecentSearches) }
+}
+
 fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { QueueViewModel(outboxRepository) }
 }
