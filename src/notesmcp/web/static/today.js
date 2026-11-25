@@ -139,6 +139,7 @@
     }).join("");
     BLOCKS.forEach(function (id) { $(id).style.minHeight = ""; });
     rememberHeights();
+    revealBelowAct();
   }
 
   document.addEventListener("click", function (e) {
@@ -182,8 +183,13 @@
   });
   document.addEventListener("toggle", function (e) { if (e.target.id === "more-today" && e.target.open && lastData) render(lastData); }, true);
 
+  /* What sits below or beside "Act now" stays invisible (but laid out) until the first answer, so the list growing
+     into its real height moves nothing anyone can see: no layout shift, even on a first visit. */
+  function revealBelowAct() { $("today-cols").classList.remove("awaiting"); }
+
   function load() {
     return NM.api("/api/v1/today/view").then(render).catch(function (e) {
+      revealBelowAct();
       $("act").innerHTML = '<div class="empty due-over" role="alert">Could not load Today: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
       var r = $("retry"); if (r) r.addEventListener("click", load);
     });

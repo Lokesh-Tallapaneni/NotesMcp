@@ -737,6 +737,12 @@ kbd {
 .cols > * {
   min-width: 0;
 }
+/* Today before its first answer: everything after the first block is laid out but not shown, so
+   the list growing into place shifts nothing visible (today.js removes the class). */
+.cols.awaiting > :first-child > :not(:first-child),
+.cols.awaiting > :not(:first-child) {
+  visibility: hidden;
+}
 .stat-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

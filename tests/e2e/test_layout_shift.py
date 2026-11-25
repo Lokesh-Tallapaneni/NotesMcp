@@ -51,4 +51,4 @@ async def test_today_does_not_shift_while_it_loads(seeded: Seeded, width: int) -
         out["rows"] == 8 and out["more"].startswith("Show 17 more") and out["rows_after_more"] == 16
     )
     assert out["second"] < 0.1, out
-    assert out["first"] < 0.35, out
+    assert out["first"] < 0.1, out
