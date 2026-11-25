@@ -50,7 +50,20 @@
     $("next").innerHTML = d.next_due.map(function (t) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><span class="meta">' + NM.esc(NM.day(t.due_at)) + "</span></div>"; }).join("");
     $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/notes?note=' + n.id + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
   }
+  /* Where the project sits: its parents as a path above the title, its sub-projects at the side. */
+  function place(projects) {
+    var tree = NM.projectTree(projects), byId = {};
+    tree.forEach(function (e) { byId[e.project.id] = e.project; });
+    var chain = [];
+    for (var at = byId[pid] && byId[byId[pid].parent_id]; at && chain.length < 20; at = byId[at.parent_id]) chain.unshift(at);
+    $("crumbs").innerHTML = '<a class="link" href="/projects">Projects</a>' + chain.map(function (p) { return ' › <a class="link" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a>"; }).join("");
+    var kids = tree.filter(function (e) { return e.project.parent_id === pid; });
+    $("sub-sec").hidden = !kids.length;
+    $("sub-n").textContent = kids.length ? String(kids.length) : "";
+    $("subprojects").innerHTML = kids.map(function (e) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/projects/' + encodeURIComponent(e.project.id) + '">' + NM.esc(e.project.name) + "</a></div>"; }).join("");
+  }
   function load() {
+    NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } }).then(function (r) { place(r.projects); }).catch(function () {});
     return NM.api("/api/v1/projects/" + encodeURIComponent(pid + "/view")).then(function (d) { $("error").hidden = true; render(d); }).catch(function (e) {
       $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = "";
     });
