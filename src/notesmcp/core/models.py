@@ -23,6 +23,17 @@ MAX_TAGS_PER_CALL: Final[int] = 50
 MAX_BODY_LEN: Final[int] = 256 * 1024
 
 
+def require_text(value: object, field: str) -> str:
+    """``value`` when it is a string, else a ``ValidationError`` naming ``field``.
+
+    The web framework passes a JSON number or list straight through to a parameter typed ``str``,
+    so the validators below check the type themselves: a wrong type is a 422, never a crash.
+    """
+    if not isinstance(value, str):
+        raise ValidationError(field=field, reason=f"must be text, not {type(value).__name__}")
+    return value
+
+
 def validate_body(body: str | None) -> str:
     """Coerce None → '' and enforce the MAX_BODY_LEN ceiling.
 
@@ -33,7 +44,7 @@ def validate_body(body: str | None) -> str:
     """
     if body is None:
         return ""
-    size = len(body.encode("utf-8"))
+    size = len(require_text(body, "body").encode("utf-8"))
     if size > MAX_BODY_LEN:
         raise ValidationError(
             field="body",
@@ -88,7 +99,7 @@ class Tag:
 
 def normalize_tag_name(name: str) -> str:
     """Lowercase, trim, and hyphenate a tag name; raise ValidationError if empty or too long."""
-    cleaned = name.strip().lower().replace(" ", "-")
+    cleaned = require_text(name, "tags").strip().lower().replace(" ", "-")
     if not cleaned:
         raise ValidationError(field="tags", reason="tag name must not be empty")
     if len(cleaned) > MAX_TAG_LEN:
@@ -115,7 +126,7 @@ def first_line(body: str) -> str:
 
 def validate_project_name(name: str) -> str:
     """Strip, non-empty-check, and length-cap a project name (same limit as an item title)."""
-    stripped = name.strip()
+    stripped = require_text(name, "name").strip()
     if not stripped:
         raise ValidationError(field="name", reason="must not be empty")
     if len(stripped) > MAX_TITLE_LEN:
@@ -125,7 +136,7 @@ def validate_project_name(name: str) -> str:
 
 def validate_title(title: str) -> str:
     """Strip, non-empty-check, and length-cap a title; raise ValidationError on failure."""
-    stripped = title.strip()
+    stripped = require_text(title, "title").strip()
     if not stripped:
         raise ValidationError(field="title", reason="must not be empty")
     if len(stripped) > MAX_TITLE_LEN:

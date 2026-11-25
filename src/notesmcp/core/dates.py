@@ -37,6 +37,11 @@ def parse_when(
     """
     if value is None or isinstance(value, datetime):
         return value
+    if not isinstance(value, str):
+        reason = f"must be a date or time as text, not {type(value).__name__}"
+        if field is not None:
+            raise ValidationError(field=field, reason=reason)
+        raise ValueError(reason)
     try:
         return _read_when(value, day)
     except ValueError as error:
