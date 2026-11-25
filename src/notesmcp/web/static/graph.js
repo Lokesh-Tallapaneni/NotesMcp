@@ -14,6 +14,7 @@
   }
 
   var filter = "all";
+  var LOOSE_PAGE = 200, looseShown = LOOSE_PAGE;
   var LEGEND = [["done", "Done"], ["overdue", "Overdue"], ["waiting", "Waiting"], ["open", "Open"], ["placeholder", "Not synced"]];
 
   function links(d) {
@@ -67,8 +68,13 @@
     document.getElementById("sub").textContent = "Epics, features, stories and tasks. Progress counts the tasks underneath.";
     var body = withKids.map(function (n) { return walk(n, 0); }).join("");
     if (loose.length) {
-      body += '<tr><td colspan="' + (manySources ? 5 : 4) + '" style="background:var(--sidebar)"><button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="__loose" aria-expanded="' + !!open.__loose + '">' + (open.__loose ? "▾" : "▸") + '</button> <b>No parent</b> <span class="meta">' + loose.length + " items</span></td></tr>";
-      if (open.__loose) body += loose.map(function (n) { return row(n, 0); }).join("");
+      var cols = manySources ? 5 : 4;
+      body += '<tr><td colspan="' + cols + '" style="background:var(--sidebar)"><button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="__loose" aria-expanded="' + !!open.__loose + '">' + (open.__loose ? "▾" : "▸") + '</button> <b>No parent</b> <span class="meta">' + loose.length + " items</span></td></tr>";
+      // Thousands of rows at once freeze the page; draw them a page at a time, like the Tasks list.
+      if (open.__loose) {
+        body += loose.slice(0, looseShown).map(function (n) { return row(n, 0); }).join("");
+        if (loose.length > looseShown) body += '<tr><td colspan="' + cols + '"><div class="load-more"><button type="button" class="btn" data-more-loose>Show ' + Math.min(LOOSE_PAGE, loose.length - looseShown) + ' more</button><span class="meta"> ' + looseShown + " of " + loose.length + " shown</span></div></td></tr>";
+      }
     }
     var legend = '<div style="display:flex;gap:16px;flex-wrap:wrap;margin:0 0 14px">' + LEGEND.map(function (l) { return '<span style="display:inline-flex;gap:6px;align-items:center" class="meta">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + "</div>";
     host.innerHTML = body ? legend + '<section class="panel" style="overflow:auto"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + '</tbody></table></section><p class="meta" style="padding:12px 4px">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (keep ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
@@ -187,6 +193,7 @@
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-toggle]");
     if (t) { var id = t.getAttribute("data-toggle"); open[id] = !open[id]; render(); return; }
+    if (e.target.closest("[data-more-loose]")) { looseShown += LOOSE_PAGE; render(); return; }
     var f = e.target.closest("[data-filter]");
     if (f) { filter = f.getAttribute("data-filter"); render(); return; }
     var v = e.target.closest("[data-view]");
