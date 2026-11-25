@@ -15,10 +15,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
@@ -30,6 +32,7 @@ import app.notesmcp.android.domain.task.TaskSection
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
+import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceState
@@ -39,8 +42,6 @@ import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.toRowContent
-import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppSwitch
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
@@ -167,12 +168,21 @@ private fun ContentBody(
     views: List<SavedView>,
     onOpenView: () -> Unit
 ) {
+    var filtering by rememberSaveable { mutableStateOf(false) }
+    // A filter that arrives with text (a tag tapped elsewhere) keeps its field open while it is edited.
+    LaunchedEffect(state.query.text.isNotEmpty()) { if (state.query.text.isNotEmpty()) filtering = true }
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Sizes.fabClearance)) {
             item(key = "title", contentType = "title") {
-                if (batch.selecting) BatchBar(batch, onBatch, onOpenSheet) else Title(state)
+                if (batch.selecting) {
+                    BatchBar(batch, onBatch, onOpenSheet)
+                } else {
+                    Title(state) { HeaderActions(onToggleFilter = { filtering = !filtering }, onOpenView = onOpenView) }
+                }
             }
-            item(key = "controls", contentType = "controls") { Controls(state, onEvent, views, onOpenView) }
+            item(key = "controls", contentType = "controls") {
+                Controls(state, onEvent, views, filtering || state.query.text.isNotEmpty())
+            }
             state.refreshError?.let { error ->
                 item(key = "refresh-error", contentType = "banner") {
                     Banner(
@@ -246,28 +256,42 @@ internal fun LazyListScope.taskSections(
 }
 
 @Composable
-private fun Title(state: TasksUiState.Content?) {
-    Column(Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg)) {
-        AppText(stringResource(R.string.tasks_title), style = AppTheme.type.pageTitleCompact)
-        if (state != null) {
-            AppText(
-                stringResource(R.string.tasks_totals, state.totals.open, state.totals.done),
-                style = AppTheme.type.secondary,
-                color = AppTheme.colors.ink3
-            )
+private fun Title(state: TasksUiState.Content?, actions: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            AppText(stringResource(R.string.tasks_title), style = AppTheme.type.pageTitleCompact)
+            if (state != null) {
+                AppText(
+                    stringResource(R.string.tasks_totals, state.totals.open, state.totals.done),
+                    style = AppTheme.type.secondary,
+                    color = AppTheme.colors.ink3
+                )
+            }
         }
+        actions?.invoke()
     }
+}
+
+/** The filter field sits behind the search icon; Show done, Assigned to me, grouping and views are in the sheet. */
+@Composable
+private fun HeaderActions(onToggleFilter: () -> Unit, onOpenView: () -> Unit) {
+    HeaderIconButton(R.drawable.ic_search, stringResource(R.string.tasks_filter_open), onToggleFilter)
+    HeaderIconButton(R.drawable.ic_tune, stringResource(R.string.tasks_view_title), onOpenView)
 }
 
 /** Saved views sit beside the built-in tabs; their keys cannot clash with a tab's name. */
 private const val VIEW_PREFIX = "view:"
 
+/** One line of tabs, then the filter field only while it is open or holds text. */
 @Composable
 private fun Controls(
     state: TasksUiState.Content,
     onEvent: (TasksUiEvent) -> Unit,
     views: List<SavedView>,
-    onOpenView: () -> Unit
+    showFilter: Boolean
 ) {
     Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
         val viewTabs = views.map { TabItem(VIEW_PREFIX + it.id, it.name, null) }
@@ -277,50 +301,29 @@ private fun Controls(
             selectedKey = activeView?.let { VIEW_PREFIX + it.id } ?: state.query.tab.name,
             onSelect = { key ->
                 val view = views.firstOrNull { VIEW_PREFIX + it.id == key }
-                if (view !=
-                    null
-                ) {
+                if (view != null) {
                     onEvent(TasksUiEvent.ViewApplied(view.query))
                 } else {
                     onEvent(TasksUiEvent.SelectTab(TaskTab.valueOf(key)))
                 }
             }
         )
-        AppTextField(
-            value = state.query.text,
-            onValueChange = { onEvent(TasksUiEvent.FilterChanged(it)) },
-            modifier = Modifier.padding(top = Spacing.md),
-            placeholder = stringResource(R.string.tasks_filter_placeholder)
-        )
-        Row(
-            Modifier.fillMaxWidth().padding(top = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppText(stringResource(R.string.tasks_show_done), modifier = Modifier.weight(1f))
-            AppSwitch(
-                state.query.showDone,
-                { onEvent(TasksUiEvent.ShowDoneChanged(it)) },
-                label = stringResource(R.string.tasks_show_done)
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(top = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppText(stringResource(R.string.tasks_assigned_to_me), modifier = Modifier.weight(1f))
-            AppSwitch(
-                state.query.mine,
-                { onEvent(TasksUiEvent.MineChanged(it)) },
-                label = stringResource(R.string.tasks_assigned_to_me)
-            )
-        }
-        AppButton(
-            stringResource(R.string.tasks_view_title),
-            onOpenView,
-            Modifier.padding(top = Spacing.sm),
-            iconRes = null
-        )
+        if (showFilter) FilterField(state.query.text, onEvent)
     }
+}
+
+@Composable
+private fun FilterField(text: String, onEvent: (TasksUiEvent) -> Unit) {
+    val focus = remember { FocusRequester() }
+    // Opened empty means the person tapped the search icon to type, so the cursor goes there.
+    LaunchedEffect(Unit) { if (text.isEmpty()) focus.requestFocus() }
+    AppTextField(
+        value = text,
+        onValueChange = { onEvent(TasksUiEvent.FilterChanged(it)) },
+        modifier = Modifier.padding(top = Spacing.md),
+        placeholder = stringResource(R.string.tasks_filter_placeholder),
+        focusRequester = focus
+    )
 }
 
 @Composable

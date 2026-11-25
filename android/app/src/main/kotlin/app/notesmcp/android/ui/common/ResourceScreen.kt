@@ -35,6 +35,16 @@ import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
+/** A 48 dp icon button for a page header (search, filter); [description] is what TalkBack reads. */
+@Composable
+fun HeaderIconButton(iconRes: Int, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TouchTarget(onClick, modifier.semantics { contentDescription = description }) {
+        Box(Modifier.padding(Spacing.sm), contentAlignment = Alignment.Center) {
+            AppIcon(iconRes, tint = AppTheme.colors.ink2, size = Spacing.xl)
+        }
+    }
+}
+
 /** The title row of a screen; [onBack] adds a back arrow for screens opened from another screen. */
 @Composable
 fun PageHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, subtitle: String? = null) {

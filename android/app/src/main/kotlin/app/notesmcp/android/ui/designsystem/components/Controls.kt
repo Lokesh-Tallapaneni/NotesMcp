@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -146,7 +148,10 @@ fun AppRadio(
     }
 }
 
-/** Labelled single-line text field: 44 dp tall, ink focus border, optional error line under it. */
+/**
+ * Labelled single-line text field: 44 dp tall, ink focus border, optional error line under it.
+ * [focusRequester] lets the screen put the cursor in it (capture sheet, filter).
+ */
 @Composable
 fun AppTextField(
     value: String,
@@ -160,7 +165,8 @@ fun AppTextField(
     mono: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    focusRequester: FocusRequester? = null
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -200,11 +206,13 @@ fun AppTextField(
                     inner()
                 }
             },
-            modifier = Modifier.fillMaxWidth().semantics {
-                // TalkBack reads the label with the text, and the error as a field error.
-                (label ?: placeholder.ifBlank { null })?.let { contentDescription = it }
-                error?.let { error(it) }
-            }
+            modifier = Modifier.fillMaxWidth()
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .semantics {
+                    // TalkBack reads the label with the text, and the error as a field error.
+                    (label ?: placeholder.ifBlank { null })?.let { contentDescription = it }
+                    error?.let { error(it) }
+                }
         )
         if (error != null) AppText(error, style = AppTheme.type.secondary, color = colors.signal)
     }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
@@ -21,11 +22,13 @@ import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppSwitch
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogUiState
@@ -45,6 +48,12 @@ fun TaskViewSheet(
 ) {
     BottomSheet(visible = visible, onDismiss = onClose) {
         AppText(stringResource(R.string.tasks_view_title), style = AppTheme.type.dialogTitle)
+        SheetSwitch(stringResource(R.string.tasks_show_done), state.query.showDone) {
+            onEvent(TasksUiEvent.ShowDoneChanged(it))
+        }
+        SheetSwitch(stringResource(R.string.tasks_assigned_to_me), state.query.mine) {
+            onEvent(TasksUiEvent.MineChanged(it))
+        }
         ChipRow(stringResource(R.string.tasks_group_by)) {
             TaskGroup.entries.forEach { group ->
                 Chip(
@@ -118,6 +127,18 @@ private fun SavedViewList(
             enabled = available,
             fillWidth = true
         )
+    }
+}
+
+/** A choice that filters the list, the whole row tall enough to tap. */
+@Composable
+private fun SheetSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppText(label, modifier = Modifier.weight(1f))
+        AppSwitch(checked, onChange, label = label)
     }
 }
 

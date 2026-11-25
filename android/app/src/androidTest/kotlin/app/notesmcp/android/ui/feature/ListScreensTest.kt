@@ -168,8 +168,18 @@ class ListScreensTest {
     }
 
     @Test
+    fun theFilterFieldIsBehindTheSearchIcon() {
+        tasks(tasksContent(listOf(task("a", "A"))))
+        rule.onNodeWithText("Filter by title, #tag or project").assertDoesNotExist()
+        rule.onNodeWithText("Show done").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Filter tasks").performClick()
+        rule.onNodeWithText("Filter by title, #tag or project").assertIsDisplayed()
+    }
+
+    @Test
     fun typingInTheFilterSendsText() {
         tasks(tasksContent(listOf(task("a", "A"))))
+        rule.onNodeWithContentDescription("Filter tasks").performClick()
         rule.onNodeWithText("Filter by title, #tag or project").performTextInput("pay")
         assertEquals(listOf<TasksUiEvent>(TasksUiEvent.FilterChanged("pay")), tasksEvents)
     }

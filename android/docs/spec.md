@@ -451,9 +451,9 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 ### 9.3 Tasks
 - Header with title, "N open · N done".
 - Tabs: All open, Overdue, Due today, Waiting, No due date, each with a count; plus **saved views** as extra tabs.
-- Filter box (title, #tag, project), "Assigned to me", "Show done".
-- **Group by** Project / Status / Due / None, and **Display** (order: default, due date, priority, title; source filter).
-- On a phone the filters live in a **Filter and display** bottom sheet, like the web phone layout.
+- The tabs sit on one line and scroll sideways (the selected tab is kept in view), so the first row starts in the top third of a phone screen.
+- Filter box (title, #tag, project) behind a search icon in the header; it stays open while it holds text.
+- A second header icon opens the **Filter and display** sheet: "Show done", "Assigned to me", **Group by** Project / Status / Due / None, **Display** order (default, due date, priority, title) and saved views.
 - Rows: status icon, title, due date first, project, priority label, at most two tags plus "+n", source tag only with two or more sources. Selecting rows enables actions on the selection (online only, write key), carried out as one call per item with per-row results (8.2); the server's bulk endpoints are not used.
 - **Save as view** stores the current settings (online); saved views are cached for offline.
 - Pull to refresh. Tap opens the item.
