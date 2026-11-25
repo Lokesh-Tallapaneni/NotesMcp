@@ -91,6 +91,22 @@ def request_id(request: Request) -> str:
 # SSE stream at /api/v1/events — long-lived monitoring or streaming, where a
 # 429 would break the observed contract).
 _RATE_LIMIT_DEFAULT: SlidingWindow = SlidingWindow(limit=600, window=60)
+
+
+class _ApiRateLimit(RateLimitMiddleware):
+    """The per-client limit, minus static files.
+
+    A page is one or two dozen requests, most of them static assets; counting those spent the
+    API budget, and a refused stylesheet left the page unstyled. ``mount_static`` routes cannot
+    take ``exclude_middleware``, so the prefix is skipped here.
+    """
+
+    async def process_request(self, request: Request) -> Response | None:
+        if request.path.startswith(_STATIC_PREFIX):
+            return None
+        return await super().process_request(request)
+
+
 _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # Auth surface — brute-force protection. TokenBucket lets a legitimate
     # user retry a mistyped password without paying the full window; the
@@ -151,6 +167,7 @@ _CSP_POLICY = "; ".join(
 
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
 _STATIC_DIR = Path(__file__).parent / "static"
+_STATIC_PREFIX = "/static/"
 
 
 def _may_see_key_details(request: Any) -> bool:
@@ -256,7 +273,7 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     # matching overrides to a warning in single-backend mode instead of
     # failing startup, so both deployments share one static override map.
     app.add_middleware(
-        RateLimitMiddleware,
+        _ApiRateLimit,
         strategy=_RATE_LIMIT_DEFAULT,
         overrides=_RATE_LIMIT_OVERRIDES,
         strict_overrides=False,
@@ -555,7 +572,7 @@ def create_app(
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()
     app.state.bg_semaphore = asyncio.Semaphore(BG_CONCURRENCY)
-    app.mount_static(prefix="/static", directory=str(_STATIC_DIR))
+    app.mount_static(prefix=_STATIC_PREFIX.rstrip("/"), directory=str(_STATIC_DIR))
 
     _build_middleware_stack(app, service)
     _install_observability(app)
