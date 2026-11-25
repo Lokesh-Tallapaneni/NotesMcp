@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from datetime import UTC
+from datetime import UTC, timedelta
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
@@ -55,9 +55,31 @@ async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> d
     return {
         "tasks": items,
         "counts": dict(counts),
+        "tab_counts": await _tab_counts(agg),
         "done_total": done_total,
         "truncated": len(rows) >= TASK_ROW_CAP,
         "now": now.astimezone(UTC).isoformat(),
+    }
+
+
+async def _tab_counts(agg: AggregatorService) -> dict[str, int]:
+    """Open tasks per Tasks tab, counted in SQL over every row, so they hold past the row cap.
+
+    Same filters as the list (snoozed tasks included) and the same precedence as a row's status:
+    an overdue task that also waits on a blocker is counted as overdue, not waiting.
+    """
+    day = agg.local_day
+    start = day.start_of(day.today())
+    tomorrow = day.start_of(day.today() + timedelta(days=1))
+    count = agg.cache.count_item_rows
+    base: dict[str, Any] = {"is_task": True, "done": False, "include_snoozed": True}
+    blocked = await count(**base, blocked=True)
+    return {
+        "all": await count(**base),
+        "overdue": await count(**base, overdue_before=start),
+        "today": await count(**base, due_from=start, due_until=tomorrow),
+        "waiting": blocked - await count(**base, blocked=True, overdue_before=start),
+        "nodue": await count(**base, no_due=True),
     }
 
 

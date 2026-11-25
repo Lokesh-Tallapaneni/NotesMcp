@@ -51,6 +51,12 @@ def test_the_projects_page_reads_per_project_figures_not_the_tasks_view() -> Non
     assert "/api/v1/tasks/by-project" in js and "/api/v1/tasks/view" not in js
 
 
+def test_past_the_row_cap_the_tabs_use_the_servers_counts() -> None:
+    js = (STATIC / "tasks.js").read_text(encoding="utf-8")
+    assert "state.data.truncated && state.data.tab_counts ? state.data.tab_counts[t[0]]" in js
+    assert '" · showing the first " + state.data.tasks.length + " of "' in js
+
+
 def test_the_tasks_list_draws_a_page_at_a_time() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
     assert "rows = rows.slice(0, state.shown);" in js

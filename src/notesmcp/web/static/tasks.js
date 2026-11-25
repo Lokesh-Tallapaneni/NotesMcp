@@ -71,10 +71,12 @@
     if (tab) { e.preventDefault(); deleteView(tab.getAttribute("data-view")); }
   });
 
+  function openTotal() { return state.data.tab_counts ? state.data.tab_counts.all : state.data.tasks.filter(function (t) { return !t.done; }).length; }
   function renderTabs() {
     var host = document.getElementById("tabs");
     host.innerHTML = TABS.map(function (t) {
-      var n = state.data.tasks.filter(t[2]).length;
+      // Past the row cap the loaded rows undercount, so the server's counts (every open task) are used.
+      var n = state.data.truncated && state.data.tab_counts ? state.data.tab_counts[t[0]] : state.data.tasks.filter(t[2]).length;
       return '<button type="button" role="tab" class="tab" data-tab="' + t[0] + '" aria-selected="' + (!state.activeView && state.tab === t[0]) + '">' + t[1] + '<span class="count">' + n + "</span></button>";
     }).join("");
     host.innerHTML += state.views.map(function (v) {
@@ -83,7 +85,7 @@
     var on = host.querySelector('[aria-selected="true"]');
     if (on && on.scrollIntoView && host.scrollWidth > host.clientWidth) on.scrollIntoView({ block: "nearest", inline: "nearest" });
     document.getElementById("sub").textContent =
-      state.data.tasks.length + " open · " + state.data.done_total + " done" + (state.data.truncated ? " · showing the first " + state.data.tasks.length : "");
+      openTotal() + " open · " + state.data.done_total + " done" + (state.data.truncated ? " · showing the first " + state.data.tasks.length + " of " + (openTotal() + (state.showDone ? state.data.done_total : 0)) : "");
   }
 
   function groupKey(t) {
