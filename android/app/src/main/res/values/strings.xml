@@ -421,6 +421,13 @@
     <string name="snooze_weekend">This weekend</string>
     <string name="snooze_next_week">Next week</string>
     <string name="due_title">Change due date</string>
+    <string name="due_pick">Pick a date</string>
+    <string name="due_pick_hint">fri, tomorrow, next week, 2026-12-04</string>
+    <string name="due_pick_unknown">Not a date this understands. Try fri, tomorrow, next week or 2026-12-04.</string>
+    <string name="due_pick_set">Due %1$s</string>
+    <string name="more_group_edit">Edit</string>
+    <string name="more_group_organise">Organise</string>
+    <string name="more_group_schedule">Schedule</string>
     <string name="due_clear">No due date</string>
     <string name="priority_set">Priority: %1$s</string>
     <string name="edit_title_label">Title</string>

@@ -6,24 +6,19 @@ import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.OutboxRepository
+import app.notesmcp.android.domain.edit.PickDate
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.outbox.NewItem
 import app.notesmcp.android.domain.quickadd.QuickAdd
 import app.notesmcp.android.domain.quickadd.QuickAddParser
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-/** The due time given to a date typed without one: late afternoon, as in the web app's seeded tasks. */
-private val DEFAULT_DUE_TIME: LocalTime = LocalTime.of(17, 0)
 
 data class QuickAddUiState(
     val text: String = "",
@@ -158,8 +153,5 @@ class QuickAddViewModel(
         }
     }
 
-    private fun dueText(day: LocalDate): String =
-        DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
-            ZonedDateTime.of(day, DEFAULT_DUE_TIME, zone()).toOffsetDateTime()
-        )
+    private fun dueText(day: LocalDate): String = PickDate.dueAt(day, zone())
 }

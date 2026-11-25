@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.VisualTransformation
@@ -295,4 +296,30 @@ fun ValueRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, 
             AppIcon(R.drawable.ic_chevron_right, tint = AppTheme.colors.ink3)
         }
     }
+}
+
+/** A row in a menu sheet: icon and label left-aligned, the whole row one 48 dp target. */
+@Composable
+fun MenuItem(label: String, iconRes: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TouchTarget(onClick, modifier.fillMaxWidth(), role = Role.Button) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget).padding(horizontal = Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppIcon(iconRes, tint = AppTheme.colors.ink2, size = Sizes.statusIcon)
+            AppText(label, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** A small heading over a group of [MenuItem]s ("Edit", "Organise", "Schedule"). */
+@Composable
+fun MenuGroupTitle(text: String, modifier: Modifier = Modifier) {
+    AppText(
+        text,
+        modifier.padding(top = Spacing.sm).semantics { heading() },
+        style = AppTheme.type.secondary,
+        color = AppTheme.colors.ink3
+    )
 }
