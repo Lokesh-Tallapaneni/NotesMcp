@@ -25,10 +25,16 @@ async def close_the_day(agg: AggregatorService) -> dict[str, Any]:
     tomorrow_start = day.start_of(today + timedelta(days=1))
     after_tomorrow = day.start_of(today + timedelta(days=2))
     finished = await agg.cache.find_item_rows(
-        is_task=True, done=True, done_after=start, limit=NO_LIMIT, order_by="updated", order="desc"
+        is_task=True,
+        done=True,
+        done_after=start,
+        limit=NO_LIMIT,
+        projection="summary",
+        order_by="updated",
+        order="desc",
     )
     open_rows = await agg.cache.find_item_rows(
-        is_task=True, done=False, limit=NO_LIMIT, order_by="due", order="asc"
+        is_task=True, done=False, limit=NO_LIMIT, projection="summary", order_by="due", order="asc"
     )
     plans = await agg.cache.get_plans()
 
@@ -76,7 +82,7 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
     projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
 
     open_rows = await agg.cache.find_item_rows(
-        is_task=True, done=False, limit=NO_LIMIT, order_by="due", order="asc"
+        is_task=True, done=False, limit=NO_LIMIT, projection="summary", order_by="due", order="asc"
     )
     tags = await tag_names(agg, [str(r["id"]) for r in open_rows])
     priorities = await agg.cache.get_priorities([str(r["id"]) for r in open_rows])
@@ -136,7 +142,10 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
     recent = await agg.recent_activity(limit=6)
     listed = {str(r["id"]) for r in act_now}
     woken = await agg.cache.find_item_rows(
-        snoozed_between=(start, tomorrow), include_snoozed=True, limit=NO_LIMIT
+        snoozed_between=(start, tomorrow),
+        include_snoozed=True,
+        limit=NO_LIMIT,
+        projection="summary",
     )
     # A task already under "act now" is not listed a second time as a snooze return.
     snoozed_back = [r for r in woken if str(r["id"]) not in listed][:BACK_FROM_SNOOZE_SHOWN]

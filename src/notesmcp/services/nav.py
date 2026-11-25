@@ -58,11 +58,14 @@ async def _inbox_count(
     The web app now shows ``review`` and ``unsorted`` instead; the Android Inbox still reads this.
     """
     act_now = await agg.cache.find_item_rows(
-        is_task=True, done=False, due_before=tomorrow, limit=NO_LIMIT
+        is_task=True, done=False, due_before=tomorrow, limit=NO_LIMIT, projection="summary"
     )
     listed = {str(r["id"]) for r in act_now}
     woken = await agg.cache.find_item_rows(
-        snoozed_between=(start, tomorrow), include_snoozed=True, limit=NO_LIMIT
+        snoozed_between=(start, tomorrow),
+        include_snoozed=True,
+        limit=NO_LIMIT,
+        projection="summary",
     )
     back = sum(1 for r in woken if str(r["id"]) not in listed)
     return (

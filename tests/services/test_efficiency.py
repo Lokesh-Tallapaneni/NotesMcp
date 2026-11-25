@@ -16,6 +16,8 @@ from notesmcp.security import api_keys as ak
 from notesmcp.services import graph as graph_service
 from notesmcp.services import items as items_service
 from notesmcp.services import nav, search, today
+from notesmcp.services import projects as projects_service
+from notesmcp.services import tasks as tasks_service
 from tests.web.conftest import _build_aggregator, client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -193,6 +195,57 @@ async def test_the_item_page_of_an_archived_item_still_works(agg: AggregatorServ
     await agg.archive_item(item.id)
     view = await items_service.item_view(agg, str(item.id))
     assert view["relationships"]["waits_on"] == []
+
+
+# ---------------------------------------------------------------- list views skip bodies
+
+
+async def _item_selects(agg: AggregatorService, run: Any) -> list[str]:
+    """The SELECTs over ``items`` that ``run`` issues, except short pages (at most 100 rows)."""
+    conn = agg.cache._require_conn()
+    seen: list[str] = []
+    original = conn.execute
+
+    def recording(sql: str, parameters: Any = None) -> Any:
+        short = sql.endswith("LIMIT ? OFFSET ?") and 0 <= int(parameters[-2]) <= 100
+        if sql.lstrip().upper().startswith("SELECT") and " FROM items" in sql and not short:
+            seen.append(sql)
+        return original(sql, parameters)
+
+    conn.execute = recording  # type: ignore[method-assign]
+    try:
+        await run()
+    finally:
+        conn.execute = original  # type: ignore[method-assign]
+    return seen
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        lambda agg: today.today_view(agg),
+        lambda agg: today.close_the_day(agg),
+        lambda agg: tasks_service.tasks_view(agg),
+        lambda agg: nav.nav_counts(agg),
+    ],
+    ids=["today", "close-the-day", "tasks", "nav-counts"],
+)
+async def test_list_views_never_load_item_bodies(agg: AggregatorService, view: Any) -> None:
+    await _seed(agg)
+    selects = await _item_selects(agg, lambda: view(agg))
+    assert selects
+    assert not [s for s in selects if s.startswith("SELECT * FROM items")], selects
+
+
+async def test_the_project_view_loads_no_bodies_and_still_lists_its_notes(
+    agg: AggregatorService,
+) -> None:
+    project = await agg.create_project("P")
+    await agg.add_item(title="plan", body="long " * 500, is_task=False, project_id=project.id)
+    selects = await _item_selects(agg, lambda: projects_service.project_view(agg, str(project.id)))
+    assert not [s for s in selects if s.startswith("SELECT * FROM items")], selects
+    view = await projects_service.project_view(agg, str(project.id))
+    assert [n["title"] for n in view["notes"]] == ["plan"]
 
 
 # ---------------------------------------------------------------- source cards

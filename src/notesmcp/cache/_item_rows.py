@@ -10,8 +10,20 @@ import aiosqlite
 from notesmcp.cache._types import instant, search_filters_sql, utc_iso
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 
-Projection = Literal["row", "title", "count"]
-_PROJECTIONS: dict[Projection, str] = {"row": "*", "title": "title", "count": "COUNT(*) AS n"}
+Projection = Literal["row", "summary", "title", "count"]
+# "summary" is every column but body and raw_payload: list read models never show them, and
+# loading thousands of bodies is most of a list's cost.
+SUMMARY_COLUMNS = (
+    "id, source, external_id, external_url, title, is_task, done, done_at, due_at, "
+    "snoozed_until, project_id, assigned_to_me, archived, created_at, updated_at, "
+    "parent_item_id, is_placeholder"
+)
+_PROJECTIONS: dict[Projection, str] = {
+    "row": "*",
+    "summary": SUMMARY_COLUMNS,
+    "title": "title",
+    "count": "COUNT(*) AS n",
+}
 
 
 MIN_MENTION_LENGTH = 4

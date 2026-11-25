@@ -28,6 +28,7 @@ async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> d
         is_task=True,
         done=None if include_done else False,
         limit=TASK_ROW_CAP,
+        projection="summary",
         include_snoozed=True,
         order_by="due",
         order="asc",
