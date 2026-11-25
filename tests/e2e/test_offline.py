@@ -199,3 +199,33 @@ async def test_a6_a_hanging_request_shows_still_working_then_aborts_with_retry(
     )
     out = await asyncio.to_thread(_in_browser_thread, lambda: _timeout_flow(seeded, str(item.id)))
     assert out == {"slow_gone": 0, "done": True}
+
+
+def _conflict_on_title(seeded: Seeded, item_id: str) -> str:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        page.locator("#title:not([disabled])").wait_for()
+        page.route(
+            "**/api/v1/items/*",
+            lambda r: (
+                r.fulfill(status=409, content_type="application/json", body="{}")
+                if r.request.method == "PATCH"
+                else r.continue_()
+            ),
+        )
+        page.locator("#title").fill("Edited S08")
+        page.locator("#title").blur()
+        expect(page.locator("#err")).to_contain_text("Someone changed this item")
+        shown = page.locator("#err").inner_text()
+        browser.close()
+    return shown
+
+
+async def test_s08_a_conflict_on_a_field_edit_stays_inline(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="Item S08", is_task=True)
+    shown = await asyncio.to_thread(
+        _in_browser_thread, lambda: _conflict_on_title(seeded, str(item.id))
+    )
+    assert "Someone changed this item" in shown

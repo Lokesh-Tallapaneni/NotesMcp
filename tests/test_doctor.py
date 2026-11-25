@@ -168,3 +168,31 @@ async def test_s08_an_out_of_sync_search_index_still_fails_with_the_reindex_hint
     monkeypatch.setenv("NOTESMCP_SQLITE_PATH", str(db))
     assert await run_doctor() == 1
     assert "search index is out of sync; run `notesmcp --reindex`" in capsys.readouterr().out
+
+
+async def test_s10_the_doctor_as_a_real_process_leaves_a_database_the_server_can_write(
+    tmp_path: Path,
+) -> None:
+    import os
+    import subprocess
+    import sys
+
+    db = tmp_path / "process.db"
+    env = {**os.environ, "NOTESMCP_SQLITE_PATH": str(db), "NOTESMCP_DISABLE_GATING": "1"}
+    done = subprocess.run(
+        [sys.executable, "-c", "from notesmcp.entrypoint import main; main()", "--doctor"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-400:]
+    cache = UnifiedCache(path=str(db))
+    await cache.open()
+    await cache.migrate()
+    try:
+        await cache.upsert_item(id="y", source="local", external_id=None, title="after real doctor")
+        assert await cache.count_items() == 1
+    finally:
+        await cache.close()
