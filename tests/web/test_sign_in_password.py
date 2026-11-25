@@ -161,3 +161,24 @@ def test_s07_the_key_file_path_is_not_shown_to_a_remote_visitor(
     client, _ = _anonymous(monkeypatch)
     page = client.get("/settings/login", headers={"X-Forwarded-For": "203.0.113.9"}).text
     assert "or the file" not in page
+
+
+def test_the_throttled_login_page_asks_for_the_password_when_one_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from notesmcp.web.pages.settings import security
+
+    client, svc = _signed_in(monkeypatch)
+    assert client.post(API, json={"new_password": GOOD, "confirm": GOOD}).status_code == 200
+    monkeypatch.setattr(security, "_login_is_loopback", lambda _request: False)
+    security._LOGIN_FAILURES.clear()
+    anonymous = TestClient(create_app(service=svc))
+    assert _sign_in(anonymous, "wrong one") == 401
+    throttled = anonymous.post(
+        "/settings/login", data={"passphrase": "wrong two", "next": "/"}, follow_redirects=False
+    )
+    assert throttled.status_code == 429
+    assert "Too many attempts" in throttled.text
+    assert "Master key" not in throttled.text
+    assert "Password" in throttled.text
+    security._LOGIN_FAILURES.clear()

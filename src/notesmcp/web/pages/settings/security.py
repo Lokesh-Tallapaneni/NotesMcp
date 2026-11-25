@@ -312,6 +312,8 @@ async def login_post(request: Request) -> Any:
     next_path = _safe_next_path(form.get("next"))
     ip = await _login_client_ip(request)
     throttled_client = not _login_is_loopback(request)
+    store = app_state.settings_store(request)
+    password_hash = await store.password_hash() if store is not None else None
     if throttled_client:
         remaining = _login_retry_after(ip, _time.monotonic())
         if remaining > 0:
@@ -322,15 +324,13 @@ async def login_post(request: Request) -> Any:
                     "request": request,
                     "next_path": next_path,
                     "error": "Too many attempts — try again shortly.",
-                    "password_set": False,
+                    "password_set": password_hash is not None,
                     "key_file": "",
                 },
                 status_code=429,
                 headers={"Retry-After": str(int(remaining) + 1)},
             )
     mk = _current_master_key(request)
-    store = app_state.settings_store(request)
-    password_hash = await store.password_hash() if store is not None else None
     # With a sign-in password set, that is the only secret the page takes; until then, the master
     # key. Both checks are constant-time so the field leaks nothing per character.
     if password_hash is not None:
