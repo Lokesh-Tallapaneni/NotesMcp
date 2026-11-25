@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.CountText
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -107,7 +108,7 @@ private fun MenuRow(entry: NavEntry, selected: Boolean, onSelect: (String) -> Un
         ) {
             AppIcon(entry.iconRes, tint = colors.ink2)
             AppText(entry.label, modifier = Modifier.weight(1f))
-            if (entry.count > 0) AppText(entry.count.toString(), style = AppTheme.type.number, color = colors.ink3)
+            if (entry.count > 0) CountText(entry)
         }
     }
 }

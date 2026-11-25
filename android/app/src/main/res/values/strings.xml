@@ -161,6 +161,26 @@
     <string name="nav_archive">Archive</string>
     <string name="nav_search">Search</string>
     <string name="nav_menu">Menu</string>
+    <plurals name="nav_count_today">
+        <item quantity="one">%1$d needs action</item>
+        <item quantity="other">%1$d need action</item>
+    </plurals>
+    <plurals name="nav_count_inbox">
+        <item quantity="one">%1$d unread</item>
+        <item quantity="other">%1$d unread</item>
+    </plurals>
+    <plurals name="nav_count_tasks">
+        <item quantity="one">%1$d open task</item>
+        <item quantity="other">%1$d open tasks</item>
+    </plurals>
+    <plurals name="nav_count_notes">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <plurals name="nav_count_sources">
+        <item quantity="one">%1$d needs attention</item>
+        <item quantity="other">%1$d need attention</item>
+    </plurals>
     <string name="nav_group_workspace">Workspace</string>
     <string name="nav_group_system">System</string>
     <string name="a11y_back">Back</string>

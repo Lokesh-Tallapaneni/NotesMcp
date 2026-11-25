@@ -148,6 +148,13 @@ class ShellTest {
     }
 
     @Test
+    fun badgesSayWhatTheyCount() {
+        shell(WindowSize.COMPACT)
+        rule.onNodeWithContentDescription("4 need action").assertExists()
+        rule.onNodeWithContentDescription("1 unread").assertExists()
+    }
+
+    @Test
     fun theCurrentDestinationIsSelected() {
         shell(WindowSize.COMPACT, destination = Destination.INBOX)
         rule.onNodeWithText("Inbox").assertIsSelected()

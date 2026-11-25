@@ -21,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.core.connectivity.ConnectionState
@@ -130,7 +131,18 @@ private fun navEntries(destinations: List<Destination>, counts: NavCounts?): Lis
         Destination.SOURCES -> counts?.sourcesAttention ?: 0
         else -> 0
     }
-    NavEntry(d.name, stringResource(d.label), d.icon, count)
+    val meaning = countMeaning(d)?.let { pluralStringResource(it, count, count) }
+    NavEntry(d.name, stringResource(d.label), d.icon, count, meaning)
+}
+
+/** What a destination's count means, so TalkBack says "3 need action" and not just "3". */
+private fun countMeaning(destination: Destination): Int? = when (destination) {
+    Destination.TODAY -> R.plurals.nav_count_today
+    Destination.INBOX -> R.plurals.nav_count_inbox
+    Destination.TASKS -> R.plurals.nav_count_tasks
+    Destination.NOTES -> R.plurals.nav_count_notes
+    Destination.SOURCES -> R.plurals.nav_count_sources
+    else -> null
 }
 
 @Composable

@@ -34,7 +34,14 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** One destination in the bottom bar, rail or sidebar. [count] shows as a badge when above zero. */
-data class NavEntry(val key: String, val label: String, val iconRes: Int, val count: Int = 0)
+/** [countDescription] is what TalkBack reads for the count ("3 need action"); the bare number by default. */
+data class NavEntry(
+    val key: String,
+    val label: String,
+    val iconRes: Int,
+    val count: Int = 0,
+    val countDescription: String? = null
+)
 
 private val BAR_ICON = 20.dp
 private val BADGE_MIN = 16.dp
@@ -76,7 +83,11 @@ fun BottomNavBar(
                                 .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
                         ) {
                             AppIcon(entry.iconRes, tint = if (selected) colors.ink else colors.ink2, size = BAR_ICON)
-                            CountBadge(entry.count, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp))
+                            CountBadge(
+                                entry.count,
+                                Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp),
+                                entry.countDescription
+                            )
                         }
                         AppText(
                             entry.label,
@@ -132,7 +143,11 @@ fun NavRail(
                                 .padding(horizontal = Spacing.md, vertical = Spacing.xxs)
                         ) {
                             AppIcon(entry.iconRes, tint = if (selected) colors.ink else colors.ink2, size = BAR_ICON)
-                            CountBadge(entry.count, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp))
+                            CountBadge(
+                                entry.count,
+                                Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp),
+                                entry.countDescription
+                            )
                         }
                         AppText(
                             entry.label,
@@ -202,14 +217,14 @@ private fun SidebarRow(entry: NavEntry, selected: Boolean, onClick: () -> Unit) 
                 style = AppTheme.type.body.copy(fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal),
                 maxLines = 1
             )
-            if (entry.count > 0) AppText(entry.count.toString(), style = AppTheme.type.number, color = colors.ink3)
+            if (entry.count > 0) CountText(entry)
         }
     }
 }
 
 /** Small red count on top of an icon. Draws nothing for zero. */
 @Composable
-fun CountBadge(count: Int, modifier: Modifier = Modifier) {
+fun CountBadge(count: Int, modifier: Modifier = Modifier, description: String? = null) {
     if (count <= 0) return
     val colors = AppTheme.colors
     AppText(
@@ -217,7 +232,7 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier) {
         style = AppTheme.type.caption.copy(fontWeight = FontWeight.Medium),
         color = colors.onInk,
         modifier = modifier
-            .semantics { contentDescription = count.toString() }
+            .semantics { contentDescription = description ?: count.toString() }
             .height(BADGE_MIN)
             .clip(Radii.full)
             .background(colors.signal)
@@ -227,3 +242,14 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier) {
 }
 
 private const val MAX_BADGE = 99
+
+/** A count beside a menu or sidebar entry, read out with its meaning. */
+@Composable
+fun CountText(entry: NavEntry) {
+    AppText(
+        entry.count.toString(),
+        Modifier.semantics { contentDescription = entry.countDescription ?: entry.count.toString() },
+        style = AppTheme.type.number,
+        color = AppTheme.colors.ink3
+    )
+}
