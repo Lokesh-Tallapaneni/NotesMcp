@@ -87,6 +87,7 @@ class _SettingsSnapshot:
         self.require_master_key_for_dashboard = require_master_key_for_dashboard
         self.trust_proxy_headers = trust_proxy_headers
         self.session_epoch = 0
+        self.signed_out_sessions = frozenset()
 
 
 class _FakeStore:

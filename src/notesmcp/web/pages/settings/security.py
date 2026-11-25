@@ -364,8 +364,14 @@ async def login_post(request: Request) -> Any:
 
 @router.post("/settings/logout")
 async def logout_post(request: Request) -> Any:
-    """Sign out this browser only. Other browsers stay signed in; "Sign out everywhere" is the
-    separate emergency action (``POST /api/v1/settings/sessions/revoke``)."""
+    """Sign out this browser only: its session stops working, even as a copied cookie.
+
+    Other browsers stay signed in; "Sign out everywhere" is the separate emergency action
+    (``POST /api/v1/settings/sessions/revoke``)."""
+    cookie = request.cookies.get(COOKIE_NAME)
+    store = app_state.settings_store(request)
+    if cookie and store is not None:
+        await store.sign_out_session(cookie)  # a copy of this cookie stops working too
     resp = RedirectResponse(url="/settings/login?signed_out=1", status_code=303)
     resp.delete_cookie(COOKIE_NAME)
     resp.delete_cookie(SIGNED_IN_HINT)
