@@ -14,8 +14,11 @@ handlers other people added (e.g. pytest ``caplog``) survive.
 
 from __future__ import annotations
 
+import atexit
 import json
 import logging
+import logging.handlers
+import queue
 import re
 import sys
 from typing import Literal
@@ -119,20 +122,45 @@ class _TextFormatter(logging.Formatter):
         return f"{line} {extras}" if extras else line
 
 
-def configure_logging(*, level: str = "INFO", fmt: Literal["text", "json"] = "text") -> None:
-    """Configure root logger with text or JSON output on stderr."""
-    global _installed_handler
+_listener: logging.handlers.QueueListener | None = None
+
+
+def stop_background_logging() -> None:
+    """Flush and stop the background log writer, if one is running."""
+    global _listener
+    if _listener is not None:
+        _listener.stop()
+        _listener = None
+
+
+def configure_logging(
+    *, level: str = "INFO", fmt: Literal["text", "json"] = "text", background: bool = False
+) -> None:
+    """Configure root logger with text or JSON output on stderr.
+
+    With ``background=True`` a worker thread does the writing, so a slow stderr (a busy disk, a full
+    pipe) never holds a server's event loop. Filters run before the line is queued.
+    """
+    global _installed_handler, _listener
     root = logging.getLogger()
     # Remove only our previously installed handler, preserving any others (e.g. pytest caplog).
     if _installed_handler is not None and _installed_handler in root.handlers:
         root.removeHandler(_installed_handler)
-    handler = logging.StreamHandler(sys.stderr)
+    stop_background_logging()
+    writer = logging.StreamHandler(sys.stderr)
+    if fmt == "json":
+        writer.setFormatter(_JsonFormatter())
+    else:
+        writer.setFormatter(_TextFormatter("%(asctime)s %(levelname)-7s %(name)s %(message)s"))
+    handler: logging.Handler = writer
+    if background:
+        log_queue: queue.SimpleQueue[logging.LogRecord] = queue.SimpleQueue()
+        handler = logging.handlers.QueueHandler(log_queue)
+        _listener = logging.handlers.QueueListener(log_queue, writer)
+        _listener.start()
+        atexit.register(stop_background_logging)
     handler.addFilter(_RequestContext())
     handler.addFilter(_RedactSecrets())
-    if fmt == "json":
-        handler.setFormatter(_JsonFormatter())
-    else:
-        handler.setFormatter(_TextFormatter("%(asctime)s %(levelname)-7s %(name)s %(message)s"))
     root.addHandler(handler)
     root.setLevel(level)
     _installed_handler = handler

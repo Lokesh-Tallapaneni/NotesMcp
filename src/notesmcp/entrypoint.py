@@ -248,7 +248,7 @@ def _run_web() -> None:
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
     settings = Settings()
-    configure_logging(level=settings.log_level, fmt=settings.log_format)
+    configure_logging(level=settings.log_level, fmt=settings.log_format, background=True)
 
     async def _serve() -> None:
         # Build adapter + service inside the running event loop so

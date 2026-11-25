@@ -107,3 +107,40 @@ def test_lines_outside_a_request_have_no_request_id(capsys: pytest.CaptureFixtur
     configure_logging(level="INFO", fmt="text")
     logging.getLogger("notesmcp.test5").info("background work")
     assert "request_id" not in capsys.readouterr().err
+
+
+def test_background_logging_writes_on_another_thread_and_keeps_the_filters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+    import threading
+
+    from notesmcp.logging_setup import stop_background_logging
+
+    writers: list[int] = []
+
+    class _Sink(io.StringIO):
+        def write(self, text: str) -> int:
+            writers.append(threading.get_ident())
+            return super().write(text)
+
+    sink = _Sink()
+    monkeypatch.setattr("sys.stderr", sink)
+    configure_logging(level="INFO", fmt="text", background=True)
+    logging.getLogger("notesmcp.test").info("hello bg", extra={"item_id": "i1"})
+    stop_background_logging()  # flushes the queue
+    assert "hello bg" in sink.getvalue() and "item_id=i1" in sink.getvalue()
+    assert writers and threading.get_ident() not in writers
+
+
+def test_background_logging_still_redacts_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    from notesmcp.logging_setup import stop_background_logging
+
+    sink = io.StringIO()
+    monkeypatch.setattr("sys.stderr", sink)
+    configure_logging(level="INFO", fmt="text", background=True)
+    logging.getLogger("notesmcp.test").info("GET /ws?token=nmcp_abc.secret123 done")
+    stop_background_logging()
+    assert "secret123" not in sink.getvalue()
