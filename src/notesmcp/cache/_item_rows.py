@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -27,6 +28,8 @@ _PROJECTIONS: dict[Projection, str] = {
 
 
 MIN_MENTION_LENGTH = 4
+# Word runs as the search index's tokenizer sees them (no quotes, so safe inside an FTS phrase).
+_WORD = re.compile(r"[^\W_]+", flags=re.UNICODE)
 
 
 class ItemRowsMixin:
@@ -176,16 +179,23 @@ class ItemRowsMixin:
     async def find_unlinked_mentions(
         self, item_id: str, title: str, *, limit: int = 10
     ) -> list[dict[str, Any]]:
-        """Other open items whose text names ``title`` but has no ``[[title]]`` link to it."""
+        """Other open items whose text names ``title`` but has no ``[[title]]`` link to it.
+
+        The full-text index narrows the candidates to bodies holding the title's words as a
+        phrase; the exact text check then runs on those few rows instead of on every body.
+        """
         wanted = title.strip().lower()
-        if len(wanted) < MIN_MENTION_LENGTH:
+        words = _WORD.findall(wanted)
+        if len(wanted) < MIN_MENTION_LENGTH or not words:
             return []
+        phrase = 'body : "' + " ".join(words) + '"'
         conn = self._require_conn()
         async with conn.execute(
-            "SELECT id, title, is_task FROM items WHERE archived = 0 AND id != ? "
-            "AND instr(lower(body), ?) > 0 AND instr(lower(body), '[[' || ?) = 0 "
-            "ORDER BY updated_at DESC LIMIT ?",
-            (item_id, wanted, wanted, limit),
+            "SELECT i.id, i.title, i.is_task FROM items_search s JOIN items i ON i.rowid = s.rowid "
+            "WHERE items_search MATCH ? AND i.archived = 0 AND i.id != ? "
+            "AND instr(lower(i.body), ?) > 0 AND instr(lower(i.body), '[[' || ?) = 0 "
+            "ORDER BY i.updated_at DESC LIMIT ?",
+            (phrase, item_id, wanted, wanted, limit),
         ) as cur:
             return [dict(r) async for r in cur]
 

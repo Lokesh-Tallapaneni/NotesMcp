@@ -51,6 +51,18 @@ async def test_s03_percent_and_underscore_in_a_title_are_literal(agg: Aggregator
     assert [m["title"] for m in view["mentioned_in"]] == ["Other"]
 
 
+async def test_s03b_a_mention_is_the_title_as_words_in_any_case(agg: AggregatorService) -> None:
+    target = await agg.add_item(title="Token refresh (v2)", is_task=False)
+    await agg.add_item(title="Hit", body="We shipped TOKEN REFRESH (V2) today", is_task=False)
+    await agg.add_item(title="Inside a word", body="xtoken refresh (v2)", is_task=False)
+    await agg.add_item(title="Words apart", body="token, then refresh (v2)", is_task=False)
+    view = await item_view(agg, str(target.id))
+    assert [m["title"] for m in view["mentioned_in"]] == ["Hit"]
+    symbols = await agg.add_item(title="!!!!", is_task=False)
+    await agg.add_item(title="Loud", body="!!!!", is_task=False)
+    assert (await item_view(agg, str(symbols.id)))["mentioned_in"] == []
+
+
 async def test_s04_the_creator_is_reported_for_agents_and_for_you(agg: AggregatorService) -> None:
     mine = await agg.add_item(title="Mine", is_task=False)
     with acting_as(AGENT):

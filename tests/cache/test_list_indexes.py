@@ -83,6 +83,11 @@ async def test_per_source_counts_answer_from_the_index(
     assert "COVERING INDEX idx_items_source_state" in plans[0], plans
 
 
+async def test_unlinked_mentions_search_the_index_not_every_body(cache: UnifiedCache) -> None:
+    plans = await _plans_of(cache, lambda: cache.find_unlinked_mentions("I0", "Draft pricing"))
+    assert "VIRTUAL TABLE INDEX" in plans[0] and "SCAN i " not in plans[0] + " ", plans
+
+
 async def test_waiting_check_looks_up_dependencies_by_blocked_item(cache: UnifiedCache) -> None:
     plans = await _plans_of(
         cache,
