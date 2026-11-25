@@ -211,7 +211,7 @@ async def test_map_and_tree_draw_hierarchy_and_dependencies(seeded: Seeded) -> N
     seen = await asyncio.to_thread(_in_browser_thread, lambda: _inspect_graph(seeded))
     assert seen["boxes"] == 2 and seen["arrows"] == 1 and seen["hot_arrows"] == 1
     assert str(seen["banner"]).startswith("Longest wait") and seen["headings"] >= 1
-    assert seen["headers"] == ["Work item", "Progress", "Due", "Waits on · holds up", "Source"]
+    assert seen["headers"] == ["Work item", "Progress", "Due", "Waits on · holds up"]
     assert seen["expanded_rows"] == 3 and seen["collapsed_rows"] == 1
     assert "0 / 2" in str(seen["progress"])
     assert seen["attention_rows"] == 2

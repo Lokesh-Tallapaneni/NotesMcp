@@ -46,13 +46,15 @@
       var mark = function (n) { var hit = n.status === "overdue" || n.status === "waiting"; (kids[n.id] || []).forEach(function (c) { if (mark(c)) hit = true; }); if (hit) keep[n.id] = true; return hit; };
       roots.forEach(mark);
     }
+    // With one source the Source column would be empty on every row, so it is left out.
+    var manySources = !!(NM.sourceNames && NM.sourceNames.length > 1);
     function row(n, depth) {
       var c = kids[n.id] || [], t = tally(n);
       var toggle = c.length ? '<button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="' + n.id + '" aria-expanded="' + !!open[n.id] + '" aria-label="Toggle ' + NM.title(n.title) + '">' + (open[n.id] ? "▾" : "▸") + "</button>" : '<span style="display:inline-block;width:30px"></span>';
-      var prog = t.total ? '<div style="display:flex;gap:8px;align-items:center"><div class="bar" style="width:100px" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.done / t.total * 100) + '%"></i></div><span class="nums meta">' + t.done + " / " + t.total + "</span></div>" : "";
+      var prog = t.total ? '<div style="display:flex;gap:8px;align-items:center"><div class="bar" style="width:100px" aria-hidden="true"><i class="pos" style="width:' + Math.round(t.done / t.total * 100) + '%"></i></div><span class="nums meta" style="white-space:nowrap">' + t.done + " / " + t.total + "</span></div>" : "";
       var bl = L.blockers[n.id] || [], hd = L.holds[n.id] || [];
       var rel = (bl.length ? "<div>Waits on " + names(bl) + "</div>" : "") + (hd.length ? "<div>Holds up " + names(hd) + "</div>" : "");
-      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div style="display:flex;align-items:center;gap:6px">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + "</div></td><td>" + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta">' + rel + "</td><td>" + NM.srcTag(n.source, n.ref) + "</td></tr>";
+      return '<tr><td style="padding-left:' + (14 + depth * 22) + 'px"><div style="display:flex;align-items:center;gap:6px">' + toggle + NM.status(n.status) + '<a class="title" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + '<span class="meta">' + (n.status === "placeholder" ? "not synced" : n.is_task ? "Task" : "Note") + "</span>" + "</div></td><td>" + prog + '</td><td class="nums">' + due(n) + '</td><td class="meta">' + rel + "</td>" + (manySources ? "<td>" + NM.srcTag(n.source, n.ref) + "</td>" : "") + "</tr>";
     }
     function walk(n, depth) {
       if (keep && !keep[n.id]) return "";
@@ -65,11 +67,11 @@
     document.getElementById("sub").textContent = "Epics, features, stories and tasks. Progress counts the tasks underneath.";
     var body = withKids.map(function (n) { return walk(n, 0); }).join("");
     if (loose.length) {
-      body += '<tr><td colspan="5" style="background:var(--sidebar)"><button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="__loose" aria-expanded="' + !!open.__loose + '">' + (open.__loose ? "▾" : "▸") + '</button> <b>No parent</b> <span class="meta">' + loose.length + " items</span></td></tr>";
+      body += '<tr><td colspan="' + (manySources ? 5 : 4) + '" style="background:var(--sidebar)"><button class="btn quiet" style="min-height:0;height:24px;padding:0 6px" data-toggle="__loose" aria-expanded="' + !!open.__loose + '">' + (open.__loose ? "▾" : "▸") + '</button> <b>No parent</b> <span class="meta">' + loose.length + " items</span></td></tr>";
       if (open.__loose) body += loose.map(function (n) { return row(n, 0); }).join("");
     }
     var legend = '<div style="display:flex;gap:16px;flex-wrap:wrap;margin:0 0 14px">' + LEGEND.map(function (l) { return '<span style="display:inline-flex;gap:6px;align-items:center" class="meta">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + "</div>";
-    host.innerHTML = body ? legend + '<section class="panel" style="overflow:auto"><table class="grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th><th>Source</th></tr></thead><tbody>' + body + '</tbody></table></section><p class="meta" style="padding:12px 4px">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (keep ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
+    host.innerHTML = body ? legend + '<section class="panel" style="overflow:auto"><table class="grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + '</tbody></table></section><p class="meta" style="padding:12px 4px">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (keep ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
     document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false"); });
   }
 
