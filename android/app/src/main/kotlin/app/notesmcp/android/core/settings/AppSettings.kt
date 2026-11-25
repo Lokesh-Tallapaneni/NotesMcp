@@ -8,7 +8,9 @@ private const val KEY_LOCK = "lock_enabled"
 private const val KEY_REMINDERS = "reminders_enabled"
 private const val KEY_SWIPE_START = "swipe_start"
 private const val KEY_SWIPE_END = "swipe_end"
-private const val KEY_THIRD_TAB = "phone_third_tab"
+
+/** Written by older versions that let the phone bar's third tab be chosen; the bar is fixed now. */
+private const val RETIRED_KEY_THIRD_TAB = "phone_third_tab"
 private const val KEY_WALLPAPER = "wallpaper_colors"
 private const val KEY_NOTIFIED = "reminders_notified"
 private const val MAX_NOTIFIED = 200
@@ -23,11 +25,6 @@ interface AppSettings {
     val swipeEnd: StateFlow<SwipeAction>
 
     fun setSwipeStart(action: SwipeAction)
-
-    /** The name of the screen in the phone bar's third place. */
-    val phoneThirdTab: StateFlow<String>
-
-    fun setPhoneThirdTab(key: String)
 
     /** Take the accent colour from the wallpaper (Android 12 and later); off by default. */
     val wallpaperColors: StateFlow<Boolean>
@@ -47,6 +44,11 @@ interface AppSettings {
 }
 
 class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
+    init {
+        // A setting that no longer exists is removed once, so it does not linger in the preferences file.
+        if (prefs.contains(RETIRED_KEY_THIRD_TAB)) prefs.edit().remove(RETIRED_KEY_THIRD_TAB).apply()
+    }
+
     private val lock = MutableStateFlow(prefs.getBoolean(KEY_LOCK, false))
     private val reminders = MutableStateFlow(prefs.getBoolean(KEY_REMINDERS, false))
 
@@ -55,8 +57,6 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     private val end =
         MutableStateFlow(SwipeAction.parse(prefs.getString(KEY_SWIPE_END, null), SwipeAction.DEFAULT_END))
 
-    private val third = MutableStateFlow(prefs.getString(KEY_THIRD_TAB, null) ?: "UPCOMING")
-
     private val wallpaper = MutableStateFlow(prefs.getBoolean(KEY_WALLPAPER, false))
 
     override val wallpaperColors: StateFlow<Boolean> = wallpaper
@@ -64,13 +64,6 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     override fun setWallpaperColors(on: Boolean) {
         prefs.edit().putBoolean(KEY_WALLPAPER, on).apply()
         wallpaper.value = on
-    }
-
-    override val phoneThirdTab: StateFlow<String> = third
-
-    override fun setPhoneThirdTab(key: String) {
-        prefs.edit().putString(KEY_THIRD_TAB, key).apply()
-        third.value = key
     }
 
     override val swipeStart: StateFlow<SwipeAction> = start

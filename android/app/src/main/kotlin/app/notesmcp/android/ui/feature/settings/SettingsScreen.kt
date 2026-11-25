@@ -42,7 +42,6 @@ import app.notesmcp.android.ui.designsystem.components.label
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
-import app.notesmcp.android.ui.navigation.Destination
 import app.notesmcp.android.widget.requestPinTodayWidget
 
 @Composable
@@ -219,17 +218,6 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
             AppButton(
                 stringResource(R.string.settings_swipe_left, state.swipeEnd.label()),
                 { onEvent(LocalSettingsEvent.CycleSwipeEnd) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
-            AppText(stringResource(R.string.settings_phone_bar), style = AppTheme.type.bodyStrong)
-            AppButton(
-                stringResource(
-                    R.string.settings_phone_third,
-                    stringResource(Destination.thirdTabOf(state.phoneThird).label)
-                ),
-                { onEvent(LocalSettingsEvent.CyclePhoneThirdTab) },
                 Modifier.fillMaxWidth(),
                 style = ButtonStyle.QUIET,
                 fillWidth = true

@@ -26,16 +26,18 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
     companion object {
         const val MENU_KEY = "MENU"
 
-        /** The choices for the phone bar's third place; Upcoming unless the person pinned another. */
-        val THIRD_TAB_CHOICES = listOf(UPCOMING, TASKS, NOTES, MAP)
-        val DEFAULT_THIRD_TAB = UPCOMING
+        /** The phone bar: Today, Inbox, Tasks, Notes, then Menu (added by the shell); Search is a header icon. */
+        fun phoneBar(): List<Destination> = listOf(TODAY, INBOX, TASKS, NOTES)
 
-        /** The phone bar: Today, Inbox, a third place, Search, then Menu (added by the shell). */
-        fun phoneBar(third: Destination): List<Destination> = listOf(TODAY, INBOX, third, SEARCH)
+        /** Pinned under the Menu's list so it is reachable without scrolling. */
+        val MENU_PINNED = SETTINGS
 
-        /** A stored name for the third place; anything that is not a listed choice gives the default. */
-        fun thirdTabOf(raw: String?): Destination =
-            THIRD_TAB_CHOICES.firstOrNull { it.name == raw } ?: DEFAULT_THIRD_TAB
+        /** The Menu sheet: what is not on the bar, grouped as the web sidebar groups it (Workspace, System). */
+        fun menuGroups(): List<MenuGroup> = listOf(
+            MenuGroup(null, listOf(UPCOMING, SEARCH)),
+            MenuGroup(R.string.nav_group_workspace, listOf(PROJECTS, TREE, MAP, INSIGHTS, TAGS)),
+            MenuGroup(R.string.nav_group_system, listOf(ACTIVITY, AGENTS, SOURCES, ARCHIVE))
+        )
 
         fun fromKey(key: String): Destination = entries.firstOrNull { it.name == key } ?: TODAY
 
@@ -50,6 +52,9 @@ enum class Destination(@StringRes val label: Int, @DrawableRes val icon: Int) {
         }
     }
 }
+
+/** A heading in the phone's Menu sheet (null for the first, unheaded group) and the screens under it. */
+data class MenuGroup(@StringRes val title: Int?, val destinations: List<Destination>)
 
 /** A page opened from another page: an item or a project. */
 sealed interface DetailRoute {

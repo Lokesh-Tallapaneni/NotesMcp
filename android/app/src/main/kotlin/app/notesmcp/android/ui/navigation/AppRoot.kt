@@ -55,6 +55,7 @@ import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.LocalOpenSearch
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.LocalSwipeConfig
@@ -216,11 +217,11 @@ private fun Shell(
     }
 
     val openQuickAdd: (() -> Unit)? = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
-    val phoneThird by container.settings.phoneThirdTab.collectAsStateWithLifecycle()
     val swipeStart by container.settings.swipeStart.collectAsStateWithLifecycle()
     val swipeEnd by container.settings.swipeEnd.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalQuickAdd provides openQuickAdd,
+        LocalOpenSearch provides { select(Destination.SEARCH) }.takeIf { destination != Destination.SEARCH },
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
         LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd),
         LocalSourceCount provides enabledSourceCount(sources?.value)
@@ -230,8 +231,7 @@ private fun Shell(
                 destination,
                 inboxBadge(counts, inboxList?.value),
                 connection,
-                keyRejected,
-                Destination.thirdTabOf(phoneThird)
+                keyRejected
             ),
             onSelect = ::select,
             onSignIn = onSignIn,

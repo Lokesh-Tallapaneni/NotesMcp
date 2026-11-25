@@ -31,6 +31,7 @@ import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.SearchIcon
 import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.itemCountText
@@ -263,15 +264,21 @@ private fun SectionTitle(title: Int, count: Int?) {
 @Composable
 private fun Header(date: LocalDate?) {
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
-    Column(Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg)) {
-        if (date != null) {
-            AppText(
-                DateTimeFormatter.ofPattern("EEEE, d MMMM", locale).format(date),
-                style = AppTheme.type.secondary,
-                color = AppTheme.colors.ink3
-            )
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            if (date != null) {
+                AppText(
+                    DateTimeFormatter.ofPattern("EEEE, d MMMM", locale).format(date),
+                    style = AppTheme.type.secondary,
+                    color = AppTheme.colors.ink3
+                )
+            }
+            AppText(stringResource(R.string.today_title), style = AppTheme.type.pageTitleCompact)
         }
-        AppText(stringResource(R.string.today_title), style = AppTheme.type.pageTitleCompact)
+        SearchIcon()
     }
 }
 

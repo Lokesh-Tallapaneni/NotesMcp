@@ -426,7 +426,7 @@ The server's `bulk/*` endpoints are **not used**. They select items by a `query`
 
 ## 9. Screens and features
 
-The web app's own structure is kept. On a phone, navigation is the same as the web phone layout: a **bottom bar** with Today, Inbox, Tasks, Notes, Map, a **Menu** button for everything else, and a floating **+** button for quick add. On larger screens see section 11.
+The web app's own structure is kept. On a phone, navigation is the same as the web phone layout (plan D11, decided by the user): a **bottom bar** with Today, Inbox, Tasks, Notes and a **Menu** button, and a floating **+** button for quick add. The bar is fixed; the old "Third tab" setting is gone (its stored preference is removed on first start). **Search** is an icon in the Today header and in every top-level page header. The **Menu** sheet lists Upcoming and Search, then the web sidebar's **Workspace** (Projects, Tree, Map, Insights, Tags) and **System** (Activity, Agents, Sources, Archive) groups; the list fades at the bottom while more is below, and **Settings** is pinned under it so it never needs scrolling. On larger screens see section 11.
 
 For each screen: what it shows, where the data comes from, offline behaviour, and states (loading skeleton, empty, error).
 

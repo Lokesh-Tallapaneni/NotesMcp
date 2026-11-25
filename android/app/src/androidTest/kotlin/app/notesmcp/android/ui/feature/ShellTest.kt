@@ -58,9 +58,9 @@ class ShellTest {
     }
 
     @Test
-    fun compactBarShowsTodayInboxUpcomingSearchAndMenu() {
+    fun compactBarShowsTodayInboxTasksNotesAndMenu() {
         shell(WindowSize.COMPACT)
-        listOf("Today", "Inbox", "Upcoming", "Search", "Menu").forEach {
+        listOf("Today", "Inbox", "Tasks", "Notes", "Menu").forEach {
             rule.onNodeWithText(it).assertIsDisplayed()
         }
         rule.onNodeWithText("content").assertIsDisplayed()
@@ -70,8 +70,17 @@ class ShellTest {
     fun theMenuSheetHoldsEverythingElse() {
         shell(WindowSize.COMPACT)
         rule.onNodeWithText("Menu").performClick()
-        listOf("Tasks", "Notes", "Map", "Projects", "Tags", "Activity", "Agents", "Sources", "Archive", "Settings")
+        listOf("Upcoming", "Search", "Map", "Projects", "Tags", "Activity", "Agents", "Sources", "Archive", "Settings")
             .forEach { rule.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+    }
+
+    @Test
+    fun theMenuIsGroupedAndSettingsNeedsNoScrolling() {
+        shell(WindowSize.COMPACT)
+        rule.onNodeWithText("Menu").performClick()
+        rule.onNodeWithText("Workspace").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("System").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Settings").assertIsDisplayed()
     }
 
     private val cutout = WindowInsets(left = 48.dp, top = 0.dp, right = 48.dp, bottom = 0.dp)

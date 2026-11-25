@@ -65,7 +65,16 @@ fun PageHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit
             if (subtitle != null) AppText(subtitle, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
             AppText(title, style = AppTheme.type.pageTitleCompact, maxLines = 2)
         }
+        // Search is a header icon on top-level pages (it left the bottom bar); a page opened from another has Back.
+        if (onBack == null) SearchIcon()
     }
+}
+
+/** The header's way into Search, drawn only where [LocalOpenSearch] is provided. */
+@Composable
+fun SearchIcon() {
+    val open = LocalOpenSearch.current ?: return
+    HeaderIconButton(R.drawable.ic_search, stringResource(R.string.nav_search), open)
 }
 
 /**

@@ -161,6 +161,8 @@
     <string name="nav_archive">Archive</string>
     <string name="nav_search">Search</string>
     <string name="nav_menu">Menu</string>
+    <string name="nav_group_workspace">Workspace</string>
+    <string name="nav_group_system">System</string>
     <string name="a11y_back">Back</string>
 
     <!-- Notes -->
@@ -563,8 +565,6 @@
         <item quantity="one">%1$d task needs you</item>
         <item quantity="other">%1$d tasks need you</item>
     </plurals>
-    <string name="settings_phone_bar">Phone bar</string>
-    <string name="settings_phone_third">Third tab: %1$s</string>
     <string name="settings_wallpaper">Wallpaper colours</string>
     <string name="settings_wallpaper_hint">Tints the app with your wallpaper accent. Overdue, waiting and done colours stay as they are.</string>
     <string name="settings_wallpaper_old">Needs Android 12 or later.</string>
