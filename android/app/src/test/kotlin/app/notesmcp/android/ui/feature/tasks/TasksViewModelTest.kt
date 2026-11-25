@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -101,6 +102,7 @@ class TasksViewModelTest {
         val first = TasksViewModel(scenario.tasks, scenario.scheduler, FixedClock(), { null }, saved)
         first.onEvent(TasksUiEvent.SelectTab(TaskTab.WAITING))
         first.onEvent(TasksUiEvent.FilterChanged("#backend"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
         first.onEvent(TasksUiEvent.ShowDoneChanged(true))
         first.onEvent(TasksUiEvent.GroupChanged(TaskGroup.PROJECT))
         first.onEvent(TasksUiEvent.OrderChanged(TaskOrder.DUE))
@@ -155,9 +157,11 @@ class TasksViewModelTest {
         scenario.tasks.updated.value = FIXED_NOW
         val state = observe()
         viewModel.onEvent(TasksUiEvent.FilterChanged("#backend"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
         runCurrent()
         assertEquals(listOf("a"), content(state).rows.map { it.id })
         viewModel.onEvent(TasksUiEvent.FilterChanged("launch"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
         runCurrent()
         assertEquals(listOf("b"), content(state).rows.map { it.id })
     }
@@ -176,6 +180,7 @@ class TasksViewModelTest {
         scenario.tasks.updated.value = FIXED_NOW
         val state = observe()
         viewModel.onEvent(TasksUiEvent.FilterChanged("zzz"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
         runCurrent()
         assertTrue(content(state).rows.isEmpty())
         assertTrue(content(state).hasAnyTasks)
@@ -207,5 +212,20 @@ class TasksViewModelTest {
         viewModel.onEvent(TasksUiEvent.Refresh)
         runCurrent()
         assertEquals(null, content(state).refreshError)
+    }
+
+    @Test
+    fun `fast typing shows each character at once but filters the rows only after the pause`() = runTest {
+        scenario.tasks.updated.value = FIXED_NOW
+        val state = observe()
+        val before = content(state).rows.map { it.id }
+        viewModel.onEvent(TasksUiEvent.FilterChanged("#back"))
+        viewModel.onEvent(TasksUiEvent.FilterChanged("#backend"))
+        runCurrent()
+        assertEquals("#backend", viewModel.filterText.value)
+        assertEquals(before, content(state).rows.map { it.id })
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(listOf("a"), content(state).rows.map { it.id })
     }
 }

@@ -1,6 +1,7 @@
 package app.notesmcp.android.ui.common
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -81,8 +82,16 @@ private fun TaskSummary.dueText(): String? {
     if (status == TaskStatus.OVERDUE && daysOverdue > 0) {
         return pluralStringResource(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
     }
-    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
-    return dueDay(dueAt, LocalServerZone.current)?.let {
-        stringResource(R.string.row_due, DateTimeFormatter.ofPattern("MMM d", locale).format(it))
+    val day = dueDay(dueAt, LocalServerZone.current) ?: return null
+    return stringResource(R.string.row_due, rowDayFormatter().format(day))
+}
+
+/** One formatter per locale for every row: parsing the pattern per row cost measurable time when a list filled. */
+@Composable
+private fun rowDayFormatter(): DateTimeFormatter {
+    val configuration = LocalConfiguration.current
+    return remember(configuration) {
+        val locale = ConfigurationCompat.getLocales(configuration)[0] ?: Locale.getDefault()
+        DateTimeFormatter.ofPattern("MMM d", locale)
     }
 }

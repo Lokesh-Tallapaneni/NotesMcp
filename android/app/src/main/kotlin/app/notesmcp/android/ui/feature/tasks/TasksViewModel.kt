@@ -22,16 +22,22 @@ import app.notesmcp.android.ui.common.RefreshState
 import app.notesmcp.android.ui.common.inlineNoticeOrNull
 import app.notesmcp.android.ui.common.minuteTicker
 import java.time.Instant
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val STOP_TIMEOUT_MS = 5_000L
 
+/** The list follows the filter box once typing pauses this long, so each keystroke does not refilter it. */
+const val FILTER_DEBOUNCE_MS = 200L
+
+@OptIn(FlowPreview::class)
 class TasksViewModel(
     repository: TaskRepository,
     private val scheduler: SyncScheduler,
@@ -44,8 +50,18 @@ class TasksViewModel(
     /** The tab, filter and switches survive the process being killed. */
     private val query = MutableStateFlow(savedQuery(savedState))
 
+    private val typed = MutableStateFlow(query.value.text)
+
+    /** The filter text as typed, for the box itself; the rows follow it after [FILTER_DEBOUNCE_MS]. */
+    val filterText: StateFlow<String> = typed
+
     init {
         viewModelScope.launch { query.collect { saveQuery(savedState, it) } }
+        viewModelScope.launch {
+            typed.debounce(FILTER_DEBOUNCE_MS).collect { text ->
+                if (text != query.value.text) query.update { it.copy(text = text) }
+            }
+        }
     }
 
     val state: StateFlow<TasksUiState> = combine(
@@ -66,12 +82,15 @@ class TasksViewModel(
                 refresh.value = RefreshState(refreshing = false, error = result.errorOrNull())
             }
             is TasksUiEvent.SelectTab -> query.update { it.copy(tab = event.tab) }
-            is TasksUiEvent.FilterChanged -> query.update { it.copy(text = event.text) }
+            is TasksUiEvent.FilterChanged -> typed.value = event.text
             is TasksUiEvent.ShowDoneChanged -> query.update { it.copy(showDone = event.show) }
             is TasksUiEvent.MineChanged -> query.update { it.copy(mine = event.mine) }
             is TasksUiEvent.GroupChanged -> query.update { it.copy(group = event.group) }
             is TasksUiEvent.OrderChanged -> query.update { it.copy(order = event.order) }
-            is TasksUiEvent.ViewApplied -> query.value = event.query
+            is TasksUiEvent.ViewApplied -> {
+                query.value = event.query
+                typed.value = event.query.text
+            }
         }
     }
 

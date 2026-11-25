@@ -76,6 +76,8 @@ fun TasksRoute(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Kept as a State and read only inside the filter box, so a keystroke recomposes the box, not the list.
+    val typed = viewModel.filterText.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
     LaunchedEffect(initialFilter) {
         if (initialFilter != null) {
@@ -99,7 +101,8 @@ fun TasksRoute(
         batch::onEvent,
         clock,
         sheet,
-        catalog::onEvent
+        catalog::onEvent,
+        { typed.value }
     )
 }
 
@@ -113,7 +116,8 @@ fun TasksScreen(
     onBatch: (BatchEvent) -> Unit = {},
     clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
     viewSheet: TaskViewSheetState? = null,
-    onCatalog: (CatalogEvent) -> Unit = {}
+    onCatalog: (CatalogEvent) -> Unit = {},
+    filterText: (() -> String)? = null
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     var viewOpen by rememberSaveable { mutableStateOf(false) }
@@ -136,7 +140,8 @@ fun TasksScreen(
                     batch,
                     onBatch,
                     { sheet = it },
-                    viewSheet?.views.orEmpty()
+                    viewSheet?.views.orEmpty(),
+                    filterText
                 ) { viewOpen = true }
             }
         }
@@ -170,6 +175,7 @@ private fun ContentBody(
     onBatch: (BatchEvent) -> Unit,
     onOpenSheet: (BatchSheet) -> Unit,
     views: List<SavedView>,
+    filterText: (() -> String)?,
     onOpenView: () -> Unit
 ) {
     var filtering by rememberSaveable { mutableStateOf(false) }
@@ -183,7 +189,7 @@ private fun ContentBody(
                 }
             }
             item(key = "controls", contentType = "controls") {
-                Controls(state, onEvent, views, filtering || state.query.text.isNotEmpty())
+                Controls(state, onEvent, views, filtering || state.query.text.isNotEmpty(), filterText)
             }
             state.refreshError?.let { error ->
                 item(key = "refresh-error", contentType = "banner") {
@@ -295,7 +301,8 @@ private fun Controls(
     state: TasksUiState.Content,
     onEvent: (TasksUiEvent) -> Unit,
     views: List<SavedView>,
-    showFilter: Boolean
+    showFilter: Boolean,
+    filterText: (() -> String)?
 ) {
     Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
         val viewTabs = views.map { TabItem(VIEW_PREFIX + it.id, it.name, null) }
@@ -312,17 +319,17 @@ private fun Controls(
                 }
             }
         )
-        if (showFilter) FilterField(state.query.text, onEvent)
+        if (showFilter) FilterField(filterText ?: { state.query.text }, onEvent)
     }
 }
 
 @Composable
-private fun FilterField(text: String, onEvent: (TasksUiEvent) -> Unit) {
+private fun FilterField(text: () -> String, onEvent: (TasksUiEvent) -> Unit) {
     val focus = remember { FocusRequester() }
     // Opened empty means the person tapped the search icon to type, so the cursor goes there.
-    LaunchedEffect(Unit) { if (text.isEmpty()) focus.requestFocus() }
+    LaunchedEffect(Unit) { if (text().isEmpty()) focus.requestFocus() }
     AppTextField(
-        value = text,
+        value = text(),
         onValueChange = { onEvent(TasksUiEvent.FilterChanged(it)) },
         modifier = Modifier.padding(top = Spacing.md),
         placeholder = stringResource(R.string.tasks_filter_placeholder),
