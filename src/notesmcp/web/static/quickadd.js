@@ -22,10 +22,11 @@
     var text = String(raw || "").trim();
     var ignored = (opts.ignored || []).slice();
     var parsed = NM.parseCapture(text, ignored);
-    var lookup = parsed.dateWord ? NM.dateFor(parsed.dateWord) : Promise.resolve(null);
+    var lookup = parsed.dateWord || parsed.timeWord ? NM.dateFor(parsed.dateWord, parsed.timeWord) : Promise.resolve(null);
     return lookup.then(function (when) {
-      if (parsed.dateWord && !when) {
-        ignored.push(parsed.dateWord);
+      if ((parsed.dateWord || parsed.timeWord) && !when) {
+        if (parsed.dateWord) ignored.push(parsed.dateWord);
+        if (parsed.timeWord) ignored.push("!" + parsed.timeWord);
         parsed = NM.parseCapture(text, ignored);
         when = null;
       }

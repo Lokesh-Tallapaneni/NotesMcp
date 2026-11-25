@@ -927,9 +927,11 @@
   };
   /* "every day", "every 2 weeks", "every other month", "every weekday": a repeat phrase in the capture text. */
   var REPEAT_PHRASE = /(?:^|\s)(every\s+(?:other\s+(?:day|week|month|year)|\d+\s+(?:days|weeks|months|years)|(?:day|week|weekday|month|year)))(?=\s|$)/i;
+  /* "!14:00", "!2pm", "!9:30am": the time of day for the due date (today, or the next time it comes round). */
+  var TIME_TOKEN = /(?:^|\s)!((?:1[0-2]|0?[1-9])(?::[0-5]\d)?\s?(?:am|pm)|(?:[01]?\d|2[0-3]):[0-5]\d)(?=\s|$)/i;
   NM.parseCapture = function (raw, ignored) {
     ignored = ignored || [];
-    var tags = [], title = raw, dateWord = null, priority = null, repeat = null;
+    var tags = [], title = raw, dateWord = null, priority = null, repeat = null, timeWord = null;
     (raw.match(/#[\w-]+/g) || []).forEach(function (t) {
       var name = t.slice(1).toLowerCase();
       if (ignored.indexOf("#" + name) === -1 && tags.indexOf(name) === -1) tags.push(name);
@@ -937,14 +939,22 @@
     tags.forEach(function (t) { title = title.replace(new RegExp("\\s*#" + t + "(?![\\w-])", "i"), ""); });
     var pm = title.match(PRIORITY_WORD);
     if (pm && ignored.indexOf("!" + pm[1].toLowerCase()) === -1) { priority = pm[1].toLowerCase(); title = title.replace(PRIORITY_WORD, " "); }
+    var tm = title.match(TIME_TOKEN);
+    if (tm && ignored.indexOf("!" + tm[1].toLowerCase()) === -1) { timeWord = tm[1].toLowerCase().replace(/\s+/g, ""); title = title.replace(TIME_TOKEN, " "); }
     var rm = title.match(REPEAT_PHRASE);
     if (rm && ignored.indexOf(rm[1].toLowerCase()) === -1) { repeat = rm[1].toLowerCase().replace(/\s+/g, " "); title = title.replace(REPEAT_PHRASE, " "); }
     var m = title.match(DATE_WORD);
     if (m && ignored.indexOf(m[1].toLowerCase()) === -1) { dateWord = m[1].toLowerCase(); title = title.replace(DATE_WORD, " "); }
-    return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord, priority: priority, repeat: repeat };
+    return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord, priority: priority, repeat: repeat, timeWord: timeWord };
   };
-  NM.dateFor = function (word) {
-    return NM.api("/api/v1/dates/parse?text=" + encodeURIComponent(word)).then(function (r) { return r.ok ? r : null; });
+  NM.dateFor = function (word, timeWord) {
+    function ask(text) { return NM.api("/api/v1/dates/parse?text=" + encodeURIComponent(text)).then(function (r) { return r.ok ? r : null; }); }
+    if (!timeWord) return ask(word);
+    // A time with no day means today, or tomorrow when that time has already passed.
+    return ask((word || "today") + " " + timeWord).then(function (r) {
+      if (r && !word && new Date(r.iso).getTime() < Date.now()) return ask("tomorrow " + timeWord);
+      return r;
+    });
   };
 
   /* --- new item dialog -------------------------------------------------------------------- */
@@ -962,10 +972,11 @@
       var repeatChip = p.repeat ? ['<button type="button" class="chip" data-ignore="' + NM.esc(p.repeat) + '" aria-label="Undo repeat ' + NM.esc(p.repeat) + '">Repeats ' + NM.esc(p.repeat) + " ×</button>"] : [];
       var chips = p.priority ? ['<button type="button" class="chip" data-ignore="!' + p.priority + '" aria-label="Undo priority ' + p.priority + '">Priority ' + p.priority + " ×</button>"] : [];
       chips = repeatChip.concat(chips).concat(p.tags.map(function (t) { return '<button type="button" class="chip" data-ignore="#' + NM.esc(t) + '" aria-label="Undo tag ' + NM.esc(t) + '">Tag ' + NM.esc(t) + " ×</button>"; }));
-      if (!p.dateWord) { chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length; return; }
-      NM.dateFor(p.dateWord).then(function (r) {
+      if (!p.dateWord && !p.timeWord) { chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length; return; }
+      var undo = p.timeWord && !p.dateWord ? "!" + p.timeWord : p.dateWord;
+      NM.dateFor(p.dateWord, p.timeWord).then(function (r) {
         if (mine !== seq) return;
-        if (r) { parsed.due = r.iso; chips.unshift('<button type="button" class="chip" data-ignore="' + NM.esc(p.dateWord) + '" aria-label="Undo date ' + NM.esc(p.dateWord) + '">Due ' + NM.esc(NM.day(r.iso)) + " ×</button>"); }
+        if (r) { parsed.due = r.iso; chips.unshift('<button type="button" class="chip" data-ignore="' + NM.esc(undo) + '" aria-label="Undo date ' + NM.esc(undo) + '">Due ' + NM.esc(NM.day(r.iso)) + (p.timeWord ? " " + NM.esc(new Date(r.iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) : "") + " ×</button>"); }
         chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length;
       });
     }

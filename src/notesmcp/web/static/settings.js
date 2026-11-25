@@ -134,7 +134,16 @@
         '<div class="panel" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:8px">Retention</h2><p class="muted" style="margin:0">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>';
     });
   }
-  var VIEWS = { mcp: mcp, sources: sources, access: access, keys: keys, master: master, data: data, appearance: appearance };
+  function remindersTab() {
+    var R = NM.reminders, s = R.settings(), perm = R.permission();
+    var state = perm === "unsupported" ? "This browser cannot show notifications." : perm === "denied" ? "Notifications are blocked for this site. Allow them in your browser's site settings, then turn this on." : s.on ? "On. You will be told while NotesMCP is open in a tab." : "Off.";
+    pane.innerHTML = '<section class="panel" style="padding:16px" aria-labelledby="h-rem"><h2 class="h2" id="h-rem" style="margin-bottom:4px">Reminders</h2><p class="meta" style="margin:0 0 12px">A notification when a task with a due time is about to be due. It works while NotesMCP is open in a browser tab. Add a time when you capture, like <span class="mono">Call Sam !14:00</span> or <span class="mono">Pay rent tomorrow !9am</span>. The Android app sets reminders on the phone.</p>' +
+      '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><label for="rem-lead">Tell me</label><select class="field" id="rem-lead" style="width:auto">' + R.LEADS.map(function (l) { return '<option value="' + l[0] + '"' + (s.lead === l[0] ? " selected" : "") + ">" + l[1] + "</option>"; }).join("") + "</select>" +
+      (s.on ? '<button type="button" class="btn" id="rem-off">Turn off</button><button type="button" class="btn" id="rem-test">Send a test</button>' : '<button type="button" class="btn primary" id="rem-on"' + (perm === "unsupported" ? " disabled" : "") + ">Turn on reminders</button>") +
+      '</div><p class="meta" id="rem-state" role="status" style="margin-top:12px">' + NM.esc(state) + "</p></section>";
+    return Promise.resolve();
+  }
+  var VIEWS = { mcp: mcp, sources: sources, access: access, keys: keys, master: master, data: data, reminders: remindersTab, appearance: appearance };
   function show(t) {
     tab = t; say("");
     document.querySelectorAll("#tabs .tab").forEach(function (b) {
@@ -159,7 +168,19 @@
     show(tabs[next].getAttribute("data-tab"));
   });
 
+  document.addEventListener("change", function (e) {
+    if (e.target.id !== "rem-lead") return;
+    NM.reminders.save({ on: NM.reminders.settings().on, lead: Number(e.target.value) });
+    say("Saved.");
+  });
   document.addEventListener("click", function (e) {
+    var rem = e.target.closest("#rem-on, #rem-off, #rem-test");
+    if (rem) {
+      if (rem.id === "rem-off") { NM.reminders.disable(); remindersTab(); return; }
+      if (rem.id === "rem-test") { new window.Notification("NotesMCP reminders are on", { body: "You will see this when a task is about to be due." }); return; }
+      NM.reminders.enable(Number($("rem-lead").value)).then(function () { remindersTab(); });
+      return;
+    }
     var t = e.target.closest("[data-tab]");
     if (t) { show(t.getAttribute("data-tab")); return; }
     var cn = e.target.closest("[data-connect]");
