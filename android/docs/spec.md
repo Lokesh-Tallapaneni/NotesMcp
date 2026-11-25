@@ -457,6 +457,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Filter box (title, #tag, project) behind a search icon in the header; it stays open while it holds text.
 - A second header icon opens the **Filter and display** sheet: "Show done", "Assigned to me", **Group by** Project / Status / Due / None, **Display** order (default, due date, priority, title) and saved views.
 - Rows: status icon, title, due date first, project, priority label, at most two tags plus "+n", source tag only with two or more sources. Selecting rows enables actions on the selection (online only, write key), carried out as one call per item with per-row results (8.2); the server's bulk endpoints are not used.
+- Long-pressing a row starts selection: the selection bar (count, Complete, Snooze, Archive, Priority, Cancel on one scrolling line) is drawn over the header, which keeps its space, so the list does not move (plan A11; Today the same).
 - **Save as view** stores the current settings (online); saved views are cached for offline.
 - Pull to refresh. Tap opens the item.
 - Data: `tasks/view`, `saved-views`, `priorities`.

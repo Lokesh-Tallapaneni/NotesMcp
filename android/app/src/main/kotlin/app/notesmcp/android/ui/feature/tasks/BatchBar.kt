@@ -1,8 +1,9 @@
 package app.notesmcp.android.ui.feature.tasks
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,8 +14,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.SnoozeChoice
@@ -53,7 +57,35 @@ fun ClearSelectionWhenRowsChange(key: Any?, onEvent: (BatchEvent) -> Unit) {
 /** Which batch sheet is open; drawn by the screen, outside the scrolling list. */
 enum class BatchSheet { NONE, SNOOZE, PRIORITY }
 
-/** Shown in place of the Tasks title while rows are selected: what is selected and what can be done to it. */
+/**
+ * The screen header while rows are selected: [header] keeps its place (drawn invisible, so the list does not move)
+ * and the selection bar is drawn over the same space.
+ */
+@Composable
+fun SelectionHeader(
+    state: BatchUiState,
+    onEvent: (BatchEvent) -> Unit,
+    onOpenSheet: (BatchSheet) -> Unit,
+    header: @Composable () -> Unit
+) {
+    Box(Modifier.fillMaxWidth()) {
+        val hidden = if (state.selecting) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier
+        Box(hidden) { header() }
+        // The bar takes the touches over the hidden header, so nothing under it can be tapped by accident.
+        if (state.selecting) {
+            BatchBar(
+                state,
+                onEvent,
+                onOpenSheet,
+                Modifier.matchParentSize().pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent() }
+                }
+            )
+        }
+    }
+}
+
+/** What is selected and what can be done to it, on one line so it fits over the header it replaces. */
 @Composable
 fun BatchBar(
     state: BatchUiState,
@@ -65,13 +97,18 @@ fun BatchBar(
     val queueAvailable = state.canWrite && !state.busy
     val explain = { onEvent(BatchEvent.TappedUnavailable) }
     val run = { action: ItemAction -> onEvent(BatchEvent.RunOnSelection(action)) }
-    Column(modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+    Row(
+        modifier.fillMaxWidth().background(AppTheme.colors.bg).padding(horizontal = Spacing.lg),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         AppText(
             pluralStringResource(R.plurals.batch_selected, state.selected.size, state.selected.size),
-            style = AppTheme.type.bodyStrong
+            style = AppTheme.type.bodyStrong,
+            maxLines = 1
         )
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = Spacing.sm),
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {

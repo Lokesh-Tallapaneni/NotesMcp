@@ -174,9 +174,7 @@ private fun ContentBody(
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Sizes.fabClearance)) {
             item(key = "title", contentType = "title") {
-                if (batch.selecting) {
-                    BatchBar(batch, onBatch, onOpenSheet)
-                } else {
+                SelectionHeader(batch, onBatch, onOpenSheet) {
                     Title(state) { HeaderActions(onToggleFilter = { filtering = !filtering }, onOpenView = onOpenView) }
                 }
             }

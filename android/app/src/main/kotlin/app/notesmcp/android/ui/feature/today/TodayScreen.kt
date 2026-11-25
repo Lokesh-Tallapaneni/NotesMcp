@@ -51,13 +51,13 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
-import app.notesmcp.android.ui.feature.tasks.BatchBar
 import app.notesmcp.android.ui.feature.tasks.BatchEvent
 import app.notesmcp.android.ui.feature.tasks.BatchSheet
 import app.notesmcp.android.ui.feature.tasks.BatchSheets
 import app.notesmcp.android.ui.feature.tasks.BatchToast
 import app.notesmcp.android.ui.feature.tasks.BatchUiState
 import app.notesmcp.android.ui.feature.tasks.ClearSelectionWhenRowsChange
+import app.notesmcp.android.ui.feature.tasks.SelectionHeader
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -170,15 +170,7 @@ internal fun LazyListScope.contentItems(
     onOpenUpcoming: () -> Unit = {}
 ) {
     item(key = "header", contentType = "header") {
-        if (selection.state.selecting) {
-            BatchBar(
-                selection.state,
-                selection.onEvent,
-                selection.openSheet
-            )
-        } else {
-            Header(state.date)
-        }
+        SelectionHeader(selection.state, selection.onEvent, selection.openSheet) { Header(state.date) }
     }
     state.refreshError?.let { error ->
         item(key = "refresh-error", contentType = "banner") {
