@@ -322,3 +322,20 @@ return [NM.changeLine("project_id", null, "p1", names), NM.changeLine("project_i
         "Type: Note → Task",
         "Tags: #a → #a #b",
     ]
+
+
+def test_e1_capture_reads_a_repeat_phrase_and_keeps_the_rest_of_the_title() -> None:
+    out = run("""
+var a = NM.parseCapture("Pay rent every month #bills tomorrow");
+var b = NM.parseCapture("Water plants every 3 days");
+var c = NM.parseCapture("Team sync every other week");
+var d = NM.parseCapture("Gym every weekday");
+var e = NM.parseCapture("Weekly report");
+var f = NM.parseCapture("Pay rent every month", ["every month"]);
+return [a.title, a.repeat, a.dateWord, a.tags, b.repeat, b.title, c.repeat, d.repeat, e.repeat, e.title, f.repeat, f.title];
+""")
+    assert out == [
+        "Pay rent", "every month", "tomorrow", ["bills"],
+        "every 3 days", "Water plants", "every other week", "every weekday",
+        None, "Weekly report", None, "Pay rent every month",
+    ]  # fmt: skip

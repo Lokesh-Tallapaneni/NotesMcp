@@ -83,6 +83,7 @@
     $("meta").innerHTML = "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" +
       "<div><dt>Due</dt><dd>" + (local ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog" style="height:28px">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" +
       "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note") + "</dd></div>" +
+      (it.is_task && v.source === "local" ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field" id="repeat-sel" style="height:28px;width:auto"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule) + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
       "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="height:28px;width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" +
       (v.project_name ? "<div><dt>Project</dt><dd>" + NM.esc(v.project_name) + "</dd></div>" : "") +
       "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>";
@@ -234,6 +235,18 @@
       if (!c) return;
       save(c.clear ? { clear_due: true } : { due: new Date(c.date + "T12:00:00Z").toISOString() }, c.clear ? "Due date cleared" : "Due date saved");
     });
+  });
+  document.addEventListener("change", function (e) {
+    if (e.target.id !== "repeat-sel") return;
+    var rule = e.target.value, selectEl = e.target, previous = v.repeat ? v.repeat.rule : "none";
+    function put(next, undoable) {
+      return NM.api("/api/v1/items/" + v.item.id + "/repeat", { body: { rule: next } }).then(function (r) {
+        v.repeat = r.repeat;
+        selectEl.value = r.repeat ? r.repeat.rule : "none";
+        NM.toast(r.repeat ? r.repeat.label + ": finishing it creates the next one" : "Stopped repeating", undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
+      });
+    }
+    put(rule, true).catch(function (err) { NM.reportError(err, function () { put(rule, true); }); selectEl.value = v.repeat ? v.repeat.rule : "none"; });
   });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "prio-sel") return;

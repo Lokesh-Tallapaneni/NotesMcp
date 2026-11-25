@@ -919,13 +919,16 @@
   /* --- quick add: read dates and #tags as you type; click a highlight to undo it ---------------- */
   var DATE_WORD = /(?:^|\s)(today|tomorrow|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)(?=\s|$)/i;
   var PRIORITY_WORD = /(?:^|\s)!(urgent|high|medium|low)(?=\s|$)/i;
+  NM.REPEATS = [["days:1", "Daily"], ["weekdays:1", "Every weekday"], ["weeks:1", "Weekly"], ["weeks:2", "Every other week"], ["months:1", "Monthly"], ["years:1", "Yearly"]];
   NM.PRIORITIES = [["urgent", "Urgent"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]];
   NM.priorityChip = function (level) {
     return level ? '<span class="prio prio-' + level + '">' + level.charAt(0).toUpperCase() + level.slice(1) + "</span>" : "";
   };
+  /* "every day", "every 2 weeks", "every other month", "every weekday": a repeat phrase in the capture text. */
+  var REPEAT_PHRASE = /(?:^|\s)(every\s+(?:other\s+(?:day|week|month|year)|\d+\s+(?:days|weeks|months|years)|(?:day|week|weekday|month|year)))(?=\s|$)/i;
   NM.parseCapture = function (raw, ignored) {
     ignored = ignored || [];
-    var tags = [], title = raw, dateWord = null, priority = null;
+    var tags = [], title = raw, dateWord = null, priority = null, repeat = null;
     (raw.match(/#[\w-]+/g) || []).forEach(function (t) {
       var name = t.slice(1).toLowerCase();
       if (ignored.indexOf("#" + name) === -1 && tags.indexOf(name) === -1) tags.push(name);
@@ -933,9 +936,11 @@
     tags.forEach(function (t) { title = title.replace(new RegExp("\\s*#" + t + "(?![\\w-])", "i"), ""); });
     var pm = title.match(PRIORITY_WORD);
     if (pm && ignored.indexOf("!" + pm[1].toLowerCase()) === -1) { priority = pm[1].toLowerCase(); title = title.replace(PRIORITY_WORD, " "); }
+    var rm = title.match(REPEAT_PHRASE);
+    if (rm && ignored.indexOf(rm[1].toLowerCase()) === -1) { repeat = rm[1].toLowerCase().replace(/\s+/g, " "); title = title.replace(REPEAT_PHRASE, " "); }
     var m = title.match(DATE_WORD);
     if (m && ignored.indexOf(m[1].toLowerCase()) === -1) { dateWord = m[1].toLowerCase(); title = title.replace(DATE_WORD, " "); }
-    return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord, priority: priority };
+    return { title: title.replace(/\s+/g, " ").trim(), tags: tags, dateWord: dateWord, priority: priority, repeat: repeat };
   };
   NM.dateFor = function (word) {
     return NM.api("/api/v1/dates/parse?text=" + encodeURIComponent(word)).then(function (r) { return r.ok ? r : null; });
@@ -953,8 +958,9 @@
     function paintChips() {
       var mine = ++seq, p = NM.parseCapture(form.elements.title.value, ignored);
       parsed = { title: p.title, tags: p.tags, due: null };
+      var repeatChip = p.repeat ? ['<button type="button" class="chip" data-ignore="' + NM.esc(p.repeat) + '" aria-label="Undo repeat ' + NM.esc(p.repeat) + '">Repeats ' + NM.esc(p.repeat) + " ×</button>"] : [];
       var chips = p.priority ? ['<button type="button" class="chip" data-ignore="!' + p.priority + '" aria-label="Undo priority ' + p.priority + '">Priority ' + p.priority + " ×</button>"] : [];
-      chips = chips.concat(p.tags.map(function (t) { return '<button type="button" class="chip" data-ignore="#' + NM.esc(t) + '" aria-label="Undo tag ' + NM.esc(t) + '">Tag ' + NM.esc(t) + " ×</button>"; }));
+      chips = repeatChip.concat(chips).concat(p.tags.map(function (t) { return '<button type="button" class="chip" data-ignore="#' + NM.esc(t) + '" aria-label="Undo tag ' + NM.esc(t) + '">Tag ' + NM.esc(t) + " ×</button>"; }));
       if (!p.dateWord) { chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length; return; }
       NM.dateFor(p.dateWord).then(function (r) {
         if (mine !== seq) return;

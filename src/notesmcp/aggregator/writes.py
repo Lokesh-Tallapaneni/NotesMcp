@@ -52,6 +52,7 @@ from notesmcp.core.models import (
     validate_body,
     validate_title,
 )
+from notesmcp.core.recurrence import next_due, parse_rule
 from notesmcp.core.relationships import Graph, Node, would_create_parent_cycle
 from notesmcp.core.wikilinks import extract_wikilink_titles
 from notesmcp.security.scope import (
@@ -893,7 +894,7 @@ class WritesCollaborator:
             if unresolved:
                 raise BlockedByDependenciesError(blocker_ids=tuple(unresolved))
         now = self._clock()
-        return await self._apply_mutation(
+        done = await self._apply_mutation(
             item_id,
             op="mark_done",
             field_updates={
@@ -904,12 +905,49 @@ class WritesCollaborator:
             remote_kwargs={},
             expected_updated_at=expected_updated_at,
         )
+        # Shielded: a client leaving mid-request must not strand a follow-up without its rule.
+        await asyncio.shield(self._spawn_next_occurrence(done))
+        return done
+
+    async def _spawn_next_occurrence(self, done: Item) -> None:
+        """Completing a repeating task creates the next one, due at the next occurrence."""
+        key = str(done.id)
+        rule_text = (await self._cache.get_recurrences([key])).get(key)
+        if rule_text is None or await self._cache.get_spawn(key) is not None:
+            return
+        rule = parse_rule(rule_text)
+        now = self._clock()
+        due = next_due(rule, done.due_at or now, after=now)
+        names = {str(r["id"]): str(r["name"]) for r in await self._cache.list_tag_rows()}
+        priority = (await self._cache.get_priorities([key])).get(key)
+        follow_up = await self.add_item(
+            title=done.title,
+            body=done.body,
+            project_id=done.project_id,
+            tags=[names[str(t)] for t in done.tag_ids if str(t) in names],
+            is_task=True,
+            due_at=due,
+            priority=priority,
+        )
+        await self._cache.set_recurrence(str(follow_up.id), rule.key())
+        await self._cache.record_spawn(key, str(follow_up.id))
+
+    async def _withdraw_next_occurrence(self, item_id: ItemId) -> None:
+        """Reopening a repeating task takes back the follow-up its completion created."""
+        key = str(item_id)
+        follow_up = await self._cache.get_spawn(key)
+        if follow_up is None:
+            return
+        row = await self._cache.get_item_row(follow_up)
+        if row is not None and not bool(row["done"]) and not bool(row["archived"]):
+            await self.archive_item(ItemId(follow_up))
+        await self._cache.clear_spawn(key)
 
     async def mark_undone(
         self, item_id: ItemId, *, expected_updated_at: datetime | None = None
     ) -> Item:
         now = self._clock()
-        return await self._apply_mutation(
+        reopened = await self._apply_mutation(
             item_id,
             op="mark_undone",
             field_updates={
@@ -920,6 +958,8 @@ class WritesCollaborator:
             remote_kwargs={},
             expected_updated_at=expected_updated_at,
         )
+        await self._withdraw_next_occurrence(item_id)
+        return reopened
 
     async def snooze(
         self, item_id: ItemId, until: datetime, *, expected_updated_at: datetime | None = None

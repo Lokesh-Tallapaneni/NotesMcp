@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.recurrence import parse_rule
 from notesmcp.services._shared import (
     days_overdue,
     task_status,
@@ -64,6 +65,7 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         "placeholder": False,
         "remote_attachments": [],
         "priority": None,
+        "repeat": None,
     }
     waiting = len(view.blockers)
     wikilinks = None
@@ -93,6 +95,8 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         out["source"] = raw.get("source") or "local"
         out["placeholder"] = bool(raw.get("is_placeholder"))
         out["priority"] = (await svc.cache.get_priorities([item_id])).get(item_id)
+        repeat = (await svc.cache.get_recurrences([item_id])).get(item_id)
+        out["repeat"] = {"rule": repeat, "label": parse_rule(repeat).label()} if repeat else None
         out["remote_attachments"] = remote_attachments(out["source"], out["meta"])
     out["rendered_body"] = render_markdown(item.body, wikilinks)
     out["status"] = "placeholder" if out["placeholder"] else task_status(row, waiting, now)
