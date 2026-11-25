@@ -258,6 +258,7 @@ How it is decided:
 
 Banner copy:
 - Offline: "You're offline. Showing what was saved at 14:32. You can still add new items."
+- Offline and server trouble are drawn as a slim one-line status chip (about 28 dp, `StatusChip`, plan B6) above the page, not a full-width bordered block; the "Updated ..." footers stay. A rejected key keeps the full banner because it carries Sign in.
 - Server error: "The server isn't responding. Showing saved data."
 - Stale-but-online: no banner; the screen shows "Updated just now" or "Updated 3 min ago" in its footer.
 
