@@ -239,7 +239,7 @@ private fun SourceRow(source: SourceSummary, catalogState: CatalogUiState, onCat
                 title = source.name,
                 status = if (state.ok) ItemStatus.DONE else ItemStatus.OVERDUE,
                 meta = listOfNotNull(
-                    stringResource(state.label),
+                    state.count?.let { stringResource(state.label, it) } ?: stringResource(state.label),
                     stringResource(R.string.sources_items, source.itemsTotal),
                     source.error
                 )
@@ -261,14 +261,34 @@ private fun SourceRow(source: SourceSummary, catalogState: CatalogUiState, onCat
     }
 }
 
-private data class SourceState(val ok: Boolean, val label: Int)
+private data class SourceState(val ok: Boolean, val label: Int, val count: Int? = null)
 
-private fun sourceState(source: SourceSummary) = when {
-    source.unconfigured -> SourceState(false, R.string.sources_needs_setup)
-    source.health == "red" || source.error != null -> SourceState(false, R.string.sources_failing)
-    source.health == "amber" || source.health == "yellow" -> SourceState(false, R.string.sources_stale)
-    !source.isRemote -> SourceState(true, R.string.sources_local)
-    else -> SourceState(true, R.string.sources_ok)
+private const val SECS_PER_MINUTE = 60L
+private const val MINUTES_PER_HOUR = 60L
+private const val HOURS_PER_DAY = 24L
+
+/** How a healthy remote source says when it last synced: a string resource and the number it needs, if any. */
+internal fun syncedLabel(ageSecs: Long?): Pair<Int, Int?> {
+    if (ageSecs == null) return R.string.sources_synced to null
+    val minutes = ageSecs / SECS_PER_MINUTE
+    val hours = minutes / MINUTES_PER_HOUR
+    return when {
+        minutes < 1 -> R.string.sources_synced_now to null
+        hours < 1 -> R.string.sources_synced_minutes to minutes.toInt()
+        hours < HOURS_PER_DAY -> R.string.sources_synced_hours to hours.toInt()
+        else -> R.string.sources_synced_days to (hours / HOURS_PER_DAY).toInt()
+    }
+}
+
+private fun sourceState(source: SourceSummary): SourceState {
+    val synced = syncedLabel(source.lastSyncAgeSecs)
+    return when {
+        source.unconfigured -> SourceState(false, R.string.sources_needs_setup)
+        source.health == "red" || source.error != null -> SourceState(false, R.string.sources_failing)
+        source.health == "amber" || source.health == "yellow" -> SourceState(false, R.string.sources_stale)
+        !source.isRemote -> SourceState(true, R.string.sources_local)
+        else -> SourceState(true, synced.first, synced.second)
+    }
 }
 
 @Composable
