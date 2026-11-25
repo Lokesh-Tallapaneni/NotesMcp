@@ -53,8 +53,12 @@ object Sizes {
     val formMaxWidth = 480.dp
 }
 
-/** Width breakpoints in dp: phone below [MEDIUM], navigation rail from [MEDIUM], sidebar from [EXPANDED]. */
+/**
+ * Breakpoints in dp: phone below [MEDIUM], navigation rail from [MEDIUM], sidebar from [EXPANDED] unless the window
+ * is shorter than [SHORT_HEIGHT] (a phone in landscape), which keeps the rail.
+ */
 object Breakpoints {
     const val MEDIUM = 600
     const val EXPANDED = 840
+    const val SHORT_HEIGHT = 480
 }

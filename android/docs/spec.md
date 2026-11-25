@@ -629,6 +629,8 @@ Uses Android window size classes, mirroring the web's breakpoints (600, 860, 110
 | **Medium** (600–839dp: small tablets, unfolded foldables, phone landscape) | Navigation rail on the left, list and detail side by side where it helps |
 | **Expanded** (840dp and up) | Persistent sidebar like the web (nav groups Workspace, System, Sources with live status), content area, optional peek panel for the selected task |
 
+A window shorter than 480 dp (a phone in landscape) gets the rail even when it is 840 dp or wider (`WindowSize.of`, plan B8), so the sidebar never eats the little height there is.
+
 Also: edge-to-edge with correct system-bar insets, keyboard (IME) insets so fields stay visible, landscape layouts, foldable posture changes without losing state, text scale up to 200% without clipping, right-to-left layouts, and the same "Map shows a list on narrow screens" behaviour.
 
 ### 11.7 Accessibility
