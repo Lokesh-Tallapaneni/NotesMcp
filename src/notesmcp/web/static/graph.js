@@ -186,7 +186,7 @@
     document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
     NM.api("/api/v1/projects/list", { body: { include_archived: false, limit: 500 } }).then(function (r) {
       var sel = document.getElementById("map-project");
-      if (sel) sel.innerHTML = '<option value="">All projects</option>' + r.projects.map(function (p) { return '<option value="' + p.id + '">' + NM.esc(p.name) + "</option>"; }).join("");
+      if (sel) sel.innerHTML = '<option value="">All projects</option>' + NM.projectOptions(r.projects);
     }).catch(function () {});
   }
   load();

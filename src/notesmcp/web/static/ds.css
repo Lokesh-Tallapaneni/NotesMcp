@@ -906,6 +906,12 @@ table.grid td {
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
 }
+/* A long name or title wraps inside its cell; one unbroken word never pushes the other columns off. */
+table.grid td .title,
+table.grid td .t-title {
+  overflow-wrap: anywhere;
+  min-width: 16ch;
+}
 table.grid td.num,
 table.grid th.num {
   text-align: right;

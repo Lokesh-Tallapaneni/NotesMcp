@@ -446,6 +446,37 @@
     return max ? NM.clip(text, max) : text;
   };
 
+  /* Projects in tree order: parents before children, siblings by name. Each entry has its depth
+     and its full path ("Payments › API › Q1"), so projects with the same name can be told apart.
+     A project whose parent is missing from the list is a root. */
+  NM.projectTree = function (projects) {
+    var byId = {}, kids = {}, out = [];
+    projects.forEach(function (p) { byId[p.id] = p; });
+    projects.forEach(function (p) {
+      var parent = p.parent_id && byId[p.parent_id] && p.parent_id !== p.id ? p.parent_id : "";
+      (kids[parent] = kids[parent] || []).push(p);
+    });
+    var byName = function (a, b) { return a.name.localeCompare(b.name); };
+    var seen = {};
+    (function walk(parentId, depth, path) {
+      (kids[parentId] || []).sort(byName).forEach(function (p) {
+        if (seen[p.id]) return;
+        seen[p.id] = true;
+        var full = path ? path + " › " + p.name : p.name;
+        out.push({ project: p, depth: depth, path: full, parentPath: path });
+        walk(p.id, depth + 1, full);
+      });
+    })("", 0, "");
+    projects.forEach(function (p) { if (!seen[p.id]) out.push({ project: p, depth: 0, path: p.name, parentPath: "" }); });
+    return out;
+  };
+  /* <option>s for a project picker, labelled by full path. */
+  NM.projectOptions = function (projects, selected) {
+    return NM.projectTree(projects).map(function (e) {
+      return '<option value="' + NM.esc(e.project.id) + '"' + (e.project.id === selected ? " selected" : "") + ">" + NM.esc(e.path) + "</option>";
+    }).join("");
+  };
+
   /* What a file is, in a word a person reads ("PNG image", "PDF", "CSV"); unknown is "File". */
   function extension(name) {
     var m = /\.([A-Za-z0-9]{1,8})$/.exec(String(name || ""));

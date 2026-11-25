@@ -21,6 +21,15 @@ async def test_create_project(service: ItemService) -> None:
     assert p.parent_id is None
 
 
+async def test_a_project_name_longer_than_a_title_is_refused(service: ItemService) -> None:
+    with pytest.raises(ValidationError):
+        await service.create_project(name="p" * 201)
+    work = await service.create_project(name="  Work  ")
+    assert work.name == "Work"
+    with pytest.raises(ValidationError):
+        await service.rename_project(work.id, "q" * 201)
+
+
 async def test_create_project_with_parent(service: ItemService) -> None:
     parent = await service.create_project(name="Work")
     child = await service.create_project(name="Backend", parent_id=parent.id)

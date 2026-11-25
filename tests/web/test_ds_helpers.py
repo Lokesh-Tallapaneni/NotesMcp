@@ -132,7 +132,7 @@ def test_long_side_lists_on_the_item_page_are_capped() -> None:
     assert "Show all " in item
 
 
-_PAGES ="""(function () {
+_PAGES = """(function () {
   const rows = Array.from({ length: 5 }, (_, i) => "r" + i), calls = [];
   const fetchPage = (token) => { calls.push(token); const at = token || 0;
     return Promise.resolve({ items: rows.slice(at, at + 2),
@@ -587,3 +587,52 @@ def test_removing_an_attachment_asks_first_and_names_the_file() -> None:
     script = (DS.parent / "attachments.js").read_text(encoding="utf-8")
     assert "data-att-ask" in script and "Delete for good" in script
     assert 'NM.toast("Removed: "' in script
+
+
+PROJECTS = [
+    {"id": "m1", "name": "Milestone 1", "parent_id": "e1"},
+    {"id": "p", "name": "Payments", "parent_id": None},
+    {"id": "e1", "name": "API Q1", "parent_id": "p"},
+    {"id": "a", "name": "Auth", "parent_id": None},
+    {"id": "e2", "name": "API Q1", "parent_id": "a"},
+    {"id": "o", "name": "Orphan", "parent_id": "gone"},
+]
+
+
+def test_projects_come_in_tree_order_with_their_full_path() -> None:
+    rows = run_ds(
+        f"NM.projectTree({json.dumps(PROJECTS)}).map(function (e) {{ return [e.path, e.depth]; }})"
+    )
+    assert rows == [
+        ["Auth", 0],
+        ["Auth › API Q1", 1],
+        ["Orphan", 0],
+        ["Payments", 0],
+        ["Payments › API Q1", 1],
+        ["Payments › API Q1 › Milestone 1", 2],
+    ]
+
+
+def test_a_project_picker_labels_each_option_by_path_and_escapes_names() -> None:
+    html = run_ds(
+        'NM.projectOptions([{id: "x", name: "<b>", parent_id: null}, {id: "y", name: "Q1", parent_id: "x"}], "y")'
+    )
+    assert html == (
+        '<option value="x">&lt;b&gt;</option><option value="y" selected>&lt;b&gt; › Q1</option>'
+    )
+
+
+@pytest.mark.parametrize("name", ["admin.js", "misc.js", "graph.js"])
+def test_every_project_picker_names_projects_by_path(name: str) -> None:
+    source = (DS.parent / name).read_text(encoding="utf-8")
+    assert "NM.projectOptions(" in source
+    assert not re.search(r"<option value=\"' \+ [\w.()]*id[^;]*NM\.esc\(p\.name\)", source)
+
+
+def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving() -> None:
+    page = (DS.parents[1] / "templates" / "adminpage.html").read_text(encoding="utf-8")
+    admin = (DS.parent / "admin.js").read_text(encoding="utf-8")
+    assert '<select class="field" name="parent" aria-label="Inside project"' in page
+    assert "parent_id: parent || null" in admin and "/api/v1/projects/move" in admin
+    assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
+    assert "NM.esc(dated[0].title)" not in admin

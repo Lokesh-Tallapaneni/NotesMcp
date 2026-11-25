@@ -28,7 +28,12 @@
       if (seg) {
         seg.innerHTML = '<button type="button" data-show="active" aria-pressed="' + !state.showArchived + '">Active</button><button type="button" data-show="archived" aria-pressed="' + state.showArchived + '">Archived ' + archived.length + "</button>";
       }
-      var rows = state.showArchived ? archived : active;
+      // Tree order and full paths come from every project, so a child of an archived parent still says where it sits.
+      var tree = NM.projectTree(all), entryOf = {};
+      tree.forEach(function (e) { entryOf[e.project.id] = e; });
+      var rows = tree.map(function (e) { return e.project; }).filter(function (p) { return state.showArchived ? p.archived : !p.archived; });
+      var pick = $("create") && $("create").elements.parent;
+      if (pick && document.activeElement !== pick) { var keep = pick.value; pick.innerHTML = '<option value="">Top level</option>' + NM.projectOptions(active, keep); }
       var srcOf = function (p) {
         var counts = {};
         tasks.filter(function (t) { return t.project_id === p.id; }).forEach(function (t) { counts[t.source] = (counts[t.source] || 0) + 1; });
@@ -36,7 +41,8 @@
         return top || "local";
       };
       rows.forEach(function (p) { p.source = srcOf(p); });
-      if (state.projGroup === "source") rows = rows.slice().sort(function (a, b) { return a.source.localeCompare(b.source) || a.name.localeCompare(b.name); });
+      var grouped = state.projGroup === "source";
+      if (grouped) rows = rows.slice().sort(function (a, b) { return a.source.localeCompare(b.source) || entryOf[a.id].path.localeCompare(entryOf[b.id].path); });
       var lastSource = null;
       document.querySelectorAll("#proj-group button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-group") === state.projGroup)); });
       if (!rows.length) return emptyMsg(state.showArchived ? "Nothing archived." : "No projects yet. Create one above.");
@@ -49,15 +55,28 @@
           var dated = mine.filter(function (t) { return t.due_at; }).sort(function (a, b) { return a.due_at < b.due_at ? -1 : 1; });
           var health = overdue ? ["overdue", "Off track", "due-over"] : waiting ? ["waiting", "Blocked work", "due-wait"] : mine.length && !dated.length ? ["open", "No dates", "muted"] : ["done", "On track", ""];
           var total = c.done + mine.length, pct = total ? Math.round(c.done / total * 100) : 0;
+          var entry = entryOf[p.id], indent = grouped || state.showArchived ? 0 : entry.depth;
+          var where = entry.parentPath && (grouped || state.showArchived || !indent) ? "in " + NM.esc(entry.parentPath) + " · " : "";
           var name = state.editing === p.id
-            ? '<form data-rename="' + p.id + '" style="display:flex;gap:6px"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
-            : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + "</div>";
-          var actions = p.archived ? "" : '<button class="btn quiet" data-edit="' + p.id + '">Rename</button><button class="btn quiet" data-archive="' + p.id + '">Archive</button>';
+            ? '<form data-rename="' + p.id + '" style="display:flex;gap:6px"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name" maxlength="200"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
+            : state.moving === p.id ? moveForm(p, active)
+            : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + "</div>";
+          // Archiving cannot be undone from the app, so it asks once, naming the project and its open work.
+          var actions = p.archived ? "" : state.confirm === "archive:" + p.id
+            ? '<span class="meta" style="margin-right:6px">Archive ' + NM.esc(p.name) + (mine.length ? " with " + mine.length + (mine.length === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + p.id + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
+            : '<button class="btn quiet" data-edit="' + p.id + '">Rename</button><button class="btn quiet" data-move="' + p.id + '">Move</button><button class="btn quiet" data-archive-ask="' + p.id + '">Archive</button>';
           var groupRow = "";
           if (state.projGroup === "source" && p.source !== lastSource) { lastSource = p.source; groupRow = '<tr class="group-row"><td colspan="8"><b>' + NM.esc(p.source) + "</b></td></tr>"; }
-          return groupRow + "<tr><td>" + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500;white-space:nowrap">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div style="display:flex;gap:8px;align-items:center"><div class="bar" role="img" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + mine.length + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (dated.length ? NM.esc(dated[0].title) + ' <span class="meta">· ' + NM.esc(NM.day(dated[0].due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
+          return groupRow + '<tr><td style="padding-left:' + (12 + indent * 20) + 'px">' + name + '</td><td><span class="' + health[2] + '" style="display:inline-flex;gap:6px;align-items:center;font-weight:500;white-space:nowrap">' + NM.status(health[0]) + health[1] + '</span></td><td style="min-width:150px"><div style="display:flex;gap:8px;align-items:center"><div class="bar" role="img" style="flex:1" aria-label="' + pct + '% done"><i class="pos" style="width:' + pct + '%"></i></div><span class="meta nums">' + c.done + " / " + total + '</span></div></td><td class="num">' + mine.length + '</td><td class="num ' + (overdue ? "due-over" : "muted") + '">' + overdue + '</td><td class="num ' + (waiting ? "due-wait" : "muted") + '">' + waiting + "</td><td>" + (dated.length ? NM.title(dated[0].title) + ' <span class="meta">· ' + NM.esc(NM.day(dated[0].due_at)) + "</span>" : '<span class="muted">—</span>') + '</td><td style="text-align:right;white-space:nowrap">' + actions + "</td></tr>";
         }).join("") + "</tbody></table>";
     });
+  }
+
+  /* Move: any project that is not this one or inside it can be the new parent. */
+  function moveForm(p, active) {
+    var inside = function (q) { for (var at = q; at; at = active.filter(function (x) { return x.id === at.parent_id; })[0]) { if (at.id === p.id) return true; } return false; };
+    var targets = active.filter(function (q) { return !inside(q); });
+    return '<form data-move-form="' + p.id + '" style="display:flex;gap:6px;flex-wrap:wrap"><label class="sr-only" for="mv-' + p.id + '">Move ' + NM.esc(p.name) + ' into</label><select class="field" id="mv-' + p.id + '" name="parent" style="max-width:320px"><option value="">Top level</option>' + NM.projectOptions(targets, p.parent_id || "") + '</select><button class="btn primary" type="submit">Move</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>';
   }
 
   /* ---------------- tags ---------------- */
@@ -223,9 +242,11 @@
     }
     if ((a = t.closest("[data-group]"))) { state.projGroup = a.getAttribute("data-group"); load(); return; }
     if ((a = t.closest("[data-show]"))) { state.showArchived = a.getAttribute("data-show") === "archived"; load(); return; }
-    if ((a = t.closest("[data-edit]"))) { state.editing = a.getAttribute("data-edit"); load(); return; }
-    if (t.closest("[data-cancel-edit]")) { state.editing = null; load(); return; }
-    if ((a = t.closest("[data-archive]"))) { run(NM.api("/api/v1/projects/archive", { body: { project_id: a.getAttribute("data-archive") } }), "Project archived"); return; }
+    if ((a = t.closest("[data-edit]"))) { state.editing = a.getAttribute("data-edit"); state.moving = null; state.confirm = null; load(); return; }
+    if ((a = t.closest("[data-move]"))) { state.moving = a.getAttribute("data-move"); state.editing = null; state.confirm = null; load(); return; }
+    if ((a = t.closest("[data-archive-ask]"))) { state.confirm = "archive:" + a.getAttribute("data-archive-ask"); state.editing = null; state.moving = null; load(); return; }
+    if (t.closest("[data-cancel-edit]")) { state.editing = null; state.moving = null; state.confirm = null; load(); return; }
+    if ((a = t.closest("[data-archive]"))) { run(NM.api("/api/v1/projects/archive", { body: { project_id: a.getAttribute("data-archive") } }), "Archived: " + projectName(a)); return; }
     if ((a = t.closest("[data-tagedit]"))) { state.editing = a.getAttribute("data-tagedit"); state.confirm = null; load(); return; }
     if ((a = t.closest("[data-tagconfirm]"))) { state.confirm = a.getAttribute("data-tagconfirm"); load(); return; }
     if ((a = t.closest("[data-tagdel]"))) { run(NM.api("/api/v1/tags/manage", { body: { action: "delete", name: a.getAttribute("data-tagdel") } }), "Tag deleted"); return; }
@@ -274,9 +295,15 @@
     if (f.id === "create") {
       var name = f.elements.name.value.trim();
       if (!name) return fail(new Error("Give the project a name."));
-      run(NM.api("/api/v1/projects/create", { body: { name: name } }).then(function () { f.reset(); }), "Project created");
+      var parent = f.elements.parent && f.elements.parent.value;
+      run(NM.api("/api/v1/projects/create", { body: { name: name, parent_id: parent || null } }).then(function () { f.elements.name.value = ""; }), "Created project: " + name);
     } else if (f.hasAttribute("data-rename")) {
-      run(NM.api("/api/v1/projects/rename", { body: { project_id: f.getAttribute("data-rename"), name: f.elements.name.value.trim() } }), "Renamed");
+      var renamed = f.elements.name.value.trim();
+      if (!renamed) return fail(new Error("Give the project a name."));
+      run(NM.api("/api/v1/projects/rename", { body: { project_id: f.getAttribute("data-rename"), name: renamed } }), "Renamed to " + renamed);
+    } else if (f.hasAttribute("data-move-form")) {
+      var to = f.elements.parent.options[f.elements.parent.selectedIndex];
+      run(NM.api("/api/v1/projects/move", { body: { project_id: f.getAttribute("data-move-form"), parent_id: to.value || null } }).then(function () { state.moving = null; }), to.value ? "Moved into " + to.textContent : "Moved to the top level");
     } else if (f.hasAttribute("data-tagrename")) {
       var from = f.getAttribute("data-tagrename");
       run(NM.api("/api/v1/tags/manage", { body: { action: "rename", name: from, new_name: f.elements.new_name.value.trim() } }).then(function (r) {
@@ -286,6 +313,7 @@
   });
 
   load();
-  var refresh = NM.live(function () { if (!state.editing && !state.confirm) load(); }, 60000);
+  function projectName(button) { var row = button.closest("tr"), link = row && row.querySelector("a.link"); return link ? link.textContent : "project"; }
+  var refresh = NM.live(function () { if (!state.editing && !state.confirm && !state.moving) load(); }, 60000);
   document.addEventListener("nm:changed", refresh);
 })();

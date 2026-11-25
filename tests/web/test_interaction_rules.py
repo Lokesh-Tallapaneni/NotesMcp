@@ -167,3 +167,7 @@ def test_a_text_style_button_has_no_native_chrome_and_a_24px_target() -> None:
     rule = _block(CSS, "button.link {")
     assert "background: none" in rule and "border: 0" in rule
     assert "min-height: 24px" in rule
+
+
+def test_a_long_name_in_a_table_wraps_instead_of_widening_the_table() -> None:
+    assert "overflow-wrap: anywhere" in _block(CSS, "table.grid td .t-title {")

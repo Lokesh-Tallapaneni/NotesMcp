@@ -99,6 +99,16 @@ def first_line(body: str) -> str:
     return ""
 
 
+def validate_project_name(name: str) -> str:
+    """Strip, non-empty-check, and length-cap a project name (same limit as an item title)."""
+    stripped = name.strip()
+    if not stripped:
+        raise ValidationError(field="name", reason="must not be empty")
+    if len(stripped) > MAX_TITLE_LEN:
+        raise ValidationError(field="name", reason=f"must be <= {MAX_TITLE_LEN} chars")
+    return stripped
+
+
 def validate_title(title: str) -> str:
     """Strip, non-empty-check, and length-cap a title; raise ValidationError on failure."""
     stripped = title.strip()

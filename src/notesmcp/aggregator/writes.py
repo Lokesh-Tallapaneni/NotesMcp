@@ -50,6 +50,7 @@ from notesmcp.core.models import (
     first_line,
     normalize_tag_name,
     validate_body,
+    validate_project_name,
     validate_title,
 )
 from notesmcp.core.recurrence import next_due, parse_rule
@@ -1455,8 +1456,7 @@ class WritesCollaborator:
             return project
 
     async def _create_project(self, name: str, parent_id: ProjectId | None) -> Project:
-        if not name.strip():
-            raise ValidationError(field="name", reason="must not be empty")
+        name = validate_project_name(name)
         if parent_id is not None:
             parent = await self._cache.get_project_row(str(parent_id))
             if parent is None:
@@ -1482,8 +1482,7 @@ class WritesCollaborator:
         return row_to_project(row)
 
     async def rename_project(self, project_id: ProjectId, name: str) -> Project:
-        if not name.strip():
-            raise ValidationError(field="name", reason="must not be empty")
+        name = validate_project_name(name)
         row = await self._require_local_project(str(project_id))
         now = self._clock()
         await self._cache.upsert_project(

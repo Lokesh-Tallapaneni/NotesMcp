@@ -23,6 +23,7 @@ from notesmcp.core.models import (
     is_local,
     normalize_tag_name,
     validate_body,
+    validate_project_name,
     validate_title,
 )
 from notesmcp.core.ports import BackendInfo, RemoteAdapter, StorageAdapter
@@ -270,8 +271,7 @@ class ItemService:
 
     # projects -----------------------------------------------------------
     async def create_project(self, name: str, parent_id: ProjectId | None = None) -> Project:
-        if not name.strip():
-            raise ValidationError(field="name", reason="must not be empty")
+        name = validate_project_name(name)
         if parent_id is not None:
             await self._adapter.get_project(parent_id)
         now = self._clock()
@@ -287,8 +287,7 @@ class ItemService:
         return project
 
     async def rename_project(self, project_id: ProjectId, name: str) -> Project:
-        if not name.strip():
-            raise ValidationError(field="name", reason="must not be empty")
+        name = validate_project_name(name)
         current = await self._adapter.get_project(project_id)
         updated = replace(current, name=name.strip(), updated_at=self._clock())
         await self._adapter.update_project(updated)

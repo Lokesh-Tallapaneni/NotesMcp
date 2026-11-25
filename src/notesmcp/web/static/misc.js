@@ -135,7 +135,7 @@
   /* Inbox: tasks with no project and no date, until each one is given a place. */
   var projectChoices = null;
   function unsortedRow(t, projects) {
-    var options = '<option value="">Move to project…</option>' + projects.map(function (p) { return '<option value="' + NM.esc(p.id) + '">' + NM.esc(p.name) + "</option>"; }).join("");
+    var options = '<option value="">Move to project…</option>' + NM.projectOptions(projects);
     return '<div class="row" data-key="' + NM.esc(t.id) + '" style="padding:12px 14px;align-items:center;flex-wrap:wrap;gap:8px">' + NM.status(t.status || "open") +
       '<div class="grow" style="min-width:200px"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + ["captured " + NM.esc(NM.ago(t.created_at)), NM.srcTag(t.source, "")].filter(Boolean).join(" · ") + "</div></div>" +
       '<select class="field" data-move="' + NM.esc(t.id) + '" aria-label="Move ' + NM.title(t.title) + ' to a project" style="width:auto;max-width:200px">' + options + "</select>" +

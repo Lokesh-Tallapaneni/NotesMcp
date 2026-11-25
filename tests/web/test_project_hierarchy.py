@@ -57,3 +57,20 @@ def test_moving_under_a_sibling_or_to_the_top_still_works(client: TestClient) ->
 def test_a_parent_that_does_not_exist_is_not_found(client: TestClient) -> None:  # noqa: F811
     a = _project(client, "A")
     assert _move(client, a, "01NOSUCHPROJECT000000000000").status_code == 404
+
+
+def test_a_project_name_is_capped_like_an_item_title(client: TestClient) -> None:  # noqa: F811
+    long = client.post("/api/v1/projects/create", json={"name": "p" * 201}, headers=H)
+    assert long.status_code == 422
+    assert long.json()["details"] == {"field": "name", "reason": "must be <= 200 chars"}
+    a = _project(client, "p" * 200)
+    renamed = client.post(
+        "/api/v1/projects/rename", json={"project_id": a, "name": "q" * 201}, headers=H
+    )
+    assert renamed.status_code == 422
+
+
+def test_an_empty_project_name_is_refused(client: TestClient) -> None:  # noqa: F811
+    response = client.post("/api/v1/projects/create", json={"name": "   "}, headers=H)
+    assert response.status_code == 422
+    assert response.json()["details"]["reason"] == "must not be empty"
