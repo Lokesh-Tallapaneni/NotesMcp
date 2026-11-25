@@ -517,6 +517,8 @@ def create_app(
     app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
     app.state.service = service
     app.state.settings = settings or Settings()
+    if app.state.settings.event_loop_watchdog:
+        app.config["EVENT_LOOP_WATCHDOG"] = True
     app.state.master_key = master_key
     app.state.setup_token = secrets.token_urlsafe(18)  # printed in the console; guards /setup
     app.state.templates = _AppStateTemplates(directory=str(_TEMPLATES_DIR), app=app)

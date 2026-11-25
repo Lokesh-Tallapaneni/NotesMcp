@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
@@ -88,7 +89,9 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
     wikilinks = None
     if isinstance(svc, AggregatorService):
         raw = await svc.cache.get_item_row(item_id) or {}
-        wikilinks = await svc.resolve_titles(extract_wikilink_titles(item.body))
+        wikilinks = await svc.resolve_titles(
+            await asyncio.to_thread(extract_wikilink_titles, item.body)
+        )
         if raw.get("raw_payload"):
             try:
                 parsed = json.loads(str(raw["raw_payload"]))

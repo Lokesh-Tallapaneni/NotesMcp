@@ -1284,8 +1284,12 @@ class WritesCollaborator:
             blocker_id=str(blocker_id), blocked_id=str(blocked_id)
         )
 
+    async def _wikilink_titles(self, body: str) -> list[str]:
+        # Markdown parsing is CPU-bound and grows with the note, so it runs off the event loop.
+        return await asyncio.to_thread(extract_wikilink_titles, body)
+
     async def _wikilink_matches(self, body: str) -> dict[str, list[str]]:
-        titles = extract_wikilink_titles(body)
+        titles = await self._wikilink_titles(body)
         return await self._cache.find_item_ids_by_title(titles) if titles else {}
 
     async def refresh_wikilinks(self, item_id: str, body: str) -> None:
@@ -1304,7 +1308,7 @@ class WritesCollaborator:
         """Why a ``[[Title]]`` in ``body`` was not linked: no such item, or more than one."""
         matches = await self._wikilink_matches(body)
         warnings: list[str] = []
-        for title in extract_wikilink_titles(body):
+        for title in await self._wikilink_titles(body):
             found = matches.get(title.casefold(), [])
             if not found:
                 warnings.append(f"[[{title}]] was not linked: no item has that title")

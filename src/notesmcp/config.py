@@ -112,6 +112,8 @@ class Settings(BaseSettings):
     api_key: str | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_format: Literal["text", "json"] = "text"
+    # Development aid: log the stack of any call that holds the event loop for over 100 ms.
+    event_loop_watchdog: bool = False
     github_token: str | None = None
     github_owner: str | None = None
     github_repo: str | None = None

@@ -99,7 +99,7 @@ async def store(
     await require_item(agg, item_id)
     name = clean_file_name(file_name)
     try:
-        data = base64.b64decode(content_base64, validate=True)
+        data = await asyncio.to_thread(base64.b64decode, content_base64, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise ValidationError(field="content_base64", reason="not valid base64") from exc
     if not data:
