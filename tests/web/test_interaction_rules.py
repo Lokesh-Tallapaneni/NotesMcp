@@ -176,3 +176,10 @@ def test_a_text_style_button_has_no_native_chrome_and_a_24px_target() -> None:
 
 def test_a_long_name_in_a_table_wraps_instead_of_widening_the_table() -> None:
     assert "overflow-wrap: anywhere" in _block(CSS, "table.grid td .t-title {")
+
+
+def test_the_tree_on_a_phone_has_no_header_and_no_side_columns() -> None:
+    phone = CSS[CSS.index(".tree-grid thead,") :]
+    assert phone.index("display: none") < phone.index("}")
+    graph = (WEB / "static" / "graph.js").read_text(encoding="utf-8")
+    assert 'class="grid tree-grid"' in graph and "t-rel" in graph and "t-prog" in graph

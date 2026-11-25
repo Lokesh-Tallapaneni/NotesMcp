@@ -1800,6 +1800,13 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
   .graph-only {
     display: none;
   }
+  /* Tree on a phone: title and due only. The wait lists made each row hundreds of pixels tall
+     in a column scrolled off screen; the item page shows them. */
+  .tree-grid thead,
+  .tree-grid .t-prog,
+  .tree-grid .t-rel {
+    display: none;
+  }
 }
 
 @media (max-width: 600px) {
