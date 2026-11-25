@@ -179,9 +179,9 @@
         var state = s.unconfigured ? "Needs setup" : s.health === "red" ? "Sync failing" : s.health === "amber" ? "Stale" : s.is_remote ? "Healthy" : "Local";
         var color = shape === "overdue" ? "due-over" : shape === "waiting" || shape === "placeholder" ? "due-wait" : "";
         var good = s.unconfigured ? "Never" : s.last_sync_age_secs != null ? Math.max(1, Math.round(s.last_sync_age_secs / 60)) + " min ago" : s.is_remote ? "Never" : "Live";
-        var attempt = s.unconfigured ? "Never" : s.error ? NM.esc(s.error) : s.is_remote ? "ok" : "file change";
+        var attempt = s.unconfigured ? "Never" : s.error ? NM.esc(s.error) : s.is_remote ? "ok" : "Live, no sync needed";
         var act = !s.is_remote ? "" : s.unconfigured ? '<a class="btn" href="/settings/connect">Finish setup</a>' : s.health === "red" ? '<a class="btn primary" href="/settings/connect">Reconnect</a>' : '<button class="btn" data-sync="' + NM.esc(s.name) + '">Sync now</button>';
-        return "<tr><td><div style='display:flex;gap:12px;align-items:center'><span class='src-tag' style='min-width:36px;padding:8px 6px;font-size:12px;border-style:" + (s.unconfigured ? "dashed" : "solid") + "'>" + NM.srcCode(s.name) + "</span><div><div style='font-weight:500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + s.items_total + " items</div></div></div></td><td><span class='" + color + "' style='display:inline-flex;gap:6px;align-items:center;font-weight:500'>" + NM.status(shape) + state + "</span></td><td>" + good + "</td><td>" + attempt + '</td><td style="text-align:right">' + act + "</td></tr>";
+        return "<tr><td><div style='display:flex;gap:12px;align-items:center'><span class='src-tag' style='min-width:36px;padding:8px 6px;font-size:12px;border-style:" + (s.unconfigured ? "dashed" : "solid") + "'>" + NM.srcCode(s.name) + "</span><div><div style='font-weight:500'>" + NM.esc(NM.srcName(s.name)) + '</div><div class="meta" id="note-' + NM.esc(s.name) + '">' + NM.esc(s.identity ? s.identity + " · " : "") + s.items_total + (s.items_total === 1 ? " item" : " items") + (s.is_remote ? " (from last sync)" : "") + "</div></div></div></td><td><span class='" + color + "' style='display:inline-flex;gap:6px;align-items:center;font-weight:500'>" + NM.status(shape) + state + "</span></td><td>" + good + "</td><td>" + attempt + '</td><td style="text-align:right">' + act + "</td></tr>";
       }).join("") + "</tbody></table>";
       var every = rules.interval_secs % 60 === 0 ? rules.interval_secs / 60 + " minute" + (rules.interval_secs === 60 ? "" : "s") : rules.interval_secs + " seconds";
       var card = '<section class="panel" style="padding:16px 20px;margin-top:20px;max-width:520px" aria-labelledby="h-rules"><h2 class="h2" id="h-rules">Sync rules</h2><dl style="margin:12px 0 0"><dt class="meta">Sync every</dt><dd style="margin:0 0 12px"><b>' + NM.esc(every) + '</b></dd><dt class="meta">Background sync</dt><dd style="margin:0"><b>' + (rules.background_sync ? "On" : "Off") + '</b></dd></dl><p class="meta" style="margin-top:12px">Set with <span class="mono">' + NM.esc(rules.env_var) + "</span>; restart to apply.</p></section>";
@@ -227,7 +227,7 @@
       var name = a.getAttribute("data-sync");
       a.disabled = true;
       NM.api("/api/v1/sources/sync-source", { body: { name: name } }).then(function (r) {
-        var msg = { ok: "Synced " + r.items_upserted + " items", running: "Sync running in the background", not_configured: "Needs setup: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || r.outcome;
+        var msg = { ok: "Synced " + r.items_upserted + (r.items_upserted === 1 ? " item" : " items"), running: "Sync running in the background", not_configured: "Needs setup: connect it first", partial: "Partly synced; run again to continue", failed: "Sync failed: " + (r.error || "see logs") }[r.outcome] || r.outcome;
         NM.toast(msg);
         return load();
       }).catch(fail).then(function () { a.disabled = false; NM.refreshNav(); });

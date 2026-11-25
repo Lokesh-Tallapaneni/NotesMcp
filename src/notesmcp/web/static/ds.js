@@ -558,9 +558,16 @@
   NM.srcCode = function (name) {
     return { azure: "AZ", github: "GH", todoist: "TD", notion: "NT", local: "MD" }[name] || String(name || "").slice(0, 2).toUpperCase();
   };
+  /* Which sources exist; set by refreshNav. With only one, a chip says nothing, so it is left out. */
+  NM.sourceNames = (function () { try { return JSON.parse(localStorage.getItem("nm_sources")); } catch (e) { return null; } })();
+  /* Todoist and Notion ids are internal numbers or uuids, not references a person uses. */
+  var HIDE_REF = { todoist: 1, notion: 1 };
   NM.srcTag = function (name, ref) {
+    // Until the list is known (first visit) no chip is drawn, so rows are not redrawn when it arrives.
+    if (!NM.sourceNames || NM.sourceNames.length < 2) return "";
+    if (HIDE_REF[name]) ref = "";
     var short = ref && String(ref).length <= 12 ? " " + NM.esc(ref) : "";
-    return '<span class="src-tag" role="img" aria-label="' + NM.esc(name) + '" data-tip="' + NM.esc(name) + '">' + NM.srcCode(name) + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
+    return '<span class="src-tag" role="img" aria-label="' + NM.esc(name) + '" data-tip="' + NM.esc(name) + '">' + NM.esc(NM.srcName(name)) + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
   };
 
   /* Toasts stack, so a second message never takes away the first one's Undo. ``label`` names the
@@ -933,6 +940,8 @@
         setCount("today", d.today);
         var dot = document.getElementById("src-dot");
         if (dot) dot.hidden = !d.sources_attention;
+        NM.sourceNames = d.sources.map(function (s) { return s.name; });
+        try { localStorage.setItem("nm_sources", JSON.stringify(NM.sourceNames)); } catch (e) { /* private mode: chips follow the next load */ }
         renderSources(d.sources);
       })
       .catch(function () {

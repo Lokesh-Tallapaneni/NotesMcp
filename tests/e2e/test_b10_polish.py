@@ -34,6 +34,10 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         # tasks: tags have no native tooltip, paging works
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector(".task[data-id]")
+        # one source draws no chip, so draw one the way a two-source setup would
+        page.evaluate(
+            "NM.sourceNames = ['local', 'github']; document.querySelector('.task').insertAdjacentHTML('beforeend', NM.srcTag('local', ''))"
+        )
         out["native_titles"] = page.locator(".task .src-tag[title]").count()
         out["tag_name"] = page.locator(".task .src-tag").first.get_attribute("aria-label")
         out["rows_first"] = page.locator(".task[data-id]").count()

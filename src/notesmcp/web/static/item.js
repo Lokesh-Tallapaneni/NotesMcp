@@ -100,7 +100,7 @@
 
     var acts = "";
     var ext = NM.safeUrl(v.external_url);
-    if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(v.source) + " ↗</a>";
+    if (ext) acts += '<a class="btn quiet" href="' + NM.esc(ext) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(SRC_TITLE[v.source] || v.source) + " ↗</a>";
     if (it.is_task && !it.done) acts += '<button class="btn" data-do="done">Complete</button>';
     if (it.done) acts += '<button class="btn" data-do="undone">Reopen</button>';
     if (it.is_task) acts += '<button class="btn quiet" data-do="snooze">Snooze</button>';

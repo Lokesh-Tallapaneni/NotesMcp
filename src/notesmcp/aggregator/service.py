@@ -232,7 +232,9 @@ class AggregatorService:
                     name=name,
                     identity=identity,
                     is_remote=source.is_remote,
-                    items_total=status.items_cached,
+                    # Counted from the shared cache, so a source that is not connected (no live
+                    # provider status) still reports the items it synced before.
+                    items_total=await self._cache.count_items(source=name, include_archived=False),
                     assigned_to_me=await self._cache.count_items(
                         source=name, assigned_to_me=True, done=False, include_archived=False
                     )

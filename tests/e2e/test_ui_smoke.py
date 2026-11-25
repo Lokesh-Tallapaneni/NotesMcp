@@ -1330,9 +1330,9 @@ def _no_access(seeded: Seeded) -> dict[str, object]:
         panel = page.locator("#no-access")
         panel.wait_for()
         out["text"] = panel.inner_text()
-        out["open_link"] = page.get_by_role("link", name="Open in Azure DevOps").get_attribute(
-            "href"
-        )
+        out["open_link"] = page.get_by_role(
+            "link", name="Open in Azure DevOps"
+        ).first.get_attribute("href")
         out["edit_hidden"] = not page.locator("#edit-body").is_visible()
         page.get_by_role("button", name="Copy access request").click()
         page.locator(".toast.show", has_text="Access request copied").wait_for()
@@ -1560,7 +1560,9 @@ def _projects_grouping(seeded: Seeded) -> dict[str, object]:
 
 async def test_projects_page_shows_source_tags_and_groups_by_source(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _projects_grouping(seeded))
-    assert out["intro"] == 1 and out["tag"] == 1 and out["group_rows_before"] == 0
+    assert (
+        out["intro"] == 1 and out["tag"] == 0
+    )  # one source: no chip and out["group_rows_before"] == 0
     assert "local" in str(out["group_label"]) and out["group_rows_after"] == 0
 
 

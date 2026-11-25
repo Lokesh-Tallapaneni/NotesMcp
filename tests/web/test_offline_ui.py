@@ -378,3 +378,14 @@ return [
 """)
     assert out[:4] == ["You", "You", "NotesMCP", "Claude Desktop"]
     assert "AI · Claude Desktop" in out[4] and out[5] == ""
+
+
+def test_e10_source_chips_name_the_source_and_hide_for_one_source() -> None:
+    out = run("""
+var unknown = NM.srcTag("github", "#12");
+NM.sourceNames = ["local"];
+var single = NM.srcTag("local", "");
+NM.sourceNames = ["local", "todoist"];
+return [unknown, single, NM.srcTag("todoist", "999").indexOf("999"), NM.srcTag("github", "#12").indexOf("#12") > -1];
+""")
+    assert out == ["", "", -1, True]
