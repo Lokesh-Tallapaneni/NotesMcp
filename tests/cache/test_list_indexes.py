@@ -1,0 +1,89 @@
+"""The list, badge and "waiting on" queries use indexes rather than scanning (migration 0028).
+
+Each test captures the SQL the cache really runs and checks its ``EXPLAIN QUERY PLAN``, so a
+change to the query or to the index that makes it scan again fails here, on any data size.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from notesmcp.cache.unified import UnifiedCache
+
+
+@pytest.fixture
+async def cache(tmp_path) -> AsyncIterator[UnifiedCache]:
+    c = UnifiedCache(path=str(tmp_path / "u.db"))
+    await c.open()
+    await c.migrate()
+    for n in range(3):
+        await c.upsert_item(
+            id=f"I{n}", source="local", external_id=None, title=f"t{n}", is_task=True
+        )
+    await c.add_dependency(blocker_id="I0", blocked_id="I1")
+    yield c
+    await c.close()
+
+
+async def _plans_of(cache: UnifiedCache, call: Any) -> list[str]:
+    """Run ``call`` and return the query plan of every SELECT it issued."""
+    conn = cache._require_conn()
+    seen: list[tuple[str, Any]] = []
+    original = conn.execute
+
+    def recording(sql: str, parameters: Any = None) -> Any:
+        if sql.lstrip().upper().startswith("SELECT"):
+            seen.append((sql, parameters))
+        return original(sql, parameters)
+
+    conn.execute = recording  # type: ignore[method-assign]
+    try:
+        await call()
+    finally:
+        conn.execute = original  # type: ignore[method-assign]
+    plans: list[str] = []
+    for sql, params in seen:
+        async with original("EXPLAIN QUERY PLAN " + sql, params or ()) as cur:
+            plans.append(" | ".join([str(r["detail"]) async for r in cur]))
+    return plans
+
+
+async def test_migration_creates_both_indexes(cache: UnifiedCache) -> None:
+    conn = cache._require_conn()
+    async with conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'") as cur:
+        names = {str(r["name"]) async for r in cur}
+    assert {"idx_dependencies_blocked", "idx_items_state"} <= names
+
+
+async def test_open_task_count_answers_from_the_index(cache: UnifiedCache) -> None:
+    plans = await _plans_of(cache, lambda: cache.count_item_rows(is_task=True, done=False))
+    assert plans and "COVERING INDEX idx_items_state" in plans[0], plans
+
+
+async def test_due_badge_count_answers_from_the_index(cache: UnifiedCache) -> None:
+    due = datetime(2026, 1, 1, tzinfo=UTC)
+    plans = await _plans_of(
+        cache, lambda: cache.count_item_rows(is_task=True, done=False, due_before=due)
+    )
+    assert "COVERING INDEX idx_items_state" in plans[0], plans
+
+
+async def test_waiting_check_looks_up_dependencies_by_blocked_item(cache: UnifiedCache) -> None:
+    plans = await _plans_of(
+        cache,
+        lambda: cache.summarize(
+            ["status"], day_start=datetime(2026, 1, 1, tzinfo=UTC), zone="UTC", is_task=True
+        ),
+    )
+    joined = " ".join(plans)
+    assert "idx_dependencies_blocked (blocked_id=?)" in joined, plans
+    assert "SCAN d " not in joined + " ", plans
+
+
+async def test_ready_filter_looks_up_dependencies_by_blocked_item(cache: UnifiedCache) -> None:
+    plans = await _plans_of(cache, lambda: cache.find_item_rows(is_task=True, ready_only=True))
+    assert "idx_dependencies_blocked (blocked_id=?)" in plans[0], plans
