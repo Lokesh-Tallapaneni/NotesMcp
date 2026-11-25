@@ -32,6 +32,7 @@ import app.notesmcp.android.ui.common.currentWindowSize
 import app.notesmcp.android.ui.designsystem.components.BottomNavBar
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.Fab
+import app.notesmcp.android.ui.designsystem.components.LocalAddButtonShown
 import app.notesmcp.android.ui.designsystem.components.LocalSheetTracker
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.NavRail
@@ -76,8 +77,9 @@ fun AppShell(
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             StatusBanners(state.connection, state.keyRejected, onSignIn)
             Box(Modifier.fillMaxSize()) {
-                content()
-                if (onQuickAdd != null && sheets.open == 0) {
+                val addShown = onQuickAdd != null && sheets.open == 0
+                CompositionLocalProvider(LocalAddButtonShown provides addShown) { content() }
+                if (onQuickAdd != null && addShown) {
                     Fab(
                         iconRes = R.drawable.ic_plus,
                         description = stringResource(R.string.quick_add_title),

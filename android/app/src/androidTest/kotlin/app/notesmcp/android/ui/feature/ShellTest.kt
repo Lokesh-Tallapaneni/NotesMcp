@@ -1,6 +1,10 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -19,6 +23,8 @@ import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.ui.common.WindowSize
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.ToastHost
+import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.navigation.AppShell
 import app.notesmcp.android.ui.navigation.Destination
@@ -145,6 +151,29 @@ class ShellTest {
         shell(WindowSize.COMPACT)
         rule.onNodeWithText("1").assertIsDisplayed()
         rule.onNodeWithText("4").assertIsDisplayed()
+    }
+
+    @Test
+    fun aToastSitsAboveThePlusButton() {
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) {
+                AppShell(
+                    state = ShellState(Destination.TODAY, null, ConnectionState.ONLINE, false),
+                    onSelect = {},
+                    onSignIn = {},
+                    windowSize = WindowSize.COMPACT,
+                    onQuickAdd = {},
+                    sideInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp)
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        ToastHost(ToastMessage(1, "Completed: Call Sam"), {}, Modifier.align(Alignment.BottomCenter))
+                    }
+                }
+            }
+        }
+        val toast = rule.onNodeWithText("Completed: Call Sam").getUnclippedBoundsInRoot()
+        val plus = rule.onNodeWithContentDescription("New item").getUnclippedBoundsInRoot()
+        assertTrue("the toast ends above the + button", toast.bottom <= plus.top)
     }
 
     @Test

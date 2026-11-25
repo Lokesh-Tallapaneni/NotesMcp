@@ -70,6 +70,9 @@ class SheetTracker {
 
 val LocalSheetTracker = compositionLocalOf<SheetTracker?> { null }
 
+/** True while the shell draws the + button over the content's bottom-right corner; toasts then sit above it. */
+val LocalAddButtonShown = compositionLocalOf { false }
+
 /** One message shown in the toast. [undo] adds an Undo button and the longer lifetime. */
 data class ToastMessage(val id: Long, val text: String, val undo: (() -> Unit)? = null)
 
@@ -115,8 +118,10 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
     }
     @Suppress("UNUSED_EXPRESSION")
     version
+    // Above the + button when it is there, so the button never covers the message or its Undo.
+    val bottom = if (LocalAddButtonShown.current) Sizes.fabClearance else Spacing.lg
     Box(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(Spacing.lg),
+        modifier.fillMaxWidth().navigationBarsPadding().padding(start = Spacing.lg, end = Spacing.lg, bottom = bottom),
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
