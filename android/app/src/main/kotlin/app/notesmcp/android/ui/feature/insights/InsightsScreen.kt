@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.Insights
-import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
@@ -37,11 +36,9 @@ fun InsightsRoute(viewModel: ResourceViewModel<Insights>, modifier: Modifier = M
                 Tile(stringResource(R.string.insights_done), insights.byProject.sumOf { it.done }, Modifier.weight(1f))
             }
         }
-        item(key = "chart-title") { SectionHeader(stringResource(R.string.insights_chart)) }
-        item(key = "chart") {
-            if (insights.days.isEmpty()) {
-                MutedText(stringResource(R.string.insights_no_activity))
-            } else {
+        if (insights.days.isNotEmpty()) {
+            item(key = "chart-title") { SectionHeader(stringResource(R.string.insights_chart)) }
+            item(key = "chart") {
                 val created = insights.days.sumOf { it.created }
                 val done = insights.days.sumOf { it.done }
                 BarChart(
@@ -53,7 +50,9 @@ fun InsightsRoute(viewModel: ResourceViewModel<Insights>, modifier: Modifier = M
                 )
             }
         }
-        item(key = "projects-title") { SectionHeader(stringResource(R.string.insights_by_project)) }
+        if (insights.byProject.isNotEmpty()) {
+            item(key = "projects-title") { SectionHeader(stringResource(R.string.insights_by_project)) }
+        }
         items(insights.byProject.size, key = { "p-$it" }, contentType = { "project" }) { index ->
             val stat = insights.byProject[index]
             Column(

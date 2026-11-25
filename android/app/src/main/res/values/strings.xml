@@ -27,13 +27,10 @@
     <string name="today_title">Today</string>
     <string name="today_act_now">Act now</string>
     <string name="today_holding">What\'s holding things up</string>
-    <string name="today_rest_of_week">Rest of this week</string>
+    <string name="today_see_upcoming">See upcoming</string>
     <string name="today_back_from_snooze">Back from snooze</string>
-    <string name="today_empty_act">Nothing due. Enjoy the quiet.</string>
     <string name="today_empty_all_title">Nothing to do today</string>
     <string name="today_empty_all_body">Tasks that are due or overdue show up here.</string>
-    <string name="today_empty_hold">Nothing is waiting on anything else.</string>
-    <string name="today_empty_week">Nothing else due this week.</string>
     <plurals name="today_act_count">
         <item quantity="one">%1$d item</item>
         <item quantity="other">%1$d items</item>
@@ -287,11 +284,11 @@
     <string name="insights_created">Created</string>
     <string name="insights_chart">Created vs done · last 14 days</string>
     <string name="insights_chart_description">Created versus done per day: %1$d created and %2$d done in the last 14 days.</string>
-    <string name="insights_no_activity">No activity in the last 14 days.</string>
     <string name="insights_by_project">Open work by project</string>
     <string name="insights_project_counts">%1$d open · %2$d done</string>
     <string name="map_title">Map</string>
     <string name="map_empty">No task is waiting on another.</string>
+    <string name="map_empty_body">The map shows tasks that hold others up. Open a task, then More and Add a dependency, to make one wait on another.</string>
     <string name="map_holds_up">holds up %1$d</string>
     <string name="tree_title">Tree</string>
     <string name="tree_empty">No tasks yet.</string>

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.notesmcp.android.domain.freshness.Freshness
@@ -21,6 +22,7 @@ import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.feature.today.TodayScreen
 import app.notesmcp.android.ui.feature.today.TodayUiState
 import java.time.LocalDate
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,11 +48,10 @@ class TodayExtrasTest {
         pending = false
     )
 
-    private fun content(restOfWeek: List<TaskSummary>, withExtras: TodayExtras? = null) = TodayUiState.Content(
+    private fun content(holdingUp: List<TaskSummary>, withExtras: TodayExtras? = null) = TodayUiState.Content(
         date = LocalDate.of(2026, 11, 23),
         actNow = listOf(task("a", "Act now task")),
-        holdingUp = emptyList(),
-        restOfWeek = restOfWeek,
+        holdingUp = holdingUp,
         backFromSnooze = emptyList(),
         freshness = Freshness.MinutesAgo(1),
         refreshing = false,
@@ -66,36 +67,41 @@ class TodayExtrasTest {
         pinned = listOf(PinnedNote("n1", "Pinned note"))
     )
 
-    private fun show(restOfWeek: List<TaskSummary>, withExtras: TodayExtras? = extras) =
+    private var upcomingOpened = 0
+
+    private fun show(holdingUp: List<TaskSummary>, withExtras: TodayExtras? = extras) =
         rule.setContent {
             AppTheme(dark = false, reduceMotion = true) {
-                TodayScreen(content(restOfWeek, withExtras), onEvent = {})
+                TodayScreen(content(holdingUp, withExtras), onEvent = {}, onOpenUpcoming = { upcomingOpened++ })
             }
         }
 
     @Test
-    fun todayWithTasksDueThisWeekAndTheExtrasBelowItDoesNotCrash() {
-        show(listOf(task("w1", "Due later this week")))
-        rule.onNodeWithText("Rest of this week").assertIsDisplayed()
-        rule.onNodeWithText("Due later this week").assertIsDisplayed()
+    fun aGroupWithRowsIsShownWithTheExtrasBelowIt() {
+        show(listOf(task("w1", "Waiting on a supplier")))
+        rule.onNodeWithText("What's holding things up", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Waiting on a supplier").assertIsDisplayed()
     }
 
     @Test
-    fun todayWithNothingDueThisWeekAndTheExtrasBelowItDoesNotCrash() {
+    fun anEmptyGroupIsNotDrawnAndTheWeekIsOneTapAway() {
         show(emptyList())
-        rule.onNodeWithText("Rest of this week").assertIsDisplayed()
+        rule.onNodeWithText("What's holding things up", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Rest of this week").assertDoesNotExist()
+        rule.onNodeWithText("See upcoming").performClick()
+        assertEquals(1, upcomingOpened)
     }
 
     @Test
     fun theExtrasAreReachableByScrolling() {
-        show(listOf(task("w1", "Due later this week")))
+        show(listOf(task("w1", "Waiting on a supplier")))
         rule.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText("This week"))
         rule.onNodeWithText("This week").assertIsDisplayed()
     }
 
     @Test
     fun todayWithoutTheExtrasStillShowsItsLists() {
-        show(listOf(task("w1", "Due later this week")), withExtras = null)
+        show(listOf(task("w1", "Waiting on a supplier")), withExtras = null)
         rule.onNodeWithText("Act now task").assertIsDisplayed()
     }
 

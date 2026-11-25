@@ -41,6 +41,7 @@ import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
+import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
@@ -106,7 +107,7 @@ internal fun LazyListScope.tagRows(
     onManage: (String) -> Unit
 ) {
     item(key = "new", contentType = "actions") { newButton() }
-    if (tags.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.tags_empty)) }
+    if (tags.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.tags_empty)) }
     items(tags.size, key = { "tag:${tags[it].name}" }, contentType = { "tag" }) { index ->
         val tag = tags[index]
         ListRow(
@@ -334,7 +335,7 @@ internal fun LazyListScope.archiveRows(
     askDelete: (String) -> Unit
 ) {
     val explain = { onCatalog(CatalogEvent.TappedAdminOnly) }
-    if (items.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.archive_empty)) }
+    if (items.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.archive_empty)) }
     if (items.isNotEmpty()) {
         item(key = "empty-all", contentType = "actions") {
             Guarded(state.adminAvailable, explain) {
@@ -376,7 +377,7 @@ fun ActivityRoute(
 }
 
 internal fun LazyListScope.activityRows(events: List<ChangeEntry>, onOpen: (String) -> Unit) {
-    if (events.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.activity_empty)) }
+    if (events.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.activity_empty)) }
     items(events.size, key = { "event:${events[it].id}" }, contentType = { "event" }) { index ->
         ChangeRow(events[index], onClick = { onOpen(events[index].itemId) })
     }

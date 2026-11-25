@@ -75,7 +75,6 @@ class ListScreensTest {
         date = day,
         actNow = listOf(task("a", "Reconcile refunds", TaskStatus.OVERDUE, daysOverdue = 5)),
         holdingUp = listOf(task("b", "Load test")),
-        restOfWeek = emptyList(),
         backFromSnooze = emptyList(),
         freshness = Freshness.MinutesAgo(3),
         refreshing = false,

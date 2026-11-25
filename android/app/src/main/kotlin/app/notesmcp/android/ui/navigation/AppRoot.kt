@@ -384,7 +384,8 @@ private fun TopLevelScreen(
                 viewModel = vm,
                 batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
                 clock = { container.serverClock() },
-                onOpenItem = openItem
+                onOpenItem = openItem,
+                onOpenUpcoming = { onJump(JumpTarget.Screen("/upcoming")) }
             )
         }
         Destination.TASKS -> {

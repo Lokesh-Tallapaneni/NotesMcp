@@ -89,7 +89,6 @@ class TodayViewModelTest {
         val content = state() as TodayUiState.Content
         assertEquals(1, content.actNow.size)
         assertEquals(1, content.holdingUp.size)
-        assertEquals(2, content.restOfWeek.size)
         assertTrue(content.backFromSnooze.isEmpty())
         assertEquals(null, content.refreshError)
     }

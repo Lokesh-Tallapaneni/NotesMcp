@@ -26,7 +26,6 @@ sealed interface TodayUiState {
         val date: LocalDate,
         val actNow: List<TaskSummary>,
         val holdingUp: List<TaskSummary>,
-        val restOfWeek: List<TaskSummary>,
         val backFromSnooze: List<TaskSummary>,
         val freshness: Freshness,
         val refreshing: Boolean,

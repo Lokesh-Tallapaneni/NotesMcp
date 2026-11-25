@@ -435,7 +435,8 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 ### 9.1 Today
 - **Act now:** overdue and due-today tasks, each with status icon, "N days overdue" or due day, project (no tags on Today), Complete and Snooze by swipe (online only).
 - **What's holding things up:** the longest waiting chain with the item and what it waits on.
-- **Rest of this week**, **Open work by project** (table: open, overdue, waiting, done, progress), **Created vs done** chart (14 days), **This week** numbers, **Recent changes**, **Back from snooze**.
+- A **See upcoming** row leads to Upcoming (the old "Rest of this week" list is not drawn; `rest_of_week` stays in the API and the saved data). A group with no rows is not drawn at all; when nothing at all is due Today shows one empty state.
+- **Open work by project** (table: open, overdue, waiting, done, progress), **Created vs done** chart (14 days), **This week** numbers, **Recent changes**, **Back from snooze**.
 - Capture field at the top: "Call Sam fri #payments" with live highlights (date, tag, priority) that can be tapped to undo (same as the web).
 - "Today", overdue and due-today are the **server's** day (`today/view.date`, row `status`, `days_overdue`); the app does not recompute them (decision 12.5). Times are formatted in the device zone.
 - Data: `today/view`. Offline: shows saved data; Complete and Snooze disabled; capture creates a queued item.

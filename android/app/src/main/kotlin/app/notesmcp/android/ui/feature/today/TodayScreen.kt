@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
@@ -35,12 +36,14 @@ import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.itemCountText
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.toRowContent
+import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
+import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -67,13 +70,14 @@ fun TodayRoute(
     batch: BatchActionsViewModel,
     clock: () -> ClockContext,
     onOpenItem: (String) -> Unit,
+    onOpenUpcoming: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
     ClearSelectionWhenRowsChange(Unit, batch::onEvent)
     WhileVisible(viewModel) { viewModel.keepFresh() }
-    TodayScreen(state, viewModel::onEvent, modifier, onOpenItem, batchState, batch::onEvent, clock)
+    TodayScreen(state, viewModel::onEvent, modifier, onOpenItem, batchState, batch::onEvent, clock, onOpenUpcoming)
 }
 
 @Composable
@@ -84,7 +88,8 @@ fun TodayScreen(
     onOpenItem: (String) -> Unit = {},
     batch: BatchUiState = BatchUiState(),
     onBatch: (BatchEvent) -> Unit = {},
-    clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) }
+    clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
+    onOpenUpcoming: () -> Unit = {}
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -112,7 +117,16 @@ fun TodayScreen(
                     item { FreshnessFooter(state.freshness) }
                 }
                 is TodayUiState.Content -> Refreshable(state.refreshing, onEvent) {
-                    contentItems(state, onEvent, onOpenItem, RowSelection(batch, onBatch) { sheet = it }, state.extras)
+                    contentItems(
+                        state,
+                        onEvent,
+                        onOpenItem,
+                        RowSelection(batch, onBatch) {
+                            sheet = it
+                        },
+                        state.extras,
+                        onOpenUpcoming
+                    )
                 }
             }
             BatchToast(batch.notice, onBatch, Modifier.align(Alignment.BottomCenter))
@@ -151,7 +165,8 @@ internal fun LazyListScope.contentItems(
     onEvent: (TodayUiEvent) -> Unit,
     onOpenItem: (String) -> Unit,
     selection: RowSelection,
-    extras: TodayExtras?
+    extras: TodayExtras?,
+    onOpenUpcoming: () -> Unit = {}
 ) {
     item(key = "header", contentType = "header") {
         if (selection.state.selecting) {
@@ -176,66 +191,60 @@ internal fun LazyListScope.contentItems(
         }
     }
     if (state.fromEarlierDay) item(key = "earlier-day", contentType = "banner") { EarlierDayNotice() }
-    sections(state, onOpenItem, selection)
+    sections(state, onOpenItem, selection, onOpenUpcoming)
     extras?.let { todayExtraSections(it, onOpenItem) }
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
 }
 
+/** Each group is drawn only when it has rows; "See upcoming" always leads on to the rest of the week. */
 private fun LazyListScope.sections(
     state: TodayUiState.Content,
     onOpenItem: (String) -> Unit,
-    selection: RowSelection
+    selection: RowSelection,
+    onOpenUpcoming: () -> Unit
 ) {
-    section("act", R.string.today_act_now, state.actNow, R.string.today_empty_act, onOpenItem, true, selection)
-    section(
-        "hold",
-        R.string.today_holding,
-        state.holdingUp,
-        R.string.today_empty_hold,
-        onOpenItem,
-        selection = selection
-    )
-    section(
-        "week",
-        R.string.today_rest_of_week,
-        state.restOfWeek,
-        R.string.today_empty_week,
-        onOpenItem,
-        selection = selection
-    )
-    if (state.backFromSnooze.isNotEmpty()) {
-        section(
-            "snooze",
-            R.string.today_back_from_snooze,
-            state.backFromSnooze,
-            null,
-            onOpenItem
-        )
-    }
+    section("act", R.string.today_act_now, state.actNow, onOpenItem, true, selection)
+    section("hold", R.string.today_holding, state.holdingUp, onOpenItem, selection = selection)
+    section("snooze", R.string.today_back_from_snooze, state.backFromSnooze, onOpenItem)
+    item(key = "see-upcoming", contentType = "link") { SeeUpcomingRow(onOpenUpcoming) }
 }
 
 private fun LazyListScope.section(
     key: String,
     title: Int,
     tasks: List<TaskSummary>,
-    emptyText: Int?,
     onOpenItem: (String) -> Unit,
     showCount: Boolean = false,
     selection: RowSelection? = null
 ) {
+    if (tasks.isEmpty()) return
     item(key = "$key-title", contentType = "section") { SectionTitle(title, if (showCount) tasks.size else null) }
-    if (tasks.isEmpty() && emptyText != null) {
-        item(key = "$key-empty", contentType = "empty") {
-            AppText(
-                stringResource(emptyText),
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                style = AppTheme.type.secondary,
-                color = AppTheme.colors.ink3
-            )
-        }
-    }
     items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
         TodayTaskRow(tasks[index], selection, onOpenItem, rowMotion())
+    }
+}
+
+/** Replaces the old "Rest of this week" list: the week lives on Upcoming, one tap away. */
+@Composable
+private fun SeeUpcomingRow(onOpenUpcoming: () -> Unit) {
+    TouchTarget(
+        onClick = onOpenUpcoming,
+        role = Role.Button,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppText(
+                stringResource(R.string.today_see_upcoming),
+                modifier = Modifier.weight(1f),
+                style = AppTheme.type.bodyStrong,
+                color = AppTheme.colors.ink2
+            )
+            AppIcon(R.drawable.ic_chevron_right, tint = AppTheme.colors.ink3)
+        }
     }
 }
 

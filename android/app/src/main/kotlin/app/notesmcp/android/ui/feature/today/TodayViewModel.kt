@@ -63,7 +63,6 @@ class TodayViewModel(repository: TodayRepository, private val scheduler: SyncSch
                 date = content.date,
                 actNow = content.actNow,
                 holdingUp = content.holdingUp,
-                restOfWeek = content.restOfWeek,
                 backFromSnooze = content.backFromSnooze,
                 freshness = freshness,
                 refreshing = refreshState.refreshing,

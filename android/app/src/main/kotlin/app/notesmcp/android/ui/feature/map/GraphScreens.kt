@@ -10,10 +10,10 @@ import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.task.GraphViews
-import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
@@ -35,7 +35,11 @@ fun MapRoute(viewModel: ResourceViewModel<Graph>, onOpen: (String) -> Unit, modi
 /** A task blocked by two others sits under both, so its key carries the blocker's place in the list too. */
 internal fun LazyListScope.mapRows(graph: Graph, onOpen: (String) -> Unit) {
     val groups = GraphViews.blockers(graph)
-    if (groups.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.map_empty)) }
+    if (groups.isEmpty()) {
+        item(key = "empty") {
+            EmptyState(stringResource(R.string.map_empty), body = stringResource(R.string.map_empty_body))
+        }
+    }
     groups.forEachIndexed { place, group ->
         item(key = "blocker:${group.blocker.id}") {
             SectionHeader(group.blocker.title, count = stringResource(R.string.map_holds_up, group.blocked.size))
@@ -59,7 +63,7 @@ fun TreeRoute(viewModel: ResourceViewModel<Graph>, onOpen: (String) -> Unit, mod
 
 internal fun LazyListScope.treeRows(graph: Graph, onOpen: (String) -> Unit) {
     val rows = GraphViews.tree(graph)
-    if (rows.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.tree_empty)) }
+    if (rows.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.tree_empty)) }
     items(rows.size, key = { "node:${rows[it].node.id}" }, contentType = { "node" }) { index ->
         val row = rows[index]
         ListRow(
