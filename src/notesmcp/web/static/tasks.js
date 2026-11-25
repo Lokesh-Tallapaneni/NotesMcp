@@ -169,13 +169,15 @@
   }
 
   function renderBulk() {
-    var bar = document.getElementById("bulk");
+    var bar = document.getElementById("bulk"), panel = document.querySelector(".task-list");
     bar.hidden = state.sel.size === 0;
+    if (panel) panel.classList.toggle("selecting", state.sel.size > 0);
     document.getElementById("bulk-n").textContent = state.sel.size + " selected";
   }
 
   function peek(id) {
     state.focus = id;
+    document.getElementById("task-cols").classList.toggle("no-peek", !id);
     var t = state.data.tasks.filter(function (x) { return x.id === id; })[0];
     var host = document.getElementById("peek");
     if (!t) { host.innerHTML = '<p class="muted">Select a task to peek.</p>'; return; }

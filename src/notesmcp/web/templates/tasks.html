@@ -13,7 +13,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   .group-ctl{display:none}
   label.filter-row{display:none!important}
   .t-chk{display:none}
-  #save-view,#new-task{display:none}
+  #save-view{display:none}
   body.v3 .task input[type="checkbox"]{display:none}
   dialog.sheet[open]{display:block;position:fixed;inset:auto 0 0 0;margin:0;width:100%;max-width:100%;border-radius:16px 16px 0 0;animation:sheet-in var(--t-base) var(--ease-sheet)}
 }
@@ -27,7 +27,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
     <h1 class="page-title">Tasks</h1>
     <p class="page-sub" id="sub">Loading…</p>
   </div>
-  <div style="display:flex;gap:8px"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn" id="save-view">Save view</button><button type="button" class="btn primary" id="new-task" data-new-item>New task</button></div>
+  <div style="display:flex;gap:8px"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn" id="save-view">Save view</button></div>
 </header>
 
 <div class="tabs" role="tablist" aria-label="Task views" id="tabs" style="min-height:44px"></div>
@@ -54,7 +54,7 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   <button type="button" class="btn" data-bulk="clear" style="margin-left:auto">Clear</button>
 </div>
 
-<div class="cols">
+<div class="cols no-peek" id="task-cols">
   <section class="panel task-list no-proj{% if (source_names or [])|length < 2 %} no-src{% endif %}" aria-label="Task list" style="overflow:hidden">
     <div class="task task-head" style="cursor:default;min-height:34px;color:var(--ink-2);font-size:12px;font-weight:500" aria-hidden="true">
       <span class="t-chk"></span><span></span><span>Task</span><span class="t-proj">Project</span><span>Due</span><span class="t-src">Source</span>
