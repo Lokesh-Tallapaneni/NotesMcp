@@ -10,10 +10,11 @@ import org.junit.Test
 /** Bodies come from the server and from agents: nothing in them may run, and only web links may be opened. */
 class MarkdownSafetyTest {
     @Test
-    fun `only http and https links are tappable`() {
-        listOf("https://example.com", "http://example.com/a?b=c", "HTTPS://EXAMPLE.COM").forEach {
-            assertTrue(it, isSafeLink(it))
-        }
+    fun `web mail and phone links are tappable`() {
+        listOf("https://example.com", "http://example.com/a?b=c", "HTTPS://EXAMPLE.COM", "mailto:a@b.c", "tel:+1555")
+            .forEach {
+                assertTrue(it, isSafeLink(it))
+            }
     }
 
     @Test
@@ -60,5 +61,30 @@ class MarkdownSafetyTest {
                 "x".repeat(2_000) + "\n\n"
             ).repeat(250)
         assertTrue(Markdown.blocks(body).size > 1_000)
+    }
+
+    @Test
+    fun `a bare web address becomes a link without its trailing punctuation`() {
+        val spans = Markdown.spans("See https://example.org/tickets/7. Then stop")
+        assertEquals("https://example.org/tickets/7", spans.single { it.link != null }.link)
+        assertEquals("See https://example.org/tickets/7. Then stop", spans.joinToString("") { it.text })
+    }
+
+    @Test
+    fun `angle-bracket mail and phone links are links and lose their brackets`() {
+        val spans = Markdown.spans("Mail <mailto:ops@example.com> or <tel:+15550100>")
+        assertEquals(listOf("mailto:ops@example.com", "tel:+15550100"), spans.mapNotNull { it.link })
+        assertEquals("Mail mailto:ops@example.com or tel:+15550100", spans.joinToString("") { it.text })
+    }
+
+    @Test
+    fun `an address inside a markdown link is not linked twice`() {
+        val spans = Markdown.spans("[runbook](https://example.com/r) and https://example.com/x")
+        assertEquals(listOf("https://example.com/r", "https://example.com/x"), spans.mapNotNull { it.link })
+    }
+
+    @Test
+    fun `a javascript address written bare is never linked`() {
+        assertTrue(Markdown.spans("javascript:alert(1)").all { it.link == null })
     }
 }

@@ -34,8 +34,11 @@ private val BULLET = Regex("^(\\s*)[-*+]\\s+(.*)$")
 private val TASK = Regex("^(\\s*)[-*+]\\s+\\[([ xX])]\\s+(.*)$")
 private val NUMBERED = Regex("^\\s*(\\d{1,9})[.)]\\s+(.*)$")
 private val RULE = Regex("^\\s*([-*_])\\s*(\\1\\s*){2,}$")
-private val INLINE =
-    Regex("(\\*\\*(.+?)\\*\\*)|(`([^`]+)`)|(\\[([^\\]]+)]\\(([^)\\s]+)\\))|(\\*([^*]+)\\*)|(_([^_]+)_)")
+private val INLINE = Regex(
+    "(\\*\\*(.+?)\\*\\*)|(`([^`]+)`)|(\\[([^\\]]+)]\\(([^)\\s]+)\\))|(\\*([^*]+)\\*)|(_([^_]+)_)" +
+        "|(<((?:https?://|mailto:|tel:)[^>\\s]+)>)" +
+        "|(https?://[^\\s<>()]*[^\\s<>().,;:!?'\"])"
+)
 private val TITLE_LINK = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
 private val TITLE_CHECKBOX = Regex("\\[[ xX]]\\s*")
 private val TITLE_LINE_MARKER = Regex("^\\s*(?:#{1,6}\\s*|[-*+]\\s+|\\d+\\.\\s+|>\\s*)", RegexOption.MULTILINE)
@@ -55,6 +58,8 @@ private const val LINK_TEXT_GROUP = 6
 private const val LINK_URL_GROUP = 7
 private const val STAR_ITALIC_GROUP = 9
 private const val UNDERSCORE_ITALIC_GROUP = 11
+private const val ANGLE_LINK_GROUP = 13
+private const val BARE_URL_GROUP = 14
 
 /** A small, safe Markdown reader: headings, lists, quotes, code and inline emphasis. Raw HTML is shown as text. */
 object Markdown {
@@ -111,7 +116,10 @@ object Markdown {
         groups[CODE_GROUP].isNotEmpty() -> MarkdownSpan(groups[CODE_GROUP], code = true)
         groups[LINK_TEXT_GROUP].isNotEmpty() -> MarkdownSpan(groups[LINK_TEXT_GROUP], link = groups[LINK_URL_GROUP])
         groups[STAR_ITALIC_GROUP].isNotEmpty() -> MarkdownSpan(groups[STAR_ITALIC_GROUP], italic = true)
-        else -> MarkdownSpan(groups[UNDERSCORE_ITALIC_GROUP], italic = true)
+        groups[UNDERSCORE_ITALIC_GROUP].isNotEmpty() -> MarkdownSpan(groups[UNDERSCORE_ITALIC_GROUP], italic = true)
+        // <https://...>, <mailto:...>, <tel:...> and a bare web address are links to themselves.
+        groups[ANGLE_LINK_GROUP].isNotEmpty() -> MarkdownSpan(groups[ANGLE_LINK_GROUP], link = groups[ANGLE_LINK_GROUP])
+        else -> MarkdownSpan(groups[BARE_URL_GROUP], link = groups[BARE_URL_GROUP])
     }
 }
 

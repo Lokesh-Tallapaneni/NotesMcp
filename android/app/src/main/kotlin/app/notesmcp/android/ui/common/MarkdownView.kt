@@ -39,9 +39,12 @@ import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
-private val SAFE_LINK = Regex("^https?://", RegexOption.IGNORE_CASE)
+private val SAFE_LINK = Regex("^(https?://|mailto:|tel:)", RegexOption.IGNORE_CASE)
 
-/** Only web links are made tappable; anything else (javascript:, intent:, file:) stays plain text. */
+/**
+ * Only web, mail and phone links are made tappable (each opens an app that asks before acting); anything else
+ * (javascript:, data:, intent:, file:) stays plain text.
+ */
 fun isSafeLink(url: String): Boolean = SAFE_LINK.containsMatchIn(url)
 
 @Composable
