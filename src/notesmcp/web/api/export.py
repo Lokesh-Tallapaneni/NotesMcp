@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
 from veloce import APIRouter, Depends, Response
@@ -19,8 +20,10 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 async def export_everything(agg: _Agg) -> Response:
     """Items, projects, tags, dependencies and links as one JSON download (read scope)."""
     payload = await service.build_export(agg)
+    # Encoding tens of megabytes takes seconds; on the event loop it would stall every request.
+    body = await asyncio.to_thread(service.export_bytes, payload)
     return Response(
-        body=service.export_bytes(payload),
+        body=body,
         content_type="application/json",
         headers={
             "Content-Disposition": f'attachment; filename="{service.export_filename()}"',
