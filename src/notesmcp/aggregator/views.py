@@ -89,6 +89,9 @@ class AgentContext:
 REVIEW_BUCKET_LIMIT = 1000
 _STALE_DAYS = 14
 
+# Live item rows (shared: callers must not mutate them), dependency edges, and their graph.
+RelationshipSnapshot = tuple[list[dict[str, Any]], list[tuple[str, str]], Graph]
+
 
 class ViewsCollaborator:
     """Composes the read/briefing views the routes and MCP tools consume."""
@@ -106,6 +109,7 @@ class ViewsCollaborator:
         self._clock = local_day.clock
         self._sync = sync
         self._list_sources = list_sources
+        self._snapshot: tuple[tuple[int, int], RelationshipSnapshot] | None = None
 
     async def find_items(
         self, query: ItemQuery | None = None, *, source: str | None = None
@@ -183,10 +187,15 @@ class ViewsCollaborator:
     async def relationship_graph(self) -> Graph:
         return (await self.relationship_snapshot())[2]
 
-    async def relationship_snapshot(
-        self,
-    ) -> tuple[list[dict[str, Any]], list[tuple[str, str]], Graph]:
-        """The live item rows, the dependency edges and the graph built from both (one read)."""
+    async def relationship_snapshot(self) -> RelationshipSnapshot:
+        """The live item rows, the dependency edges and the graph built from both.
+
+        Rebuilt only when the database changed since the last build: reading and indexing every
+        live item is most of the cost of the Today, Tasks, item and graph views.
+        """
+        stamp = await self._cache.change_stamp()
+        if self._snapshot is not None and self._snapshot[0] == stamp:
+            return self._snapshot[1]
         rows, edges = await self._cache.load_relationship_rows()
         nodes = [
             Node(
@@ -201,7 +210,9 @@ class ViewsCollaborator:
             )
             for r in rows
         ]
-        return rows, edges, Graph.build(nodes, edges)
+        snapshot = (rows, edges, Graph.build(nodes, edges))
+        self._snapshot = (stamp, snapshot)
+        return snapshot
 
     async def link_pairs(self) -> list[tuple[str, str]]:
         return await self._cache.load_link_pairs()
