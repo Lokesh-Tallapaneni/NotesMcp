@@ -470,6 +470,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: `find-items?is_task=false&compact=true…` (7.2), `pins`, full body from `items/{id}/view`. **Gap:** list rows have `tag_ids` but no tag names (0.7), so tags show on a note row only after that note has been opened once (its `tag_names` are then cached). Proposed server fix in 12.4.
 
 ### 9.5 Item page
+- Header names what the item is: its project, else "Task" or "Note" (plan A12). "Open project" is drawn as a link. Tags are chips; with a write key each has an x and a tap removes the tag (TalkBack: "Remove tag #x"). History lines are 12 sp in the secondary ink.
 - Title with status icon, breadcrumb (project › parents), **key facts** (status, due date, type, priority, project, source), body (rendered Markdown with tickable task boxes online), **Waits on / Holds up** with their statuses, children with progress, links, tabs for **History**, **Comments**, **Attachments**, **Syncs** (for synced sources).
 - Action bar: Complete, Snooze, Archive, More (Duplicate, Pin, Move, Priority, Add dependency…). All online only.
 - Pending items show a "Waiting to send" banner and can be edited or discarded.

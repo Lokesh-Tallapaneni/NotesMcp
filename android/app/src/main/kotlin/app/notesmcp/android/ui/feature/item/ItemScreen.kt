@@ -54,6 +54,7 @@ import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
@@ -141,7 +142,7 @@ fun ItemRoute(
     Box(modifier) {
         ResourceRoute(
             viewModel = viewModel,
-            title = stringResource(R.string.item_title),
+            title = headerTitle(detail),
             onBack = onBack,
             subtitle = { null }
         ) { detail ->
@@ -175,7 +176,7 @@ fun LazyListScope.itemContent(
     }
     item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }
     item(key = "details", contentType = "details") { Details(detail, onOpenProject) }
-    tagRemovers(detail, extras)
+    tagChips(detail, extras)
     progressRow(detail)
     related("children", R.string.item_subtasks, detail.children, onOpenItem)
     related("waits", R.string.item_waits_on, detail.waitsOn, onOpenItem, extras, extras.onRemoveWait)
@@ -234,6 +235,15 @@ private fun Headline(detail: ItemDetail) {
     )
 }
 
+/** The page title says what this is: its project, else "Task" or "Note"; "Item" only while loading. */
+@Composable
+private fun headerTitle(detail: ItemDetail?): String = when {
+    detail == null -> stringResource(R.string.item_title)
+    detail.projectName != null -> detail.projectName
+    detail.isTask -> stringResource(R.string.item_task)
+    else -> stringResource(R.string.item_note)
+}
+
 @Composable
 private fun statusText(detail: ItemDetail): String = when {
     !detail.isTask -> stringResource(R.string.item_note)
@@ -253,7 +263,7 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit) {
                 FieldRow(stringResource(R.string.item_project), name)
                 AppButton(stringResource(R.string.item_open_project), {
                     onOpenProject(id)
-                }, Modifier.padding(horizontal = Spacing.sm), style = ButtonStyle.QUIET)
+                }, Modifier.padding(horizontal = Spacing.sm), style = ButtonStyle.LINK)
             } else {
                 FieldRow(stringResource(R.string.item_project), name)
             }
@@ -261,14 +271,6 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit) {
         detail.dueAt?.let { FieldRow(stringResource(R.string.item_due), dateTime(it)) }
         detail.snoozedUntil?.let { FieldRow(stringResource(R.string.item_snoozed_until), dateTime(it)) }
         detail.priority?.let { FieldRow(stringResource(R.string.item_priority), stringResource(it.labelRes())) }
-        if (detail.tags.isNotEmpty()) {
-            FieldRow(
-                stringResource(R.string.item_tags),
-                detail.tags.joinToString(" ") {
-                    "#$it"
-                }
-            )
-        }
         FieldRow(stringResource(R.string.item_created), dateTime(detail.createdAt))
         FieldRow(stringResource(R.string.item_updated), dateTime(detail.updatedAt))
         if (detail.externalUrl.isNotBlank()) FieldRow(stringResource(R.string.item_external), detail.externalUrl)
@@ -380,26 +382,33 @@ private fun ItemPickers(
     }
 }
 
-private fun LazyListScope.tagRemovers(detail: ItemDetail, extras: ItemExtras) {
+/** Tags as chips; with a write key each chip carries an x and removing is a tap on it. */
+private fun LazyListScope.tagChips(detail: ItemDetail, extras: ItemExtras) {
     if (detail.tags.isEmpty()) return
-    item(key = "tag-remove", contentType = "actions") {
+    item(key = "tags", contentType = "tags") {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            AppText(stringResource(R.string.item_tags), style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
             detail.tags.forEach { tag ->
-                Guarded(extras.canEdit, extras.onExplain) {
-                    AppButton(
-                        stringResource(R.string.item_remove_tag, tag),
-                        { extras.onRemoveTag(tag) },
-                        style = ButtonStyle.QUIET,
-                        enabled = extras.canEdit
+                if (extras.canEdit) {
+                    Chip(
+                        "#$tag",
+                        onClick = { extras.onRemoveTag(tag) },
+                        trailing = REMOVE_MARK,
+                        description = stringResource(R.string.item_remove_tag, tag)
                     )
+                } else {
+                    Guarded(false, extras.onExplain) { Chip("#$tag") }
                 }
             }
         }
     }
 }
+
+private const val REMOVE_MARK = "×"
 
 /** Move to a project (or out of any) and add a tag: the two edits that need a choice or a word. */
 @Composable

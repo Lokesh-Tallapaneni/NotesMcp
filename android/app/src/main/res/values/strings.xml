@@ -177,6 +177,7 @@
     <!-- Item page -->
     <string name="item_title">Item</string>
     <string name="item_note">Note</string>
+    <string name="item_task">Task</string>
     <string name="item_archived">Archived</string>
     <string name="item_details">Details</string>
     <string name="item_project">Project</string>
