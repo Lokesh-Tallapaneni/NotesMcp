@@ -42,6 +42,12 @@ def test_task_checkboxes_are_clickable_and_carry_source_line() -> None:
     assert "disabled" not in html
 
 
+def test_a_task_checkbox_is_named_by_its_line() -> None:
+    html = render_markdown('- [ ] ship **the** `fix` <now> "q"\n- [x]')
+    assert 'aria-label="ship the fix &lt;now&gt; &quot;q&quot;"' in html
+    assert 'name="task-0"' in html
+
+
 def test_code_block_task_syntax_gets_no_checkbox() -> None:
     assert "data-task-line" not in render_markdown("```\n- [ ] code\n```")
 

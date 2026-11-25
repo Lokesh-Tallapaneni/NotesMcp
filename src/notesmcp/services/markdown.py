@@ -140,10 +140,17 @@ def _enable_task_checkboxes(tokens: list[Token]) -> None:
         if token.map is None:
             continue
         inline = next((t for t in tokens[index + 1 : index + 4] if t.type == "inline"), None)
-        for child in inline.children or [] if inline else []:
+        children = inline.children or [] if inline else []
+        # The box is named by its own line, so a screen reader says what ticking it does.
+        text = "".join(c.content for c in children if c.type in {"text", "code_inline"})
+        label = escape(" ".join(text.split()), quote=True)
+        for child in children:
             if child.type == "html_inline" and "task-list-item-checkbox" in child.content:
                 child.content = child.content.replace(' disabled="disabled"', "").replace(
-                    "<input ", f'<input data-task-line="{token.map[0]}" ', 1
+                    "<input ",
+                    f'<input data-task-line="{token.map[0]}" name="task-{token.map[0]}" '
+                    f'aria-label="{label or "Task"}" ',
+                    1,
                 )
                 break
 
