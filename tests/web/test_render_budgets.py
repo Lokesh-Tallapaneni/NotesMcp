@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 STATIC = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static"
 
 
@@ -20,6 +22,16 @@ def test_the_tree_draws_items_without_a_parent_a_page_at_a_time() -> None:
     assert "loose.slice(0, looseShown)" in js
     assert "loose.map(function (n) { return row(n, 0); })" not in js
     assert "data-more-loose" in js
+
+
+@pytest.mark.parametrize("name", ["upcoming.js", "reminders.js", "misc.js"])
+def test_lists_that_never_show_a_body_ask_for_compact_rows(name: str) -> None:
+    js = (STATIC / name).read_text(encoding="utf-8")
+    calls = re.findall(r'"(?:/api/v1/queries/(?:find-items|search)\?|is_task=)[^"]*"', js)
+    listing = [c for c in calls if "limit=" in c or "order_by=" in c]
+    assert listing, name
+    for call in listing:
+        assert "compact=true" in call, f"{name}: {call}"
 
 
 def test_the_tasks_list_draws_a_page_at_a_time() -> None:

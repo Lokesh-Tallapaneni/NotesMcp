@@ -78,7 +78,7 @@
     $("q").removeAttribute("aria-invalid"); $("q-hint").textContent = "";
     if (!q.trim()) { found = null; host.innerHTML = '<div class="panel"><div class="empty">Type a query.</div></div>'; return Promise.resolve(); }
     host.innerHTML = '<div style="padding:16px"><div class="skeleton" style="width:45%"></div></div>';
-    return NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto", { method: "POST", body: {} }).then(function (d) {
+    return NM.api("/api/v1/queries/search?text=" + encodeURIComponent(q) + "&limit=50&remote=auto&compact=true", { method: "POST", body: {} }).then(function (d) {
       d.query = q; found = d; searchIn = "all"; renderSearch();
       var ids = d.items.filter(function (i) { return i.is_task; }).map(function (i) { return i.id; });
       if (ids.length) NM.statuses(ids).then(function (infos) { if (found === d) { d.statuses = infos; renderSearch(); } });
@@ -148,7 +148,7 @@
       '<button type="button" class="btn" data-done="' + NM.esc(t.id) + '">Done</button></div>';
   }
   function loadInbox() {
-    var query = "/api/v1/queries/find-items?is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&limit=100";
+    var query = "/api/v1/queries/find-items?is_task=true&done=false&no_project=true&has_due=false&order_by=created&order=desc&limit=100&compact=true";
     var projects = projectChoices ? Promise.resolve(projectChoices) : NM.api("/api/v1/projects/list", { body: { include_archived: false, limit: 500 } }).then(function (r) { projectChoices = r.projects.filter(function (p) { return !p.archived; }); return projectChoices; });
     return Promise.all([NM.api(query), projects]).then(function (r) {
       var items = r[0].items, more = r[0].has_more;

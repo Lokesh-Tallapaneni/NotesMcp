@@ -43,8 +43,8 @@
   }
   function fetchRange() {
     var r = range();
-    var q = "&limit=500&order_by=due&order=asc";
-    var rangeQuery = "is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(r[0], "00:00")) + "&due_before=" + encodeURIComponent(serverTime(r[1], "00:00")) + "&order_by=due&order=asc";
+    var q = "&limit=500&order_by=due&order=asc&compact=true";
+    var rangeQuery = "is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(r[0], "00:00")) + "&due_before=" + encodeURIComponent(serverTime(r[1], "00:00")) + "&order_by=due&order=asc&compact=true";
     if (rangeQuery !== pagerRange) { pager = NM.findItemsPager(rangeQuery, 500); pagerRange = rangeQuery; }
     return Promise.all([
       pager.load(),
