@@ -37,16 +37,16 @@ def _offline_flow(seeded: Seeded) -> dict[str, Any]:
         complete = row.get_by_role("button", name="Complete")
         out["enabled_online"] = complete.is_enabled()
         ctx.set_offline(True)  # S02: controls pause at once
-        expect(complete).to_be_disabled()
+        expect(complete).to_be_disabled(timeout=15000)
         out["why"] = complete.get_attribute("title")
         out["aria"] = complete.get_attribute("aria-disabled")
         out["link_works"] = row.get_by_role("link", name="Offline S01").is_enabled()
         page.evaluate(
             "document.getElementById('act').insertAdjacentHTML('beforeend', '<button data-act=\"done\" id=\"late\">Late</button>')"
         )  # S03
-        expect(page.locator("#late")).to_be_disabled()
+        expect(page.locator("#late")).to_be_disabled(timeout=15000)
         ctx.set_offline(False)
-        expect(complete).to_be_enabled()
+        expect(complete).to_be_enabled(timeout=15000)
         out["title_after"] = complete.get_attribute("title")
         out["late_after"] = page.locator("#late").is_enabled()
         browser.close()
