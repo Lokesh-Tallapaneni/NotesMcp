@@ -7,12 +7,14 @@ than the per-backend `gh_items` row shape.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
 import logging
 import re
 from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -494,12 +496,19 @@ class GitHubSource(BaseSource):
     def _parse_owners(self) -> list[str]:
         return [o.strip() for o in self._owners_raw.split(",") if o.strip()]
 
-    def _http(self) -> httpx.AsyncClient:
+    @asynccontextmanager
+    async def _http(self) -> AsyncIterator[httpx.AsyncClient]:
         # Not the per-backend _GitHubClient: it is single-(owner, repo) and probes auth on open(),
         # neither of which fits multi-repo aggregation. Headers and rate-limit parsing are shared.
-        return httpx.AsyncClient(
-            base_url=_BASE_URL, headers=github_auth_headers(self._token), timeout=self._timeout
+        # Built in a thread: TLS setup is CPU-bound and would hold the event loop.
+        client = await asyncio.to_thread(
+            httpx.AsyncClient,
+            base_url=_BASE_URL,
+            headers=github_auth_headers(self._token),
+            timeout=self._timeout,
         )
+        async with client as http:
+            yield http
 
     async def _get(
         self,

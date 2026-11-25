@@ -106,3 +106,62 @@ async def test_opening_a_source_client_builds_its_http_client_off_the_loop(
         await adapter.close()
     assert built_on, "no HTTP client was built"
     assert loop_thread not in built_on, "the HTTP client was built on the event loop"
+
+
+async def test_a_blob_store_builds_its_http_client_off_the_loop() -> None:
+    import httpx
+
+    from notesmcp.adapters.blob._http_store import HttpBlobStoreBase
+
+    loop_thread = threading.get_ident()
+    built_on: list[int] = []
+
+    class Store(HttpBlobStoreBase):
+        def _new_client(self) -> httpx.AsyncClient:
+            built_on.append(threading.get_ident())
+            return httpx.AsyncClient(
+                transport=httpx.MockTransport(lambda request: httpx.Response(200))
+            )
+
+        async def _probe(self, http: httpx.AsyncClient) -> httpx.Response:
+            return await http.get("https://example.test/")
+
+        def _check_probe(self, resp: httpx.Response) -> None:
+            return None
+
+    store = Store(request_timeout=5.0)
+    await store.open()
+    await store.close()
+    assert built_on and loop_thread not in built_on
+
+
+async def test_the_github_source_builds_its_http_client_off_the_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.config import Settings
+    from notesmcp.sources.github import GitHubSource
+
+    loop_thread = threading.get_ident()
+    built_on: list[int] = []
+    real = httpx.AsyncClient
+
+    def spy(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        built_on.append(threading.get_ident())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", spy)
+    cache = UnifiedCache(path=str(tmp_path / "gh.db"))
+    await cache.open()
+    await cache.migrate()
+    try:
+        settings = Settings()
+        settings.github_token = "ghp_test"
+        source = GitHubSource(cache=cache, settings=settings)
+        async with source._http():
+            pass
+    finally:
+        await cache.close()
+    assert built_on and loop_thread not in built_on

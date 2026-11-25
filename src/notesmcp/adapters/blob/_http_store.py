@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import ClassVar
 
@@ -37,7 +38,7 @@ class HttpBlobStoreBase:
         raise NotImplementedError
 
     async def open(self) -> None:
-        self._http = self._new_client()
+        self._http = await asyncio.to_thread(self._new_client)  # TLS setup is CPU-bound
         try:
             resp = await self.call(lambda http: self._probe(http))
             self._check_probe(resp)
