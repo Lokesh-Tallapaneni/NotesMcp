@@ -13,11 +13,11 @@
     if (t.status === "waiting") meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) meta.push("holds up " + t.holds_up);
     t.tags.forEach(function (x) { meta.push('<span class="tag">#' + NM.esc(x) + "</span>"); });
-    var btns = actions
-      ? '<div style="display:flex;gap:8px"><button class="btn" data-act="done" data-id="' + t.id + '">Complete</button><button class="btn quiet" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>'
-      : "";
+    // The circle completes the task; Snooze shows on hover or focus (always on touch screens).
+    var btns = actions ? '<div class="row-actions"><button class="btn quiet" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>' : "";
+    var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + t.id + '" aria-label="Complete: ' + NM.esc(t.title) + '">' + NM.status(t.status) + "</button>" : NM.status(t.status);
     return (
-      '<div class="row" data-key="' + t.id + '">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">' + meta.join(" · ") + "</div></div>" + btns + "</div>"
+      '<div class="row" data-key="' + t.id + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">' + meta.join(" · ") + "</div></div>" + btns + "</div>"
     );
   }
 
