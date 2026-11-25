@@ -129,13 +129,22 @@ def _calls(ids: dict[str, str]) -> list[Call]:
     ]
 
 
+RATE_LIMITED: list[int] = [0]
+
+
 async def _one(client: httpx.AsyncClient, call: Call) -> tuple[float, int, int]:
-    started = time.perf_counter()
-    if call.method == "GET":
-        response = await client.get(call.path)
-    else:
-        response = await client.post(call.path, json=call.body)
-    return (time.perf_counter() - started) * 1000, response.status_code, len(response.content)
+    """One timed call; a 429 is counted, waited out and retried, never timed."""
+    while True:
+        started = time.perf_counter()
+        if call.method == "GET":
+            response = await client.get(call.path)
+        else:
+            response = await client.post(call.path, json=call.body)
+        elapsed = (time.perf_counter() - started) * 1000
+        if response.status_code != 429:
+            return elapsed, response.status_code, len(response.content)
+        RATE_LIMITED[0] += 1
+        await asyncio.sleep(float(response.headers.get("x-ratelimit-reset", "5")))
 
 
 def _pct(values: list[float], q: float) -> float:
@@ -204,6 +213,7 @@ def main() -> int:
     for r in results:
         row = _row(r)
         print("| " + " | ".join(str(v) for v in row.values()) + " |")
+    print(f"\nrate-limited (429) responses waited out: {RATE_LIMITED[0]}")
     return 0
 
 
