@@ -138,7 +138,11 @@ private fun Refreshable(
     content: LazyListScope.() -> Unit
 ) {
     PullToRefreshBox(refreshing = refreshing, onRefresh = { onEvent(TodayUiEvent.Refresh) }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl), content = content)
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = Sizes.fabClearance),
+            content = content
+        )
     }
 }
 
@@ -276,10 +280,10 @@ private fun TodayTaskRow(
     val selectable = selection != null && selection.state.canWrite && !isLocalRef(id)
     SwipeableTaskRow(
         enabled = selectable && selection?.state?.selecting != true && selection?.state?.busy != true,
-        run = { selection?.onEvent(BatchEvent.RunOn(id, it)) }
+        run = { selection?.onEvent(BatchEvent.RunOn(id, it, task.title)) }
     ) {
         ListRow(
-            task.toRowContent(),
+            task.toRowContent(showTags = false),
             onClick = {
                 if (selectable &&
                     selection?.state?.selecting == true

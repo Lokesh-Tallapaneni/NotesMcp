@@ -31,34 +31,34 @@ private fun TaskStatus.labelRes(): Int = when (this) {
     TaskStatus.PLACEHOLDER -> R.string.status_placeholder
 }
 
-private fun Priority.labelRes(): Int = when (this) {
+internal fun Priority.rowLabelRes(): Int = when (this) {
     Priority.URGENT -> R.string.priority_urgent
     Priority.HIGH -> R.string.priority_high
     Priority.MEDIUM -> R.string.priority_medium
     Priority.LOW -> R.string.priority_low
 }
 
+/** Tags a row shows before the rest collapse into "+n". */
+const val ROW_MAX_TAGS = 2
+
 /**
- * Builds the text a task row shows: project, overdue days or due day, waiting and holding counts, priority and
- * tags, joined by the row with " · ". The spoken description repeats the status in words (never colour alone).
+ * Builds the text a task row shows: overdue days or due day first (never cut), then project, waiting and holding
+ * counts, priority and up to [maxTags] tags with "+n" for the rest, joined by the row with " · ". [showTags] false
+ * drops tags (Today). The spoken description repeats the status in words (never colour alone).
  */
 @Composable
-fun TaskSummary.toRowContent(): RowContent {
-    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
+fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent {
     val statusLabel = stringResource(status.labelRes())
     val parts = buildList {
+        dueText()?.let(::add)
         projectName?.let(::add)
-        if (status == TaskStatus.OVERDUE && daysOverdue > 0) {
-            add(pluralStringResource(R.plurals.row_overdue_days, daysOverdue, daysOverdue))
-        } else {
-            dueDay(dueAt, LocalServerZone.current)?.let {
-                add(stringResource(R.string.row_due, DateTimeFormatter.ofPattern("MMM d", locale).format(it)))
-            }
-        }
         if (waitingOn > 0) add(stringResource(R.string.row_waits_on, waitingOn))
         if (holdsUp > 0) add(stringResource(R.string.row_holds_up, holdsUp))
-        priority?.let { add(stringResource(it.labelRes())) }
-        tags.forEach { add("#$it") }
+        priority?.let { add(stringResource(it.rowLabelRes())) }
+        if (showTags) {
+            visibleTags(tags, maxTags).forEach { add("#$it") }
+            if (tags.size > maxTags) add(stringResource(R.string.row_more_tags, tags.size - maxTags))
+        }
         if (pending) add(stringResource(R.string.row_pending))
     }
     return RowContent(
@@ -70,4 +70,18 @@ fun TaskSummary.toRowContent(): RowContent {
         done = done,
         speakable = (listOf(title, statusLabel) + parts).joinToString(", ")
     )
+}
+
+/** The first [max] tags; the rest are counted, not listed. */
+fun visibleTags(tags: List<String>, max: Int): List<String> = tags.take(max.coerceAtLeast(0))
+
+@Composable
+private fun TaskSummary.dueText(): String? {
+    if (status == TaskStatus.OVERDUE && daysOverdue > 0) {
+        return pluralStringResource(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
+    }
+    val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
+    return dueDay(dueAt, LocalServerZone.current)?.let {
+        stringResource(R.string.row_due, DateTimeFormatter.ofPattern("MMM d", locale).format(it))
+    }
 }

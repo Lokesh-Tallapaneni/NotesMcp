@@ -33,6 +33,9 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 private const val META_SEPARATOR = " · "
 
+/** The meta line may wrap once so the due text is never cut at large font sizes. */
+private const val META_MAX_LINES = 2
+
 /** What a task or note row shows. Built by the screen from domain data so the row has no logic. */
 data class RowContent(
     val title: String,
@@ -109,12 +112,12 @@ fun ListRow(
                         content.meta.joinToString(META_SEPARATOR),
                         style = AppTheme.type.caption,
                         color = colors.ink3,
-                        maxLines = 1
+                        maxLines = META_MAX_LINES
                     )
                 }
             }
             if (content.pending) PendingBadge()
-            if (content.source != null) SourceTag(content.source)
+            if (content.source != null && showsSourceTag(LocalSourceCount.current)) SourceTag(content.source)
         }
     }
 }

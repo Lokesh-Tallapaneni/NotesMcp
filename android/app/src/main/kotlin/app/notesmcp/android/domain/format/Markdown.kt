@@ -36,6 +36,12 @@ private val NUMBERED = Regex("^\\s*(\\d{1,9})[.)]\\s+(.*)$")
 private val RULE = Regex("^\\s*([-*_])\\s*(\\1\\s*){2,}$")
 private val INLINE =
     Regex("(\\*\\*(.+?)\\*\\*)|(`([^`]+)`)|(\\[([^\\]]+)]\\(([^)\\s]+)\\))|(\\*([^*]+)\\*)|(_([^_]+)_)")
+private val TITLE_LINK = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
+private val TITLE_CHECKBOX = Regex("\\[[ xX]]\\s*")
+private val TITLE_LINE_MARKER = Regex("^\\s*(?:#{1,6}\\s*|[-*+]\\s+|\\d+\\.\\s+|>\\s*)", RegexOption.MULTILINE)
+private val TITLE_EMPHASIS = Regex("\\*\\*|__|~~|`")
+private val TITLE_BRACKET = Regex("[\\[\\]]")
+private val TITLE_SPACE = Regex("\\s+")
 private const val INDENT_WIDTH = 2
 private const val FENCE = "```"
 private const val TILDE_FENCE = "~~~"
@@ -73,6 +79,19 @@ object Markdown {
         }
         return spans(text).joinToString("") { it.text }.take(maxLength)
     }
+
+    /**
+     * A title as plain text for rows and screen readers: `[text](url)` keeps the text, and checkbox, heading, list,
+     * bold, strike and code markers go. Same rules as the web's `NM.plainText`, so both surfaces read alike.
+     */
+    fun plainTitle(title: String): String = title
+        .replace(TITLE_LINK, "$1")
+        .replace(TITLE_CHECKBOX, "")
+        .replace(TITLE_LINE_MARKER, "")
+        .replace(TITLE_EMPHASIS, "")
+        .replace(TITLE_BRACKET, "")
+        .replace(TITLE_SPACE, " ")
+        .trim()
 
     /** Splits [text] into styled spans. Unmatched markers stay as plain text. */
     fun spans(text: String): List<MarkdownSpan> {

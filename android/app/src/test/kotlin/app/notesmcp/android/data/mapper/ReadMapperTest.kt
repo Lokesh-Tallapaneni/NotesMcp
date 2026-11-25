@@ -131,6 +131,33 @@ class ReadMapperTest {
     }
 
     @Test
+    fun `a list inside a pair is joined so tags read as names`() {
+        val diff = buildJsonObject {
+            put(
+                "tags",
+                buildJsonArray {
+                    add(buildJsonArray { add("old") })
+                    add(
+                        buildJsonArray {
+                            add("old")
+                            add("backend")
+                        }
+                    )
+                }
+            )
+        }.toDiffLines().single()
+        assertEquals("old", diff.from)
+        assertEquals("old, backend", diff.to)
+    }
+
+    @Test
+    fun `markdown in titles is dropped from rows and change entries`() {
+        val feed = parse("activity_feed", ActivityDto.serializer())
+        val event = feed.events.first().copy(itemTitle = "Watch [this](https://example.com)")
+        assertEquals("Watch this", event.toEntry().itemTitle)
+    }
+
+    @Test
     fun `diff shapes other than pairs are shown as text and nulls are kept`() {
         val diff = buildJsonObject {
             put(

@@ -74,7 +74,7 @@ private fun statusOf(value: String?): TaskStatus? =
 
 fun ItemDto.toNoteSummary(): NoteSummary = NoteSummary(
     id = id,
-    title = title,
+    title = Markdown.plainTitle(title),
     preview = Markdown.preview(body, PREVIEW_LENGTH),
     updatedAt = updatedAt,
     source = source,
@@ -86,7 +86,7 @@ fun ItemDto.toNoteSummary(): NoteSummary = NoteSummary(
 
 fun TaskRowDto.toTaskSummary(): TaskSummary = TaskSummary(
     id = id,
-    title = title,
+    title = Markdown.plainTitle(title),
     status = statusOf(status) ?: TaskStatus.OPEN,
     daysOverdue = daysOverdue,
     dueAt = dueAt,
@@ -100,9 +100,9 @@ fun TaskRowDto.toTaskSummary(): TaskSummary = TaskSummary(
     pending = false
 )
 
-private fun RelatedDto.toRelated() = RelatedItem(id, title, done, source, statusOf(status))
+private fun RelatedDto.toRelated() = RelatedItem(id, Markdown.plainTitle(title), done, source, statusOf(status))
 
-private fun LinkDto.toLink() = LinkInfo(itemId, itemTitle, linkType, itemSource)
+private fun LinkDto.toLink() = LinkInfo(itemId, Markdown.plainTitle(itemTitle), linkType, itemSource)
 
 fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     id = item.id,
@@ -152,7 +152,9 @@ fun ProjectViewDto.toDetail(): ProjectDetail = ProjectDetail(
     daysToTarget = daysToTarget,
     updates = updates.map { ProjectUpdate(it.id, it.author, it.body, it.health, it.createdAt) },
     tasks = tasks.map { it.toTaskSummary() },
-    notes = notes.map { NoteSummary(it.id, it.title, "", it.updatedAt, "local", false, false, false) }
+    notes = notes.map {
+        NoteSummary(it.id, Markdown.plainTitle(it.title), "", it.updatedAt, "local", false, false, false)
+    }
 )
 
 fun TagDto.toSummary() = TagSummary(name, itemCount)
@@ -168,14 +170,20 @@ fun SourceDto.toSummary() = SourceSummary(
     lastSyncAgeSecs = lastSyncAgeSecs
 )
 
-/** A change's fields as words. Pairs become "from → to"; any other shape is shown as its JSON text. */
+/**
+ * A change's fields as text. Pairs become from and to; a list inside a pair (tags) is joined with
+ * [DiffLine.LIST_SEPARATOR]; any other shape is kept as its JSON text.
+ */
 fun JsonObject?.toDiffLines(): List<DiffLine> = this?.entries.orEmpty().map { (field, value) ->
     if (value is JsonArray && value.size == DIFF_PAIR) {
-        DiffLine(field, value[0].asText(), value[1].asText())
+        DiffLine(field, value[0].pairText(), value[1].pairText())
     } else {
         DiffLine(field, null, value.asText())
     }
 }
+
+private fun JsonElement.pairText(): String? =
+    if (this is JsonArray) joinToString(DiffLine.LIST_SEPARATOR) { it.asText().orEmpty() } else asText()
 
 private fun JsonElement.asText(): String? = when (this) {
     JsonNull -> null
@@ -186,7 +194,7 @@ private fun JsonElement.asText(): String? = when (this) {
 fun ChangeEventDto.toEntry() = ChangeEntry(
     id = id,
     itemId = itemId,
-    itemTitle = itemTitle,
+    itemTitle = Markdown.plainTitle(itemTitle),
     source = source,
     op = op,
     actor = actor,
@@ -201,7 +209,7 @@ fun ChangeEventDto.toEntry() = ChangeEntry(
 fun ActivityEventDto.toEntry() = ChangeEntry(
     id = id,
     itemId = itemId,
-    itemTitle = itemTitle,
+    itemTitle = Markdown.plainTitle(itemTitle),
     source = source,
     op = op,
     actor = actor,
@@ -236,7 +244,16 @@ fun overview(keys: AgentKeysDto, rules: AgentRulesDto) = AgentsOverview(
 
 fun GraphDto.toGraph() = Graph(
     nodes = nodes.map {
-        GraphNode(it.id, it.title, statusOf(it.status), it.parentId, it.dueAt, it.daysOverdue, it.waitingOn, it.source)
+        GraphNode(
+            it.id,
+            Markdown.plainTitle(it.title),
+            statusOf(it.status),
+            it.parentId,
+            it.dueAt,
+            it.daysOverdue,
+            it.waitingOn,
+            it.source
+        )
     },
     blocks = blocks.mapNotNull { pair -> if (pair.size == DIFF_PAIR) pair[0] to pair[1] else null }
 )
@@ -265,8 +282,8 @@ fun TodayExtrasDto.toExtras(): TodayExtras = TodayExtras(
         DayCount(it, createdPerDay[it] ?: 0, donePerDay[it] ?: 0)
     },
     week = WeekNumbers(week.done, week.doneLastWeek, week.overdue, week.open),
-    recent = recent.map { RecentChange(it.kind, it.itemId, it.title, it.at) },
-    pinned = pinnedNotes.map { PinnedNote(it.id, it.title) }
+    recent = recent.map { RecentChange(it.kind, it.itemId, Markdown.plainTitle(it.title), it.at) },
+    pinned = pinnedNotes.map { PinnedNote(it.id, Markdown.plainTitle(it.title)) }
 )
 
 fun SavedViewsDto.toViews(): List<SavedView> = views.map { view ->

@@ -168,7 +168,7 @@ private fun ContentBody(
     onOpenView: () -> Unit
 ) {
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Sizes.fabClearance)) {
             item(key = "title", contentType = "title") {
                 if (batch.selecting) BatchBar(batch, onBatch, onOpenSheet) else Title(state)
             }
@@ -219,7 +219,7 @@ internal fun LazyListScope.taskSections(
             val selectable = batch.canWrite && !isLocalRef(task.id)
             SwipeableTaskRow(
                 enabled = selectable && !batch.selecting && !batch.busy,
-                run = { onBatch(BatchEvent.RunOn(task.id, it)) }
+                run = { onBatch(BatchEvent.RunOn(task.id, it, task.title)) }
             ) {
                 ListRow(
                     task.toRowContent(),

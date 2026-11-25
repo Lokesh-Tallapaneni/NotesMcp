@@ -20,10 +20,13 @@ import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.edit.inverse
+import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.ui.common.CompleteHaptic
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.buzzes
+import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -145,12 +148,7 @@ fun BatchToast(notice: BatchNotice?, onEvent: (BatchEvent) -> Unit, modifier: Mo
     )
     val text = when (notice) {
         null -> ""
-        is BatchNotice.Done ->
-            if (notice.queued) {
-                pluralStringResource(R.plurals.batch_queued, notice.count, notice.count)
-            } else {
-                pluralStringResource(R.plurals.batch_done, notice.count, notice.count)
-            }
+        is BatchNotice.Done -> doneText(notice)
         is BatchNotice.Partial ->
             stringResource(R.string.batch_partial, notice.done, notice.failed, notice.firstError.message())
         is BatchNotice.Failed -> notice.error.message()
@@ -165,6 +163,25 @@ fun BatchToast(notice: BatchNotice?, onEvent: (BatchEvent) -> Unit, modifier: Mo
         onDismiss = { id -> onEvent(BatchEvent.DismissNotice(id)) },
         modifier = modifier
     )
+}
+
+/** One named item says what happened to it ("Completed: Call Sam"); several are counted. */
+@Composable
+private fun doneText(notice: BatchNotice.Done): String {
+    val title = notice.title
+    if (title == null || notice.count != 1) {
+        val plural = if (notice.queued) R.plurals.batch_queued else R.plurals.batch_done
+        return pluralStringResource(plural, notice.count, notice.count)
+    }
+    val done = when (val action = notice.action) {
+        is ItemAction.Complete -> stringResource(R.string.toast_completed, title)
+        is ItemAction.Snooze -> dueDay(action.until, LocalServerZone.current)
+            ?.let { stringResource(R.string.toast_snoozed_until, dayText(it), title) }
+            ?: stringResource(R.string.toast_snoozed, title)
+        ItemAction.Archive -> stringResource(R.string.toast_archived, title)
+        else -> stringResource(R.string.toast_updated, title)
+    }
+    return if (notice.queued) stringResource(R.string.toast_not_sent_yet, done) else done
 }
 
 private fun SnoozeChoice.label(): Int = when (this) {

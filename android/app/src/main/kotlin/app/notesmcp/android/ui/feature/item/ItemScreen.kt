@@ -27,6 +27,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.moveTargets
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
@@ -54,9 +55,11 @@ import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.SourceTag
+import app.notesmcp.android.ui.designsystem.components.showsSourceTag
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -222,9 +225,13 @@ private fun Headline(detail: ItemDetail) {
                 color = AppTheme.colors.ink3
             )
         }
-        SourceTag(detail.source)
+        if (showsSourceTag(LocalSourceCount.current)) SourceTag(detail.source)
     }
-    AppText(detail.title, modifier = Modifier.padding(horizontal = Spacing.lg), style = AppTheme.type.sectionTitle)
+    AppText(
+        Markdown.plainTitle(detail.title),
+        modifier = Modifier.padding(horizontal = Spacing.lg),
+        style = AppTheme.type.sectionTitle
+    )
 }
 
 @Composable

@@ -49,6 +49,7 @@ import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.NavCounts
+import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.LocalQuickAdd
@@ -56,6 +57,7 @@ import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.LocalSwipeConfig
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SwipeConfig
+import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
@@ -173,6 +175,10 @@ private fun Shell(
     // The server's count moving means the list is behind: read it again, so the badge (from the list) follows.
     LaunchedEffect(counts?.inbox, counts?.sourcesAttention) { if (counts != null) inbox.refresh() }
     val connection by container.connectivityMonitor.state.collectAsStateWithLifecycle()
+    val sourceList = remember(container) { container.readRepository.sources() }
+    val sources by sourceList.observe().collectAsStateWithLifecycle(initialValue = null)
+    // Read once per session so rows know whether a source tag tells anything apart.
+    LaunchedEffect(sourceList) { sourceList.refresh() }
 
     fun open(route: DetailRoute) {
         stackText = (stack.map { it.encode() } + route.encode()).joinToString("\n")
@@ -210,7 +216,8 @@ private fun Shell(
     CompositionLocalProvider(
         LocalQuickAdd provides openQuickAdd,
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
-        LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd)
+        LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd),
+        LocalSourceCount provides enabledSourceCount(sources?.value)
     ) {
         AppShell(
             state = ShellState(
@@ -291,6 +298,9 @@ private const val MAX_SHARED_TEXT = 2000
  */
 internal fun inboxBadge(counts: NavCounts?, list: InboxContent?): NavCounts? =
     if (counts == null || list == null) counts else counts.copy(inbox = list.total)
+
+/** Sources that are set up; one that is listed but not configured holds no items, so it is not counted. */
+internal fun enabledSourceCount(sources: List<SourceSummary>?): Int = sources?.count { !it.unconfigured } ?: 0
 
 /** Text shared into the app opens quick add only when the key may create things. */
 internal fun opensQuickAdd(shared: String?, canWrite: Boolean): Boolean = shared != null && canWrite

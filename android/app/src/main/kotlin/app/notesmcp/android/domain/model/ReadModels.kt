@@ -109,8 +109,12 @@ data class SourceSummary(
     val lastSyncAgeSecs: Long?
 )
 
-/** One field of a change, as words: "title: A → B". */
-data class DiffLine(val field: String, val from: String?, val to: String?)
+/** One field of a change: its value before and after, as text. A list (tags) is joined with [LIST_SEPARATOR]. */
+data class DiffLine(val field: String, val from: String?, val to: String?) {
+    companion object {
+        const val LIST_SEPARATOR = ", "
+    }
+}
 
 data class ChangeEntry(
     val id: Long,

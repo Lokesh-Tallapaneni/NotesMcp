@@ -37,6 +37,9 @@ object Sizes {
     val sidebarWidth = 248.dp
     val tabBarHeight = 64.dp
     val fab = 56.dp
+
+    /** Space a list leaves below its last row so the + button (56 dp plus its 16 dp margins) never covers it. */
+    val fabClearance = 88.dp
     val statusIcon = 18.dp
     val statusIconTitle = 22.dp
     val statusIconChip = 12.dp

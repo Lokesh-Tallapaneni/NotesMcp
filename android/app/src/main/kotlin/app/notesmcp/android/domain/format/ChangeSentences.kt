@@ -1,0 +1,163 @@
+package app.notesmcp.android.domain.format
+
+import app.notesmcp.android.domain.model.DiffLine
+import app.notesmcp.android.domain.model.Priority
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeParseException
+
+/** One thing a change did, as the UI says it: never a field name or a raw timestamp. */
+sealed interface ChangeSentence {
+    data object Created : ChangeSentence
+
+    data object Edited : ChangeSentence
+
+    data object EditedNote : ChangeSentence
+
+    data class Renamed(val title: String) : ChangeSentence
+
+    data object MarkedDone : ChangeSentence
+
+    data object Reopened : ChangeSentence
+
+    /** [day] is in the server's zone; null when the change did not say which day. */
+    data class DueChanged(val day: LocalDate?) : ChangeSentence
+
+    data object DueRemoved : ChangeSentence
+
+    data class Snoozed(val day: LocalDate?) : ChangeSentence
+
+    data object Woken : ChangeSentence
+
+    data class PriorityChanged(val level: Priority?) : ChangeSentence
+
+    data object PriorityRemoved : ChangeSentence
+
+    data class Tagged(val names: List<String>) : ChangeSentence
+
+    data class Untagged(val names: List<String>) : ChangeSentence
+
+    data object MovedToProject : ChangeSentence
+
+    data object RemovedFromProject : ChangeSentence
+
+    data object MovedUnder : ChangeSentence
+
+    data object Archived : ChangeSentence
+
+    data object Restored : ChangeSentence
+
+    data object MadeTask : ChangeSentence
+
+    data object MadeNote : ChangeSentence
+
+    data object AssigneeChanged : ChangeSentence
+
+    data object WaitsOnAdded : ChangeSentence
+
+    data object WaitsOnRemoved : ChangeSentence
+
+    data object Linked : ChangeSentence
+
+    data object Unlinked : ChangeSentence
+
+    data object Commented : ChangeSentence
+
+    data object Pinned : ChangeSentence
+
+    data object Unpinned : ChangeSentence
+}
+
+/** Turns a change (its operation and field diff) into sentences. One formatter for Inbox, Activity and history. */
+object ChangeSentences {
+    private const val CREATED_MARKER = "__created__"
+    private const val TRUE = "true"
+
+    /** The sentences for a change; a field the app does not know reads as "Edited", once. */
+    fun of(op: String, diff: List<DiffLine>, zone: ZoneId): List<ChangeSentence> {
+        if (diff.isEmpty()) return listOf(ofOp(op))
+        if (diff.any { it.field == CREATED_MARKER }) return listOf(ChangeSentence.Created)
+        return diff.flatMap { fieldSentences(it, zone) }.distinct().ifEmpty { listOf(ofOp(op)) }
+    }
+
+    /** A change known only by its operation (item history, Today's recent list). */
+    fun ofOp(op: String): ChangeSentence = OPS[op] ?: ChangeSentence.Edited
+
+    private fun fieldSentences(line: DiffLine, zone: ZoneId): List<ChangeSentence> = when (line.field) {
+        "title" -> listOf(ChangeSentence.Renamed(Markdown.plainTitle(line.to.orEmpty())))
+        "body" -> listOf(ChangeSentence.EditedNote)
+        "done" -> listOf(if (line.to == TRUE) ChangeSentence.MarkedDone else ChangeSentence.Reopened)
+        "archived" -> listOf(if (line.to == TRUE) ChangeSentence.Archived else ChangeSentence.Restored)
+        "is_task" -> listOf(if (line.to == TRUE) ChangeSentence.MadeTask else ChangeSentence.MadeNote)
+        "due_at", "due" ->
+            listOf(line.to?.let { ChangeSentence.DueChanged(dayOf(it, zone)) } ?: ChangeSentence.DueRemoved)
+        "snoozed_until" -> listOf(line.to?.let { ChangeSentence.Snoozed(dayOf(it, zone)) } ?: ChangeSentence.Woken)
+        "priority" -> listOf(
+            line.to?.let { ChangeSentence.PriorityChanged(Priority.parse(it)) } ?: ChangeSentence.PriorityRemoved
+        )
+        "tags" -> tagSentences(line)
+        "project_id" ->
+            listOf(if (line.to == null) ChangeSentence.RemovedFromProject else ChangeSentence.MovedToProject)
+        "parent_id" -> listOf(ChangeSentence.MovedUnder)
+        "assignee" -> listOf(ChangeSentence.AssigneeChanged)
+        "done_at" -> emptyList()
+        else -> listOf(ChangeSentence.Edited)
+    }
+
+    private fun tagSentences(line: DiffLine): List<ChangeSentence> {
+        val before = namesOf(line.from)
+        val after = namesOf(line.to)
+        val added = after - before.toSet()
+        val removed = before - after.toSet()
+        return buildList {
+            if (added.isNotEmpty()) add(ChangeSentence.Tagged(added))
+            if (removed.isNotEmpty()) add(ChangeSentence.Untagged(removed))
+        }
+    }
+
+    private fun namesOf(text: String?): List<String> =
+        text.orEmpty().split(DiffLine.LIST_SEPARATOR).map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** The day a timestamp falls on in the server's zone; a plain date is taken as it is; anything else is null. */
+    private fun dayOf(text: String, zone: ZoneId): LocalDate? = try {
+        OffsetDateTime.parse(text).atZoneSameInstant(zone).toLocalDate()
+    } catch (_: DateTimeParseException) {
+        try {
+            LocalDate.parse(text)
+        } catch (_: DateTimeParseException) {
+            null
+        }
+    }
+
+    private val OPS: Map<String, ChangeSentence> = mapOf(
+        "add_item" to ChangeSentence.Created,
+        "created" to ChangeSentence.Created,
+        "update_item" to ChangeSentence.Edited,
+        "edited" to ChangeSentence.Edited,
+        "set_body" to ChangeSentence.EditedNote,
+        "mark_done" to ChangeSentence.MarkedDone,
+        "completed" to ChangeSentence.MarkedDone,
+        "mark_undone" to ChangeSentence.Reopened,
+        "archive_item" to ChangeSentence.Archived,
+        "archived" to ChangeSentence.Archived,
+        "restore_item" to ChangeSentence.Restored,
+        "unarchive_item" to ChangeSentence.Restored,
+        "snooze" to ChangeSentence.Snoozed(null),
+        "unsnooze" to ChangeSentence.Woken,
+        "set_due" to ChangeSentence.DueChanged(null),
+        "set_priority" to ChangeSentence.PriorityChanged(null),
+        "set_project" to ChangeSentence.MovedToProject,
+        "set_parent" to ChangeSentence.MovedUnder,
+        "add_tags" to ChangeSentence.Tagged(emptyList()),
+        "remove_tags" to ChangeSentence.Untagged(emptyList()),
+        "set_assignee" to ChangeSentence.AssigneeChanged,
+        "add_dependency" to ChangeSentence.WaitsOnAdded,
+        "remove_dependency" to ChangeSentence.WaitsOnRemoved,
+        "link_items" to ChangeSentence.Linked,
+        "unlink_items" to ChangeSentence.Unlinked,
+        "add_comment" to ChangeSentence.Commented,
+        "pin_item" to ChangeSentence.Pinned,
+        "unpin_item" to ChangeSentence.Unpinned
+    )
+}

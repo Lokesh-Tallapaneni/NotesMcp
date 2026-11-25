@@ -12,6 +12,7 @@ import app.notesmcp.android.data.local.SyncedItem
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.SlimTaskDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.TaskStatus
@@ -71,7 +72,7 @@ private fun summary(item: ItemEntity, status: ItemStatusEntity?, tags: List<Item
     val stored = status?.let { TaskStatus.parse(it.status) }
     return TaskSummary(
         id = item.id,
-        title = item.title,
+        title = Markdown.plainTitle(item.title),
         status = stored ?: if (item.done) TaskStatus.DONE else TaskStatus.OPEN,
         daysOverdue = status?.daysOverdue ?: 0,
         dueAt = item.dueAt,

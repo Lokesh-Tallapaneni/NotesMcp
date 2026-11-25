@@ -430,8 +430,10 @@ The web app's own structure is kept. On a phone, navigation is the same as the w
 
 For each screen: what it shows, where the data comes from, offline behaviour, and states (loading skeleton, empty, error).
 
+**Rows on every list** (shared with the web, plan `ui-declutter-plan.md` D1, D2, D7, D9): titles are plain text (`[text](url)` shows `text`, and TalkBack reads the same); the source tag is drawn only when two or more sources are set up; the meta line starts with the due or overdue text, which is never cut (the line may wrap to two), then project, waiting counts, priority and at most two tags plus "+n". A change is told as a sentence ("Due changed to Fri 27 Nov", "Created", "Marked done", "Edited the note"), dated in the server's zone, never as a field name or raw timestamp. After a swipe the toast names the item ("Completed: Call Sam", "Snoozed until Thu 26 Nov: Call Sam"), and a new toast replaces the one before it. Lists leave room under the last row for the + button (`Sizes.fabClearance`).
+
 ### 9.1 Today
-- **Act now:** overdue and due-today tasks, each with status icon, source tag, project, "N days overdue", Complete and Snooze (online only).
+- **Act now:** overdue and due-today tasks, each with status icon, "N days overdue" or due day, project (no tags on Today), Complete and Snooze by swipe (online only).
 - **What's holding things up:** the longest waiting chain with the item and what it waits on.
 - **Rest of this week**, **Open work by project** (table: open, overdue, waiting, done, progress), **Created vs done** chart (14 days), **This week** numbers, **Recent changes**, **Back from snooze**.
 - Capture field at the top: "Call Sam fri #payments" with live highlights (date, tag, priority) that can be tapped to undo (same as the web).
@@ -439,8 +441,8 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: `today/view`. Offline: shows saved data; Complete and Snooze disabled; capture creates a queued item.
 
 ### 9.2 Inbox
-- One list that merges four kinds of entries, with filter tabs All / Agent changes / Sources / Due and a count on each:
-  agent changes awaiting review (who, what, field-by-field diff in words, Accept and Revert), sources that need attention (needs setup, failing, stale), overdue and due-today items, and items back from snooze.
+- One list that merges four kinds of entries, with filter tabs All / Changes / Sources / Due and a count on each:
+  changes awaiting review (who, what happened as a sentence, Keep and Undo). The tab says "Changes", not "Agent changes", because the server cannot yet tell this phone's own writes from an agent's (it needs `actor` data in `inbox/changes`; server follow-up), sources that need attention (needs setup, failing, stale), overdue and due-today items, and items back from snooze.
 - The tab-bar badge shows the same total the list shows: `nav/counts.inbox` = unreviewed changes + overdue and due-today tasks + snooze returns today + sources needing attention [SC §6].
 - Accept / Revert / Accept all need a write key and are never offered for changes this same key made (8.1). Until the key-kinds change lands, the phone's own creates and edits appear here as agent changes [R#2]; after it, a person key's changes do not enter the review queue.
 - Data: `inbox/changes`, `today/view`, `nav/counts`. Offline: read-only.
@@ -451,7 +453,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Filter box (title, #tag, project), "Assigned to me", "Show done".
 - **Group by** Project / Status / Due / None, and **Display** (order: default, due date, priority, title; source filter).
 - On a phone the filters live in a **Filter and display** bottom sheet, like the web phone layout.
-- Rows: status icon, title, tags, priority label, due date or "No date", source tag. Selecting rows enables actions on the selection (online only, write key), carried out as one call per item with per-row results (8.2); the server's bulk endpoints are not used.
+- Rows: status icon, title, due date first, project, priority label, at most two tags plus "+n", source tag only with two or more sources. Selecting rows enables actions on the selection (online only, write key), carried out as one call per item with per-row results (8.2); the server's bulk endpoints are not used.
 - **Save as view** stores the current settings (online); saved views are cached for offline.
 - Pull to refresh. Tap opens the item.
 - Data: `tasks/view`, `saved-views`, `priorities`.

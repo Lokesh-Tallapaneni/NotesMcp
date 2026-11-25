@@ -87,7 +87,10 @@ fun <D> ResourceScreen(
                     val heading = subtitle?.invoke(state.value)
                     val header: @Composable () -> Unit = { PageHeader(title, onBack = onBack, subtitle = heading) }
                     PullToRefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = Sizes.fabClearance)
+                        ) {
                             resourceRows(state, header, onRefresh, content)
                         }
                     }
