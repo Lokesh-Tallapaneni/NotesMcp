@@ -184,7 +184,7 @@
         { done: items > 0, title: "Write your first note or task", body: "Press C anywhere, or capture on Today.", cta: '<button class="btn primary" data-new-item>New item</button>' },
         { done: remote > 0, title: "Connect a source", body: "Pull in GitHub issues, Azure DevOps work items, Notion pages or Todoist tasks.", cta: '<a class="btn" href="/settings?tab=sources">Connect a source</a>' },
         { done: keys.length > 0, title: "Give an agent a key", body: "Agents connect over MCP with an API key and show up under Agents.", cta: '<a class="btn" href="/settings?tab=keys">Create a key</a>' },
-        { done: false, title: "Jump anywhere with ⌘K", body: "Search items, tags and pages from one box.", cta: '<a class="btn" href="/today">Go to Today</a>' },
+        { done: false, title: "Jump anywhere with " + NM.keyLabel("K"), body: "Search items, tags and pages from one box.", cta: '<button type="button" class="btn" data-open-palette>Try it now</button>' },
       ];
       var finished = steps.filter(function (s) { return s.done; }).length;
       $("sub").textContent = finished + " of " + steps.length + " done";

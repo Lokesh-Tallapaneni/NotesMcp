@@ -237,3 +237,20 @@ var noNotes = NM.whatsNew({ release: "x", notes: [] }, store);
 return [first, again, updated, noNotes];
 """)
     assert out == [False, False, True, False]
+
+
+@pytest.mark.parametrize(
+    ("nav", "mac"),
+    [
+        ('{ platform: "MacIntel" }', True),
+        ('{ platform: "iPhone" }', True),
+        ('{ platform: "Win32" }', False),
+        ('{ platform: "Linux x86_64" }', False),
+        ('{ userAgentData: { platform: "macOS" }, platform: "" }', True),
+        ('{ userAgent: "Mozilla/5.0 (X11; Linux x86_64)" }', False),
+        ("{}", False),
+    ],
+)
+def test_c6_one_label_per_platform(nav: str, mac: bool) -> None:
+    out = run(f"var nav = {nav}; return [NM.isMac(nav), NM.keyLabel('K', nav)];")
+    assert out == [mac, "⌘K" if mac else "Ctrl K"]

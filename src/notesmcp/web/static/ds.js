@@ -969,6 +969,27 @@
     });
   }
 
+  /* --- one shortcut label per platform: Cmd on a Mac, Ctrl elsewhere ------------------------- */
+  NM.isMac = function (nav) {
+    nav = nav || (typeof navigator !== "undefined" ? navigator : {});
+    var hints = [nav.userAgentData && nav.userAgentData.platform, nav.platform, nav.userAgent];
+    return hints.some(function (hint) { return /mac|iphone|ipad|ipod/i.test(hint || ""); });
+  };
+  /* "⌘K" on a Mac, "Ctrl K" everywhere else. */
+  NM.keyLabel = function (key, nav) { return NM.isMac(nav) ? "⌘" + key : "Ctrl " + key; };
+  NM.labelShortcuts = function (root) {
+    Array.prototype.forEach.call((root || document).querySelectorAll("[data-mod]"), function (el) {
+      el.textContent = NM.keyLabel(el.getAttribute("data-mod"));
+    });
+  };
+  document.addEventListener("click", function (e) {
+    var open = e.target.closest("[data-open-palette]");
+    if (!open) return;
+    e.preventDefault();
+    var jump = document.getElementById("search-jump");
+    if (jump) jump.click();
+  });
+
   /* --- command palette (⌘K / Ctrl+K and the sidebar button) ----------------------------- */
   function wirePalette() {
     var dlg = document.getElementById("palette");
@@ -1225,6 +1246,7 @@
     wireOffline();
     wireChanges();
     wireWhatsNew();
+    NM.labelShortcuts();
     var account = document.getElementById("account");
     if (account && /(?:^|; )nm_signed_in=1/.test(document.cookie)) account.hidden = false;
     wireKeymap();

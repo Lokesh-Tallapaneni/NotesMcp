@@ -258,3 +258,15 @@ def test_source_tags_have_no_native_tooltip_but_keep_their_name_for_screen_reade
     start = text.index("NM.srcTag = function")
     body = text[start : text.index("};", start)]
     assert 'title="' not in body and 'aria-label="' in body and 'data-tip="' in body
+
+
+def test_shortcut_labels_are_not_hard_coded_per_platform() -> None:
+    """C6: the command key is written once (NM.keyLabel or data-mod), never as a literal."""
+    offenders = []
+    for path in [*sorted(STATIC.glob("*.js")), *sorted((WEB / "templates").rglob("*.html"))]:
+        if path.name in {"ds.js", "htmx.min.js"}:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if "⌘" in text or "<kbd>Ctrl</kbd>" in text:
+            offenders.append(path.name)
+    assert offenders == []
