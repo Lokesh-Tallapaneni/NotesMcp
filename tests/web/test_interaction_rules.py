@@ -104,6 +104,11 @@ def test_selects_take_their_height_from_one_token() -> None:
     assert [p.name for p in sources if inline.search(p.read_text(encoding="utf-8"))] == []
 
 
+def test_a_select_never_grows_wider_than_a_fixed_cap() -> None:
+    # A percentage cap does not limit a select's intrinsic width; it must be a length.
+    assert "max-width: 320px" in _block(CSS, "body.v3 select.field {")
+
+
 def test_the_floating_add_button_reserves_room_at_the_end_of_lists() -> None:
     assert "--fab-clearance:" in CSS
     assert "padding-bottom: var(--fab-clearance)" in _block(CSS, "body.has-fab .main {")

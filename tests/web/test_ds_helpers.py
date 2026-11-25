@@ -636,3 +636,12 @@ def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving(
     assert "parent_id: parent || null" in admin and "/api/v1/projects/move" in admin
     assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
     assert "NM.esc(dated[0].title)" not in admin
+
+
+def test_the_map_draws_a_bounded_number_of_cards_that_screen_readers_can_reach() -> None:
+    graph = (DS.parent / "graph.js").read_text(encoding="utf-8")
+    assert "var MAX_CARDS = 120;" in graph and "related.length > MAX_CARDS" in graph
+    assert (
+        'aria-label="Dependency map"' in graph
+        and 'role="img" aria-label="Dependency map"' not in graph
+    )

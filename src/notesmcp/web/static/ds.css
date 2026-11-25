@@ -874,6 +874,9 @@ body.v3 .dp-day[aria-pressed="true"] {
 body.v3 select.field {
   height: var(--select-h);
   font-size: 13px;
+  /* A select is as wide as its longest option; one long project path must not widen the page. */
+  max-width: 320px;
+  text-overflow: ellipsis;
 }
 body.v3 .field[aria-invalid="true"] {
   border-color: var(--signal);

@@ -74,6 +74,7 @@
   }
 
   /* ---------------- map ---------------- */
+  var MAX_CARDS = 120;
   var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
   /* ---------------- map controls: Graph / List and a project filter ---------------- */
   var narrow = window.matchMedia("(max-width: 600px)").matches, view = narrow ? "list" : "graph", project = "";
@@ -132,8 +133,14 @@
       });
       banner = '<div class="panel" style="padding:14px 16px;margin-bottom:16px;border-color:var(--signal)"><div style="color:var(--signal);font-weight:600;font-size:16px;margin-bottom:10px">Longest wait · ' + chain.length + ' steps</div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' + pieces.join("") + "</div></div>";
     }
+    // A board of hundreds of cards is tens of thousands of pixels tall; draw the ones that matter most.
+    var drawn = related;
+    if (related.length > MAX_CARDS) {
+      var weight = function (n) { return (onChain[n.id] ? 1e6 : 0) + (n.status === "overdue" ? 1e4 : 0) + (L.holds[n.id] || []).length * 100 + depth[n.id]; };
+      drawn = related.slice().sort(function (a, b) { return weight(b) - weight(a); }).slice(0, MAX_CARDS);
+    }
     var cols = [];
-    related.forEach(function (n) { var c = Math.min(depth[n.id], 2); (cols[c] = cols[c] || []).push(n); });
+    drawn.forEach(function (n) { var c = Math.min(depth[n.id], 2); (cols[c] = cols[c] || []).push(n); });
     var W = 240, H = 84, GX = 100, GY = 20, TOP = 34, pos = {}, boxes = "", heads = "";
     for (var ci = 0; ci < cols.length; ci++) {
       if (!cols[ci]) continue;
@@ -158,12 +165,16 @@
       if (!a || !b) return;
       var isHot = hot[e[0] + ">" + e[1]];
       var x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x, y2 = b.y + H / 2, mx = (x1 + x2) / 2;
-      arrows += '<path d="M' + x1 + " " + y1 + " C" + mx + " " + y1 + " " + mx + " " + y2 + " " + (x2 - 6) + " " + y2 + '" fill="none" stroke="' + (isHot ? "var(--signal)" : "var(--ink-3)") + '" stroke-width="' + (isHot ? 2 : 1.5) + '" marker-end="url(#' + (isHot ? "arrh" : "arr") + ')"/>';
+      // Both cards in one column: loop out to the right instead of cutting back across the cards.
+      var shape = a.x === b.x
+        ? "M" + x1 + " " + y1 + " C" + (x1 + GX / 2) + " " + y1 + " " + (x1 + GX / 2) + " " + y2 + " " + (x1 + 6) + " " + y2
+        : "M" + x1 + " " + y1 + " C" + mx + " " + y1 + " " + mx + " " + y2 + " " + (x2 - 6) + " " + y2;
+      arrows += '<path d="' + shape + '" fill="none" stroke="' + (isHot ? "var(--signal)" : "var(--ink-3)") + '" stroke-width="' + (isHot ? 2 : 1.5) + '" marker-end="url(#' + (isHot ? "arrh" : "arr") + ')"/>';
     });
     var maxRows = Math.max.apply(null, cols.map(function (c) { return (c || []).length; }));
     var width = 40 + cols.length * (W + GX), height = TOP + 20 + maxRows * (H + GY);
-    var key = '<div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 4px" class="meta"><span style="display:inline-flex;gap:16px"><span>→ Must finish first</span><span style="color:var(--signal)">→ On the longest wait</span></span><span>Showing the ' + related.length + " items that have dependencies." + (unrelated ? " " + unrelated + " others have none." : "") + "</span></div>";
-    host.innerHTML = banner + '<div class="panel" style="overflow:auto;padding:8px"><svg viewBox="0 0 ' + width + " " + height + '" width="' + width + '" height="' + height + '" role="img" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
+    var key = '<div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 4px" class="meta"><span style="display:inline-flex;gap:16px"><span>→ Must finish first</span><span style="color:var(--signal)">→ On the longest wait</span></span><span>' + (drawn.length < related.length ? "Showing " + drawn.length + " of " + related.length + " items with dependencies: the longest wait, overdue work and the biggest blockers first. Pick a project or use List to see all." : "Showing the " + related.length + " items that have dependencies.") + (unrelated ? " " + unrelated + " others have none." : "") + "</span></div>";
+    host.innerHTML = banner + '<div class="panel" style="overflow:auto;padding:8px"><svg viewBox="0 0 ' + width + " " + height + '" width="' + width + '" height="' + height + '" role="group" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
   }
 
   function render() { if (kind === "tree") renderTree(); else renderMap(); }
