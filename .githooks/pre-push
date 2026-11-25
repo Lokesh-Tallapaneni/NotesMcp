@@ -1,8 +1,20 @@
 #!/bin/sh
-# Re-checks every commit about to leave this machine (author, message, files, added lines).
+# 1. Refuses a push to main or master: changes reach main through a pull request.
+# 2. Re-checks every commit about to leave this machine (author, message, files, added lines).
 DIR="$(cd "$(dirname "$0")" && pwd)"
+INPUT="$(cat)"  # one line per ref: <local ref> <local sha> <remote ref> <remote sha>
+if [ "${ALLOW_PUSH_TO_MAIN:-}" != "1" ] \
+  && printf '%s\n' "$INPUT" | awk '$3=="refs/heads/main" || $3=="refs/heads/master" {found=1} END {exit !found}'; then
+  cat >&2 <<'MSG'
+pre-push: a push to main is refused. Changes reach main through a pull request:
+    git push -u origin <your-branch>
+    gh pr create
+Deliberate exception for this one push:  ALLOW_PUSH_TO_MAIN=1 git push ...
+MSG
+  exit 1
+fi
 PY="$(command -v python || command -v python3)" || {
   echo "personal-scan: python not found, so the push is blocked (bypass: SKIP_PERSONAL_SCAN=1)" >&2
   exit 1
 }
-exec "$PY" "$DIR/personal_scan.py" push
+printf '%s\n' "$INPUT" | "$PY" "$DIR/personal_scan.py" push

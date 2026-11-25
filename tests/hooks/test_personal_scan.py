@@ -190,6 +190,7 @@ class TestInGit:
             "PERSONAL_DENYLIST": str(deny),
             "GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig"),
             "GIT_CONFIG_NOSYSTEM": "1",
+            "ALLOW_PUSH_TO_MAIN": "1",  # these tests cover the privacy scan, not the branch rule
         }
         repo = tmp_path / "work"
         remote = tmp_path / "remote.git"
