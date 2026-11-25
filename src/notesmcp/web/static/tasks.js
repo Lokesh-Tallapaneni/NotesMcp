@@ -189,6 +189,12 @@
       "<dt>Project</dt><dd>" + NM.esc(t.project || "—") + "</dd>" +
       (NM.srcTag(t.source, t.ref) ? "<dt>Source</dt><dd>" + NM.srcTag(t.source, t.ref) + "</dd>" : "") + '</dl><div id="peek-rel" class="meta">Loading relationships…</div>' +
       '<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" data-act="done" data-id="' + t.id + '">Complete</button><button class="btn" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>';
+    // Holding J or K moves through many rows a second: fetch only for the row the cursor stops on.
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(function () { if (state.focus === id) peekRelationships(id); }, PEEK_FETCH_DELAY_MS);
+  }
+  var peekTimer = null, PEEK_FETCH_DELAY_MS = 150;
+  function peekRelationships(id) {
     NM.api("/api/v1/items/" + id + "/relationships").then(function (r) {
       var el = document.getElementById("peek-rel");
       if (!el || state.focus !== id) return;

@@ -34,6 +34,13 @@ def test_lists_that_never_show_a_body_ask_for_compact_rows(name: str) -> None:
         assert "compact=true" in call, f"{name}: {call}"
 
 
+def test_moving_the_task_cursor_fetches_only_where_it_stops() -> None:
+    js = (STATIC / "tasks.js").read_text(encoding="utf-8")
+    peek = js[js.index("function peek(id)") : js.index("function peekRelationships(id)")]
+    assert "/relationships" not in peek
+    assert "clearTimeout(peekTimer)" in peek and "setTimeout(" in peek
+
+
 def test_the_tasks_list_draws_a_page_at_a_time() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
     assert "rows = rows.slice(0, state.shown);" in js
