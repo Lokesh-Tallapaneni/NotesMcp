@@ -7,10 +7,9 @@
   var state = { items: [], q: "", picked: {} };
 
   var QUERY = {
-    archive: "include_archived=true&compact=true&order_by=updated",
+    archive: "archived_only=true&compact=true&order_by=updated",
   };
-  // find-items has no archived-only filter: rows that are not archived are skipped while paging.
-  var pager = NM.findItemsPager(QUERY[kind], 200, function (i) { return kind !== "archive" || i.archived; });
+  var pager = NM.findItemsPager(QUERY[kind], 200);
   NM.wireLoadMore(pager, function () { state.items = pager.items; render(); });
   var EMPTY = {
     archive: "Nothing archived.",

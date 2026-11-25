@@ -248,6 +248,8 @@ class ItemQuery:
     updated_before: datetime | None = None
     created_after: datetime | None = None
     has_due: bool | None = None
+    # Only archived items (the Archive page), filtered in SQL.
+    archived_only: bool = False
     # Search-language filters (named, not id-based); only the unified cache evaluates them.
     project_name: str | None = None
     tags: tuple[str, ...] = ()
@@ -301,6 +303,7 @@ class ItemQuery:
             "updated_before": self.updated_before,
             "created_after": self.created_after,
             "has_due": self.has_due,
+            "archived_only": self.archived_only,
             "project_name": self.project_name,
             "tags": self.tags,
             "blocked": self.blocked,

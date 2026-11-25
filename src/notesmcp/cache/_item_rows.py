@@ -55,6 +55,7 @@ class ItemRowsMixin:
         no_project: bool = False,
         snoozed_between: tuple[datetime, datetime] | None = None,
         has_due: bool | None = None,
+        archived_only: bool = False,
         after: tuple[str, str] | None = None,
         created_after: datetime | None = None,
         done_after: datetime | None = None,
@@ -87,7 +88,9 @@ class ItemRowsMixin:
         if assigned_to_me is not None:
             wheres.append("assigned_to_me = ?")
             params.append(int(assigned_to_me))
-        if not include_archived:
+        if archived_only:
+            wheres.append("archived = 1")
+        elif not include_archived:
             wheres.append("archived = 0")
             wheres.append(
                 "(project_id IS NULL OR project_id NOT IN "

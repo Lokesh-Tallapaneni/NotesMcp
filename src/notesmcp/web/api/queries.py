@@ -231,7 +231,8 @@ async def recent_activity(
         "page; the cursor stays correct while other sessions add or edit items "
         "(each item is returned exactly once). Extra filters: no_project=true (the inbox), "
         "assigned_to_me, updated_before (stale work), created_after, done_after, "
-        "has_due=false (undated). tag_ids takes tag ids (list_tags returns them); tags takes "
+        "has_due=false (undated), archived_only=true (the archive). tag_ids takes tag ids "
+        "(list_tags returns them); tags takes "
         "tag names; an unknown tag or project_id is not_found. Pass compact=true to get a "
         "short body preview "
         "(body_truncated=true when cut) instead of the full note text — much smaller for "
@@ -266,6 +267,7 @@ async def find_items(
     done_after: str | None = None,
     has_due: bool | None = None,
     tags: list[str] | None = None,
+    archived_only: bool | None = None,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
     require_source(svc, source)
@@ -293,6 +295,7 @@ async def find_items(
         done_after=done_after,
         has_due=has_due,
         tags=tags,
+        archived_only=archived_only,
     )
     names = await _tag_names(svc)
     return ItemsListResponse(

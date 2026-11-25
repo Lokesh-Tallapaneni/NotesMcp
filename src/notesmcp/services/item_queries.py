@@ -106,6 +106,7 @@ async def find_items_page(
     done_after: str | None,
     has_due: bool | None,
     tags: list[str] | None = None,
+    archived_only: bool | None = None,
 ) -> ItemPage:
     """Validate the filters, run the query and work out the next page."""
     multi_source_only = {
@@ -114,6 +115,7 @@ async def find_items_page(
         "created_after": created_after,
         "done_after": done_after,
         "has_due": has_due,
+        "archived_only": archived_only,
     }
     for name, value in multi_source_only.items():
         if value is not None:
@@ -151,6 +153,7 @@ async def find_items_page(
         if done_after
         else None,
         has_due=has_due,
+        archived_only=bool(archived_only),
         limit=limit + 1,  # one extra row tells us whether another page exists
         offset=0 if after else offset,
         order_by=validated_order_by,
