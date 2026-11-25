@@ -111,12 +111,15 @@
           if (text === null) return Promise.resolve();
           ui.close();
           var after = text ? NM.dateFor(text) : Promise.resolve(null);
-          return after.then(function (when) {
+          var before = {};
+          return each(ids, function (itemId) { return NM.api("/api/v1/items/" + itemId).then(function (d) { before[itemId] = d.item.due_at || null; return d; }); }).then(function () { return after; }).then(function (when) {
             var body = text && when ? { due: when.iso } : { clear_due: true };
             return each(ids, function (itemId) { return NM.api("/api/v1/items/" + itemId, { method: "PATCH", body: body }); });
           }).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
-            NM.toast(text ? "Due date set on " + plural(res.ok.length) : "Due date cleared on " + plural(res.ok.length));
+            NM.toast((text ? "Due date set on " : "Due date cleared on ") + plural(res.ok.length), function () {
+              return each(res.ok, function (itemId) { return NM.api("/api/v1/items/" + itemId, { method: "PATCH", body: before[itemId] ? { due: before[itemId] } : { clear_due: true } }); }).then(reload);
+            });
             reload();
           });
         },

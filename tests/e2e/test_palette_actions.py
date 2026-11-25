@@ -161,3 +161,31 @@ def _pin(seeded: Seeded) -> dict[str, Any]:
 async def test_s04_the_third_phone_tab_can_be_pinned(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _pin(seeded))
     assert out["tabs"] == ["Today", "Inbox", "Notes", "Search"] and out["href"] == "/notes"
+
+
+def _due_undo(seeded: Seeded, item_id: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        expect(page.locator("#title")).to_have_value("Due undo target")
+        page.keyboard.press("Control+k")
+        page.locator("#palette-input").fill("due")
+        page.locator("#palette-list .pal-row", has_text="Set due date").first.click()
+        page.locator("#palette-input").fill("tomorrow")
+        page.locator("#palette-list .pal-row", has_text="Press Enter").first.click()
+        expect(page.locator(".toast.show", has_text="Due date set")).to_be_visible()
+        read = f"fetch('/api/v1/items/{item_id}').then(r => r.json()).then(j => j.item.due_at)"
+        out["after_set"] = page.evaluate(read)
+        page.locator(".toast.show").get_by_role("button", name="Undo").click()
+        page.wait_for_timeout(800)
+        out["after_undo"] = page.evaluate(read)
+        browser.close()
+    return out
+
+
+async def test_s05_a_due_date_set_from_the_palette_can_be_undone(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="Due undo target", is_task=True)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _due_undo(seeded, str(item.id)))
+    assert out["after_set"] is not None and out["after_undo"] is None
