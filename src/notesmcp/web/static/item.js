@@ -69,6 +69,7 @@
   function render() {
     var it = v.item, r = v.relationships, local = v.source === "local";
     document.title = NM.plainTitle(it.title) + " · NotesMCP";
+    NM.recentItems(window.localStorage).add(it);
     $("title").value = it.title; $("title").disabled = !local; fitTitle();
     $("title-h").textContent = it.title;
     syncNote(v);
@@ -84,7 +85,9 @@
       if (it.is_task) { notesLink.removeAttribute("aria-current"); tasksLink.setAttribute("aria-current", "page"); }
       else { tasksLink.removeAttribute("aria-current"); notesLink.setAttribute("aria-current", "page"); }
     }
-    $("crumbs").innerHTML = (v.project_name ? NM.esc(v.project_name) + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.title(a.title) + "</a> › "; }).join("") + "<b>" + NM.title(it.title) + "</b>";
+    // The project is a link back to its page, like the ancestors after it.
+    var project = v.project_name ? (it.project_id ? '<a class="link" href="/projects/' + encodeURIComponent(it.project_id) + '">' + NM.esc(v.project_name) + "</a>" : NM.esc(v.project_name)) : "";
+    $("crumbs").innerHTML = (project ? project + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.title(a.title) + "</a> › "; }).join("") + "<b>" + NM.title(it.title) + "</b>";
     var statusText = { overdue: v.days_overdue + " days overdue", waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
     $("meta").innerHTML = (it.is_task ? "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" : "") +
       (it.is_task ? "<div><dt>Due</dt><dd>" + (local ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog" style="height:28px">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" : "") +
