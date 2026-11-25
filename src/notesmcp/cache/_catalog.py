@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import aiosqlite
 
 from notesmcp.cache._search import reindex_tag_items
+from notesmcp.core.errors import AdapterError
 
 
 class CatalogMixin:
@@ -92,15 +93,22 @@ class CatalogMixin:
         async with conn.execute(sql, params) as cur:
             return [dict(row) async for row in cur]
 
-    async def upsert_tag(self, *, id: str, name: str) -> None:
+    async def upsert_tag(self, *, id: str, name: str) -> str:
+        """Make sure a tag called ``name`` exists; returns its id.
+
+        An existing tag keeps its id: rewriting it would orphan every item already linked to the
+        old id, and two writers creating the same new tag at once would each link a different id.
+        """
         conn = self._require_conn()
         await conn.execute(
-            """
-            INSERT INTO tags (id, name) VALUES (?, ?)
-            ON CONFLICT(name) DO UPDATE SET id = excluded.id
-            """,
+            "INSERT INTO tags (id, name) VALUES (?, ?) ON CONFLICT(name) DO NOTHING",
             (id, name),
         )
+        async with conn.execute("SELECT id FROM tags WHERE name = ?", (name,)) as cur:
+            row = await cur.fetchone()
+        if row is None:
+            raise AdapterError(backend="cache", message=f"tag {name!r} not visible after insert")
+        return str(row[0])
 
     async def get_tag_by_name(self, name: str) -> dict[str, Any] | None:
         conn = self._require_conn()

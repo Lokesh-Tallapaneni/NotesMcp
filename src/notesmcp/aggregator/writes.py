@@ -1644,16 +1644,9 @@ class WritesCollaborator:
         existing = await self._cache.get_tag_by_name(name)
         if existing is not None:
             return row_to_tag(existing)
-        tid = new_tag_id()
-        await self._cache.upsert_tag(id=str(tid), name=name)
-        # The upsert may have collapsed onto an existing row with a different id.
-        actual = await self._cache.get_tag_by_name(name)
-        if actual is None:
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"tag {name!r} not visible after upsert",
-            )
-        return row_to_tag(actual)
+        # A concurrent writer may have created it first; the id that is stored wins.
+        tag_id = await self._cache.upsert_tag(id=str(new_tag_id()), name=name)
+        return row_to_tag({"id": tag_id, "name": name})
 
     async def _enrich(self, item: Item) -> Item:
         """Attach tag_ids from item_tags to the freshly-loaded item."""
