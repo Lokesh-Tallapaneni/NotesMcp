@@ -374,6 +374,16 @@ h2.h2 {
   color: var(--ink);
   text-underline-offset: 3px;
 }
+/* A text-style button (Remove, Show again): no native button chrome, a 24px hit area. */
+button.link {
+  min-height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* --- rendered markdown (item page, notes reader): one prose style for every body ---------- */
 .md {
   font-size: 16px;

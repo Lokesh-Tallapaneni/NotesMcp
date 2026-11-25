@@ -161,3 +161,9 @@ def test_the_peek_panel_is_not_drawn_without_a_selected_row() -> None:
 def test_a_lasting_status_is_a_slim_chip() -> None:
     assert "--chip-h: 28px;" in CSS
     assert "min-height: var(--chip-h)" in _block(CSS, ".status-chip {")
+
+
+def test_a_text_style_button_has_no_native_chrome_and_a_24px_target() -> None:
+    rule = _block(CSS, "button.link {")
+    assert "background: none" in rule and "border: 0" in rule
+    assert "min-height: 24px" in rule
