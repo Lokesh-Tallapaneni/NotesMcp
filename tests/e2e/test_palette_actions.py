@@ -93,7 +93,9 @@ def _tasks_selection(seeded: Seeded) -> dict[str, Any]:
         rows.nth(0).check()
         rows.nth(1).check()
         page.keyboard.press("Control+k")
-        row = page.locator("#palette-list .pal-row", has_text="2 selected").filter(has_text="Archive")
+        row = page.locator("#palette-list .pal-row", has_text="2 selected").filter(
+            has_text="Archive"
+        )
         expect(row).to_be_visible()
         out["scope"] = row.first.inner_text()
         out["no_copy_link"] = page.locator("#palette-list .pal-row", has_text="Copy link").count()

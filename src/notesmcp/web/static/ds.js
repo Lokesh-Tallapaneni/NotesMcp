@@ -982,40 +982,58 @@
     });
   };
 
+  /* Live feedback for a capture box: chips for the date, time, tags, priority and repeat read from the text.
+   * Clicking a chip keeps that part as plain text (it is remembered in ignored()). */
+  NM.captureChips = function (input, chipsEl) {
+    var ignored = [], seq = 0;
+    function chip(token, label, aria, what) {
+      return '<button type="button" class="chip" data-ignore="' + NM.esc(token) + '" aria-label="Undo ' + aria + " " + NM.esc(what === undefined ? token : what) + '">' + label + " ×</button>";
+    }
+    function paint() {
+      var mine = ++seq, p = NM.parseCapture(input.value, ignored);
+      var chips = [];
+      if (p.repeat) chips.push(chip(p.repeat, "Repeats " + NM.esc(p.repeat), "repeat"));
+      if (p.priority) chips.push(chip("!" + p.priority, "Priority " + p.priority, "priority", p.priority));
+      p.tags.forEach(function (t) { chips.push(chip("#" + t, "Tag " + NM.esc(t), "tag", t)); });
+      if (!p.dateWord && !p.timeWord) { chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length; return; }
+      var undo = p.timeWord && !p.dateWord ? "!" + p.timeWord : p.dateWord;
+      NM.dateFor(p.dateWord, p.timeWord).then(function (r) {
+        if (mine !== seq) return;
+        if (r) {
+          var at = p.timeWord ? " " + new Date(r.iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+          chips.unshift(chip(undo, "Due " + NM.esc(NM.day(r.iso)) + NM.esc(at), "date"));
+        }
+        chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length;
+      });
+    }
+    input.addEventListener("input", paint);
+    chipsEl.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-ignore]");
+      if (!b) return;
+      ignored.push(b.getAttribute("data-ignore"));
+      paint();
+      input.focus();
+    });
+    return {
+      ignored: function () { return ignored; },
+      reset: function () { ignored = []; seq++; chipsEl.innerHTML = ""; chipsEl.hidden = true; },
+    };
+  };
+
   /* --- new item dialog -------------------------------------------------------------------- */
   function wireNewItem() {
     var dlg = document.getElementById("new-item");
     if (!dlg || typeof dlg.showModal !== "function") return;
     var form = dlg.querySelector("form");
     var err = dlg.querySelector("[data-err]");
-    var chipsEl = document.getElementById("ni-chips"), ignored = [], parsed = null, seq = 0;
+    var chipsEl = document.getElementById("ni-chips");
+    var chips = NM.captureChips(form.elements.title, chipsEl);
     // One shared session per opening: a double click or a retry after a lost answer returns the first item.
     var qa = NM.quickAdd.session();
-    function paintChips() {
-      var mine = ++seq, p = NM.parseCapture(form.elements.title.value, ignored);
-      parsed = { title: p.title, tags: p.tags, due: null };
-      var repeatChip = p.repeat ? ['<button type="button" class="chip" data-ignore="' + NM.esc(p.repeat) + '" aria-label="Undo repeat ' + NM.esc(p.repeat) + '">Repeats ' + NM.esc(p.repeat) + " ×</button>"] : [];
-      var chips = p.priority ? ['<button type="button" class="chip" data-ignore="!' + p.priority + '" aria-label="Undo priority ' + p.priority + '">Priority ' + p.priority + " ×</button>"] : [];
-      chips = repeatChip.concat(chips).concat(p.tags.map(function (t) { return '<button type="button" class="chip" data-ignore="#' + NM.esc(t) + '" aria-label="Undo tag ' + NM.esc(t) + '">Tag ' + NM.esc(t) + " ×</button>"; }));
-      if (!p.dateWord && !p.timeWord) { chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length; return; }
-      var undo = p.timeWord && !p.dateWord ? "!" + p.timeWord : p.dateWord;
-      NM.dateFor(p.dateWord, p.timeWord).then(function (r) {
-        if (mine !== seq) return;
-        if (r) { parsed.due = r.iso; chips.unshift('<button type="button" class="chip" data-ignore="' + NM.esc(undo) + '" aria-label="Undo date ' + NM.esc(undo) + '">Due ' + NM.esc(NM.day(r.iso)) + (p.timeWord ? " " + NM.esc(new Date(r.iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) : "") + " ×</button>"); }
-        chipsEl.innerHTML = chips.join(" "); chipsEl.hidden = !chips.length;
-      });
-    }
-    form.elements.title.addEventListener("input", function () { paintChips(); });
-    chipsEl.addEventListener("click", function (e) {
-      var b = e.target.closest("[data-ignore]");
-      if (!b) return;
-      ignored.push(b.getAttribute("data-ignore"));
-      paintChips();
-    });
     function open() {
       err.textContent = "";
       form.reset();
-      ignored = []; parsed = null; chipsEl.innerHTML = ""; chipsEl.hidden = true;
+      chips.reset();
       qa = NM.quickAdd.session();
       NM.quickAdd.busyUi(form, form.elements.title, false);
       dlg.showModal();
@@ -1039,7 +1057,7 @@
       }
       err.textContent = "";
       NM.quickAdd.busyUi(form, form.elements.title, true);
-      qa.submit(title, { ignored: ignored, body: form.elements.body.value, isTask: form.elements.kind.value === "task" })
+      qa.submit(title, { ignored: chips.ignored(), body: form.elements.body.value, isTask: form.elements.kind.value === "task" })
         .then(function (item) {
           dlg.close();
           NM.toast('Created "' + item.title + '"', function () {

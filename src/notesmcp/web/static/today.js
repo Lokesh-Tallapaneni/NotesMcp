@@ -200,14 +200,16 @@
 
 
   var capture = NM.quickAdd.session();
+  var captureChips = NM.captureChips($("capture-input"), $("capture-chips"));
   $("capture").addEventListener("submit", function (e) {
     e.preventDefault();
     var form = $("capture"), input = $("capture-input");
     if (capture.busy()) return;
     NM.quickAdd.busyUi(form, input, true);
-    capture.submit(input.value).then(function (it) {
+    capture.submit(input.value, { ignored: captureChips.ignored() }).then(function (it) {
       if (!it) return;
       input.value = "";
+      captureChips.reset();
       NM.toast('Captured "' + it.title + '"', function () { NM.itemActions.run("archive", [it.id]).then(load); });
       load(); NM.refreshNav();
     }).catch(function (err) { NM.reportError(err, function () { form.requestSubmit(); }); })

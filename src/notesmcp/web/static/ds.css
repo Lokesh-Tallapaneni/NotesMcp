@@ -1629,3 +1629,7 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .hl .o, .hl .p { color: var(--ink-2); }
 
 .author-chip { color: var(--agent); margin-left: 6px; vertical-align: middle; white-space: nowrap; }
+
+/* The Today capture box shows what it understood in a strip under the box, without moving the page. */
+#capture { position: relative; }
+.capture-chips { position: absolute; top: calc(100% + 4px); left: 0; z-index: 6; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 4px 6px; box-shadow: var(--shadow); }
