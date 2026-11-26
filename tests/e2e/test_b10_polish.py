@@ -66,7 +66,10 @@ def _paging(seeded: Seeded) -> dict[str, Any]:
         page.locator("#show-more").click()
         out["second"] = page.locator(".task[data-id]").count()
         out["more_after"] = page.locator("#show-more").count()
-        page.fill("#filter", "Bulk task 1")
+        # The search runs on the server.
+        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+            page.fill("#filter", "Bulk task 1")
+        page.wait_for_timeout(150)
         out["filtered"] = page.locator(".task[data-id]").count()
         browser.close()
     return out

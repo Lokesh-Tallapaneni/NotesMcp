@@ -32,7 +32,14 @@
   /* The tree is read one level at a time from /api/v1/tree: the top level first (200 a page),
      an item's children when it is opened, each with "N more". */
   var TREE_PAGE = 200;
-  var tree = { top: null, loose: null, kids: {}, loading: {} };
+  // A small tree opens fully on first load, as before paging; a large one starts collapsed.
+  var TREE_OPEN_ALL = 20;
+  var tree = { top: null, loose: null, kids: {}, loading: {}, autoOpen: 0 };
+  function openSmall(nodes) {
+    nodes.forEach(function (n) {
+      if (n.children && tree.autoOpen > 0 && !(n.id in open)) { tree.autoOpen--; open[n.id] = true; fetchKids(n.id, false); }
+    });
+  }
   function treeUrl(extra) { return "/api/v1/tree?limit=" + TREE_PAGE + (filter === "attention" ? "&attention=true" : "") + extra; }
   function addPage(slot, d) {
     if (!slot) return { nodes: d.nodes, next: d.next_offset, total: d.total, loose_total: d.loose_total };
@@ -45,6 +52,7 @@
     var have = tree.kids[id], offset = more && have ? have.next : 0;
     return NM.api(treeUrl("&parent_id=" + encodeURIComponent(id) + "&offset=" + offset)).then(function (d) {
       tree.kids[id] = more ? addPage(have, d) : addPage(null, d);
+      openSmall(d.nodes);
     }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; })
       .then(function () { tree.loading[id] = false; render(); });
   }
@@ -57,10 +65,15 @@
       .then(function () { tree.loading.__loose = false; render(); });
   }
   function loadTree(more) {
-    var offset = more && tree.top ? tree.top.next : 0;
+    var offset = more && tree.top ? tree.top.next : 0, first = !tree.top;
     return NM.api(treeUrl("&offset=" + offset)).then(function (d) {
       tree.top = more ? addPage(tree.top, d) : addPage(null, d);
       if (!more) {
+        if (first && d.total <= TREE_OPEN_ALL) {
+          tree.autoOpen = TREE_OPEN_ALL;
+          if ((d.loose_total || 0) <= TREE_PAGE) open.__loose = true;
+          d.nodes.forEach(function (n) { if (n.children) { tree.autoOpen--; open[n.id] = true; } });
+        }
         // A refresh re-reads what was open, so the rows a person opened stay open.
         tree.kids = {}; tree.loose = null;
         Object.keys(open).forEach(function (id) { if (open[id] && id !== "__loose") fetchKids(id, false); });
@@ -261,7 +274,7 @@
     var mk = e.target.closest("[data-more-kids]");
     if (mk) { fetchKids(mk.getAttribute("data-more-kids"), true); return; }
     var f = e.target.closest("[data-filter]");
-    if (f) { filter = f.getAttribute("data-filter"); open = {}; loadTree(false); return; }
+    if (f) { filter = f.getAttribute("data-filter"); loadTree(false); return; }
     var x = e.target.closest("[data-expand]");
     if (x) { project = x.getAttribute("data-expand"); var sel = document.getElementById("map-project"); if (sel) sel.value = project === "none" ? "" : project; load(); return; }
     if (e.target.closest("[data-clusters]")) { project = ""; data = null; var s2 = document.getElementById("map-project"); if (s2) s2.value = ""; load(); return; }
@@ -274,7 +287,7 @@
       shown.forEach(function (n) { if (n.children) open[n.id] = true; });
       render();
     }
-    if (e.target.id === "collapse") { open = {}; render(); }
+    if (e.target.id === "collapse") { open = {}; tree.autoOpen = 0; render(); }
   });
   document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; data = null; load(); } });
   if (kind === "map") {

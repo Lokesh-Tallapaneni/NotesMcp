@@ -156,7 +156,8 @@
       if (state.tab !== "all") filters.push((TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0])[1]);
       if (state.mine) filters.push("Assigned to me");
       if (state.source !== "all") filters.push(state.source);
-      host.innerHTML = (!total && state.data.next_offset == null)
+      // A server-side search that finds nothing is "Nothing matches", not an empty workspace.
+      host.innerHTML = (!total && state.data.next_offset == null && !searched)
         ? '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">No tasks yet</b><p style="margin:8px 0 12px">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item>New task</button></div>'
         : '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Nothing matches</b><p class="meta" style="margin:8px 0 12px">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(filters.length);
       return;

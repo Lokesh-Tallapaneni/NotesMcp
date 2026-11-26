@@ -200,7 +200,10 @@ def _inspect_graph(seeded: Seeded) -> dict[str, object]:
         page.locator("#collapse").click()
         out["collapsed_rows"] = page.locator("#view tbody tr").count()
         page.locator("#expand").click()
-        page.get_by_role("button", name="Needs attention").click()
+        # The Tree reads each open level again from the server with the filter.
+        with page.expect_response(lambda r: "attention=true&parent_id" in r.url):
+            page.get_by_role("button", name="Needs attention").click()
+        page.wait_for_timeout(150)
         out["attention_rows"] = page.locator("#view tbody tr").count()
         out["attention_titles"] = page.locator("#view tbody a.title").all_inner_texts()
         browser.close()
@@ -2578,10 +2581,15 @@ def _saved_view_ui(seeded: Seeded) -> dict[str, object]:
         out["dialog_stayed_open"] = dialog.is_visible()
         page.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
-        page.get_by_label("Search tasks").fill("")
+        # The search runs on the server.
+        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+            page.get_by_label("Search tasks").fill("")
         page.get_by_role("tab", name="All open").click()
+        page.wait_for_timeout(150)
         out["all_rows"] = page.locator(".task[data-id]").count()
-        page.get_by_role("tab", name="Alpha only").click()
+        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+            page.get_by_role("tab", name="Alpha only").click()
+        page.wait_for_timeout(150)
         out["view_rows"] = page.locator(".task[data-id]").count()
         out["filter_restored"] = page.get_by_label("Search tasks").input_value()
         page.reload()
@@ -2621,7 +2629,9 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
             )
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
-        page.get_by_label("Search tasks").fill("display")
+        # The search runs on the server.
+        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+            page.get_by_label("Search tasks").fill("display")
         page.get_by_role("button", name="None", exact=True).click()
         pop = page.locator("#display-pop")
         out["closed_first"] = pop.is_hidden()
