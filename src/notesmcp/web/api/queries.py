@@ -17,6 +17,7 @@ from notesmcp.operations.serialization import (
     serialize_items_page,
 )
 from notesmcp.security.scope import require_scope
+from notesmcp.services import items as item_service
 from notesmcp.services import search as search_service
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import require_source
@@ -377,6 +378,14 @@ async def summarize(
     require_source(agg, source)
     rows = await agg.summarize(group_by, source=source, is_task=is_task)
     return SummaryResponse(group_by=group_by, rows=[SummaryRowResponse(**r) for r in rows])
+
+
+@router.get("/assignees")
+async def assignees(
+    agg: Annotated[AggregatorService, Depends(get_aggregator)],
+) -> dict[str, list[str]]:
+    """Names given to local items lately, newest first (suggestions for the assignee field)."""
+    return await item_service.recent_assignees(agg)
 
 
 @router.get(

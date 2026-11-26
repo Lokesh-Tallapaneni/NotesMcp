@@ -20,10 +20,11 @@ import aiosqlite
 from notesmcp.adapters._sqlite_cache import SqliteCacheBase
 from notesmcp.cache._agent_rules import AgentRulesMixin
 from notesmcp.cache._aggregates import AggregatesMixin, register_time_functions
+from notesmcp.cache._assignees import AssigneesMixin
 from notesmcp.cache._attachments import AttachmentsMixin
 from notesmcp.cache._catalog import CatalogMixin
 from notesmcp.cache._changes import ChangesMixin
-from notesmcp.cache._item_rows import ItemRowsMixin
+from notesmcp.cache._item_rows import LOCAL_ASSIGNEE, ItemRowsMixin
 from notesmcp.cache._pins import PinsMixin
 from notesmcp.cache._plans import PlansMixin
 from notesmcp.cache._priorities import PrioritiesMixin
@@ -58,6 +59,7 @@ _BLOCK_RE = re.compile(
 
 class UnifiedCache(
     AggregatesMixin,
+    AssigneesMixin,
     AttachmentsMixin,
     AgentRulesMixin,
     ItemRowsMixin,
@@ -319,14 +321,16 @@ class UnifiedCache(
             chunk = ids[start : start + 500]
             placeholders = ",".join("?" * len(chunk))
             async with conn.execute(
-                f"SELECT * FROM items WHERE id IN ({placeholders})", chunk
+                f"SELECT *, {LOCAL_ASSIGNEE} FROM items WHERE id IN ({placeholders})", chunk
             ) as cur:
                 rows.extend([dict(r) async for r in cur])
         return rows
 
     async def get_item_row(self, id: str) -> dict[str, Any] | None:
         conn = self._require_conn()
-        async with conn.execute("SELECT * FROM items WHERE id = ?", (id,)) as cur:
+        async with conn.execute(
+            f"SELECT *, {LOCAL_ASSIGNEE} FROM items WHERE id = ?", (id,)
+        ) as cur:
             async for row in cur:
                 return dict(row)
         return None

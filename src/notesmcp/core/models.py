@@ -75,6 +75,8 @@ class Item:
     parent_id: ItemId | None = None
     # Stand-in for a referenced upstream item that has not synced yet.
     is_placeholder: bool = False
+    # Free text on local items; on synced items the source's assignee name (read-only here).
+    assignee: str | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -132,6 +134,19 @@ def validate_project_name(name: str) -> str:
     if len(stripped) > MAX_TITLE_LEN:
         raise ValidationError(field="name", reason=f"must be <= {MAX_TITLE_LEN} chars")
     return stripped
+
+
+MAX_ASSIGNEE_LEN: Final = 100
+
+
+def validate_assignee(value: object, field: str = "assignee") -> str | None:
+    """Trim a free-text assignee or name; empty means none; at most 100 characters."""
+    if value is None:
+        return None
+    text = require_text(value, field).strip()
+    if len(text) > MAX_ASSIGNEE_LEN:
+        raise ValidationError(field=field, reason=f"must be <= {MAX_ASSIGNEE_LEN} chars")
+    return text or None
 
 
 def require_unique_sibling_name(
@@ -262,6 +277,7 @@ _FILTER_FIELDS = (
     "tags",
     "blocked",
     "assignee",
+    "mine_name",
     "item_type",
     "state",
     "overdue_before",
@@ -302,6 +318,9 @@ class ItemQuery:
     tags: tuple[str, ...] = ()
     blocked: bool = False
     assignee: str | None = None
+    # "Assigned to me": synced items the source marks as mine, or local items with this assignee
+    # (compared trimmed and case-insensitively). "" matches only the synced ones.
+    mine_name: str | None = None
     item_type: str | None = None
     state: str | None = None
     overdue_before: datetime | None = None
@@ -355,6 +374,7 @@ class ItemQuery:
             "tags": self.tags,
             "blocked": self.blocked,
             "assignee": self.assignee,
+            "mine_name": self.mine_name,
             "item_type": self.item_type,
             "state": self.state,
             "overdue_before": self.overdue_before,

@@ -194,7 +194,11 @@ class SettingsAuthMiddleware(Middleware):
     no session yet (login) or must always work (logout).
     """
 
-    _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset({"/settings/login", "/settings/logout"})
+    # "/api/v1/settings/me" is the owner's own name (a preference, not an admin setting): any key
+    # with the right scope may read or change it, like every other API route.
+    _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset(
+        {"/settings/login", "/settings/logout", "/api/v1/settings/me"}
+    )
     _STATE_CHANGING: ClassVar[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
     async def process_request(self, request: Request) -> Response | None:

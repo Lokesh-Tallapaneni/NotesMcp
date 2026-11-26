@@ -14,13 +14,17 @@ from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Or
 Projection = Literal["row", "summary", "title", "count"]
 # "summary" is every column but body and raw_payload: list read models never show them, and
 # loading thousands of bodies is most of a list's cost.
+# A local item's free-text assignee lives beside it (item_assignees); one primary-key lookup a row.
+LOCAL_ASSIGNEE = (
+    "(SELECT assignee FROM item_assignees a WHERE a.item_id = items.id) AS local_assignee"
+)
 SUMMARY_COLUMNS = (
     "id, source, external_id, external_url, title, is_task, done, done_at, due_at, "
     "snoozed_until, project_id, assigned_to_me, archived, created_at, updated_at, "
-    "parent_item_id, is_placeholder"
+    "parent_item_id, is_placeholder, " + LOCAL_ASSIGNEE
 )
 _PROJECTIONS: dict[Projection, str] = {
-    "row": "*",
+    "row": "*, " + LOCAL_ASSIGNEE,
     "summary": SUMMARY_COLUMNS,
     "title": "title",
     "count": "COUNT(*) AS n",
@@ -65,6 +69,7 @@ class ItemRowsMixin:
         tags: tuple[str, ...] = (),
         blocked: bool = False,
         assignee: str | None = None,
+        mine_name: str | None = None,
         item_type: str | None = None,
         state: str | None = None,
         overdue_before: datetime | None = None,
@@ -151,6 +156,7 @@ class ItemRowsMixin:
             tags=tags,
             blocked=blocked,
             assignee=assignee,
+            mine_name=mine_name,
             item_type=item_type,
             state=state,
             overdue_before=overdue_before,

@@ -31,6 +31,7 @@
       if (!isNote) out.push(["blocker", "Waits on another item…", ""]);
     }
     if (!isNote) out.push(["due", "Set due date…", ""]);
+    if (!isNote) out.push(["assign", "Assign to…", ""]);
     out.push(["tag", "Add tag…", ""]);
     out.push(["pin", one && one.pinned ? "Unpin" : "Pin", ""]);
     out.push(["archive", "Archive", ""]);
@@ -145,6 +146,35 @@
             });
             reload();
           }).catch(function (err) { NM.reportError(err, null); });
+        },
+      });
+      return Promise.resolve();
+    }
+    if (id === "assign") {
+      // Any name works for a local task; names used lately come first, "Nobody" clears it.
+      ui.mode({
+        placeholder: "Assign to whom? Type a name",
+        choices: function (typed) {
+          var t = typed.trim();
+          return NM.api("/api/v1/queries/assignees").then(function (r) {
+            var names = r.assignees.filter(function (n) { return !t || n.toLowerCase().indexOf(t.toLowerCase()) !== -1; });
+            var out = t && !names.some(function (n) { return n.toLowerCase() === t.toLowerCase(); }) ? [{ label: t, sub: "New name", value: t }] : [];
+            return out.concat(names.map(function (n) { return { label: n, sub: "", value: n }; })).concat([{ label: "Nobody", sub: "Clears it", value: "" }]);
+          });
+        },
+        apply: function (name) {
+          ui.close();
+          var before = {};
+          return each(ids, function (itemId) { return NM.api("/api/v1/items/" + itemId).then(function (d) { before[itemId] = d.item.assignee || null; }); }).then(function () {
+            return each(ids, function (itemId) { return NM.api("/api/v1/items/" + itemId + "/assignee", { body: { assignee: name || null } }); });
+          }).then(function (res) {
+            if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
+            var what = res.ok.length === 1 && ctx.title ? NM.plainTitle(ctx.title) : plural(res.ok.length);
+            NM.toast((name ? "Assigned to " + name + ": " : "Unassigned: ") + what + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), function () {
+              return each(res.ok, function (itemId) { return NM.api("/api/v1/items/" + itemId + "/assignee", { body: { assignee: before[itemId] } }); }).then(reload);
+            });
+            reload();
+          });
         },
       });
       return Promise.resolve();

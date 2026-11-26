@@ -51,6 +51,7 @@ from notesmcp.core.models import (
     normalize_tag_name,
     normalize_tag_names,
     require_unique_sibling_name,
+    validate_assignee,
     validate_body,
     validate_project_name,
     validate_title,
@@ -1056,6 +1057,8 @@ class WritesCollaborator:
         case-sensitive equality.
         """
         row = await self._require_item(str(item_id))
+        if is_local(str(row["source"])):
+            return await self._set_local_assignee(item_id, assignee)
         self._require_provider_item(row, "set_assignee")
         now = self._clock()
         source = self._sources.get(str(row["source"]))
@@ -1075,6 +1078,17 @@ class WritesCollaborator:
                 "updated_at": now.isoformat(),
             },
             remote_kwargs={"assignee": assignee},
+        )
+
+    async def _set_local_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
+        """A local item's assignee is free text kept beside it; empty clears it."""
+        name = validate_assignee(assignee)
+        await self._cache.set_assignee(str(item_id), name)
+        return await self._apply_mutation(
+            item_id,
+            op="set_assignee",
+            field_updates={"updated_at": self._clock().isoformat()},
+            remote_kwargs={},
         )
 
     async def set_remote_status(self, item_id: ItemId, status: str) -> None:

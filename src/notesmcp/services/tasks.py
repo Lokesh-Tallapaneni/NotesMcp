@@ -30,6 +30,7 @@ async def tasks_view(
     include_done: bool = False,
     offset: int = 0,
     limit: int = TASKS_PAGE_MAX,
+    assignee: str | None = None,
 ) -> dict[str, Any]:
     """One page of tasks (due first, then id) with the facts the Tasks page groups by.
 
@@ -46,6 +47,11 @@ async def tasks_view(
         "done": None if include_done else False,
         "include_snoozed": True,
     }
+    wanted = (assignee or "").strip()
+    if wanted.lower() == "me":
+        filters["mine_name"] = await agg.cache.get_my_name()
+    elif wanted:
+        filters["assignee"] = wanted
     rows = await agg.cache.find_item_rows(
         **filters,
         limit=limit,

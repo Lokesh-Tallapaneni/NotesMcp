@@ -125,7 +125,9 @@
   /* ---------------- appearance ---------------- */
   function appearance() {
     var cur = document.documentElement.getAttribute("data-theme");
-    pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>';
+    pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>' +
+      '<form class="panel" id="me-form" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:4px"><label for="me-name">Your name</label></h2><p class="meta" style="margin:0 0 12px">Local tasks assigned to this name count as yours in "Assigned to me". Synced tasks follow their source.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input class="field" id="me-name" maxlength="100" autocomplete="name" style="width:min(280px,100%)"><button class="btn primary" type="submit">Save</button></div><p class="meta" id="me-note" role="status"></p></form>';
+    NM.api("/api/v1/settings/me").then(function (r) { var f = document.getElementById("me-name"); if (f) f.value = r.name; }).catch(function () { /* the field stays empty */ });
   }
 
   function data() {
@@ -169,6 +171,15 @@
     show(tabs[next].getAttribute("data-tab"));
   });
 
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "me-form") return;
+    e.preventDefault();
+    var note = document.getElementById("me-note");
+    NM.api("/api/v1/settings/me", { method: "PUT", body: { name: document.getElementById("me-name").value } }).then(function (r) {
+      document.getElementById("me-name").value = r.name;
+      NM.savedNote(note, r.name ? "Saved" : "Cleared");
+    }).catch(function (err) { note.textContent = err.message; });
+  });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "rem-lead") return;
     NM.reminders.save({ on: NM.reminders.settings().on, lead: Number(e.target.value) });

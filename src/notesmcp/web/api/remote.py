@@ -45,7 +45,8 @@ async def add_comment(
     "/{item_id}/assignee",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "REPLACE the assignee on a remote item with a single user, or clear "
+        "Set who an item is assigned to. On a local item it is free text (a name, up to 100 "
+        "characters). On a remote item it REPLACES the assignee with a single user, or clears "
         "all assignees. Destructive on GitHub: any co-assignees on the issue "
         "are dropped (GitHub treats the call as a full-set replacement). "
         "Per-source value format: github = login (e.g. 'octocat'); "
@@ -58,7 +59,7 @@ async def set_assignee(
     item_id: str,
     assignee: Annotated[str | None, Body(embed=True)] = None,
 ) -> ItemResponse:
-    """Set or clear the remote assignee."""
+    """Set or clear the assignee (local free text, or the remote source's user)."""
     item = await svc.set_assignee(as_item_id(item_id), assignee)
     return serialize_item(item)
 

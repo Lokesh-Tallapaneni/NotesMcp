@@ -103,6 +103,9 @@
       (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field" id="plan-sel" style="width:auto">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
       (it.is_task && (v.source === "local" || v.source === "todoist") ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field" id="repeat-sel" style="width:auto"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(Todoist repeats it)</span>' : "")) + "</dd></div>" : "") +
       (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
+      // Local items take any name (suggestions are names used lately); a synced item shows its source's.
+      (it.is_task && local && !it.archived ? '<div><dt><label for="assignee-in">Assignee</label></dt><dd><input class="field" id="assignee-in" list="assignee-list" maxlength="100" autocomplete="off" placeholder="Nobody" value="' + NM.esc(it.assignee || "") + '" style="width:min(220px,100%)"><datalist id="assignee-list"></datalist></dd></div>'
+        : it.assignee ? "<div><dt>Assignee</dt><dd>" + NM.esc(it.assignee) + "</dd></div>" : "") +
       // Project is set here, in the open; Source only shows when there is more than one.
       (local || v.project_name ? "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (local && !it.archived ? ' <button type="button" class="btn quiet" data-pal="move" style="height:28px">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>" : "") +
       (NM.srcTag(v.source, v.external_id) ? "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>" : "");
@@ -336,6 +339,26 @@
       });
     }
     put(rule, true).catch(function (err) { NM.reportError(err, function () { put(rule, true); }); selectEl.value = v.repeat ? v.repeat.rule : "none"; });
+  });
+  document.addEventListener("focusin", function (e) {
+    if (e.target.id !== "assignee-in" || e.target.getAttribute("data-filled")) return;
+    e.target.setAttribute("data-filled", "1");
+    NM.api("/api/v1/queries/assignees").then(function (r) {
+      var list = document.getElementById("assignee-list");
+      if (list) list.innerHTML = r.assignees.map(function (n) { return '<option value="' + NM.esc(n) + '">'; }).join("");
+    }).catch(function () { /* suggestions are a convenience */ });
+  });
+  document.addEventListener("change", function (e) {
+    if (e.target.id !== "assignee-in") return;
+    var input = e.target, previous = v.item.assignee || null;
+    function put(next, undoable) {
+      return NM.api("/api/v1/items/" + v.item.id + "/assignee", { body: { assignee: next } }).then(function (r) {
+        v.item.assignee = r.assignee;
+        input.value = r.assignee || "";
+        NM.toast(r.assignee ? "Assigned to " + r.assignee + ": " + NM.plainTitle(v.item.title) : "Unassigned: " + NM.plainTitle(v.item.title), undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
+      });
+    }
+    put(input.value.trim() || null, true).catch(function (err) { NM.reportError(err, function () { put(input.value.trim() || null, true); }); input.value = previous || ""; });
   });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "prio-sel") return;

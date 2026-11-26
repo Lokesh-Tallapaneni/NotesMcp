@@ -19,7 +19,7 @@
     var rows = state.data.tasks.filter(function (t) {
       if (!tab[2](t)) return false;
       if (state.source !== "all" && t.source !== state.source) return false;
-      if (state.mine && !t.assigned_to_me) return false;
+      if (state.mine && !isMine(t)) return false;
       if (!q) return true;
       return (NM.plainTitle(t.title) + " " + (t.project || "") + " " + t.tags.map(function (x) { return "#" + x; }).join(" ")).toLowerCase().indexOf(q) !== -1;
     });
@@ -28,6 +28,20 @@
     else if (state.order === "title") rows.sort(function (a, b) { return a.title.localeCompare(b.title); });
     return rows;
   }
+
+  /* Mine: what a source marks as mine, or a local task under my name (Settings > Your name). */
+  var myName = "";
+  function isMine(t) {
+    return t.assigned_to_me || (!!myName && !!t.assignee && t.assignee.trim().toLowerCase() === myName.toLowerCase());
+  }
+  function syncMineControl() {
+    var box = document.getElementById("assigned-me"), label = box && box.closest("label");
+    if (!box) return;
+    var anyRemote = state.data && state.data.tasks.some(function (t) { return t.assigned_to_me; });
+    box.disabled = !myName && !anyRemote;
+    if (label) label.title = box.disabled ? "Set your name in Settings, Appearance, to filter your own tasks" : "";
+  }
+  NM.api("/api/v1/settings/me").then(function (r) { myName = (r.name || "").trim(); syncMineControl(); if (state.data) renderList(); }).catch(function () { /* the filter stays source-only */ });
 
   var RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
   var ORDERS = [["default", "Default"], ["due", "Due date"], ["priority", "Priority"], ["title", "Title"]];
@@ -111,6 +125,7 @@
     if (t.priority) bits.push(NM.priorityChip(t.priority));
     if (t.status === "waiting") bits.push('<span class="due-wait">Waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) bits.push("holds up " + t.holds_up);
+    if (t.assignee) bits.push('<span class="assignee">@' + NM.esc(t.assignee) + "</span>");
     bits.push(NM.tagLine(t.tags, 2));
     return bits.filter(Boolean).join(" · ");
   }
@@ -238,7 +253,7 @@
     });
   }
 
-  function paint() { renderTabs(); renderList(); renderBulk(); }
+  function paint() { renderTabs(); renderList(); renderBulk(); syncMineControl(); }
   document.addEventListener("click", function (e) {
     if (!e.target.closest("#show-more")) return;
     state.shown += 100;

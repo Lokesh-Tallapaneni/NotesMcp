@@ -69,12 +69,22 @@ def search_filters_sql(filters: ItemQuery, prefix: str = "") -> tuple[list[str],
         )
         params.append(tag)
     if filters.assignee:
+        # A local item's assignee is free text beside it; a synced one's comes from the source.
         clauses.append(
+            "(EXISTS (SELECT 1 FROM item_assignees a "
+            f"WHERE a.item_id = {outer_id} AND lower(a.assignee) LIKE ?) OR "
             f"(json_valid({p}raw_payload) AND lower("
             f"COALESCE(json_extract({p}raw_payload, '$.assignee.displayName'), '') || ' ' || "
-            f"COALESCE(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')) LIKE ?)"
+            f"COALESCE(json_extract({p}raw_payload, '$.assignee.uniqueName'), '')) LIKE ?))"
         )
-        params.append(f"%{filters.assignee.lower()}%")
+        params.extend([f"%{filters.assignee.lower()}%"] * 2)
+    if filters.mine_name is not None:
+        # "Assigned to me": what a source marks as mine, plus local items under my name.
+        clauses.append(
+            f"({p}assigned_to_me = 1 OR (? != '' AND EXISTS (SELECT 1 FROM item_assignees a "
+            f"WHERE a.item_id = {outer_id} AND lower(trim(a.assignee)) = lower(trim(?)))))"
+        )
+        params.extend([filters.mine_name, filters.mine_name])
     if filters.item_type:
         clauses.append(
             f"(json_valid({p}raw_payload) AND "

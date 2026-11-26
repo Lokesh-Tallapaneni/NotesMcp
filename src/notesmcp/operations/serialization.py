@@ -87,6 +87,7 @@ def serialize_item(
         archived=item.archived,
         source=item.source,
         parent_id=str(item.parent_id) if item.parent_id is not None else None,
+        assignee=item.assignee,
         tag_names=(
             sorted(tag_names[t] for t in map(str, item.tag_ids) if t in tag_names)
             if tag_names is not None

@@ -74,6 +74,8 @@ class ItemResponse(BaseModel):
     body_truncated: bool = False
     # Tag names, sorted. Present on list and search results; null where only tag_ids are given.
     tag_names: list[str] | None = None
+    # Local items: free text; synced items: the source's assignee name; null when unassigned.
+    assignee: str | None = None
 
 
 class ProjectResponse(BaseModel):
