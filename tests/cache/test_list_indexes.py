@@ -151,3 +151,14 @@ async def test_waiting_check_looks_up_dependencies_by_blocked_item(cache: Unifie
 async def test_ready_filter_looks_up_dependencies_by_blocked_item(cache: UnifiedCache) -> None:
     plans = await _plans_of(cache, lambda: cache.find_item_rows(is_task=True, ready_only=True))
     assert "idx_dependencies_blocked (blocked_id=?)" in plans[0], plans
+
+
+async def test_the_tasks_text_search_reads_titles_from_the_index(cache: UnifiedCache) -> None:
+    """A search matches the title in a covering index instead of reading whole item rows."""
+    plans = await _plans_of(
+        cache,
+        lambda: cache.count_item_rows(
+            is_task=True, done=False, include_snoozed=True, text_match="t1"
+        ),
+    )
+    assert "COVERING INDEX idx_items_task_title" in plans[0], plans

@@ -121,9 +121,11 @@ class AggregatesMixin:
             params.append(source)
         if not include_archived:
             wheres.append("i.archived = 0")
+        # Pinned: a wider index covering these columns would be scanned instead, twice as slow.
         sql = (
             "SELECT it.tag_id AS tag_id, COUNT(*) AS n FROM item_tags it "
-            f"JOIN items i ON i.id = it.item_id WHERE {' AND '.join(wheres)} GROUP BY it.tag_id"
+            "JOIN items i INDEXED BY idx_items_id_state ON i.id = it.item_id "
+            f"WHERE {' AND '.join(wheres)} GROUP BY it.tag_id"
         )
         async with conn.execute(sql, params) as cur:
             return {str(r["tag_id"]): int(r["n"]) async for r in cur}
