@@ -57,7 +57,7 @@
         <item quantity="one">Load more (%1$d left)</item>
         <item quantity="other">Load more (%1$d left)</item>
     </plurals>
-    <string name="tasks_truncated_of">Showing %1$d of %2$d open tasks. Load more at the end of the list, or narrow it with a tab or the filter.</string>
+    <string name="tasks_truncated_of">Showing %1$d of %2$d open tasks. Load more above, or narrow the list with a tab or the filter.</string>
     <string name="tasks_filter_placeholder">Filter by title, #tag or project</string>
     <string name="tasks_filter_open">Filter tasks</string>
     <string name="tasks_show_done">Show done</string>

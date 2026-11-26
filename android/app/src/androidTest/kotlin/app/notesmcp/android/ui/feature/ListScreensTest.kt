@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,6 +27,7 @@ import app.notesmcp.android.ui.feature.today.TodayUiEvent
 import app.notesmcp.android.ui.feature.today.TodayUiState
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -202,6 +204,15 @@ class ListScreensTest {
     fun aCutListSaysItsOpenCountIsALowerBound() {
         tasks(tasksContent(listOf(task("a", "A"), task("b", "B"))).copy(truncated = true))
         rule.onNodeWithText("2+ open · 0 done").assertIsDisplayed()
+    }
+
+    @Test
+    fun theCutOffNoticeSitsBelowTheRowsSoFilteringNeverMovesThem() {
+        tasks(tasksContent(listOf(task("a", "A"), task("b", "B"))).copy(truncated = true))
+        val lastRow = rule.onNodeWithText("B").fetchSemanticsNode().boundsInRoot
+        val notice = rule.onNodeWithText("The server sent only part", substring = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(notice.top >= lastRow.bottom)
     }
 
     @Test

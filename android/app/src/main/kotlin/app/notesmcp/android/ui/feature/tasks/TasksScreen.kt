@@ -236,15 +236,6 @@ private fun ContentBody(
                         )
                     }
                 }
-                if (state.truncated) {
-                    item(key = "truncated", contentType = "banner") {
-                        Banner(
-                            message = truncatedText(state.totals),
-                            tone = BannerTone.WARNING,
-                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
-                        )
-                    }
-                }
                 if (state.rows.isEmpty()) {
                     item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
                 }
@@ -252,6 +243,16 @@ private fun ContentBody(
                 if (state.moreLeft > 0 && rowLimit == Int.MAX_VALUE) {
                     item(key = "load-more", contentType = "load-more") {
                         LoadMoreRow(state.moreLeft, state.refreshing) { onEvent(TasksUiEvent.LoadMore) }
+                    }
+                }
+                // At the end of the list, not above it: a filter that ends the cut-off must not move the rows.
+                if (state.truncated) {
+                    item(key = "truncated", contentType = "banner") {
+                        Banner(
+                            message = truncatedText(state.totals),
+                            tone = BannerTone.WARNING,
+                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+                        )
                     }
                 }
                 item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
