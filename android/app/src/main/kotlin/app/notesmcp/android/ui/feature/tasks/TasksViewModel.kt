@@ -62,6 +62,12 @@ class TasksViewModel(
 
     private val typed = MutableStateFlow(query.value.text)
 
+    /**
+     * The server's matches for the current filter text; null without text or when it could not be asked (offline).
+     * Declared before `init`: its collector runs at once on the app's immediate main dispatcher.
+     */
+    private val search = MutableStateFlow<TaskSearchPage?>(null)
+
     /** The filter text as typed, for the box itself; the rows follow it after [FILTER_DEBOUNCE_MS]. */
     val filterText: StateFlow<String> = typed
 
@@ -79,9 +85,6 @@ class TasksViewModel(
             }
         }
     }
-
-    /** The server's matches for the current filter text; null without text or when it could not be asked (offline). */
-    private val search = MutableStateFlow<TaskSearchPage?>(null)
 
     val state: StateFlow<TasksUiState> = combine(
         combine(repository.observe(), repository.observeLimits(), myName, ::TaskList),
