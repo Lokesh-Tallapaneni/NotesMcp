@@ -80,30 +80,57 @@ def _render_link_open(
 ) -> str:
     """An off-site link opens in a new tab and gets neither our window nor our address."""
     token = tokens[idx]
-    if _is_external(str(token.attrGet("href") or "")):
+    href = str(token.attrGet("href") or "")
+    attachment = _attachment_url(href)
+    if attachment is not None:
+        token.attrSet("href", attachment)
+        token.attrSet("class", "file-link")
+        token.attrSet("target", "_blank")
+        token.attrSet("rel", "noopener noreferrer")
+    elif _is_external(href):
         token.attrSet("target", "_blank")
         token.attrSet("rel", "noopener noreferrer")
     return renderer.renderToken(tokens, idx, options, env)
 
 
+_ATTACHMENT_REF = re.compile(r"^attachment:([A-Za-z0-9]{8,40})$")
+_PROXIED = ("http://", "https://")
+
+
+def _attachment_url(ref: str) -> str | None:
+    """``attachment:<id>`` as the URL the attachment's bytes are served from."""
+    match = _ATTACHMENT_REF.match(ref.strip())
+    return f"/api/v1/attachments/{match.group(1)}/file" if match else None
+
+
 def _render_image(
     renderer: RendererHTML, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType
 ) -> str:
-    """Off-site images become a link: the page policy only loads images from this server.
-
-    Decided: remote images stay links and are never proxied, so opening a note never makes this
-    server (or the browser) fetch from a third party; ``tests/web/test_markdown.py`` pins it.
-    """
+    """Images from this server and attachments show as they are; images from other sites go through
+    this server's guarded proxy, so the browser never contacts a third party (the page policy would
+    block it anyway). If the proxy refuses, ds.js swaps the picture for a link to the original."""
     token = tokens[idx]
     src = str(token.attrGet("src") or "")
-    alt = renderer.renderInlineAsText(token.children or [], options, env)
+    attachment = _attachment_url(src)
+    if attachment is not None:
+        token.attrSet("src", attachment)
+        src = attachment
+    token.attrSet("loading", "lazy")
+    if src.lower().startswith(_PROXIED):
+        alt = renderer.renderInlineAsText(token.children or [], options, env)
+        proxied = "/api/v1/media?url=" + quote(src, safe="")
+        return (
+            f'<a class="remote-image" href="{escape(src)}" target="_blank" '
+            f'rel="noopener noreferrer"><img src="{escape(proxied)}" alt="{escape(alt)}" '
+            f'loading="lazy" referrerpolicy="no-referrer"></a>'
+        )
     if _is_external(src):
+        alt = renderer.renderInlineAsText(token.children or [], options, env)
         label = escape(alt or src)
         return (
             f'<a class="ext-image" href="{escape(src)}" target="_blank" '
             f'rel="noopener noreferrer">Image: {label}</a>'
         )
-    token.attrSet("loading", "lazy")
     return renderer.image(tokens, idx, options, env)
 
 

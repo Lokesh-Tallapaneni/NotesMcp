@@ -1,0 +1,159 @@
+"""Remote images are fetched by the server under a strict guard (design: previews in notes)."""
+
+from __future__ import annotations
+
+import asyncio
+
+import httpx
+import pytest
+
+from notesmcp.core.errors import NotFoundError, ValidationError
+from notesmcp.services import remote_media
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+PUBLIC = "93.184.216.34"  # personal-scan: allow
+
+
+@pytest.fixture
+def public_host(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Make example.com resolve to a public address; literals keep going through the real check."""
+    seen: list[str] = []
+    real = remote_media._resolve
+
+    async def resolve(host: str, port: int) -> str:
+        seen.append(host)
+        return PUBLIC if host.endswith("example.com") else await real(host, port)
+
+    monkeypatch.setattr(remote_media, "_resolve", resolve)
+    return seen
+
+
+def _transport(handler):  # type: ignore[no-untyped-def]
+    return httpx.MockTransport(handler)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1/a.png",
+        "http://localhost/a.png",
+        "http://10.1.2.3/a.png",
+        "http://192.168.0.10/a.png",
+        "http://172.16.0.1/a.png",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://0.0.0.0/a.png",
+        "http://[::1]/a.png",
+        "http://[::ffff:127.0.0.1]/a.png",
+        "http://[fe80::1]/a.png",
+        "http://224.0.0.1/a.png",
+    ],
+)
+async def test_internal_addresses_are_refused(url: str) -> None:
+    with pytest.raises(ValidationError):
+        await remote_media.fetch_image(url, transport=_transport(lambda r: httpx.Response(200)))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:///etc/passwd",
+        "ftp://example.com/a.png",
+        "gopher://example.com/",
+        "javascript:alert(1)",
+        "data:image/png;base64,AAAA",
+        "http://user:pw@example.com/a.png",
+        "https:///nohost",
+        "http://example.com/" + "a" * 2100,
+    ],
+)
+async def test_only_plain_http_and_https_addresses_are_fetched(url: str) -> None:
+    with pytest.raises(ValidationError):
+        await remote_media.fetch_image(url, transport=_transport(lambda r: httpx.Response(200)))
+
+
+async def test_a_name_that_resolves_to_a_private_address_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def getaddrinfo(host, port, **kw):  # type: ignore[no-untyped-def]
+        return [(2, 1, 6, "", ("10.0.0.7", port)), (2, 1, 6, "", (PUBLIC, port))]
+
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(loop, "getaddrinfo", getaddrinfo)
+    with pytest.raises(ValidationError):
+        await remote_media.fetch_image(
+            "http://rebind.example.net/a.png", transport=_transport(lambda r: httpx.Response(200))
+        )
+
+
+async def test_a_public_image_is_fetched_over_the_checked_address(public_host: list[str]) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=PNG, headers={"content-type": "text/html"})
+
+    body, kind = await remote_media.fetch_image(
+        "https://img.example.com/cat.png?x=1", transport=_transport(handler)
+    )
+    assert (body, kind) == (PNG, "image/png")  # the type comes from the bytes, not the header
+    assert seen[0].url.host == PUBLIC and seen[0].headers["host"] == "img.example.com"
+    assert "Cookie" not in seen[0].headers and "Authorization" not in seen[0].headers
+
+
+async def test_a_redirect_into_the_internal_network_is_refused(public_host: list[str]) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"location": "http://169.254.169.254/latest/"})
+
+    with pytest.raises(ValidationError):
+        await remote_media.fetch_image("http://a.example.com/x.png", transport=_transport(handler))
+
+
+async def test_a_redirect_to_another_public_image_is_followed(public_host: list[str]) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["host"] == "a.example.com":
+            return httpx.Response(301, headers={"location": "https://b.example.com/y.png"})
+        return httpx.Response(200, content=PNG)
+
+    _, kind = await remote_media.fetch_image(
+        "http://a.example.com/x.png", transport=_transport(handler)
+    )
+    assert kind == "image/png" and "b.example.com" in public_host
+
+
+async def test_a_redirect_loop_stops(public_host: list[str]) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(302, headers={"location": "http://a.example.com/again"})
+
+    with pytest.raises(NotFoundError):
+        await remote_media.fetch_image("http://a.example.com/x.png", transport=_transport(handler))
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"<html><script>alert(1)</script></html>",
+        b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+        b"%PDF-1.4 not an image",
+        b"",
+    ],
+)
+async def test_only_real_raster_images_are_passed_on(
+    public_host: list[str], content: bytes
+) -> None:
+    handler = lambda r: httpx.Response(200, content=content, headers={"content-type": "image/png"})  # noqa: E731
+    with pytest.raises(NotFoundError):
+        await remote_media.fetch_image("http://a.example.com/x.png", transport=_transport(handler))
+
+
+async def test_a_large_image_and_a_missing_one_are_refused(public_host: list[str]) -> None:
+    big = PNG + b"\x00" * remote_media.MAX_IMAGE_BYTES
+    with pytest.raises(NotFoundError):
+        await remote_media.fetch_image(
+            "http://a.example.com/x.png",
+            transport=_transport(lambda r: httpx.Response(200, content=big)),
+        )
+    with pytest.raises(NotFoundError):
+        await remote_media.fetch_image(
+            "http://a.example.com/x.png",
+            transport=_transport(lambda r: httpx.Response(404)),
+        )

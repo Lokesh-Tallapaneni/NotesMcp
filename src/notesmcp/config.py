@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
     # Where uploaded attachments are stored; defaults to a folder beside the database.
     attachments_path: Path | None = None
+    # Show images that notes link to on other sites: this server fetches them (never the browser or
+    # the phone) with a strict guard; off turns them back into plain links.
+    remote_images: bool = True
     postgres_url: str | None = None
     postgres_pool_min: int = 1
     postgres_pool_max: int = 10

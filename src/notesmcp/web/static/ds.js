@@ -851,6 +851,13 @@
      paint of a list, and lists without keys, are plain replacements. */
   NM.ROW_EXIT_MS = 120;
   NM.ROW_ANIM_MAX = 8;
+  /* A picture the server could not fetch (off, unreachable, not an image) becomes a link to the original. */
+  document.addEventListener("error", function (e) {
+    var img = e.target, link = img && img.tagName === "IMG" && img.closest ? img.closest("a.remote-image") : null;
+    if (!link) return;
+    link.className = "ext-image";
+    link.textContent = "Image: " + (img.getAttribute("alt") || link.getAttribute("href"));
+  }, true);
   function rowKey(node) {
     var own = node.getAttribute("data-key") || node.getAttribute("data-id");
     if (own) return own;

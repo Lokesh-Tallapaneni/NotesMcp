@@ -119,11 +119,18 @@ def test_in_app_and_mail_links_stay_in_the_same_tab(body: str) -> None:
     assert "target=" not in render_markdown(body)
 
 
-def test_an_off_site_image_becomes_a_link_because_the_page_policy_blocks_it() -> None:
-    out = render_markdown("![architecture diagram](https://placehold.co/600x200.png)")
-    assert "<img" not in out
-    assert '<a class="ext-image" href="https://placehold.co/600x200.png"' in out
-    assert "Image: architecture diagram</a>" in out
+def test_an_off_site_image_is_shown_through_the_servers_guarded_proxy() -> None:
+    out = render_markdown("![architecture diagram](https://placehold.co/600x200.png?a=1&b=2)")
+    assert 'src="/api/v1/media?url=https%3A%2F%2Fplacehold.co%2F600x200.png%3Fa%3D1%26b%3D2"' in out
+    assert 'alt="architecture diagram"' in out and 'referrerpolicy="no-referrer"' in out
+    # the picture links to the original, which opens in a new tab with no referrer
+    assert '<a class="remote-image" href="https://placehold.co/600x200.png?a=1&amp;b=2"' in out
+    assert 'rel="noopener noreferrer"' in out
+
+
+def test_a_protocol_relative_image_stays_a_link() -> None:
+    out = render_markdown("![y](//cdn.example.test/b.png)")
+    assert "<img" not in out and 'class="ext-image"' in out and "Image: y</a>" in out
 
 
 def test_an_inline_image_still_shows_and_loads_lazily() -> None:
@@ -226,13 +233,31 @@ def test_an_unmatched_wiki_link_is_styled_as_the_element_the_renderer_draws() ->
     assert rule and "dashed" in rule.group(1) and "var(--wait)" in rule.group(1)
 
 
-def test_remote_images_are_never_proxied_and_the_page_policy_allows_none() -> None:
-    """Decision: notes link to remote images; the server neither fetches nor proxies them."""
+def test_the_page_policy_still_loads_images_only_from_this_server() -> None:
+    """Remote pictures reach the page through /api/v1/media, so the policy needs no third party."""
     from pathlib import Path
 
     app = (Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "app.py").read_text(
         encoding="utf-8"
     )
     assert "\"img-src 'self' data:\"" in app
-    out = render_markdown("![x](http://example.test/a.png) ![y](//cdn.example.test/b.png)")
-    assert "<img" not in out and out.count('class="ext-image"') == 2
+
+
+def test_an_attachment_can_be_embedded_and_linked_by_id() -> None:
+    out = render_markdown(
+        "![shot](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12) "
+        "[spec](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12)"
+    )
+    assert 'src="/api/v1/attachments/01ABCDEFGHJKMNPQRSTVWXYZ12/file"' in out
+    assert (
+        'class="file-link"' in out
+        and 'href="/api/v1/attachments/01ABCDEFGHJKMNPQRSTVWXYZ12/file"' in out
+    )
+
+
+@pytest.mark.parametrize(
+    "ref", ["attachment:../../etc/passwd", "attachment:a b", "attachment:x", "attachment:%2e%2e"]
+)
+def test_a_malformed_attachment_reference_is_never_rewritten(ref: str) -> None:
+    out = render_markdown(f"![x]({ref}) [y]({ref})")
+    assert "/api/v1/attachments/" not in out
