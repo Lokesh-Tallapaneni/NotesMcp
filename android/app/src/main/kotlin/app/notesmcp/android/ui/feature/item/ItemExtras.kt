@@ -53,6 +53,8 @@ class ItemExtras(
     val onAddComment: () -> Unit,
     /** The item's project by full path ("Payments / Ledger"), when the project list is saved. */
     val projectPath: String? = null,
+    /** Sets (or with null clears) the assignee; null when the item takes none here (a note, archived, synced). */
+    val onAssign: ((String?) -> Unit)? = null,
     val files: AttachmentEdits
 ) {
     val canEdit: Boolean get() = checklist.available

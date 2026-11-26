@@ -93,7 +93,9 @@ fun TasksRoute(
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     WhileVisible(views) { views.keepFresh() }
     val saved = (viewsState as? ResourceState.Content)?.value.orEmpty()
-    val sheet = (state as? TasksUiState.Content)?.let { TaskViewSheetState(it.query, saved, catalogState) }
+    val sheet = (state as? TasksUiState.Content)?.let {
+        TaskViewSheetState(it.query, saved, catalogState, it.mineAvailable)
+    }
     TasksScreen(
         state,
         viewModel::onEvent,

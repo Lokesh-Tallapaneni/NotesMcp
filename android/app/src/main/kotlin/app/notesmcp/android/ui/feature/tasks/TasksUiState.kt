@@ -35,7 +35,9 @@ sealed interface TasksUiState {
         /** The server left some tasks out of the list; the done total still counts them all. */
         val truncated: Boolean = false,
         /** Open tasks not listed yet that "Load more" can read (paging servers); 0 hides the row. */
-        val moreLeft: Int = 0
+        val moreLeft: Int = 0,
+        /** "Assigned to me" can match something: a name is set in Settings, or a source marks tasks as mine. */
+        val mineAvailable: Boolean = true
     ) : TasksUiState
 }
 

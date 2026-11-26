@@ -29,6 +29,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.notesmcp.android.R
+import app.notesmcp.android.core.connectivity.ConnectionState
+import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.repository.Resource
 import app.notesmcp.android.data.repository.asResource
@@ -64,6 +66,7 @@ import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.LocalOpenSearch
 import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.LocalRecentAssignees
 import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.LocalSwipeConfig
@@ -102,6 +105,7 @@ import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
 import app.notesmcp.android.ui.feature.search.SearchRoute
 import app.notesmcp.android.ui.feature.search.SearchViewModel
 import app.notesmcp.android.ui.feature.settings.LocalSettingsViewModel
+import app.notesmcp.android.ui.feature.settings.MyName
 import app.notesmcp.android.ui.feature.settings.SettingsRoute
 import app.notesmcp.android.ui.feature.settings.SettingsViewModel
 import app.notesmcp.android.ui.feature.tasks.TasksRoute
@@ -235,6 +239,7 @@ private fun Shell(
 
     val openQuickAdd: (() -> Unit)? = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
     val savedNotes = rememberNotes(container)
+    val recentAssignees = rememberAssignees(container)
     val recentProjects by container.settings.recentProjects.collectAsStateWithLifecycle()
     val swipeStart by container.settings.swipeStart.collectAsStateWithLifecycle()
     val swipeEnd by container.settings.swipeEnd.collectAsStateWithLifecycle()
@@ -251,6 +256,7 @@ private fun Shell(
                 select(Destination.SEARCH)
             }
         },
+        LocalRecentAssignees provides recentAssignees,
         LocalRecentProjects provides RecentProjects(recentProjects) { id ->
             container.settings.setRecentProjects(RecentSearches.add(container.settings.recentProjects.value, id))
         }
@@ -336,6 +342,18 @@ private fun QuickAdd(
 private const val MAX_SHARED_TEXT = 2000
 
 /** The saved project list, for paths and pickers on pages that show one project or item. */
+@Composable
+private fun rememberAssignees(container: AppContainer): List<String> {
+    val people = container.people
+    val recent by remember(people) { people.recent() }.observe().collectAsStateWithLifecycle(initialValue = null)
+    // My name and recent names are read once per session; Tasks and Settings follow the saved copies.
+    LaunchedEffect(people) {
+        people.me().refresh()
+        people.recent().refresh()
+    }
+    return recent?.value.orEmpty()
+}
+
 @Composable
 private fun rememberNotes(container: AppContainer): List<NoteSummary> {
     val resource = remember(container) { container.readRepository.notes() }
@@ -492,7 +510,25 @@ private fun TopLevelScreen(
                 key = "local-settings",
                 factory = container.localSettingsFactory(LocalContext.current)
             )
-            SettingsRoute(vm, local, onOpenQueue = { onOpen(DetailRoute.Queue) })
+            val me by remember(container) { container.people.me() }.observe().collectAsStateWithLifecycle(null)
+            val link by container.connectivityMonitor.state.collectAsStateWithLifecycle()
+            val online = link == ConnectionState.ONLINE
+            val writable = online && account.canWrite
+            val save: suspend (String) -> AppResult<Unit> = { name -> container.people.saveMyName(name) }
+            SettingsRoute(
+                vm,
+                local,
+                onOpenQueue = { onOpen(DetailRoute.Queue) },
+                myName = MyName(
+                    me?.value.orEmpty(),
+                    save.takeIf { writable },
+                    unavailable = when {
+                        writable -> null
+                        !online -> R.string.error_needs_connection
+                        else -> R.string.error_view_only_key
+                    }
+                )
+            )
         }
         Destination.SEARCH -> {
             val vm: SearchViewModel = viewModel(key = "search:$scope", factory = container.searchScreenFactory())

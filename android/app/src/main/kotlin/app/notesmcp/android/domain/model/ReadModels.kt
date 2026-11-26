@@ -79,7 +79,9 @@ data class ItemDetail(
      * The body read into blocks once, where the detail is built (off the main thread), so the item page can draw a
      * large body block by block instead of parsing and composing all of it in one frame.
      */
-    val blocks: List<MarkdownBlock> = Markdown.blocks(body)
+    val blocks: List<MarkdownBlock> = Markdown.blocks(body),
+    /** Local free text or the synced source's name; null when nobody. */
+    val assignee: String? = null
 )
 
 data class ProjectSummary(

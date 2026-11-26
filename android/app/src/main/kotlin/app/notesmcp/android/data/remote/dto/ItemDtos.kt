@@ -23,7 +23,9 @@ data class ItemDto(
     val archived: Boolean = false,
     val source: String = "local",
     @SerialName("parent_id") val parentId: String? = null,
-    @SerialName("body_truncated") val bodyTruncated: Boolean = false
+    @SerialName("body_truncated") val bodyTruncated: Boolean = false,
+    /** Local free text, or the synced source's assignee name; newer servers. */
+    val assignee: String? = null
 )
 
 /** One page of items. [nextCursor] drives paging; [hasMore] says whether to ask again. */
@@ -54,7 +56,9 @@ data class TaskRowDto(
     @SerialName("holds_up") val holdsUp: Int = 0,
     val tags: List<String> = emptyList(),
     val priority: String? = null,
-    @SerialName("updated_at") val updatedAt: String = ""
+    @SerialName("updated_at") val updatedAt: String = "",
+    /** The local assignee (synced rows say only [assignedToMe]); newer servers. */
+    val assignee: String? = null
 )
 
 @Serializable

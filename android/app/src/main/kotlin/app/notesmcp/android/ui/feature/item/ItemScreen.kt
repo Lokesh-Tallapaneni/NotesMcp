@@ -37,6 +37,7 @@ import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RelatedItem
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.project.ProjectTree
+import app.notesmcp.android.ui.common.AssigneeDialog
 import app.notesmcp.android.ui.common.Checklist
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
@@ -136,6 +137,9 @@ fun ItemRoute(
         ),
         onAddComment = { sheet = ItemSheet.COMMENT },
         projectPath = ProjectTree.pathOf(detail?.projectId, projectList),
+        // Free text on local tasks, as on the web; a synced assignee is shown but changed in its source.
+        onAssign = { name: String? -> actions.onEvent(ItemActionsEvent.Run(ItemAction.SetAssignee(name))) }
+            .takeIf { detail != null && detail.isTask && detail.source == "local" && !detail.archived },
         files = AttachmentEdits(
             list = (attachmentState as? ResourceState.Content)?.value.orEmpty(),
             onAttach = { picker.launch("*/*") },
@@ -184,7 +188,7 @@ fun LazyListScope.itemContent(
         if (detail.bodyTruncated) item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
     }
     item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }
-    item(key = "details", contentType = "details") { Details(detail, onOpenProject, extras.projectPath) }
+    item(key = "details", contentType = "details") { Details(detail, onOpenProject, extras.projectPath, extras) }
     tagChips(detail, extras)
     progressRow(detail)
     related("children", R.string.item_subtasks, detail.children, onOpenItem)
@@ -264,8 +268,9 @@ private fun statusText(detail: ItemDetail): String = when {
 }
 
 @Composable
-private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, projectPath: String?) {
+private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, projectPath: String?, extras: ItemExtras) {
     Column {
+        if (detail.isTask) AssigneeRow(detail.assignee, extras)
         detail.projectName?.let { name ->
             val id = detail.projectId
             if (id != null) {
@@ -283,6 +288,29 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, project
         FieldRow(stringResource(R.string.item_created), dateTime(detail.createdAt))
         FieldRow(stringResource(R.string.item_updated), dateTime(detail.updatedAt))
         if (detail.externalUrl.isNotBlank()) FieldRow(stringResource(R.string.item_external), detail.externalUrl)
+    }
+}
+
+/** Who the task is assigned to; "Change" opens the free-text dialog where the item takes an assignee here. */
+@Composable
+private fun AssigneeRow(assignee: String?, extras: ItemExtras) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    FieldRow(stringResource(R.string.item_assignee), assignee ?: stringResource(R.string.item_assignee_nobody))
+    val assign = extras.onAssign ?: return
+    Guarded(extras.canEdit, extras.checklist.onExplain) {
+        AppButton(
+            stringResource(R.string.item_assignee_change),
+            { editing = true },
+            Modifier.padding(horizontal = Spacing.sm),
+            style = ButtonStyle.LINK,
+            enabled = extras.canEdit
+        )
+    }
+    if (editing) {
+        AssigneeDialog(stringResource(R.string.item_assignee_title), assignee, { name ->
+            editing = false
+            assign(name)
+        }, { editing = false })
     }
 }
 

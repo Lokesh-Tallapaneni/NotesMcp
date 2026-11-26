@@ -153,4 +153,17 @@ class TaskFiltersTest {
         assertEquals(4, TaskFilters.tabCounts(tasks, today, limits = limits)[TaskTab.ALL_OPEN])
         assertEquals(4, TaskFilters.totals(tasks, limits).open)
     }
+
+    @Test
+    fun `mine is what a source marks as mine or a local task under my name, in any case`() {
+        val local = tasks.first().copy(assignedToMe = false, assignee = " Sam Lee ")
+        val synced = tasks.first().copy(id = "s", assignedToMe = true, assignee = null)
+        val other = tasks.first().copy(id = "o", assignedToMe = false, assignee = "Priya")
+        assertEquals(true, local.isMine("sam lee"))
+        assertEquals(false, local.isMine(""))
+        assertEquals(true, synced.isMine(null))
+        assertEquals(false, other.isMine("Sam Lee"))
+        val shown = TaskFilters.apply(listOf(local, synced, other), TaskQuery(mine = true), today, myName = "Sam Lee")
+        assertEquals(listOf(local.id, "s"), shown.map { it.id })
+    }
 }

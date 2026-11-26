@@ -37,9 +37,14 @@ fun AppContainer.todayFactory(): ViewModelProvider.Factory = viewModelFactory {
 
 fun AppContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
-        TasksViewModel(taskRepository, syncScheduler, clock, serverTimezone = {
-            sessionRepository.account.value?.serverTimezone
-        }, savedState = createSavedStateHandle())
+        TasksViewModel(
+            taskRepository,
+            syncScheduler,
+            clock,
+            serverTimezone = { sessionRepository.account.value?.serverTimezone },
+            savedState = createSavedStateHandle(),
+            myName = people.me().observe().map { it?.value.orEmpty() }
+        )
     }
 }
 

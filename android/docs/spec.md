@@ -458,6 +458,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: `inbox/changes`, `today/view`, `nav/counts`. Offline: read-only.
 
 ### 9.3 Tasks
+- Rows show a local assignee as "@Sam" after the project. **Assigned to me** matches what a source marks as mine or a local task assigned to *Your name* (Settings; trimmed, any case), as on the web; with no name and nothing marked mine it is disabled with "Set your name in Settings to filter your own tasks". Selection mode has **Assign** (one name for every selected task, or Unassign).
 - **Paging** (servers with `total`/`next_offset`): the list reads the first 2,000 open tasks; a "Load more (N left)" row at the end reads 1,000 more, and later refreshes in the same session keep everything loaded. The header and tabs always show the server's full counts.
 - Header with title, "N open · N done".
 - Tabs: All open, Overdue, Due today, Waiting, No due date, each with a count; plus **saved views** as extra tabs.
@@ -479,6 +480,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: `find-items?is_task=false&compact=true…` (7.2), `pins`, full body from `items/{id}/view`. **Gap:** list rows have `tag_ids` but no tag names (0.7), so tags show on a note row only after that note has been opened once (its `tag_names` are then cached). Proposed server fix in 12.4.
 
 ### 9.5 Item page
+- **Assignee** (tasks): shown as a field ("Nobody" when unset). Local tasks have **Change assignee**: free text up to 100 characters with recent names (`queries/assignees`) and Unassign; synced tasks show their source's assignee read-only. Needs a connection and a write key (the standard message otherwise).
 - **Attachments** (DECISIONS 64): tapping a file opens the viewer. Images can be pinched and panned (downsampled to 2,048 px, EXIF-rotated); PDFs show page by page; text, code, CSV and JSON show the first 256 KB; markdown renders safely; HTML and SVG are shown as text, never rendered; other files get a card. Every file has Open with and Share. Downloads show progress, failures offer Try again, files over 5 MB are refused with the limit named, and offline only cached copies open. Remove asks first and names the file.
 - The **More** sheet (plan C6) has left-aligned rows with icons in three groups: **Edit** (Edit, Add a link, Add a dependency), **Organise** (Move to a project, Add a tag, Pin, Priority) and **Schedule** (Change due date, Plan for today / this evening / tomorrow, Remove the plan, Repeat). The **Due** sheet keeps its presets and adds **Pick a date**: a field that takes the quick-add date words (fri, tomorrow, next week, an ISO date; `PickDate`), shows the day it means ("Due Fri 27 Nov") and says so when it does not understand. Month names ("dec 4") are not understood yet because the shared quick-add parser does not read them.
 - Header names what the item is: its project, else "Task" or "Note" (plan A12). "Open project" is drawn as a link. Tags are chips; with a write key each has an x and a tap removes the tag (TalkBack: "Remove tag #x"). History lines are 12 sp in the secondary ink.
@@ -543,6 +545,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Floating + button opens a bottom sheet: title, optional notes, Task / Note switch, project, "Recognised 3 things" chips for dates, `#tags` and `!priority` that can be undone with a tap. **Works offline** (queued). Opened also by the share sheet and the app shortcut.
 
 ### 9.18 Settings
+- **Your name** (`settings/me`): the name local tasks are assigned to for Assigned to me; saved on the server (shared with the web), read once per session and kept for offline use.
 - Choices are left-aligned rows with the current value and a chevron ("Swipe right   Complete  >", "Waiting to send   2  >"), the whole row a 48 dp target (`ValueRow`, plan B3). Sign out is the last thing in the scrolling page, never pinned over it.
 - **Account:** server URL, key prefix and label, scope, kind (person / agent / "not reported"), server time zone, connection state, Sign out, Change server. Scope and kind come from 5.1 steps 3–4.
 - **Sync:** last sync times, "Waiting to send (N)" queue screen, Refresh now, Clear saved data.

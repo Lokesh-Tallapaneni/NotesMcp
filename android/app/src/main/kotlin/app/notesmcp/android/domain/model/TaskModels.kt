@@ -39,8 +39,16 @@ data class TaskSummary(
     val waitingOn: Int,
     val holdsUp: Int,
     val pending: Boolean,
-    val assignedToMe: Boolean = false
-)
+    val assignedToMe: Boolean = false,
+    /** Who a local task is assigned to (free text); null when nobody or a synced task. */
+    val assignee: String? = null
+) {
+    /** Mine: what a source marks as mine, or a local task under [myName] (trimmed, any case), as on the web. */
+    fun isMine(myName: String?): Boolean {
+        val me = myName?.trim().orEmpty()
+        return assignedToMe || (me.isNotEmpty() && assignee?.trim()?.equals(me, ignoreCase = true) == true)
+    }
+}
 
 /** The groups of the Today screen, in server order. */
 data class TodayContent(

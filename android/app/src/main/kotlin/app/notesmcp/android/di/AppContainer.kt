@@ -32,6 +32,7 @@ import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.FileApi
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.PeopleApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.RateGate
 import app.notesmcp.android.data.remote.createHttpClient
@@ -52,6 +53,7 @@ import app.notesmcp.android.data.repository.DefaultTaskRepository
 import app.notesmcp.android.data.repository.DefaultTodayRepository
 import app.notesmcp.android.data.repository.ItemEditor
 import app.notesmcp.android.data.repository.LocalDataWiper
+import app.notesmcp.android.data.repository.PeopleRepository
 import app.notesmcp.android.data.repository.ReadRepository
 import app.notesmcp.android.data.repository.SearchRepository
 import app.notesmcp.android.data.repository.SessionConnection
@@ -112,6 +114,12 @@ class AppContainer(context: Context) {
     private val notesApi: NotesApi by lazy { NotesApi(apiClient) }
 
     private val projectsApi: ProjectsApi by lazy { ProjectsApi(apiClient) }
+
+    private val peopleApi: PeopleApi by lazy { PeopleApi(apiClient) }
+
+    val people: PeopleRepository by lazy {
+        PeopleRepository(peopleApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)
+    }
 
     val connectivity: DefaultConnectivityMonitor = DefaultConnectivityMonitor(
         scope = appScope,
@@ -237,6 +245,7 @@ class AppContainer(context: Context) {
     val itemEditor: ItemEditor by lazy {
         DefaultItemEditor(
             api = notesApi,
+            people = peopleApi,
             canWrite = { sessionRepository.account.value?.canWrite == true },
             isOnline = { connectivity.isOnline },
             afterWrite = { id, action -> refreshAfterEdit(id, action) },

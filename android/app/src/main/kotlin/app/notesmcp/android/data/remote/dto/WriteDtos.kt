@@ -137,3 +137,15 @@ data class UnarchivedProjectDto(
     val name: String,
     @SerialName("moved_to_root") val movedToRoot: Boolean = false
 )
+
+/** `items/{id}/assignee`: a name, or null (left out of the body) to clear. */
+@Serializable
+data class AssigneeRequestDto(val assignee: String?)
+
+/** `settings/me`: the name local tasks are assigned to for "Assigned to me". */
+@Serializable
+data class MeDto(val name: String = "")
+
+/** `queries/assignees`: recent local assignee names, newest first. */
+@Serializable
+data class AssigneesDto(val assignees: List<String> = emptyList())

@@ -20,6 +20,7 @@ import app.notesmcp.android.domain.task.TaskGroup
 import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
@@ -32,7 +33,12 @@ import app.notesmcp.android.ui.feature.projects.CatalogEvent
 import app.notesmcp.android.ui.feature.projects.CatalogUiState
 
 /** What the "Filter and display" sheet reads and changes: the current choices and the saved views. */
-class TaskViewSheetState(val query: TaskQuery, val views: List<SavedView>, val catalog: CatalogUiState)
+class TaskViewSheetState(
+    val query: TaskQuery,
+    val views: List<SavedView>,
+    val catalog: CatalogUiState,
+    val mineAvailable: Boolean = true
+)
 
 /** Group by, Order, and the views saved on the server (spec 9.3). Drawn by the screen, outside the list. */
 @Composable
@@ -51,7 +57,9 @@ fun TaskViewSheet(
         })
         SwitchRow(stringResource(R.string.tasks_assigned_to_me), state.query.mine, {
             onEvent(TasksUiEvent.MineChanged(it))
-        })
+        }, enabled = state.mineAvailable || state.query.mine)
+        // Nothing can match until a name is set (or a source marks tasks as mine): say where, as the web does.
+        if (!state.mineAvailable) MutedText(stringResource(R.string.tasks_mine_needs_name))
         ChipRow(stringResource(R.string.tasks_group_by)) {
             TaskGroup.entries.forEach { group ->
                 Chip(

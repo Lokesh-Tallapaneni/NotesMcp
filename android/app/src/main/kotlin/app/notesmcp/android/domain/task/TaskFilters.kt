@@ -59,12 +59,18 @@ object TaskFilters {
      * Tasks for [query]. Done tasks follow the open ones, and only appear on All open with Show done on. Due days are
      * read in [zone], the server's, like [today].
      */
-    fun apply(tasks: List<TaskSummary>, query: TaskQuery, today: LocalDate, zone: ZoneId? = null): List<TaskSummary> {
+    fun apply(
+        tasks: List<TaskSummary>,
+        query: TaskQuery,
+        today: LocalDate,
+        zone: ZoneId? = null,
+        myName: String? = null
+    ): List<TaskSummary> {
         val tokens = tokensOf(query.text)
         val matching = tasks.filter {
             inTab(it, query.tab, today, query.showDone, zone) &&
                 matches(it, tokens) &&
-                (!query.mine || it.assignedToMe)
+                (!query.mine || it.isMine(myName))
         }
         return ordered(matching, query.order, zone).sortedBy { it.done }
     }

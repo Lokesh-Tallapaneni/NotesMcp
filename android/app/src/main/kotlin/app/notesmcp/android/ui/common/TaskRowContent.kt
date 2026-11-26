@@ -53,6 +53,8 @@ fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TA
     val due = dueText()
     val parts = buildList {
         projectName?.let(::add)
+        // "@Sam", as on the web, so the person reads apart from tags ("#") and the project.
+        assignee?.let { add("@$it") }
         if (waitingOn > 0) add(stringResource(R.string.row_waits_on, waitingOn))
         if (holdsUp > 0) add(stringResource(R.string.row_holds_up, holdsUp))
         priority?.let { add(stringResource(it.rowLabelRes())) }

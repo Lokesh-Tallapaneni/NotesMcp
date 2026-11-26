@@ -26,6 +26,7 @@ import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.edit.inverse
 import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.ui.common.AssigneeDialog
 import app.notesmcp.android.ui.common.CompleteHaptic
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.LocalServerZone
@@ -55,7 +56,7 @@ fun ClearSelectionWhenRowsChange(key: Any?, onEvent: (BatchEvent) -> Unit) {
 }
 
 /** Which batch sheet is open; drawn by the screen, outside the scrolling list. */
-enum class BatchSheet { NONE, SNOOZE, PRIORITY }
+enum class BatchSheet { NONE, SNOOZE, PRIORITY, ASSIGN }
 
 /**
  * The screen header while rows are selected: [header] keeps its place (drawn invisible, so the list does not move)
@@ -134,6 +135,11 @@ fun BatchBar(
                     onOpenSheet(BatchSheet.PRIORITY)
                 }, enabled = available)
             }
+            Guarded(available, explain) {
+                AppButton(stringResource(R.string.batch_assign), {
+                    onOpenSheet(BatchSheet.ASSIGN)
+                }, enabled = available)
+            }
             AppButton(
                 stringResource(R.string.action_cancel),
                 { onEvent(BatchEvent.ClearSelection) },
@@ -161,6 +167,9 @@ fun BatchSheets(sheet: BatchSheet, clock: ClockContext, close: () -> Unit, onEve
                 fillWidth = true
             )
         }
+    }
+    if (sheet == BatchSheet.ASSIGN) {
+        AssigneeDialog(stringResource(R.string.batch_assign_title), null, { run(ItemAction.SetAssignee(it)) }, close)
     }
     BottomSheet(visible = sheet == BatchSheet.PRIORITY, onDismiss = close) {
         AppText(stringResource(R.string.batch_priority), style = AppTheme.type.dialogTitle)

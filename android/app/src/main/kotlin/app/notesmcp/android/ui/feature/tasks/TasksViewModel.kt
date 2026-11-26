@@ -23,11 +23,13 @@ import app.notesmcp.android.ui.common.inlineNoticeOrNull
 import app.notesmcp.android.ui.common.minuteTicker
 import java.time.Instant
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,7 +45,9 @@ class TasksViewModel(
     private val scheduler: SyncScheduler,
     private val clock: AppClock,
     private val serverTimezone: () -> String?,
-    private val savedState: SavedStateHandle = SavedStateHandle()
+    private val savedState: SavedStateHandle = SavedStateHandle(),
+    /** The name set in Settings: local tasks under it count as mine. */
+    myName: Flow<String> = flowOf("")
 ) : ViewModel() {
     private val refresh = MutableStateFlow(RefreshState())
 
@@ -65,7 +69,7 @@ class TasksViewModel(
     }
 
     val state: StateFlow<TasksUiState> = combine(
-        combine(repository.observe(), repository.observeLimits(), ::TaskList),
+        combine(repository.observe(), repository.observeLimits(), myName, ::TaskList),
         repository.lastUpdated(),
         refresh,
         query,
@@ -119,7 +123,7 @@ class TasksViewModel(
         val timezone = serverTimezone()
         val today = ServerDay.today(now, timezone)
         val zone = ServerDay.zoneOf(timezone)
-        val rows = TaskFilters.apply(tasks, currentQuery, today, zone)
+        val rows = TaskFilters.apply(tasks, currentQuery, today, zone, list.myName)
         return TasksUiState.Content(
             totals = TaskFilters.totals(tasks, list.limits),
             tabs = TaskFilters.tabCounts(tasks, today, zone, list.limits).map { (tab, count) -> TabCount(tab, count) },
@@ -131,7 +135,8 @@ class TasksViewModel(
             refreshing = refreshState.refreshing,
             refreshError = refreshState.error?.inlineNoticeOrNull(),
             truncated = list.limits?.truncated == true,
-            moreLeft = moreLeft(tasks, list.limits)
+            moreLeft = moreLeft(tasks, list.limits),
+            mineAvailable = list.myName.isNotBlank() || tasks.any { it.assignedToMe }
         )
     }
 }
@@ -143,7 +148,7 @@ internal fun moreLeft(tasks: List<TaskSummary>, limits: TaskListLimits?): Int {
     return (total - tasks.count { !it.done && !it.pending }).coerceAtLeast(0)
 }
 
-private data class TaskList(val tasks: List<TaskSummary>, val limits: TaskListLimits?)
+private data class TaskList(val tasks: List<TaskSummary>, val limits: TaskListLimits?, val myName: String = "")
 
 private const val SAVED_TAB = "tasks.tab"
 private const val SAVED_TEXT = "tasks.text"

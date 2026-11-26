@@ -133,7 +133,8 @@ fun ItemViewDto.toDetail(): ItemDetail = ItemDetail(
     progress = relationships?.takeIf { it.progressTotal > 0 }
         ?.let { Progress(it.progressDone, it.progressTotal, it.progressOverdue) },
     links = links.outgoing.map { it.toLink() },
-    backlinks = links.incoming.map { it.toLink() }
+    backlinks = links.incoming.map { it.toLink() },
+    assignee = item.assignee?.trim()?.ifBlank { null }
 )
 
 fun ProjectListDto.toSummaries(): List<ProjectSummary> =

@@ -76,6 +76,14 @@ class ApiClient(
         Request.Builder().url(url(base, path, emptyMap())).patch(bodyJson.toRequestBody(JSON_MEDIA)).auth(true).build()
     }
 
+    suspend fun <T> put(
+        path: String,
+        bodyJson: String,
+        strategy: DeserializationStrategy<T>
+    ): AppResult<T> = execute(strategy) { base ->
+        Request.Builder().url(url(base, path, emptyMap())).put(bodyJson.toRequestBody(JSON_MEDIA)).auth(true).build()
+    }
+
     suspend fun <T> delete(path: String, strategy: DeserializationStrategy<T>): AppResult<T> =
         execute(strategy) { base -> Request.Builder().url(url(base, path, emptyMap())).delete().auth(true).build() }
 
