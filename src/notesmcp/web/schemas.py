@@ -490,6 +490,7 @@ class LastChangeResponse(BaseModel):
     """Who last changed an item, how, and when (from the change log)."""
 
     actor: str
+    actor_kind: str = "person"
     op: str
     at: str
 

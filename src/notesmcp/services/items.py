@@ -12,6 +12,7 @@ from notesmcp.services._shared import (
     task_status,
 )
 from notesmcp.services.changes import latest_changes
+from notesmcp.services.inbox import actor_kind
 from notesmcp.services.types import WriteService
 
 
@@ -102,6 +103,7 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         if latest:
             out["last_changed"] = {
                 "actor": latest["actor_label"],
+                "actor_kind": actor_kind(latest),
                 "op": latest["op"],
                 "at": latest["at"],
             }

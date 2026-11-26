@@ -67,3 +67,20 @@ def test_the_server_itself_is_system(setup) -> None:
     item = asyncio.run(svc.add_item(title="Made in process", is_task=True))
     history = client.get(f"/api/v1/items/{item.id}/history", headers=H).json()["changes"]
     assert [c["actor_kind"] for c in history] == ["system"]
+
+
+@pytest.mark.parametrize("who", ["person", "agent"])
+def test_the_item_page_says_what_kind_of_actor_changed_it_last(setup, who: str) -> None:
+    client, _svc, tokens = setup
+    item_id = _write(client, tokens[who], "Last change")
+    for path in (f"/api/v1/items/{item_id}", f"/api/v1/items/{item_id}/view"):
+        assert client.get(path, headers=H).json()["last_changed"]["actor_kind"] == who
+
+
+def test_the_item_page_labels_a_person_as_you_not_by_key_name() -> None:
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[2] / "src/notesmcp/web/static/item.js").read_text(
+        "utf-8"
+    )
+    assert '{ person: "you", system: "NotesMCP" }[v.last_changed.actor_kind]' in js

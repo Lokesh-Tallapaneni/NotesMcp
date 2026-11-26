@@ -89,7 +89,10 @@ async def get_item(
     latest = (await latest_changes(svc, [str(view.item.id)])).get(str(view.item.id))
     if latest is not None:
         last_changed = LastChangeResponse(
-            actor=str(latest["actor_label"]), op=str(latest["op"]), at=str(latest["at"])
+            actor=str(latest["actor_label"]),
+            actor_kind=actor_kind(latest),
+            op=str(latest["op"]),
+            at=str(latest["at"]),
         )
     return ItemDetailResponse(
         last_changed=last_changed,
