@@ -336,6 +336,16 @@
     <string name="insights_by_project">Open work by project</string>
     <string name="insights_project_counts">%1$d open · %2$d done</string>
     <string name="map_title">Map</string>
+    <plurals name="map_clusters_note">
+        <item quantity="one">%1$d task with dependencies, by project. Open one to see its map.</item>
+        <item quantity="other">%1$d tasks with dependencies, by project. Open one to see its map.</item>
+    </plurals>
+    <plurals name="map_cluster_items">
+        <item quantity="one">%1$d task</item>
+        <item quantity="other">%1$d tasks</item>
+    </plurals>
+    <string name="map_cluster_blocked">%1$d blocked</string>
+    <string name="map_cluster_overdue">%1$d overdue</string>
     <string name="map_empty">No task is waiting on another.</string>
     <string name="map_empty_body">The map shows tasks that hold others up. Open a task, then More and Add a dependency, to make one wait on another.</string>
     <string name="map_holds_up">holds up %1$d</string>

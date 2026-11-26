@@ -92,6 +92,7 @@ import app.notesmcp.android.ui.feature.lists.AgentsRoute
 import app.notesmcp.android.ui.feature.lists.ArchiveRoute
 import app.notesmcp.android.ui.feature.lists.SourcesRoute
 import app.notesmcp.android.ui.feature.lists.TagsRoute
+import app.notesmcp.android.ui.feature.map.MapClusterRoute
 import app.notesmcp.android.ui.feature.map.MapRoute
 import app.notesmcp.android.ui.feature.map.TreeRoute
 import app.notesmcp.android.ui.feature.notes.NotesRoute
@@ -453,6 +454,12 @@ private fun DetailScreen(
                 onBack
             )
         }
+        is DetailRoute.MapCluster -> MapClusterRoute(
+            resourceModel("map:${route.projectId}", scope, container, container.maps.cluster(route.projectId)),
+            route.title,
+            onOpen = { onOpen(DetailRoute.Item(it)) },
+            onBack = onBack
+        )
         is DetailRoute.Project -> ProjectRoute(
             catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
             projects = rememberProjects(container),
@@ -567,7 +574,11 @@ private fun TopLevelScreen(
             archived = resourceModel("projects-archived", scope, container, reads.archivedProjects())
         )
         Destination.TREE -> TreeRoute(resourceModel("tree", scope, container, reads.graph()), openItem)
-        Destination.MAP -> MapRoute(resourceModel("map", scope, container, reads.graph()), openItem)
+        Destination.MAP -> MapRoute(
+            resourceModel("map", scope, container, container.maps.overview()),
+            openItem,
+            onOpenCluster = { onOpen(DetailRoute.MapCluster(it.projectId, it.path)) }
+        )
         Destination.INSIGHTS -> InsightsRoute(resourceModel("insights", scope, container, reads.insights()))
         Destination.TAGS -> TagsRoute(
             viewModel = resourceModel("tags", scope, container, reads.tags()),

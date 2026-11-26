@@ -163,7 +163,29 @@ data class GraphNodeDto(
 )
 
 @Serializable
-data class GraphDto(val nodes: List<GraphNodeDto> = emptyList(), val blocks: List<List<String>> = emptyList())
+data class GraphDto(
+    val nodes: List<GraphNodeDto> = emptyList(),
+    val blocks: List<List<String>> = emptyList(),
+    /** `map` or `clusters` from servers with map views; null from older servers (the full graph). */
+    val view: String? = null,
+    /** Map items in scope (map views). */
+    val total: Int = 0,
+    /** Above this many map items the server suggests clusters instead of one board. */
+    val threshold: Int = 0,
+    val clusters: List<MapClusterDto> = emptyList()
+)
+
+/** One project's share of the map, for graphs too large to list at once. */
+@Serializable
+data class MapClusterDto(
+    @SerialName("project_id") val projectId: String? = null,
+    val name: String = "",
+    val path: String = "",
+    val nodes: Int = 0,
+    val open: Int = 0,
+    val blocked: Int = 0,
+    val overdue: Int = 0
+)
 
 @Serializable
 data class SourceStatsDto(

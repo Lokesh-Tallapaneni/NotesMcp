@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.navigation
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,5 +34,13 @@ class AddButtonTest {
     @Test
     fun `a project page keeps it even over a screen that hides it`() {
         assertTrue(Destination.showsAddButton(Destination.SETTINGS, DetailRoute.Project("p")))
+    }
+
+    @Test
+    fun `a map cluster survives being written down, the no-project one included`() {
+        val cluster = DetailRoute.MapCluster("p1", "Eng / Payments")
+        assertEquals(cluster, DetailRoute.decode(cluster.encode()))
+        val none = DetailRoute.MapCluster(null, "No project")
+        assertEquals(none, DetailRoute.decode(none.encode()))
     }
 }

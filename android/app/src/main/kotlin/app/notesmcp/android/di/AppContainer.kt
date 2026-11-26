@@ -53,6 +53,7 @@ import app.notesmcp.android.data.repository.DefaultTaskRepository
 import app.notesmcp.android.data.repository.DefaultTodayRepository
 import app.notesmcp.android.data.repository.ItemEditor
 import app.notesmcp.android.data.repository.LocalDataWiper
+import app.notesmcp.android.data.repository.MapRepository
 import app.notesmcp.android.data.repository.PeopleRepository
 import app.notesmcp.android.data.repository.ReadRepository
 import app.notesmcp.android.data.repository.SearchRepository
@@ -116,6 +117,10 @@ class AppContainer(context: Context) {
     private val projectsApi: ProjectsApi by lazy { ProjectsApi(apiClient) }
 
     private val peopleApi: PeopleApi by lazy { PeopleApi(apiClient) }
+
+    val maps: MapRepository by lazy {
+        MapRepository(notesApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)
+    }
 
     val people: PeopleRepository by lazy {
         PeopleRepository(peopleApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)

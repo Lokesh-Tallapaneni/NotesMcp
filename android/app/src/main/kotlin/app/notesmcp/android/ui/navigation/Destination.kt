@@ -65,6 +65,9 @@ sealed interface DetailRoute {
     /** The Waiting to send list. */
     data object Queue : DetailRoute
 
+    /** One project's part of a large Map; null is the items without a project. */
+    data class MapCluster(val projectId: String?, val title: String) : DetailRoute
+
     /** An attachment in the viewer; what it needs to download and show the file travels with it. */
     data class Attachment(val id: String, val name: String, val mimeType: String, val sizeBytes: Long) : DetailRoute
 
@@ -73,6 +76,7 @@ sealed interface DetailRoute {
         is Item -> "item:$id"
         is Project -> "project:$id"
         Queue -> "queue"
+        is MapCluster -> listOf("map", projectId.orEmpty(), title.replace('\n', ' ')).joinToString(FIELD)
         is Attachment -> listOf("attachment", id, sizeBytes.toString(), mimeType, name.replace('\n', ' '))
             .joinToString(FIELD)
     }
@@ -82,6 +86,9 @@ sealed interface DetailRoute {
             text.startsWith("item:") -> Item(text.removePrefix("item:"))
             text.startsWith("project:") -> Project(text.removePrefix("project:"))
             text == "queue" -> Queue
+            text.startsWith("map$FIELD") -> text.split(FIELD, limit = MAP_FIELDS).let {
+                MapCluster(it.getOrNull(1)?.ifEmpty { null }, it.getOrNull(2).orEmpty())
+            }
             text.startsWith("attachment$FIELD") -> attachmentOf(text)
             else -> null
         }
@@ -90,6 +97,7 @@ sealed interface DetailRoute {
 
 private const val FIELD = "|"
 private const val ATTACHMENT_FIELDS = 5
+private const val MAP_FIELDS = 3
 private const val AT_ID = 1
 private const val AT_SIZE = 2
 private const val AT_MIME = 3

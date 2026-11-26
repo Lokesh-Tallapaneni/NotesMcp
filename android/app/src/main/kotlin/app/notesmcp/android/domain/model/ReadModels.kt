@@ -188,6 +188,16 @@ data class GraphNode(
 /** The dependency map: tasks and which task blocks which. */
 data class Graph(val nodes: List<GraphNode>, val blocks: List<Pair<String, String>>)
 
+/** One project's map items in summary, for a map too large to list; [projectId] null is "No project". */
+data class MapCluster(val projectId: String?, val path: String, val items: Int, val blocked: Int, val overdue: Int)
+
+/** The Map: one list when it is small enough, else project clusters to open one at a time. */
+sealed interface MapOverview {
+    data class Board(val graph: Graph) : MapOverview
+
+    data class Clusters(val total: Int, val clusters: List<MapCluster>) : MapOverview
+}
+
 data class ProjectStat(val projectName: String, val open: Int, val done: Int, val total: Int)
 
 data class DayCount(val day: String, val created: Int, val done: Int)

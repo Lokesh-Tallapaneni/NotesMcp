@@ -207,7 +207,9 @@ class NotesApi(private val client: ApiClient) {
     suspend fun activity(): AppResult<ActivityDto> =
         client.get("api/v1/activity/feed", mapOf("limit" to "50", "days" to "30"), ActivityDto.serializer())
 
-    suspend fun graph(): AppResult<GraphDto> = client.get("api/v1/graph", strategy = GraphDto.serializer())
+    /** The whole graph (Tree), or a map view: `view=map`, `project_id=…`, `clusters=1` (servers with map views). */
+    suspend fun graph(query: Map<String, String> = emptyMap()): AppResult<GraphDto> =
+        client.get("api/v1/graph", query, GraphDto.serializer())
 
     suspend fun stats(): AppResult<StatsDto> =
         client.get("api/v1/queries/stats", mapOf("days" to "14"), StatsDto.serializer())

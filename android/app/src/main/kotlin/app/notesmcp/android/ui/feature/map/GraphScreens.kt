@@ -4,12 +4,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
+import app.notesmcp.android.domain.model.MapCluster
+import app.notesmcp.android.domain.model.MapOverview
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.task.GraphViews
+import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
@@ -26,10 +30,54 @@ private fun GraphNode.itemStatus(): ItemStatus = when (status) {
     else -> ItemStatus.OPEN
 }
 
-/** The dependency map as a list: each task that holds others up, with the tasks waiting on it underneath. */
+/**
+ * The dependency map as a list: each task that holds others up, with the tasks waiting on it underneath. A map too
+ * large for one list shows project clusters instead, each opened on its own ([onOpenCluster]).
+ */
 @Composable
-fun MapRoute(viewModel: ResourceViewModel<Graph>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
-    ResourceRoute(viewModel, stringResource(R.string.map_title), modifier) { graph -> mapRows(graph, onOpen) }
+fun MapRoute(
+    viewModel: ResourceViewModel<MapOverview>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenCluster: (MapCluster) -> Unit = {}
+) {
+    ResourceRoute(viewModel, stringResource(R.string.map_title), modifier) { overview ->
+        when (overview) {
+            is MapOverview.Board -> mapRows(overview.graph, onOpen)
+            is MapOverview.Clusters -> clusterRows(overview, onOpenCluster)
+        }
+    }
+}
+
+/** One cluster of a large map, as the same list. */
+@Composable
+fun MapClusterRoute(
+    viewModel: ResourceViewModel<Graph>,
+    title: String,
+    onOpen: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ResourceRoute(viewModel, title, modifier, onBack = onBack) { graph -> mapRows(graph, onOpen) }
+}
+
+internal fun LazyListScope.clusterRows(overview: MapOverview.Clusters, onOpenCluster: (MapCluster) -> Unit) {
+    item(key = "clusters-note", contentType = "note") {
+        MutedText(pluralStringResource(R.plurals.map_clusters_note, overview.total, overview.total))
+    }
+    items(overview.clusters.size, key = { "cluster:${overview.clusters[it].projectId}" }, contentType = { "cluster" }) {
+        val cluster = overview.clusters[it]
+        val meta = buildList {
+            add(pluralStringResource(R.plurals.map_cluster_items, cluster.items, cluster.items))
+            if (cluster.blocked > 0) add(stringResource(R.string.map_cluster_blocked, cluster.blocked))
+            if (cluster.overdue > 0) add(stringResource(R.string.map_cluster_overdue, cluster.overdue))
+        }
+        ListRow(
+            RowContent(cluster.path, ItemStatus.OPEN, meta = meta, iconRes = R.drawable.ic_projects),
+            { onOpenCluster(cluster) },
+            Modifier.padding(horizontal = Spacing.md)
+        )
+    }
 }
 
 /** A task blocked by two others sits under both, so its key carries the blocker's place in the list too. */

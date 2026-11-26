@@ -18,6 +18,8 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.ProjectsApi
+import app.notesmcp.android.domain.model.MapCluster
+import app.notesmcp.android.domain.model.MapOverview
 import app.notesmcp.android.domain.model.TodayContent
 import java.time.Instant
 import java.time.LocalDate
@@ -59,6 +61,11 @@ class ReadRepositoryTest {
 
     private fun ok(body: String) = MockResponse().setResponseCode(200).setBody(body)
 
+    /** Answers by full path and query, checked first. */
+    private val exact = mutableMapOf<String, MockResponse>()
+
+    private lateinit var maps: MapRepository
+
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -67,7 +74,8 @@ class ReadRepositoryTest {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     requests += request.path.orEmpty()
-                    return routes[request.path?.substringBefore('?')] ?: MockResponse().setResponseCode(404)
+                    return exact[request.path] ?: routes[request.path?.substringBefore('?')]
+                        ?: MockResponse().setResponseCode(404)
                 }
             }
             start()
@@ -94,6 +102,7 @@ class ReadRepositoryTest {
             ProjectsApi(client)
         )
         search = DefaultSearchRepository(api, db.itemDao(), reads.notes(), connectivity)
+        maps = MapRepository(api, db.snapshotDao(), ApiClient.defaultJson, clock, Dispatchers.IO)
     }
 
     @After
@@ -322,5 +331,31 @@ class ReadRepositoryTest {
         assertNotNull(dao.observe("notes").first())
         assertNull(dao.observe("item:001").first())
         assertNotNull(dao.observe("item:230").first())
+    }
+
+    private val node = """{"id":"a","title":"A","status":"open"},{"id":"b","title":"B","status":"waiting"}"""
+
+    @Test
+    fun aLargeMapListsProjectClusters() = runBlocking {
+        exact["/api/v1/graph?clusters=1"] = ok(
+            """{"view":"clusters","total":3925,"threshold":120,"clusters":[""" +
+                """{"project_id":"p1","name":"Payments","path":"Eng / Payments","nodes":140,"blocked":61,"overdue":9}]}"""
+        )
+        maps.overview().refresh()
+        val overview = maps.overview().observe().first()?.value as MapOverview.Clusters
+        assertEquals(3925, overview.total)
+        assertEquals(MapCluster("p1", "Eng / Payments", 140, 61, 9), overview.clusters.single())
+    }
+
+    @Test
+    fun aSmallMapReadsTheMapItemsAndAnOlderServerTheWholeGraph() = runBlocking {
+        exact["/api/v1/graph?clusters=1"] = ok("""{"view":"clusters","total":2,"threshold":120,"clusters":[]}""")
+        exact["/api/v1/graph?view=map"] = ok("""{"view":"map","nodes":[$node],"blocks":[["a","b"]],"total":2}""")
+        maps.overview().refresh()
+        assertEquals(2, (maps.overview().observe().first()?.value as MapOverview.Board).graph.nodes.size)
+        exact.clear()
+        routes["/api/v1/graph"] = ok("""{"nodes":[$node],"blocks":[["a","b"]]}""")
+        maps.overview().refresh()
+        assertEquals(listOf("a" to "b"), (maps.overview().observe().first()?.value as MapOverview.Board).graph.blocks)
     }
 }
