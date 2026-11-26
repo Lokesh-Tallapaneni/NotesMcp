@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from veloce import APIRouter, Depends
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.errors import ValidationError
 from notesmcp.services import graph as graph_service
 from notesmcp.web.deps import get_aggregator
 
@@ -16,8 +17,23 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 @router.get("")
-async def api_graph_view(agg: _Agg) -> dict[str, Any]:
-    """Items, parents and dependency edges for the Tree and Map pages."""
+async def api_graph_view(
+    agg: _Agg,
+    view: str | None = None,
+    project_id: str | None = None,
+    clusters: bool = False,
+) -> dict[str, Any]:
+    """Items, parents and dependency edges for the Tree; map views for the Map.
+
+    ``view=map`` (or a ``project_id``) gives only items with dependencies, compact;
+    ``clusters=1`` gives one entry per project instead of nodes, for large graphs.
+    """
+    if clusters:
+        return await graph_service.map_clusters(agg)
+    if view == "map" or project_id is not None:
+        return await graph_service.map_view(agg, project_id=project_id)
+    if view is not None:
+        raise ValidationError(field="view", reason="must be 'map' or left out")
     return await graph_service.graph_view(agg)
 
 

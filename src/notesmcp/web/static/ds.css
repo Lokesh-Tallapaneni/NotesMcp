@@ -1951,3 +1951,23 @@ body.v3 input[type="checkbox"][role="switch"]:checked::after {
 .see-upcoming {
   margin: 16px 0 0;
 }
+
+/* Map at scale: one card per project, Expand opens that project's map. */
+.cluster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.cluster-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 16px;
+}
+.cluster-card .h2 {
+  overflow-wrap: anywhere;
+}
+.cluster-card p {
+  margin: 0;
+}

@@ -86,8 +86,21 @@
   var COLS = ["Can start now or in progress", "Waiting", "Waiting on waiting items"];
   /* ---------------- map controls: Graph / List and a project filter ---------------- */
   var narrow = window.matchMedia("(max-width: 600px)").matches, view = narrow ? "list" : "graph", project = "";
+  /* A large map starts as one card per project (from /graph?clusters=1); Expand loads that project. */
+  var clusters = null;
+  function clusterCards() {
+    var c = clusters;
+    document.getElementById("sub").textContent = c.total + " items have dependencies, too many for one board. Pick a project to see its map.";
+    return '<div class="cluster-grid" role="list">' + c.clusters.map(function (k) {
+      var key = k.project_id || "none";
+      return '<article class="panel cluster-card" role="listitem" aria-labelledby="cl-' + NM.esc(key) + '"><h2 class="h2" id="cl-' + NM.esc(key) + '">' + NM.esc(k.path) + '</h2>' +
+        '<p class="meta">' + k.nodes + (k.nodes === 1 ? " item" : " items") + " · " + k.open + " open · " +
+        '<span class="' + (k.blocked ? "due-wait" : "") + '">' + k.blocked + " waiting</span>" + (k.overdue ? ' · <span class="due-over">' + k.overdue + " overdue</span>" : "") + "</p>" +
+        '<button type="button" class="btn" data-expand="' + NM.esc(key) + '">Expand<span class="sr-only"> ' + NM.esc(k.path) + "</span></button></article>";
+    }).join("") + "</div>";
+  }
   function scoped() {
-    if (!project) return data;
+    if (!project || data.view === "map" && data.project) return data;
     var keep = {};
     data.nodes.forEach(function (n) { if (n.project_id === project) keep[n.id] = true; });
     return { nodes: data.nodes.filter(function (n) { return keep[n.id]; }), blocks: data.blocks.filter(function (e) { return keep[e[0]] && keep[e[1]]; }) };
@@ -100,6 +113,7 @@
   }
 
   function renderMap() {
+    if (clusters && !data) { host.innerHTML = clusterCards(); return; }
     var D = scoped(), L = links(D), blockers = {}, hasEdge = {};
     D.blocks.forEach(function (e) {
       if (!L.map[e[0]] || !L.map[e[1]]) return;
@@ -109,8 +123,9 @@
     var related = D.nodes.filter(function (n) { return hasEdge[n.id]; });
     var unrelated = D.nodes.length - related.length;
     document.getElementById("sub").textContent = "What must finish before what. Read left to right.";
+    var back = clusters ? '<p style="margin:0 0 12px"><button type="button" class="btn quiet" data-clusters>← All projects</button></p>' : "";
     if (!related.length) { host.innerHTML = '<div class="panel"><div class="empty">No dependencies' + (project ? " in this project" : " yet") + '. Mark one item as blocking another to see the map.</div></div>'; return; }
-    if (view === "list") { host.innerHTML = listView(related, blockers, L); return; }
+    if (view === "list") { host.innerHTML = back + listView(related, blockers, L); return; }
     var depth = {};
     function d(id, seen) {
       if (depth[id] != null) return depth[id];
@@ -182,11 +197,23 @@
     var maxRows = Math.max.apply(null, cols.map(function (c) { return (c || []).length; }));
     var width = 40 + cols.length * (W + GX), height = TOP + 20 + maxRows * (H + GY);
     var key = '<div style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 4px" class="meta"><span style="display:inline-flex;gap:16px"><span>→ Must finish first</span><span style="color:var(--signal)">→ On the longest wait</span></span><span>' + (drawn.length < related.length ? "Showing " + drawn.length + " of " + related.length + " items with dependencies: the longest wait, overdue work and the biggest blockers first. Pick a project or use List to see all." : "Showing the " + related.length + " items that have dependencies.") + (unrelated ? " " + unrelated + " others have none." : "") + "</span></div>";
-    host.innerHTML = banner + '<div class="panel" style="overflow:auto;padding:8px"><svg viewBox="0 0 ' + width + " " + height + '" width="' + width + '" height="' + height + '" role="group" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
+    host.innerHTML = back + banner + '<div class="panel" style="overflow:auto;padding:8px"><svg viewBox="0 0 ' + width + " " + height + '" width="' + width + '" height="' + height + '" role="group" aria-label="Dependency map"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--ink-3)"/></marker><marker id="arrh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--signal)"/></marker></defs>' + heads + arrows + boxes + "</svg></div>" + key;
   }
 
   function render() { if (kind === "tree") renderTree(); else renderMap(); }
+  /* Map: a small graph comes whole (only items with dependencies); a large one as project
+     clusters, and a project's own map when one is picked. */
+  function loadMap() {
+    var one = project ? NM.api("/api/v1/graph?view=map&project_id=" + encodeURIComponent(project)) : null;
+    if (one) return one.then(function (d) { d.project = project; data = d; render(); });
+    return NM.api("/api/v1/graph?clusters=1").then(function (c) {
+      if (c.total > c.threshold) { clusters = c; data = null; render(); return; }
+      clusters = null;
+      return NM.api("/api/v1/graph?view=map").then(function (d) { data = d; render(); });
+    });
+  }
   function load() {
+    if (kind === "map") return loadMap().then(function () { document.getElementById("err").textContent = ""; }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; });
     return NM.api("/api/v1/graph").then(function (d) { var first = !data; data = d; document.getElementById("err").textContent = ""; if (first && kind === "tree") { d.nodes.forEach(function (n) { open[n.id] = true; }); open.__loose = true; } render(); }).catch(function (e) { document.getElementById("err").textContent = "Could not load: " + e.message; });
   }
 
@@ -196,12 +223,15 @@
     if (e.target.closest("[data-more-loose]")) { looseShown += LOOSE_PAGE; render(); return; }
     var f = e.target.closest("[data-filter]");
     if (f) { filter = f.getAttribute("data-filter"); render(); return; }
+    var x = e.target.closest("[data-expand]");
+    if (x) { project = x.getAttribute("data-expand"); var sel = document.getElementById("map-project"); if (sel) sel.value = project === "none" ? "" : project; load(); return; }
+    if (e.target.closest("[data-clusters]")) { project = ""; data = null; var s2 = document.getElementById("map-project"); if (s2) s2.value = ""; load(); return; }
     var v = e.target.closest("[data-view]");
     if (v) { view = v.getAttribute("data-view"); document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b === v)); }); render(); return; }
     if (e.target.id === "expand" && data) { data.nodes.forEach(function (n) { open[n.id] = true; }); open.__loose = true; render(); }
     if (e.target.id === "collapse") { open = {}; render(); }
   });
-  document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; render(); } });
+  document.addEventListener("change", function (e) { if (e.target.id === "map-project") { project = e.target.value; data = null; load(); } });
   if (kind === "map") {
     document.querySelectorAll("[data-view]").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === view)); });
     NM.api("/api/v1/projects/list", { body: { include_archived: false, limit: 500 } }).then(function (r) {
