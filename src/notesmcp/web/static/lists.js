@@ -46,8 +46,9 @@
   function renderBar() {
     var bar = document.getElementById("bulk"), n = pickedIds().length;
     if (!bar) return;
-    bar.hidden = !n; bar.style.display = n ? "flex" : "none";
-    bar.innerHTML = n ? '<b>' + n + ' selected</b><button class="btn" data-restore-picked style="color:var(--ink)">Restore</button><button class="btn" data-delete-picked style="color:var(--signal)">Delete for good…</button><button class="btn quiet" data-clear-picked style="margin-left:auto;color:var(--surface)">Clear</button>' : "";
+    // The bar lies over the top of the page like the Tasks one, so selecting never moves the list.
+    bar.hidden = !n;
+    bar.innerHTML = n ? "<b>" + n + ' selected</b><button class="btn" data-restore-picked>Restore</button><button class="btn" data-delete-picked>Delete for good…</button><button class="btn" data-clear-picked style="margin-left:auto">Clear</button>' : "";
   }
   function renderArchive(list) {
     host.innerHTML = '<table class="grid"><thead><tr><th style="width:36px"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th>Removed in</th><th></th></tr></thead><tbody>' + list.map(function (i) {

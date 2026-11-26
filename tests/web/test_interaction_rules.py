@@ -183,3 +183,10 @@ def test_the_tree_on_a_phone_has_no_header_and_no_side_columns() -> None:
     assert phone.index("display: none") < phone.index("}")
     graph = (WEB / "static" / "graph.js").read_text(encoding="utf-8")
     assert 'class="grid tree-grid"' in graph and "t-rel" in graph and "t-prog" in graph
+
+
+def test_the_archive_selection_bar_overlays_the_list_like_tasks() -> None:
+    page = (WEB / "templates" / "listpage.html").read_text(encoding="utf-8")
+    assert '<div id="bulk" class="bulkbar" hidden role="status"></div>' in page
+    js = (WEB / "static" / "lists.js").read_text(encoding="utf-8")
+    assert "bar.style.display" not in js

@@ -97,3 +97,29 @@ async def test_the_item_title_is_sized_after_the_page_is_shown(seeded: Seeded) -
     item = await seeded.svc.add_item(title="A title that must show", is_task=True)
     height = await asyncio.to_thread(_in_browser_thread, lambda: _title_height(seeded, item.id))
     assert height > 20
+
+
+def _archive_select(seeded: Seeded) -> dict[str, float]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/archive")
+        box = page.locator("input[data-pick]").first
+        box.wait_for()
+        before = float(
+            page.evaluate("document.querySelector('#list tbody tr').getBoundingClientRect().top")
+        )
+        box.check()
+        expect(page.locator("#bulk")).to_be_visible()
+        after = float(
+            page.evaluate("document.querySelector('#list tbody tr').getBoundingClientRect().top")
+        )
+        browser.close()
+    return {"before": before, "after": after}
+
+
+async def test_selecting_in_the_archive_does_not_move_the_list(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="Archived one", is_task=True)
+    await seeded.svc.archive_item(item.id)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _archive_select(seeded))
+    assert out["before"] == out["after"], out
