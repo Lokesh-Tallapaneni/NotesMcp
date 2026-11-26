@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
@@ -53,8 +55,10 @@ import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.EmptyState
-import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.FlatListRow
+import app.notesmcp.android.ui.designsystem.components.LocalRowTextMeasurer
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
+import app.notesmcp.android.ui.designsystem.components.ROW_TEXT_CACHE
 import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -197,51 +201,55 @@ private fun ContentBody(
     // A filter that arrives with text (a tag tapped elsewhere) keeps its field open while it is edited.
     LaunchedEffect(state.query.text.isNotEmpty()) { if (state.query.text.isNotEmpty()) filtering = true }
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Sizes.fabClearance)) {
-            item(key = "title", contentType = "title") {
-                SelectionHeader(batch, onBatch, onOpenSheet) {
-                    Title(state) {
-                        HeaderActions(
-                            onToggleFilter = { filtering = !filtering },
-                            onOpenView = onOpenView,
-                            searching = searchingAll
+        // One text measurer and layout cache for every flat row of the list.
+        val rowText = rememberTextMeasurer(ROW_TEXT_CACHE)
+        CompositionLocalProvider(LocalRowTextMeasurer provides rowText) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Sizes.fabClearance)) {
+                item(key = "title", contentType = "title") {
+                    SelectionHeader(batch, onBatch, onOpenSheet) {
+                        Title(state) {
+                            HeaderActions(
+                                onToggleFilter = { filtering = !filtering },
+                                onOpenView = onOpenView,
+                                searching = searchingAll
+                            )
+                        }
+                    }
+                }
+                item(key = "controls", contentType = "controls") {
+                    Controls(state, onEvent, views, filtering || state.query.text.isNotEmpty(), filterText)
+                }
+                state.refreshError?.let { error ->
+                    item(key = "refresh-error", contentType = "banner") {
+                        Banner(
+                            message = error.message(),
+                            tone = BannerTone.ERROR,
+                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                            actionLabel = stringResource(R.string.banner_action_retry),
+                            onAction = { onEvent(TasksUiEvent.Refresh) }
                         )
                     }
                 }
-            }
-            item(key = "controls", contentType = "controls") {
-                Controls(state, onEvent, views, filtering || state.query.text.isNotEmpty(), filterText)
-            }
-            state.refreshError?.let { error ->
-                item(key = "refresh-error", contentType = "banner") {
-                    Banner(
-                        message = error.message(),
-                        tone = BannerTone.ERROR,
-                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                        actionLabel = stringResource(R.string.banner_action_retry),
-                        onAction = { onEvent(TasksUiEvent.Refresh) }
-                    )
+                if (state.truncated) {
+                    item(key = "truncated", contentType = "banner") {
+                        Banner(
+                            message = truncatedText(state.totals),
+                            tone = BannerTone.WARNING,
+                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+                        )
+                    }
                 }
-            }
-            if (state.truncated) {
-                item(key = "truncated", contentType = "banner") {
-                    Banner(
-                        message = truncatedText(state.totals),
-                        tone = BannerTone.WARNING,
-                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
-                    )
+                if (state.rows.isEmpty()) {
+                    item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
                 }
-            }
-            if (state.rows.isEmpty()) {
-                item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
-            }
-            taskSections(state.sections, batch, onBatch, onOpenItem, rowLimit)
-            if (state.moreLeft > 0 && rowLimit == Int.MAX_VALUE) {
-                item(key = "load-more", contentType = "load-more") {
-                    LoadMoreRow(state.moreLeft, state.refreshing) { onEvent(TasksUiEvent.LoadMore) }
+                taskSections(state.sections, batch, onBatch, onOpenItem, rowLimit)
+                if (state.moreLeft > 0 && rowLimit == Int.MAX_VALUE) {
+                    item(key = "load-more", contentType = "load-more") {
+                        LoadMoreRow(state.moreLeft, state.refreshing) { onEvent(TasksUiEvent.LoadMore) }
+                    }
                 }
+                item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
             }
-            item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
         }
     }
 }
@@ -284,7 +292,7 @@ private fun TaskListRow(
         enabled = selectable && !batch.selecting && !batch.busy,
         run = { onBatch(BatchEvent.RunOn(task.id, it, task.title)) }
     ) {
-        ListRow(
+        FlatListRow(
             task.toRowContent(),
             onClick = {
                 if (batch.selecting &&

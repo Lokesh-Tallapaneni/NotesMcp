@@ -76,6 +76,7 @@
     <string name="row_holds_up">holds up %1$d</string>
     <string name="row_due">Due %1$s</string>
     <string name="row_more_tags">+%1$d</string>
+    <string name="row_pending_badge">Pending</string>
     <string name="row_pending">Not sent yet</string>
     <string name="status_open">Open</string>
     <string name="status_waiting">Waiting</string>

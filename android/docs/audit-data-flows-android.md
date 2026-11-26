@@ -119,3 +119,14 @@ Same-pattern scan: view-model `init` blocks reading later state (none left); 404
 | Server requests per word | one per character | one per word |
 
 Target (under 10%, p90 under 20 ms) not met. Trace: one ~45 ms frame per applied filter (10 ms recomposition, 35 ms layout of the first revealed rows); the other janky frames are 12-16 ms, over this phone's 120 Hz deadline. P4 stays open with this floor.
+
+### Round 6 follow-up: flat task rows
+
+| Filter typing | Hybrid | Flat rows |
+|---|---|---|
+| Per character, janky / p90 | 23-34% / 30-57 ms | 6.7-16.7% / 18-38 ms |
+| Pasted word, janky / p90 | 11-25% / 23-40 ms | 18-24% / 16-20 ms |
+| Tasks scroll | 1.3% / 10 ms | 0.3% / 10 ms |
+| Today scroll (unchanged code) | 0.3% / 10 ms | 3.8% / 12 ms (run-to-run noise) |
+
+P4: better than the hybrid on both measures, kept for Tasks (DECISIONS 78). Under 10% janky in one of three per-character runs and none of the pasted ones; p90 under 20 ms for pasted words. The remaining janky frames are 12-20 ms frames over this phone's 120 Hz (8.3 ms) deadline. Not extended to other ListRow screens.
