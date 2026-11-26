@@ -34,7 +34,7 @@ hold them; they were not measured.
 | P1 | High | Opening a large note froze the UI for 3 s: the body was parsed in composition and composed as one item. | gfxinfo + logcat 3,036 ms frame | Fixed | 49b2468 |
 | P2 | Med | Saved answers (1,000 notes, 5,500-node graph) were decoded and encoded on the main thread. | logcat 454 ms / 209 ms continuations, 2.5 s SQLite contention | Fixed | 3f7ec85 |
 | P3 | Med | Every screen refetched on becoming visible, however fresh; start-up repeated requests. | server log: Notes 10 requests per visit; today/view and sources twice at start | Fixed | a337133 |
-| P4 | Med | Typing in the Tasks filter is janky with 2,600 rows (44% janky frames, p90 46 ms); the whole screen recomposes per keystroke (22 ms even when nothing matches). Moving the filtering off the main thread was tried and made it worse, so it was not kept. | gfxinfo while typing | Open: per-character typing 17% janky, p90 36 ms (bursts 13-31%); the frame that applies the filter composes and lays out ~12 new rows (trace: 31 ms recompose, 30 ms layout, 11.5 ms text layout); row-cost changes measured no gain and were not kept | 107d993 |
+| P4 | Med | Typing in the Tasks filter is janky with 2,600 rows (44% janky frames, p90 46 ms); the whole screen recomposes per keystroke (22 ms even when nothing matches). Moving the filtering off the main thread was tried and made it worse, so it was not kept. | gfxinfo while typing | Open (measured floor): progressive reveal took per-character typing from 17% to 8-12.5% janky with the phone-side filter; with the server-side filter (round 4, every task) each settled text is one list swap, 32-53% janky per character (p90 16-36 ms) and 19-36% for a pasted word (p90 40-46 ms). Trace: each swap is one ~50 ms frame (17 ms screen recomposition, 32 ms first-row layout) | 30683b4, 1cabf43 |
 | P5 | Med | Archive pages through every item (12 requests of 500 here) to find archived ones: the server has no archived-only filter. | server log | Fixed: `archived_only` (older servers still filtered locally) | b1df3c6 |
 | D1 | Med | Tasks list stops at 2,000 rows (server cap) and Notes at 1,000 (app cap); older items are reachable only through Search. The header said "2000 open" for 3,400. | tasks/view `truncated: true` | Fixed: Tasks and Notes page with Load more (N left); counts are the server's | 4325ba3, f36ad62 |
 | L1 | Med | Bare URLs and `<mailto:>`/`<tel:>` links in bodies were not tappable. | Phone screenshot | Fixed | 78ff675 |
@@ -87,3 +87,25 @@ Server: built from the updated web branch, environment synced from its lockfile,
 | Instrumented suite | 237 | 241, all passing |
 
 Same-pattern scan: lists with caps (Archive pages 20 x 500 with `archived_only`; Inbox 100 with full count; Activity has its own paging; Search 50 per query; Projects and Tags follow every page): none needs Load more. Name clashes: tag rename/merge conflicts now show the server's message too (catalog toasts). Remote images: note bodies, attachment markdown previews and row previews share the renderer, so all show links. Pickers: ProjectLabelRuleTest covers every project choice. Not walked on the phone this round (unit/instrumented tests only): restore an archived project (no archived project in the seed), assign from the item page and selection mode, Your name.
+
+## Round 6 (round-4 contract: actor kinds, paged tree, task search, dates, time zone; two panes; real files)
+
+Server built from the updated web branch, environment synced from its lockfile, freshly seeded (3,428 open tasks, 1,518 notes, 5,544 items in the tree) plus the web seed's real 3-page PDF and EXIF-rotated JPEG.
+
+| Measure | Before (round 5) | After |
+|---|---|---|
+| Connect to Today's data (server log, /health to today/view done) | (UI-dump timing, about 4 s) | 0.53 s, twice |
+| Today scroll | 6.6% janky, p90 16 ms | 0.3% janky, p90 10 ms |
+| Tasks scroll | 4.6%, p90 14 ms | 1.3%, p90 10 ms |
+| Notes scroll | 0%, p90 7 ms | 4.8%, p90 12 ms |
+| Projects scroll | - | 1.8%, p90 9 ms |
+| Tasks filter typing | 17% per character, p90 36 ms (phone-side) | server-side over every task: 32-53% per character, 19-36% pasted (see P4) |
+| Tree | whole graph, 1.5 MB, every item flattened | one `/tree` level (200 a page), children on demand |
+| Archive | 1 request | 1 request |
+| Cold start (`TotalTime`) | 703-941 ms | 760-1,060 ms |
+| Memory (PSS, after Tasks, Notes, PDF, Tree) | (not taken) | 331 MB |
+| Crashes / app errors in logcat | - | 0 / 0 (after the fix below) |
+
+Found on the phone and fixed this round: the Tasks screen crashed on opening (server-filter state read before it existed; regression test fails on the old code), every rotation dropped saved screen state (the shell composed the screen in a different branch per bar), the PDF had no visible page number and kept stretched pages after rotation, EXPANDED windows did not split (threshold 720 dp, now 600 dp), and an older server's Projects list would have failed (missing route checked as NotFound). Verified on the phone: real 3-page PDF (page chip, rotation keeps page 2 and redraws sharp), EXIF JPEG shown turned clockwise as tagged, two panes at density 240 (rail) and 225 (sidebar), wiki and actor labels ("You" in history).
+
+Same-pattern scan: view-model `init` blocks reading later state (none left); 404 route-missing vs not-found checks (Projects counts fixed, Tree uses route-missing); screens whose state lived inside a size branch (only the shell); lists that changed twice per filter (Tasks only); other people-facing actor labels (Activity, history, item last change, Inbox all use `actorName`).
