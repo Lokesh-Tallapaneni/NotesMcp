@@ -44,6 +44,7 @@ from notesmcp.agents.messaging import (
 )
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ValidationError
+from notesmcp.core.models import optional_text, require_text
 from notesmcp.security.scope import current_actor, is_agent, require_scope
 from notesmcp.services import agents as service
 from notesmcp.web.deps import (
@@ -90,6 +91,7 @@ async def agent_register(
     display_name: Annotated[str, Body(embed=True)],
 ) -> AgentRegisterResponse:
     """Set the caller's display name for the agent directory."""
+    require_text(display_name, "display_name")
     cache, _ = get_cache_and_wake(request)
     me = await msg_register(cache, prefix=get_identity(request), display_name=display_name)
     others = [a for a in await msg_list_agents(cache) if a.prefix != me.prefix]
@@ -131,6 +133,9 @@ async def agent_send(
     reply_to: Annotated[str | None, Body(embed=True)] = None,
 ) -> AgentMessageResponse:
     """Send a message to another agent."""
+    require_text(to_prefix, "to_prefix")
+    require_text(body, "body")
+    optional_text(reply_to, "reply_to")
     cache, wake = get_cache_and_wake(request)
     msg = await msg_send(
         cache,
@@ -182,7 +187,7 @@ async def agent_broadcast(
 ) -> AgentBroadcastResponse:
     """Fan one message out to every peer."""
     require_scope("write")  # also when there is no peer to send to
-    if not body.strip():
+    if not require_text(body, "body").strip():
         raise ValidationError(field="body", reason="message body must be non-empty")
     cache, wake = get_cache_and_wake(request)
     me = get_identity(request)
@@ -230,6 +235,8 @@ async def agent_recv(
     wait_secs: Annotated[int, Body(embed=True)] = 0,
 ) -> AgentRecvResponse:
     """Receive (or wait for) messages for the caller."""
+    optional_text(from_prefix, "from_prefix")
+    optional_text(after_message_id, "after_message_id")
     cache, wake = get_cache_and_wake(request)
     msgs = await msg_recv(
         cache,

@@ -34,6 +34,11 @@ def require_text(value: object, field: str) -> str:
     return value
 
 
+def optional_text(value: object, field: str) -> str | None:
+    """``require_text`` that lets None through (an optional text field)."""
+    return None if value is None else require_text(value, field)
+
+
 def validate_body(body: str | None) -> str:
     """Coerce None → '' and enforce the MAX_BODY_LEN ceiling.
 

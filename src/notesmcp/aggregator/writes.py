@@ -50,6 +50,7 @@ from notesmcp.core.models import (
     first_line,
     normalize_tag_name,
     normalize_tag_names,
+    require_text,
     require_unique_sibling_name,
     validate_assignee,
     validate_body,
@@ -92,7 +93,7 @@ def validate_idempotency_key(key: str) -> str:
     The caller's key prefix is part of the stored key, so two API keys reusing the same string
     never see each other's results.
     """
-    cleaned = key.strip()
+    cleaned = require_text(key, "idempotency_key").strip()
     if not cleaned or len(cleaned) > 200:
         raise ValidationError(field="idempotency_key", reason="must be 1-200 characters")
     actor = current_actor()
@@ -1459,6 +1460,7 @@ class WritesCollaborator:
     ) -> Project:
         if idempotency_key is None:
             return await self._create_project(name, parent_id)
+        name = validate_project_name(name)  # before the fingerprint reads it
         key = validate_idempotency_key(idempotency_key)
         request_hash = _project_request_hash(name=name, parent_id=parent_id)
         async with self._lock(LOCAL_SOURCE):
