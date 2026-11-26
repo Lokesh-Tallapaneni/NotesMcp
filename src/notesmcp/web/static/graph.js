@@ -75,6 +75,8 @@
   }
   function renderTree() {
     if (!tree.top) return;
+    // Redrawing replaces the rows: keep keyboard focus on the toggle that was pressed.
+    var active = document.activeElement, keep = active && active.getAttribute ? active.getAttribute("data-toggle") : null;
     var manySources = !!(NM.sourceNames && NM.sourceNames.length > 1), cols = manySources ? 5 : 4;
     function moreRow(attr, value, left, depth) {
       return '<tr><td colspan="' + cols + '" style="padding-left:' + (14 + depth * 22) + 'px"><div class="load-more"><button type="button" class="btn" ' + attr + '="' + NM.esc(value) + '">Show ' + Math.min(TREE_PAGE, left) + ' more</button><span class="meta"> ' + left + " not shown</span></div></td></tr>";
@@ -112,6 +114,7 @@
     var legend = '<div style="display:flex;gap:16px;flex-wrap:wrap;margin:0 0 14px">' + LEGEND.map(function (l) { return '<span style="display:inline-flex;gap:6px;align-items:center" class="meta">' + NM.status(l[0]) + l[1] + "</span>"; }).join("") + "</div>";
     host.innerHTML = body ? legend + '<section class="panel" style="overflow:auto"><table class="grid tree-grid"><thead><tr><th>Work item</th><th>Progress</th><th>Due</th><th>Waits on · holds up</th>' + (manySources ? "<th>Source</th>" : "") + '</tr></thead><tbody>' + body + '</tbody></table></section><p class="meta" style="padding:12px 4px">Checklist tasks inside a story roll up into its progress here.</p>' : legend + '<div class="panel"><div class="empty">' + (filter === "attention" ? "Nothing needs attention." : "Nothing here yet. Give an item a parent to see a hierarchy.") + "</div></div>";
     document.querySelectorAll("[data-filter]").forEach(function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-filter") === filter ? "true" : "false"); });
+    if (keep) { var again = host.querySelector('[data-toggle="' + keep + '"]'); if (again) again.focus(); }
   }
 
   /* ---------------- map ---------------- */
