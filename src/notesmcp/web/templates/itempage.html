@@ -70,7 +70,9 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
     <span id="actions" style="display:flex;gap:8px;align-items:center"></span>
   </div>
 </div>
-<div class="cols" data-item="{{ item_id }}" id="page" style="margin-top:0">
+{# The page is drawn once its data is in, so nothing on it moves while it loads (layout shift). #}
+<div id="page-loading" aria-busy="true" style="padding:16px 0"><div class="skeleton" style="width:45%;height:28px;margin-bottom:16px"></div><div class="skeleton" style="width:70%"></div></div>
+<div class="cols" data-item="{{ item_id }}" id="page" style="margin-top:0" hidden>
   <article class="doc" aria-labelledby="title-h">
     <h1 class="sr-only" id="title-h"></h1>
     <div id="author-chip" style="margin:0 0 4px"></div>

@@ -52,3 +52,31 @@ async def test_today_does_not_shift_while_it_loads(seeded: Seeded, width: int) -
     )
     assert out["second"] < 0.1, out
     assert out["first"] < 0.1, out
+
+
+def _first_load(seeded: Seeded, path: str, width: int) -> float:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": width, "height": 900}).new_page()
+        page.add_init_script("(" + OBSERVER + ")()")
+        page.goto(f"{seeded.base_url}{path}")
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(1200)
+        cls = float(page.evaluate("window.__cls"))
+        browser.close()
+    return round(cls, 3)
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+async def test_insights_and_the_item_page_do_not_shift_while_they_load(
+    seeded: Seeded, width: int
+) -> None:
+    home = await seeded.svc.create_project("Shift home")
+    for i in range(30):
+        await seeded.svc.add_item(title=f"Shift row {i}", is_task=True, project_id=home.id)
+    item = await seeded.svc.add_item(title="Long one", is_task=True, body="line\n\n" * 200)
+    for path in ("/insights", f"/item/{item.id}"):
+        cls = await asyncio.to_thread(
+            _in_browser_thread, lambda p=path: _first_load(seeded, p, width)
+        )
+        assert cls < 0.1, (path, cls)

@@ -1,4 +1,10 @@
 {% extends "shell.html" %}
+{% block head %}<style>
+/* Each block keeps its height while it loads, so nothing below it moves (layout shift < 0.1). */
+.insights-pivot{height:360px;overflow:auto}
+.insights-flow{padding-top:12px;min-height:250px}
+.insights-who{min-height:150px}
+</style>{% endblock %}
 {% block content %}
 <header class="page-head">
   <div><h1 class="page-title">Insights</h1><p class="page-sub" id="sub">Group open work any way you like. Every number comes from the same open tasks.</p></div>
@@ -15,7 +21,7 @@
     <label class="meta" style="display:flex;gap:8px;align-items:center">Rows
       <select class="field" id="g1" aria-label="Rows"><option value="project">Project</option><option value="assignee">Assignee</option><option value="source">Source</option><option value="tag">Tag</option><option value="due_week">Due</option></select></label>
   </div>
-  <div id="pivot" style="overflow-x:auto"></div>
+  <div id="pivot" class="insights-pivot"></div>
   <p class="meta" id="pivot-note" style="margin:12px 0 0">Shading shows count, not urgency.</p>
   <p id="group-err" class="due-over" role="alert"></p>
 </section>
@@ -23,12 +29,12 @@
   <section class="panel" style="padding:16px 20px" aria-labelledby="h-flow">
     <div class="section-head" style="margin:0 0 8px"><h2 class="h2" id="h-flow">Created vs done</h2>
       <div class="legend meta"><span><i class="sw" style="background:var(--line-strong)"></i>Created <b id="lg-c"></b></span><span><i class="sw" style="background:var(--ink)"></i>Done <b id="lg-d"></b></span></div></div>
-    <div id="flow" style="padding-top:12px"></div>
+    <div id="flow" class="insights-flow"></div>
     <p class="meta" id="flow-note"></p>
   </section>
   <section class="panel" style="padding:16px 20px" aria-labelledby="h-who">
     <div class="section-head" style="margin:0 0 12px"><h2 class="h2" id="h-who">Who changed things this week</h2></div>
-    <div id="who"></div>
+    <div id="who" class="insights-who"></div>
   </section>
 </div>
 <section class="panel" style="padding:16px 20px;margin-top:20px" aria-labelledby="h-load" id="load-sec">
