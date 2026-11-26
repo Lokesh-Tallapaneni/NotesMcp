@@ -1128,7 +1128,15 @@
   };
 
   /* --- quick add: read dates and #tags as you type; click a highlight to undo it ---------------- */
-  var DATE_WORD = /(?:^|\s)(today|tomorrow|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)(?=\s|$)/i;
+  /* The date phrases a capture box lifts out of a title: the same table as the server's
+     CAPTURE_DATE_PHRASE (core/dates.py) and claudedocs/round4-contract.md section 4. The phrase
+     is sent to /api/v1/dates/parse, which decides the day. Longer forms come first. */
+  var MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+  var DAY_NUMBER = "(?:[12]\\d|3[01]|0?[1-9])(?:st|nd|rd|th)?";
+  var WEEKDAY = "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)";
+  NM.DATE_PHRASE = "(?:today|tomorrow|(?:next|this)\\s+" + WEEKDAY + "|in\\s+\\d{1,3}\\s+(?:days?|weeks?)|" +
+    MONTH + "\\s+" + DAY_NUMBER + "(?:,?\\s+\\d{4})?|" + DAY_NUMBER + "\\s+(?:of\\s+)?" + MONTH + "(?:,?\\s+\\d{4})?|" + WEEKDAY + ")";
+  var DATE_WORD = new RegExp("(?:^|\\s)(" + NM.DATE_PHRASE + ")(?=\\s|$)", "i");
   var PRIORITY_WORD = /(?:^|\s)!(urgent|high|medium|low)(?=\s|$)/i;
   NM.REPEATS = [["days:1", "Daily"], ["weekdays:1", "Every weekday"], ["weeks:1", "Weekly"], ["weeks:2", "Every other week"], ["months:1", "Monthly"], ["years:1", "Yearly"]];
   NM.PLANS = [["none", "Not planned"], ["today", "Today"], ["evening", "This evening"], ["tomorrow", "Tomorrow"]];
