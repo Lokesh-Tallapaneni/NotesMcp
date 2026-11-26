@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.SavedView
 import app.notesmcp.android.domain.task.SectionKey
 import app.notesmcp.android.domain.task.TaskSection
@@ -43,6 +44,7 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.progressiveRowLimit
 import app.notesmcp.android.ui.common.toRowContent
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
@@ -183,6 +185,8 @@ private fun ContentBody(
     onOpenView: () -> Unit
 ) {
     var filtering by rememberSaveable { mutableStateOf(false) }
+    // A new filter result is revealed a few rows per frame, so the frame that applies it stays short.
+    val rowLimit = progressiveRowLimit(state.query)
     // A filter that arrives with text (a tag tapped elsewhere) keeps its field open while it is edited.
     LaunchedEffect(state.query.text.isNotEmpty()) { if (state.query.text.isNotEmpty()) filtering = true }
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
@@ -218,8 +222,8 @@ private fun ContentBody(
             if (state.rows.isEmpty()) {
                 item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
             }
-            taskSections(state.sections, batch, onBatch, onOpenItem)
-            if (state.moreLeft > 0) {
+            taskSections(state.sections, batch, onBatch, onOpenItem, rowLimit)
+            if (state.moreLeft > 0 && rowLimit == Int.MAX_VALUE) {
                 item(key = "load-more", contentType = "load-more") {
                     LoadMoreRow(state.moreLeft, state.refreshing) { onEvent(TasksUiEvent.LoadMore) }
                 }
@@ -233,42 +237,59 @@ internal fun LazyListScope.taskSections(
     sections: List<TaskSection>,
     batch: BatchUiState,
     onBatch: (BatchEvent) -> Unit,
-    onOpenItem: (String) -> Unit
+    onOpenItem: (String) -> Unit,
+    limit: Int = Int.MAX_VALUE
 ) {
+    var left = limit
     sections.forEach { section ->
+        if (left <= 0) return
         val heading = section.key
+        val rows = if (section.rows.size > left) section.rows.take(left) else section.rows
+        left -= rows.size
         if (heading != SectionKey.Everything) {
             item(key = "section-$heading", contentType = "section") {
                 SectionHeader(heading.title(), count = section.rows.size.toString())
             }
         }
-        items(section.rows, key = { "$heading:${it.id}" }, contentType = { "task" }) { task ->
-            val selectable = batch.canWrite && !isLocalRef(task.id)
-            SwipeableTaskRow(
-                enabled = selectable && !batch.selecting && !batch.busy,
-                run = { onBatch(BatchEvent.RunOn(task.id, it, task.title)) }
-            ) {
-                ListRow(
-                    task.toRowContent(),
-                    onClick = {
-                        if (batch.selecting &&
-                            selectable
-                        ) {
-                            onBatch(BatchEvent.Toggle(task.id))
-                        } else {
-                            onOpenItem(task.id)
-                        }
-                    },
-                    modifier = rowMotion().padding(horizontal = Spacing.md),
-                    onLongClick = if (selectable) {
-                        { onBatch(BatchEvent.Toggle(task.id)) }
-                    } else {
-                        null
-                    },
-                    selected = task.id in batch.selected
-                )
-            }
+        items(rows, key = { "$heading:${it.id}" }, contentType = { "task" }) { task ->
+            TaskListRow(task, batch, onBatch, onOpenItem, rowMotion())
         }
+    }
+}
+
+/** One task in the list: tap opens (or toggles while selecting), long press selects, swipe runs the set action. */
+@Composable
+private fun TaskListRow(
+    task: TaskSummary,
+    batch: BatchUiState,
+    onBatch: (BatchEvent) -> Unit,
+    onOpenItem: (String) -> Unit,
+    motion: Modifier
+) {
+    val selectable = batch.canWrite && !isLocalRef(task.id)
+    SwipeableTaskRow(
+        enabled = selectable && !batch.selecting && !batch.busy,
+        run = { onBatch(BatchEvent.RunOn(task.id, it, task.title)) }
+    ) {
+        ListRow(
+            task.toRowContent(),
+            onClick = {
+                if (batch.selecting &&
+                    selectable
+                ) {
+                    onBatch(BatchEvent.Toggle(task.id))
+                } else {
+                    onOpenItem(task.id)
+                }
+            },
+            modifier = motion.padding(horizontal = Spacing.md),
+            onLongClick = if (selectable) {
+                { onBatch(BatchEvent.Toggle(task.id)) }
+            } else {
+                null
+            },
+            selected = task.id in batch.selected
+        )
     }
 }
 
