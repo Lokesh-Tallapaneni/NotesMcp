@@ -95,11 +95,12 @@ class ApiClient(
         path: String,
         target: File,
         maxBytes: Long,
-        onProgress: (read: Long, total: Long?) -> Unit
+        onProgress: (read: Long, total: Long?) -> Unit,
+        query: Map<String, String> = emptyMap()
     ): AppResult<Unit> = withContext(dispatchers.io) {
         val base = connection.baseUrl()?.toHttpUrlOrNull()
             ?: return@withContext AppResult.Failure(AppError.BadResponse("no server address"))
-        val request = Request.Builder().url(url(base, path, emptyMap())).get().auth(true).build()
+        val request = Request.Builder().url(url(base, path, query)).get().auth(true).build()
         val result = try {
             http.newCall(request).await().use { response -> save(response, target, maxBytes, onProgress) }
         } catch (e: IOException) {

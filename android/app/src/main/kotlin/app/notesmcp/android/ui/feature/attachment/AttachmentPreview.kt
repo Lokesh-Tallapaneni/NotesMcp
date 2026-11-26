@@ -65,7 +65,7 @@ private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
 }
 
 /** Bounds first, then a power-of-two sample so the longer side fits the limit, then the camera's rotation. */
-private fun decodeImage(file: File): Bitmap? {
+internal fun decodeImage(file: File): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

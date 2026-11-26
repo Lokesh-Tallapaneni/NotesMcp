@@ -34,6 +34,7 @@ object Sizes {
 
     /** The widest a markdown table cell grows before it ends with an ellipsis. */
     val tableCellMax = 240.dp
+    val imagePlaceholder = 160.dp
     val touchTarget = 48.dp
     val control = 44.dp
     val listRow = 56.dp

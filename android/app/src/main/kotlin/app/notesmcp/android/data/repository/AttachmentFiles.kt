@@ -39,6 +39,30 @@ class AttachmentFiles(private val api: FileApi, private val connectivity: Connec
         }
     }
 
+    /** A picture shown inside a note: `attachment:<id>` or a web address (fetched by the server), cached by name. */
+    suspend fun noteImage(url: String): AppResult<File> {
+        val target =
+            File(File(root, NOTE_IMAGES), AttachmentKinds.safeFileName(url.hashCode().toUInt().toString(HEX_RADIX)))
+        if (target.isFile && target.length() > 0) return AppResult.Success(target)
+        if (!connectivity.isOnline) return AppResult.Failure(AppError.Offline)
+        target.parentFile?.mkdirs()
+        val part = File(target.parentFile, target.name + PART_SUFFIX)
+        val attachment = ATTACHMENT_REF.matchEntire(url)?.groupValues?.get(1)
+        val result = if (attachment != null) {
+            api.downloadAttachmentImage(attachment, part, AttachmentKinds.MAX_BYTES)
+        } else {
+            api.downloadRemoteImage(url, part, AttachmentKinds.MAX_BYTES)
+        }
+        return when (result) {
+            is AppResult.Failure -> result
+            is AppResult.Success -> if (part.renameTo(target)) {
+                AppResult.Success(target)
+            } else {
+                AppResult.Failure(AppError.BadResponse("could not keep the image"))
+            }
+        }
+    }
+
     /** Removes every cached file (sign-out). */
     fun clear() {
         root.deleteRecursively()
@@ -46,5 +70,8 @@ class AttachmentFiles(private val api: FileApi, private val connectivity: Connec
 
     private companion object {
         const val PART_SUFFIX = ".part"
+        const val NOTE_IMAGES = "note-images"
+        const val HEX_RADIX = 16
+        val ATTACHMENT_REF = Regex("^attachment:([A-Za-z0-9]{8,40})$")
     }
 }

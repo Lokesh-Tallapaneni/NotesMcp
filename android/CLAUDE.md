@@ -185,6 +185,7 @@ The same rules are in the NotesMCP web repo's `CLAUDE.md`. A change to one of th
 - **Shell layout:** a bottom or side bar must not use `fillMaxHeight` inside a column that measures it first (it swallows the content area); give each item a minimum height and let the bar wrap its items.
 - **Large text:** titles may use two lines; labels in bars stay one line with a fixed weight; test at font scale 1.6.
 - **A filter or reload never moves the rows.** A notice that depends on the data (the cut-off note on Tasks) sits below the list next to Load more, never above it; a header keeps one position whatever its count text says (`ListScreensTest.theCutOffNoticeSitsBelowTheRowsSoFilteringNeverMovesThem`).
+- **A picture on its own line in a note is drawn, never fetched by the phone from a third party.** `MarkdownBlock.Image` loads through `AttachmentFiles.noteImage` (the server's `/api/v1/media` or `attachment:<id>`), sized by `decodeImage`; if it cannot load it shows as a link. Same behaviour as the web (`MarkdownImagesTest`).
 - **Same event, same words on both surfaces.** Change the Android string and the web helper together.
 - **Projects are shown by full path in every picker.** Choose a project with `ProjectPicker`; rows, paths and breadcrumbs are labelled by `ProjectTree.label` ("Payments / Ledger / Refunds"), never by the bare name. Enforced by `ProjectLabelRuleTest`.
 

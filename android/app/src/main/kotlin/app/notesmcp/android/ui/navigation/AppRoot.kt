@@ -67,6 +67,7 @@ import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.search.RecentSearches
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.LocalNoteImages
 import app.notesmcp.android.ui.common.LocalOpenSearch
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.LocalRecentAssignees
@@ -74,6 +75,7 @@ import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.LocalSwipeConfig
 import app.notesmcp.android.ui.common.LocalWikiLinks
+import app.notesmcp.android.ui.common.NoteImageLoader
 import app.notesmcp.android.ui.common.RecentProjects
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SwipeConfig
@@ -83,6 +85,7 @@ import app.notesmcp.android.ui.designsystem.components.ToastMessage
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.feature.attachment.AttachmentRoute
+import app.notesmcp.android.ui.feature.attachment.decodeImage
 import app.notesmcp.android.ui.feature.connect.ConnectRoute
 import app.notesmcp.android.ui.feature.connect.ConnectUiEvent
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
@@ -117,6 +120,7 @@ import app.notesmcp.android.ui.feature.tasks.TasksViewModel
 import app.notesmcp.android.ui.feature.today.TodayRoute
 import app.notesmcp.android.ui.feature.today.TodayViewModel
 import app.notesmcp.android.ui.feature.upcoming.UpcomingRoute
+import kotlinx.coroutines.withContext
 
 /**
  * Chooses between a blank frame (key store still opening), Connect (signed out, or the key was rejected and the
@@ -250,6 +254,13 @@ private fun Shell(
     val recentProjects by container.settings.recentProjects.collectAsStateWithLifecycle()
     val swipeStart by container.settings.swipeStart.collectAsStateWithLifecycle()
     val swipeEnd by container.settings.swipeEnd.collectAsStateWithLifecycle()
+    val noteImages = remember(container) {
+        NoteImageLoader { url ->
+            (container.attachmentFiles.noteImage(url) as? AppResult.Success)?.let { file ->
+                withContext(container.dispatchers.io) { decodeImage(file.value) }
+            }
+        }
+    }
     CompositionLocalProvider(
         LocalQuickAdd provides openQuickAdd,
         LocalOpenSearch provides { select(Destination.SEARCH) }.takeIf { destination != Destination.SEARCH },
@@ -263,6 +274,7 @@ private fun Shell(
                 select(Destination.SEARCH)
             }
         },
+        LocalNoteImages provides noteImages,
         LocalRecentAssignees provides recentAssignees,
         LocalRecentProjects provides RecentProjects(recentProjects) { id ->
             container.settings.setRecentProjects(RecentSearches.add(container.settings.recentProjects.value, id))

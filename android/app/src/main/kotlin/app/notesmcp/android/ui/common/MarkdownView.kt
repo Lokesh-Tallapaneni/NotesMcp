@@ -1,5 +1,7 @@
 package app.notesmcp.android.ui.common
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -16,10 +18,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -177,8 +182,44 @@ private fun BlockView(block: MarkdownBlock, checklist: Checklist?) {
         }
         MarkdownBlock.Rule -> Box(Modifier.fillMaxWidth().height(Sizes.hairline).background(colors.line))
         is MarkdownBlock.Table -> TableView(block)
+        is MarkdownBlock.Image -> NoteImage(block)
         is MarkdownBlock.Footnotes -> FootnotesView(block)
     }
+}
+
+/** A picture on its own line, loaded through the server; if it cannot be had, its name is a link instead. */
+@Composable
+private fun NoteImage(block: MarkdownBlock.Image) {
+    val loader = LocalNoteImages.current
+    val state = produceState<NoteImageState>(NoteImageState.Loading, block.url, loader) {
+        val bitmap = loader?.load(block.url)
+        value = if (bitmap != null) NoteImageState.Ready(bitmap) else NoteImageState.Missing
+    }
+    val shown = state.value
+    val colors = AppTheme.colors
+    when (shown) {
+        is NoteImageState.Ready -> Image(
+            bitmap = shown.bitmap.asImageBitmap(),
+            contentDescription = block.alt.ifBlank { null },
+            modifier = Modifier.fillMaxWidth().clip(Radii.control).border(Sizes.hairline, colors.line, Radii.control),
+            contentScale = ContentScale.FillWidth
+        )
+        NoteImageState.Loading -> Box(
+            Modifier.fillMaxWidth().height(Sizes.imagePlaceholder).clip(Radii.control).background(colors.selected)
+        )
+        NoteImageState.Missing -> AppRichText(
+            inline("[${block.alt.ifBlank { block.url }}](${block.url})"),
+            style = AppTheme.type.reading
+        )
+    }
+}
+
+private sealed interface NoteImageState {
+    data object Loading : NoteImageState
+
+    data object Missing : NoteImageState
+
+    data class Ready(val bitmap: Bitmap) : NoteImageState
 }
 
 /** A grid that scrolls sideways; one line per cell keeps the rows aligned, long cells end with an ellipsis. */

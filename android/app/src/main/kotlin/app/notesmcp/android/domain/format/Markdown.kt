@@ -19,6 +19,9 @@ sealed interface MarkdownBlock {
 
     data object Rule : MarkdownBlock
 
+    /** A picture on a line of its own: [url] is a web address or `attachment:<id>`; [alt] names it. */
+    data class Image(val alt: String, val url: String) : MarkdownBlock
+
     /** A pipe table: the header row and the body rows, each padded or cut to the header's width. */
     data class Table(val header: List<String>, val rows: List<List<String>>) : MarkdownBlock
 
@@ -55,6 +58,7 @@ private val INLINE = Regex(
         "|(\\[\\^([^\\]\\s]+)])" +
         "|(!\\[([^\\]]*)]\\(([^)\\s]+)\\))"
 )
+private val IMAGE_LINE = Regex("^!\\[([^\\]]*)]\\(([^)\\s]+)\\)$")
 private val FOOTNOTE_DEF = Regex("^\\[\\^([^\\]\\s]+)]:\\s*(.*)$")
 private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
 private val TITLE_LINK = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
@@ -253,6 +257,10 @@ private class BlockParser {
     }
 
     private fun lineBlock(line: String): MarkdownBlock? =
+        IMAGE_LINE.matchEntire(line)?.let { MarkdownBlock.Image(it.groupValues[1].trim(), it.groupValues[2]) }
+            ?: textBlock(line)
+
+    private fun textBlock(line: String): MarkdownBlock? =
         HEADING.matchEntire(line)?.let { MarkdownBlock.Heading(it.groupValues[1].length, it.groupValues[2].trim()) }
             ?: TASK.matchEntire(line)?.takeUnless { isIndentedCode(line) }?.let {
                 val (indent, mark, text) = it.destructured
