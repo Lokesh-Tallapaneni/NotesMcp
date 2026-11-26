@@ -1,4 +1,4 @@
-# CLAUDE.md
+﻿# CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
@@ -85,6 +85,7 @@ These apply to every page and screen and to the Android app (`D:\dev\notesmcp-an
 - **Archiving a project asks first and restore offers Undo; two active sibling projects never share a name** (the server answers 409; `tests/web/test_project_names_and_restore.py`).
 - **Every write route rejects a wrong JSON type with a 4xx, never a 500** (`tests/web/test_every_write_route_validates.py` walks the OpenAPI schema; a new route is covered automatically).
 - **The Tree reads `/api/v1/tree` one level at a time, never the whole graph** (`tests/web/test_render_budgets.py`); **Tasks search runs on the server** with `tasks/view?q=` (`tests/services/test_tasks_search.py`).
+- **A search, filter or reload never moves the page.** A list change that replaces a screenful swaps in one pass (no fading rows left beside the new ones, NM.ROW_ANIM_MAX), the old list dims in place while the server answers, notices that depend on the data (such as a cut-off note) sit below the list, never above it, and a phone header keeps its actions on their own row so the length of a count line cannot wrap them (	ests/e2e/test_rows_by_id.py, 	ests/web/test_interaction_rules.py, 	ests/web/test_render_budgets.py).
 - **Same event, same words on both surfaces.** When you add or change user-visible wording, change the web helper and the Android string in the same piece of work.
 
 These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_shell_declutter.py`, `tests/web/test_markdown.py` and `tests/web/test_ds_helpers.py` (Node harness); extend those tests when adding a rule, do not just edit this list.
