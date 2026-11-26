@@ -130,8 +130,9 @@ async def test_project_key_replayed_returns_the_same_project(svc: AggregatorServ
 
 
 async def test_projects_with_different_keys_are_both_created(svc: AggregatorService) -> None:
+    # Different names: two same-named siblings are refused whatever the key.
     a = await svc.create_project("Q3", idempotency_key="p1")
-    b = await svc.create_project("Q3", idempotency_key="p2")
+    b = await svc.create_project("Q4", idempotency_key="p2")
     assert a.id != b.id
     assert await _count_projects(svc) == 2
 
