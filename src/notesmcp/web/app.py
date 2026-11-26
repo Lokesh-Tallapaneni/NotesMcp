@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
 import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
@@ -155,8 +156,8 @@ _CSP_POLICY = "; ".join(
     (
         "default-src 'self'",
         "script-src 'self' {nonce}",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
         "img-src 'self' data:",
         "connect-src 'self'",
         "frame-ancestors 'none'",
@@ -244,6 +245,27 @@ async def _strict_transport_security(
     return response
 
 
+_IMMUTABLE = "public, max-age=31536000, immutable"
+# Not every platform's MIME table knows woff2 (Windows often does not).
+mimetypes.add_type("font/woff2", ".woff2")
+
+
+async def _static_cache_headers(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Versioned assets never change under their URL, so a browser keeps them for a year.
+
+    Pages ask for ``/static/x.css?v=<asset version>`` and fonts carry their version in the file
+    name; anything else under ``/static`` keeps the server's default (an hour, revalidated).
+    """
+    response = await call_next(request)
+    path = request.url.path
+    versioned = "v" in request.query_params or path.startswith(_STATIC_PREFIX + "fonts/")
+    if response.status_code == 200 and path.startswith(_STATIC_PREFIX) and versioned:
+        response.headers["Cache-Control"] = _IMMUTABLE
+    return response
+
+
 def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     """Install the request-side middleware chain onto ``app``.
 
@@ -260,6 +282,7 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
     app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
     app.add_http_middleware(_strict_transport_security)
+    app.add_http_middleware(_static_cache_headers)
     app.add_middleware(CSPMiddleware, policy=_CSP_POLICY)
     # gzip skips small payloads and text/event-stream (SSE would buffer).
     app.add_middleware(GZipMiddleware, minimum_size=1024)
