@@ -238,7 +238,8 @@ async def recent_activity(
         "(body_truncated=true when cut) instead of the full note text — much smaller for "
         "long lists; fetch the full item with get_item. Keep order_by/order identical "
         "between calls. Loop until has_more=false. offset still works but can "
-        "skip or repeat rows when the data changes between pages."
+        "skip or repeat rows when the data changes between pages. with_total=true adds `total`, "
+        "the number of matching items across all pages."
     ),
 )
 @router.post("/find-items")
@@ -268,6 +269,7 @@ async def find_items(
     has_due: bool | None = None,
     tags: list[str] | None = None,
     archived_only: bool | None = None,
+    with_total: bool = False,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
     require_source(svc, source)
@@ -296,6 +298,7 @@ async def find_items(
         has_due=has_due,
         tags=tags,
         archived_only=archived_only,
+        with_total=with_total,
     )
     names = await _tag_names(svc)
     return ItemsListResponse(
@@ -304,6 +307,7 @@ async def find_items(
         next_offset=page.next_offset,
         next_cursor=page.next_cursor,
         has_more=page.has_more,
+        total=page.total,
     )
 
 

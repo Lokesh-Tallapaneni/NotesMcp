@@ -29,9 +29,16 @@ async def api_tasks_by_project(agg: _Agg) -> dict[str, Any]:
 
 
 @router.get("/view")
-async def api_tasks_view(agg: _Agg, include_done: bool = False) -> dict[str, Any]:
-    """Every open task with status, project, dependency counts and tags."""
-    return await tasks_service.tasks_view(agg, include_done=include_done)
+async def api_tasks_view(
+    agg: _Agg,
+    include_done: bool = False,
+    offset: int = 0,
+    limit: int = tasks_service.TASKS_PAGE_MAX,
+) -> dict[str, Any]:
+    """A page of tasks with status, project, dependency counts and tags (total, next_offset)."""
+    return await tasks_service.tasks_view(
+        agg, include_done=include_done, offset=offset, limit=limit
+    )
 
 
 __all__ = ["router"]

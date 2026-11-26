@@ -85,7 +85,7 @@
     var on = host.querySelector('[aria-selected="true"]');
     if (on && on.scrollIntoView && host.scrollWidth > host.clientWidth) on.scrollIntoView({ block: "nearest", inline: "nearest" });
     document.getElementById("sub").textContent =
-      openTotal() + " open · " + state.data.done_total + " done" + (state.data.truncated ? " · showing the first " + state.data.tasks.length + " of " + (openTotal() + (state.showDone ? state.data.done_total : 0)) : "");
+      openTotal() + " open · " + state.data.done_total + " done" + (state.data.next_offset != null ? " · " + state.data.tasks.length + " of " + state.data.total + " loaded" : "");
   }
 
   function groupKey(t) {
@@ -142,9 +142,9 @@
       if (state.tab !== "all") filters.push((TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0])[1]);
       if (state.mine) filters.push("Assigned to me");
       if (state.source !== "all") filters.push(state.source);
-      host.innerHTML = !total
+      host.innerHTML = (!total && state.data.next_offset == null)
         ? '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">No tasks yet</b><p style="margin:8px 0 12px">Connect a source or write a task in any note.</p><a class="btn primary" href="/settings/connect">Connect a source</a> <button type="button" class="btn" data-new-item>New task</button></div>'
-        : '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Nothing matches</b><p class="meta" style="margin:8px 0 12px">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>";
+        : '<div class="empty"><b style="display:block;font-size:16px;color:var(--ink)">Nothing matches</b><p class="meta" style="margin:8px 0 12px">' + (filters.length ? "Filters: " + NM.esc(filters.join(" · ")) : "You are clear.") + '</p>' + (filters.length ? '<button type="button" class="btn" id="clear-filters">Clear filters</button>' : "") + "</div>" + nextPage(filters.length);
       return;
     }
     var total = rows.length;
@@ -167,8 +167,33 @@
       return head + list.map(row).join("");
     }).join("") + (total > rows.length
       ? '<div class="load-more"><button type="button" class="btn" id="show-more">Show ' + Math.min(100, total - rows.length) + " more</button><span class=\"meta\"> " + rows.length + " of " + total + " shown</span></div>"
-      : ""));
+      : nextPage(state.q || state.tab !== "all" || state.mine || state.source !== "all")));
   }
+
+  /* The server sends at most one page of tasks; past the loaded rows, a row offers the next page and
+     says honestly that filters only look at what is loaded. */
+  function nextPage(filtered) {
+    var d = state.data;
+    if (d.next_offset == null) return "";
+    var left = Math.max(0, (d.total || 0) - d.tasks.length);
+    return '<div class="load-more" data-key="next-page"><button type="button" class="btn" id="load-next">Load more (' + left + " left)</button>" +
+      '<span class="meta"> ' + (filtered ? "Filters cover the " + d.tasks.length + " loaded tasks of " + d.total + "." : d.tasks.length + " of " + d.total + " loaded") + "</span></div>";
+  }
+  function pageUrl(offset) { return "/api/v1/tasks/view?offset=" + offset + (state.showDone ? "&include_done=true" : ""); }
+  function loadNext(btn) {
+    if (btn) btn.disabled = true;
+    return NM.api(pageUrl(state.data.next_offset)).then(function (d) {
+      var have = {};
+      state.data.tasks.forEach(function (t) { have[t.id] = true; });
+      state.data.tasks = state.data.tasks.concat(d.tasks.filter(function (t) { return !have[t.id]; }));
+      state.data.next_offset = d.next_offset; state.data.total = d.total; state.data.truncated = d.truncated;
+      paint();
+    }).catch(function (e) { if (btn) btn.disabled = false; NM.reportError(e, function () { loadNext(btn); }); });
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("#load-next");
+    if (b && state.data) loadNext(b);
+  });
 
   function renderBulk() {
     var bar = document.getElementById("bulk"), panel = document.querySelector(".task-list");
@@ -236,8 +261,17 @@
   function loadViews() {
     return NM.api("/api/v1/saved-views").then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
   }
+  /* A refresh reads as many pages as were loaded, so rows the person already paged in stay. */
+  function readPages(want, d) {
+    if (!d.next_offset || d.tasks.length >= want) return Promise.resolve(d);
+    return NM.api(pageUrl(d.next_offset)).then(function (more) {
+      d.tasks = d.tasks.concat(more.tasks); d.next_offset = more.next_offset; d.total = more.total; d.truncated = more.truncated;
+      return readPages(want, d);
+    });
+  }
   function load() {
-    return NM.api("/api/v1/tasks/view" + (state.showDone ? "?include_done=true" : "")).then(function (d) {
+    var want = state.data ? state.data.tasks.length : 0;
+    return NM.api(pageUrl(0)).then(function (first) { return readPages(want, first); }).then(function (d) {
       state.data = d;
       state.sel.forEach(function (id) { if (!d.tasks.some(function (t) { return t.id === id; })) state.sel.delete(id); });
       paint();

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import cast
 
 from notesmcp.core.dates import parse_when
@@ -29,6 +29,8 @@ class ItemPage:
     items: list[Item]
     next_offset: int | None
     next_cursor: str | None
+    # Every row the filters match across all pages; None unless asked for (it costs a count).
+    total: int | None = None
 
     @property
     def has_more(self) -> bool:
@@ -107,6 +109,7 @@ async def find_items_page(
     has_due: bool | None,
     tags: list[str] | None = None,
     archived_only: bool | None = None,
+    with_total: bool = False,
 ) -> ItemPage:
     """Validate the filters, run the query and work out the next page."""
     multi_source_only = {
@@ -175,8 +178,14 @@ async def find_items_page(
         if has_more
         else None
     )
+    total = None
+    if with_total:
+        agg = require_aggregator(svc, what="with_total")
+        counted = replace(query, after=None, offset=0)
+        total = await agg.cache.count_item_rows(source=source, **counted.row_filters())
     return ItemPage(
         items=items,
         next_offset=(offset + len(items)) if has_more else None,
         next_cursor=next_cursor,
+        total=total,
     )

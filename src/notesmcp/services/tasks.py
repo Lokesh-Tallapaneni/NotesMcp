@@ -20,20 +20,42 @@ from notesmcp.services._shared import (
 )
 
 MAX_STATUS_IDS = 100
+# The most rows one tasks/view page returns (and its default page size).
+TASKS_PAGE_MAX = TASK_ROW_CAP
 
 
-async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> dict[str, Any]:
-    """Every task with the status, project and dependency facts the Tasks page groups by."""
+async def tasks_view(
+    agg: AggregatorService,
+    *,
+    include_done: bool = False,
+    offset: int = 0,
+    limit: int = TASKS_PAGE_MAX,
+) -> dict[str, Any]:
+    """One page of tasks (due first, then id) with the facts the Tasks page groups by.
+
+    ``total`` counts every matching task and ``next_offset`` is where the next page starts (None on
+    the last page), so a client can read past the per-page cap of ``TASKS_PAGE_MAX``.
+    """
+    if limit < 1:
+        raise ValidationError(field="limit", reason="must be at least 1")
+    limit = min(limit, TASKS_PAGE_MAX)
+    offset = max(0, offset)
     now = agg.local_day.now()
+    filters: dict[str, Any] = {
+        "is_task": True,
+        "done": None if include_done else False,
+        "include_snoozed": True,
+    }
     rows = await agg.cache.find_item_rows(
-        is_task=True,
-        done=None if include_done else False,
-        limit=TASK_ROW_CAP,
+        **filters,
+        limit=limit,
+        offset=offset,
         projection="summary",
-        include_snoozed=True,
         order_by="due",
         order="asc",
     )
+    total = await agg.cache.count_item_rows(**filters)
+    next_offset = offset + len(rows) if offset + len(rows) < total else None
     graph = await agg.relationship_graph()
     projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
     tags = await tag_names(agg, [str(r["id"]) for r in rows])
@@ -57,7 +79,9 @@ async def tasks_view(agg: AggregatorService, *, include_done: bool = False) -> d
         "counts": dict(counts),
         "tab_counts": await _tab_counts(agg),
         "done_total": done_total,
-        "truncated": len(rows) >= TASK_ROW_CAP,
+        "total": total,
+        "next_offset": next_offset,
+        "truncated": next_offset is not None,
         "now": now.astimezone(UTC).isoformat(),
     }
 

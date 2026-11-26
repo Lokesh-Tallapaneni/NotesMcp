@@ -179,7 +179,7 @@
       var url = "/api/v1/queries/find-items?" + query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
       return NM.api(url).then(function (d) {
         var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.has_more ? d.next_cursor : null;
-        return next && rows.length < size ? read(next, rows) : { items: rows, next: next };
+        return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };
       });
     }
     return NM.pager(function (cursor) { return read(cursor, []); });
