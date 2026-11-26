@@ -88,3 +88,22 @@ def test_the_tasks_search_runs_on_the_server_after_a_pause() -> None:
 def test_the_tree_keeps_keyboard_focus_on_the_toggle_after_redrawing() -> None:
     js = (STATIC / "graph.js").read_text(encoding="utf-8")
     assert "host.querySelector('[data-toggle=\"' + keep + '\"]')" in js and "again.focus()" in js
+
+
+def test_a_notes_filter_says_which_notes_it_read_and_links_to_the_full_search() -> None:
+    js = (STATIC / "notes.js").read_text(encoding="utf-8")
+    assert "Searched the ' + state.items.length + ' loaded notes." in js
+    assert (
+        '"/search?q=" + encodeURIComponent(state.q)'
+        in js.replace("'", '"').replace(
+            '/search?q=" + encodeURIComponent', '"/search?q=" + encodeURIComponent'
+        )
+        or "/search?q=' + encodeURIComponent(state.q)" in js
+    )
+    assert "pager.next" in js
+
+
+def test_the_archive_author_chip_uses_the_shared_actor_helpers() -> None:
+    js = (STATIC / "lists.js").read_text(encoding="utf-8")
+    assert "NM.actorBadge(a)" in js and "NM.actorName(a)" in js
+    assert '"You"' not in js

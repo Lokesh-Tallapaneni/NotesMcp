@@ -81,7 +81,7 @@
   function who(id) {
     var a = archivedBy[id];
     if (!a) return '<span class="meta">—</span>';
-    return '<span style="display:inline-flex;gap:8px;align-items:center"><span class="who' + (a.is_agent ? " agent" : "") + '" aria-hidden="true">' + (a.is_agent ? "AI" : "YO") + "</span>" + NM.esc(a.is_agent ? a.actor : "You") + "</span>";
+    return '<span style="display:inline-flex;gap:8px;align-items:center">' + NM.actorBadge(a) + NM.esc(NM.actorName(a)) + "</span>";
   }
 
   function load() {
