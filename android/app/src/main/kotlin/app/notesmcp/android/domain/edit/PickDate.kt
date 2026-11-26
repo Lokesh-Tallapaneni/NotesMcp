@@ -7,18 +7,27 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
-/** "Pick a date" on the Due sheet: the same date words as quick add ("fri", "tomorrow", "next week", 2026-12-04). */
+/** A day picked in words, with the time given after it ("dec 4 3pm"); null time means the default. */
+data class PickedDue(val day: LocalDate, val time: LocalTime?)
+
+/** "Pick a date" on the Due sheet: the same date words as quick add ("fri", "dec 4", "next week", 2026-12-04). */
 object PickDate {
     /** A day typed without a time is due late afternoon, as quick add does. */
     val DEFAULT_DUE_TIME: LocalTime = LocalTime.of(17, 0)
 
     /** The day [text] names, or null when it is not only a date (anything left over means it was not understood). */
-    fun dayOf(text: String, today: LocalDate): LocalDate? {
-        val parsed = QuickAddParser.parse(text, today)
-        return parsed.due?.takeIf { parsed.title.isBlank() && parsed.tags.isEmpty() && parsed.priority == null }
+    fun dayOf(text: String, today: LocalDate): LocalDate? = whenOf(text, today)?.day
+
+    /** The day and (in a date field, as words: "dec 4 3pm") time [text] names, or null when it is not only that. */
+    fun whenOf(text: String, today: LocalDate): PickedDue? {
+        val parsed = QuickAddParser.parse(text, today, timeWords = true)
+        val day = parsed.due ?: return null
+        return PickedDue(day, parsed.dueTime).takeIf {
+            parsed.title.isBlank() && parsed.tags.isEmpty() && parsed.priority == null
+        }
     }
 
-    /** The due time the server is sent for [day] in [zone], with its offset. */
-    fun dueAt(day: LocalDate, zone: ZoneId): String =
-        DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(ZonedDateTime.of(day, DEFAULT_DUE_TIME, zone).toOffsetDateTime())
+    /** The due time the server is sent for [day] in [zone] (at [time], else the default), with its offset. */
+    fun dueAt(day: LocalDate, zone: ZoneId, time: LocalTime? = null): String = DateTimeFormatter.ISO_OFFSET_DATE_TIME
+        .format(ZonedDateTime.of(day, time ?: DEFAULT_DUE_TIME, zone).toOffsetDateTime())
 }

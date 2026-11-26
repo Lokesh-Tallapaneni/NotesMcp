@@ -140,7 +140,7 @@ class QuickAddViewModel(
                     projectRef = project?.id,
                     projectName = project?.name,
                     tags = parsed.tags,
-                    due = if (current.isTask) parsed.due?.let(::dueText) else null,
+                    due = if (current.isTask) parsed.due?.let { PickDate.dueAt(it, zone(), parsed.dueTime) } else null,
                     priority = if (current.isTask) parsed.priority else null
                 )
             )
@@ -152,6 +152,4 @@ class QuickAddViewModel(
             }
         }
     }
-
-    private fun dueText(day: LocalDate): String = PickDate.dueAt(day, zone())
 }

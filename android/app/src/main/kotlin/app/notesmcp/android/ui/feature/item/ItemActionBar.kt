@@ -20,6 +20,7 @@ import androidx.compose.ui.text.input.ImeAction
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.PickDate
+import app.notesmcp.android.domain.edit.PickedDue
 import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.model.ItemDetail
@@ -38,7 +39,6 @@ import app.notesmcp.android.ui.designsystem.components.MenuItem
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 
 /** Which action sheet is open; the sheets are drawn by the screen, outside the scrolling list. */
@@ -199,7 +199,7 @@ private fun ActionSheets(
                 choose(ItemAction.SetDue(SnoozeChoices.until(choice, clock.now, clock.zone)))
             }
         }
-        PickADate(clock) { day -> choose(ItemAction.SetDue(PickDate.dueAt(day, clock.zone))) }
+        PickADate(clock) { picked -> choose(ItemAction.SetDue(PickDate.dueAt(picked.day, clock.zone, picked.time))) }
         if (detail.dueAt != null) ChoiceButton(stringResource(R.string.due_clear)) { choose(ItemAction.ClearDue) }
     }
     BottomSheet(visible = sheet == ItemSheet.MORE, onDismiss = close) {
@@ -265,10 +265,11 @@ private fun MoreSchedule(open: (ItemSheet) -> Unit, choose: (ItemAction) -> Unit
 
 /** A date typed in quick-add words ("fri", "tomorrow", "next week", "2026-12-04"), shown as the day it means. */
 @Composable
-private fun PickADate(clock: ClockContext, onPick: (LocalDate) -> Unit) {
+private fun PickADate(clock: ClockContext, onPick: (PickedDue) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val today = clock.now.atZone(clock.zone).toLocalDate()
-    val day = PickDate.dayOf(text, today)
+    val picked = PickDate.whenOf(text, today)
+    val day = picked?.day
     AppTextField(
         text,
         { text = it },
@@ -276,12 +277,12 @@ private fun PickADate(clock: ClockContext, onPick: (LocalDate) -> Unit) {
         placeholder = stringResource(R.string.due_pick_hint),
         error = if (text.isNotBlank() && day == null) stringResource(R.string.due_pick_unknown) else null,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { day?.let(onPick) })
+        keyboardActions = KeyboardActions(onDone = { picked?.let(onPick) })
     )
-    if (day != null) {
+    if (picked != null && day != null) {
         AppButton(
-            stringResource(R.string.due_pick_set, dayText(day)),
-            { onPick(day) },
+            stringResource(R.string.due_pick_set, dayText(day) + (picked.time?.let { " $it" } ?: "")),
+            { onPick(picked) },
             Modifier.fillMaxWidth(),
             style = ButtonStyle.PRIMARY,
             fillWidth = true
