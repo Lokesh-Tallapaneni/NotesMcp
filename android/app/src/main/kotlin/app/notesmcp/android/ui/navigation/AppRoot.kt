@@ -347,6 +347,8 @@ private fun rememberNotes(container: AppContainer): List<NoteSummary> {
 private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
     val resource = remember(container) { container.readRepository.projects() }
     val saved by resource.observe().collectAsStateWithLifecycle(initialValue = null)
+    // Pickers and breadcrumbs read this list wherever they open, so it is read once per session, like sources.
+    LaunchedEffect(resource) { resource.refresh() }
     return saved?.value.orEmpty()
 }
 
