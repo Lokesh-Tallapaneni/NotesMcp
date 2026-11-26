@@ -180,7 +180,7 @@ class AppContainer(context: Context) {
         )
     }
     val taskRepository: TaskRepository by lazy {
-        DefaultTaskRepository(database.itemDao(), database.syncStateDao(), database.snapshotDao(), syncEngine)
+        DefaultTaskRepository(database.itemDao(), database.syncStateDao(), database.snapshotDao(), syncEngine, notesApi)
     }
     val countsRepository: CountsRepository by lazy { DefaultCountsRepository(database.navCountsDao(), syncEngine) }
 

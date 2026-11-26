@@ -458,6 +458,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: `inbox/changes`, `today/view`, `nav/counts`. Offline: read-only.
 
 ### 9.3 Tasks
+- **Filter text is matched on the server** (`tasks/view?q=`, after the 200 ms pause): it covers every task, not only the rows read so far; the tab counts follow the filter (contract decision) and Load more reads further matches. Offline, the filter narrows the saved rows instead. Search results are not saved.
 - Rows show a local assignee as "@Sam" after the project. **Assigned to me** matches what a source marks as mine or a local task assigned to *Your name* (Settings; trimmed, any case), as on the web; with no name and nothing marked mine it is disabled with "Set your name in Settings to filter your own tasks". Selection mode has **Assign** (one name for every selected task, or Unassign).
 - **Paging** (servers with `total`/`next_offset`): the list reads the first 2,000 open tasks; a "Load more (N left)" row at the end reads 1,000 more, and later refreshes in the same session keep everything loaded. The header and tabs always show the server's full counts.
 - Header with title, "N open · N done".

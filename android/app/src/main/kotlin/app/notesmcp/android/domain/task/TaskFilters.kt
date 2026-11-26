@@ -53,6 +53,18 @@ data class TaskListLimits(
     val serverCounts: Map<TaskTab, Int> get() = if (truncated) tabCounts else emptyMap()
 }
 
+/**
+ * The server's answer to a text filter (`tasks/view?q=`): the matching rows read so far, how many match in all, the
+ * open count per tab for those matches, and where the next page starts.
+ */
+data class TaskSearchPage(
+    val text: String,
+    val rows: List<TaskSummary>,
+    val total: Int,
+    val tabCounts: Map<TaskTab, Int>,
+    val nextOffset: Int?
+)
+
 /** Tab, text and count rules for the Tasks screen. Pure, so every rule is unit tested. */
 object TaskFilters {
     /**

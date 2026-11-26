@@ -12,6 +12,7 @@ import app.notesmcp.android.domain.task.TaskGroup
 import app.notesmcp.android.domain.task.TaskListLimits
 import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
+import app.notesmcp.android.domain.task.TaskSearchPage
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.task
 import kotlinx.coroutines.Dispatchers
@@ -244,5 +245,37 @@ class TasksViewModelTest {
         viewModel.onEvent(TasksUiEvent.LoadMore)
         runCurrent()
         assertEquals(1, scenario.tasks.loadMoreCount)
+    }
+
+    @Test
+    fun `filter text is matched on the server, which also gives the tab counts`() = runTest {
+        scenario.tasks.updated.value = FIXED_NOW
+        val far = scenario.tasks.tasks.value.first().copy(id = "far", title = "Ledger far away")
+        scenario.tasks.searchResult = AppResult.Success(
+            TaskSearchPage(
+                "ledger",
+                listOf(far),
+                total = 1,
+                tabCounts = mapOf(TaskTab.ALL_OPEN to 1),
+                nextOffset = null
+            )
+        )
+        val state = observe()
+        viewModel.onEvent(TasksUiEvent.FilterChanged("ledger"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(listOf("ledger"), scenario.tasks.searches)
+        assertEquals(listOf("far"), content(state).rows.map { it.id })
+        assertEquals(1, content(state).tabs.first { it.tab == TaskTab.ALL_OPEN }.count)
+    }
+
+    @Test
+    fun `offline the filter falls back to the saved rows`() = runTest {
+        scenario.tasks.updated.value = FIXED_NOW
+        val state = observe()
+        viewModel.onEvent(TasksUiEvent.FilterChanged("#backend"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
+        runCurrent()
+        assertEquals(listOf("a"), content(state).rows.map { it.id })
     }
 }

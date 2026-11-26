@@ -67,6 +67,9 @@ fun SlimTaskDto.toSyncedItem(syncedAt: Long): SyncedItem = SyncedItem(
  */
 fun ItemWithDetails.toTaskSummary(): TaskSummary = summary(item, status, tags)
 
+/** A row read straight from the server (a search), without going through the saved list. */
+fun SyncedItem.toTaskSummary(): TaskSummary = summary(item, status, tags.map { ItemTagEntity(item.id, it) })
+
 fun ScopedItem.toTaskSummary(): TaskSummary = summary(item, status, tags)
 
 private fun summary(item: ItemEntity, status: ItemStatusEntity?, tags: List<ItemTagEntity>): TaskSummary {

@@ -82,13 +82,19 @@ class NotesApi(private val client: ApiClient) {
     suspend fun today(): AppResult<TodayAnswer> = client.get("api/v1/today/view", strategy = TodayAnswerReader)
 
     /** One page of the task list; a server without paging ignores [offset] and [limit] and sends its first 2,000. */
-    suspend fun tasks(includeDone: Boolean = false, offset: Int = 0, limit: Int = TASK_PAGE): AppResult<TaskListDto> =
+    suspend fun tasks(
+        includeDone: Boolean = false,
+        offset: Int = 0,
+        limit: Int = TASK_PAGE,
+        q: String? = null
+    ): AppResult<TaskListDto> =
         client.get(
             "api/v1/tasks/view",
             buildMap {
                 put("include_done", includeDone.toString())
                 if (offset > 0) put("offset", offset.toString())
                 if (limit != TASK_PAGE) put("limit", limit.toString())
+                q?.let { put("q", it) }
             },
             TaskListDto.serializer()
         )
