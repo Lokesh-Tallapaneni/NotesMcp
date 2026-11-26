@@ -35,7 +35,7 @@ def test_each_font_is_a_real_woff2_of_sane_size(font: Path) -> None:
     head = font.read_bytes()[:14]
     signature, _flavor, length, _tables = struct.unpack(">4sIIH", head)
     assert signature == b"wOF2" and length == font.stat().st_size
-    assert 5_000 < length < 200_000
+    assert 1_000 < length < 200_000
 
 
 def test_the_licences_ship_beside_the_fonts() -> None:
@@ -54,3 +54,17 @@ def test_versioned_assets_and_fonts_are_cached_for_good(client) -> None:  # noqa
     assert font.status_code == 200 and "immutable" in font.headers["cache-control"]
     assert "woff2" in font.headers["content-type"]
     assert "immutable" not in client.get("/static/ds.css").headers.get("cache-control", "")
+
+
+@pytest.mark.parametrize("family", ["inter", "jetbrainsmono"])
+def test_each_family_ships_the_non_latin_subsets(family: str) -> None:
+    names = {p.name.rsplit("-v", 1)[0] for p in FONTS.glob(f"{family}-*.woff2")}
+    assert {f"{family}-cyrillic", f"{family}-greek", f"{family}-vietnamese"} <= names
+
+
+def test_every_face_names_its_characters_so_only_needed_subsets_download() -> None:
+    faces = re.findall(r"@font-face \{(.*?)\}", CSS, re.S)
+    assert faces and all("unicode-range:" in f for f in faces)
+    latin = [f for f in faces if re.search(r'-latin-v\d+\.woff2', f)]
+    # Cyrillic (U+0400-04FF) and Greek (U+0370-03FF) letters are never in the Latin subset.
+    assert latin and all("U+0400" not in f and "U+0370" not in f for f in latin)
