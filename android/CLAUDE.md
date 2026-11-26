@@ -185,6 +185,7 @@ The same rules are in the NotesMCP web repo's `CLAUDE.md`. A change to one of th
 - **Shell layout:** a bottom or side bar must not use `fillMaxHeight` inside a column that measures it first (it swallows the content area); give each item a minimum height and let the bar wrap its items.
 - **Large text:** titles may use two lines; labels in bars stay one line with a fixed weight; test at font scale 1.6.
 - **Same event, same words on both surfaces.** Change the Android string and the web helper together.
+- **Projects are shown by full path in every picker.** Choose a project with `ProjectPicker`; rows, paths and breadcrumbs are labelled by `ProjectTree.label` ("Payments / Ledger / Refunds"), never by the bare name. Enforced by `ProjectLabelRuleTest`.
 
 ## 9. Data layer rules
 

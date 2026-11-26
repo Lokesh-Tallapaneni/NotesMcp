@@ -10,6 +10,9 @@ data class ProjectNode(val project: ProjectSummary, val depth: Int, val path: St
 object ProjectTree {
     const val SEPARATOR = " / "
 
+    /** The one way a project is labelled for a person: its names from the top, "Payments / Ledger / Refunds". */
+    fun label(names: List<String>): String = names.joinToString(SEPARATOR)
+
     /** The longest project name the server accepts, as for item titles. */
     const val MAX_NAME = 200
 
@@ -24,18 +27,18 @@ object ProjectTree {
         val out = mutableListOf<ProjectNode>()
         val seen = mutableSetOf<String>()
         // Depth-first with an explicit stack: children are pushed in reverse so they come out in name order.
-        val stack = ArrayDeque(children[null].orEmpty().reversed().map { ProjectNode(it, 0, it.name) })
+        val stack = ArrayDeque(children[null].orEmpty().reversed().map { ProjectNode(it, 0, label(listOf(it.name))) })
         while (stack.isNotEmpty()) {
             val node = stack.removeLast()
             if (!seen.add(node.project.id)) continue
             out += node
             children[node.project.id].orEmpty().reversed().forEach {
-                stack.addLast(ProjectNode(it, node.depth + 1, node.path + SEPARATOR + it.name))
+                stack.addLast(ProjectNode(it, node.depth + 1, label(listOf(node.path, it.name))))
             }
         }
         // Anything only reachable through a loop still gets listed, at the top.
         projects.filter { it.id !in seen }.sortedBy { it.name.lowercase(Locale.ROOT) }
-            .forEach { out += ProjectNode(it, 0, it.name) }
+            .forEach { out += ProjectNode(it, 0, label(listOf(it.name))) }
         return out
     }
 

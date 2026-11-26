@@ -165,7 +165,7 @@ fun ProjectRoute(
     Box(modifier) {
         // The breadcrumb ("Payments / Ledger") sits above the title, so a sub-project is never mistaken.
         val crumb = { project: ProjectDetail ->
-            ProjectTree.ancestors(project.id, projects).joinToString(ProjectTree.SEPARATOR) { it.name }.ifBlank { null }
+            ProjectTree.label(ProjectTree.ancestors(project.id, projects).map { it.name }).ifBlank { null }
         }
         ResourceRoute(viewModel, stringResource(R.string.project_title), onBack = onBack, subtitle = crumb) { project ->
             projectHeader(project)
