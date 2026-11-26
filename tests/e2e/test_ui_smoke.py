@@ -1397,9 +1397,19 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        hdr = {"X-Requested-With": "NotesMCP"}
+        # Local tasks count as mine once my name is set and a task carries it.
+        page.request.put(f"{base}/api/v1/settings/me", data={"name": "Sam Lee"}, headers=hdr)
+        tasks = page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["tasks"]
+        page.request.post(
+            f"{base}/api/v1/items/{tasks[0]['id']}/assignee",
+            data={"assignee": "sam lee"},
+            headers=hdr,
+        )
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["all"] = page.locator(".task[data-id]").count()
+        expect(page.get_by_label("Assigned to me")).to_be_enabled()
         page.get_by_label("Assigned to me").check()
         out["mine"] = page.locator(".task[data-id]").count()
         page.get_by_label("Assigned to me").uncheck()
@@ -1410,7 +1420,7 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
 
 async def test_assigned_to_me_narrows_the_task_list(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _assigned_filter(seeded))
-    assert int(out["all"]) > int(out["mine"])  # type: ignore[call-overload]
+    assert int(out["all"]) > int(out["mine"]) >= 1  # type: ignore[call-overload]
     assert out["back"] == out["all"]
 
 
