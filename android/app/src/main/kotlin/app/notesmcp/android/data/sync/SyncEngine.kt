@@ -91,9 +91,18 @@ class SyncEngine(
         }
     }
 
+    /** How many open tasks a refresh reads: the first page, plus every page "Load more" asked for this session. */
+    private var openBudget = NotesApi.TASK_PAGE
+
+    /** Reads one more page of open tasks and keeps it on later refreshes (until the app restarts). */
+    suspend fun loadMoreTasks(): AppResult<Unit> {
+        openBudget += MORE_TASKS
+        return refreshTasks()
+    }
+
     /** Open tasks are asked for on their own, so done rows can never push an open task past the server's row cap. */
     suspend fun refreshTasks(): AppResult<Unit> = recorded(SyncScope.TASKS) {
-        val open = when (val result = api.tasks(includeDone = false)) {
+        val open = when (val result = openPages()) {
             is AppResult.Failure -> return@recorded result
             is AppResult.Success -> result.value
         }
@@ -115,6 +124,27 @@ class SyncEngine(
                 AppResult.Success(Unit)
             }
         }
+    }
+
+    /** The first page, then further pages while the budget allows; one answer carrying the last page's paging. */
+    private suspend fun openPages(): AppResult<TaskListDto> {
+        val first = when (val result = api.tasks(includeDone = false)) {
+            is AppResult.Failure -> return result
+            is AppResult.Success -> result.value
+        }
+        val rows = first.tasks.toMutableList()
+        var next = first.nextOffset
+        while (next != null && rows.size < openBudget) {
+            val page = when (val result = api.tasks(includeDone = false, offset = next, limit = MORE_TASKS)) {
+                is AppResult.Failure -> return result
+                is AppResult.Success -> result.value
+            }
+            rows += page.tasks
+            next = page.nextOffset.takeIf { page.tasks.isNotEmpty() }
+        }
+        // A server without paging says only "truncated"; a paging one says whether a next page exists.
+        val cut = if (first.total != null) next != null else first.truncated
+        return AppResult.Success(first.copy(tasks = rows.distinctBy { it.id }, nextOffset = next, truncated = cut))
     }
 
     private fun rows(dtos: List<TaskRowDto>, now: Long): AppResult<List<SyncedItem>> {
@@ -143,6 +173,9 @@ class SyncEngine(
     private fun describe(error: AppError): String = error::class.simpleName.orEmpty()
 }
 
+/** Open tasks read by each "Load more": half a server page, so one tap stays quick. */
+private const val MORE_TASKS = 1000
+
 /** The rows of the Tasks list and what the server said about the whole of it. */
 internal data class TaskListParts(val rows: List<TaskRowDto>, val limits: TaskListLimits)
 
@@ -158,14 +191,17 @@ internal fun mergeTaskLists(open: TaskListDto, withDone: TaskListDto?): TaskList
     val tabCounts = open.tabCounts.orEmpty().mapNotNull { (wire, count) ->
         TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to count }
     }.toMap()
-    return TaskListParts(openRows + doneRows, TaskListLimits(open.doneTotal, truncated, tabCounts))
+    val limits = TaskListLimits(open.doneTotal, truncated, tabCounts, open.total, moreOpen = open.nextOffset != null)
+    return TaskListParts(openRows + doneRows, limits)
 }
 
 @Serializable
 private data class StoredLimits(
     val doneTotal: Int,
     val truncated: Boolean,
-    val tabCounts: Map<String, Int> = emptyMap()
+    val tabCounts: Map<String, Int> = emptyMap(),
+    val openTotal: Int? = null,
+    val moreOpen: Boolean = false
 )
 
 private val storedJson = Json { ignoreUnknownKeys = true }
@@ -173,7 +209,13 @@ private val storedJson = Json { ignoreUnknownKeys = true }
 internal fun encodeLimits(limits: TaskListLimits): String =
     storedJson.encodeToString(
         StoredLimits.serializer(),
-        StoredLimits(limits.doneTotal, limits.truncated, limits.tabCounts.mapKeys { it.key.wire })
+        StoredLimits(
+            limits.doneTotal,
+            limits.truncated,
+            limits.tabCounts.mapKeys { it.key.wire },
+            limits.openTotal,
+            limits.moreOpen
+        )
     )
 
 /** Null for nothing stored; a row that does not parse is a bug in this file, so it is not hidden. */
@@ -182,7 +224,7 @@ fun decodeLimits(json: String?): TaskListLimits? {
     val tabCounts = stored.tabCounts.mapNotNull { (wire, count) ->
         TaskTab.entries.firstOrNull { it.wire == wire }?.let { it to count }
     }.toMap()
-    return TaskListLimits(stored.doneTotal, stored.truncated, tabCounts)
+    return TaskListLimits(stored.doneTotal, stored.truncated, tabCounts, stored.openTotal, stored.moreOpen)
 }
 
 /** The day Today's lists were made for, as the server wrote it, and the extras from the same answer. */

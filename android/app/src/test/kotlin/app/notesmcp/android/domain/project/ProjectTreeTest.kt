@@ -58,4 +58,19 @@ class ProjectTreeTest {
         assertEquals(listOf("ref", "led"), ProjectTree.search(nodes, "pay led", listOf("ref")).map { it.project.id })
         assertEquals(5, ProjectTree.search(nodes, "", emptyList()).size)
     }
+
+    @Test
+    fun `a sibling with the same name blocks, in any case, but not itself, an archived one or another parent`() {
+        val projects = listOf(
+            ProjectSummary("a", "Payments", false),
+            ProjectSummary("b", "Ledger", false, parentId = "a"),
+            ProjectSummary("c", "Old", true, parentId = "a"),
+            ProjectSummary("d", "Ledger", false)
+        )
+        assertEquals("b", ProjectTree.siblingNamed(" ledger ", "a", projects)?.id)
+        assertEquals(null, ProjectTree.siblingNamed("Ledger", "a", projects, except = "b"))
+        assertEquals(null, ProjectTree.siblingNamed("old", "a", projects))
+        assertEquals("d", ProjectTree.siblingNamed("LEDGER", null, projects)?.id)
+        assertEquals(null, ProjectTree.siblingNamed("Refunds", "a", projects))
+    }
 }

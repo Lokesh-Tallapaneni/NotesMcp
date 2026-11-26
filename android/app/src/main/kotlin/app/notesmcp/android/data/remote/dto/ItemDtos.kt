@@ -64,7 +64,11 @@ data class TaskListDto(
     @SerialName("done_total") val doneTotal: Int = 0,
     val truncated: Boolean = false,
     /** Open tasks per tab ("all", "overdue", "today", "waiting", "nodue"), counted over every row; newer servers. */
-    @SerialName("tab_counts") val tabCounts: Map<String, Int>? = null
+    @SerialName("tab_counts") val tabCounts: Map<String, Int>? = null,
+    /** Rows the query matches across all pages; newer servers. */
+    val total: Int? = null,
+    /** The `offset` of the next page, null on the last one (or from a server without paging). */
+    @SerialName("next_offset") val nextOffset: Int? = null
 )
 
 /** Minimal row used where the server only names a task (Today's "holding up" group). */

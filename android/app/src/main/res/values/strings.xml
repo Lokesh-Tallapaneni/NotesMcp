@@ -52,7 +52,11 @@
     <string name="tasks_totals">%1$d open · %2$d done</string>
     <string name="tasks_totals_at_least">%1$d+ open · %2$d done</string>
     <string name="tasks_truncated">The server sent only part of your tasks, so not every task is listed here. The done total still counts all of them.</string>
-    <string name="tasks_truncated_of">Showing the first %1$d of %2$d open tasks. Narrow the list with a tab or the filter, or see the rest on the web.</string>
+    <plurals name="load_more">
+        <item quantity="one">Load more (%1$d left)</item>
+        <item quantity="other">Load more (%1$d left)</item>
+    </plurals>
+    <string name="tasks_truncated_of">Showing %1$d of %2$d open tasks. Load more at the end of the list, or narrow it with a tab or the filter.</string>
     <string name="tasks_filter_placeholder">Filter by title, #tag or project</string>
     <string name="tasks_filter_open">Filter tasks</string>
     <string name="tasks_show_done">Show done</string>
@@ -488,6 +492,12 @@
     <string name="notes_group_pinned">Pinned</string>
     <string name="action_rename">Rename</string>
     <string name="notice_done_renamed">Renamed.</string>
+    <string name="notice_restored">Restored: %1$s</string>
+    <string name="notice_restored_top">Restored at the top level: %1$s</string>
+    <string name="project_name_taken">A project named %1$s already exists here</string>
+    <string name="projects_archived">Archived</string>
+    <string name="project_restore">Restore</string>
+    <string name="project_restore_a11y">Restore %1$s</string>
     <string name="notice_done_moved">Moved.</string>
     <string name="name_too_long">Use at most %1$d characters (now %2$d).</string>
     <string name="project_picker_search">Search projects</string>

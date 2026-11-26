@@ -505,7 +505,8 @@ private fun TopLevelScreen(
         Destination.NOTES -> NotesRoute(
             resourceModel("notes", scope, container, reads.notesWithPins()),
             serverToday,
-            openItem
+            openItem,
+            onLoadMore = { reads.loadMoreNotes() }
         )
         Destination.INBOX -> InboxRoute(
             resourceModel("inbox", scope, container, reads.inboxContent(container.todayRepository.asResource())),
@@ -526,7 +527,8 @@ private fun TopLevelScreen(
         Destination.PROJECTS -> ProjectsRoute(
             resourceModel("projects-counts", scope, container, reads.projectsWithCounts()),
             catalog = viewModel(key = "catalog:$scope", factory = container.catalogActionsFactory()),
-            onOpen = { onOpen(DetailRoute.Project(it)) }
+            onOpen = { onOpen(DetailRoute.Project(it)) },
+            archived = resourceModel("projects-archived", scope, container, reads.archivedProjects())
         )
         Destination.TREE -> TreeRoute(resourceModel("tree", scope, container, reads.graph()), openItem)
         Destination.MAP -> MapRoute(resourceModel("map", scope, container, reads.graph()), openItem)

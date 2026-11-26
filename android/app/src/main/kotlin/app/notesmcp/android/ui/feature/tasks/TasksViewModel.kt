@@ -39,7 +39,7 @@ const val FILTER_DEBOUNCE_MS = 200L
 
 @OptIn(FlowPreview::class)
 class TasksViewModel(
-    repository: TaskRepository,
+    private val repository: TaskRepository,
     private val scheduler: SyncScheduler,
     private val clock: AppClock,
     private val serverTimezone: () -> String?,
@@ -79,6 +79,11 @@ class TasksViewModel(
             TasksUiEvent.Refresh -> viewModelScope.launch {
                 refresh.update { it.copy(refreshing = true) }
                 val result = scheduler.refreshNow(RefreshTarget.TASKS)
+                refresh.value = RefreshState(refreshing = false, error = result.errorOrNull())
+            }
+            TasksUiEvent.LoadMore -> viewModelScope.launch {
+                refresh.update { it.copy(refreshing = true) }
+                val result = repository.loadMore()
                 refresh.value = RefreshState(refreshing = false, error = result.errorOrNull())
             }
             is TasksUiEvent.SelectTab -> query.update { it.copy(tab = event.tab) }
@@ -125,9 +130,17 @@ class TasksViewModel(
             freshness = Freshness.of(lastUpdated, now),
             refreshing = refreshState.refreshing,
             refreshError = refreshState.error?.inlineNoticeOrNull(),
-            truncated = list.limits?.truncated == true
+            truncated = list.limits?.truncated == true,
+            moreLeft = moreLeft(tasks, list.limits)
         )
     }
+}
+
+/** Open tasks the server holds beyond the listed ones, when it pages and more can be read. */
+internal fun moreLeft(tasks: List<TaskSummary>, limits: TaskListLimits?): Int {
+    val total = limits?.openTotal ?: return 0
+    if (!limits.moreOpen) return 0
+    return (total - tasks.count { !it.done && !it.pending }).coerceAtLeast(0)
 }
 
 private data class TaskList(val tasks: List<TaskSummary>, val limits: TaskListLimits?)

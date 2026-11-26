@@ -458,6 +458,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: `inbox/changes`, `today/view`, `nav/counts`. Offline: read-only.
 
 ### 9.3 Tasks
+- **Paging** (servers with `total`/`next_offset`): the list reads the first 2,000 open tasks; a "Load more (N left)" row at the end reads 1,000 more, and later refreshes in the same session keep everything loaded. The header and tabs always show the server's full counts.
 - Header with title, "N open · N done".
 - Tabs: All open, Overdue, Due today, Waiting, No due date, each with a count; plus **saved views** as extra tabs.
 - The tabs sit on one line and scroll sideways (the selected tab is kept in view), so the first row starts in the top third of a phone screen.
@@ -470,10 +471,11 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: `tasks/view`, `saved-views`, `priorities`.
 
 ### 9.4 Notes
+- **Paging:** the list reads 1,000 notes (pages of 500, total from `with_total`) and ends with "Load more (N left)" (500 more each, kept for the session). The filter matches the notes listed, by title and the 280-character preview.
 - List grouped by recency ("Today", "This week", "Earlier"), a filter field, pinned notes on top.
 - Tapping a note opens a full-screen reader (the web phone behaviour) with a Back button; **Edit** opens a Markdown editor with the insert toolbar (`[[`, checkbox, `#`, `@`). Editing is online only.
 - New note works offline (queued). Wiki links `[[Title]]` resolve against cached notes.
-- Markdown rendered natively (headings, lists, task boxes, links, code, pipe tables as a sideways-scrolling grid with a shaded header row, footnotes listed under a rule at the end), not as a WebView, to stay light and match the type scale. `[[Title]]` and `[[Title|text]]` open the saved note of that title (exact case first, then any case); a title not on the phone opens Search for it. Wiki links never become URLs.
+- Markdown rendered natively (headings, lists, task boxes, links, code, pipe tables as a sideways-scrolling grid with a shaded header row, footnotes listed under a rule at the end), not as a WebView, to stay light and match the type scale. Images (`![alt](url)`) are never loaded: they show as a link named by the alt text (or the address), the same decision as the web. `[[Title]]` and `[[Title|text]]` open the saved note of that title (exact case first, then any case); a title not on the phone opens Search for it. Wiki links never become URLs.
 - Data: `find-items?is_task=false&compact=true…` (7.2), `pins`, full body from `items/{id}/view`. **Gap:** list rows have `tag_ids` but no tag names (0.7), so tags show on a note row only after that note has been opened once (its `tag_names` are then cached). Proposed server fix in 12.4.
 
 ### 9.5 Item page
@@ -491,6 +493,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: the cached `tasks/view?include_done=true` rows (they carry `due_at` and `status`); `GET queries/find-items` with encoded `due_after`/`due_before` plus `tasks/statuses` only for ranges the Tasks set does not cover (7.2). Day columns follow the server's day (12.5).
 
 ### 9.7 Projects and Project page
+- **Archived** projects are listed in their own section at the end of Projects, each with **Restore** (`projects/unarchive`); the toast names the project ("Restored at the top level" when its parent is archived) and Undo archives it again. Create, rename, new sub-project and move refuse a name an active sibling already has (trimmed, any case, as the server does): checked on the phone first, and a server `409` is shown inside the dialog or picker in the server's words, never only as a toast.
 - Projects are a tree: the list indents sub-projects, and a project page shows its breadcrumb ("Payments / Ledger") above the title. **New project** first asks where it goes (Top level or inside a project), then its name; a project page also has **New sub-project** and **Move** (into any project except itself and its own sub-projects, or to the top level). Names are at most 200 characters (the dialog says so and Save is disabled beyond). Archive asks first and names the project. All of these need a connection and a write key (the standard message otherwise). Projects are shown by full path in every picker (capture sheet, Move to a project, item page), with search and recently picked projects first (`ProjectPicker`, `ProjectTree`).
 - Projects list: health (on track / at risk / off track from overdue and blocked work), progress bar, open / overdue / waiting counts, next due, Create project (works offline, queued), Rename and Archive (online).
 - Project page: status updates timeline, target date, blockers, next due, open tasks, notes, burn-up chart.

@@ -3,6 +3,12 @@ package app.notesmcp.android.domain.model
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.format.MarkdownBlock
 /** A note or task in a plain list: Notes, Archive, Search. [preview] is the first line of the body. */
+/** The Notes list as read so far: [total] notes on the server (when it says), [more] when another page exists. */
+data class NotesPage(val notes: List<NoteSummary>, val total: Int?, val more: Boolean) {
+    /** Notes not read yet, for "Load more (N left)"; 0 when none or unknown. */
+    val left: Int get() = if (more) ((total ?: 0) - notes.size).coerceAtLeast(0) else 0
+}
+
 data class NoteSummary(
     val id: String,
     val title: String,

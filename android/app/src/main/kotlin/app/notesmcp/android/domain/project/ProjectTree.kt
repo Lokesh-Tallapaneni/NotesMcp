@@ -66,6 +66,26 @@ object ProjectTree {
         return nodes.filter { it.project.id != id && !it.path.startsWith(own + SEPARATOR) }
     }
 
+    /**
+     * The active project under [parentId] (null: top level) already named [name], compared trimmed and in any case as
+     * the server does; [except] is the project being renamed or moved, which never blocks itself.
+     */
+    fun siblingNamed(
+        name: String,
+        parentId: String?,
+        projects: List<ProjectSummary>,
+        except: String? = null
+    ): ProjectSummary? {
+        val wanted = name.trim().lowercase(Locale.ROOT)
+        if (wanted.isEmpty()) return null
+        return projects.firstOrNull {
+            !it.archived &&
+                it.id != except &&
+                it.parentId == parentId &&
+                it.name.trim().lowercase(Locale.ROOT) == wanted
+        }
+    }
+
     /** Nodes whose path contains every word of [query] (any case); recently used ids first. */
     fun search(nodes: List<ProjectNode>, query: String, recentIds: List<String>): List<ProjectNode> {
         val words = query.lowercase(Locale.ROOT).split(' ').filter { it.isNotBlank() }

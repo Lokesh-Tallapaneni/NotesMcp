@@ -40,7 +40,15 @@ data class TaskTotals(val open: Int, val done: Int, val listed: Int = open)
  * What the server said about the whole list: how many done tasks exist, whether it left rows out, and (newer servers)
  * the open count of every tab, counted over all rows.
  */
-data class TaskListLimits(val doneTotal: Int, val truncated: Boolean, val tabCounts: Map<TaskTab, Int> = emptyMap()) {
+data class TaskListLimits(
+    val doneTotal: Int,
+    val truncated: Boolean,
+    val tabCounts: Map<TaskTab, Int> = emptyMap(),
+    /** Open tasks the server holds in all (paging servers); null when it does not say. */
+    val openTotal: Int? = null,
+    /** More open tasks can be loaded page by page ("Load more"). */
+    val moreOpen: Boolean = false
+) {
     /** The server's counts stand in for the phone's only when the list is cut; otherwise the rows are exact. */
     val serverCounts: Map<TaskTab, Int> get() = if (truncated) tabCounts else emptyMap()
 }

@@ -6,6 +6,7 @@ import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.result.map
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.dto.CreateProjectRequestDto
 import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.domain.edit.CatalogAction
@@ -20,6 +21,7 @@ interface CatalogEditor {
 
 class DefaultCatalogEditor(
     private val api: NotesApi,
+    private val projects: ProjectsApi,
     private val canWrite: () -> Boolean,
     private val isOnline: () -> Boolean,
     private val afterWrite: suspend (CatalogAction) -> Unit,
@@ -70,6 +72,9 @@ class DefaultCatalogEditor(
 
     private suspend fun send(action: CatalogAction): AppResult<CatalogDone> = when (action) {
         is CatalogAction.SyncSource -> api.syncSource(action.name).flatMap(::syncOutcome)
+        is CatalogAction.UnarchiveProject -> projects.unarchive(action.projectId).map {
+            if (it.movedToRoot) CatalogDone.MOVED_TO_ROOT else CatalogDone.DONE
+        }
         else -> sendPlain(action).map { CatalogDone.DONE }
     }
 
@@ -77,10 +82,11 @@ class DefaultCatalogEditor(
         is CatalogAction.CreateProject ->
             api.createProject(CreateProjectRequestDto(action.name.trim(), action.idempotencyKey, action.parentId)).map {
             }
-        is CatalogAction.MoveProject -> api.moveProject(action.projectId, action.parentId)
+        is CatalogAction.MoveProject -> projects.move(action.projectId, action.parentId)
         is CatalogAction.CreateTag -> api.createTag(action.name.trim().removePrefix("#")).map { }
-        is CatalogAction.RenameProject -> api.renameProject(action.projectId, action.name.trim())
-        is CatalogAction.ArchiveProject -> api.archiveProject(action.projectId)
+        is CatalogAction.RenameProject -> projects.rename(action.projectId, action.name.trim())
+        is CatalogAction.ArchiveProject -> projects.archive(action.projectId)
+        is CatalogAction.UnarchiveProject -> error("a restore is read by send")
         is CatalogAction.RenameTag -> api.manageTag("rename", action.name, action.newName.trim().removePrefix("#"))
         is CatalogAction.MergeTag -> api.manageTag("merge", action.name, action.into.trim().removePrefix("#"))
         is CatalogAction.DeleteTag -> api.manageTag("delete", action.name, null)

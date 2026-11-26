@@ -8,6 +8,7 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.CatalogDone
 import app.notesmcp.android.domain.task.TaskGroup
@@ -48,8 +49,10 @@ class CatalogEditorTest {
 
             override fun apiKey(): String? = "nmcp_abc.secret"
         }
+        val client = ApiClient(OkHttpClient(), connection, dispatchers)
         editor = DefaultCatalogEditor(
-            api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers)),
+            api = NotesApi(client),
+            projects = ProjectsApi(client),
             canWrite = { canWrite },
             isOnline = { online },
             afterWrite = { refreshed += it },
@@ -318,5 +321,25 @@ class CatalogEditorTest {
         reply(422, Fixtures.load("error_422_tag_blank"))
         assertTrue(editor.perform(CatalogAction.CreateTag("x")).errorOrNull() is AppError.Validation)
         assertTrue(refreshed.isEmpty())
+    }
+
+    @Test
+    fun `restoring a project posts its id and says when it went to the top level`() = runTest {
+        reply(200, """{"id":"p1","name":"Ledger","archived":false,"moved_to_root":true}""")
+        val result = editor.perform(CatalogAction.UnarchiveProject("p1", "Ledger"))
+        assertEquals(AppResult.Success(CatalogDone.MOVED_TO_ROOT), result)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/projects/unarchive", request.path)
+        assertEquals("""{"project_id":"p1"}""", request.body.readUtf8())
+    }
+
+    @Test
+    fun `a same-name sibling refusal keeps the server's message`() = runTest {
+        reply(409, """{"code":"conflict","message":"A project named Payments already exists here","details":{}}""")
+        val result = editor.perform(CatalogAction.RenameProject("p2", "payments"))
+        assertEquals(
+            AppError.Conflict("A project named Payments already exists here"),
+            (result as AppResult.Failure).error
+        )
     }
 }

@@ -71,6 +71,12 @@ class FakeTodayRepository : TodayRepository {
 
 class FakeTaskRepository : TaskRepository {
     val limits = MutableStateFlow<TaskListLimits?>(null)
+    var loadMoreCount = 0
+
+    override suspend fun loadMore(): AppResult<Unit> {
+        loadMoreCount++
+        return AppResult.Success(Unit)
+    }
 
     override fun observeLimits(): Flow<TaskListLimits?> = limits
 

@@ -37,7 +37,9 @@ fun ProjectPicker(
     recentIds: List<String>,
     onPick: (String?) -> Unit,
     onDismiss: () -> Unit,
-    noneLabel: String? = null
+    noneLabel: String? = null,
+    /** Why the last pick was refused (a same-named project is already there); shown under the title. */
+    error: String? = null
 ) {
     var query by rememberSaveable(visible) { mutableStateOf("") }
     val shown = remember(nodes, query, recentIds) { ProjectTree.search(nodes, query, recentIds).take(MAX_SHOWN) }
@@ -46,6 +48,7 @@ fun ProjectPicker(
     LaunchedEffect(visible) { if (visible) focus.clearFocus() }
     BottomSheet(visible = visible, onDismiss = onDismiss) {
         AppText(title, style = AppTheme.type.dialogTitle)
+        error?.let { AppText(it, style = AppTheme.type.secondary, color = AppTheme.colors.signal) }
         AppTextField(query, { query = it }, placeholder = stringResource(R.string.project_picker_search))
         Column(Modifier.fillMaxWidth().heightIn(max = Sizes.sheetList).verticalScroll(rememberScrollState())) {
             if (noneLabel != null && query.isBlank()) MenuItem(noneLabel, R.drawable.ic_close, { onPick(null) })

@@ -26,6 +26,9 @@ interface TaskRepository {
     fun observeLimits(): Flow<TaskListLimits?>
 
     suspend fun refresh(): AppResult<Unit>
+
+    /** Reads the next page of open tasks (a server that pages); kept on later refreshes this session. */
+    suspend fun loadMore(): AppResult<Unit>
 }
 
 class DefaultTaskRepository(
@@ -50,4 +53,6 @@ class DefaultTaskRepository(
         snapshots.observe(SyncScope.TASKS_LIMITS).map { decodeLimits(it?.json) }
 
     override suspend fun refresh(): AppResult<Unit> = sync.refreshTasks()
+
+    override suspend fun loadMore(): AppResult<Unit> = sync.loadMoreTasks()
 }

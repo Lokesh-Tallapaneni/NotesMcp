@@ -21,6 +21,9 @@ sealed interface CatalogAction {
 
     data class ArchiveProject(val projectId: String) : CatalogAction
 
+    /** Brings an archived project back; [name] is for the toast. */
+    data class UnarchiveProject(val projectId: String, val name: String) : CatalogAction
+
     data class RenameTag(val name: String, val newName: String) : CatalogAction
 
     /** Moves every use of [name] to the existing tag [into]. */
@@ -50,4 +53,4 @@ sealed interface CatalogAction {
 }
 
 /** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
-enum class CatalogDone { DONE, STILL_RUNNING }
+enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT }

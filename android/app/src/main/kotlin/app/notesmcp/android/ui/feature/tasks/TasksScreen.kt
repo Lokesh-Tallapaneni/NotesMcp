@@ -34,6 +34,7 @@ import app.notesmcp.android.domain.task.TaskTotals
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.HeaderIconButton
+import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceState
@@ -216,6 +217,11 @@ private fun ContentBody(
                 item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
             }
             taskSections(state.sections, batch, onBatch, onOpenItem)
+            if (state.moreLeft > 0) {
+                item(key = "load-more", contentType = "load-more") {
+                    LoadMoreRow(state.moreLeft, state.refreshing) { onEvent(TasksUiEvent.LoadMore) }
+                }
+            }
             item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
         }
     }

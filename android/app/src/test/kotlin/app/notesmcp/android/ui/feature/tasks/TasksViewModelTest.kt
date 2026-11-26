@@ -228,4 +228,21 @@ class TasksViewModelTest {
         runCurrent()
         assertEquals(listOf("a"), content(state).rows.map { it.id })
     }
+
+    @Test
+    fun `load more is offered only by a paging server with open tasks left`() {
+        val tasks = scenario.tasks.tasks.value.ifEmpty { listOf() }
+        val open = tasks.count { !it.done && !it.pending }
+        assertEquals(0, moreLeft(tasks, null))
+        assertEquals(0, moreLeft(tasks, TaskListLimits(0, truncated = true)))
+        assertEquals(10, moreLeft(tasks, TaskListLimits(0, true, openTotal = open + 10, moreOpen = true)))
+        assertEquals(0, moreLeft(tasks, TaskListLimits(0, false, openTotal = open + 10, moreOpen = false)))
+    }
+
+    @Test
+    fun `load more asks the repository for the next page`() = runTest {
+        viewModel.onEvent(TasksUiEvent.LoadMore)
+        runCurrent()
+        assertEquals(1, scenario.tasks.loadMoreCount)
+    }
 }

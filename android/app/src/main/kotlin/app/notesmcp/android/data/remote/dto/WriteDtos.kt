@@ -129,3 +129,11 @@ data class AttachmentUploadDto(
     @SerialName("file_name") val fileName: String,
     @SerialName("content_base64") val contentBase64: String
 )
+
+/** `projects/unarchive`: the restored project and whether it went to the top level (its parent was archived). */
+@Serializable
+data class UnarchivedProjectDto(
+    val id: String,
+    val name: String,
+    @SerialName("moved_to_root") val movedToRoot: Boolean = false
+)

@@ -17,6 +17,7 @@ import app.notesmcp.android.data.local.SyncedItem
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.domain.model.TodayContent
 import java.time.Instant
 import java.time.LocalDate
@@ -81,8 +82,17 @@ class ReadRepositoryTest {
 
             override fun apiKey() = "nmcp_test.key"
         }
-        val api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers))
-        reads = ReadRepository(api, db.snapshotDao(), db.itemDao(), ApiClient.defaultJson, clock, Dispatchers.IO)
+        val client = ApiClient(OkHttpClient(), connection, dispatchers)
+        val api = NotesApi(client)
+        reads = ReadRepository(
+            api,
+            db.snapshotDao(),
+            db.itemDao(),
+            ApiClient.defaultJson,
+            clock,
+            Dispatchers.IO,
+            ProjectsApi(client)
+        )
         search = DefaultSearchRepository(api, db.itemDao(), reads.notes(), connectivity)
     }
 

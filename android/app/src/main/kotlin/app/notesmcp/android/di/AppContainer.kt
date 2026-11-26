@@ -32,6 +32,7 @@ import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.FileApi
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.RateGate
 import app.notesmcp.android.data.remote.createHttpClient
 import app.notesmcp.android.data.repository.AttachmentFiles
@@ -60,7 +61,6 @@ import app.notesmcp.android.data.repository.TaskRepository
 import app.notesmcp.android.data.repository.TodayRepository
 import app.notesmcp.android.data.sync.SyncEngine
 import app.notesmcp.android.data.sync.SyncScheduler
-import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.touchesComments
 import app.notesmcp.android.domain.edit.touchesNotes
@@ -110,6 +110,8 @@ class AppContainer(context: Context) {
     }
 
     private val notesApi: NotesApi by lazy { NotesApi(apiClient) }
+
+    private val projectsApi: ProjectsApi by lazy { ProjectsApi(apiClient) }
 
     val connectivity: DefaultConnectivityMonitor = DefaultConnectivityMonitor(
         scope = appScope,
@@ -188,7 +190,8 @@ class AppContainer(context: Context) {
             database.itemDao(),
             ApiClient.defaultJson,
             clock,
-            dispatchers.default
+            dispatchers.default,
+            projectsApi
         )
     }
 
@@ -261,38 +264,14 @@ class AppContainer(context: Context) {
     val catalogEditor: CatalogEditor by lazy {
         DefaultCatalogEditor(
             api = notesApi,
+            projects = projectsApi,
             canWrite = { sessionRepository.account.value?.canWrite == true },
             isOnline = { connectivity.isOnline },
-            afterWrite = { action -> refreshAfterCatalog(action) },
+            afterWrite = { action ->
+                CatalogRefresh(readRepository, taskRepository, todayRepository, countsRepository).after(action)
+            },
             canAdmin = { sessionRepository.account.value?.canAdmin == true }
         )
-    }
-
-    private suspend fun refreshAfterCatalog(action: CatalogAction) {
-        when (action) {
-            is CatalogAction.CreateProject -> readRepository.refreshProjects()
-            is CatalogAction.MoveProject -> {
-                readRepository.refreshProjects()
-                readRepository.project(action.projectId).refresh()
-            }
-            is CatalogAction.RenameProject, is CatalogAction.ArchiveProject -> {
-                readRepository.refreshProjects()
-                if (action is CatalogAction.RenameProject) readRepository.project(action.projectId).refresh()
-                todayRepository.refresh()
-            }
-            is CatalogAction.SaveView, is CatalogAction.DeleteView -> readRepository.savedViews().refresh()
-            is CatalogAction.SetRule -> readRepository.agents().refresh()
-            is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> {
-                readRepository.archive().refresh()
-                countsRepository.refresh()
-            }
-            is CatalogAction.SyncSource, CatalogAction.SyncAll -> {
-                readRepository.sources().refresh()
-                taskRepository.refresh()
-            }
-            else -> readRepository.tags().refresh()
-        }
-        taskRepository.refresh()
     }
 
     val settings: AppSettings = SharedPrefsSettings(context.getSharedPreferences("settings", Context.MODE_PRIVATE))

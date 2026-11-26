@@ -4,13 +4,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -30,17 +33,25 @@ fun NameDialog(
     onSave: (String) -> Unit,
     onDismiss: () -> Unit,
     maxLength: Int? = null,
-    extra: @Composable () -> Unit = {}
+    extra: @Composable () -> Unit = {},
+    /** Why the typed name cannot be used (a sibling already has it), checked before sending; null when fine. */
+    taken: @Composable (String) -> String? = { null },
+    /** The server's refusal of the last save, shown under the field until the name changes. */
+    serverError: String? = null
 ) {
     var text by rememberSaveable(initial) { mutableStateOf(initial) }
+    var refusedFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(serverError) { if (serverError != null) refusedFor = text }
     val tooLong = maxLength != null && text.trim().length > maxLength
+    val clash = taken(text)
+    val error = when {
+        tooLong -> stringResource(R.string.name_too_long, maxLength ?: 0, text.trim().length)
+        clash != null -> clash
+        serverError != null && refusedFor == text -> serverError
+        else -> null
+    }
     AppDialog(title, onDismiss) {
-        AppTextField(
-            text,
-            { text = it },
-            label = label,
-            error = if (tooLong) stringResource(R.string.name_too_long, maxLength ?: 0, text.trim().length) else null
-        )
+        AppTextField(text, { text = it }, label = label, error = error)
         extra()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             AppButton(stringResource(R.string.action_cancel), onDismiss, style = ButtonStyle.QUIET)
@@ -48,7 +59,7 @@ fun NameDialog(
                 stringResource(R.string.action_save),
                 { onSave(text) },
                 style = ButtonStyle.PRIMARY,
-                enabled = text.isNotBlank() && text != initial && !tooLong
+                enabled = text.isNotBlank() && text != initial && error == null
             )
         }
     }
@@ -57,17 +68,26 @@ fun NameDialog(
 /** The message after a rename, archive or merge: what happened, or why it did not. */
 @Composable
 fun CatalogToast(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, modifier: Modifier = Modifier) {
-    val text = when (notice) {
-        null -> ""
-        is CatalogNotice.Done ->
+    val restored = (notice as? CatalogNotice.Done)?.action as? CatalogAction.UnarchiveProject
+    val text = when {
+        notice == null -> ""
+        restored != null && (notice as CatalogNotice.Done).movedToRoot ->
+            stringResource(R.string.notice_restored_top, restored.name)
+        restored != null -> stringResource(R.string.notice_restored, restored.name)
+        notice is CatalogNotice.Done ->
             stringResource(if (notice.stillRunning) R.string.notice_sync_running else notice.action.doneLabel())
-        is CatalogNotice.Failed -> notice.error.message()
-        is CatalogNotice.NeedsAdmin -> stringResource(R.string.error_admin_only)
-        is CatalogNotice.Unavailable ->
+        // A name clash names the clashing project, in the server's words.
+        notice is CatalogNotice.Failed -> (notice.error as? AppError.Conflict)?.message?.ifBlank { null }
+            ?: notice.error.message()
+        notice is CatalogNotice.NeedsAdmin -> stringResource(R.string.error_admin_only)
+        notice is CatalogNotice.Unavailable ->
             stringResource(if (notice.offline) R.string.error_needs_connection else R.string.error_view_only_key)
+        else -> ""
     }
+    // Undo of a restore archives the project again.
+    val undo = restored?.let { { onEvent(CatalogEvent.Run(CatalogAction.ArchiveProject(it.projectId))) } }
     ToastHost(
-        message = notice?.let { ToastMessage(it.id, text) },
+        message = notice?.let { ToastMessage(it.id, text, undo) },
         onDismiss = { id -> onEvent(CatalogEvent.DismissNotice(id)) },
         modifier = modifier
     )
@@ -77,6 +97,7 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.CreateProject, is CatalogAction.CreateTag -> R.string.notice_done_created
     is CatalogAction.RenameProject, is CatalogAction.RenameTag -> R.string.notice_done_renamed
     is CatalogAction.ArchiveProject -> R.string.notice_done_archive
+    is CatalogAction.UnarchiveProject -> R.string.notice_done_saved
     is CatalogAction.MoveProject -> R.string.notice_done_moved
     is CatalogAction.MergeTag -> R.string.notice_done_merged
     is CatalogAction.DeleteTag, is CatalogAction.DeleteView -> R.string.notice_done_deleted
@@ -84,4 +105,31 @@ private fun CatalogAction.doneLabel(): Int = when (this) {
     is CatalogAction.SetRule -> R.string.notice_done_saved
     is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> R.string.notice_done_deleted
     is CatalogAction.SyncSource, CatalogAction.SyncAll -> R.string.notice_done_synced
+}
+
+/**
+ * A name or place dialog that waits for its action: success closes it, a name clash ([AppError.Conflict]) stays in the
+ * dialog as [error] (and not as a toast), any other failure closes it and shows the toast.
+ */
+class PendingCatalog internal constructor() {
+    var waiting by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+}
+
+@Composable
+fun rememberPendingCatalog(notice: CatalogNotice?, onEvent: (CatalogEvent) -> Unit, close: () -> Unit): PendingCatalog {
+    val pending = remember { PendingCatalog() }
+    LaunchedEffect(notice?.id) {
+        if (!pending.waiting || notice == null) return@LaunchedEffect
+        pending.waiting = false
+        val clash = ((notice as? CatalogNotice.Failed)?.error as? AppError.Conflict)?.message
+        if (clash != null) {
+            pending.error = clash
+            onEvent(CatalogEvent.DismissNotice(notice.id))
+        } else {
+            pending.error = null
+            close()
+        }
+    }
+    return pending
 }

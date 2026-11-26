@@ -33,12 +33,16 @@ sealed interface TasksUiState {
         val refreshing: Boolean,
         val refreshError: AppError?,
         /** The server left some tasks out of the list; the done total still counts them all. */
-        val truncated: Boolean = false
+        val truncated: Boolean = false,
+        /** Open tasks not listed yet that "Load more" can read (paging servers); 0 hides the row. */
+        val moreLeft: Int = 0
     ) : TasksUiState
 }
 
 sealed interface TasksUiEvent {
     data object Refresh : TasksUiEvent
+
+    data object LoadMore : TasksUiEvent
 
     data class SelectTab(val tab: TaskTab) : TasksUiEvent
 
