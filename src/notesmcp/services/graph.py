@@ -6,6 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 from notesmcp.aggregator import AggregatorService
+from notesmcp.core.errors import NotFoundError, ValidationError
 from notesmcp.core.relationships import open_blockers
 from notesmcp.services._shared import (
     days_overdue,
@@ -135,3 +136,116 @@ def _project_path(pid: str, projects: dict[str, Any]) -> str:
         names.append(str(projects[at]["name"]))
         at = str(projects[at]["parent_id"]) if projects[at]["parent_id"] else None
     return " / ".join(reversed(names))
+
+
+TREE_PAGE = 200
+TREE_PAGE_MAX = 500
+_TREE_LINKS_SHOWN = 3
+
+
+async def tree_level(
+    agg: AggregatorService,
+    *,
+    parent_id: str | None = None,
+    loose: bool = False,
+    attention: bool = False,
+    offset: int = 0,
+    limit: int = TREE_PAGE,
+) -> dict[str, Any]:
+    """One level of the parent/child tree, a page at a time, with roll-ups for each row.
+
+    Top level (no ``parent_id``): items with no parent, split into those with children and the
+    "loose" ones without. ``attention`` keeps items that are overdue or waiting, or have such an
+    item below them. Rows are ordered by title, then id.
+    """
+    if limit < 1:
+        raise ValidationError(field="limit", reason="must be at least 1")
+    limit = min(limit, TREE_PAGE_MAX)
+    offset = max(0, offset)
+    now = agg.local_day.now()
+    rows, _edges, graph = await agg.relationship_snapshot()
+    by_id = {str(r["id"]): r for r in rows}
+    if parent_id is not None and parent_id not in by_id:
+        raise NotFoundError(f"item not found: {parent_id}")
+    kids: dict[str | None, list[str]] = defaultdict(list)
+    for r in rows:
+        parent = str(r["parent_item_id"]) if r["parent_item_id"] else None
+        kids[parent if parent in by_id else None].append(str(r["id"]))
+    status: dict[str, str] = {}
+
+    def status_of(item_id: str) -> str:
+        if item_id not in status:
+            r = by_id[item_id]
+            waiting = len(open_blockers(graph, item_id))
+            status[item_id] = "placeholder" if r["is_placeholder"] else task_status(r, waiting, now)
+        return status[item_id]
+
+    below: dict[str, tuple[int, int, bool]] = {}
+
+    def roll_up(item_id: str) -> tuple[int, int, bool]:
+        """(done below, total below, needs attention here or below), walked once per item."""
+        if item_id in below:
+            return below[item_id]
+        below[item_id] = (0, 0, False)  # a parent cycle stops here
+        done = total = 0
+        hit = status_of(item_id) in ("overdue", "waiting")
+        for child in kids.get(item_id, []):
+            c_done, c_total, c_hit = roll_up(child)
+            done += c_done + (status_of(child) == "done")
+            total += c_total + 1
+            hit = hit or c_hit
+        below[item_id] = (done, total, hit)
+        return below[item_id]
+
+    def kept(item_id: str) -> bool:
+        return not attention or roll_up(item_id)[2]
+
+    if parent_id is not None:
+        level = [i for i in kids.get(parent_id, []) if kept(i)]
+    else:
+        roots = [i for i in kids.get(None, []) if kept(i)]
+        level = [i for i in roots if bool(kids.get(i)) != loose]
+    level.sort(key=lambda i: (str(by_id[i]["title"]).casefold(), i))
+    page = level[offset : offset + limit]
+
+    def brief(ids: list[str]) -> list[dict[str, str]]:
+        open_ids = [i for i in ids if i in by_id and not by_id[i]["done"]]
+        return [{"id": i, "title": str(by_id[i]["title"])} for i in open_ids[:_TREE_LINKS_SHOWN]]
+
+    nodes = []
+    for item_id in page:
+        r = by_id[item_id]
+        done, total, _hit = roll_up(item_id)
+        waits = sorted(n.id for n in open_blockers(graph, item_id))
+        holds = sorted(graph.blocked_by(item_id))
+        nodes.append(
+            {
+                "id": item_id,
+                "title": r["title"],
+                "status": status_of(item_id),
+                "is_task": bool(r["is_task"]),
+                "due_at": r["due_at"],
+                "days_overdue": days_overdue(r, now),
+                "source": r["source"],
+                "ref": r["external_id"],
+                "children": sum(1 for c in kids.get(item_id, []) if kept(c)),
+                "done_below": done,
+                "total_below": total,
+                "waits_on": brief(waits),
+                "holds_up": brief(holds),
+                "waits_on_count": len(waits),
+                "holds_up_count": len(holds),
+            }
+        )
+    loose_total = None
+    if parent_id is None and not loose:
+        loose_total = sum(1 for i in kids.get(None, []) if kept(i) and not kids.get(i))
+    end = offset + len(page)
+    return {
+        "parent_id": parent_id,
+        "loose": loose if parent_id is None else False,
+        "total": len(level),
+        "next_offset": end if end < len(level) else None,
+        "loose_total": loose_total,
+        "nodes": nodes,
+    }

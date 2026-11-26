@@ -37,4 +37,24 @@ async def api_graph_view(
     return await graph_service.graph_view(agg)
 
 
-__all__ = ["router"]
+tree_router = APIRouter(prefix="/tree", tags=["graph"])
+
+
+@tree_router.get("")
+async def api_tree_level(
+    agg: _Agg,
+    parent_id: str | None = None,
+    loose: bool = False,
+    attention: bool = False,
+    offset: int = 0,
+    limit: int = graph_service.TREE_PAGE,
+) -> dict[str, Any]:
+    """One level of the parent/child tree (top level or one item's children), a page at a time."""
+    return await graph_service.tree_level(
+        agg, parent_id=parent_id, loose=loose, attention=attention, offset=offset, limit=limit
+    )
+
+
+routers = (router, tree_router)
+
+__all__ = ["router", "routers", "tree_router"]

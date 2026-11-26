@@ -17,11 +17,12 @@ STATIC = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "sta
 
 def test_the_tree_draws_items_without_a_parent_a_page_at_a_time() -> None:
     js = (STATIC / "graph.js").read_text(encoding="utf-8")
-    page = re.search(r"LOOSE_PAGE = (\d+)", js)
+    page = re.search(r"TREE_PAGE = (\d+)", js)
     assert page and 0 < int(page.group(1)) <= 500
-    assert "loose.slice(0, looseShown)" in js
-    assert "loose.map(function (n) { return row(n, 0); })" not in js
-    assert "data-more-loose" in js
+    # One level at a time from /tree, never the whole graph; each list ends with "N more".
+    assert '"/api/v1/tree?limit=" + TREE_PAGE' in js and 'NM.api("/api/v1/graph")' not in js
+    assert "data-more-loose" in js and "data-more-kids" in js and "data-more-top" in js
+    assert "fetchKids(n.id, false)" in js
 
 
 @pytest.mark.parametrize("name", ["upcoming.js", "reminders.js", "misc.js"])
