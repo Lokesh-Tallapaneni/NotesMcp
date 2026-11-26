@@ -850,6 +850,7 @@
      scroll stay), new rows fade in, rows that are gone fade out, the rest are moved into place. The first
      paint of a list, and lists without keys, are plain replacements. */
   NM.ROW_EXIT_MS = 120;
+  NM.ROW_ANIM_MAX = 8;
   function rowKey(node) {
     var own = node.getAttribute("data-key") || node.getAttribute("data-id");
     if (own) return own;
@@ -864,7 +865,12 @@
     var byKey = {};
     current.forEach(function (n) { var k = rowKey(n); if (k) byKey[k] = n; });
     var animate = Object.keys(byKey).length > 0 && fresh.some(function (n) { return rowKey(n); });
-    if (!animate) { host.innerHTML = html; return; }
+    // A change that replaces a screenful (a new search, filter or grouping) swaps in one pass: fading the
+    // old rows out while the new ones are inserted would leave both in the page and make it jump.
+    var freshKeys = {};
+    fresh.forEach(function (n) { var k = rowKey(n); if (k) freshKeys[k] = true; });
+    var leaving = Object.keys(byKey).filter(function (k) { return !freshKeys[k]; }).length;
+    if (!animate || leaving > NM.ROW_ANIM_MAX) { host.innerHTML = html; return; }
     var kept = {}, cursor = null;
     fresh.forEach(function (next) {
       var k = rowKey(next), existing = k ? byKey[k] : null, node = next;

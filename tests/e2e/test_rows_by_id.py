@@ -79,3 +79,30 @@ async def test_reconcile_keeps_matching_rows_replaces_changed_ones_and_adds_new_
     out = await asyncio.to_thread(_in_browser_thread, lambda: _reconcile_unit(seeded))
     assert out["aSame"] is True and out["cSame"] is True and out["bSame"] is False
     assert out["keys"][:3] == ["a:", "c:", "d:row-in"] and out["keys"][3].startswith("b:")
+
+
+def _bulk_replace(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context().new_page()
+        page.goto(f"{seeded.base_url}/today")
+        out = page.evaluate("""() => {
+          const host = document.createElement('div'); document.body.appendChild(host);
+          const rows = (prefix, n) => Array.from({length: n}, (_, i) => '<div class="row" data-key="' + prefix + i + '">' + prefix + i + '</div>').join('');
+          NM.reconcile(host, rows('a', 30));
+          NM.reconcile(host, rows('b', 30));
+          const bulk = { total: host.children.length, fading: host.querySelectorAll('.row-out').length, entering: host.querySelectorAll('.row-in').length };
+          NM.reconcile(host, rows('b', 28) + rows('c', 1));
+          const small = { fading: host.querySelectorAll('.row-out').length, entering: host.querySelectorAll('.row-in').length };
+          return { bulk: bulk, small: small };
+        }""")
+        browser.close()
+    return out
+
+
+async def test_replacing_a_screenful_swaps_in_one_pass_without_fading_rows(seeded: Seeded) -> None:
+    """A new search or filter replaces the list at once; old and new rows never coexist (it made the page jump)."""
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _bulk_replace(seeded))
+    assert out["bulk"] == {"total": 30, "fading": 0, "entering": 0}
+    # a handful of changes still fade and enter
+    assert out["small"]["fading"] == 2 and out["small"]["entering"] == 1

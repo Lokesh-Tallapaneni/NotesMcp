@@ -267,6 +267,14 @@
     return { tab: state.tab, group: state.group, order: state.order, mine: state.mine, showDone: state.showDone, q: state.q, source: state.source };
   }
   var searchTimer = null, searched = "";
+  var SEARCH_PAUSE_MS = 150, searchSeq = 0;
+  // The list keeps its place and only dims while the server answers, so nothing moves under the pointer.
+  function markSearching(on) {
+    var host = document.getElementById("list");
+    if (!host) return;
+    host.classList.toggle("is-searching", on);
+    host.setAttribute("aria-busy", on ? "true" : "false");
+  }
   function applyState(st) {
     var keep = state.showDone;
     state.tab = st.tab || "all"; state.group = st.group || "project"; state.order = st.order || "default";
@@ -396,7 +404,10 @@
     if (e.target.id === "filter") {
       state.q = e.target.value;
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(function () { searched = state.q; load(true); }, 200);
+      markSearching(true);
+      var mine = ++searchSeq;
+      var done = function () { if (mine === searchSeq) markSearching(false); };
+      searchTimer = setTimeout(function () { searched = state.q; load(true).then(done, done); }, SEARCH_PAUSE_MS);
     }
   });
   document.addEventListener("keydown", function (e) {
