@@ -30,7 +30,7 @@ object Radii {
 /** Control and row sizes. Touch targets are at least 48 dp for anything tappable. */
 object Sizes {
     /** Content at least this wide shows Tasks and Notes beside the open item. */
-    val twoPaneMin = 720.dp
+    val twoPaneMin = 600.dp
 
     /** The widest a markdown table cell grows before it ends with an ellipsis. */
     val tableCellMax = 240.dp

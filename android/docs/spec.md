@@ -640,7 +640,7 @@ Rules (from the web's own audit):
 - Shared-element transition list → item (title and status icon) on phones, kept to 240 ms.
 
 ### 11.6 Responsive behaviour
-- **Two panes (C8):** when the content area is at least 720 dp (EXPANDED windows, and MEDIUM ones wide enough), Tasks and Notes keep the list on the left and the open item on the right ("Select a task/note" when none); the open row is marked, another item replaces the open one, Back closes it, and a deeper page (the item's project) takes the full width as before. The rail or sidebar is unchanged; the open item survives rotation and folding (it is in the saved back stack). Phones are unchanged.
+- **Two panes (C8):** when the content area is at least 600 dp (EXPANDED windows, and MEDIUM ones wide enough), Tasks and Notes keep the list on the left and the open item on the right ("Select a task/note" when none); the open row is marked, another item replaces the open one, Back closes it, and a deeper page (the item's project) takes the full width as before. The rail or sidebar is unchanged; the open item survives rotation and folding (it is in the saved back stack). Phones are unchanged.
 Uses Android window size classes, mirroring the web's breakpoints (600, 860, 1100 px):
 
 | Window | Layout |

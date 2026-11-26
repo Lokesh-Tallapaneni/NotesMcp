@@ -11,7 +11,7 @@ class TwoPaneTest {
     @Test
     fun `tasks and notes go side by side when the content is wide`() {
         assertTrue(TwoPane.applies(Destination.TASKS, emptyList(), 900.dp))
-        assertTrue(TwoPane.applies(Destination.NOTES, listOf(item), 720.dp))
+        assertTrue(TwoPane.applies(Destination.NOTES, listOf(item), 627.dp))
     }
 
     @Test
