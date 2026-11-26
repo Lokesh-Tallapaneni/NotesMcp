@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
 from veloce import TestClient
 
 from notesmcp.security import api_keys as ak
@@ -79,3 +80,60 @@ def test_an_exported_tag_id_always_names_an_exported_tag(client: TestClient) -> 
     body = json.loads(client.get("/api/v1/export", headers=H).body)
     known = {t["id"] for t in body["tags"]}
     assert all(set(i["tag_ids"]) <= known for i in body["items"])
+
+
+def test_the_export_streams_every_section_as_valid_json(client: TestClient) -> None:  # noqa: F811
+    from notesmcp.services import export as export_service
+
+    first = client.post("/api/v1/items", json={"title": "First", "is_task": True}, headers=H).json()
+    second = client.post("/api/v1/items", json={"title": "Second"}, headers=H).json()
+    client.post(
+        "/api/v1/links",
+        json={"from_item_id": first["id"], "to_item_id": second["id"]},
+        headers=H,
+    )
+    client.post(f"/api/v1/items/{first['id']}/assignee", json={"assignee": "Sam"}, headers=H)
+    pid = client.post("/api/v1/projects/create", json={"name": "P"}, headers=H).json()["id"]
+    client.post(f"/api/v1/projects/{pid}/updates", json={"body": "On track"}, headers=H)
+    client.post("/api/v1/saved-views", json={"name": "Mine", "state": {"tab": "all"}}, headers=H)
+    body = json.loads(client.get("/api/v1/export", headers=H).body)
+    assert list(body) == ["exported_at", *export_service.SECTIONS]
+    assert body["assignees"] == [{"item_id": first["id"], "assignee": "Sam"}]
+    assert all("local_assignee" not in row for row in body["items"])
+    assert [u["body"] for u in body["project_updates"]] == ["On track"]
+    assert [v["name"] for v in body["saved_views"]] == ["Mine"]
+    assert [(x["from_item_id"], x["to_item_id"]) for x in body["links"]] == [
+        (first["id"], second["id"])
+    ]
+
+
+def test_items_are_read_a_page_at_a_time(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from notesmcp.services import export as export_service
+
+    monkeypatch.setattr(export_service, "EXPORT_PAGE", 2)
+    for i in range(5):
+        client.post("/api/v1/items", json={"title": f"n{i}"}, headers=H)
+    items = json.loads(client.get("/api/v1/export", headers=H).body)["items"]
+    assert sorted(i["title"] for i in items) == [f"n{i}" for i in range(5)]
+
+
+def test_an_empty_workspace_exports_valid_json(client: TestClient) -> None:  # noqa: F811
+    body = json.loads(client.get("/api/v1/export", headers=H).body)
+    assert body["items"] == [] and body["saved_views"] == []
+
+
+def test_settings_says_exactly_what_the_export_holds() -> None:
+    from pathlib import Path
+
+    from notesmcp.services import export as export_service
+
+    js = (
+        Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "static" / "settings.js"
+    ).read_text(encoding="utf-8")
+    assert "Everything in one JSON file" not in js and "notesmcp --backup FILE" in js
+    words = {"pinned": "pins", "priorities": "priorities", "items": "items"}
+    for section in export_service.SECTIONS:
+        assert words.get(section, section.replace("_", " ")) in js, section

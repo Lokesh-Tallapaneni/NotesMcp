@@ -57,6 +57,12 @@ class ProjectUpdatesMixin:
         )
         return update
 
+    async def list_all_project_updates(self) -> list[dict[str, Any]]:
+        """Every project's updates, oldest first (for the export)."""
+        conn = self._require_conn()
+        async with conn.execute("SELECT * FROM project_updates ORDER BY created_at, id") as cur:
+            return [dict(r) async for r in cur]
+
     async def list_project_updates(
         self, project_id: str, *, limit: int = 50
     ) -> list[dict[str, Any]]:

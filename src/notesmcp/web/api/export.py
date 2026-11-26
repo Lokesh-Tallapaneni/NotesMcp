@@ -1,11 +1,10 @@
-"""A full JSON export of the workspace (HTTP-only; the Settings Data pane links to it)."""
+"""The JSON export of the workspace (HTTP-only; the Settings Data pane links to it)."""
 
 from __future__ import annotations
 
-import asyncio
 from typing import Annotated
 
-from veloce import APIRouter, Depends, Response
+from veloce import APIRouter, Depends, StreamingResponse
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.services import export as service
@@ -17,13 +16,11 @@ _Agg = Annotated[AggregatorService, Depends(get_aggregator)]
 
 
 @router.get("", dependencies=[needs_scope("read")])
-async def export_everything(agg: _Agg) -> Response:
-    """Items, projects, tags, dependencies and links as one JSON download (read scope)."""
-    payload = await service.build_export(agg)
-    # Encoding tens of megabytes takes seconds; on the event loop it would stall every request.
-    body = await asyncio.to_thread(service.export_bytes, payload)
-    return Response(
-        body=body,
+async def export_everything(agg: _Agg) -> StreamingResponse:
+    """Items, projects, tags, dependencies, links, pins, priorities, assignees, project updates and
+    saved views as one JSON download (read scope), streamed a page of items at a time."""
+    return StreamingResponse(
+        service.export_chunks(agg),
         content_type="application/json",
         headers={
             "Content-Disposition": f'attachment; filename="{service.export_filename()}"',

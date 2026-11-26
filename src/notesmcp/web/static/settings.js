@@ -133,7 +133,7 @@
   function data() {
     return NM.api("/api/v1/sources/sync-rules").then(function (r) {
       var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
-      pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Export</h2><p class="muted" style="margin:0 0 12px">Everything in one JSON file: items, projects, tags, dependencies and pins. Source payloads are left out.</p><a class="btn primary" id="export-link" href="/api/v1/export" download>Download JSON</a></div>' +
+      pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Export</h2><p class="muted" style="margin:0 0 12px">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates and saved views. Attached files, change history and stored source payloads are not in it; for a complete copy run <span class="mono">notesmcp --backup FILE</span> on the server.</p><a class="btn primary" id="export-link" href="/api/v1/export" download>Download JSON</a></div>' +
         '<div class="panel" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:8px">Retention</h2><p class="muted" style="margin:0">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>';
     });
   }

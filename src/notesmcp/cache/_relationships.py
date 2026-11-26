@@ -256,6 +256,15 @@ class RelationshipsMixin:
                         origin=origin,
                     )
 
+    async def list_all_links(self) -> list[dict[str, Any]]:
+        """Every cross-link with its type, origin and time (for the export)."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT from_item_id, to_item_id, link_type, origin, created_at FROM item_links "
+            "ORDER BY created_at, from_item_id, to_item_id"
+        ) as cur:
+            return [dict(r) async for r in cur]
+
     async def load_link_pairs(self) -> list[tuple[str, str]]:
         """Every ``(from_item_id, to_item_id)`` cross-link, any type."""
         conn = self._require_conn()
