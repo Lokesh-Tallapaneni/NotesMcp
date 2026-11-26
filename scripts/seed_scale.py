@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from _sample_files import SPEC_PAGES, jpeg_rotated, pdf, png
+
 from notesmcp.cache.unified import UnifiedCache
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -517,9 +519,23 @@ async def seed(db: Path, profile: Profile, seed_value: int, anchor: date) -> dic
     attachments: list[tuple[object, ...]] = []
     for n in range(profile.attachments):
         aid = _ulid(int(stamp(rng.uniform(0, 300)).timestamp() * 1000), rng)
-        kind = rng.choice([("txt", "text/plain"), ("png", "image/png"), ("pdf", "application/pdf")])
-        size = rng.randint(200, 8_000)
-        (attachments_dir / aid).write_bytes(bytes(rng.getrandbits(8) for _ in range(size)))
+        kind = rng.choice(
+            [
+                ("txt", "text/plain"),
+                ("png", "image/png"),
+                ("pdf", "application/pdf"),
+                ("jpg", "image/jpeg"),
+            ]
+        )
+        # Real files: a multi-page PDF with text, a PNG, and a JPEG with EXIF rotation.
+        content = {
+            "txt": b"Plain text notes. Second line. " * rng.randint(5, 200),
+            "png": png(rng.randint(40, 400), rng.randint(40, 300), (40, 90, 160)),
+            "pdf": pdf(SPEC_PAGES),
+            "jpg": jpeg_rotated(),
+        }[kind[0]]
+        size = len(content)
+        (attachments_dir / aid).write_bytes(content)
         attachments.append(
             (
                 aid,

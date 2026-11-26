@@ -17,15 +17,14 @@ import argparse
 import base64
 import io
 import random
-import struct
 import sys
 import time
 import zipfile
-import zlib
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+from _sample_files import SPEC_PAGES, jpeg_rotated, pdf, png
 
 TEAMS = ["Payments", "Platform", "Mobile", "Data", "Security", "Growth"]
 AREAS = ["API", "Billing", "Checkout", "Auth", "Search", "Ingest", "Release", "Observability"]
@@ -114,48 +113,6 @@ HOSTILE = """# Sanitiser probes
 """
 
 
-def _png(width: int, height: int, rgb: tuple[int, int, int]) -> bytes:
-    raw = b"".join(b"\x00" + bytes(rgb) * width for _ in range(height))
-
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(raw, 9))
-        + chunk(b"IEND", b"")
-    )
-
-
-def _pdf(text: str) -> bytes:
-    stream = f"BT /F1 18 Tf 72 720 Td ({text}) Tj ET".encode()
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
-        b"/Resources << /Font << /F1 5 0 R >> >> >>",
-        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ]
-    out = io.BytesIO()
-    out.write(b"%PDF-1.4\n")
-    offsets = []
-    for number, body in enumerate(objects, start=1):
-        offsets.append(out.tell())
-        out.write(f"{number} 0 obj\n".encode() + body + b"\nendobj\n")
-    xref = out.tell()
-    out.write(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
-    for offset in offsets:
-        out.write(f"{offset:010d} 00000 n \n".encode())
-    out.write(
-        f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF".encode()
-    )
-    return out.getvalue()
-
-
 def _zip(files: dict[str, str]) -> bytes:
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as archive:
@@ -166,12 +123,11 @@ def _zip(files: dict[str, str]) -> bytes:
 
 def attachment_set(rng: random.Random) -> list[tuple[str, bytes]]:
     """One of each file type the viewer has to handle, built in memory."""
-    jpeg_like = b"\xff\xd8\xff\xe0" + bytes(rng.randrange(256) for _ in range(2048))
     return [
-        ("screenshot.png", _png(320, 200, (40, 90, 160))),
-        ("large-diagram.png", _png(3000, 2000, (200, 120, 40))),
-        ("photo.jpg", jpeg_like),
-        ("spec.pdf", _pdf("Payment retry spec v2")),
+        ("screenshot.png", png(320, 200, (40, 90, 160))),
+        ("large-diagram.png", png(3000, 2000, (200, 120, 40))),
+        ("photo.jpg", jpeg_rotated()),  # real JPEG, EXIF says "turn 90 degrees clockwise"
+        ("spec.pdf", pdf(SPEC_PAGES)),  # three pages of real text
         ("notes.txt", b"Plain text notes.\nSecond line.\n" * 20),
         ("README.md", b"# Readme\n\n- one\n- two\n\n```js\nconsole.log(1)\n```\n"),
         ("export.csv", b"id,title,status\nPAY-1,Fix retry,open\nPAY-2,Add keys,done\n"),
@@ -180,7 +136,7 @@ def attachment_set(rng: random.Random) -> list[tuple[str, bytes]]:
         ("icon.svg", b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
         ("bundle.zip", _zip({"a.txt": "a", "b/c.txt": "c"})),
         ("report.docx", _zip({"[Content_Types].xml": "<Types/>", "word/document.xml": "<w/>"})),
-        ("screenshot.png", _png(64, 64, (10, 160, 90))),
+        ("screenshot.png", png(64, 64, (10, 160, 90))),
     ]
 
 
