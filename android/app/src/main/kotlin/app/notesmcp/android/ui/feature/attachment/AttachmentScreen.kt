@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,9 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,6 +43,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.core.content.FileProvider
@@ -55,6 +61,7 @@ import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
+import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.io.File
@@ -93,6 +100,8 @@ fun AttachmentScreen(
     onShare: (File) -> Unit,
     work: CoroutineDispatcher? = null
 ) {
+    // Held here, composed in every state, so the page read survives a rotation while the file is opened again.
+    val pdfList = rememberLazyListState()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Sizes.contentMaxWidth).fillMaxSize()) {
             PageHeader(name, onBack = onBack)
@@ -101,7 +110,7 @@ fun AttachmentScreen(
                 is AttachmentUiState.Failed -> ErrorState(state.error, onRetry)
                 is AttachmentUiState.Ready -> {
                     Actions(state.file, onOpenWith, onShare)
-                    Preview(kind, state, work)
+                    Preview(kind, state, work, pdfList)
                 }
             }
         }
@@ -132,10 +141,21 @@ private fun Actions(file: File, onOpenWith: (File) -> Unit, onShare: (File) -> U
 }
 
 @Composable
-private fun Preview(kind: AttachmentKind, state: AttachmentUiState.Ready, work: CoroutineDispatcher?) {
+private fun Preview(
+    kind: AttachmentKind,
+    state: AttachmentUiState.Ready,
+    work: CoroutineDispatcher?,
+    pdfList: LazyListState
+) {
     when (val preview = state.preview) {
         is AttachmentPreview.Image -> ZoomableImage(preview.bitmap)
-        is AttachmentPreview.Pdf -> if (work != null) PdfPages(preview.file, work) else Card(kind, unreadable = false)
+        is AttachmentPreview.Pdf -> if (work !=
+            null
+        ) {
+            PdfPages(preview.file, work, pdfList)
+        } else {
+            Card(kind, unreadable = false)
+        }
         is AttachmentPreview.Text -> LazyColumn(Modifier.fillMaxSize()) { textRows(preview) }
         is AttachmentPreview.Markdown -> LazyColumn(Modifier.fillMaxSize()) {
             if (preview.truncated) item(key = "cut") { MutedText(stringResource(R.string.attachment_text_cut)) }
@@ -201,7 +221,7 @@ private fun ZoomableImage(bitmap: Bitmap) {
 
 /** Each page is rendered on [work] at screen width when it scrolls into view, one page at a time. */
 @Composable
-private fun PdfPages(file: File, work: CoroutineDispatcher) {
+private fun PdfPages(file: File, work: CoroutineDispatcher, list: LazyListState) {
     val pdf = remember(file) { OpenPdf.open(file) }
     DisposableEffect(pdf) { onDispose { pdf?.close() } }
     if (pdf == null) {
@@ -209,15 +229,30 @@ private fun PdfPages(file: File, work: CoroutineDispatcher) {
         return
     }
     val widthPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp * density }.toInt()
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        items(pdf.pageCount, key = { "page:$it" }) { index ->
-            var page by remember(pdf, index) { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(pdf, index) { page = withContext(work) { pdf.render(index, widthPx) } }
-            val label = stringResource(R.string.attachment_pdf_page, index + 1, pdf.pageCount)
-            Box(Modifier.fillMaxWidth().aspectRatio(pdf.ratio(index)).semantics { contentDescription = label }) {
-                page?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize()) }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            items(pdf.pageCount, key = { "page:$it" }) { index ->
+                // Keyed on the width too: after a rotation each page is drawn again at the new width, not stretched.
+                var page by remember(pdf, index, widthPx) { mutableStateOf<Bitmap?>(null) }
+                LaunchedEffect(pdf, index, widthPx) { page = withContext(work) { pdf.render(index, widthPx) } }
+                val label = stringResource(R.string.attachment_pdf_page, index + 1, pdf.pageCount)
+                Box(Modifier.fillMaxWidth().aspectRatio(pdf.ratio(index)).semantics { contentDescription = label }) {
+                    page?.let {
+                        Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
+                    }
+                }
             }
         }
+        // Which page is on screen, always visible; the pages themselves also say it to screen readers.
+        val shown by remember { derivedStateOf { list.firstVisibleItemIndex + 1 } }
+        AppText(
+            stringResource(R.string.attachment_pdf_page, shown, pdf.pageCount),
+            Modifier.align(Alignment.BottomCenter).padding(Spacing.md).clip(Radii.full)
+                .background(AppTheme.colors.ink).padding(horizontal = Spacing.md, vertical = Spacing.xs)
+                .clearAndSetSemantics { },
+            style = AppTheme.type.caption,
+            color = AppTheme.colors.onInk
+        )
     }
 }
 

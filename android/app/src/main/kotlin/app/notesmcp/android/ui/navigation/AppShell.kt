@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -92,18 +93,17 @@ fun AppShell(
     }
     CompositionLocalProvider(LocalSheetTracker provides sheets) {
         Box(modifier.fillMaxSize().background(AppTheme.colors.bg).windowInsetsPadding(sideInsets)) {
-            when (windowSize) {
-                WindowSize.COMPACT -> Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f)) { body() }
-                    BottomNavBar(phoneEntries, phoneSelected, onKey)
-                }
-                WindowSize.MEDIUM -> Row(Modifier.fillMaxSize()) {
-                    NavRail(all, state.destination.name, onKey)
-                    Box(Modifier.weight(1f)) { body() }
-                }
-                WindowSize.EXPANDED -> Row(Modifier.fillMaxSize()) {
+            // One layout for every size, with the bars as optional siblings: the screen is composed in the same place
+            // whatever the width, so its saved state (scroll position, open dialogs, the page read) survives a
+            // rotation or a fold that switches between bottom bar, rail and sidebar.
+            Row(Modifier.fillMaxSize()) {
+                if (windowSize == WindowSize.MEDIUM) NavRail(all, state.destination.name, onKey)
+                if (windowSize == WindowSize.EXPANDED) {
                     Sidebar(stringResource(R.string.app_name), all, state.destination.name, onKey)
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f)) { body() }
+                    if (windowSize == WindowSize.COMPACT) BottomNavBar(phoneEntries, phoneSelected, onKey)
                 }
             }
             BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
