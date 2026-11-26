@@ -89,7 +89,11 @@ def _render_link_open(
 def _render_image(
     renderer: RendererHTML, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType
 ) -> str:
-    """Off-site images become a link: the page policy only loads images from this server."""
+    """Off-site images become a link: the page policy only loads images from this server.
+
+    Decided: remote images stay links and are never proxied, so opening a note never makes this
+    server (or the browser) fetch from a third party; ``tests/web/test_markdown.py`` pins it.
+    """
     token = tokens[idx]
     src = str(token.attrGet("src") or "")
     alt = renderer.renderInlineAsText(token.children or [], options, env)

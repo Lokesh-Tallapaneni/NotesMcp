@@ -224,3 +224,15 @@ def test_an_unmatched_wiki_link_is_styled_as_the_element_the_renderer_draws() ->
     css = (_WEB / "static" / "ds.css").read_text(encoding="utf-8")
     rule = re.search(r"\n\.md \.wikilink\.unresolved \{([^}]*)\}", css)
     assert rule and "dashed" in rule.group(1) and "var(--wait)" in rule.group(1)
+
+
+def test_remote_images_are_never_proxied_and_the_page_policy_allows_none() -> None:
+    """Decision: notes link to remote images; the server neither fetches nor proxies them."""
+    from pathlib import Path
+
+    app = (Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "app.py").read_text(
+        encoding="utf-8"
+    )
+    assert "\"img-src 'self' data:\"" in app
+    out = render_markdown("![x](http://example.test/a.png) ![y](//cdn.example.test/b.png)")
+    assert "<img" not in out and out.count('class="ext-image"') == 2
