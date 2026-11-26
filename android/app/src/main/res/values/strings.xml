@@ -358,6 +358,18 @@
     <string name="map_empty_body">The map shows tasks that hold others up. Open a task, then More and Add a dependency, to make one wait on another.</string>
     <string name="map_holds_up">holds up %1$d</string>
     <string name="tree_title">Tree</string>
+    <string name="tree_no_parent">No parent</string>
+    <plurals name="tree_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <plurals name="tree_more">
+        <item quantity="one">%1$d more</item>
+        <item quantity="other">%1$d more</item>
+    </plurals>
+    <string name="tree_show_children">Show %1$d children</string>
+    <string name="tree_hide_children">Hide %1$d children</string>
+    <string name="tree_done_below">%1$d of %2$d done</string>
     <string name="tree_empty">No tasks yet.</string>
     <string name="upcoming_title">Upcoming</string>
     <string name="upcoming_empty">Nothing is due soon.</string>

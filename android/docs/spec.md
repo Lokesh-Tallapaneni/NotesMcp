@@ -506,6 +506,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Tag list with counts and use bars, a "create tag" field (works offline), merge and delete (online).
 
 ### 9.9 Map and Tree
+- **Tree, a level at a time** (`GET /tree`): top-level items that have children first (200 per page, "N more"), each opened on demand with its own pages; progress "N of M done" below each item; top-level items without children sit behind **No parent (N)**. Pages are not saved; offline or on a server without `/tree` the saved whole tree from `graph` is shown as before.
 - **Map at scale** (servers with map views): Map asks `graph?clusters=1`. Above the server's threshold it lists projects (path, tasks, blocked, overdue; largest blocked first) and opens one project's map (`view=map&project_id=…`, "No project" included) as its own page; below it reads `view=map` (only tasks with a dependency). The Map stays a list (blockers with the tasks waiting on them), not a drawn board. Tree keeps the full `graph`. An older server ignores the parameters and sends the whole graph.
 - **Map:** on a phone defaults to the **List** (item, "waits on", blocker), with a note that the graph needs a wider screen, exactly like the web. On tablets the column graph (Can start now / Waiting / Waiting on waiting) with arrows is available. A "Longest wait" banner shows the chain.
 - **Tree:** expandable hierarchy with status and progress.

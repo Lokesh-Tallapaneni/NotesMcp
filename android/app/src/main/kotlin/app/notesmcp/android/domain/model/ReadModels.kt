@@ -209,6 +209,20 @@ data class GraphNode(
 /** The dependency map: tasks and which task blocks which. */
 data class Graph(val nodes: List<GraphNode>, val blocks: List<Pair<String, String>>)
 
+/** One item on a tree level: how many children it has and how much below it is done. */
+data class TreeNode(
+    val id: String,
+    val title: String,
+    val status: TaskStatus?,
+    val children: Int,
+    val doneBelow: Int,
+    val totalBelow: Int,
+    val source: String
+)
+
+/** A tree level read so far: its nodes, how many in all, and where the next page starts. */
+data class TreeLevel(val nodes: List<TreeNode>, val total: Int, val nextOffset: Int?, val looseTotal: Int? = null)
+
 /** One project's map items in summary, for a map too large to list; [projectId] null is "No project". */
 data class MapCluster(val projectId: String?, val path: String, val items: Int, val blocked: Int, val overdue: Int)
 

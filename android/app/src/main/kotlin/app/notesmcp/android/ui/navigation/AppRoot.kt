@@ -52,6 +52,7 @@ import app.notesmcp.android.di.searchScreenFactory
 import app.notesmcp.android.di.settingsFactory
 import app.notesmcp.android.di.tasksFactory
 import app.notesmcp.android.di.todayFactory
+import app.notesmcp.android.di.treeFactory
 import app.notesmcp.android.domain.format.WikiLinks
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.InboxContent
@@ -94,7 +95,7 @@ import app.notesmcp.android.ui.feature.lists.SourcesRoute
 import app.notesmcp.android.ui.feature.lists.TagsRoute
 import app.notesmcp.android.ui.feature.map.MapClusterRoute
 import app.notesmcp.android.ui.feature.map.MapRoute
-import app.notesmcp.android.ui.feature.map.TreeRoute
+import app.notesmcp.android.ui.feature.map.PagedTreeRoute
 import app.notesmcp.android.ui.feature.notes.NotesRoute
 import app.notesmcp.android.ui.feature.projects.ProjectRoute
 import app.notesmcp.android.ui.feature.projects.ProjectsRoute
@@ -574,7 +575,11 @@ private fun TopLevelScreen(
             onOpen = { onOpen(DetailRoute.Project(it)) },
             archived = resourceModel("projects-archived", scope, container, reads.archivedProjects())
         )
-        Destination.TREE -> TreeRoute(resourceModel("tree", scope, container, reads.graph()), openItem)
+        Destination.TREE -> PagedTreeRoute(
+            viewModel(key = "tree-paged:$scope", factory = container.treeFactory()),
+            resourceModel("tree", scope, container, reads.graph()),
+            openItem
+        )
         Destination.MAP -> MapRoute(
             resourceModel("map", scope, container, container.maps.overview()),
             openItem,

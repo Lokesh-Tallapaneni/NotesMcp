@@ -1,0 +1,105 @@
+package app.notesmcp.android.ui.feature.map
+
+import app.notesmcp.android.core.dispatchers.AppDispatchers
+import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.Connection
+import app.notesmcp.android.data.remote.TreeApi
+import app.notesmcp.android.data.repository.TreeRepository
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TreeViewModelTest {
+    private lateinit var server: MockWebServer
+    private val answers = mutableMapOf<String, MockResponse>()
+
+    private val dispatchers = object : AppDispatchers {
+        override val main: CoroutineDispatcher = Dispatchers.Unconfined
+        override val io: CoroutineDispatcher = Dispatchers.Unconfined
+        override val default: CoroutineDispatcher = Dispatchers.Unconfined
+    }
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        server = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    answers[request.path] ?: MockResponse().setResponseCode(404)
+            }
+            start()
+        }
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+        Dispatchers.resetMain()
+    }
+
+    private fun viewModel(): TreeViewModel {
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = "nmcp_abc.secret"
+        }
+        return TreeViewModel(TreeRepository(TreeApi(ApiClient(OkHttpClient(), connection, dispatchers))))
+    }
+
+    private fun page(ids: List<String>, total: Int, next: Int?, loose: Int? = null) = MockResponse().setBody(
+        """{"total":$total,"next_offset":${next ?: "null"},"loose_total":${loose ?: "null"},"nodes":[""" +
+            ids.joinToString(",") { """{"id":"$it","title":"$it","status":"open","children":2,"total_below":2}""" } +
+            "]}"
+    )
+
+    private fun awaitPaged(vm: TreeViewModel): TreeUiState.Paged {
+        repeat(200) {
+            (vm.state.value as? TreeUiState.Paged)?.takeIf { it.loading.isEmpty() }?.let { return it }
+            Thread.sleep(10)
+        }
+        error("no page: ${vm.state.value}")
+    }
+
+    @Test
+    fun rootsComeFirstAndOpenOnDemandWithMoreAndNoParent() {
+        answers["/api/v1/tree?limit=200"] = page(listOf("a", "b"), total = 3, next = 2, loose = 5)
+        answers["/api/v1/tree?parent_id=a&limit=200"] = page(listOf("a1"), total = 1, next = null)
+        answers["/api/v1/tree?offset=2&limit=200"] = page(listOf("c"), total = 3, next = null)
+        val vm = viewModel()
+        val first = awaitPaged(vm).lines
+        assertEquals(4, first.size)
+        assertEquals(TreeLine.More(null, 0, 1), first[2])
+        assertEquals(TreeLine.Loose(5, expanded = false), first[3])
+        vm.toggle("a")
+        val opened = awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>()
+        assertEquals(listOf("a" to 0, "a1" to 1, "b" to 0), opened.map { it.node.id to it.depth })
+        vm.more("<root>")
+        val all = awaitPaged(vm).lines
+        assertTrue(all.none { it is TreeLine.More })
+        assertEquals(listOf("a", "a1", "b", "c"), all.filterIsInstance<TreeLine.Node>().map { it.node.id })
+    }
+
+    @Test
+    fun anOlderServerShowsTheSavedWholeTree() {
+        val vm = viewModel()
+        repeat(200) {
+            if (vm.state.value == TreeUiState.Fallback) return
+            Thread.sleep(10)
+        }
+        error("expected the fallback, got ${vm.state.value}")
+    }
+}

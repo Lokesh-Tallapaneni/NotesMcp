@@ -35,6 +35,7 @@ import app.notesmcp.android.data.remote.NotesApi
 import app.notesmcp.android.data.remote.PeopleApi
 import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.RateGate
+import app.notesmcp.android.data.remote.TreeApi
 import app.notesmcp.android.data.remote.createHttpClient
 import app.notesmcp.android.data.repository.AttachmentFiles
 import app.notesmcp.android.data.repository.BatchEditor
@@ -62,6 +63,7 @@ import app.notesmcp.android.data.repository.SessionRepository
 import app.notesmcp.android.data.repository.SignOut
 import app.notesmcp.android.data.repository.TaskRepository
 import app.notesmcp.android.data.repository.TodayRepository
+import app.notesmcp.android.data.repository.TreeRepository
 import app.notesmcp.android.data.sync.SyncEngine
 import app.notesmcp.android.data.sync.SyncScheduler
 import app.notesmcp.android.domain.edit.ItemAction
@@ -117,6 +119,8 @@ class AppContainer(context: Context) {
     private val projectsApi: ProjectsApi by lazy { ProjectsApi(apiClient) }
 
     private val peopleApi: PeopleApi by lazy { PeopleApi(apiClient) }
+
+    val trees: TreeRepository by lazy { TreeRepository(TreeApi(apiClient)) }
 
     val maps: MapRepository by lazy {
         MapRepository(notesApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)

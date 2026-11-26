@@ -358,4 +358,15 @@ class ReadRepositoryTest {
         maps.overview().refresh()
         assertEquals(listOf("a" to "b"), (maps.overview().observe().first()?.value as MapOverview.Board).graph.blocks)
     }
+
+    @Test
+    fun anOlderServerWithoutTasksByProjectStillListsProjectsWithoutCounts() = runBlocking {
+        routes["/api/v1/projects/list"] = ok(
+            """{"projects":[{"id":"p1","name":"Payments","created_at":"x","updated_at":"x"}],"total":1}"""
+        )
+        assertTrue(reads.projectsWithCounts().refresh() is AppResult.Success)
+        val projects = reads.projectsWithCounts().observe().first()?.value.orEmpty()
+        assertEquals(listOf("p1"), projects.map { it.id })
+        assertEquals(null, projects.single().openTasks)
+    }
 }

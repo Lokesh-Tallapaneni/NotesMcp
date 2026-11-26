@@ -22,6 +22,7 @@ import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TagDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
+import app.notesmcp.android.data.remote.dto.TreePageDto
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.ActorKind
 import app.notesmcp.android.domain.model.AgentKey
@@ -56,6 +57,8 @@ import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.model.TodayExtras
+import app.notesmcp.android.domain.model.TreeLevel
+import app.notesmcp.android.domain.model.TreeNode
 import app.notesmcp.android.domain.model.WeekNumbers
 import app.notesmcp.android.domain.task.SavedView
 import app.notesmcp.android.domain.task.SavedViews
@@ -257,6 +260,25 @@ fun overview(keys: AgentKeysDto, rules: AgentRulesDto) = AgentsOverview(
     rules = rules.rules.map { AgentRule(it.rule, it.label, it.enabled) },
     pendingReview = keys.pendingReview,
     changesWeek = keys.changesWeek
+)
+
+fun TreePageDto.toLevel(previous: TreeLevel? = null) = TreeLevel(
+    nodes = (
+        previous?.nodes.orEmpty() + nodes.map {
+            TreeNode(
+                it.id,
+                Markdown.plainTitle(it.title),
+                statusOf(it.status),
+                it.children,
+                it.doneBelow,
+                it.totalBelow,
+                it.source
+            )
+        }
+        ).distinctBy { it.id },
+    total = total,
+    nextOffset = nextOffset,
+    looseTotal = looseTotal ?: previous?.looseTotal
 )
 
 fun GraphDto.toGraph() = Graph(

@@ -14,6 +14,7 @@ import app.notesmcp.android.ui.feature.attachment.AttachmentViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
 import app.notesmcp.android.ui.feature.inbox.InboxActionsViewModel
 import app.notesmcp.android.ui.feature.item.ItemActionsViewModel
+import app.notesmcp.android.ui.feature.map.TreeViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.queue.QueueViewModel
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
@@ -155,4 +156,9 @@ fun AppContainer.localSettingsFactory(context: android.content.Context): ViewMod
             canAuthenticate = { BiometricGate.canAuthenticate(context) }
         )
     }
+}
+
+/** The Tree a level at a time, from `/tree`. */
+fun AppContainer.treeFactory(): ViewModelProvider.Factory = viewModelFactory {
+    initializer { TreeViewModel(trees) }
 }

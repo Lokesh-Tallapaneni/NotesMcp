@@ -348,3 +348,29 @@ data class CommentDto(
 
 @Serializable
 data class CommentsDto(val comments: List<CommentDto> = emptyList())
+
+/** One item in `GET /tree`: its children and progress below it, for the Tree a level at a time. */
+@Serializable
+data class TreeNodeDto(
+    val id: String,
+    val title: String = "",
+    val status: String? = null,
+    @SerialName("is_task") val isTask: Boolean = true,
+    @SerialName("due_at") val dueAt: String? = null,
+    @SerialName("days_overdue") val daysOverdue: Int = 0,
+    val source: String = "local",
+    val children: Int = 0,
+    @SerialName("done_below") val doneBelow: Int = 0,
+    @SerialName("total_below") val totalBelow: Int = 0,
+    @SerialName("waits_on_count") val waitsOnCount: Int = 0,
+    @SerialName("holds_up_count") val holdsUpCount: Int = 0
+)
+
+/** One page of a tree level. [looseTotal]: top-level items without children (top-level call only). */
+@Serializable
+data class TreePageDto(
+    val nodes: List<TreeNodeDto> = emptyList(),
+    val total: Int = 0,
+    @SerialName("next_offset") val nextOffset: Int? = null,
+    @SerialName("loose_total") val looseTotal: Int? = null
+)

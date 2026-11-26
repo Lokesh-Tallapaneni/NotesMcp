@@ -180,7 +180,7 @@ class ReadRepository(
                     is AppResult.Success -> AppResult.Success(ProjectsWithCountsDto(list, counts.value))
                     is AppResult.Failure ->
                         if (counts.error ==
-                            AppError.NotFound
+                            AppError.RouteMissing
                         ) {
                             AppResult.Success(ProjectsWithCountsDto(list))
                         } else {
