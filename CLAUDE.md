@@ -81,6 +81,8 @@ These apply to every page and screen and to the Android app (`D:\dev\notesmcp-an
 - **Toasts:** web toasts stack up to three because each Undo targets its own item; Android shows one at a time, so the + button must never sit over a toast.
 - **Long content never widens the page.** Rendered markdown uses the shared `.md` class; titles in table cells wrap; `select.field` is capped at 320 px (a percentage does not cap a select).
 - **Projects are named by path** ("Data › API") in every picker (`NM.projectOptions`), since sibling names repeat.
+- **Fonts are self-hosted.** No template or page policy names a third-party font host (`tests/web/test_self_hosted_fonts.py`).
+- **Archiving a project asks first and restore offers Undo; two active sibling projects never share a name** (the server answers 409; `tests/web/test_project_names_and_restore.py`).
 - **Same event, same words on both surfaces.** When you add or change user-visible wording, change the web helper and the Android string in the same piece of work.
 
 These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_shell_declutter.py`, `tests/web/test_markdown.py` and `tests/web/test_ds_helpers.py` (Node harness); extend those tests when adding a rule, do not just edit this list.
