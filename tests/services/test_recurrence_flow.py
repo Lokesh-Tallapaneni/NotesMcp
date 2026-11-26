@@ -114,3 +114,42 @@ async def test_s08_the_list_labels_every_repeating_task(agg: AggregatorService) 
     assert await recurrence.all_recurrences(agg) == {
         str(task.id): {"rule": "weekdays:1", "label": "Every weekday"}
     }
+
+
+async def _aggregator_in(zone: str, now: datetime) -> AggregatorService:
+    from notesmcp.aggregator.registry import build_sources
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.config import Settings
+    from notesmcp.credentials.store import CredentialStore
+
+    cache = UnifiedCache(path=":memory:")
+    await cache.open()
+    await cache.migrate()
+    settings = Settings(timezone=zone)
+    store = CredentialStore(cache=cache, master_key=None)
+    sources = await build_sources(
+        names=["local"], cache=cache, settings=settings, credential_store=store
+    )
+    return AggregatorService(
+        cache=cache, sources=sources, settings=settings, credential_store=store, clock=lambda: now
+    )
+
+
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [("weekly", "Fri 06 Nov 00:00"), ("every weekday", "Mon 02 Nov 00:00")],
+)
+async def test_a_follow_up_keeps_the_local_day_across_the_clock_change(
+    rule: str, expected: str
+) -> None:
+    from zoneinfo import ZoneInfo
+
+    new_york = ZoneInfo("America/New_York")
+    due = datetime(2026, 10, 30, 0, tzinfo=new_york).astimezone(UTC)  # Friday, local midnight
+    agg = await _aggregator_in("America/New_York", datetime(2026, 10, 30, 14, tzinfo=UTC))
+    task = await agg.add_item(title="Weekly report", is_task=True, due_at=due)
+    await recurrence.set_recurrence(agg, str(task.id), rule)
+    await agg.mark_done(task.id)
+    (follow_up,) = await _open_tasks(agg, "Weekly report")
+    shown = datetime.fromisoformat(str(follow_up["due_at"])).astimezone(new_york)
+    assert shown.strftime("%a %d %b %H:%M") == expected

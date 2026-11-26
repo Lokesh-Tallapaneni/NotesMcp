@@ -8,7 +8,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Iterable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import TYPE_CHECKING, Any
 
 from notesmcp.aggregator._row import (
@@ -323,6 +323,7 @@ class WritesCollaborator:
         cache: UnifiedCache,
         sources: dict[str, SourceProvider],
         clock: Clock,
+        zone: tzinfo,
         locks: LockRegistry,
         sync: SyncCollaborator,
         idempotency_ttl: timedelta,
@@ -330,6 +331,7 @@ class WritesCollaborator:
         self._cache = cache
         self._sources = sources
         self._clock = clock
+        self._zone = zone
         self._locks = locks
         self._sync = sync
         self._idempotency_ttl = idempotency_ttl
@@ -919,7 +921,7 @@ class WritesCollaborator:
             return
         rule = parse_rule(rule_text)
         now = self._clock()
-        due = next_due(rule, done.due_at or now, after=now)
+        due = next_due(rule, done.due_at or now, after=now, zone=self._zone)
         names = {str(r["id"]): str(r["name"]) for r in await self._cache.list_tag_rows()}
         priority = (await self._cache.get_priorities([key])).get(key)
         follow_up = await self.add_item(
