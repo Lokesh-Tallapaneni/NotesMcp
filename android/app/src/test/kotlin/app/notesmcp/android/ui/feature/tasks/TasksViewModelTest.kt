@@ -264,6 +264,11 @@ class TasksViewModelTest {
         viewModel.onEvent(TasksUiEvent.FilterChanged("ledger"))
         advanceTimeBy(FILTER_DEBOUNCE_MS + 1)
         runCurrent()
+        // The loaded rows are filtered at once; the server is asked only after the longer settle.
+        assertEquals(emptyList<String>(), scenario.tasks.searches)
+        assertEquals(emptyList<String>(), content(state).rows.map { it.id })
+        advanceTimeBy(SERVER_SETTLE_MS + 1)
+        runCurrent()
         assertEquals(listOf("ledger"), scenario.tasks.searches)
         assertEquals(listOf("far"), content(state).rows.map { it.id })
         assertEquals(1, content(state).tabs.first { it.tab == TaskTab.ALL_OPEN }.count)

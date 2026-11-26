@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,6 +84,7 @@ fun TasksRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Kept as a State and read only inside the filter box, so a keystroke recomposes the box, not the list.
     val typed = viewModel.filterText.collectAsStateWithLifecycle()
+    val searching = viewModel.searchingAll.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
     LaunchedEffect(initialFilter) {
         if (initialFilter != null) {
@@ -109,7 +111,8 @@ fun TasksRoute(
         clock,
         sheet,
         catalog::onEvent,
-        { typed.value }
+        { typed.value },
+        { searching.value }
     )
 }
 
@@ -124,7 +127,8 @@ fun TasksScreen(
     clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
     viewSheet: TaskViewSheetState? = null,
     onCatalog: (CatalogEvent) -> Unit = {},
-    filterText: (() -> String)? = null
+    filterText: (() -> String)? = null,
+    searchingAll: () -> Boolean = { false }
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     var viewOpen by rememberSaveable { mutableStateOf(false) }
@@ -148,7 +152,8 @@ fun TasksScreen(
                     onBatch,
                     { sheet = it },
                     viewSheet?.views.orEmpty(),
-                    filterText
+                    filterText,
+                    searchingAll
                 ) { viewOpen = true }
             }
         }
@@ -183,6 +188,7 @@ private fun ContentBody(
     onOpenSheet: (BatchSheet) -> Unit,
     views: List<SavedView>,
     filterText: (() -> String)?,
+    searchingAll: () -> Boolean,
     onOpenView: () -> Unit
 ) {
     var filtering by rememberSaveable { mutableStateOf(false) }
@@ -194,7 +200,13 @@ private fun ContentBody(
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Sizes.fabClearance)) {
             item(key = "title", contentType = "title") {
                 SelectionHeader(batch, onBatch, onOpenSheet) {
-                    Title(state) { HeaderActions(onToggleFilter = { filtering = !filtering }, onOpenView = onOpenView) }
+                    Title(state) {
+                        HeaderActions(
+                            onToggleFilter = { filtering = !filtering },
+                            onOpenView = onOpenView,
+                            searching = searchingAll
+                        )
+                    }
                 }
             }
             item(key = "controls", contentType = "controls") {
@@ -319,10 +331,19 @@ private fun Title(state: TasksUiState.Content?, actions: (@Composable () -> Unit
 
 /** The filter field sits behind the search icon; Show done, Assigned to me, grouping and views are in the sheet. */
 @Composable
-private fun HeaderActions(onToggleFilter: () -> Unit, onOpenView: () -> Unit) {
-    HeaderIconButton(R.drawable.ic_search, stringResource(R.string.tasks_filter_open), onToggleFilter)
+private fun HeaderActions(onToggleFilter: () -> Unit, onOpenView: () -> Unit, searching: () -> Boolean = { false }) {
+    val busy = searching()
+    // While the server is searching every task the icon dims and says so; nothing else on screen moves.
+    HeaderIconButton(
+        R.drawable.ic_search,
+        stringResource(if (busy) R.string.tasks_searching_all else R.string.tasks_filter_open),
+        onToggleFilter,
+        Modifier.alpha(if (busy) SEARCHING_ALPHA else 1f)
+    )
     HeaderIconButton(R.drawable.ic_tune, stringResource(R.string.tasks_view_title), onOpenView)
 }
+
+private const val SEARCHING_ALPHA = 0.4f
 
 /** Saved views sit beside the built-in tabs; their keys cannot clash with a tab's name. */
 private const val VIEW_PREFIX = "view:"

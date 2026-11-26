@@ -109,3 +109,13 @@ Server built from the updated web branch, environment synced from its lockfile, 
 Found on the phone and fixed this round: the Tasks screen crashed on opening (server-filter state read before it existed; regression test fails on the old code), every rotation dropped saved screen state (the shell composed the screen in a different branch per bar), the PDF had no visible page number and kept stretched pages after rotation, EXPANDED windows did not split (threshold 720 dp, now 600 dp), and an older server's Projects list would have failed (missing route checked as NotFound). Verified on the phone: real 3-page PDF (page chip, rotation keeps page 2 and redraws sharp), EXIF JPEG shown turned clockwise as tagged, two panes at density 240 (rail) and 225 (sidebar), wiki and actor labels ("You" in history).
 
 Same-pattern scan: view-model `init` blocks reading later state (none left); 404 route-missing vs not-found checks (Projects counts fixed, Tree uses route-missing); screens whose state lived inside a size branch (only the shell); lists that changed twice per filter (Tasks only); other people-facing actor labels (Activity, history, item last change, Inbox all use `actorName`).
+
+### Round 6 follow-up: hybrid Tasks filter
+
+| Filter typing | Server-only (round 6) | Hybrid |
+|---|---|---|
+| Per character (adb), janky / p90 | 32-53% / 16-36 ms | 23-34% / 30-57 ms |
+| Pasted word, janky / p90 | 19-36% / 40-46 ms | 11-25% / 23-40 ms |
+| Server requests per word | one per character | one per word |
+
+Target (under 10%, p90 under 20 ms) not met. Trace: one ~45 ms frame per applied filter (10 ms recomposition, 35 ms layout of the first revealed rows); the other janky frames are 12-16 ms, over this phone's 120 Hz deadline. P4 stays open with this floor.
