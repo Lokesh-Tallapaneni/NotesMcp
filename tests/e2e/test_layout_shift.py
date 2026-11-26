@@ -80,3 +80,20 @@ async def test_insights_and_the_item_page_do_not_shift_while_they_load(
             _in_browser_thread, lambda p=path: _first_load(seeded, p, width)
         )
         assert cls < 0.1, (path, cls)
+
+
+def _title_height(seeded: Seeded, item_id: str) -> int:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/item/{item_id}")
+        expect(page.locator("#title")).to_have_value("A title that must show")
+        height = int(page.evaluate("document.getElementById('title').offsetHeight"))
+        browser.close()
+    return height
+
+
+async def test_the_item_title_is_sized_after_the_page_is_shown(seeded: Seeded) -> None:
+    item = await seeded.svc.add_item(title="A title that must show", is_task=True)
+    height = await asyncio.to_thread(_in_browser_thread, lambda: _title_height(seeded, item.id))
+    assert height > 20
