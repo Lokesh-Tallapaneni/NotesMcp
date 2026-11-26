@@ -34,7 +34,7 @@ hold them; they were not measured.
 | P1 | High | Opening a large note froze the UI for 3 s: the body was parsed in composition and composed as one item. | gfxinfo + logcat 3,036 ms frame | Fixed | 49b2468 |
 | P2 | Med | Saved answers (1,000 notes, 5,500-node graph) were decoded and encoded on the main thread. | logcat 454 ms / 209 ms continuations, 2.5 s SQLite contention | Fixed | 3f7ec85 |
 | P3 | Med | Every screen refetched on becoming visible, however fresh; start-up repeated requests. | server log: Notes 10 requests per visit; today/view and sources twice at start | Fixed | a337133 |
-| P4 | Med | Typing in the Tasks filter is janky with 2,600 rows (44% janky frames, p90 46 ms); the whole screen recomposes per keystroke (22 ms even when nothing matches). Moving the filtering off the main thread was tried and made it worse, so it was not kept. | gfxinfo while typing | Open (measured floor): progressive reveal took per-character typing from 17% to 8-12.5% janky with the phone-side filter; with the server-side filter (round 4, every task) each settled text is one list swap, 32-53% janky per character (p90 16-36 ms) and 19-36% for a pasted word (p90 40-46 ms). Trace: each swap is one ~50 ms frame (17 ms screen recomposition, 32 ms first-row layout) | 30683b4, 1cabf43 |
+| P4 | Med | Typing in the Tasks filter is janky with 2,600 rows (44% janky frames, p90 46 ms); the whole screen recomposes per keystroke (22 ms even when nothing matches). Moving the filtering off the main thread was tried and made it worse, so it was not kept. | gfxinfo while typing | Closed at a measured floor (DECISIONS 79): per character 6.25-12.5% janky, p90 15-17 ms; pasted 18.5-20%, p90 20-26 ms; longest frame 22.8 ms (was 45-53 ms). Remaining frames miss the 120 Hz deadline by a few ms (8 ms recomposition, 15 ms draw) | ebc52f6, this round |
 | P5 | Med | Archive pages through every item (12 requests of 500 here) to find archived ones: the server has no archived-only filter. | server log | Fixed: `archived_only` (older servers still filtered locally) | b1df3c6 |
 | D1 | Med | Tasks list stops at 2,000 rows (server cap) and Notes at 1,000 (app cap); older items are reachable only through Search. The header said "2000 open" for 3,400. | tasks/view `truncated: true` | Fixed: Tasks and Notes page with Load more (N left); counts are the server's | 4325ba3, f36ad62 |
 | L1 | Med | Bare URLs and `<mailto:>`/`<tel:>` links in bodies were not tappable. | Phone screenshot | Fixed | 78ff675 |
@@ -130,3 +130,15 @@ Target (under 10%, p90 under 20 ms) not met. Trace: one ~45 ms frame per applied
 | Today scroll (unchanged code) | 0.3% / 10 ms | 3.8% / 12 ms (run-to-run noise) |
 
 P4: better than the hybrid on both measures, kept for Tasks (DECISIONS 78). Under 10% janky in one of three per-character runs and none of the pasted ones; p90 under 20 ms for pasted words. The remaining janky frames are 12-20 ms frames over this phone's 120 Hz (8.3 ms) deadline. Not extended to other ListRow screens.
+
+### Round 6 final: row text measured ahead of time
+
+| Measure | Flat rows | Pre-measured flat rows |
+|---|---|---|
+| Per character, janky / p90 (3 runs) | 6.7-16.7% / 18-38 ms | 6.25, 12.5, 6.25% / 15-17 ms |
+| Pasted word, janky / p90 (3 runs) | 18-24% / 16-20 ms | 20, 18.5, 18.5% / 20-26 ms |
+| Longest frame, pasted word | (45-53 ms before flat rows) | 22.8 ms (8 ms recomposition, 15 ms draw) |
+| Today / Tasks / Notes scroll | 3.8% / 0.3% / - | 0% / 1.6% / 0.3% |
+| Memory (PSS) before / after 5 min of scrolling (2,199 swipes) / after trim | - | 299 / 248 / 213 MB (no growth) |
+
+Pass bar (all runs under 10%, p90 under 20 ms, Tasks scroll not over 1.3%) not met: pasted words stay at 18-20% and Tasks scroll read 1.6% in this run. Best variant by the numbers kept; no further iteration.

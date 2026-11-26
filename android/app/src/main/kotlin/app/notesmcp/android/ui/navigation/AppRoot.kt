@@ -544,7 +544,8 @@ private fun TopLevelScreen(
                 clock = { container.serverClock() },
                 onOpenItem = openItem,
                 initialFilter = pendingText,
-                onFilterApplied = onPendingTextApplied
+                onFilterApplied = onPendingTextApplied,
+                work = container.dispatchers.default
             )
         }
         Destination.SETTINGS -> {

@@ -1,10 +1,10 @@
 package app.notesmcp.android.ui.common
 
+import android.content.res.Resources
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.os.ConfigurationCompat
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.format.dueDay
@@ -13,6 +13,7 @@ import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -48,21 +49,29 @@ const val ROW_MAX_TAGS = 2
  * drops tags (Today). The spoken description repeats the status in words (never colour alone).
  */
 @Composable
-fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent {
-    val statusLabel = stringResource(status.labelRes())
-    val due = dueText()
+fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent =
+    rowContent(RowWords(LocalContext.current.resources, LocalServerZone.current, rowDayFormatter()), showTags, maxTags)
+
+/** What turns a task into row text outside composition: strings, the server's zone and the day format. */
+class RowWords(val resources: Resources, val zone: ZoneId?, val dayFormat: DateTimeFormatter)
+
+/** The same row text as [toRowContent], built without composition (the Tasks list measures rows ahead of time). */
+fun TaskSummary.rowContent(words: RowWords, showTags: Boolean = true, maxTags: Int = ROW_MAX_TAGS): RowContent {
+    val res = words.resources
+    val statusLabel = res.getString(status.labelRes())
+    val due = dueText(words)
     val parts = buildList {
         projectName?.let(::add)
         // "@Sam", as on the web, so the person reads apart from tags ("#") and the project.
         assignee?.let { add("@$it") }
-        if (waitingOn > 0) add(stringResource(R.string.row_waits_on, waitingOn))
-        if (holdsUp > 0) add(stringResource(R.string.row_holds_up, holdsUp))
-        priority?.let { add(stringResource(it.rowLabelRes())) }
+        if (waitingOn > 0) add(res.getString(R.string.row_waits_on, waitingOn))
+        if (holdsUp > 0) add(res.getString(R.string.row_holds_up, holdsUp))
+        priority?.let { add(res.getString(it.rowLabelRes())) }
         if (showTags) {
             visibleTags(tags, maxTags).forEach { add("#$it") }
-            if (tags.size > maxTags) add(stringResource(R.string.row_more_tags, tags.size - maxTags))
+            if (tags.size > maxTags) add(res.getString(R.string.row_more_tags, tags.size - maxTags))
         }
-        if (pending) add(stringResource(R.string.row_pending))
+        if (pending) add(res.getString(R.string.row_pending))
     }
     return RowContent(
         title = title,
@@ -79,18 +88,17 @@ fun TaskSummary.toRowContent(showTags: Boolean = true, maxTags: Int = ROW_MAX_TA
 /** The first [max] tags; the rest are counted, not listed. */
 fun visibleTags(tags: List<String>, max: Int): List<String> = tags.take(max.coerceAtLeast(0))
 
-@Composable
-private fun TaskSummary.dueText(): String? {
+private fun TaskSummary.dueText(words: RowWords): String? {
     if (status == TaskStatus.OVERDUE && daysOverdue > 0) {
-        return pluralStringResource(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
+        return words.resources.getQuantityString(R.plurals.row_overdue_days, daysOverdue, daysOverdue)
     }
-    val day = dueDay(dueAt, LocalServerZone.current) ?: return null
-    return stringResource(R.string.row_due, rowDayFormatter().format(day))
+    val day = dueDay(dueAt, words.zone) ?: return null
+    return words.resources.getString(R.string.row_due, words.dayFormat.format(day))
 }
 
 /** One formatter per locale for every row: parsing the pattern per row cost measurable time when a list filled. */
 @Composable
-private fun rowDayFormatter(): DateTimeFormatter {
+fun rowDayFormatter(): DateTimeFormatter {
     val configuration = LocalConfiguration.current
     return remember(configuration) {
         val locale = ConfigurationCompat.getLocales(configuration)[0] ?: Locale.getDefault()

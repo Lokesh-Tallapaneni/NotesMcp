@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
@@ -56,11 +55,11 @@ import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.FlatListRow
-import app.notesmcp.android.ui.designsystem.components.LocalRowTextMeasurer
+import app.notesmcp.android.ui.designsystem.components.LocalRowTextCache
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
-import app.notesmcp.android.ui.designsystem.components.ROW_TEXT_CACHE
 import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
+import app.notesmcp.android.ui.designsystem.components.rememberRowTextCache
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -72,6 +71,7 @@ import app.notesmcp.android.ui.feature.projects.CatalogToast
 import app.notesmcp.android.ui.feature.projects.NameDialog
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineDispatcher
 
 @Composable
 fun TasksRoute(
@@ -83,9 +83,13 @@ fun TasksRoute(
     onOpenItem: (String) -> Unit,
     initialFilter: String?,
     onFilterApplied: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    work: CoroutineDispatcher? = null
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val latest by viewModel.state.collectAsStateWithLifecycle()
+    // One cache of row text for the list; a new result is measured into it off the main thread before it shows.
+    val rowCache = rememberRowTextCache()
+    val state = warmedState(latest, rowCache, work)
     // Kept as a State and read only inside the filter box, so a keystroke recomposes the box, not the list.
     val typed = viewModel.filterText.collectAsStateWithLifecycle()
     val searching = viewModel.searchingAll.collectAsStateWithLifecycle()
@@ -105,19 +109,21 @@ fun TasksRoute(
     val sheet = (state as? TasksUiState.Content)?.let {
         TaskViewSheetState(it.query, saved, catalogState, it.mineAvailable)
     }
-    TasksScreen(
-        state,
-        viewModel::onEvent,
-        modifier,
-        onOpenItem,
-        batchState,
-        batch::onEvent,
-        clock,
-        sheet,
-        catalog::onEvent,
-        { typed.value },
-        { searching.value }
-    )
+    CompositionLocalProvider(LocalRowTextCache provides rowCache) {
+        TasksScreen(
+            state,
+            viewModel::onEvent,
+            modifier,
+            onOpenItem,
+            batchState,
+            batch::onEvent,
+            clock,
+            sheet,
+            catalog::onEvent,
+            { typed.value },
+            { searching.value }
+        )
+    }
 }
 
 @Composable
@@ -201,9 +207,9 @@ private fun ContentBody(
     // A filter that arrives with text (a tag tapped elsewhere) keeps its field open while it is edited.
     LaunchedEffect(state.query.text.isNotEmpty()) { if (state.query.text.isNotEmpty()) filtering = true }
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
-        // One text measurer and layout cache for every flat row of the list.
-        val rowText = rememberTextMeasurer(ROW_TEXT_CACHE)
-        CompositionLocalProvider(LocalRowTextMeasurer provides rowText) {
+        // The route's cache when there is one (tests draw the screen alone), else one for this list.
+        val rowCache = LocalRowTextCache.current ?: rememberRowTextCache()
+        CompositionLocalProvider(LocalRowTextCache provides rowCache) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Sizes.fabClearance)) {
                 item(key = "title", contentType = "title") {
                     SelectionHeader(batch, onBatch, onOpenSheet) {
