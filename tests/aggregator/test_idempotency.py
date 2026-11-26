@@ -154,7 +154,10 @@ async def test_project_key_past_the_window_creates_a_new_project(
 ) -> None:
     first = await svc.create_project("Q3", idempotency_key="p")
     clock.now = START + timedelta(days=31)
-    assert (await svc.create_project("Q3", idempotency_key="p")).id != first.id
+    # The same name again would be a same-named sibling, so the expired key makes a new project
+    # under another parent.
+    parent = await svc.create_project("Later")
+    assert (await svc.create_project("Q3", parent.id, idempotency_key="p")).id != first.id
 
 
 async def test_item_and_project_keys_with_the_same_string_do_not_collide(

@@ -189,11 +189,12 @@ async def test_set_assignee_none_clears_assigned_to_me(cache: UnifiedCache) -> N
 
 
 @pytest.mark.asyncio
-async def test_set_assignee_local_item_rejected(cache: UnifiedCache) -> None:
+async def test_set_assignee_on_a_local_item_keeps_free_text(cache: UnifiedCache) -> None:
     svc = _make_svc(cache, {"local": _Source("local", is_remote=False)})
     await _seed_local(cache)
-    with pytest.raises(ReadOnlyError):
-        await svc.set_assignee("L1", "x")  # type: ignore[arg-type]
+    item = await svc.set_assignee("L1", " Sam ")  # type: ignore[arg-type]
+    assert item.assignee == "Sam"
+    assert (await svc.set_assignee("L1", None)).assignee is None  # type: ignore[arg-type]
 
 
 # --- status -----------------------------------------------------------
@@ -371,7 +372,6 @@ async def test_a_comment_key_reused_with_another_body_is_refused(cache: UnifiedC
     ("op", "args"),
     [
         ("add_comment", ("hi",)),
-        ("set_assignee", ("me",)),
         ("set_remote_status", ("closed",)),
         ("add_remote_label", ("bug",)),
         ("remove_remote_label", ("bug",)),
