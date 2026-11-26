@@ -13,7 +13,7 @@
     if (p[0] !== "refused") return OPS[op] || op.replace(/_/g, " ");
     return "tried to " + (NM.TRIED[p[1]] || "change") + " this (refused: needs " + (p[2] || "write") + " access)";
   }
-  function who(c) { return c.is_agent ? '<span class="who agent" aria-hidden="true">AI</span>' : '<span class="who" aria-hidden="true">YO</span>'; }
+  function who(c) { return NM.actorBadge(c); }
   function rel(n, pill, sub) {
     return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div><a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>" + (pill ? '<span class="pill">' + pill + "</span>" : "") + "</div>";
   }

@@ -1,0 +1,69 @@
+"""Change entries say who made them; only agents' changes wait in the review list."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from veloce import TestClient
+
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.security import api_keys as ak
+from notesmcp.web.app import create_app
+from tests.web.conftest import _build_aggregator
+
+H = {"X-Requested-With": "NotesMCP"}
+
+
+@pytest.fixture
+def setup() -> tuple[TestClient, AggregatorService, dict[str, str]]:
+    svc = asyncio.run(_build_aggregator())
+    agent = asyncio.run(ak.mint(svc.cache, label="claude-laptop", kind="agent"))
+    person = asyncio.run(ak.mint(svc.cache, label="my phone", kind="person"))
+    tokens = {"agent": agent.token, "person": person.token}
+    return TestClient(create_app(service=svc)), svc, tokens
+
+
+def _as(token: str) -> dict[str, str]:
+    return {**H, "Authorization": f"Bearer {token}"}
+
+
+def _write(client: TestClient, token: str, title: str) -> str:
+    item = client.post("/api/v1/items", json={"title": title, "is_task": True}, headers=_as(token))
+    assert item.status_code == 200, item.text
+    item_id = str(item.json()["id"])
+    r = client.patch(f"/api/v1/items/{item_id}", json={"title": title + " v2"}, headers=_as(token))
+    assert r.status_code == 200, r.text
+    return item_id
+
+
+def test_a_person_keys_writes_never_wait_for_review(setup) -> None:
+    client, _svc, tokens = setup
+    _write(client, tokens["person"], "From my phone")
+    agent_item = _write(client, tokens["agent"], "From the agent")
+    review = client.get("/api/v1/inbox/changes", headers=H).json()
+    assert review["changes"] and {c["item_id"] for c in review["changes"]} == {agent_item}
+    assert all(c["actor_kind"] == "agent" for c in review["changes"])
+    assert review["count"] == len(review["changes"])
+    assert client.get("/api/v1/nav/counts", headers=H).json()["review"] == review["count"]
+
+
+def test_activity_and_history_name_the_kind_of_actor(setup) -> None:
+    client, _svc, tokens = setup
+    mine = _write(client, tokens["person"], "Mine")
+    theirs = _write(client, tokens["agent"], "Theirs")
+    client.post("/api/v1/items", json={"title": "Browser"}, headers=H)
+    events = client.get("/api/v1/activity/feed", headers=H).json()["events"]
+    kinds = {(e["item_id"], e["actor_kind"], e["actor_label"]) for e in events}
+    assert (mine, "person", "my phone") in kinds and (theirs, "agent", "claude-laptop") in kinds
+    assert all(e["is_agent"] == (e["actor_kind"] == "agent") for e in events)
+    history = client.get(f"/api/v1/items/{mine}/history", headers=H).json()["changes"]
+    assert {c["actor_kind"] for c in history} == {"person"}
+    assert {c["actor_label"] for c in history} == {"my phone"}
+
+
+def test_the_server_itself_is_system(setup) -> None:
+    client, svc, _tokens = setup
+    item = asyncio.run(svc.add_item(title="Made in process", is_task=True))
+    history = client.get(f"/api/v1/items/{item.id}/history", headers=H).json()["changes"]
+    assert [c["actor_kind"] for c in history] == ["system"]

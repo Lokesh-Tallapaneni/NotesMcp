@@ -594,8 +594,16 @@
    * "NotesMCP" is kept for the server's own housekeeping (purging, importing). */
   var HOUSEKEEPING = { purge_item: 1, import_remote: 1 };
   NM.actorName = function (c) {
-    if (c.is_agent) return c.actor;
+    // actor_kind comes from the key or session that made the change (person, agent or system).
+    if (c.actor_kind === "agent" || (!c.actor_kind && c.is_agent)) return c.actor_label || c.actor;
+    if (c.actor_kind === "system") return "NotesMCP";
+    if (c.actor_kind === "person") return "You";
     return c.actor === "system" && HOUSEKEEPING[c.op] ? "NotesMCP" : "You";
+  };
+  /* The two-letter badge beside a change: AI for an agent, NM for the server, YO for you. */
+  NM.actorBadge = function (c) {
+    var name = NM.actorName(c), agent = c.actor_kind === "agent" || (!c.actor_kind && c.is_agent);
+    return '<span class="who' + (agent ? " agent" : "") + '" aria-hidden="true">' + (agent ? "AI" : name === "NotesMCP" ? "NM" : "YO") + "</span>";
   };
   NM.authorChip = function (a) {
     return a && a.is_agent ? '<span class="pill author-chip" title="Created by an AI tool">AI · ' + NM.esc(a.actor) + "</span>" : "";

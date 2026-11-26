@@ -694,3 +694,18 @@ def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
     for action in ("move", "due", "tag"):
         assert f'data-pal="{action}"' in page, action
     assert "NM.runPaletteAction(pal.getAttribute" in tasks
+
+
+@pytest.mark.parametrize(
+    ("change", "name", "badge"),
+    [
+        ({"actor_kind": "person", "actor_label": "my phone", "actor": "my phone"}, "You", "YO"),
+        ({"actor_kind": "agent", "actor_label": "claude", "actor": "claude"}, "claude", "AI"),
+        ({"actor_kind": "system", "actor_label": "system", "actor": "system"}, "NotesMCP", "NM"),
+    ],
+)
+def test_a_change_is_labelled_by_the_kind_of_actor(
+    change: dict[str, str], name: str, badge: str
+) -> None:
+    out = run_ds(f"[NM.actorName({json.dumps(change)}), NM.actorBadge({json.dumps(change)})]")
+    assert out[0] == name and f">{badge}</span>" in out[1]
