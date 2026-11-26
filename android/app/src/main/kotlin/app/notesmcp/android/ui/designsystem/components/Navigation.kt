@@ -1,14 +1,14 @@
 package app.notesmcp.android.ui.designsystem.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,8 +17,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -45,8 +49,11 @@ private val FAB_ELEVATION = 4.dp
 /** One entry of a [TabStrip]: label plus an optional count. */
 data class TabItem(val key: String, val label: String, val count: Int? = null)
 
-@OptIn(ExperimentalLayoutApi::class)
-/** Tabs that wrap onto more rows instead of scrolling; the selected tab gets a 2 dp ink underline. */
+/**
+ * Tabs on one line that scroll sideways, with the selected tab kept in view; it gets a 2 dp ink underline.
+ * One line keeps the first list row high on a phone instead of wrapping into a second row of tabs.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TabStrip(
     tabs: List<TabItem>,
@@ -56,13 +63,18 @@ fun TabStrip(
 ) {
     val colors = AppTheme.colors
     Column(modifier.fillMaxWidth()) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
             tabs.forEach { tab ->
                 val selected = tab.key == selectedKey
+                val requester = remember { BringIntoViewRequester() }
+                LaunchedEffect(selected) { if (selected) requester.bringIntoView() }
                 TouchTarget(
                     onClick = { onSelect(tab.key) },
                     role = Role.Tab,
-                    modifier = Modifier.semantics { this.selected = selected }
+                    modifier = Modifier.bringIntoViewRequester(requester).semantics { this.selected = selected }
                 ) {
                     Column(Modifier.width(IntrinsicSize.Max), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(

@@ -6,6 +6,7 @@ import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.repository.SearchRepository
 import app.notesmcp.android.domain.model.SearchResults
+import app.notesmcp.android.domain.search.RecentSearches
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +37,12 @@ sealed interface SearchUiState {
 
 /** Search and Jump in one box: results follow the typing after a short pause. */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-class SearchViewModel(private val repository: SearchRepository) : ViewModel() {
+class SearchViewModel(
+    private val repository: SearchRepository,
+    /** Recent searches and where to keep them; the item picker passes none. */
+    val recent: StateFlow<List<String>> = MutableStateFlow(emptyList()),
+    private val saveRecent: (List<String>) -> Unit = {}
+) : ViewModel() {
     private val mutableText = MutableStateFlow("")
     val text: StateFlow<String> = mutableText
 
@@ -65,6 +71,12 @@ class SearchViewModel(private val repository: SearchRepository) : ViewModel() {
 
     fun onTextChanged(value: String) {
         mutableText.value = value
+    }
+
+    /** Keeps what is typed as a recent search (the person pressed Search or opened a result). */
+    fun rememberSearch() {
+        val updated = RecentSearches.add(recent.value, mutableText.value)
+        if (updated != recent.value) saveRecent(updated)
     }
 
     /** Asks again for the same text (the same words do not start a new search on their own). */

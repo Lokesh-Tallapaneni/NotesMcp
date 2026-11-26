@@ -25,14 +25,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.notesmcp.android.R
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Radii
@@ -70,21 +76,65 @@ fun AppSwitch(
         toggleState = ToggleableState(checked),
         description = label
     ) {
+        SwitchTrack(track, knobX, enabled)
+    }
+}
+
+/**
+ * A label and a switch where the whole row (at least 56 dp tall) is the switch: one target, read as the label
+ * with on or off, so a small track is never the only place to tap.
+ */
+@Composable
+fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val colors = AppTheme.colors
+    val track by animateColorAsState(if (checked) colors.ink else colors.lineStrong, Motion.feedback(), label = "track")
+    val travel = SWITCH_WIDTH - SWITCH_KNOB - SWITCH_INSET * 2
+    val knobX by animateDpAsState(
+        targetValue = if (checked) SWITCH_INSET + travel else SWITCH_INSET,
+        animationSpec = Motion.movement(reduced = AppTheme.reduceMotion),
+        label = "knob"
+    )
+    TouchTarget(
+        { onCheckedChange(!checked) },
+        modifier.fillMaxWidth(),
+        enabled,
+        Role.Switch,
+        toggleState = ToggleableState(checked),
+        description = label
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Sizes.listRow),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppText(label, modifier = Modifier.weight(1f).disabledLook(enabled))
+            SwitchTrack(track, knobX, enabled)
+        }
+    }
+}
+
+@Composable
+private fun SwitchTrack(track: Color, knobX: Dp, enabled: Boolean) {
+    Box(
+        Modifier
+            .disabledLook(enabled)
+            .size(SWITCH_WIDTH, SWITCH_HEIGHT)
+            .clip(CircleShape)
+            .background(track)
+    ) {
         Box(
             Modifier
-                .disabledLook(enabled)
-                .size(SWITCH_WIDTH, SWITCH_HEIGHT)
+                .offset(x = knobX, y = (SWITCH_HEIGHT - SWITCH_KNOB) / 2)
+                .size(SWITCH_KNOB)
                 .clip(CircleShape)
-                .background(track)
-        ) {
-            Box(
-                Modifier
-                    .offset(x = knobX, y = (SWITCH_HEIGHT - SWITCH_KNOB) / 2)
-                    .size(SWITCH_KNOB)
-                    .clip(CircleShape)
-                    .background(colors.surface)
-            )
-        }
+                .background(AppTheme.colors.surface)
+        )
     }
 }
 
@@ -146,7 +196,10 @@ fun AppRadio(
     }
 }
 
-/** Labelled single-line text field: 44 dp tall, ink focus border, optional error line under it. */
+/**
+ * Labelled single-line text field: 44 dp tall, ink focus border, optional error line under it.
+ * [focusRequester] lets the screen put the cursor in it (capture sheet, filter).
+ */
 @Composable
 fun AppTextField(
     value: String,
@@ -160,7 +213,8 @@ fun AppTextField(
     mono: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
-    visualTransformation: VisualTransformation = VisualTransformation.None
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    focusRequester: FocusRequester? = null
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -200,11 +254,13 @@ fun AppTextField(
                     inner()
                 }
             },
-            modifier = Modifier.fillMaxWidth().semantics {
-                // TalkBack reads the label with the text, and the error as a field error.
-                (label ?: placeholder.ifBlank { null })?.let { contentDescription = it }
-                error?.let { error(it) }
-            }
+            modifier = Modifier.fillMaxWidth()
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .semantics {
+                    // TalkBack reads the label with the text, and the error as a field error.
+                    (label ?: placeholder.ifBlank { null })?.let { contentDescription = it }
+                    error?.let { error(it) }
+                }
         )
         if (error != null) AppText(error, style = AppTheme.type.secondary, color = colors.signal)
     }
@@ -221,4 +277,49 @@ fun LabeledRow(label: String, modifier: Modifier = Modifier, trailing: @Composab
         AppText(label, modifier = Modifier.weight(1f))
         trailing()
     }
+}
+
+/**
+ * A settings row: label on the left, the current value and a chevron on the right, the whole row one 48 dp target.
+ * Reads as something to tap, unlike centred text in a box.
+ */
+@Composable
+fun ValueRow(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, value: String? = null) {
+    TouchTarget(onClick, modifier.fillMaxWidth(), role = Role.Button) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppText(label, modifier = Modifier.weight(1f))
+            if (value != null) AppText(value, color = AppTheme.colors.ink3, maxLines = 1)
+            AppIcon(R.drawable.ic_chevron_right, tint = AppTheme.colors.ink3)
+        }
+    }
+}
+
+/** A row in a menu sheet: icon and label left-aligned, the whole row one 48 dp target. */
+@Composable
+fun MenuItem(label: String, iconRes: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TouchTarget(onClick, modifier.fillMaxWidth(), role = Role.Button) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget).padding(horizontal = Spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppIcon(iconRes, tint = AppTheme.colors.ink2, size = Sizes.statusIcon)
+            AppText(label, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** A small heading over a group of [MenuItem]s ("Edit", "Organise", "Schedule"). */
+@Composable
+fun MenuGroupTitle(text: String, modifier: Modifier = Modifier) {
+    AppText(
+        text,
+        modifier.padding(top = Spacing.sm).semantics { heading() },
+        style = AppTheme.type.secondary,
+        color = AppTheme.colors.ink3
+    )
 }

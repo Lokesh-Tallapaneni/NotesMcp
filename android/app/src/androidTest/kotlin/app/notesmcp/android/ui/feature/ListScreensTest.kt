@@ -1,5 +1,6 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,6 +27,7 @@ import app.notesmcp.android.ui.feature.today.TodayUiEvent
 import app.notesmcp.android.ui.feature.today.TodayUiState
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,7 +77,6 @@ class ListScreensTest {
         date = day,
         actNow = listOf(task("a", "Reconcile refunds", TaskStatus.OVERDUE, daysOverdue = 5)),
         holdingUp = listOf(task("b", "Load test")),
-        restOfWeek = emptyList(),
         backFromSnooze = emptyList(),
         freshness = Freshness.MinutesAgo(3),
         refreshing = false,
@@ -129,7 +130,8 @@ class ListScreensTest {
         rule.onNodeWithText("Reconcile refunds").assertIsDisplayed()
         rule.onNodeWithText("5 days overdue", substring = true).assertIsDisplayed()
         rule.onNodeWithText("What's holding things up").assertIsDisplayed()
-        rule.onNodeWithText("Nothing else due this week.").assertIsDisplayed()
+        rule.onNodeWithText("Rest of this week").assertDoesNotExist()
+        rule.onNodeWithText("See upcoming").assertIsDisplayed()
         rule.onNodeWithText("Updated 3 min ago").assertIsDisplayed()
         rule.onNodeWithText("Back from snooze").assertDoesNotExist()
     }
@@ -169,8 +171,18 @@ class ListScreensTest {
     }
 
     @Test
+    fun theFilterFieldIsBehindTheSearchIcon() {
+        tasks(tasksContent(listOf(task("a", "A"))))
+        rule.onNodeWithText("Filter by title, #tag or project").assertDoesNotExist()
+        rule.onNodeWithText("Show done").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Filter tasks").performClick()
+        rule.onNodeWithText("Filter by title, #tag or project").assertIsDisplayed()
+    }
+
+    @Test
     fun typingInTheFilterSendsText() {
         tasks(tasksContent(listOf(task("a", "A"))))
+        rule.onNodeWithContentDescription("Filter tasks").performClick()
         rule.onNodeWithText("Filter by title, #tag or project").performTextInput("pay")
         assertEquals(listOf<TasksUiEvent>(TasksUiEvent.FilterChanged("pay")), tasksEvents)
     }
@@ -186,6 +198,21 @@ class ListScreensTest {
     fun aServerWithNoTasksSaysSo() {
         tasks(tasksContent(emptyList(), hasAny = false))
         rule.onNodeWithText("No tasks yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun aCutListSaysItsOpenCountIsALowerBound() {
+        tasks(tasksContent(listOf(task("a", "A"), task("b", "B"))).copy(truncated = true))
+        rule.onNodeWithText("2+ open · 0 done").assertIsDisplayed()
+    }
+
+    @Test
+    fun theCutOffNoticeSitsBelowTheRowsSoFilteringNeverMovesThem() {
+        tasks(tasksContent(listOf(task("a", "A"), task("b", "B"))).copy(truncated = true))
+        val lastRow = rule.onNodeWithText("B").fetchSemanticsNode().boundsInRoot
+        val notice = rule.onNodeWithText("The server sent only part", substring = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(notice.top >= lastRow.bottom)
     }
 
     @Test

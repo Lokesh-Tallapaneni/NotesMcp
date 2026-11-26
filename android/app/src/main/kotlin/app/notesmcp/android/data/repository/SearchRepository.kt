@@ -5,6 +5,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.local.ItemDao
 import app.notesmcp.android.data.mapper.toNoteSummary
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.PaletteEntry
 import app.notesmcp.android.domain.model.SearchResults
@@ -46,7 +47,18 @@ class DefaultSearchRepository(
 
     private suspend fun local(text: String): SearchResults {
         val tasks = items.searchTitles("%${escapeLike(text.trim())}%", LOCAL_LIMIT)
-            .map { NoteSummary(it.id, it.title, "", it.updatedAt, it.source, it.isTask, it.done, archived = false) }
+            .map {
+                NoteSummary(
+                    it.id,
+                    Markdown.plainTitle(it.title),
+                    "",
+                    it.updatedAt,
+                    it.source,
+                    it.isTask,
+                    it.done,
+                    archived = false
+                )
+            }
         val savedNotes = NoteGroups.filter(notes.observe().first()?.value.orEmpty(), text)
         val all = (tasks + savedNotes).distinctBy { it.id }.take(LOCAL_LIMIT)
         return SearchResults(all, emptyList(), fromSavedData = true)

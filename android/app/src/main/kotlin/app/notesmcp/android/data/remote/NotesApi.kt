@@ -38,10 +38,8 @@ import app.notesmcp.android.data.remote.dto.PlanRequestDto
 import app.notesmcp.android.data.remote.dto.PriorityRequestDto
 import app.notesmcp.android.data.remote.dto.PriorityResultDto
 import app.notesmcp.android.data.remote.dto.ProjectDto
-import app.notesmcp.android.data.remote.dto.ProjectIdRequestDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
-import app.notesmcp.android.data.remote.dto.RenameProjectRequestDto
 import app.notesmcp.android.data.remote.dto.RepeatRequestDto
 import app.notesmcp.android.data.remote.dto.RuleRequestDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
@@ -53,6 +51,7 @@ import app.notesmcp.android.data.remote.dto.SyncResultDto
 import app.notesmcp.android.data.remote.dto.TagCreatedDto
 import app.notesmcp.android.data.remote.dto.TagListDto
 import app.notesmcp.android.data.remote.dto.TaskListDto
+import app.notesmcp.android.data.remote.dto.TasksByProjectDto
 import app.notesmcp.android.data.remote.dto.TodayAnswer
 import app.notesmcp.android.data.remote.dto.TodayAnswerReader
 import app.notesmcp.android.data.remote.dto.WhoamiDto
@@ -82,10 +81,21 @@ class NotesApi(private val client: ApiClient) {
     /** Today's lists and the extras beside them, from one request. */
     suspend fun today(): AppResult<TodayAnswer> = client.get("api/v1/today/view", strategy = TodayAnswerReader)
 
-    suspend fun tasks(includeDone: Boolean = false): AppResult<TaskListDto> =
+    /** One page of the task list; a server without paging ignores [offset] and [limit] and sends its first 2,000. */
+    suspend fun tasks(
+        includeDone: Boolean = false,
+        offset: Int = 0,
+        limit: Int = TASK_PAGE,
+        q: String? = null
+    ): AppResult<TaskListDto> =
         client.get(
             "api/v1/tasks/view",
-            mapOf("include_done" to includeDone.toString()),
+            buildMap {
+                put("include_done", includeDone.toString())
+                if (offset > 0) put("offset", offset.toString())
+                if (limit != TASK_PAGE) put("limit", limit.toString())
+                q?.let { put("q", it) }
+            },
             TaskListDto.serializer()
         )
 
@@ -163,22 +173,25 @@ class NotesApi(private val client: ApiClient) {
     suspend fun itemAttachments(id: String): AppResult<AttachmentsDto> =
         client.get("api/v1/items/$id/attachments", strategy = AttachmentsDto.serializer())
 
+    /** One page of notes, newest first; the first page also asks for the total (servers that count it). */
     suspend fun notes(cursor: String? = null): AppResult<ItemPageDto> {
         val query = buildMap {
             put("is_task", "false")
             put("compact", "true")
             put("order_by", "updated")
             put("order", "desc")
-            put("limit", NOTES_PAGE.toString())
+            put("limit", NOTES_LIST_PAGE.toString())
+            if (cursor == null) put("with_total", "true")
             cursor?.let { put("cursor", it) }
         }
         return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
     }
 
-    /** One page of every item, archived ones included; the server has no archived-only filter. */
+    /** One page of archived items. An older server ignores `archived_only` and sends every item; the caller filters. */
     suspend fun archived(cursor: String? = null): AppResult<ItemPageDto> {
         val query = buildMap {
             put("include_archived", "true")
+            put("archived_only", "true")
             put("compact", "true")
             put("order_by", "updated")
             put("order", "desc")
@@ -187,6 +200,9 @@ class NotesApi(private val client: ApiClient) {
         }
         return client.get("api/v1/queries/find-items", query, ItemPageDto.serializer())
     }
+
+    suspend fun tasksByProject(): AppResult<TasksByProjectDto> =
+        client.get("api/v1/tasks/by-project", strategy = TasksByProjectDto.serializer())
 
     suspend fun projectView(id: String): AppResult<ProjectViewDto> =
         client.get("api/v1/projects/$id/view", strategy = ProjectViewDto.serializer())
@@ -197,7 +213,9 @@ class NotesApi(private val client: ApiClient) {
     suspend fun activity(): AppResult<ActivityDto> =
         client.get("api/v1/activity/feed", mapOf("limit" to "50", "days" to "30"), ActivityDto.serializer())
 
-    suspend fun graph(): AppResult<GraphDto> = client.get("api/v1/graph", strategy = GraphDto.serializer())
+    /** The whole graph (Tree), or a map view: `view=map`, `project_id=…`, `clusters=1` (servers with map views). */
+    suspend fun graph(query: Map<String, String> = emptyMap()): AppResult<GraphDto> =
+        client.get("api/v1/graph", query, GraphDto.serializer())
 
     suspend fun stats(): AppResult<StatsDto> =
         client.get("api/v1/queries/stats", mapOf("days" to "14"), StatsDto.serializer())
@@ -311,15 +329,6 @@ class NotesApi(private val client: ApiClient) {
 
     suspend fun acceptAllChanges(): AppResult<Unit> = action("inbox/changes/accept-all")
 
-    suspend fun renameProject(projectId: String, name: String): AppResult<Unit> = postJson(
-        "projects/rename",
-        RenameProjectRequestDto.serializer(),
-        RenameProjectRequestDto(projectId, name)
-    )
-
-    suspend fun archiveProject(projectId: String): AppResult<Unit> =
-        postJson("projects/archive", ProjectIdRequestDto.serializer(), ProjectIdRequestDto(projectId))
-
     suspend fun manageTag(action: String, name: String, newName: String?): AppResult<Unit> =
         postJson("tags/manage", ManageTagRequestDto.serializer(), ManageTagRequestDto(action, name, newName))
 
@@ -383,6 +392,12 @@ class NotesApi(private val client: ApiClient) {
     companion object {
         const val PAGE_SIZE = 50
         const val NOTES_PAGE = 100
+
+        /** The server's largest find-items page, for the Notes list. */
+        const val NOTES_LIST_PAGE = 500
+
+        /** The server's largest task page. */
+        const val TASK_PAGE = 2000
         const val SEARCH_PAGE = 50
         const val ARCHIVE_PAGE = 500
 

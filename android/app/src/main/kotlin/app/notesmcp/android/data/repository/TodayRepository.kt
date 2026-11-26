@@ -55,7 +55,8 @@ class DefaultTodayRepository(
             restOfWeek = group(SyncScope.TODAY_REST_OF_WEEK),
             backFromSnooze = group(SyncScope.TODAY_BACK_FROM_SNOOZE),
             extras = stored?.extras?.toExtras(),
-            fromEarlierDay = day.earlier
+            fromEarlierDay = day.earlier,
+            actNowHidden = stored?.overdueHidden ?: 0
         )
     }
 

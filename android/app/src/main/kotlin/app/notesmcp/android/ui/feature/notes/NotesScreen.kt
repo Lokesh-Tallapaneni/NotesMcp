@@ -5,14 +5,18 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.NotesPage
 import app.notesmcp.android.domain.note.NoteGroup
 import app.notesmcp.android.domain.note.NoteGroups
+import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.MutedText
@@ -25,19 +29,38 @@ import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.launch
 
 /** Notes grouped by how recently they changed, with a filter box. Tapping a note opens the reader. */
 @Composable
 fun NotesRoute(
-    viewModel: ResourceViewModel<List<NoteSummary>>,
+    viewModel: ResourceViewModel<NotesPage>,
     today: LocalDate,
     onOpen: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onLoadMore: suspend () -> Unit = {}
 ) {
     var filter by rememberSaveable { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val zone = LocalServerZone.current
-    ResourceRoute(viewModel, stringResource(R.string.notes_title), modifier) { notes ->
-        notesContent(notes, today, filter, { filter = it }, onOpen, zone)
+    ResourceRoute(viewModel, stringResource(R.string.notes_title), modifier) { page ->
+        notesContent(page.notes, today, filter, { filter = it }, onOpen, zone)
+        // The filter matches what is listed; more notes are read page by page, as on the web.
+        if (page.left > 0) {
+            item(key = "load-more", contentType = "load-more") {
+                LoadMoreRow(page.left, loading) {
+                    scope.launch {
+                        loading = true
+                        try {
+                            onLoadMore()
+                        } finally {
+                            loading = false
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

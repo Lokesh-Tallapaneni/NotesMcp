@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.core.connectivity.ConnectionState
@@ -31,6 +33,7 @@ import app.notesmcp.android.ui.common.currentWindowSize
 import app.notesmcp.android.ui.designsystem.components.BottomNavBar
 import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.Fab
+import app.notesmcp.android.ui.designsystem.components.LocalAddButtonShown
 import app.notesmcp.android.ui.designsystem.components.LocalSheetTracker
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.NavRail
@@ -44,9 +47,7 @@ data class ShellState(
     val destination: Destination,
     val counts: NavCounts?,
     val connection: ConnectionState,
-    val keyRejected: Boolean,
-    /** What the phone bar shows in its third place (Settings). */
-    val phoneThird: Destination = Destination.DEFAULT_THIRD_TAB
+    val keyRejected: Boolean
 )
 
 /**
@@ -67,7 +68,7 @@ fun AppShell(
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val sheets = remember { SheetTracker() }
     val all = navEntries(Destination.entries, state.counts)
-    val barDestinations = Destination.phoneBar(state.phoneThird)
+    val barDestinations = Destination.phoneBar()
     val phoneEntries = navEntries(barDestinations, state.counts) + menuEntry()
     val onKey: (String) -> Unit = { key ->
         if (key == Destination.MENU_KEY) menuOpen = true else onSelect(Destination.fromKey(key))
@@ -77,8 +78,9 @@ fun AppShell(
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             StatusBanners(state.connection, state.keyRejected, onSignIn)
             Box(Modifier.fillMaxSize()) {
-                content()
-                if (onQuickAdd != null && sheets.open == 0) {
+                val addShown = onQuickAdd != null && sheets.open == 0
+                CompositionLocalProvider(LocalAddButtonShown provides addShown) { content() }
+                if (onQuickAdd != null && addShown) {
                     Fab(
                         iconRes = R.drawable.ic_plus,
                         description = stringResource(R.string.quick_add_title),
@@ -91,23 +93,25 @@ fun AppShell(
     }
     CompositionLocalProvider(LocalSheetTracker provides sheets) {
         Box(modifier.fillMaxSize().background(AppTheme.colors.bg).windowInsetsPadding(sideInsets)) {
-            when (windowSize) {
-                WindowSize.COMPACT -> Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f)) { body() }
-                    BottomNavBar(phoneEntries, phoneSelected, onKey)
-                }
-                WindowSize.MEDIUM -> Row(Modifier.fillMaxSize()) {
-                    NavRail(all, state.destination.name, onKey)
-                    Box(Modifier.weight(1f)) { body() }
-                }
-                WindowSize.EXPANDED -> Row(Modifier.fillMaxSize()) {
+            // One layout for every size, with the bars as optional siblings: the screen is composed in the same place
+            // whatever the width, so its saved state (scroll position, open dialogs, the page read) survives a
+            // rotation or a fold that switches between bottom bar, rail and sidebar.
+            Row(Modifier.fillMaxSize()) {
+                if (windowSize == WindowSize.MEDIUM) NavRail(all, state.destination.name, onKey)
+                if (windowSize == WindowSize.EXPANDED) {
                     Sidebar(stringResource(R.string.app_name), all, state.destination.name, onKey)
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f)) { body() }
+                    if (windowSize == WindowSize.COMPACT) BottomNavBar(phoneEntries, phoneSelected, onKey)
                 }
             }
             BottomSheet(visible = menuOpen, onDismiss = { menuOpen = false }) {
                 MenuSheetContent(
-                    entries = navEntries(Destination.entries.filter { it !in barDestinations }, state.counts),
+                    groups = Destination.menuGroups().map {
+                        MenuSection(it.title, navEntries(it.destinations, state.counts))
+                    },
+                    pinned = navEntries(listOf(Destination.MENU_PINNED), state.counts).single(),
                     selectedKey = state.destination.name,
                     onSelect = {
                         menuOpen = false
@@ -129,7 +133,18 @@ private fun navEntries(destinations: List<Destination>, counts: NavCounts?): Lis
         Destination.SOURCES -> counts?.sourcesAttention ?: 0
         else -> 0
     }
-    NavEntry(d.name, stringResource(d.label), d.icon, count)
+    val meaning = countMeaning(d)?.let { pluralStringResource(it, count, count) }
+    NavEntry(d.name, stringResource(d.label), d.icon, count, meaning)
+}
+
+/** What a destination's count means, so TalkBack says "3 need action" and not just "3". */
+private fun countMeaning(destination: Destination): Int? = when (destination) {
+    Destination.TODAY -> R.plurals.nav_count_today
+    Destination.INBOX -> R.plurals.nav_count_inbox
+    Destination.TASKS -> R.plurals.nav_count_tasks
+    Destination.NOTES -> R.plurals.nav_count_notes
+    Destination.SOURCES -> R.plurals.nav_count_sources
+    else -> null
 }
 
 @Composable

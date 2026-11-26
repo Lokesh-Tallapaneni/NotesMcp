@@ -62,7 +62,9 @@ fun Chip(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
-    trailing: String? = null
+    trailing: String? = null,
+    /** What TalkBack reads instead of the label, for a chip whose tap does something else ("Remove tag #x"). */
+    description: String? = null
 ) {
     val colors = AppTheme.colors
     val source = remember { MutableInteractionSource() }
@@ -95,7 +97,9 @@ fun Chip(
     ) {
         Box(modifier) { body() }
     } else {
-        TouchTarget(onClick, modifier, role = Role.Button, interactionSource = source) { body() }
+        TouchTarget(onClick, modifier, role = Role.Button, interactionSource = source, description = description) {
+            body()
+        }
     }
 }
 

@@ -4,9 +4,15 @@ import app.notesmcp.android.domain.task.TaskQuery
 
 /** A change to a project, tag, saved view, agent rule or source. Rules and sync need an admin key. */
 sealed interface CatalogAction {
-    /** A new top-level project. The key lets the server recognise a repeat of the same request. */
-    data class CreateProject(val name: String, val idempotencyKey: String = java.util.UUID.randomUUID().toString()) :
-        CatalogAction
+    /** A new project, top-level or under [parentId]. The key lets the server recognise a repeat of the request. */
+    data class CreateProject(
+        val name: String,
+        val idempotencyKey: String = java.util.UUID.randomUUID().toString(),
+        val parentId: String? = null
+    ) : CatalogAction
+
+    /** Puts a project under [parentId], or at the top level when null. */
+    data class MoveProject(val projectId: String, val parentId: String?) : CatalogAction
 
     /** A new, unused tag. */
     data class CreateTag(val name: String) : CatalogAction
@@ -14,6 +20,9 @@ sealed interface CatalogAction {
     data class RenameProject(val projectId: String, val name: String) : CatalogAction
 
     data class ArchiveProject(val projectId: String) : CatalogAction
+
+    /** Brings an archived project back; [name] is for the toast. */
+    data class UnarchiveProject(val projectId: String, val name: String) : CatalogAction
 
     data class RenameTag(val name: String, val newName: String) : CatalogAction
 
@@ -44,4 +53,4 @@ sealed interface CatalogAction {
 }
 
 /** How a catalog action ended when it did not fail: done, or (a source sync) still running on the server. */
-enum class CatalogDone { DONE, STILL_RUNNING }
+enum class CatalogDone { DONE, STILL_RUNNING, MOVED_TO_ROOT }

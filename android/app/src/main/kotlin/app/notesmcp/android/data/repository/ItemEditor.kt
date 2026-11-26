@@ -5,6 +5,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.PeopleApi
 import app.notesmcp.android.data.remote.dto.ItemPatchDto
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
@@ -22,6 +23,7 @@ interface ItemEditor {
 
 class DefaultItemEditor(
     private val api: NotesApi,
+    private val people: PeopleApi,
     private val canWrite: () -> Boolean,
     private val isOnline: () -> Boolean,
     private val afterWrite: suspend (itemId: String, action: ItemAction) -> Unit,
@@ -123,6 +125,7 @@ class DefaultItemEditor(
         is ItemAction.AddWaitsOn -> api.addDependency(action.blockerId, itemId)
         is ItemAction.RemoveWaitsOn -> api.removeDependency(action.blockerId, itemId)
         is ItemAction.MoveToProject -> api.editItem(itemId, projectPatch(action.projectId))
+        is ItemAction.SetAssignee -> people.setAssignee(itemId, action.name?.trim()?.ifBlank { null })
         is ItemAction.AddTag ->
             api.editItem(itemId, ItemPatchDto(addTags = listOf(action.name.trim().removePrefix("#"))))
         is ItemAction.RemoveTag -> api.editItem(itemId, ItemPatchDto(removeTags = listOf(action.name)))

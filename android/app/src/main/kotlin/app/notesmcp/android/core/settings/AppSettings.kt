@@ -8,8 +8,13 @@ private const val KEY_LOCK = "lock_enabled"
 private const val KEY_REMINDERS = "reminders_enabled"
 private const val KEY_SWIPE_START = "swipe_start"
 private const val KEY_SWIPE_END = "swipe_end"
-private const val KEY_THIRD_TAB = "phone_third_tab"
+
+/** Written by older versions that let the phone bar's third tab be chosen; the bar is fixed now. */
+private const val RETIRED_KEY_THIRD_TAB = "phone_third_tab"
 private const val KEY_WALLPAPER = "wallpaper_colors"
+private const val KEY_RECENT_SEARCHES = "recent_searches"
+private const val KEY_RECENT_PROJECTS = "recent_projects"
+private const val RECENT_SEPARATOR = "\n"
 private const val KEY_NOTIFIED = "reminders_notified"
 private const val MAX_NOTIFIED = 200
 
@@ -24,11 +29,6 @@ interface AppSettings {
 
     fun setSwipeStart(action: SwipeAction)
 
-    /** The name of the screen in the phone bar's third place. */
-    val phoneThirdTab: StateFlow<String>
-
-    fun setPhoneThirdTab(key: String)
-
     /** Take the accent colour from the wallpaper (Android 12 and later); off by default. */
     val wallpaperColors: StateFlow<Boolean>
 
@@ -40,6 +40,16 @@ interface AppSettings {
 
     fun setRemindersEnabled(enabled: Boolean)
 
+    /** What was searched lately, newest first; kept on this phone only. */
+    val recentSearches: StateFlow<List<String>>
+
+    fun setRecentSearches(searches: List<String>)
+
+    /** Project ids picked lately, newest first; kept on this phone only. */
+    val recentProjects: StateFlow<List<String>>
+
+    fun setRecentProjects(ids: List<String>)
+
     /** Reminder keys already shown, so a task is announced once per due date. */
     fun notified(): Set<String>
 
@@ -47,6 +57,11 @@ interface AppSettings {
 }
 
 class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
+    init {
+        // A setting that no longer exists is removed once, so it does not linger in the preferences file.
+        if (prefs.contains(RETIRED_KEY_THIRD_TAB)) prefs.edit().remove(RETIRED_KEY_THIRD_TAB).apply()
+    }
+
     private val lock = MutableStateFlow(prefs.getBoolean(KEY_LOCK, false))
     private val reminders = MutableStateFlow(prefs.getBoolean(KEY_REMINDERS, false))
 
@@ -55,8 +70,6 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     private val end =
         MutableStateFlow(SwipeAction.parse(prefs.getString(KEY_SWIPE_END, null), SwipeAction.DEFAULT_END))
 
-    private val third = MutableStateFlow(prefs.getString(KEY_THIRD_TAB, null) ?: "UPCOMING")
-
     private val wallpaper = MutableStateFlow(prefs.getBoolean(KEY_WALLPAPER, false))
 
     override val wallpaperColors: StateFlow<Boolean> = wallpaper
@@ -64,13 +77,6 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     override fun setWallpaperColors(on: Boolean) {
         prefs.edit().putBoolean(KEY_WALLPAPER, on).apply()
         wallpaper.value = on
-    }
-
-    override val phoneThirdTab: StateFlow<String> = third
-
-    override fun setPhoneThirdTab(key: String) {
-        prefs.edit().putString(KEY_THIRD_TAB, key).apply()
-        third.value = key
     }
 
     override val swipeStart: StateFlow<SwipeAction> = start
@@ -97,6 +103,28 @@ class SharedPrefsSettings(private val prefs: SharedPreferences) : AppSettings {
     override fun setRemindersEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_REMINDERS, enabled).apply()
         reminders.value = enabled
+    }
+
+    private val recent = MutableStateFlow(
+        prefs.getString(KEY_RECENT_SEARCHES, null).orEmpty().split(RECENT_SEPARATOR).filter { it.isNotBlank() }
+    )
+
+    override val recentSearches: StateFlow<List<String>> = recent
+
+    override fun setRecentSearches(searches: List<String>) {
+        prefs.edit().putString(KEY_RECENT_SEARCHES, searches.joinToString(RECENT_SEPARATOR)).apply()
+        recent.value = searches
+    }
+
+    private val recentProject = MutableStateFlow(
+        prefs.getString(KEY_RECENT_PROJECTS, null).orEmpty().split(RECENT_SEPARATOR).filter { it.isNotBlank() }
+    )
+
+    override val recentProjects: StateFlow<List<String>> = recentProject
+
+    override fun setRecentProjects(ids: List<String>) {
+        prefs.edit().putString(KEY_RECENT_PROJECTS, ids.joinToString(RECENT_SEPARATOR)).apply()
+        recentProject.value = ids
     }
 
     override fun notified(): Set<String> = prefs.getStringSet(KEY_NOTIFIED, emptySet()).orEmpty().toSet()

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -69,8 +70,12 @@ class ResourceViewModel<D>(
     }
 
     /** Runs while the screen is visible; the screen cancels it when it is not. */
+    /** How old the saved answer is, or null when nothing is saved. */
+    private suspend fun savedAgeMs(): Long? =
+        resource.observe().first()?.let { clock.now().toEpochMilli() - it.fetchedAt.toEpochMilli() }
+
     suspend fun keepFresh() {
-        scheduler.keepFresh(intervalMs, resource::refresh) { result ->
+        scheduler.keepFresh(intervalMs, resource::refresh, ::savedAgeMs) { result ->
             refresh.value = RefreshState(refreshing = false, error = result.errorOrNull())
         }
     }

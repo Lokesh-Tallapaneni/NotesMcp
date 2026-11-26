@@ -23,7 +23,13 @@ sealed interface CatalogNotice {
     val id: Long
 
     /** [stillRunning]: a source sync the server is still doing in the background. */
-    data class Done(override val id: Long, val action: CatalogAction, val stillRunning: Boolean = false) : CatalogNotice
+    data class Done(
+        override val id: Long,
+        val action: CatalogAction,
+        val stillRunning: Boolean = false,
+        /** A restored project went to the top level because its parent is archived. */
+        val movedToRoot: Boolean = false
+    ) : CatalogNotice
 
     data class Failed(override val id: Long, val error: AppError) : CatalogNotice
 
@@ -105,7 +111,12 @@ class CatalogActionsViewModel(
 
     private fun noticeFor(result: AppResult<CatalogDone>, action: CatalogAction): CatalogNotice = when (result) {
         is AppResult.Success ->
-            CatalogNotice.Done(nextNoticeId++, action, stillRunning = result.value == CatalogDone.STILL_RUNNING)
+            CatalogNotice.Done(
+                nextNoticeId++,
+                action,
+                stillRunning = result.value == CatalogDone.STILL_RUNNING,
+                movedToRoot = result.value == CatalogDone.MOVED_TO_ROOT
+            )
         is AppResult.Failure ->
             if (result.error == AppError.Offline) {
                 CatalogNotice.Unavailable(nextNoticeId++, offline = true)

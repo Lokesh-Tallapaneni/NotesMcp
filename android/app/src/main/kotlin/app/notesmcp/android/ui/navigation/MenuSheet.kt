@@ -1,11 +1,14 @@
 package app.notesmcp.android.ui.navigation
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -14,12 +17,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.CountText
 import app.notesmcp.android.ui.designsystem.components.NavEntry
 import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -29,40 +36,79 @@ import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 private val SHEET_MAX_HEIGHT = 480.dp
 
-/** The phone's Menu: every destination that is not on the bottom bar, in one scrollable list. */
+/** One group of the Menu sheet as drawn: an optional heading and its entries. */
+data class MenuSection(@StringRes val title: Int?, val entries: List<NavEntry>)
+
+/**
+ * The phone's Menu: every destination that is not on the bottom bar, grouped like the web sidebar (Workspace,
+ * System). The list scrolls, with a fade at the bottom while more is below; [pinned] (Settings) stays under it.
+ */
 @Composable
-fun ColumnScope.MenuSheetContent(entries: List<NavEntry>, selectedKey: String, onSelect: (String) -> Unit) {
-    val colors = AppTheme.colors
-    Column(
-        Modifier.fillMaxWidth().heightIn(max = SHEET_MAX_HEIGHT).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-    ) {
-        entries.forEach { entry ->
-            val selected = entry.key == selectedKey
-            TouchTarget(
-                onClick = { onSelect(entry.key) },
-                role = Role.Button,
-                modifier = Modifier.fillMaxWidth().semantics { this.selected = selected }
-            ) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = Sizes.control)
-                        .clip(Radii.control)
-                        .background(if (selected) colors.selected else colors.surface)
-                        .padding(horizontal = Spacing.md),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    AppIcon(entry.iconRes, tint = colors.ink2)
-                    AppText(entry.label, modifier = Modifier.weight(1f))
-                    if (entry.count >
-                        0
-                    ) {
-                        AppText(entry.count.toString(), style = AppTheme.type.number, color = colors.ink3)
-                    }
-                }
+fun ColumnScope.MenuSheetContent(
+    groups: List<MenuSection>,
+    pinned: NavEntry,
+    selectedKey: String,
+    onSelect: (String) -> Unit
+) {
+    val scroll = rememberScrollState()
+    Box(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = SHEET_MAX_HEIGHT).verticalScroll(scroll),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        ) {
+            groups.forEach { group ->
+                group.title?.let { MenuHeading(stringResource(it)) }
+                group.entries.forEach { MenuRow(it, it.key == selectedKey, onSelect) }
             }
+        }
+        if (scroll.canScrollForward) ScrollCue(Modifier.align(Alignment.BottomCenter))
+    }
+    MenuRow(pinned, pinned.key == selectedKey, onSelect)
+}
+
+@Composable
+private fun MenuHeading(text: String) {
+    AppText(
+        text,
+        modifier = Modifier.padding(start = Spacing.md, top = Spacing.sm).semantics { heading() },
+        style = AppTheme.type.secondary,
+        color = AppTheme.colors.ink3
+    )
+}
+
+/** A fade over the last rows that says the list goes on. */
+@Composable
+private fun ScrollCue(modifier: Modifier) {
+    val bg = AppTheme.colors.surface
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(Sizes.touchTarget)
+            .background(Brush.verticalGradient(listOf(bg.copy(alpha = 0f), bg)))
+    )
+}
+
+@Composable
+private fun MenuRow(entry: NavEntry, selected: Boolean, onSelect: (String) -> Unit) {
+    val colors = AppTheme.colors
+    TouchTarget(
+        onClick = { onSelect(entry.key) },
+        role = Role.Button,
+        modifier = Modifier.fillMaxWidth().semantics { this.selected = selected }
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = Sizes.control)
+                .clip(Radii.control)
+                .background(if (selected) colors.selected else colors.surface)
+                .padding(horizontal = Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppIcon(entry.iconRes, tint = colors.ink2)
+            AppText(entry.label, modifier = Modifier.weight(1f))
+            if (entry.count > 0) CountText(entry)
         }
     }
 }

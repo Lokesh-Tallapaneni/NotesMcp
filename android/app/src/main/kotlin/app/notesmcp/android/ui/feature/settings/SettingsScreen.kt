@@ -19,6 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -28,29 +30,40 @@ import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.KeyScope
+import app.notesmcp.android.ui.common.FieldRow
+import app.notesmcp.android.ui.common.MAX_ASSIGNEE
+import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
+import app.notesmcp.android.ui.designsystem.components.AppDialog
 import app.notesmcp.android.ui.designsystem.components.AppSwitch
 import app.notesmcp.android.ui.designsystem.components.AppText
+import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
 import app.notesmcp.android.ui.designsystem.components.ConfirmDialog
 import app.notesmcp.android.ui.designsystem.components.Panel
+import app.notesmcp.android.ui.designsystem.components.ValueRow
 import app.notesmcp.android.ui.designsystem.components.label
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
-import app.notesmcp.android.ui.navigation.Destination
 import app.notesmcp.android.widget.requestPinTodayWidget
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsRoute(
     viewModel: SettingsViewModel,
     local: LocalSettingsViewModel,
     onOpenQueue: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    myName: MyName? = null
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val localState by local.state.collectAsStateWithLifecycle()
@@ -70,8 +83,11 @@ fun SettingsRoute(
             local.onEvent(event)
         }
     }
-    SettingsScreen(state, viewModel::onEvent, modifier, onOpenQueue, localState, onLocal, remindersDenied)
+    SettingsScreen(state, viewModel::onEvent, modifier, onOpenQueue, localState, onLocal, remindersDenied, myName)
 }
+
+/** "Your name": shown in Settings and saved on the server; [save] is null while it cannot be changed (offline). */
+class MyName(val name: String, val save: (suspend (String) -> AppResult<Unit>)?, val unavailable: Int? = null)
 
 private fun notificationsGranted(context: Context): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -86,7 +102,8 @@ fun SettingsScreen(
     onOpenQueue: () -> Unit = {},
     local: LocalSettingsUiState? = null,
     onLocal: (LocalSettingsEvent) -> Unit = {},
-    remindersDenied: Boolean = false
+    remindersDenied: Boolean = false,
+    myName: MyName? = null
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -102,10 +119,12 @@ fun SettingsScreen(
             if (state.account?.treatedAsAgent == true) {
                 Banner(stringResource(R.string.settings_agent_notice), tone = BannerTone.WARNING)
             }
+            state.account?.serverTimezone?.let { zone -> ServerZone(zone, state.account.timezoneSource) }
             state.timezoneMismatch?.let {
                 Banner(stringResource(R.string.settings_timezone_notice, it.server, it.device))
             }
-            AppButton(stringResource(R.string.queue_open, state.pendingCount), onOpenQueue)
+            ValueRow(stringResource(R.string.queue_open_label), onOpenQueue, value = state.pendingCount.toString())
+            myName?.let { YourNameRow(it) }
             if (local != null) PhonePanel(local, onLocal, remindersDenied)
             if (state.account?.canWrite == false) {
                 Banner(stringResource(R.string.quick_add_view_only))
@@ -196,43 +215,22 @@ private fun PhonePanel(state: LocalSettingsUiState, onEvent: (LocalSettingsEvent
                 enabled = state.wallpaperAvailable,
                 onChange = { onEvent(LocalSettingsEvent.SetWallpaperColors(it)) }
             )
-            AppButton(
-                stringResource(R.string.settings_add_widget),
-                { onEvent(LocalSettingsEvent.AddWidget) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
+            ValueRow(stringResource(R.string.settings_add_widget), { onEvent(LocalSettingsEvent.AddWidget) })
             AppText(stringResource(R.string.settings_swipe), style = AppTheme.type.bodyStrong)
             AppText(
                 stringResource(R.string.settings_swipe_hint),
                 style = AppTheme.type.secondary,
                 color = AppTheme.colors.ink3
             )
-            AppButton(
-                stringResource(R.string.settings_swipe_right, state.swipeStart.label()),
+            ValueRow(
+                stringResource(R.string.settings_swipe_right_label),
                 { onEvent(LocalSettingsEvent.CycleSwipeStart) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
+                value = state.swipeStart.label()
             )
-            AppButton(
-                stringResource(R.string.settings_swipe_left, state.swipeEnd.label()),
+            ValueRow(
+                stringResource(R.string.settings_swipe_left_label),
                 { onEvent(LocalSettingsEvent.CycleSwipeEnd) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
-            AppText(stringResource(R.string.settings_phone_bar), style = AppTheme.type.bodyStrong)
-            AppButton(
-                stringResource(
-                    R.string.settings_phone_third,
-                    stringResource(Destination.thirdTabOf(state.phoneThird).label)
-                ),
-                { onEvent(LocalSettingsEvent.CyclePhoneThirdTab) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
+                value = state.swipeEnd.label()
             )
         }
     }
@@ -247,4 +245,68 @@ private fun SwitchRow(label: String, hint: String, checked: Boolean, enabled: Bo
         }
         AppSwitch(checked, onChange, enabled = enabled, label = label)
     }
+}
+
+/** Local tasks assigned to this name count as mine ("Assigned to me"), on the web and here. */
+@Composable
+private fun YourNameRow(me: MyName) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    ValueRow(
+        stringResource(R.string.settings_your_name),
+        { if (me.save != null) editing = true },
+        value = me.name.ifBlank { stringResource(R.string.settings_your_name_unset) }
+    )
+    // Changing it needs a connection and a write key: the standard reason is said right under the row.
+    me.unavailable?.let { MutedText(stringResource(it)) }
+    val save = me.save
+    if (editing && save != null) YourNameDialog(me.name, save) { editing = false }
+}
+
+@Composable
+private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<Unit>, close: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current) }
+    var error by remember { mutableStateOf<AppError?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val tooLong = text.trim().length > MAX_ASSIGNEE
+    AppDialog(stringResource(R.string.settings_your_name), close) {
+        MutedText(stringResource(R.string.settings_your_name_hint))
+        AppTextField(
+            text,
+            { text = it },
+            label = stringResource(R.string.settings_your_name),
+            error = when {
+                tooLong -> stringResource(R.string.name_too_long, MAX_ASSIGNEE, text.trim().length)
+                else -> error?.message()
+            }
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            AppButton(stringResource(R.string.action_cancel), close, style = ButtonStyle.QUIET)
+            AppButton(stringResource(R.string.action_save), {
+                scope.launch {
+                    busy = true
+                    val result = save(text)
+                    busy = false
+                    error = result.errorOrNull()
+                    if (error == null) close()
+                }
+            }, style = ButtonStyle.PRIMARY, enabled = !busy && !tooLong && text.trim() != current, loading = busy)
+        }
+    }
+}
+
+/**
+ * The server's zone and how it was chosen. A fallback means the server could not find its own zone and uses UTC,
+ * so dates may be a day off until NOTESMCP_TIMEZONE is set on the server.
+ */
+@Composable
+private fun ServerZone(zone: String, source: String?) {
+    val how = when (source) {
+        "setting" -> stringResource(R.string.settings_zone_setting)
+        "detected" -> stringResource(R.string.settings_zone_detected)
+        "fallback" -> stringResource(R.string.settings_zone_fallback)
+        else -> null
+    }
+    FieldRow(stringResource(R.string.settings_server_zone), listOfNotNull(zone, how).joinToString(" · "))
+    if (source == "fallback") Banner(stringResource(R.string.settings_zone_fallback_notice), tone = BannerTone.WARNING)
 }

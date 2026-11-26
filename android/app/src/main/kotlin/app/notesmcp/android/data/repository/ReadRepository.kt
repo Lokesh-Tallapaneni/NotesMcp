@@ -1,5 +1,6 @@
 package app.notesmcp.android.data.repository
 
+import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.flatMap
 import app.notesmcp.android.core.result.map
@@ -20,6 +21,7 @@ import app.notesmcp.android.data.mapper.toSummaries
 import app.notesmcp.android.data.mapper.toSummary
 import app.notesmcp.android.data.mapper.toViews
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.dto.ActivityDto
 import app.notesmcp.android.data.remote.dto.AgentKeysDto
 import app.notesmcp.android.data.remote.dto.AgentRulesDto
@@ -35,6 +37,7 @@ import app.notesmcp.android.data.remote.dto.ItemViewDto
 import app.notesmcp.android.data.remote.dto.PinsDto
 import app.notesmcp.android.data.remote.dto.ProjectListDto
 import app.notesmcp.android.data.remote.dto.ProjectViewDto
+import app.notesmcp.android.data.remote.dto.ProjectsWithCountsDto
 import app.notesmcp.android.data.remote.dto.SavedViewsDto
 import app.notesmcp.android.data.remote.dto.SourceListDto
 import app.notesmcp.android.data.remote.dto.TagListDto
@@ -49,6 +52,7 @@ import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
 import app.notesmcp.android.domain.model.ItemDetail
 import app.notesmcp.android.domain.model.NoteSummary
+import app.notesmcp.android.domain.model.NotesPage
 import app.notesmcp.android.domain.model.ProjectDetail
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.SourceSummary
@@ -56,11 +60,13 @@ import app.notesmcp.android.domain.model.TagSummary
 import app.notesmcp.android.domain.model.TodayContent
 import app.notesmcp.android.domain.model.dueEntries
 import app.notesmcp.android.domain.task.SavedView
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-private const val MAX_NOTE_PAGES = 10
+/** Notes read at first: two pages of 500; each "Load more" adds a page for the rest of the session. */
+private const val FIRST_NOTE_PAGES = 2
 private const val MAX_ARCHIVE_PAGES = 20
 
 /**
@@ -72,14 +78,17 @@ class ReadRepository(
     private val snapshots: SnapshotDao,
     private val items: ItemDao,
     private val json: Json,
-    private val clock: AppClock
+    private val clock: AppClock,
+    /** Where saved answers are decoded and encoded: never the main thread. */
+    private val work: CoroutineDispatcher,
+    private val projectsApi: ProjectsApi
 ) {
     private fun <R, D> resource(
         key: String,
         serializer: KSerializer<R>,
         fetch: suspend () -> AppResult<R>,
         toDomain: (R) -> D
-    ): Resource<D> = CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain)
+    ): Resource<D> = DispatchedResource(CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain), work)
 
     /** One thing by id: its saved copy is dropped when the server says it no longer exists. */
     private fun <R, D> oneThing(
@@ -87,7 +96,10 @@ class ReadRepository(
         serializer: KSerializer<R>,
         fetch: suspend () -> AppResult<R>,
         toDomain: (R) -> D
-    ): Resource<D> = CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain, forgetWhenGone = true)
+    ): Resource<D> = DispatchedResource(
+        CachedResource(key, serializer, snapshots, json, clock, fetch, toDomain, forgetWhenGone = true),
+        work
+    )
 
     fun item(id: String): Resource<ItemDetail> =
         oneThing("item:$id", ItemViewDto.serializer(), { api.itemView(id) }, ItemViewDto::toDetail)
@@ -111,15 +123,29 @@ class ReadRepository(
     fun itemComments(id: String): Resource<List<ItemComment>> =
         resource("comments:$id", CommentsDto.serializer(), { api.itemComments(id) }, CommentsDto::toComments)
 
-    /** Notes with the pinned ones marked, for the Notes screen. */
-    fun notesWithPins(): Resource<List<NoteSummary>> =
-        combineResources(notes(), pins()) { notes, pins -> notes.map { it.copy(pinned = it.id in pins) } }
+    /** Notes with the pinned ones marked, for the Notes screen, with how many the server holds in all. */
+    fun notesWithPins(): Resource<NotesPage> = combineResources(notesPage(), pins()) { page, pins ->
+        page.copy(notes = page.notes.map { it.copy(pinned = it.id in pins) })
+    }
 
-    /** Notes, newest first; follows the server's cursor for up to 1,000 notes. */
+    private var notePages = FIRST_NOTE_PAGES
+
+    /** Reads one more page of notes and keeps it on later refreshes this session. */
+    suspend fun loadMoreNotes(): AppResult<Unit> {
+        notePages++
+        return notes().refresh()
+    }
+
+    private fun fetchNotes() = suspend { collectPages(notePages, { api.notes(it) }) }
+
+    /** Notes, newest first, as many pages as this session has asked for (1,000 at first). */
     fun notes(): Resource<List<NoteSummary>> =
-        resource("notes", ItemPageDto.serializer(), {
-            collectPages(MAX_NOTE_PAGES, { api.notes(it) })
-        }) { page -> page.items.map { it.toNoteSummary() } }
+        resource("notes", ItemPageDto.serializer(), fetchNotes()) { page -> page.items.map { it.toNoteSummary() } }
+
+    /** The same saved answer as [notes], with the server's total and whether more can be read. */
+    private fun notesPage(): Resource<NotesPage> = resource("notes", ItemPageDto.serializer(), fetchNotes()) { page ->
+        NotesPage(page.items.map { it.toNoteSummary() }, page.total, more = page.truncated)
+    }
 
     /** Archived items among everything, page after page, so a hundred recent active items cannot hide them. */
     fun archive(): Resource<List<NoteSummary>> =
@@ -129,6 +155,42 @@ class ReadRepository(
 
     fun projects(): Resource<List<ProjectSummary>> =
         resource("projects", ProjectListDto.serializer(), { api.projects() }, ProjectListDto::toSummaries)
+
+    /** After a project write: the plain list (pickers) and the one with counts (Projects screen). */
+    suspend fun refreshProjects() {
+        projects().refresh()
+        projectsWithCounts().refresh()
+        archivedProjects().refresh()
+    }
+
+    /** Archived projects, newest list from the server, for the Projects screen's Archived section. */
+    fun archivedProjects(): Resource<List<ProjectSummary>> =
+        resource("projects-archived", ProjectListDto.serializer(), { projectsApi.withArchived() }) { list ->
+            list.projects.filter { it.archived }.map { ProjectSummary(it.id, it.name, true, it.parentId) }
+                .sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
+        }
+
+    /** Projects with each one's open-task count; a server without `tasks/by-project` gives the list alone. */
+    fun projectsWithCounts(): Resource<List<ProjectSummary>> = resource(
+        "projects-counts",
+        ProjectsWithCountsDto.serializer(),
+        {
+            api.projects().flatMap { list ->
+                when (val counts = api.tasksByProject()) {
+                    is AppResult.Success -> AppResult.Success(ProjectsWithCountsDto(list, counts.value))
+                    is AppResult.Failure ->
+                        if (counts.error ==
+                            AppError.RouteMissing
+                        ) {
+                            AppResult.Success(ProjectsWithCountsDto(list))
+                        } else {
+                            counts
+                        }
+                }
+            }
+        },
+        ProjectsWithCountsDto::toSummaries
+    )
 
     fun project(id: String): Resource<ProjectDetail> =
         oneThing("project:$id", ProjectViewDto.serializer(), { api.projectView(id) }, ProjectViewDto::toDetail)
@@ -190,16 +252,18 @@ internal suspend fun collectPages(
     keep: (ItemDto) -> Boolean = { true }
 ): AppResult<ItemPageDto> {
     var cursor: String? = null
+    var total: Int? = null
     val items = mutableListOf<ItemDto>()
     repeat(maxPages) {
         when (val result = fetch(cursor)) {
             is AppResult.Failure -> return result
             is AppResult.Success -> {
                 items += result.value.items.filter(keep)
+                total = total ?: result.value.total
                 cursor = result.value.nextCursor.takeIf { result.value.hasMore }
             }
         }
-        if (cursor == null) return AppResult.Success(ItemPageDto(items.distinctBy { it.id }))
+        if (cursor == null) return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, total = total))
     }
-    return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, truncated = true))
+    return AppResult.Success(ItemPageDto(items.distinctBy { it.id }, truncated = true, total = total))
 }

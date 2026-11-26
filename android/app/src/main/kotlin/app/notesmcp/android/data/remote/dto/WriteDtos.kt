@@ -37,7 +37,11 @@ data class ChangedDto(
 )
 
 @Serializable
-data class CreateProjectRequestDto(val name: String, @SerialName("idempotency_key") val idempotencyKey: String)
+data class CreateProjectRequestDto(
+    val name: String,
+    @SerialName("idempotency_key") val idempotencyKey: String,
+    @SerialName("parent_id") val parentId: String? = null
+)
 
 @Serializable
 data class CreateTagRequestDto(val name: String)
@@ -70,6 +74,13 @@ data class CommentRequestDto(val body: String)
 
 @Serializable
 data class RenameProjectRequestDto(@SerialName("project_id") val projectId: String, val name: String)
+
+/** A null [parentId] is left out of the body, which the server reads as the top level. */
+@Serializable
+data class MoveProjectRequestDto(
+    @SerialName("project_id") val projectId: String,
+    @SerialName("parent_id") val parentId: String?
+)
 
 @Serializable
 data class ProjectIdRequestDto(@SerialName("project_id") val projectId: String)
@@ -118,3 +129,23 @@ data class AttachmentUploadDto(
     @SerialName("file_name") val fileName: String,
     @SerialName("content_base64") val contentBase64: String
 )
+
+/** `projects/unarchive`: the restored project and whether it went to the top level (its parent was archived). */
+@Serializable
+data class UnarchivedProjectDto(
+    val id: String,
+    val name: String,
+    @SerialName("moved_to_root") val movedToRoot: Boolean = false
+)
+
+/** `items/{id}/assignee`: a name, or null (left out of the body) to clear. */
+@Serializable
+data class AssigneeRequestDto(val assignee: String?)
+
+/** `settings/me`: the name local tasks are assigned to for "Assigned to me". */
+@Serializable
+data class MeDto(val name: String = "")
+
+/** `queries/assignees`: recent local assignee names, newest first. */
+@Serializable
+data class AssigneesDto(val assignees: List<String> = emptyList())

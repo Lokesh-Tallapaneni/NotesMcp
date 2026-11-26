@@ -6,22 +6,19 @@ import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.AppError
 import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.data.outbox.OutboxRepository
+import app.notesmcp.android.domain.edit.PickDate
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.outbox.NewItem
 import app.notesmcp.android.domain.quickadd.QuickAdd
 import app.notesmcp.android.domain.quickadd.QuickAddParser
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
-/** The due time given to a date typed without one: late afternoon, as in the web app's seeded tasks. */
-private val DEFAULT_DUE_TIME: LocalTime = LocalTime.of(17, 0)
 
 data class QuickAddUiState(
     val text: String = "",
@@ -32,7 +29,11 @@ data class QuickAddUiState(
     val saving: Boolean = false,
     val error: AppError? = null,
     /** Set after a save so the sheet can close. */
-    val saved: Boolean = false
+    val saved: Boolean = false,
+    /** Whether the server answered; offline the sheet says the item waits on the phone. */
+    val online: Boolean = true,
+    /** The save happened offline, so the item is queued and not sent yet. */
+    val savedOffline: Boolean = false
 )
 
 sealed interface QuickAddEvent {
@@ -63,7 +64,8 @@ class QuickAddViewModel(
     private val outbox: OutboxRepository,
     private val today: () -> LocalDate,
     private val zone: () -> ZoneId,
-    private val savedState: SavedStateHandle = SavedStateHandle()
+    private val savedState: SavedStateHandle = SavedStateHandle(),
+    online: Flow<Boolean> = flowOf(true)
 ) : ViewModel() {
     private val mutable = MutableStateFlow(
         savedState.get<String>(SAVED_TEXT).orEmpty().let { text ->
@@ -78,6 +80,7 @@ class QuickAddViewModel(
     val state: StateFlow<QuickAddUiState> = mutable
 
     init {
+        viewModelScope.launch { online.collect { up -> mutable.update { it.copy(online = up) } } }
         viewModelScope.launch {
             mutable.collect {
                 savedState[SAVED_TEXT] = it.text
@@ -137,21 +140,16 @@ class QuickAddViewModel(
                     projectRef = project?.id,
                     projectName = project?.name,
                     tags = parsed.tags,
-                    due = if (current.isTask) parsed.due?.let(::dueText) else null,
+                    due = if (current.isTask) parsed.due?.let { PickDate.dueAt(it, zone(), parsed.dueTime) } else null,
                     priority = if (current.isTask) parsed.priority else null
                 )
             )
             mutable.update {
                 when (result) {
-                    is AppResult.Success -> it.copy(saving = false, saved = true)
+                    is AppResult.Success -> it.copy(saving = false, saved = true, savedOffline = !it.online)
                     is AppResult.Failure -> it.copy(saving = false, error = result.error)
                 }
             }
         }
     }
-
-    private fun dueText(day: LocalDate): String =
-        DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
-            ZonedDateTime.of(day, DEFAULT_DUE_TIME, zone()).toOffsetDateTime()
-        )
 }

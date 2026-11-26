@@ -54,4 +54,9 @@ class WidgetModelTest {
         assertEquals(WidgetState(0, emptyList(), false), widgetState(today(0), lockEnabled = true))
         assertEquals(WidgetState(0, emptyList(), false), widgetState(null, lockEnabled = false))
     }
+
+    @Test
+    fun `the count includes overdue tasks the server left out of the list`() {
+        assertEquals(46, widgetState(today(6).copy(actNowHidden = 40), lockEnabled = false).count)
+    }
 }

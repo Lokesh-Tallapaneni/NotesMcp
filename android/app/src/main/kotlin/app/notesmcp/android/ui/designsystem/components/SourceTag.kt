@@ -3,6 +3,7 @@ package app.notesmcp.android.ui.designsystem.components
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -13,6 +14,13 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 
 private val CODES = mapOf("azure" to "AZ", "github" to "GH", "todoist" to "TD", "notion" to "NT", "local" to "MD")
 private const val CODE_LENGTH = 2
+private const val MULTI_SOURCE = 2
+
+/** How many sources are enabled. Rows show a source tag only when there are two or more to tell apart. */
+val LocalSourceCount = compositionLocalOf { 0 }
+
+/** Whether a row or page should show where an item comes from, given [sourceCount] enabled sources. */
+fun showsSourceTag(sourceCount: Int): Boolean = sourceCount >= MULTI_SOURCE
 
 /** The two-letter source code: AZ, GH, TD, NT, MD for local notes, else the first two letters. */
 fun sourceCode(source: String): String = CODES[source] ?: source.take(CODE_LENGTH).uppercase()

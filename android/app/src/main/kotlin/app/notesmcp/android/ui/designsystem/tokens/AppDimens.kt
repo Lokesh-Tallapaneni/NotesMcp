@@ -29,6 +29,12 @@ object Radii {
 
 /** Control and row sizes. Touch targets are at least 48 dp for anything tappable. */
 object Sizes {
+    /** Content at least this wide shows Tasks and Notes beside the open item. */
+    val twoPaneMin = 600.dp
+
+    /** The widest a markdown table cell grows before it ends with an ellipsis. */
+    val tableCellMax = 240.dp
+    val imagePlaceholder = 160.dp
     val touchTarget = 48.dp
     val control = 44.dp
     val listRow = 56.dp
@@ -37,6 +43,12 @@ object Sizes {
     val sidebarWidth = 248.dp
     val tabBarHeight = 64.dp
     val fab = 56.dp
+
+    /** The one-line offline / server status at the top of the content. */
+    val statusChip = 28.dp
+
+    /** Space a list leaves below its last row so the + button (56 dp plus its 16 dp margins) never covers it. */
+    val fabClearance = 88.dp
     val statusIcon = 18.dp
     val statusIconTitle = 22.dp
     val statusIconChip = 12.dp
@@ -45,10 +57,17 @@ object Sizes {
     val sheetGrab = 36.dp
     val contentMaxWidth = 720.dp
     val formMaxWidth = 480.dp
+
+    /** The scrolling list inside a picker sheet, so its search box stays in view. */
+    val sheetList = 420.dp
 }
 
-/** Width breakpoints in dp: phone below [MEDIUM], navigation rail from [MEDIUM], sidebar from [EXPANDED]. */
+/**
+ * Breakpoints in dp: phone below [MEDIUM], navigation rail from [MEDIUM], sidebar from [EXPANDED] unless the window
+ * is shorter than [SHORT_HEIGHT] (a phone in landscape), which keeps the rail.
+ */
 object Breakpoints {
     const val MEDIUM = 600
     const val EXPANDED = 840
+    const val SHORT_HEIGHT = 480
 }

@@ -7,6 +7,7 @@ import app.notesmcp.android.core.connectivity.AndroidNetworkWatcher
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.connectivity.ConnectivityMonitor
 import app.notesmcp.android.core.connectivity.DefaultConnectivityMonitor
+import app.notesmcp.android.core.dispatchers.AppDispatchers
 import app.notesmcp.android.core.dispatchers.DefaultAppDispatchers
 import app.notesmcp.android.core.lock.AppLock
 import app.notesmcp.android.core.secure.AndroidSecureStore
@@ -29,9 +30,14 @@ import app.notesmcp.android.data.outbox.kickWhenKeyAccepted
 import app.notesmcp.android.data.reminder.ReminderNotifier
 import app.notesmcp.android.data.reminder.ReminderScheduler
 import app.notesmcp.android.data.remote.ApiClient
+import app.notesmcp.android.data.remote.FileApi
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.PeopleApi
+import app.notesmcp.android.data.remote.ProjectsApi
 import app.notesmcp.android.data.remote.RateGate
+import app.notesmcp.android.data.remote.TreeApi
 import app.notesmcp.android.data.remote.createHttpClient
+import app.notesmcp.android.data.repository.AttachmentFiles
 import app.notesmcp.android.data.repository.BatchEditor
 import app.notesmcp.android.data.repository.CandidateApiFactory
 import app.notesmcp.android.data.repository.CatalogEditor
@@ -48,6 +54,8 @@ import app.notesmcp.android.data.repository.DefaultTaskRepository
 import app.notesmcp.android.data.repository.DefaultTodayRepository
 import app.notesmcp.android.data.repository.ItemEditor
 import app.notesmcp.android.data.repository.LocalDataWiper
+import app.notesmcp.android.data.repository.MapRepository
+import app.notesmcp.android.data.repository.PeopleRepository
 import app.notesmcp.android.data.repository.ReadRepository
 import app.notesmcp.android.data.repository.SearchRepository
 import app.notesmcp.android.data.repository.SessionConnection
@@ -55,14 +63,15 @@ import app.notesmcp.android.data.repository.SessionRepository
 import app.notesmcp.android.data.repository.SignOut
 import app.notesmcp.android.data.repository.TaskRepository
 import app.notesmcp.android.data.repository.TodayRepository
+import app.notesmcp.android.data.repository.TreeRepository
 import app.notesmcp.android.data.sync.SyncEngine
 import app.notesmcp.android.data.sync.SyncScheduler
-import app.notesmcp.android.domain.edit.CatalogAction
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.touchesComments
 import app.notesmcp.android.domain.edit.touchesNotes
 import app.notesmcp.android.domain.link.DeepLink
 import app.notesmcp.android.widget.TodayWidget
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,7 +90,8 @@ import kotlinx.coroutines.withContext
 class AppContainer(context: Context) {
     private val appContext: Context = context.applicationContext
 
-    private val dispatchers = DefaultAppDispatchers
+    /** The app's coroutine dispatchers, injected wherever work must leave the main thread. */
+    val dispatchers: AppDispatchers = DefaultAppDispatchers
     val clock: AppClock = SystemAppClock
     private val appScope = CoroutineScope(SupervisorJob() + dispatchers.default)
 
@@ -92,17 +102,32 @@ class AppContainer(context: Context) {
     /** Measures the outbox's resend window on the server's clock, so a phone clock set wrong cannot stretch it. */
     private val serverTime = ServerTimeClock(clock)
 
-    private val notesApi: NotesApi by lazy {
-        NotesApi(
-            ApiClient(
-                http,
-                SessionConnection(secureStore),
-                dispatchers,
-                RateGate(clock),
-                connectivity,
-                serverTime = serverTime
-            )
+    /** One client for JSON and file transfers, so they share the rate gate and the connectivity observer. */
+    private val apiClient: ApiClient by lazy {
+        ApiClient(
+            http,
+            SessionConnection(secureStore),
+            dispatchers,
+            RateGate(clock),
+            connectivity,
+            serverTime = serverTime
         )
+    }
+
+    private val notesApi: NotesApi by lazy { NotesApi(apiClient) }
+
+    private val projectsApi: ProjectsApi by lazy { ProjectsApi(apiClient) }
+
+    private val peopleApi: PeopleApi by lazy { PeopleApi(apiClient) }
+
+    val trees: TreeRepository by lazy { TreeRepository(TreeApi(apiClient)) }
+
+    val maps: MapRepository by lazy {
+        MapRepository(notesApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)
+    }
+
+    val people: PeopleRepository by lazy {
+        PeopleRepository(peopleApi, database.snapshotDao(), ApiClient.defaultJson, clock, dispatchers.default)
     }
 
     val connectivity: DefaultConnectivityMonitor = DefaultConnectivityMonitor(
@@ -112,7 +137,20 @@ class AppContainer(context: Context) {
     )
     val connectivityMonitor: ConnectivityMonitor get() = connectivity
 
-    private val wiper = LocalDataWiper { withContext(dispatchers.io) { database.clearAllTables() } }
+    /** Downloaded attachments, in the cache folder so the system can reclaim them; wiped on sign-out. */
+    val attachmentFiles: AttachmentFiles by lazy {
+        AttachmentFiles(FileApi(apiClient), connectivity, File(appContext.cacheDir, ATTACHMENT_CACHE))
+    }
+
+    private val wiper = LocalDataWiper {
+        withContext(dispatchers.io) {
+            database.clearAllTables()
+            attachmentFiles.clear()
+            // What the last person searched for must not greet the next one.
+            settings.setRecentSearches(emptyList())
+            settings.setRecentProjects(emptyList())
+        }
+    }
 
     /** Reads the stored session on creation, so touch it only after [ready]. */
     val sessionRepository: SessionRepository by lazy {
@@ -149,7 +187,7 @@ class AppContainer(context: Context) {
         )
     }
     val taskRepository: TaskRepository by lazy {
-        DefaultTaskRepository(database.itemDao(), database.syncStateDao(), database.snapshotDao(), syncEngine)
+        DefaultTaskRepository(database.itemDao(), database.syncStateDao(), database.snapshotDao(), syncEngine, notesApi)
     }
     val countsRepository: CountsRepository by lazy { DefaultCountsRepository(database.navCountsDao(), syncEngine) }
 
@@ -166,7 +204,15 @@ class AppContainer(context: Context) {
     val signOut: SignOut by lazy { SignOut(sessionRepository, wiper) }
 
     val readRepository: ReadRepository by lazy {
-        ReadRepository(notesApi, database.snapshotDao(), database.itemDao(), ApiClient.defaultJson, clock)
+        ReadRepository(
+            notesApi,
+            database.snapshotDao(),
+            database.itemDao(),
+            ApiClient.defaultJson,
+            clock,
+            dispatchers.default,
+            projectsApi
+        )
     }
 
     val searchRepository: SearchRepository by lazy {
@@ -211,6 +257,7 @@ class AppContainer(context: Context) {
     val itemEditor: ItemEditor by lazy {
         DefaultItemEditor(
             api = notesApi,
+            people = peopleApi,
             canWrite = { sessionRepository.account.value?.canWrite == true },
             isOnline = { connectivity.isOnline },
             afterWrite = { id, action -> refreshAfterEdit(id, action) },
@@ -238,34 +285,14 @@ class AppContainer(context: Context) {
     val catalogEditor: CatalogEditor by lazy {
         DefaultCatalogEditor(
             api = notesApi,
+            projects = projectsApi,
             canWrite = { sessionRepository.account.value?.canWrite == true },
             isOnline = { connectivity.isOnline },
-            afterWrite = { action -> refreshAfterCatalog(action) },
+            afterWrite = { action ->
+                CatalogRefresh(readRepository, taskRepository, todayRepository, countsRepository).after(action)
+            },
             canAdmin = { sessionRepository.account.value?.canAdmin == true }
         )
-    }
-
-    private suspend fun refreshAfterCatalog(action: CatalogAction) {
-        when (action) {
-            is CatalogAction.CreateProject -> readRepository.projects().refresh()
-            is CatalogAction.RenameProject, is CatalogAction.ArchiveProject -> {
-                readRepository.projects().refresh()
-                if (action is CatalogAction.RenameProject) readRepository.project(action.projectId).refresh()
-                todayRepository.refresh()
-            }
-            is CatalogAction.SaveView, is CatalogAction.DeleteView -> readRepository.savedViews().refresh()
-            is CatalogAction.SetRule -> readRepository.agents().refresh()
-            is CatalogAction.DeleteForever, CatalogAction.EmptyArchive -> {
-                readRepository.archive().refresh()
-                countsRepository.refresh()
-            }
-            is CatalogAction.SyncSource, CatalogAction.SyncAll -> {
-                readRepository.sources().refresh()
-                taskRepository.refresh()
-            }
-            else -> readRepository.tags().refresh()
-        }
-        taskRepository.refresh()
     }
 
     val settings: AppSettings = SharedPrefsSettings(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
@@ -362,3 +389,6 @@ class AppContainer(context: Context) {
         mutableReady.first { it }
     }
 }
+
+/** Folder under the cache directory for downloaded attachments (also named in res/xml/attachment_paths.xml). */
+const val ATTACHMENT_CACHE = "attachments"

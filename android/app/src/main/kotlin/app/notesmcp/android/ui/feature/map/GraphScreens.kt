@@ -4,16 +4,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.Graph
 import app.notesmcp.android.domain.model.GraphNode
+import app.notesmcp.android.domain.model.MapCluster
+import app.notesmcp.android.domain.model.MapOverview
 import app.notesmcp.android.domain.model.TaskStatus
 import app.notesmcp.android.domain.task.GraphViews
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
@@ -26,30 +30,92 @@ private fun GraphNode.itemStatus(): ItemStatus = when (status) {
     else -> ItemStatus.OPEN
 }
 
-/** The dependency map as a list: each task that holds others up, with the tasks waiting on it underneath. */
+/**
+ * The dependency map as a list: each task that holds others up, with the tasks waiting on it underneath. A map too
+ * large for one list shows project clusters instead, each opened on its own ([onOpenCluster]).
+ */
 @Composable
-fun MapRoute(viewModel: ResourceViewModel<Graph>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
-    ResourceRoute(viewModel, stringResource(R.string.map_title), modifier) { graph -> mapRows(graph, onOpen) }
+fun MapRoute(
+    viewModel: ResourceViewModel<MapOverview>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenCluster: (MapCluster) -> Unit = {}
+) {
+    ResourceRoute(viewModel, stringResource(R.string.map_title), modifier) { overview ->
+        when (overview) {
+            is MapOverview.Board -> mapRows(overview.graph, onOpen)
+            is MapOverview.Clusters -> clusterRows(overview, onOpenCluster)
+        }
+    }
+}
+
+/** One cluster of a large map, as the same list. */
+@Composable
+fun MapClusterRoute(
+    viewModel: ResourceViewModel<Graph>,
+    title: String,
+    /** The cluster's project ("none" for no project): items from elsewhere that it waits on are marked. */
+    homeProject: String?,
+    onOpen: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ResourceRoute(viewModel, title, modifier, onBack = onBack) { graph ->
+        mapRows(graph, onOpen, ClusterScope(homeProject))
+    }
+}
+
+internal fun LazyListScope.clusterRows(overview: MapOverview.Clusters, onOpenCluster: (MapCluster) -> Unit) {
+    item(key = "clusters-note", contentType = "note") {
+        MutedText(pluralStringResource(R.plurals.map_clusters_note, overview.total, overview.total))
+    }
+    items(overview.clusters.size, key = { "cluster:${overview.clusters[it].projectId}" }, contentType = { "cluster" }) {
+        val cluster = overview.clusters[it]
+        val meta = buildList {
+            add(pluralStringResource(R.plurals.map_cluster_items, cluster.items, cluster.items))
+            if (cluster.blocked > 0) add(stringResource(R.string.map_cluster_blocked, cluster.blocked))
+            if (cluster.overdue > 0) add(stringResource(R.string.map_cluster_overdue, cluster.overdue))
+        }
+        ListRow(
+            RowContent(cluster.path, ItemStatus.OPEN, meta = meta, iconRes = R.drawable.ic_projects),
+            { onOpenCluster(cluster) },
+            Modifier.padding(horizontal = Spacing.md)
+        )
+    }
 }
 
 /** A task blocked by two others sits under both, so its key carries the blocker's place in the list too. */
-internal fun LazyListScope.mapRows(graph: Graph, onOpen: (String) -> Unit) {
+internal fun LazyListScope.mapRows(graph: Graph, onOpen: (String) -> Unit, scope: ClusterScope? = null) {
     val groups = GraphViews.blockers(graph)
-    if (groups.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.map_empty)) }
+    if (groups.isEmpty()) {
+        item(key = "empty") {
+            EmptyState(stringResource(R.string.map_empty), body = stringResource(R.string.map_empty_body))
+        }
+    }
     groups.forEachIndexed { place, group ->
         item(key = "blocker:${group.blocker.id}") {
             SectionHeader(group.blocker.title, count = stringResource(R.string.map_holds_up, group.blocked.size))
         }
         items(group.blocked.size, key = { "blocked:$place:${group.blocked[it].id}" }, contentType = { "blocked" }) {
             val node = group.blocked[it]
+            // A project's map also lists what its tasks wait on in other projects; say so on those rows.
+            val elsewhere = scope != null && node.projectId != scope.projectId
             ListRow(
-                RowContent(node.title, node.itemStatus(), source = node.source),
+                RowContent(
+                    node.title,
+                    node.itemStatus(),
+                    meta = if (elsewhere) listOf(stringResource(R.string.map_other_project)) else emptyList(),
+                    source = node.source
+                ),
                 { onOpen(node.id) },
                 Modifier.padding(horizontal = Spacing.md)
             )
         }
     }
 }
+
+/** A cluster page's project (null: no project); rows from any other project are marked. */
+data class ClusterScope(val projectId: String?)
 
 /** Tasks nested under their parents. */
 @Composable
@@ -59,7 +125,7 @@ fun TreeRoute(viewModel: ResourceViewModel<Graph>, onOpen: (String) -> Unit, mod
 
 internal fun LazyListScope.treeRows(graph: Graph, onOpen: (String) -> Unit) {
     val rows = GraphViews.tree(graph)
-    if (rows.isEmpty()) item(key = "empty") { MutedText(stringResource(R.string.tree_empty)) }
+    if (rows.isEmpty()) item(key = "empty") { EmptyState(stringResource(R.string.tree_empty)) }
     items(rows.size, key = { "node:${rows[it].node.id}" }, contentType = { "node" }) { index ->
         val row = rows[index]
         ListRow(
