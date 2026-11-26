@@ -2411,13 +2411,13 @@ def _filter_empty(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector(".task[data-id]")
         total = page.locator(".task[data-id]").count()
-        page.get_by_label("Filter tasks").fill("zzzqqq")
+        page.get_by_label("Search tasks").fill("zzzqqq")
         page.locator("#list .empty", has_text="Nothing matches").wait_for()
         out["text"] = page.locator("#list .empty").inner_text()
         page.get_by_role("button", name="Clear filters").click()
         page.wait_for_selector(".task[data-id]")
         out["restored"] = page.locator(".task[data-id]").count() == total
-        out["input_cleared"] = page.get_by_label("Filter tasks").input_value() == ""
+        out["input_cleared"] = page.get_by_label("Search tasks").input_value() == ""
         browser.close()
     return out
 
@@ -2560,7 +2560,7 @@ def _saved_view_ui(seeded: Seeded) -> dict[str, object]:
             )
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
-        page.get_by_label("Filter tasks").fill("alpha")
+        page.get_by_label("Search tasks").fill("alpha")
         page.get_by_role("button", name="Save view", exact=True).first.click()
         dialog = page.get_by_role("dialog", name="Save this view")
         dialog.wait_for()
@@ -2578,12 +2578,12 @@ def _saved_view_ui(seeded: Seeded) -> dict[str, object]:
         out["dialog_stayed_open"] = dialog.is_visible()
         page.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
-        page.get_by_label("Filter tasks").fill("")
+        page.get_by_label("Search tasks").fill("")
         page.get_by_role("tab", name="All open").click()
         out["all_rows"] = page.locator(".task[data-id]").count()
         page.get_by_role("tab", name="Alpha only").click()
         out["view_rows"] = page.locator(".task[data-id]").count()
-        out["filter_restored"] = page.get_by_label("Filter tasks").input_value()
+        out["filter_restored"] = page.get_by_label("Search tasks").input_value()
         page.reload()
         page.get_by_role("tab", name="Alpha only").wait_for()
         out["persisted"] = True
@@ -2621,7 +2621,7 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
             )
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
-        page.get_by_label("Filter tasks").fill("display")
+        page.get_by_label("Search tasks").fill("display")
         page.get_by_role("button", name="None", exact=True).click()
         pop = page.locator("#display-pop")
         out["closed_first"] = pop.is_hidden()

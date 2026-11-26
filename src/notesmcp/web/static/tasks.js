@@ -15,13 +15,12 @@
 
   function visible() {
     var tab = TABS.filter(function (t) { return t[0] === state.tab; })[0] || TABS[0];
-    var q = state.q.toLowerCase();
+    // The text search runs on the server (tasks/view?q=) over every task; these filters are local.
     var rows = state.data.tasks.filter(function (t) {
       if (!tab[2](t)) return false;
       if (state.source !== "all" && t.source !== state.source) return false;
       if (state.mine && !isMine(t)) return false;
-      if (!q) return true;
-      return (NM.plainTitle(t.title) + " " + (t.project || "") + " " + t.tags.map(function (x) { return "#" + x; }).join(" ")).toLowerCase().indexOf(q) !== -1;
+      return true;
     });
     if (state.order === "due") rows.sort(function (a, b) { return (a.due_at || "9999") < (b.due_at || "9999") ? -1 : (a.due_at || "9999") > (b.due_at || "9999") ? 1 : 0; });
     else if (state.order === "priority") rows.sort(function (a, b) { return RANK[a.priority || "none"] - RANK[b.priority || "none"]; });
@@ -182,7 +181,7 @@
       return head + list.map(row).join("");
     }).join("") + (total > rows.length
       ? '<div class="load-more"><button type="button" class="btn" id="show-more">Show ' + Math.min(100, total - rows.length) + " more</button><span class=\"meta\"> " + rows.length + " of " + total + " shown</span></div>"
-      : nextPage(state.q || state.tab !== "all" || state.mine || state.source !== "all")));
+      : nextPage(state.tab !== "all" || state.mine || state.source !== "all")));
   }
 
   /* The server sends at most one page of tasks; past the loaded rows, a row offers the next page and
@@ -194,7 +193,10 @@
     return '<div class="load-more" data-key="next-page"><button type="button" class="btn" id="load-next">Load more (' + left + " left)</button>" +
       '<span class="meta"> ' + (filtered ? "Filters cover the " + d.tasks.length + " loaded tasks of " + d.total + "." : d.tasks.length + " of " + d.total + " loaded") + "</span></div>";
   }
-  function pageUrl(offset) { return "/api/v1/tasks/view?offset=" + offset + (state.showDone ? "&include_done=true" : ""); }
+  function pageUrl(offset) {
+    var q = state.q.trim();
+    return "/api/v1/tasks/view?offset=" + offset + (state.showDone ? "&include_done=true" : "") + (q ? "&q=" + encodeURIComponent(q) : "");
+  }
   function loadNext(btn) {
     if (btn) btn.disabled = true;
     return NM.api(pageUrl(state.data.next_offset)).then(function (d) {
@@ -263,6 +265,7 @@
   function currentState() {
     return { tab: state.tab, group: state.group, order: state.order, mine: state.mine, showDone: state.showDone, q: state.q, source: state.source };
   }
+  var searchTimer = null, searched = "";
   function applyState(st) {
     var keep = state.showDone;
     state.tab = st.tab || "all"; state.group = st.group || "project"; state.order = st.order || "default";
@@ -271,7 +274,9 @@
     document.getElementById("assigned-me").checked = state.mine;
     document.getElementById("show-done").checked = state.showDone;
     document.querySelectorAll("#group button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-g") === state.group)); });
-    return keep !== state.showDone ? load() : (paint(), Promise.resolve());
+    if (keep === state.showDone && state.q === searched) { paint(); return Promise.resolve(); }
+    searched = state.q;
+    return load(true);
   }
   function loadViews() {
     return NM.api("/api/v1/saved-views").then(function (d) { state.views = d.views; if (state.data) renderTabs(); }).catch(function () {});
@@ -284,9 +289,13 @@
       return readPages(want, d);
     });
   }
-  function load() {
-    var want = state.data ? state.data.tasks.length : 0;
+  /* ``fresh``: a new search or filter starts from its first page; a refresh keeps the pages loaded.
+     Only the newest request may paint, so a slow answer to an old search never wins. */
+  var loadSeq = 0;
+  function load(fresh) {
+    var want = state.data && fresh !== true ? state.data.tasks.length : 0, mine = ++loadSeq;
     return NM.api(pageUrl(0)).then(function (first) { return readPages(want, first); }).then(function (d) {
+      if (mine !== loadSeq) return;
       state.data = d;
       state.sel.forEach(function (id) { if (!d.tasks.some(function (t) { return t.id === id; })) state.sel.delete(id); });
       paint();
@@ -327,9 +336,10 @@
 
   document.addEventListener("click", function (e) {
     if (e.target.id === "clear-filters") {
+      var hadSearch = !!state.q;
       state.q = ""; state.tab = "all"; state.mine = false; state.source = "all";
       document.getElementById("filter").value = ""; document.getElementById("assigned-me").checked = false;
-      paint();
+      if (hadSearch) { searched = ""; load(true); } else paint();
       return;
     }
     var tab = e.target.closest("[data-tab]");
@@ -382,7 +392,11 @@
     if (e.target.hasAttribute && e.target.hasAttribute("data-sheet-done")) { state.showDone = e.target.checked; document.getElementById("show-done").checked = state.showDone; load(); return; }
     if (e.target.id === "assigned-me") { state.mine = e.target.checked; renderList(); return; }
     if (e.target.id === "show-done") { state.showDone = e.target.checked; load(); return; }
-    if (e.target.id === "filter") { state.q = e.target.value; renderList(); }
+    if (e.target.id === "filter") {
+      state.q = e.target.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () { searched = state.q; load(true); }, 200);
+    }
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && closeDisplay()) { document.getElementById("open-display").focus(); return; }

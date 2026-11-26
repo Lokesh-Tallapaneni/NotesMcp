@@ -69,3 +69,13 @@ def test_past_the_first_page_tasks_load_more_and_say_what_filters_cover() -> Non
 def test_the_tasks_list_draws_a_page_at_a_time() -> None:
     js = (STATIC / "tasks.js").read_text(encoding="utf-8")
     assert "rows = rows.slice(0, state.shown);" in js
+
+
+def test_the_tasks_search_runs_on_the_server_after_a_pause() -> None:
+    js = (STATIC / "tasks.js").read_text(encoding="utf-8")
+    assert '"&q=" + encodeURIComponent(q)' in js
+    assert "searchTimer = setTimeout(function () { searched = state.q; load(true); }, 200);" in js
+    # No local text filter left, and the "filters cover the loaded tasks" note is not about q.
+    assert "indexOf(q) !== -1" not in js
+    assert 'nextPage(state.tab !== "all" || state.mine || state.source !== "all")' in js
+    assert "if (mine !== loadSeq) return;" in js

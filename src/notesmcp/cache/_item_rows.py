@@ -77,6 +77,7 @@ class ItemRowsMixin:
         due_until: datetime | None = None,
         no_due: bool = False,
         snoozed_after: datetime | None = None,
+        text_match: str | None = None,
         order_by: OrderBy = "updated",
         order: Order = "desc",
         limit: int = 100,
@@ -165,6 +166,20 @@ class ItemRowsMixin:
             no_due=no_due,
             snoozed_after=snoozed_after,
         )
+        if text_match:
+            # The Tasks search: part of the title, a tag, the project name or a local assignee.
+            # "!" escapes LIKE's own wildcards, so "50%" or "a_b" match literally.
+            escaped = text_match.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            like = f"%{escaped}%"
+            wheres.append(
+                "(lower(title) LIKE ? ESCAPE '!' "
+                "OR project_id IN (SELECT id FROM projects WHERE lower(name) LIKE ? ESCAPE '!') "
+                "OR EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id "
+                "WHERE it.item_id = items.id AND lower(t.name) LIKE ? ESCAPE '!') "
+                "OR EXISTS (SELECT 1 FROM item_assignees a "
+                "WHERE a.item_id = items.id AND lower(a.assignee) LIKE ? ESCAPE '!'))"
+            )
+            params.extend([like] * 4)
         named_clauses, named_params = search_filters_sql(named)
         wheres.extend(named_clauses)
         params.extend(named_params)

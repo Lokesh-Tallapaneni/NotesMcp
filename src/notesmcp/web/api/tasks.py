@@ -35,13 +35,15 @@ async def api_tasks_view(
     offset: int = 0,
     limit: int = tasks_service.TASKS_PAGE_MAX,
     assignee: str | None = None,
+    q: str | None = None,
 ) -> dict[str, Any]:
     """A page of tasks with status, project, dependency counts and tags (total, next_offset).
 
     ``assignee=me`` keeps tasks assigned to me; any other text matches part of the assignee.
+    ``q`` searches the title, tag names, project name and assignee.
     """
     return await tasks_service.tasks_view(
-        agg, include_done=include_done, offset=offset, limit=limit, assignee=assignee
+        agg, include_done=include_done, offset=offset, limit=limit, assignee=assignee, q=q
     )
 
 
