@@ -83,6 +83,8 @@ These apply to every page and screen and to the Android app (`D:\dev\notesmcp-an
 - **Projects are named by path** ("Data › API") in every picker (`NM.projectOptions`), since sibling names repeat.
 - **Fonts are self-hosted.** No template or page policy names a third-party font host (`tests/web/test_self_hosted_fonts.py`).
 - **Archiving a project asks first and restore offers Undo; two active sibling projects never share a name** (the server answers 409; `tests/web/test_project_names_and_restore.py`).
+- **Every write route rejects a wrong JSON type with a 4xx, never a 500** (`tests/web/test_every_write_route_validates.py` walks the OpenAPI schema; a new route is covered automatically).
+- **The Tree reads `/api/v1/tree` one level at a time, never the whole graph** (`tests/web/test_render_budgets.py`); **Tasks search runs on the server** with `tasks/view?q=` (`tests/services/test_tasks_search.py`).
 - **Same event, same words on both surfaces.** When you add or change user-visible wording, change the web helper and the Android string in the same piece of work.
 
 These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_shell_declutter.py`, `tests/web/test_markdown.py` and `tests/web/test_ds_helpers.py` (Node harness); extend those tests when adding a rule, do not just edit this list.
