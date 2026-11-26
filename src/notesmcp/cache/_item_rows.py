@@ -171,13 +171,14 @@ class ItemRowsMixin:
             # "!" escapes LIKE's own wildcards, so "50%" or "a_b" match literally.
             escaped = text_match.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
             like = f"%{escaped}%"
+            # Tags, projects and assignees are matched once (IN lists), not per item row.
             wheres.append(
                 "(lower(title) LIKE ? ESCAPE '!' "
                 "OR project_id IN (SELECT id FROM projects WHERE lower(name) LIKE ? ESCAPE '!') "
-                "OR EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id "
-                "WHERE it.item_id = items.id AND lower(t.name) LIKE ? ESCAPE '!') "
-                "OR EXISTS (SELECT 1 FROM item_assignees a "
-                "WHERE a.item_id = items.id AND lower(a.assignee) LIKE ? ESCAPE '!'))"
+                "OR id IN (SELECT it.item_id FROM item_tags it WHERE it.tag_id IN "
+                "(SELECT id FROM tags WHERE lower(name) LIKE ? ESCAPE '!')) "
+                "OR id IN (SELECT item_id FROM item_assignees "
+                "WHERE lower(assignee) LIKE ? ESCAPE '!'))"
             )
             params.extend([like] * 4)
         named_clauses, named_params = search_filters_sql(named)
