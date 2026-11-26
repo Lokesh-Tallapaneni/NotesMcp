@@ -68,6 +68,9 @@ class TasksViewModel(
      */
     private val search = MutableStateFlow<TaskSearchPage?>(null)
 
+    /** The filter text the rows follow: it changes when the server's matches (or the offline fallback) are ready. */
+    private val appliedText = MutableStateFlow(query.value.text.trim())
+
     /** The filter text as typed, for the box itself; the rows follow it after [FILTER_DEBOUNCE_MS]. */
     val filterText: StateFlow<String> = typed
 
@@ -81,7 +84,10 @@ class TasksViewModel(
         // The text (and Show done) goes to the server, so a filter covers every task, not only the rows read so far.
         viewModelScope.launch {
             query.map { it.text.trim() to it.showDone }.distinctUntilChanged().collectLatest { (text, done) ->
-                search.value = if (text.isBlank()) null else repository.search(text, done).getOrNull()
+                val found = if (text.isBlank()) null else repository.search(text, done).getOrNull()
+                // One swap of the list per filter: the new text applies together with its matches.
+                search.value = found
+                appliedText.value = text
             }
         }
     }
@@ -90,7 +96,7 @@ class TasksViewModel(
         combine(repository.observe(), repository.observeLimits(), myName, ::TaskList),
         repository.lastUpdated(),
         refresh,
-        combine(query, search, ::Pair),
+        combine(query, search, appliedText) { current, found, applied -> current.copy(text = applied) to found },
         minuteTicker()
     ) { tasks, lastUpdated, refreshState, (currentQuery, found), _ ->
         toUiState(tasks.searched(found, currentQuery.text), lastUpdated, refreshState, currentQuery)
