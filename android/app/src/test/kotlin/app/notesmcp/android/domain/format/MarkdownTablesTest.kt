@@ -61,4 +61,16 @@ class MarkdownTablesTest {
         done = false,
         archived = false
     )
+
+    @Test
+    fun `a remote image is a link named by its alt text, never an image`() {
+        assertEquals(
+            listOf(MarkdownSpan("See "), MarkdownSpan("chart", link = "https://example.com/c.png")),
+            Markdown.spans("See ![chart](https://example.com/c.png)")
+        )
+        assertEquals(
+            MarkdownSpan("https://e.x/a.png", link = "https://e.x/a.png"),
+            Markdown.spans("![](https://e.x/a.png)")[0]
+        )
+    }
 }

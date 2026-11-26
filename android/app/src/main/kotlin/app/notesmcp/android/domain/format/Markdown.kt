@@ -52,7 +52,8 @@ private val INLINE = Regex(
         "|(<((?:https?://|mailto:|tel:)[^>\\s]+)>)" +
         "|(https?://[^\\s<>()]*[^\\s<>().,;:!?'\"])" +
         "|(\\[\\[([^\\]|\n]+)(?:\\|([^\\]\n]+))?]])" +
-        "|(\\[\\^([^\\]\\s]+)])"
+        "|(\\[\\^([^\\]\\s]+)])" +
+        "|(!\\[([^\\]]*)]\\(([^)\\s]+)\\))"
 )
 private val FOOTNOTE_DEF = Regex("^\\[\\^([^\\]\\s]+)]:\\s*(.*)$")
 private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
@@ -80,6 +81,8 @@ private const val BARE_URL_GROUP = 14
 private const val WIKI_TARGET_GROUP = 16
 private const val WIKI_LABEL_GROUP = 17
 private const val NOTE_GROUP = 19
+private const val IMAGE_ALT_GROUP = 21
+private const val IMAGE_URL_GROUP = 22
 
 private fun String.isTableRow() = trimStart().startsWith("|")
 
@@ -150,7 +153,14 @@ object Markdown {
             groups[WIKI_LABEL_GROUP].ifBlank { groups[WIKI_TARGET_GROUP] }.trim(),
             wiki = groups[WIKI_TARGET_GROUP].trim()
         )
-        else -> MarkdownSpan(groups[NOTE_GROUP], note = groups[NOTE_GROUP])
+        groups[NOTE_GROUP].isNotEmpty() -> MarkdownSpan(groups[NOTE_GROUP], note = groups[NOTE_GROUP])
+        // A remote image is never fetched: it is a link named by its alt text (or its address).
+        else -> MarkdownSpan(
+            groups[IMAGE_ALT_GROUP].ifBlank {
+                groups[IMAGE_URL_GROUP]
+            },
+            link = groups[IMAGE_URL_GROUP]
+        )
     }
 }
 
