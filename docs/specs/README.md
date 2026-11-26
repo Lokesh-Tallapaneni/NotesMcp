@@ -40,7 +40,7 @@ These specifications describe the product behaviour evidenced in the repository.
 | F-21 | Runtime, diagnostics and deployment | Implemented with single-process constraints | [Operations](21-operations.md) |
 | F-22 | Webhooks and event delivery | Partial by provider | [Events and webhooks](22-events-webhooks.md) |
 | F-23 | Unified AI assistance in the editor | Proposed | [AI assistance](23-ai-assistance-proposed.md) |
-| F-24 | Hybrid agent execution control plane | Proposed | [Agent execution](24-agent-execution-proposed.md) |
+| F-24 | Hybrid agent execution control plane | Proposed | [Agent execution](24-agent-execution-proposed.md) |\n| F-25 | Saved views and pins | Implemented | [Saved views and pins](25-saved-views-pins.md) |\n| F-26 | Quick capture, command palette and bulk operations | Implemented | [Capture, palette and bulk](26-capture-palette-bulk.md) |\n| F-27 | Project updates and insights | Implemented | [Project updates and insights](27-project-updates-insights.md) |
 
 ## Specification conventions
 
