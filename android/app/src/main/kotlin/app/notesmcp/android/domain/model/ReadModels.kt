@@ -182,7 +182,8 @@ data class GraphNode(
     val dueAt: String?,
     val daysOverdue: Int,
     val waitingOn: Int,
-    val source: String
+    val source: String,
+    val projectId: String? = null
 )
 
 /** The dependency map: tasks and which task blocks which. */

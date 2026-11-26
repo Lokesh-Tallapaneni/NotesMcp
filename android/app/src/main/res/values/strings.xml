@@ -344,6 +344,7 @@
         <item quantity="one">%1$d task</item>
         <item quantity="other">%1$d tasks</item>
     </plurals>
+    <string name="map_other_project">In another project</string>
     <string name="map_cluster_blocked">%1$d blocked</string>
     <string name="map_cluster_overdue">%1$d overdue</string>
     <string name="map_empty">No task is waiting on another.</string>

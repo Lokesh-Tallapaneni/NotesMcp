@@ -159,7 +159,9 @@ data class GraphNodeDto(
     val source: String = "local",
     @SerialName("parent_id") val parentId: String? = null,
     @SerialName("waiting_on") val waitingOn: Int = 0,
-    @SerialName("is_task") val isTask: Boolean = true
+    @SerialName("is_task") val isTask: Boolean = true,
+    /** Map views: the item's project, so a project's map can tell its own items from linked ones elsewhere. */
+    @SerialName("project_id") val projectId: String? = null
 )
 
 @Serializable

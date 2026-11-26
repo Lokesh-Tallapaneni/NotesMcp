@@ -457,6 +457,7 @@ private fun DetailScreen(
         is DetailRoute.MapCluster -> MapClusterRoute(
             resourceModel("map:${route.projectId}", scope, container, container.maps.cluster(route.projectId)),
             route.title,
+            homeProject = route.projectId,
             onOpen = { onOpen(DetailRoute.Item(it)) },
             onBack = onBack
         )

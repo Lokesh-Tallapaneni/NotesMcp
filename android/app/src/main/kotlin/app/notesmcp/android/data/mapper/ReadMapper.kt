@@ -259,7 +259,8 @@ fun GraphDto.toGraph() = Graph(
             it.dueAt,
             it.daysOverdue,
             it.waitingOn,
-            it.source
+            it.source,
+            it.projectId
         )
     },
     blocks = blocks.mapNotNull { pair -> if (pair.size == DIFF_PAIR) pair[0] to pair[1] else null }

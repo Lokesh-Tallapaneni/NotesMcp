@@ -54,11 +54,15 @@ fun MapRoute(
 fun MapClusterRoute(
     viewModel: ResourceViewModel<Graph>,
     title: String,
+    /** The cluster's project ("none" for no project): items from elsewhere that it waits on are marked. */
+    homeProject: String?,
     onOpen: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ResourceRoute(viewModel, title, modifier, onBack = onBack) { graph -> mapRows(graph, onOpen) }
+    ResourceRoute(viewModel, title, modifier, onBack = onBack) { graph ->
+        mapRows(graph, onOpen, ClusterScope(homeProject))
+    }
 }
 
 internal fun LazyListScope.clusterRows(overview: MapOverview.Clusters, onOpenCluster: (MapCluster) -> Unit) {
@@ -81,7 +85,7 @@ internal fun LazyListScope.clusterRows(overview: MapOverview.Clusters, onOpenClu
 }
 
 /** A task blocked by two others sits under both, so its key carries the blocker's place in the list too. */
-internal fun LazyListScope.mapRows(graph: Graph, onOpen: (String) -> Unit) {
+internal fun LazyListScope.mapRows(graph: Graph, onOpen: (String) -> Unit, scope: ClusterScope? = null) {
     val groups = GraphViews.blockers(graph)
     if (groups.isEmpty()) {
         item(key = "empty") {
@@ -94,14 +98,24 @@ internal fun LazyListScope.mapRows(graph: Graph, onOpen: (String) -> Unit) {
         }
         items(group.blocked.size, key = { "blocked:$place:${group.blocked[it].id}" }, contentType = { "blocked" }) {
             val node = group.blocked[it]
+            // A project's map also lists what its tasks wait on in other projects; say so on those rows.
+            val elsewhere = scope != null && node.projectId != scope.projectId
             ListRow(
-                RowContent(node.title, node.itemStatus(), source = node.source),
+                RowContent(
+                    node.title,
+                    node.itemStatus(),
+                    meta = if (elsewhere) listOf(stringResource(R.string.map_other_project)) else emptyList(),
+                    source = node.source
+                ),
                 { onOpen(node.id) },
                 Modifier.padding(horizontal = Spacing.md)
             )
         }
     }
 }
+
+/** A cluster page's project (null: no project); rows from any other project are marked. */
+data class ClusterScope(val projectId: String?)
 
 /** Tasks nested under their parents. */
 @Composable

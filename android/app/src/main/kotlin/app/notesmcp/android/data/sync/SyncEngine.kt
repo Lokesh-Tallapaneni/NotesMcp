@@ -91,12 +91,12 @@ class SyncEngine(
         }
     }
 
-    /** How many open tasks a refresh reads: the first page, plus every page "Load more" asked for this session. */
-    private var openBudget = NotesApi.TASK_PAGE
+    /** Pages of open tasks a refresh reads: the first, plus one per "Load more" this session. */
+    private var openPages = 1
 
     /** Reads one more page of open tasks and keeps it on later refreshes (until the app restarts). */
     suspend fun loadMoreTasks(): AppResult<Unit> {
-        openBudget += MORE_TASKS
+        openPages++
         return refreshTasks()
     }
 
@@ -134,7 +134,10 @@ class SyncEngine(
         }
         val rows = first.tasks.toMutableList()
         var next = first.nextOffset
-        while (next != null && rows.size < openBudget) {
+        var read = 1
+        // Pages, not rows: a server that clips the page size must not make a refresh read everything.
+        while (next != null && read < openPages) {
+            read++
             val page = when (val result = api.tasks(includeDone = false, offset = next, limit = MORE_TASKS)) {
                 is AppResult.Failure -> return result
                 is AppResult.Success -> result.value
