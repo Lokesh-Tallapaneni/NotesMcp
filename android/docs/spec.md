@@ -547,6 +547,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Floating + button opens a bottom sheet: title, optional notes, Task / Note switch, project, "Recognised 3 things" chips for dates, `#tags` and `!priority` that can be undone with a tap. **Works offline** (queued). Opened also by the share sheet and the app shortcut.
 
 ### 9.18 Settings
+- **Server time zone**: the zone the server's days follow, with how it was chosen (set on the server, the server computer's zone, or UTC as a fallback, from `nav/counts.timezone_source`), read again each time the app starts; a fallback shows a warning to set `NOTESMCP_TIMEZONE`. The phone-zone mismatch notice stays.
 - **Your name** (`settings/me`): the name local tasks are assigned to for Assigned to me; saved on the server (shared with the web), read once per session and kept for offline use.
 - Choices are left-aligned rows with the current value and a chevron ("Swipe right   Complete  >", "Waiting to send   2  >"), the whole row a 48 dp target (`ValueRow`, plan B3). Sign out is the last thing in the scrolling page, never pinned over it.
 - **Account:** server URL, key prefix and label, scope, kind (person / agent / "not reported"), server time zone, connection state, Sign out, Change server. Scope and kind come from 5.1 steps 3–4.

@@ -146,6 +146,11 @@
     <string name="settings_scope_admin">full access</string>
     <string name="settings_scope_unknown">unknown</string>
     <string name="settings_agent_notice">This server treats the app like an AI agent: your changes are applied right away, and the owner can Keep or Undo them in the Inbox.</string>
+    <string name="settings_server_zone">Server time zone</string>
+    <string name="settings_zone_setting">set on the server</string>
+    <string name="settings_zone_detected">the server computer\'s zone</string>
+    <string name="settings_zone_fallback">UTC, as a fallback</string>
+    <string name="settings_zone_fallback_notice">The server could not find its own time zone and uses UTC, so a day can start at the wrong hour. Set NOTESMCP_TIMEZONE on the server.</string>
     <string name="settings_timezone_notice">The server\'s time zone is %1$s, this phone\'s is %2$s. Dates follow the server.</string>
     <string name="settings_sign_out">Sign out</string>
     <string name="settings_sign_out_title">Sign out?</string>

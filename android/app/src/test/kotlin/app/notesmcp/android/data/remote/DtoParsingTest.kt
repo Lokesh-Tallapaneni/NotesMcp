@@ -155,4 +155,14 @@ class DtoParsingTest {
         )
         assertEquals(5, byProject.projects["p1"]?.open)
     }
+
+    @Test
+    fun `nav counts say how the server chose its zone, and older servers still parse`() {
+        val counts = ApiClient.defaultJson.decodeFromString(
+            NavCountsDto.serializer(),
+            """{"timezone":"UTC","timezone_source":"fallback"}"""
+        )
+        assertEquals("fallback", counts.timezoneSource)
+        assertNull(ApiClient.defaultJson.decodeFromString(NavCountsDto.serializer(), "{}").timezoneSource)
+    }
 }

@@ -35,6 +35,7 @@ import app.notesmcp.android.core.result.AppResult
 import app.notesmcp.android.core.result.errorOrNull
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.KeyScope
+import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.MAX_ASSIGNEE
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.message
@@ -118,6 +119,7 @@ fun SettingsScreen(
             if (state.account?.treatedAsAgent == true) {
                 Banner(stringResource(R.string.settings_agent_notice), tone = BannerTone.WARNING)
             }
+            state.account?.serverTimezone?.let { zone -> ServerZone(zone, state.account.timezoneSource) }
             state.timezoneMismatch?.let {
                 Banner(stringResource(R.string.settings_timezone_notice, it.server, it.device))
             }
@@ -291,4 +293,20 @@ private fun YourNameDialog(current: String, save: suspend (String) -> AppResult<
             }, style = ButtonStyle.PRIMARY, enabled = !busy && !tooLong && text.trim() != current, loading = busy)
         }
     }
+}
+
+/**
+ * The server's zone and how it was chosen. A fallback means the server could not find its own zone and uses UTC,
+ * so dates may be a day off until NOTESMCP_TIMEZONE is set on the server.
+ */
+@Composable
+private fun ServerZone(zone: String, source: String?) {
+    val how = when (source) {
+        "setting" -> stringResource(R.string.settings_zone_setting)
+        "detected" -> stringResource(R.string.settings_zone_detected)
+        "fallback" -> stringResource(R.string.settings_zone_fallback)
+        else -> null
+    }
+    FieldRow(stringResource(R.string.settings_server_zone), listOfNotNull(zone, how).joinToString(" · "))
+    if (source == "fallback") Banner(stringResource(R.string.settings_zone_fallback_notice), tone = BannerTone.WARNING)
 }

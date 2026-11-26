@@ -129,5 +129,7 @@ data class NavCountsDto(
     val notes: Int = 0,
     val today: Int = 0,
     @SerialName("sources_attention") val sourcesAttention: Int = 0,
-    val timezone: String? = null
+    val timezone: String? = null,
+    /** `setting`, `detected` or `fallback` (UTC because the server's zone could not be found); newer servers. */
+    @SerialName("timezone_source") val timezoneSource: String? = null
 )
