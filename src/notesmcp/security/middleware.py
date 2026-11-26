@@ -77,7 +77,14 @@ async def has_valid_session(request: Request) -> bool:
     if not cookie:
         return False
     master_key = resolve_master_key(request)
-    return verify(cookie, master_key=master_key, epoch=await session_epoch(request))
+    store = _settings_store(request)
+    snap = await store.snapshot() if store is not None else None
+    return verify(
+        cookie,
+        master_key=master_key,
+        epoch=snap.session_epoch if snap else 0,
+        signed_out=snap.signed_out_sessions if snap else frozenset(),
+    )
 
 
 async def revoke_sessions(request: Request) -> None:
@@ -203,7 +210,9 @@ def _check(request: Request, cfg: AppSettings) -> None:
     if cfg.require_master_key_for_dashboard and _session_check_applies(path):
         mk = resolve_master_key(request)
         cookie = request.cookies.get(COOKIE_NAME)
-        if not verify(cookie, master_key=mk, epoch=cfg.session_epoch):
+        if not verify(
+            cookie, master_key=mk, epoch=cfg.session_epoch, signed_out=cfg.signed_out_sessions
+        ):
             raise SessionExpired(next_path=path)
 
 

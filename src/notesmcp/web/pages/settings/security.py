@@ -38,6 +38,7 @@ from notesmcp.security.session import (
     REMEMBER_MAX_AGE,
     csrf_token,
     issue,
+    verify,
     verify_csrf,
 )
 from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
@@ -364,8 +365,23 @@ async def login_post(request: Request) -> Any:
 
 @router.post("/settings/logout")
 async def logout_post(request: Request) -> Any:
-    """Sign out this browser only. Other browsers stay signed in; "Sign out everywhere" is the
-    separate emergency action (``POST /api/v1/settings/sessions/revoke``)."""
+    """Sign out this browser only: its session stops working, even as a copied cookie.
+
+    Other browsers stay signed in; "Sign out everywhere" is the separate emergency action
+    (``POST /api/v1/settings/sessions/revoke``)."""
+    cookie = request.cookies.get(COOKIE_NAME)
+    store = app_state.settings_store(request)
+    if cookie and store is not None:
+        snap = await store.snapshot()
+        # Only a cookie this server signed is recorded: anything else is not a session, and storing
+        # it would let a visitor fill the settings table with rows that never expire.
+        if verify(
+            cookie,
+            master_key=_current_master_key(request),
+            epoch=snap.session_epoch,
+            signed_out=snap.signed_out_sessions,
+        ):
+            await store.sign_out_session(cookie)  # a copy of this cookie stops working too
     resp = RedirectResponse(url="/settings/login?signed_out=1", status_code=303)
     resp.delete_cookie(COOKIE_NAME)
     resp.delete_cookie(SIGNED_IN_HINT)
