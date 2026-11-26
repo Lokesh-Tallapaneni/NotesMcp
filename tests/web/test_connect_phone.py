@@ -55,6 +55,7 @@ def test_s03_the_endpoint_makes_a_person_key_and_returns_a_working_link(
     authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(cp, "local_addresses", lambda: ["192.0.2.55"])
+    authed_client.app.state.settings.web_host = "0.0.0.0"  # listens on every interface
     body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
     assert body["reachable"] is True and body["address"].startswith("http://192.0.2.55:")
     assert body["qr_svg"].startswith("<svg")
@@ -74,9 +75,69 @@ def test_s03_without_any_reachable_address_it_says_so(
     authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(cp, "local_addresses", lambda: [])
+    authed_client.app.state.settings.web_host = "0.0.0.0"
     body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
     assert body["reachable"] is False and body["other_addresses"] == []
+    assert body["link"] is None and body["qr_svg"] is None
 
 
 def test_s04_it_needs_a_session(client: TestClient) -> None:
     assert client.post(API, json={}).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("bind", "candidates", "expected"),
+    [
+        ("127.0.0.1", ["192.0.2.55"], []),
+        ("localhost", ["192.0.2.55"], []),
+        ("::1", ["192.0.2.55"], []),
+        ("0.0.0.0", ["192.0.2.55", "100.64.0.5"], ["192.0.2.55", "100.64.0.5"]),
+        ("::", ["192.0.2.55"], ["192.0.2.55"]),
+        ("100.64.0.5", ["192.0.2.55", "100.64.0.5"], ["100.64.0.5"]),
+    ],
+)
+def test_n3_only_addresses_the_server_listens_on_are_offered(
+    bind: str, candidates: list[str], expected: list[str]
+) -> None:
+    assert cp.reachable_addresses(bind, candidates) == expected
+
+
+def _phone_keys(client: TestClient) -> list[dict[str, object]]:
+    keys = client.get("/api/v1/settings/api-keys").json()["keys"]
+    return [k for k in keys if k["label"] == cp.PHONE_LABEL and not k["revoked_at"]]
+
+
+def test_n3_a_server_that_listens_on_this_computer_only_says_so_and_makes_no_key(
+    authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cp, "local_addresses", lambda: ["192.0.2.55"])
+    assert authed_client.app.state.settings.web_host == "127.0.0.1"  # the default
+    body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
+    assert body["reachable"] is False
+    assert body["link"] is None and body["qr_svg"] is None and body["key_prefix"] is None
+    assert "NOTESMCP_WEB_HOST" in body["note"]
+    assert _phone_keys(authed_client) == []
+
+
+def test_n3_a_server_bound_to_one_address_offers_only_that_address(
+    authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cp, "local_addresses", lambda: ["192.0.2.55", "100.64.0.5"])
+    authed_client.app.state.settings.web_host = "100.64.0.5"
+    body = authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()
+    assert body["address"].startswith("http://100.64.0.5:")
+    assert all("192.0.2.55" not in a for a in body["other_addresses"])
+
+
+def test_n3_showing_the_code_again_replaces_an_unused_key_instead_of_piling_up(
+    authed_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cp, "local_addresses", lambda: ["192.0.2.55"])
+    authed_client.app.state.settings.web_host = "0.0.0.0"
+    prefixes = [
+        authed_client.post(API, json={}, headers={"Host": "127.0.0.1:8765"}).json()["key_prefix"]
+        for _ in range(3)
+    ]
+    assert len(set(prefixes)) == 3
+    live = _phone_keys(authed_client)
+    assert [k["prefix"] for k in live] == [prefixes[-1]]

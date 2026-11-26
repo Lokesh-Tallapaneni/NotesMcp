@@ -240,9 +240,35 @@ async def settings_connect_ai(
 
 @router.post("/connect-phone")
 async def settings_connect_phone(request: Request, svc: _Agg) -> dict[str, Any]:
-    """Create a person key for the phone app; return its QR code and the address to use."""
-    candidates = connect_phone.local_addresses()
+    """Create a person key for the phone app; return its QR code and the address to use.
+
+    No key is made when a phone cannot reach the server (it listens on this computer only). A key
+    from an earlier click that was never used is replaced, so clicking again does not pile up keys.
+    """
+    bind_host = request.app.state.settings.web_host
+    candidates = connect_phone.reachable_addresses(bind_host, connect_phone.local_addresses())
     base, reachable = connect_phone.phone_base_url(str(request.base_url), candidates)
+    if not reachable:
+        return {
+            "reachable": False,
+            "address": base,
+            "link": None,
+            "qr_svg": None,
+            "other_addresses": [],
+            "key_prefix": None,
+            "note": (
+                "A phone cannot reach this server: it listens on this computer only. Start it with "
+                "NOTESMCP_WEB_HOST=0.0.0.0 (or your Tailscale address), open Settings from that "
+                "address, and try again. No key was created."
+            ),
+        }
+    for key in await key_service.list_keys(svc):
+        if (
+            key.label == connect_phone.PHONE_LABEL
+            and key.last_used_at is None
+            and not key.revoked_at
+        ):
+            await key_service.revoke(svc, prefix=key.prefix)
     minted = await key_service.mint(
         svc, label=connect_phone.PHONE_LABEL, scope="write", expires_at=None, kind="person"
     )
@@ -251,7 +277,7 @@ async def settings_connect_phone(request: Request, svc: _Agg) -> dict[str, Any]:
         "link": link,
         "qr_svg": connect_phone.qr_svg(link),
         "address": base,
-        "reachable": reachable,
+        "reachable": True,
         "other_addresses": [connect_phone.with_host(base, a) for a in candidates],
         "key_prefix": minted.prefix,
         "note": "Shown once. Scan it with the NotesMCP app (Connect screen) or your phone camera.",

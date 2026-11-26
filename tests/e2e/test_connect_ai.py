@@ -70,10 +70,45 @@ def _phone_flow(server: Server) -> dict[str, Any]:
     return out
 
 
-async def test_s07_connect_a_phone_shows_a_qr_code_and_a_person_key(unlocked: Server) -> None:
+@pytest.fixture
+def listens_everywhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A server bound to every interface with one LAN address, set before the server is built."""
+    monkeypatch.setenv("NOTESMCP_WEB_HOST", "0.0.0.0")
+    monkeypatch.setattr("notesmcp.services.connect_phone.local_addresses", lambda: ["192.0.2.55"])
+
+
+async def test_s07_connect_a_phone_shows_a_qr_code_and_a_person_key(
+    listens_everywhere: None, unlocked: Server
+) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _phone_flow(unlocked))
     assert out["qr_size"] is True and out["person_kind"] is True
-    assert (
-        "The phone will connect to" in out["address_line"]
-        or "only works on this computer" in out["address_line"]
-    )
+    assert "The phone will connect to" in out["address_line"]
+
+
+def _unreachable_flow(server: Server) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{server.base_url}/settings/login?next=/settings%3Ftab%3Dmcp")
+        page.fill("input[name=passphrase]", PASSPHRASE)
+        page.keyboard.press("Enter")
+        page.wait_for_url("**/settings?tab=mcp")
+        page.get_by_role("button", name="Show QR code").click()
+        expect(page.locator("#phone-out [role=alert]")).to_be_visible()
+        out["warning"] = page.locator("#phone-out").inner_text()
+        out["qr_shown"] = page.locator("#phone-qr").count() > 0
+        page.get_by_role("tab", name="API keys").click()
+        out["phone_key_made"] = (
+            "Phone (connected from Settings)" in page.locator("#pane").inner_text()
+        )
+        browser.close()
+    return out
+
+
+async def test_n3_a_server_on_this_computer_only_warns_and_makes_no_key(
+    unlocked: Server,
+) -> None:
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _unreachable_flow(unlocked))
+    assert "listens on this computer only" in out["warning"]
+    assert out["qr_shown"] is False and out["phone_key_made"] is False
