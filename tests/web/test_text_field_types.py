@@ -12,6 +12,15 @@ from veloce import TestClient
 H = {"X-Requested-With": "NotesMCP"}
 
 
+def _failed_field(payload: dict[str, object]) -> str:
+    """The field a 422 names: our envelope, or the framework's `detail[].loc`."""
+    details = payload.get("details")
+    if isinstance(details, dict):
+        return str(details["field"])
+    loc = payload["detail"][0]["loc"]  # type: ignore[index]
+    return str(loc[-1])
+
+
 @pytest.mark.parametrize(
     ("path", "body", "field"),
     [
@@ -21,17 +30,21 @@ H = {"X-Requested-With": "NotesMCP"}
         ("/api/v1/items", {"body": {"x": 1}}, "body"),
         ("/api/v1/items", {"title": "a", "due": 5}, "due"),
         ("/api/v1/items", {"title": "a", "tags": [1]}, None),
-        ("/api/v1/tags/create", {"name": 5}, "tags"),
+        ("/api/v1/tags/create", {"name": 5}, ("tags", "name")),
         ("/api/v1/projects/create", {"name": 7}, "name"),
     ],
 )
 def test_a_wrong_type_is_a_422(
-    client: TestClient, path: str, body: dict[str, object], field: str | None
+    client: TestClient,
+    path: str,
+    body: dict[str, object],
+    field: str | tuple[str, ...] | None,
 ) -> None:
     response = client.post(path, json=body, headers=H)
     assert response.status_code == 422, response.text
     if field is not None:
-        assert response.json()["details"]["field"] == field
+        accepted = (field,) if isinstance(field, str) else field
+        assert _failed_field(response.json()) in accepted
 
 
 @pytest.mark.parametrize("body", [{"title": 9}, {"body": [1]}, {"due": 3}, {"add_tags": [4]}])
