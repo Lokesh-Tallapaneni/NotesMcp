@@ -62,8 +62,11 @@ private fun inline(text: String): AnnotatedString {
     val colors = AppTheme.colors
     val mono = AppTheme.type.mono.fontFamily
     val wiki = LocalWikiLinks.current
+    val files = LocalAttachmentLinks.current
     return buildAnnotatedString {
-        Markdown.spans(text).forEach { span -> appendSpan(span, InlineLook(colors.selected, mono, colors.ink), wiki) }
+        Markdown.spans(text).forEach { span ->
+            appendSpan(span, InlineLook(colors.selected, mono, colors.ink), wiki, files)
+        }
     }
 }
 
@@ -76,12 +79,20 @@ private fun InlineLook.styleOf(span: MarkdownSpan) = SpanStyle(
     background = if (span.code) codeBackground else Color.Unspecified
 )
 
-private fun AnnotatedString.Builder.appendSpan(span: MarkdownSpan, look: InlineLook, wiki: ((String) -> Unit)?) {
+private fun AnnotatedString.Builder.appendSpan(
+    span: MarkdownSpan,
+    look: InlineLook,
+    wiki: ((String) -> Unit)?,
+    files: ((String, String) -> Unit)?
+) {
     val style = look.styleOf(span)
     val linkStyle = TextLinkStyles(SpanStyle(color = look.ink, textDecoration = TextDecoration.Underline))
     val target = span.wiki
     val link = span.link
+    val attachment = link?.let(::attachmentIdOf)
     when {
+        // An attachment link opens the file in the app's viewer; it never becomes a URL.
+        attachment != null -> appendAttachment(span.text, style, linkStyle, attachment, files)
         // A wiki link opens the note in the app; it never becomes a URL.
         target != null && wiki != null ->
             withLink(LinkAnnotation.Clickable("wiki", linkStyle) { wiki(target) }) { append(span.text) }
@@ -93,6 +104,22 @@ private fun AnnotatedString.Builder.appendSpan(span: MarkdownSpan, look: InlineL
             withStyle(style) { append(span.text) }
         }
         else -> withStyle(style) { append(if (link != null) "${span.text} ($link)" else span.text) }
+    }
+}
+
+private fun AnnotatedString.Builder.appendAttachment(
+    text: String,
+    style: SpanStyle,
+    linkStyle: TextLinkStyles,
+    id: String,
+    files: ((String, String) -> Unit)?
+) {
+    if (files == null) {
+        append(text)
+    } else {
+        withLink(LinkAnnotation.Clickable("attachment", linkStyle) { files(id, text) }) {
+            withStyle(style) { append(text) }
+        }
     }
 }
 

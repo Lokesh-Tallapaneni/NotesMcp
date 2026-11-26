@@ -67,6 +67,7 @@ import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.search.RecentSearches
 import app.notesmcp.android.domain.task.UpcomingGroups
 import app.notesmcp.android.domain.time.ServerDay
+import app.notesmcp.android.ui.common.LocalAttachmentLinks
 import app.notesmcp.android.ui.common.LocalNoteImages
 import app.notesmcp.android.ui.common.LocalOpenSearch
 import app.notesmcp.android.ui.common.LocalQuickAdd
@@ -275,6 +276,7 @@ private fun Shell(
             }
         },
         LocalNoteImages provides noteImages,
+        LocalAttachmentLinks provides { id, name -> open(DetailRoute.Attachment(id, name, "", 0)) },
         LocalRecentAssignees provides recentAssignees,
         LocalRecentProjects provides RecentProjects(recentProjects) { id ->
             container.settings.setRecentProjects(RecentSearches.add(container.settings.recentProjects.value, id))

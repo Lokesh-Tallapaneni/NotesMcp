@@ -49,6 +49,32 @@ object AttachmentKinds {
         }
     }
 
+    /**
+     * The kind the first bytes of a file prove (PDF, PNG, JPEG, GIF, WebP: the types the server recognises), for a
+     * file whose name and type say nothing, such as one opened from a note's `attachment:` link. Null when unknown.
+     */
+    fun sniff(head: ByteArray): AttachmentKind? = when {
+        head.startsWith(PDF_MAGIC) -> AttachmentKind.PDF
+        head.startsWith(PNG_MAGIC) || head.startsWith(GIF_MAGIC) || head.startsWith(JPEG_MAGIC) -> AttachmentKind.IMAGE
+        head.startsWith(RIFF_MAGIC) &&
+            head.size >= WEBP_END &&
+            head.copyOfRange(WEBP_AT, WEBP_END).contentEquals(WEBP_MAGIC) ->
+            AttachmentKind.IMAGE
+        else -> null
+    }
+
+    private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
+        size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
+
+    private val PDF_MAGIC = "%PDF-".toByteArray()
+    private val GIF_MAGIC = "GIF8".toByteArray()
+    private val RIFF_MAGIC = "RIFF".toByteArray()
+    private val WEBP_MAGIC = "WEBP".toByteArray()
+    private val PNG_MAGIC = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+    private val JPEG_MAGIC = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
+    private const val WEBP_AT = 8
+    private const val WEBP_END = 12
+
     private fun isMarkup(ext: String, mime: String) =
         ext in MARKUP || "html" in mime || "svg" in mime || mime.endsWith("/xml")
 

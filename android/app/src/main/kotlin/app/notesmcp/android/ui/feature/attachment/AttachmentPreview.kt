@@ -28,10 +28,16 @@ sealed interface AttachmentPreview {
 
 /** Reads [file] for the viewer. Blocking: call it on a background dispatcher. */
 fun previewOf(file: File, kind: AttachmentKind): AttachmentPreview = try {
-    readPreview(file, kind)
+    readPreview(file, if (kind == AttachmentKind.OTHER) sniffedKind(file) ?: kind else kind)
 } catch (_: IOException) {
     AttachmentPreview.Card(unreadable = true)
 }
+
+/** What a file's first bytes prove it is, for files whose name and type said nothing. */
+private fun sniffedKind(file: File): AttachmentKind? =
+    AttachmentKinds.sniff(file.inputStream().use { it.readNBytesCompat(SNIFF_BYTES) })
+
+private const val SNIFF_BYTES = 12
 
 private fun readPreview(file: File, kind: AttachmentKind): AttachmentPreview = when (kind) {
     AttachmentKind.IMAGE -> decodeImage(file)?.let { AttachmentPreview.Image(it) } ?: AttachmentPreview.Card(true)
