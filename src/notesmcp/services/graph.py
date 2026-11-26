@@ -48,15 +48,21 @@ NO_PROJECT = "none"
 async def map_view(agg: AggregatorService, *, project_id: str | None = None) -> dict[str, Any]:
     """Only items with a dependency edge, compact, plus the edges between them (the Map).
 
-    ``project_id`` keeps one project's items (``"none"`` for items without a project).
+    ``project_id`` keeps one project's items (``"none"`` for items without a project) plus the
+    items in other projects they wait on or hold up; ``total`` counts the project's own items.
     """
     nodes, blocks = await _map_nodes(agg)
+    total = len(nodes)
     if project_id is not None:
         wanted = None if project_id == NO_PROJECT else project_id
-        nodes = [n for n in nodes if n["project_id"] == wanted]
-        keep = {n["id"] for n in nodes}
-        blocks = [e for e in blocks if e[0] in keep and e[1] in keep]
-    return {"view": "map", "nodes": nodes, "blocks": blocks, "total": len(nodes)}
+        inside = {n["id"] for n in nodes if n["project_id"] == wanted}
+        total = len(inside)
+        # A project's waits often cross into other projects: keep those edges and the items at
+        # their far end (their project_id says they are outside), so "waits on" stays true.
+        blocks = [e for e in blocks if e[0] in inside or e[1] in inside]
+        keep = inside | {x for e in blocks for x in e}
+        nodes = [n for n in nodes if n["id"] in keep]
+    return {"view": "map", "nodes": nodes, "blocks": blocks, "total": total}
 
 
 async def map_clusters(agg: AggregatorService) -> dict[str, Any]:

@@ -55,15 +55,16 @@ def test_the_map_view_has_only_linked_items_in_compact_form(client) -> None:  # 
     assert [ids["a"], ids["b"]] in data["blocks"]
 
 
-def test_a_project_keeps_its_own_items_and_the_edges_inside_it(client) -> None:  # noqa: F811
+def test_a_project_keeps_its_items_and_what_they_wait_on_elsewhere(client) -> None:  # noqa: F811
     ids = _seed(client)
     data = client.get(f"/api/v1/graph?project_id={ids['pay']}").json()
-    assert {n["title"] for n in data["nodes"]} == {"A", "B", "C"}
+    # C holds up D outside the project: D comes along so the wait is not lost.
+    assert {n["title"] for n in data["nodes"]} == {"A", "B", "C", "D"} and data["total"] == 3
     assert sorted(map(tuple, data["blocks"])) == sorted(
-        [(ids["a"], ids["b"]), (ids["b"], ids["c"])]
+        [(ids["a"], ids["b"]), (ids["b"], ids["c"]), (ids["c"], ids["d"])]
     )
     loose = client.get("/api/v1/graph?view=map&project_id=none").json()
-    assert [n["title"] for n in loose["nodes"]] == ["D"] and loose["blocks"] == []
+    assert {n["title"] for n in loose["nodes"]} == {"C", "D"} and loose["total"] == 1
 
 
 def test_clusters_count_each_project_without_sending_nodes(client) -> None:  # noqa: F811
