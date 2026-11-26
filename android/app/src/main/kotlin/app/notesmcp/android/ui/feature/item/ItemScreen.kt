@@ -50,6 +50,7 @@ import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
+import app.notesmcp.android.ui.common.actorName
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.common.toItemStatus
@@ -201,7 +202,14 @@ fun LazyListScope.itemContent(
     historySection(extras.history)
     detail.lastChange?.let { change ->
         item(key = "last-change") {
-            MutedText(stringResource(R.string.item_last_change, change.actor, opLabel(change.op), dateTime(change.at)))
+            MutedText(
+                stringResource(
+                    R.string.item_last_change,
+                    actorName(change.actor, change.kind),
+                    opLabel(change.op),
+                    dateTime(change.at)
+                )
+            )
         }
     }
 }

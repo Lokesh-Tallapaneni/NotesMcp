@@ -28,7 +28,12 @@ data class ItemViewDto(
 )
 
 @Serializable
-data class LastChangedDto(val actor: String = "", val op: String = "", val at: String = "")
+data class LastChangedDto(
+    val actor: String = "",
+    val op: String = "",
+    val at: String = "",
+    @SerialName("actor_kind") val actorKind: String? = null
+)
 
 @Serializable
 data class LinkDto(
