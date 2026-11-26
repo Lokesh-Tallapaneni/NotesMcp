@@ -11,10 +11,12 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -193,6 +195,7 @@ private fun Shell(
         container.openItem.value = null
     }
     val stack = stackText.lines().mapNotNull(DetailRoute::decode)
+    var twoPaneShown by remember { mutableStateOf(false) }
     val counts by container.countsRepository.observe().collectAsStateWithLifecycle(initialValue = null)
     val inbox = remember(container) { container.readRepository.inboxContent(container.todayRepository.asResource()) }
     val inboxList by inbox.observe().collectAsStateWithLifecycle(initialValue = null)
@@ -211,7 +214,9 @@ private fun Shell(
     LaunchedEffect(sourceList) { sourceList.refresh() }
 
     fun open(route: DetailRoute) {
-        stackText = (stack.map { it.encode() } + route.encode()).joinToString("\n")
+        // Beside the list, another item replaces the open one instead of stacking up behind it.
+        val replace = twoPaneShown && route is DetailRoute.Item && stack.all { it is DetailRoute.Item }
+        stackText = if (replace) route.encode() else (stack.map { it.encode() } + route.encode()).joinToString("\n")
     }
 
     fun select(target: Destination) {
@@ -277,34 +282,63 @@ private fun Shell(
         ) {
             val scope = "${account.serverUrl}:${account.prefix}"
             val reduced = AppTheme.reduceMotion
-            AnimatedContent(
-                targetState = NavState(stack.size, stack.lastOrNull()),
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    val shown = predictiveProgress
-                    translationX = shown * size.width * PREDICTIVE_BACK_SHIFT
-                    val scale = 1f - shown * (1f - PREDICTIVE_BACK_SCALE)
-                    scaleX = scale
-                    scaleY = scale
-                },
-                transitionSpec = { screenTransition(initialState.depth, targetState.depth, reduced) },
-                label = "screen"
-            ) { shown ->
-                val detail = shown.route
-                if (detail != null) {
-                    DetailScreen(container, scope, detail, onBack = {
-                        stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
-                    }, onOpen = ::open)
-                } else {
-                    TopLevelScreen(
-                        container = container,
-                        account = account,
-                        scope = scope,
-                        destination = destination,
-                        pendingText = pendingText,
-                        onPendingTextApplied = { pendingText = null },
-                        onOpen = ::open,
-                        onJump = ::jump
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val paned = TwoPane.applies(destination, stack, maxWidth)
+                SideEffect { twoPaneShown = paned }
+                if (paned) {
+                    val item = stack.firstOrNull() as? DetailRoute.Item
+                    TwoPaneLayout(
+                        destination,
+                        item?.id,
+                        list = {
+                            TopLevelScreen(
+                                container = container,
+                                account = account,
+                                scope = scope,
+                                destination = destination,
+                                pendingText = pendingText,
+                                onPendingTextApplied = { pendingText = null },
+                                onOpen = ::open,
+                                onJump = ::jump
+                            )
+                        },
+                        detail = {
+                            item?.let {
+                                DetailScreen(container, scope, it, onBack = { stackText = "" }, onOpen = ::open)
+                            }
+                        }
                     )
+                } else {
+                    AnimatedContent(
+                        targetState = NavState(stack.size, stack.lastOrNull()),
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            val shown = predictiveProgress
+                            translationX = shown * size.width * PREDICTIVE_BACK_SHIFT
+                            val scale = 1f - shown * (1f - PREDICTIVE_BACK_SCALE)
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                        transitionSpec = { screenTransition(initialState.depth, targetState.depth, reduced) },
+                        label = "screen"
+                    ) { shown ->
+                        val detail = shown.route
+                        if (detail != null) {
+                            DetailScreen(container, scope, detail, onBack = {
+                                stackText = stack.dropLast(1).joinToString("\n") { it.encode() }
+                            }, onOpen = ::open)
+                        } else {
+                            TopLevelScreen(
+                                container = container,
+                                account = account,
+                                scope = scope,
+                                destination = destination,
+                                pendingText = pendingText,
+                                onPendingTextApplied = { pendingText = null },
+                                onOpen = ::open,
+                                onJump = ::jump
+                            )
+                        }
+                    }
                 }
             }
             QuickAdd(container, scope, quickAddSession, quickAddOpen, onSaved = { addedOffline = it }) {

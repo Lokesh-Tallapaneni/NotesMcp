@@ -37,6 +37,7 @@ import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.HeaderIconButton
 import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LoadingRows
+import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
@@ -288,7 +289,7 @@ private fun TaskListRow(
             } else {
                 null
             },
-            selected = task.id in batch.selected
+            selected = task.id in batch.selected || task.id == LocalOpenItem.current
         )
     }
 }

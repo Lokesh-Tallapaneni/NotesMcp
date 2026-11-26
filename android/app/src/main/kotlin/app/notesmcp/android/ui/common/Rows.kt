@@ -106,7 +106,8 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
                 ).joinToString(", ")
         ),
         onClick,
-        modifier.padding(horizontal = Spacing.md)
+        modifier.padding(horizontal = Spacing.md),
+        selected = note.id == LocalOpenItem.current
     )
 }
 
