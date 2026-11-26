@@ -70,9 +70,12 @@ def test_display_timezone_without_any_zone_is_the_host_zone(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     _clear_notesmcp_env(monkeypatch)
-    from notesmcp.config import _default_timezone
+    import notesmcp.config as config
 
-    assert Settings().display_timezone == _default_timezone()
+    # Without any zone set, the server's day and the shown dates both follow this computer.
+    monkeypatch.setattr(config, "detect_local_zone", lambda: "Asia/Tokyo")
+    s = Settings()
+    assert s.display_timezone == s.timezone == "Asia/Tokyo"
 
 
 async def test_postgres_requires_url(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

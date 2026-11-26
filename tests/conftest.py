@@ -24,3 +24,14 @@ def postgres_container():
 
     with PostgresContainer("postgres:16-alpine") as pg:
         yield pg
+
+
+@pytest.fixture(autouse=True)
+def _server_zone_is_utc_in_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests run on UTC days unless they set NOTESMCP_TIMEZONE or patch the detection themselves.
+
+    Without NOTESMCP_TIMEZONE the server uses this computer's zone, which differs per machine.
+    """
+    import notesmcp.config as config
+
+    monkeypatch.setattr(config, "detect_local_zone", lambda: "UTC")

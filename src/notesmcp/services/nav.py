@@ -47,6 +47,7 @@ async def nav_counts(agg: AggregatorService) -> dict[str, Any]:
         "sources": sources,
         "sources_attention": attention,
         "timezone": day.zone_name,
+        "timezone_source": agg.settings.timezone_source,
     }
 
 
