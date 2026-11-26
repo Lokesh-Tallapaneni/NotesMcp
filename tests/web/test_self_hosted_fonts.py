@@ -65,6 +65,6 @@ def test_each_family_ships_the_non_latin_subsets(family: str) -> None:
 def test_every_face_names_its_characters_so_only_needed_subsets_download() -> None:
     faces = re.findall(r"@font-face \{(.*?)\}", CSS, re.S)
     assert faces and all("unicode-range:" in f for f in faces)
-    latin = [f for f in faces if re.search(r'-latin-v\d+\.woff2', f)]
+    latin = [f for f in faces if re.search(r"-latin-v\d+\.woff2", f)]
     # Cyrillic (U+0400-04FF) and Greek (U+0370-03FF) letters are never in the Latin subset.
     assert latin and all("U+0400" not in f and "U+0370" not in f for f in latin)
