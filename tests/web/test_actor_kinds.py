@@ -62,11 +62,18 @@ def test_activity_and_history_name_the_kind_of_actor(setup) -> None:
     assert {c["actor_label"] for c in history} == {"my phone"}
 
 
-def test_the_server_itself_is_system(setup) -> None:
+def test_only_the_servers_housekeeping_is_system(setup) -> None:
+    from notesmcp.aggregator.archive_purge import purge_items
+
     client, svc, _tokens = setup
     item = asyncio.run(svc.add_item(title="Made in process", is_task=True))
     history = client.get(f"/api/v1/items/{item.id}/history", headers=H).json()["changes"]
-    assert [c["actor_kind"] for c in history] == ["system"]
+    assert [c["actor_kind"] for c in history] == ["person"]  # an unkeyed write is the owner's
+    asyncio.run(svc.archive_item(item.id))
+    asyncio.run(purge_items(svc, [str(item.id)]))
+    events = client.get("/api/v1/activity/feed", headers=H).json()["events"]
+    purged = [e for e in events if e["op"] == "purge_item"]
+    assert purged and all(e["actor_kind"] == "system" for e in purged)
 
 
 @pytest.mark.parametrize("who", ["person", "agent"])
