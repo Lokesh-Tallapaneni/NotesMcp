@@ -7,7 +7,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Final, Literal
 
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 
 MAX_TITLE_LEN: Final[int] = 200
@@ -132,6 +132,28 @@ def validate_project_name(name: str) -> str:
     if len(stripped) > MAX_TITLE_LEN:
         raise ValidationError(field="name", reason=f"must be <= {MAX_TITLE_LEN} chars")
     return stripped
+
+
+def require_unique_sibling_name(
+    name: str,
+    parent_id: str | None,
+    projects: Iterable[Mapping[str, Any]],
+    *,
+    exclude_id: str | None = None,
+) -> None:
+    """Refuse a name an active sibling already has (trimmed, case-insensitive).
+
+    ``projects`` are mappings with ``id``, ``name``, ``parent_id`` and ``archived``; archived
+    projects and the project itself (``exclude_id``) never block.
+    """
+    wanted = name.strip().casefold()
+    for p in projects:
+        if p["archived"] or str(p["id"]) == exclude_id:
+            continue
+        if (str(p["parent_id"]) if p["parent_id"] else None) != parent_id:
+            continue
+        if str(p["name"]).strip().casefold() == wanted:
+            raise ConflictError(f"A project named {str(p['name']).strip()} already exists here")
 
 
 def validate_title(title: str) -> str:

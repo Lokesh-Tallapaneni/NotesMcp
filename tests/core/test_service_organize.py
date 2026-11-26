@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 import pytest
 import pytest_asyncio
 
-from notesmcp.core.errors import CycleError, NotFoundError, ValidationError
+from notesmcp.core.errors import ConflictError, CycleError, NotFoundError, ValidationError
 from notesmcp.core.services import ItemService
 from tests.core.fake_adapter import FakeAdapter
 
@@ -107,3 +107,17 @@ async def test_list_tags_returns_created_tags(service: ItemService) -> None:
 
 async def test_list_tags_empty_when_none(service: ItemService) -> None:
     assert await service.list_tags() == []
+
+
+async def test_sibling_projects_never_share_a_name(service: ItemService) -> None:
+    work = await service.create_project(name="Work")
+    with pytest.raises(ConflictError, match="A project named Work already exists here"):
+        await service.create_project(name=" work ")
+    home = await service.create_project(name="Home")
+    with pytest.raises(ConflictError):
+        await service.rename_project(home.id, "WORK")
+    nested = await service.create_project(name="Work", parent_id=home.id)
+    with pytest.raises(ConflictError):
+        await service.move_project(nested.id, None)
+    await service.archive_project(work.id)
+    assert (await service.create_project(name="Work")).name == "Work"

@@ -54,8 +54,8 @@
             ? '<form data-rename="' + p.id + '" style="display:flex;gap:6px"><input class="field" name="name" value="' + NM.esc(p.name) + '" aria-label="Project name" maxlength="200"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-cancel-edit>Cancel</button></form>'
             : state.moving === p.id ? moveForm(p, active)
             : '<div class="title" style="font-weight:500"><a class="link" href="/projects/' + p.id + '">' + NM.esc(p.name) + "</a></div>" + '<div class="meta">' + (NM.srcTag(p.source, "") ? NM.srcTag(p.source, "") + " · " : "") + where + c.total + (c.total === 1 ? " item" : " items") + (p.archived ? " · archived" : "") + "</div>";
-          // Archiving cannot be undone from the app, so it asks once, naming the project and its open work.
-          var actions = p.archived ? "" : state.confirm === "archive:" + p.id
+          // Archiving asks once, naming the project and its open work; archived rows offer Restore.
+          var actions = p.archived ? '<button class="btn" data-restore-project="' + p.id + '">Restore</button>' : state.confirm === "archive:" + p.id
             ? '<span class="meta" style="margin-right:6px">Archive ' + NM.esc(p.name) + (f.open ? " with " + f.open + (f.open === 1 ? " open task" : " open tasks") : "") + '?</span><button class="btn danger" data-archive="' + p.id + '">Archive</button><button class="btn quiet" data-cancel-edit>Keep</button>'
             : '<button class="btn quiet" data-edit="' + p.id + '">Rename</button><button class="btn quiet" data-move="' + p.id + '">Move</button><button class="btn quiet" data-archive-ask="' + p.id + '">Archive</button>';
           var groupRow = "";
@@ -239,6 +239,19 @@
     if ((a = t.closest("[data-move]"))) { state.moving = a.getAttribute("data-move"); state.editing = null; state.confirm = null; load(); return; }
     if ((a = t.closest("[data-archive-ask]"))) { state.confirm = "archive:" + a.getAttribute("data-archive-ask"); state.editing = null; state.moving = null; load(); return; }
     if (t.closest("[data-cancel-edit]")) { state.editing = null; state.moving = null; state.confirm = null; load(); return; }
+    if ((a = t.closest("[data-restore-project]"))) {
+      var rid = a.getAttribute("data-restore-project"), rname = projectName(a);
+      a.disabled = true;
+      clear();
+      // Restoring is undoable (archive it again); a taken name comes back as the server's sentence.
+      NM.api("/api/v1/projects/unarchive", { body: { project_id: rid } }).then(function (r) {
+        NM.toast("Restored: " + rname + (r.moved_to_root ? " (at the top level, its parent is archived)" : ""), function () {
+          NM.api("/api/v1/projects/archive", { body: { project_id: rid } }).then(load).then(NM.refreshNav).catch(fail);
+        });
+        return load();
+      }).then(NM.refreshNav).catch(function (err) { a.disabled = false; fail(err); });
+      return;
+    }
     if ((a = t.closest("[data-archive]"))) { run(NM.api("/api/v1/projects/archive", { body: { project_id: a.getAttribute("data-archive") } }), "Archived: " + projectName(a)); return; }
     if ((a = t.closest("[data-tagedit]"))) { state.editing = a.getAttribute("data-tagedit"); state.confirm = null; load(); return; }
     if ((a = t.closest("[data-tagconfirm]"))) { state.confirm = a.getAttribute("data-tagconfirm"); load(); return; }

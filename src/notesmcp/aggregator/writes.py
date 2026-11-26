@@ -50,6 +50,7 @@ from notesmcp.core.models import (
     first_line,
     normalize_tag_name,
     normalize_tag_names,
+    require_unique_sibling_name,
     validate_body,
     validate_project_name,
     validate_title,
@@ -1456,12 +1457,21 @@ class WritesCollaborator:
             await self._remember_key("project", key, str(project.id), request_hash)
             return project
 
+    async def _require_free_name(
+        self, name: str, parent_id: str | None, *, exclude_id: str | None = None
+    ) -> None:
+        """Two active projects under one parent never share a name (ConflictError, 409)."""
+        require_unique_sibling_name(
+            name, parent_id, await self._cache.list_project_rows(), exclude_id=exclude_id
+        )
+
     async def _create_project(self, name: str, parent_id: ProjectId | None) -> Project:
         name = validate_project_name(name)
         if parent_id is not None:
             parent = await self._cache.get_project_row(str(parent_id))
             if parent is None:
                 raise NotFoundError(f"project not found: {parent_id}")
+        await self._require_free_name(name, str(parent_id) if parent_id is not None else None)
         now = self._clock()
         pid = new_project_id()
         await self._cache.upsert_project(
@@ -1485,6 +1495,9 @@ class WritesCollaborator:
     async def rename_project(self, project_id: ProjectId, name: str) -> Project:
         name = validate_project_name(name)
         row = await self._require_local_project(str(project_id))
+        await self._require_free_name(
+            name, str(row["parent_id"]) if row["parent_id"] else None, exclude_id=str(row["id"])
+        )
         now = self._clock()
         await self._cache.upsert_project(
             id=str(row["id"]),
@@ -1524,6 +1537,12 @@ class WritesCollaborator:
         row = await self._require_local_project(str(project_id))
         if new_parent_id is not None:
             await self._require_acyclic_parent(str(project_id), str(new_parent_id))
+        if not row["archived"]:
+            await self._require_free_name(
+                str(row["name"]),
+                str(new_parent_id) if new_parent_id is not None else None,
+                exclude_id=str(row["id"]),
+            )
         now = self._clock()
         await self._cache.upsert_project(
             id=str(row["id"]),
@@ -1563,6 +1582,39 @@ class WritesCollaborator:
             created_at=iso_to_dt(row["created_at"]),
             updated_at=now,
         )
+
+    async def unarchive_project(self, project_id: ProjectId) -> tuple[Project, bool]:
+        """Restore one archived project (not its archived sub-projects).
+
+        Under an archived or missing parent it comes back at the top level; the flag says so.
+        """
+        row = await self._require_local_project(str(project_id))
+        if not row["archived"]:
+            return row_to_project(row), False
+        parent_id = str(row["parent_id"]) if row["parent_id"] else None
+        moved_to_root = False
+        if parent_id is not None:
+            parent = await self._cache.get_project_row(parent_id)
+            if parent is None or parent["archived"]:
+                parent_id, moved_to_root = None, True
+        await self._require_free_name(str(row["name"]), parent_id, exclude_id=str(row["id"]))
+        await self._cache.upsert_project(
+            id=str(row["id"]),
+            source=LOCAL_SOURCE,
+            external_id=None,
+            name=str(row["name"]),
+            parent_id=parent_id,
+            archived=False,
+            created_at=iso_to_dt(row["created_at"]),
+            updated_at=self._clock(),
+        )
+        restored = await self._cache.get_project_row(str(project_id))
+        if restored is None:
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"project {project_id} vanished between write and read-back",
+            )
+        return row_to_project(restored), moved_to_root
 
     async def get_project(self, project_id: ProjectId) -> Project:
         row = await self._cache.get_project_row(str(project_id))

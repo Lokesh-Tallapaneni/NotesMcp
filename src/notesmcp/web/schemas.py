@@ -87,6 +87,12 @@ class ProjectResponse(BaseModel):
     updated_at: IsoDatetime
 
 
+class ProjectRestoreResponse(ProjectResponse):
+    """A restored project; ``moved_to_root`` is true when its parent was archived or gone."""
+
+    moved_to_root: bool
+
+
 class SkippedItemResponse(BaseModel):
     """One item skipped during a bulk_* operation."""
 

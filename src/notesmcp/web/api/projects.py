@@ -15,7 +15,12 @@ from notesmcp.services import projects as projects_service
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.pagination import clip_limit, clip_offset, paged_window
 from notesmcp.web.deps import WriteService, get_aggregator, get_service
-from notesmcp.web.schemas import OkResponse, ProjectResponse, ProjectsListResponse
+from notesmcp.web.schemas import (
+    OkResponse,
+    ProjectResponse,
+    ProjectRestoreResponse,
+    ProjectsListResponse,
+)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -121,6 +126,20 @@ async def archive_project(
     """Archive ``project_id``."""
     await svc.archive_project(ProjectId(project_id))
     return OkResponse()
+
+
+# HTTP-only: restore an archived project (the MCP surface keeps archive final).
+@router.post("/unarchive")
+async def unarchive_project(
+    svc: Annotated[WriteService, Depends(get_service)],
+    project_id: Annotated[str, Body(embed=True)],
+) -> ProjectRestoreResponse:
+    """Restore ``project_id`` only; under an archived parent it comes back at the top level."""
+    agg = require_aggregator(svc, what="restoring a project")
+    project, moved_to_root = await agg.unarchive_project(ProjectId(project_id))
+    return ProjectRestoreResponse(
+        **serialize_project(project).model_dump(), moved_to_root=moved_to_root
+    )
 
 
 @router.post(
