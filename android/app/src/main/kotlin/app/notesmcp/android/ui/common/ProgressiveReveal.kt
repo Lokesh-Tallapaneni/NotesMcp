@@ -25,15 +25,14 @@ const val REVEAL_SCREEN = 24
 @Composable
 fun progressiveRowLimit(key: Any): Int {
     val reduce = AppTheme.reduceMotion
-    var limit by remember { mutableIntStateOf(Int.MAX_VALUE) }
-    var seen by remember { mutableIntStateOf(0) }
+    // The first composition shows everything (nothing changed yet); a later key starts limited in its own frame.
+    val shown = remember { BooleanArray(1) }
+    var limit by remember(key) { mutableIntStateOf(if (reduce || !shown[0]) Int.MAX_VALUE else REVEAL_FIRST) }
     LaunchedEffect(key) {
-        // The first composition shows everything (nothing changed yet); later changes are revealed.
-        if (reduce || seen++ == 0) {
-            limit = Int.MAX_VALUE
+        if (limit == Int.MAX_VALUE) {
+            shown[0] = true
             return@LaunchedEffect
         }
-        limit = REVEAL_FIRST
         while (limit < REVEAL_SCREEN) {
             withFrameNanos { }
             limit += REVEAL_STEP

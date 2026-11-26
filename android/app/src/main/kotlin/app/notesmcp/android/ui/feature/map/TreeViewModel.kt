@@ -30,6 +30,9 @@ sealed interface TreeUiState {
 
     data object Fallback : TreeUiState
 
+    /** The first level could not be read (and no saved tree stands in): say why, and let the reader retry. */
+    data class Failed(val error: AppError) : TreeUiState
+
     data class Paged(val lines: List<TreeLine>, val loading: Set<String>, val error: AppError?) : TreeUiState
 }
 
@@ -43,6 +46,12 @@ class TreeViewModel(private val repository: TreeRepository) : ViewModel() {
     val state: StateFlow<TreeUiState> = mode
 
     init {
+        viewModelScope.launch { load(ROOT, previous = null) }
+    }
+
+    /** Reads the first level again after it failed. */
+    fun retry() {
+        mode.value = TreeUiState.Loading
         viewModelScope.launch { load(ROOT, previous = null) }
     }
 
@@ -71,6 +80,9 @@ class TreeViewModel(private val repository: TreeRepository) : ViewModel() {
             is AppResult.Failure -> if (key == ROOT && previous == null && fallsBack(result.error)) {
                 mode.value = TreeUiState.Fallback
                 return
+            } else if (key == ROOT && previous == null) {
+                mode.value = TreeUiState.Failed(result.error)
+                return
             } else {
                 lastError = result.error
             }
@@ -84,7 +96,7 @@ class TreeViewModel(private val repository: TreeRepository) : ViewModel() {
     private fun fallsBack(error: AppError) = error == AppError.RouteMissing || error == AppError.Offline
 
     private fun publish() {
-        if (mode.value == TreeUiState.Fallback) return
+        if (mode.value == TreeUiState.Fallback || mode.value is TreeUiState.Failed) return
         val root = levels.value[ROOT] ?: return
         val lines = mutableListOf<TreeLine>()
         addLevel(lines, ROOT, root, depth = 0)

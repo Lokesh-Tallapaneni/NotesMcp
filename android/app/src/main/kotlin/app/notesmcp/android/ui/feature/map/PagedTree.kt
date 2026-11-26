@@ -54,6 +54,16 @@ fun PagedTreeRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     when (val current = state) {
         TreeUiState.Fallback -> TreeRoute(fallback, onOpen, modifier)
+        is TreeUiState.Failed -> Column(modifier.fillMaxSize()) {
+            TreeTitle()
+            Banner(
+                current.error.message(),
+                tone = BannerTone.ERROR,
+                modifier = Modifier.padding(Spacing.lg),
+                actionLabel = stringResource(R.string.banner_action_retry),
+                onAction = viewModel::retry
+            )
+        }
         TreeUiState.Loading -> Column(modifier.fillMaxSize()) {
             TreeTitle()
             LoadingRows()

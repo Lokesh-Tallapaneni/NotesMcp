@@ -146,6 +146,9 @@ class AppContainer(context: Context) {
         withContext(dispatchers.io) {
             database.clearAllTables()
             attachmentFiles.clear()
+            // What the last person searched for must not greet the next one.
+            settings.setRecentSearches(emptyList())
+            settings.setRecentProjects(emptyList())
         }
     }
 

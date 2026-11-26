@@ -30,6 +30,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +53,7 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.attachment.AttachmentKind
 import app.notesmcp.android.domain.attachment.AttachmentKinds
 import app.notesmcp.android.ui.common.ErrorState
+import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.MarkdownBlockView
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.PageHeader
@@ -65,6 +67,7 @@ import app.notesmcp.android.ui.designsystem.tokens.Radii
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -222,10 +225,14 @@ private fun ZoomableImage(bitmap: Bitmap) {
 /** Each page is rendered on [work] at screen width when it scrolls into view, one page at a time. */
 @Composable
 private fun PdfPages(file: File, work: CoroutineDispatcher, list: LazyListState) {
-    val pdf = remember(file) { OpenPdf.open(file) }
+    // Opened on [work]: reading every page's shape must not hold up the first frame.
+    val opened = produceState<PdfOpening>(PdfOpening.Opening, file) {
+        value = withContext(work) { OpenPdf.open(file) }?.let { PdfOpening.Ready(it) } ?: PdfOpening.Unreadable
+    }.value
+    val pdf = (opened as? PdfOpening.Ready)?.pdf
     DisposableEffect(pdf) { onDispose { pdf?.close() } }
     if (pdf == null) {
-        Card(AttachmentKind.PDF, unreadable = true)
+        if (opened == PdfOpening.Unreadable) Card(AttachmentKind.PDF, unreadable = true) else LoadingRows()
         return
     }
     val widthPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp * density }.toInt()
@@ -256,9 +263,21 @@ private fun PdfPages(file: File, work: CoroutineDispatcher, list: LazyListState)
     }
 }
 
+private sealed interface PdfOpening {
+    data object Opening : PdfOpening
+
+    data object Unreadable : PdfOpening
+
+    data class Ready(val pdf: OpenPdf) : PdfOpening
+}
+
 /** A PdfRenderer behind a lock (it allows one open page at a time) that caps each page's bitmap size. */
 private class OpenPdf private constructor(private val renderer: PdfRenderer) {
     private val lock = Mutex()
+
+    @Volatile private var closing = false
+
+    @Volatile private var closed = false
     private val ratios = (0 until renderer.pageCount).map { i ->
         renderer.openPage(i).use { it.width.toFloat() / it.height.coerceAtLeast(1) }
     }
@@ -267,17 +286,39 @@ private class OpenPdf private constructor(private val renderer: PdfRenderer) {
     fun ratio(index: Int): Float = ratios[index].coerceIn(MIN_RATIO, MAX_RATIO)
 
     suspend fun render(index: Int, widthPx: Int): Bitmap = lock.withLock {
-        renderer.openPage(index).use { page ->
-            val width = widthPx.coerceIn(1, AttachmentKinds.IMAGE_MAX_SIDE)
-            val height = (width / ratio(index)).toInt().coerceIn(1, AttachmentKinds.IMAGE_MAX_SIDE * 2)
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                it.eraseColor(android.graphics.Color.WHITE)
-                page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        if (closing) throw CancellationException("the viewer was closed")
+        try {
+            renderer.openPage(index).use { page ->
+                val width = widthPx.coerceIn(1, AttachmentKinds.IMAGE_MAX_SIDE)
+                val height = (width / ratio(index)).toInt().coerceIn(1, AttachmentKinds.IMAGE_MAX_SIDE * 2)
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                    it.eraseColor(android.graphics.Color.WHITE)
+                    page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                }
+            }
+        } finally {
+            closeIfRequested()
+        }
+    }
+
+    /** Closes now, or right after the page being drawn: a renderer must not close under an open page. */
+    fun close() {
+        closing = true
+        if (lock.tryLock()) {
+            try {
+                closeIfRequested()
+            } finally {
+                lock.unlock()
             }
         }
     }
 
-    fun close() = renderer.close()
+    private fun closeIfRequested() {
+        if (closing && !closed) {
+            closed = true
+            renderer.close()
+        }
+    }
 
     companion object {
         fun open(file: File): OpenPdf? = try {

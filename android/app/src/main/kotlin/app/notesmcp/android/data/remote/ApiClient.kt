@@ -100,6 +100,8 @@ class ApiClient(
     ): AppResult<Unit> = withContext(dispatchers.io) {
         val base = connection.baseUrl()?.toHttpUrlOrNull()
             ?: return@withContext AppResult.Failure(AppError.BadResponse("no server address"))
+        val waiting = gate.remainingSeconds()
+        if (waiting > 0) return@withContext AppResult.Failure(AppError.RateLimited(waiting))
         val request = Request.Builder().url(url(base, path, query)).get().auth(true).build()
         val result = try {
             http.newCall(request).await().use { response -> save(response, target, maxBytes, onProgress) }

@@ -102,4 +102,17 @@ class TreeViewModelTest {
         }
         error("expected the fallback, got ${vm.state.value}")
     }
+
+    @Test
+    fun aServerErrorOnTheFirstLevelIsShownAndCanBeRetried() {
+        answers["/api/v1/tree?limit=200"] = MockResponse().setResponseCode(500).setBody("{\"error\":\"boom\"}")
+        val vm = viewModel()
+        repeat(200) {
+            if (vm.state.value !is TreeUiState.Failed) Thread.sleep(10)
+        }
+        assertTrue("got ${vm.state.value}", vm.state.value is TreeUiState.Failed)
+        answers["/api/v1/tree?limit=200"] = page(listOf("a"), total = 1, next = null)
+        vm.retry()
+        assertEquals(listOf("a"), awaitPaged(vm).lines.filterIsInstance<TreeLine.Node>().map { it.node.id })
+    }
 }

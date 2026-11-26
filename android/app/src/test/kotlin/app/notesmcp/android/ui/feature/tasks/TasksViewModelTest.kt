@@ -283,4 +283,27 @@ class TasksViewModelTest {
         runCurrent()
         assertEquals(listOf("a"), content(state).rows.map { it.id })
     }
+
+    @Test
+    fun `the search icon is not left dimmed when the filter is cleared mid request`() = runTest {
+        val hanging = object : app.notesmcp.android.data.repository.TaskRepository by scenario.tasks {
+            override suspend fun search(
+                text: String,
+                includeDone: Boolean,
+                previous: TaskSearchPage?
+            ): AppResult<TaskSearchPage> = kotlinx.coroutines.awaitCancellation()
+        }
+        val slow = TasksViewModel(hanging, scenario.scheduler, FixedClock(), serverTimezone = { null })
+        slow.state.onEach { }.launchIn(backgroundScope)
+        slow.searchingAll.onEach { }.launchIn(backgroundScope)
+        runCurrent()
+        slow.onEvent(TasksUiEvent.FilterChanged("abc"))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + SERVER_SETTLE_MS + 5)
+        runCurrent()
+        assertTrue(slow.searchingAll.value)
+        slow.onEvent(TasksUiEvent.FilterChanged(""))
+        advanceTimeBy(FILTER_DEBOUNCE_MS + 5)
+        runCurrent()
+        assertFalse(slow.searchingAll.value)
+    }
 }

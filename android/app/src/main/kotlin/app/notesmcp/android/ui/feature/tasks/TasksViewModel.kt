@@ -98,8 +98,12 @@ class TasksViewModel(
                 }
                 delay(SERVER_SETTLE_MS)
                 searching.value = true
-                search.value = repository.search(text, done).getOrNull()
-                searching.value = false
+                // finally: a newer text cancels this block, and the icon must not stay dimmed.
+                try {
+                    search.value = repository.search(text, done).getOrNull()
+                } finally {
+                    searching.value = false
+                }
             }
         }
     }

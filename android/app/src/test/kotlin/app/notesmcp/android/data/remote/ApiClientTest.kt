@@ -192,4 +192,21 @@ class ApiClientTest {
         assertTrue(result is AppResult.Failure)
         assertFalse(target.exists())
     }
+
+    @Test
+    fun `a download sends nothing while the rate limit pause is on`() = runTest {
+        val gate = RateGate(app.notesmcp.android.core.time.SystemAppClock).apply { pause(60) }
+        val connection = object : Connection {
+            override fun baseUrl(): String? = server.url("/").toString()
+
+            override fun apiKey(): String? = key
+        }
+        val paused = FileApi(ApiClient(OkHttpClient(), connection, dispatchers, gate))
+        server.enqueue(MockResponse().setBody("x"))
+        val target = File.createTempFile("download", ".bin")
+        val result = paused.downloadRemoteImage("https://example.com/a.png", target, 1024)
+        assertTrue((result as AppResult.Failure).error is AppError.RateLimited)
+        assertEquals(0, server.requestCount)
+        target.delete()
+    }
 }
