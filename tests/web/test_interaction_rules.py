@@ -190,3 +190,9 @@ def test_the_archive_selection_bar_overlays_the_list_like_tasks() -> None:
     assert '<div id="bulk" class="bulkbar" hidden role="status"></div>' in page
     js = (WEB / "static" / "lists.js").read_text(encoding="utf-8")
     assert "bar.style.display" not in js
+
+
+def test_a_phone_page_head_gives_its_actions_their_own_row() -> None:
+    """A longer or shorter count line must not wrap the actions and move the page while searching."""
+    assert ".page-head > :last-child:not(:first-child) {
+    flex: 1 1 100%;" in CSS

@@ -1611,6 +1611,10 @@ bdi {
   .page-head {
     flex-wrap: wrap;
   }
+  /* The actions always take their own row, so a longer or shorter count line never moves the page. */
+  .page-head > :last-child:not(:first-child) {
+    flex: 1 1 100%;
+  }
   .page-head form {
     flex: 1 1 100%;
     max-width: none;
