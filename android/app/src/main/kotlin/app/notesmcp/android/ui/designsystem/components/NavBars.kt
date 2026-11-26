@@ -46,6 +46,9 @@ data class NavEntry(
 private val BAR_ICON = 20.dp
 private val BADGE_MIN = 16.dp
 
+// The badge starts just inside the icon's top-right corner and grows rightwards, so "99+" never covers the icon.
+private val BADGE_START = Spacing.md + BAR_ICON - 6.dp
+
 /** Phone navigation: equal tabs along the bottom, the current one in ink and semi-bold, no indicator pill. */
 @Composable
 fun BottomNavBar(
@@ -92,7 +95,7 @@ fun BottomNavBar(
                             }
                             CountBadge(
                                 entry.count,
-                                Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = (-4).dp),
+                                Modifier.align(Alignment.TopStart).offset(x = BADGE_START, y = (-4).dp),
                                 entry.countDescription
                             )
                         }
@@ -159,7 +162,7 @@ fun NavRail(
                             }
                             CountBadge(
                                 entry.count,
-                                Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = (-4).dp),
+                                Modifier.align(Alignment.TopStart).offset(x = BADGE_START, y = (-4).dp),
                                 entry.countDescription
                             )
                         }

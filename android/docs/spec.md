@@ -473,7 +473,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - List grouped by recency ("Today", "This week", "Earlier"), a filter field, pinned notes on top.
 - Tapping a note opens a full-screen reader (the web phone behaviour) with a Back button; **Edit** opens a Markdown editor with the insert toolbar (`[[`, checkbox, `#`, `@`). Editing is online only.
 - New note works offline (queued). Wiki links `[[Title]]` resolve against cached notes.
-- Markdown rendered natively (headings, lists, task boxes, links, code), not as a WebView, to stay light and match the type scale.
+- Markdown rendered natively (headings, lists, task boxes, links, code, pipe tables as a sideways-scrolling grid with a shaded header row, footnotes listed under a rule at the end), not as a WebView, to stay light and match the type scale. `[[Title]]` and `[[Title|text]]` open the saved note of that title (exact case first, then any case); a title not on the phone opens Search for it. Wiki links never become URLs.
 - Data: `find-items?is_task=false&compact=true…` (7.2), `pins`, full body from `items/{id}/view`. **Gap:** list rows have `tag_ids` but no tag names (0.7), so tags show on a note row only after that note has been opened once (its `tag_names` are then cached). Proposed server fix in 12.4.
 
 ### 9.5 Item page
@@ -558,7 +558,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 ## 10. Android-native features
 
 - **Share target:** share text or a link from any app → quick add sheet (Task or Note). Works offline.
-- **App shortcuts** (long-press the icon): New task, New note, Today.
+- **App shortcuts** (long-press the icon): New task, New note, Today. A `notesmcp://go/<screen>` link (shortcuts, widget) opens a read-only main screen (today, inbox, search, upcoming, tasks, notes, projects, tags, archive, activity, insights, tree, map) and closes any open item first; Settings and Sources cannot be opened by a link.
 - **Deep links:** `notesmcp://item/{id}` and `notesmcp://connect?url=…&key=…` (for QR setup).
 - **Local reminders:** due and overdue notifications scheduled from the cached data, so they work offline. A daily summary ("3 due today, 1 overdue") at a user-chosen time. Version 1.1 if time is short.
 - **Home-screen widget** (Today list): version 2.

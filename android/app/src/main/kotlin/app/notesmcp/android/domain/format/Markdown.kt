@@ -18,7 +18,16 @@ sealed interface MarkdownBlock {
     data class Code(val text: String) : MarkdownBlock
 
     data object Rule : MarkdownBlock
+
+    /** A pipe table: the header row and the body rows, each padded or cut to the header's width. */
+    data class Table(val header: List<String>, val rows: List<List<String>>) : MarkdownBlock
+
+    /** Footnote definitions (`[^1]: text`), gathered at the end of the body in the order they were written. */
+    data class Footnotes(val notes: List<Footnote>) : MarkdownBlock
 }
+
+/** One footnote: its label as written and its text. */
+data class Footnote(val id: String, val text: String)
 
 /** A piece of text inside a block with its inline style. */
 data class MarkdownSpan(
@@ -26,7 +35,11 @@ data class MarkdownSpan(
     val bold: Boolean = false,
     val italic: Boolean = false,
     val code: Boolean = false,
-    val link: String? = null
+    val link: String? = null,
+    /** A `[[wiki link]]`: the note title it names, resolved by the screen that draws it. */
+    val wiki: String? = null,
+    /** A footnote reference (`[^1]`): its label. */
+    val note: String? = null
 )
 
 private val HEADING = Regex("^(#{1,6})\\s+(.*)$")
@@ -37,8 +50,12 @@ private val RULE = Regex("^\\s*([-*_])\\s*(\\1\\s*){2,}$")
 private val INLINE = Regex(
     "(\\*\\*(.+?)\\*\\*)|(`([^`]+)`)|(\\[([^\\]]+)]\\(([^)\\s]+)\\))|(\\*([^*]+)\\*)|(_([^_]+)_)" +
         "|(<((?:https?://|mailto:|tel:)[^>\\s]+)>)" +
-        "|(https?://[^\\s<>()]*[^\\s<>().,;:!?'\"])"
+        "|(https?://[^\\s<>()]*[^\\s<>().,;:!?'\"])" +
+        "|(\\[\\[([^\\]|\n]+)(?:\\|([^\\]\n]+))?]])" +
+        "|(\\[\\^([^\\]\\s]+)])"
 )
+private val FOOTNOTE_DEF = Regex("^\\[\\^([^\\]\\s]+)]:\\s*(.*)$")
+private val TABLE_SEPARATOR = Regex("^\\s*\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
 private val TITLE_LINK = Regex("!?\\[([^\\]]*)]\\([^)]*\\)")
 private val TITLE_CHECKBOX = Regex("\\[[ xX]]\\s*")
 private val TITLE_LINE_MARKER = Regex("^\\s*(?:#{1,6}\\s*|[-*+]\\s+|\\d+\\.\\s+|>\\s*)", RegexOption.MULTILINE)
@@ -60,6 +77,14 @@ private const val STAR_ITALIC_GROUP = 9
 private const val UNDERSCORE_ITALIC_GROUP = 11
 private const val ANGLE_LINK_GROUP = 13
 private const val BARE_URL_GROUP = 14
+private const val WIKI_TARGET_GROUP = 16
+private const val WIKI_LABEL_GROUP = 17
+private const val NOTE_GROUP = 19
+
+private fun String.isTableRow() = trimStart().startsWith("|")
+
+private fun cellsOf(line: String): List<String> =
+    line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
 
 /** A small, safe Markdown reader: headings, lists, quotes, code and inline emphasis. Raw HTML is shown as text. */
 object Markdown {
@@ -119,7 +144,13 @@ object Markdown {
         groups[UNDERSCORE_ITALIC_GROUP].isNotEmpty() -> MarkdownSpan(groups[UNDERSCORE_ITALIC_GROUP], italic = true)
         // <https://...>, <mailto:...>, <tel:...> and a bare web address are links to themselves.
         groups[ANGLE_LINK_GROUP].isNotEmpty() -> MarkdownSpan(groups[ANGLE_LINK_GROUP], link = groups[ANGLE_LINK_GROUP])
-        else -> MarkdownSpan(groups[BARE_URL_GROUP], link = groups[BARE_URL_GROUP])
+        groups[BARE_URL_GROUP].isNotEmpty() -> MarkdownSpan(groups[BARE_URL_GROUP], link = groups[BARE_URL_GROUP])
+        // [[Title]] and [[Title|shown text]] name a note by its title.
+        groups[WIKI_TARGET_GROUP].isNotEmpty() -> MarkdownSpan(
+            groups[WIKI_LABEL_GROUP].ifBlank { groups[WIKI_TARGET_GROUP] }.trim(),
+            wiki = groups[WIKI_TARGET_GROUP].trim()
+        )
+        else -> MarkdownSpan(groups[NOTE_GROUP], note = groups[NOTE_GROUP])
     }
 }
 
@@ -127,6 +158,8 @@ object Markdown {
 private class BlockParser {
     private val blocks = mutableListOf<MarkdownBlock>()
     private val paragraph = mutableListOf<String>()
+    private val table = mutableListOf<String>()
+    private val footnotes = mutableListOf<Footnote>()
     private var code: MutableList<String>? = null
     private var lineNumber = -1
 
@@ -142,17 +175,26 @@ private class BlockParser {
 
     fun finish(): List<MarkdownBlock> {
         code?.let { closeCode(it) }
+        flushTable()
         flushParagraph()
+        if (footnotes.isNotEmpty()) blocks += MarkdownBlock.Footnotes(footnotes.toList())
         return blocks
     }
 
     private fun feedText(line: String) {
+        if (table.isNotEmpty() && !line.isTableRow()) flushTable()
+        val footnote = FOOTNOTE_DEF.matchEntire(line)
         when {
             line.opensFence() -> {
                 flushParagraph()
                 code = mutableListOf()
             }
             line.isBlank() -> flushParagraph()
+            line.isTableRow() -> {
+                if (table.isEmpty()) flushParagraph()
+                table += line
+            }
+            footnote != null -> footnotes += Footnote(footnote.groupValues[1], footnote.groupValues[2].trim())
             RULE.matches(line) -> addBlock(MarkdownBlock.Rule)
             else -> {
                 val block = lineBlock(line)
@@ -164,6 +206,19 @@ private class BlockParser {
     private fun closeCode(lines: List<String>) {
         blocks += MarkdownBlock.Code(lines.joinToString("\n"))
         code = null
+    }
+
+    /** Pipe rows become a table only under a `|---|` separator; otherwise they were ordinary text. */
+    private fun flushTable() {
+        if (table.isEmpty()) return
+        if (table.size >= 2 && TABLE_SEPARATOR.matches(table[1])) {
+            val header = cellsOf(table[0])
+            val rows = table.drop(2).map { row -> cellsOf(row).let { it + List(header.size) { "" } }.take(header.size) }
+            blocks += MarkdownBlock.Table(header, rows)
+        } else {
+            table.forEach { paragraph += it.trim() }
+        }
+        table.clear()
     }
 
     private fun addBlock(block: MarkdownBlock) {

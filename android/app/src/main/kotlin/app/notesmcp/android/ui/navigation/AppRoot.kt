@@ -50,11 +50,13 @@ import app.notesmcp.android.di.searchScreenFactory
 import app.notesmcp.android.di.settingsFactory
 import app.notesmcp.android.di.tasksFactory
 import app.notesmcp.android.di.todayFactory
+import app.notesmcp.android.domain.format.WikiLinks
 import app.notesmcp.android.domain.model.Account
 import app.notesmcp.android.domain.model.InboxContent
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.JumpTarget
 import app.notesmcp.android.domain.model.NavCounts
+import app.notesmcp.android.domain.model.NoteSummary
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.SourceSummary
 import app.notesmcp.android.domain.search.RecentSearches
@@ -65,6 +67,7 @@ import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.LocalRecentProjects
 import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.LocalSwipeConfig
+import app.notesmcp.android.ui.common.LocalWikiLinks
 import app.notesmcp.android.ui.common.RecentProjects
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SwipeConfig
@@ -154,7 +157,7 @@ private fun Shell(
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.TODAY) }
     var stackText by rememberSaveable { mutableStateOf("") }
-    var pendingTagFilter by remember { mutableStateOf<String?>(null) }
+    var pendingText by remember { mutableStateOf<String?>(null) }
     var quickAddOpen by rememberSaveable { mutableStateOf(false) }
     var quickAddSession by rememberSaveable { mutableStateOf(0) }
     var addedOffline by remember { mutableStateOf<Boolean?>(null) }
@@ -214,7 +217,7 @@ private fun Shell(
         is JumpTarget.Item -> open(DetailRoute.Item(target.id))
         is JumpTarget.Project -> open(DetailRoute.Project(target.id))
         is JumpTarget.Tag -> {
-            pendingTagFilter = "#${target.name}"
+            pendingText = "#${target.name}"
             select(Destination.TASKS)
         }
         is JumpTarget.Screen -> PATH_TO_DESTINATION[target.path]?.let(::select) ?: Unit
@@ -231,6 +234,7 @@ private fun Shell(
     }
 
     val openQuickAdd: (() -> Unit)? = if (account.canWrite && !quickAddOpen) ({ quickAddOpen = true }) else null
+    val savedNotes = rememberNotes(container)
     val recentProjects by container.settings.recentProjects.collectAsStateWithLifecycle()
     val swipeStart by container.settings.swipeStart.collectAsStateWithLifecycle()
     val swipeEnd by container.settings.swipeEnd.collectAsStateWithLifecycle()
@@ -240,6 +244,13 @@ private fun Shell(
         LocalServerZone provides ServerDay.zoneOf(account.serverTimezone),
         LocalSwipeConfig provides SwipeConfig(swipeStart, swipeEnd),
         LocalSourceCount provides enabledSourceCount(sources?.value),
+        // [[Title]] opens the saved note of that title; a title not on the phone becomes a search for it.
+        LocalWikiLinks provides { title ->
+            WikiLinks.resolve(title, savedNotes)?.let { open(DetailRoute.Item(it)) } ?: run {
+                pendingText = title
+                select(Destination.SEARCH)
+            }
+        },
         LocalRecentProjects provides RecentProjects(recentProjects) { id ->
             container.settings.setRecentProjects(RecentSearches.add(container.settings.recentProjects.value, id))
         }
@@ -281,8 +292,8 @@ private fun Shell(
                         account = account,
                         scope = scope,
                         destination = destination,
-                        tagFilter = pendingTagFilter,
-                        onTagFilterApplied = { pendingTagFilter = null },
+                        pendingText = pendingText,
+                        onPendingTextApplied = { pendingText = null },
                         onOpen = ::open,
                         onJump = ::jump
                     )
@@ -325,6 +336,13 @@ private fun QuickAdd(
 private const val MAX_SHARED_TEXT = 2000
 
 /** The saved project list, for paths and pickers on pages that show one project or item. */
+@Composable
+private fun rememberNotes(container: AppContainer): List<NoteSummary> {
+    val resource = remember(container) { container.readRepository.notes() }
+    val saved by resource.observe().collectAsStateWithLifecycle(initialValue = null)
+    return saved?.value.orEmpty()
+}
+
 @Composable
 private fun rememberProjects(container: AppContainer): List<ProjectSummary> {
     val resource = remember(container) { container.readRepository.projects() }
@@ -431,8 +449,9 @@ private fun TopLevelScreen(
     account: Account,
     scope: String,
     destination: Destination,
-    tagFilter: String?,
-    onTagFilterApplied: () -> Unit,
+    /** Text handed to the screen being opened: a tag filter for Tasks, a query for Search. */
+    pendingText: String?,
+    onPendingTextApplied: () -> Unit,
     onOpen: (DetailRoute) -> Unit,
     onJump: (JumpTarget) -> Unit
 ) {
@@ -461,8 +480,8 @@ private fun TopLevelScreen(
                 batch = viewModel(key = "batch:$scope", factory = container.batchActionsFactory()),
                 clock = { container.serverClock() },
                 onOpenItem = openItem,
-                initialFilter = tagFilter,
-                onFilterApplied = onTagFilterApplied
+                initialFilter = pendingText,
+                onFilterApplied = onPendingTextApplied
             )
         }
         Destination.SETTINGS -> {
@@ -475,6 +494,10 @@ private fun TopLevelScreen(
         }
         Destination.SEARCH -> {
             val vm: SearchViewModel = viewModel(key = "search:$scope", factory = container.searchScreenFactory())
+            LaunchedEffect(pendingText) {
+                pendingText?.let(vm::onTextChanged)
+                onPendingTextApplied()
+            }
             SearchRoute(vm, onJump)
         }
         Destination.NOTES -> NotesRoute(

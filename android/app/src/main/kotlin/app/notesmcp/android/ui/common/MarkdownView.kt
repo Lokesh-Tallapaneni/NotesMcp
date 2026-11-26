@@ -1,15 +1,18 @@
 package app.notesmcp.android.ui.common
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -25,9 +28,11 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.em
 import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.format.MarkdownBlock
 import app.notesmcp.android.domain.format.MarkdownSpan
@@ -51,34 +56,42 @@ fun isSafeLink(url: String): Boolean = SAFE_LINK.containsMatchIn(url)
 private fun inline(text: String): AnnotatedString {
     val colors = AppTheme.colors
     val mono = AppTheme.type.mono.fontFamily
+    val wiki = LocalWikiLinks.current
     return buildAnnotatedString {
-        Markdown.spans(text).forEach { span -> appendSpan(span, colors.selected, mono, colors.ink) }
+        Markdown.spans(text).forEach { span -> appendSpan(span, InlineLook(colors.selected, mono, colors.ink), wiki) }
     }
 }
 
-private fun AnnotatedString.Builder.appendSpan(
-    span: MarkdownSpan,
-    codeBackground: Color,
-    mono: FontFamily?,
-    ink: Color
-) {
-    val style = SpanStyle(
-        fontWeight = if (span.bold) FontWeight.SemiBold else null,
-        fontStyle = if (span.italic) FontStyle.Italic else null,
-        fontFamily = if (span.code) mono else null,
-        background = if (span.code) codeBackground else Color.Unspecified
-    )
+private class InlineLook(val codeBackground: Color, val mono: FontFamily?, val ink: Color)
+
+private fun InlineLook.styleOf(span: MarkdownSpan) = SpanStyle(
+    fontWeight = if (span.bold) FontWeight.SemiBold else null,
+    fontStyle = if (span.italic) FontStyle.Italic else null,
+    fontFamily = if (span.code) mono else null,
+    background = if (span.code) codeBackground else Color.Unspecified
+)
+
+private fun AnnotatedString.Builder.appendSpan(span: MarkdownSpan, look: InlineLook, wiki: ((String) -> Unit)?) {
+    val style = look.styleOf(span)
+    val linkStyle = TextLinkStyles(SpanStyle(color = look.ink, textDecoration = TextDecoration.Underline))
+    val target = span.wiki
     val link = span.link
-    if (link != null && isSafeLink(link)) {
-        withLink(
-            LinkAnnotation.Url(link, TextLinkStyles(SpanStyle(color = ink, textDecoration = TextDecoration.Underline)))
-        ) {
+    when {
+        // A wiki link opens the note in the app; it never becomes a URL.
+        target != null && wiki != null ->
+            withLink(LinkAnnotation.Clickable("wiki", linkStyle) { wiki(target) }) { append(span.text) }
+        target != null -> append(span.text)
+        span.note != null -> withStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = NOTE_SIZE)) {
+            append(span.note)
+        }
+        link != null && isSafeLink(link) -> withLink(LinkAnnotation.Url(link, linkStyle)) {
             withStyle(style) { append(span.text) }
         }
-    } else {
-        withStyle(style) { append(if (link != null) "${span.text} ($link)" else span.text) }
+        else -> withStyle(style) { append(if (link != null) "${span.text} ($link)" else span.text) }
     }
 }
+
+private val NOTE_SIZE = 0.75.em
 
 /** A note body drawn natively from its Markdown. Lists, quotes, code and emphasis; raw HTML stays text. */
 @Composable
@@ -163,5 +176,57 @@ private fun BlockView(block: MarkdownBlock, checklist: Checklist?) {
             BasicText(block.text, style = AppTheme.type.mono.copy(color = colors.ink))
         }
         MarkdownBlock.Rule -> Box(Modifier.fillMaxWidth().height(Sizes.hairline).background(colors.line))
+        is MarkdownBlock.Table -> TableView(block)
+        is MarkdownBlock.Footnotes -> FootnotesView(block)
+    }
+}
+
+/** A grid that scrolls sideways; one line per cell keeps the rows aligned, long cells end with an ellipsis. */
+@Composable
+private fun TableView(table: MarkdownBlock.Table) {
+    val colors = AppTheme.colors
+    Row(
+        Modifier.fillMaxWidth().clip(Radii.control).border(Sizes.hairline, colors.line, Radii.control)
+            .horizontalScroll(rememberScrollState())
+    ) {
+        table.header.indices.forEach { column ->
+            Column(Modifier.width(IntrinsicSize.Max)) {
+                TableCell(table.header[column], header = true)
+                table.rows.forEach { row -> TableCell(row[column], header = false) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableCell(text: String, header: Boolean) {
+    val colors = AppTheme.colors
+    AppRichText(
+        inline(text),
+        modifier = Modifier.fillMaxWidth().widthIn(max = Sizes.tableCellMax)
+            .background(if (header) colors.selected else Color.Transparent)
+            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+        style = if (header) AppTheme.type.bodyStrong else AppTheme.type.reading,
+        maxLines = 1
+    )
+}
+
+/** Footnotes under a rule at the end of the body, numbered by their own labels. */
+@Composable
+private fun FootnotesView(block: MarkdownBlock.Footnotes) {
+    val colors = AppTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Box(Modifier.fillMaxWidth().height(Sizes.hairline).background(colors.line))
+        block.notes.forEach { note ->
+            Row {
+                AppText(
+                    note.id,
+                    modifier = Modifier.width(Spacing.xl),
+                    style = AppTheme.type.secondary,
+                    color = colors.ink3
+                )
+                AppRichText(inline(note.text), style = AppTheme.type.secondary, color = colors.ink2)
+            }
+        }
     }
 }

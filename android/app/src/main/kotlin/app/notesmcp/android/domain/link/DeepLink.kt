@@ -33,8 +33,11 @@ sealed interface DeepLink {
 
         fun goUri(screen: String): String = "$SCHEME://go/$screen"
 
-        /** The screens a link may open; anything else is refused. */
-        val SCREENS = setOf("today", "inbox", "search", "upcoming", "tasks", "notes")
+        /** The screens a link may open, all read-only views; Settings and Sources (changes, sign-out) are refused. */
+        val SCREENS = setOf(
+            "today", "inbox", "search", "upcoming", "tasks", "notes",
+            "projects", "tags", "archive", "activity", "insights", "tree", "map"
+        )
 
         fun parse(text: String?): DeepLink? {
             val uri = text?.takeIf { it.isNotBlank() && it.length <= MAX_LINK }?.let(::uriOrNull)
