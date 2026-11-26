@@ -26,7 +26,26 @@ data class NoteSummary(
     val tags: List<String> = emptyList()
 )
 
-data class ChangeInfo(val op: String, val actor: String, val at: String)
+/** Who made a change: a person (shown as "You"), an agent (by its key's label) or the server itself. */
+enum class ActorKind {
+    PERSON,
+    AGENT,
+    SYSTEM,
+
+    /** An older server did not say. */
+    UNKNOWN;
+
+    companion object {
+        fun parse(wire: String?): ActorKind = when (wire) {
+            "person" -> PERSON
+            "agent" -> AGENT
+            "system" -> SYSTEM
+            else -> UNKNOWN
+        }
+    }
+}
+
+data class ChangeInfo(val op: String, val actor: String, val at: String, val kind: ActorKind = ActorKind.UNKNOWN)
 
 /** A file attached to an item. */
 data class ItemAttachment(val id: String, val name: String, val sizeBytes: Long, val mimeType: String = "")
@@ -150,7 +169,8 @@ data class ChangeEntry(
     val isAgent: Boolean,
     val review: String?,
     val refused: Boolean,
-    val needed: String?
+    val needed: String?,
+    val kind: ActorKind = ActorKind.UNKNOWN
 )
 
 data class Inbox(val count: Int, val changes: List<ChangeEntry>)

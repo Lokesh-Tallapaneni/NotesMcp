@@ -127,7 +127,8 @@ fun ChangeRow(
             RowContent(
                 title = entry.itemTitle,
                 status = ItemStatus.NOTE,
-                meta = listOf(sentences.first(), entry.actor, shortDate(entry.at)).filter { it.isNotBlank() },
+                meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), shortDate(entry.at))
+                    .filter { it.isNotBlank() },
                 source = entry.source
             ),
             onClick

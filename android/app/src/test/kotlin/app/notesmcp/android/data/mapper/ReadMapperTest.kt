@@ -20,6 +20,7 @@ import app.notesmcp.android.data.remote.dto.StatsDto
 import app.notesmcp.android.data.remote.dto.TasksByProjectDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.format.Markdown
+import app.notesmcp.android.domain.model.ActorKind
 import app.notesmcp.android.domain.model.DayCount
 import app.notesmcp.android.domain.model.KeyScope
 import app.notesmcp.android.domain.model.Priority
@@ -262,5 +263,22 @@ class ReadMapperTest {
         val counts = TasksByProjectDto(mapOf("p1" to ProjectTaskFiguresDto(open = 7)))
         assertEquals(listOf(7, 0), ProjectsWithCountsDto(list, counts).toSummaries().map { it.openTasks })
         assertEquals(listOf(null, null), ProjectsWithCountsDto(list).toSummaries().map { it.openTasks })
+    }
+
+    @Test
+    fun `the review list keeps agent changes only and every change says who made it`() {
+        val inbox = ApiClient.defaultJson.decodeFromString(
+            InboxDto.serializer(),
+            """{"count":1,"changes":[""" +
+                """{"id":1,"item_id":"i","op":"update","actor":"bot","actor_kind":"agent","actor_label":"Planner"},""" +
+                """{"id":2,"item_id":"i","op":"update","actor":"phone","actor_kind":"person"},""" +
+                """{"id":3,"item_id":"i","op":"update","actor":"system","actor_kind":"system"},""" +
+                """{"id":4,"item_id":"i","op":"update","actor":"old"}]}"""
+        ).toInbox()
+        assertEquals(listOf(1L, 4L), inbox.changes.map { it.id })
+        assertEquals("Planner", inbox.changes.first().actor)
+        assertEquals(ActorKind.AGENT, inbox.changes.first().kind)
+        assertEquals(ActorKind.UNKNOWN, inbox.changes.last().kind)
+        assertEquals(1, inbox.count)
     }
 }

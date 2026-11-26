@@ -62,7 +62,14 @@ data class RelationshipsDto(
 )
 
 @Serializable
-data class ChangeDto(val op: String, val actor: String = "", val at: String = "")
+data class ChangeDto(
+    val op: String,
+    val actor: String = "",
+    val at: String = "",
+    /** `person`, `agent` or `system` (round 4); null from older servers. */
+    @SerialName("actor_kind") val actorKind: String? = null,
+    @SerialName("actor_label") val actorLabel: String? = null
+)
 
 @Serializable
 data class HistoryDto(val changes: List<ChangeDto> = emptyList())
@@ -121,7 +128,10 @@ data class ChangeEventDto(
     val op: String,
     val actor: String = "",
     val at: String = "",
-    val diff: JsonObject? = null
+    val diff: JsonObject? = null,
+    /** `person`, `agent` or `system` (round 4); null from older servers. */
+    @SerialName("actor_kind") val actorKind: String? = null,
+    @SerialName("actor_label") val actorLabel: String? = null
 )
 
 @Serializable
@@ -137,6 +147,9 @@ data class ActivityEventDto(
     val actor: String = "",
     val at: String = "",
     @SerialName("is_agent") val isAgent: Boolean = false,
+    /** `person`, `agent` or `system` (round 4); null from older servers. */
+    @SerialName("actor_kind") val actorKind: String? = null,
+    @SerialName("actor_label") val actorLabel: String? = null,
     val diff: JsonObject? = null,
     val review: String? = null,
     val refused: Boolean = false,

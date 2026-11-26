@@ -211,6 +211,8 @@
     <string name="item_task">Task</string>
     <string name="item_archived">Archived</string>
     <string name="item_details">Details</string>
+    <string name="actor_you">You</string>
+    <string name="actor_system">NotesMCP</string>
     <string name="item_assignee">Assignee</string>
     <string name="item_assignee_nobody">Nobody</string>
     <string name="item_assignee_change">Change assignee</string>

@@ -24,6 +24,7 @@ import app.notesmcp.android.ui.common.Checklist
 import app.notesmcp.android.ui.common.Guarded
 import app.notesmcp.android.ui.common.MutedText
 import app.notesmcp.android.ui.common.SectionHeader
+import app.notesmcp.android.ui.common.actorName
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.designsystem.components.AppButton
@@ -83,7 +84,7 @@ fun LazyListScope.historySection(history: List<ChangeInfo>) {
     items(history.take(HISTORY_SHOWN).size, key = { "history-$it" }, contentType = { "history" }) { index ->
         val change = history[index]
         AppText(
-            "${opLabel(change.op)} · ${change.actor} · ${dateTime(change.at)}",
+            "${opLabel(change.op)} · ${actorName(change.actor, change.kind)} · ${dateTime(change.at)}",
             Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs),
             style = AppTheme.type.caption,
             color = AppTheme.colors.ink2

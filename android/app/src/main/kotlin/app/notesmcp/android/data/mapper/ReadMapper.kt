@@ -23,6 +23,7 @@ import app.notesmcp.android.data.remote.dto.TagDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
 import app.notesmcp.android.data.remote.dto.TodayExtrasDto
 import app.notesmcp.android.domain.format.Markdown
+import app.notesmcp.android.domain.model.ActorKind
 import app.notesmcp.android.domain.model.AgentKey
 import app.notesmcp.android.domain.model.AgentRule
 import app.notesmcp.android.domain.model.AgentsOverview
@@ -204,13 +205,14 @@ fun ChangeEventDto.toEntry() = ChangeEntry(
     itemTitle = Markdown.plainTitle(itemTitle),
     source = source,
     op = op,
-    actor = actor,
+    actor = actorLabel ?: actor,
     at = at,
     diff = diff.toDiffLines(),
     isAgent = true,
     review = null,
     refused = false,
-    needed = null
+    needed = null,
+    kind = ActorKind.parse(actorKind)
 )
 
 fun ActivityEventDto.toEntry() = ChangeEntry(
@@ -219,16 +221,24 @@ fun ActivityEventDto.toEntry() = ChangeEntry(
     itemTitle = Markdown.plainTitle(itemTitle),
     source = source,
     op = op,
-    actor = actor,
+    actor = actorLabel ?: actor,
     at = at,
     diff = diff.toDiffLines(),
-    isAgent = isAgent,
+    isAgent = isAgent || actorKind == "agent",
     review = review,
     refused = refused,
-    needed = needed
+    needed = needed,
+    kind = ActorKind.parse(actorKind)
 )
 
-fun InboxDto.toInbox() = Inbox(count, changes.map { it.toEntry() })
+/**
+ * The review list holds agent changes only; the server filters (round 4), and entries an older server marks as a
+ * person's or the system's own are dropped here too. Its count stays the server's.
+ */
+fun InboxDto.toInbox() = Inbox(
+    count,
+    changes.map { it.toEntry() }.filter { it.kind != ActorKind.PERSON && it.kind != ActorKind.SYSTEM }
+)
 
 fun AgentKeysDto.toKeys(): List<AgentKey> = keys.map {
     AgentKey(
@@ -302,7 +312,8 @@ fun SavedViewsDto.toViews(): List<SavedView> = views.map { view ->
 fun CommentsDto.toComments(): List<ItemComment> =
     comments.map { ItemComment(it.author.ifBlank { it.actor }, it.body, it.createdAt) }
 
-fun HistoryDto.toChanges(): List<ChangeInfo> = changes.map { ChangeInfo(it.op, it.actor, it.at) }
+fun HistoryDto.toChanges(): List<ChangeInfo> =
+    changes.map { ChangeInfo(it.op, it.actorLabel ?: it.actor, it.at, ActorKind.parse(it.actorKind)) }
 
 fun AttachmentsDto.toAttachments(): List<ItemAttachment> =
     attachments.map { ItemAttachment(it.id, it.fileName, it.sizeBytes, it.mimeType) }
