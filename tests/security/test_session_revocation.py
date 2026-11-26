@@ -224,3 +224,44 @@ def test_n2_a_cookie_issued_before_the_random_part_existed_still_verifies() -> N
 
 def test_n2_two_sign_ins_in_the_same_second_get_different_cookies() -> None:
     assert issue(master_key="k") != issue(master_key="k")
+
+
+def _signed_out_rows(remote: TestClient) -> int:
+    async def count() -> int:
+        async with (
+            remote.app.state.service.cache.connect() as conn,
+            conn.execute(
+                "SELECT COUNT(*) FROM app_settings WHERE key LIKE 'signed_out_session:%'"
+            ) as cur,
+        ):
+            return int((await cur.fetchone())[0])
+
+    return asyncio.run(count())
+
+
+def test_n2_a_forged_cookie_posted_to_sign_out_stores_nothing(remote: TestClient) -> None:
+    import base64
+
+    before = _signed_out_rows(remote)
+    for i in range(5):
+        forged = base64.urlsafe_b64encode(f"r99999999{i:02d}~abc".encode() + b".AAAA").decode()
+        remote.cookies.clear()
+        r = remote.post("/settings/logout", headers=_with_cookie(forged), follow_redirects=False)
+        assert r.status_code == 303
+    assert _signed_out_rows(remote) == before
+
+
+def test_n2_a_cookie_signed_with_another_key_stores_nothing(remote: TestClient) -> None:
+    stranger = issue(master_key="not-the-servers-key")
+    before = _signed_out_rows(remote)
+    remote.cookies.clear()
+    remote.post("/settings/logout", headers=_with_cookie(stranger), follow_redirects=False)
+    assert _signed_out_rows(remote) == before
+
+
+def test_n2_signing_out_twice_with_the_same_cookie_stores_one_row(remote: TestClient) -> None:
+    copied = _sign_in(remote)
+    before = _signed_out_rows(remote)
+    remote.post("/settings/logout", headers=_with_cookie(copied), follow_redirects=False)
+    remote.post("/settings/logout", headers=_with_cookie(copied), follow_redirects=False)
+    assert _signed_out_rows(remote) == before + 1
