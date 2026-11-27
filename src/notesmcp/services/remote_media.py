@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
+import re
 import socket
 from typing import Final
 from urllib.parse import urljoin, urlsplit
@@ -28,6 +29,7 @@ MAX_REDIRECTS: Final[int] = 3
 MAX_URL_LEN: Final[int] = 2000
 _TIMEOUT: Final = httpx.Timeout(5.0, read=8.0)
 _USER_AGENT: Final[str] = "NotesMCP-image-preview"
+_BAD_HOST_CHARS: Final = re.compile(r"[\s\x00-\x1f\x7f/\\@]")
 
 
 def _public(address: str) -> bool:
@@ -57,6 +59,8 @@ def _checked(url: str) -> tuple[httpx.URL, str, int]:
         raise ValidationError(field="url", reason="must be an http or https address")
     if parts.username or parts.password:
         raise ValidationError(field="url", reason="must not contain credentials")
+    if _BAD_HOST_CHARS.search(parts.hostname):
+        raise ValidationError(field="url", reason="not a valid web address")
     port = parts.port or (443 if parts.scheme == "https" else 80)
     return httpx.URL(url), parts.hostname, port
 
@@ -65,6 +69,16 @@ async def fetch_image(
     url: str, *, transport: httpx.AsyncBaseTransport | None = None
 ) -> tuple[bytes, str]:
     """The image at ``url`` and its content type; raises if it is unsafe, large or not an image."""
+    try:
+        return await _fetch(url, transport)
+    except httpx.InvalidURL as exc:
+        raise ValidationError(field="url", reason="not a valid web address") from exc
+    except httpx.HTTPError as exc:
+        logger.info("remote image not fetched", extra={"error": type(exc).__name__})
+        raise NotFoundError("the image host could not be reached") from exc
+
+
+async def _fetch(url: str, transport: httpx.AsyncBaseTransport | None) -> tuple[bytes, str]:
     current = url
     headers = {"User-Agent": _USER_AGENT, "Accept": "image/png,image/jpeg,image/gif,image/webp"}
     async with httpx.AsyncClient(
