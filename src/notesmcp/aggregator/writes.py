@@ -340,6 +340,8 @@ class WritesCollaborator:
         self._locks = locks
         self._sync = sync
         self._idempotency_ttl = idempotency_ttl
+        # Checking a project name and writing it must not interleave with another such pair.
+        self._project_names = asyncio.Lock()
         self._review_lock = asyncio.Lock()
 
     # --- row-write helpers ---------------------------------------------
@@ -1484,6 +1486,10 @@ class WritesCollaborator:
         )
 
     async def _create_project(self, name: str, parent_id: ProjectId | None) -> Project:
+        async with self._project_names:
+            return await self._create_project_locked(name, parent_id)
+
+    async def _create_project_locked(self, name: str, parent_id: ProjectId | None) -> Project:
         name = validate_project_name(name)
         if parent_id is not None:
             parent = await self._cache.get_project_row(str(parent_id))
@@ -1511,6 +1517,10 @@ class WritesCollaborator:
         return row_to_project(row)
 
     async def rename_project(self, project_id: ProjectId, name: str) -> Project:
+        async with self._project_names:
+            return await self._rename_project_locked(project_id, name)
+
+    async def _rename_project_locked(self, project_id: ProjectId, name: str) -> Project:
         name = validate_project_name(name)
         row = await self._require_local_project(str(project_id))
         await self._require_free_name(
@@ -1552,6 +1562,12 @@ class WritesCollaborator:
             cursor = str(row["parent_id"]) if row["parent_id"] else None
 
     async def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
+        async with self._project_names:
+            return await self._move_project_locked(project_id, new_parent_id)
+
+    async def _move_project_locked(
+        self, project_id: ProjectId, new_parent_id: ProjectId | None
+    ) -> Project:
         row = await self._require_local_project(str(project_id))
         if new_parent_id is not None:
             await self._require_acyclic_parent(str(project_id), str(new_parent_id))
@@ -1606,6 +1622,10 @@ class WritesCollaborator:
 
         Under an archived or missing parent it comes back at the top level; the flag says so.
         """
+        async with self._project_names:
+            return await self._unarchive_project_locked(project_id)
+
+    async def _unarchive_project_locked(self, project_id: ProjectId) -> tuple[Project, bool]:
         row = await self._require_local_project(str(project_id))
         if not row["archived"]:
             return row_to_project(row), False
