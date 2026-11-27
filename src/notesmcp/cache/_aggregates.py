@@ -33,6 +33,16 @@ async def register_time_functions(conn: aiosqlite.Connection) -> None:
     await conn.create_function("local_strftime", 3, _local_strftime, deterministic=True)
 
 
+def _unicode_lower(value: str | None) -> str | None:
+    """SQL ``ulower(text)``: lower-cased in every script (SQLite's ``lower`` is ASCII only)."""
+    return None if value is None else value.lower()
+
+
+async def register_text_functions(conn: aiosqlite.Connection) -> None:
+    """Make ``ulower`` available to queries on ``conn``."""
+    await conn.create_function("ulower", 1, _unicode_lower, deterministic=True)
+
+
 class AggregatesMixin:
     """Exact counts, tallies and group-by summaries computed in SQL."""
 

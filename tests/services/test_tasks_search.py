@@ -98,3 +98,41 @@ async def test_search_stays_fast_over_thousands_of_tasks(agg: AggregatorService)
         times.append(time.perf_counter() - start)
     assert page["total"] == 111
     assert sorted(times)[2] < 0.5  # p50 budget for 3,000 tasks (about 60 ms here)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("über", ["Über-Review"]),
+        ("ÜBER", ["Über-Review"]),
+        ("ärger", ["Ärger mit dem Ofen"]),
+        ("ÄRGER", ["Ärger mit dem Ofen"]),
+        ("ołówek", ["Ołówek kupić"]),
+        ("ЗАДАЧА", ["Задача на завтра"]),
+        ("uber", []),
+    ],
+)
+async def test_search_ignores_case_in_every_script(
+    agg: AggregatorService, query: str, expected: list[str]
+) -> None:
+    for title in (
+        "Über-Review",
+        "Ärger mit dem Ofen",
+        "Ołówek kupić",
+        "Задача на завтра",
+        "Plain Review",
+    ):
+        await agg.add_item(title=title, is_task=True)
+    assert await _titles(agg, query) == expected
+
+
+async def test_search_by_a_non_ascii_project_tag_and_assignee(agg: AggregatorService) -> None:
+    project = await agg.create_project("Ünal Projekt")
+    await agg.add_item(title="in the project", is_task=True, project_id=project.id)
+    tagged = await agg.add_item(title="tagged", is_task=True)
+    await agg.add_tags(tagged.id, ["Écrire"])
+    owned = await agg.add_item(title="owned", is_task=True)
+    await agg.set_assignee(owned.id, "Özge Yilmaz")
+    assert await _titles(agg, "ünal") == ["in the project"]
+    assert await _titles(agg, "écrire") == ["tagged"]
+    assert await _titles(agg, "özge") == ["owned"]
