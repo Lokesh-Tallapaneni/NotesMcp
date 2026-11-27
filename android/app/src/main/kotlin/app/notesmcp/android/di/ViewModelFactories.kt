@@ -7,11 +7,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.notesmcp.android.core.connectivity.ConnectionState
 import app.notesmcp.android.core.lock.BiometricGate
 import app.notesmcp.android.data.repository.Resource
+import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.time.ServerDay
 import app.notesmcp.android.ui.common.ResourceViewModel
+import app.notesmcp.android.ui.feature.attachment.AttachmentViewModel
 import app.notesmcp.android.ui.feature.connect.ConnectViewModel
 import app.notesmcp.android.ui.feature.inbox.InboxActionsViewModel
 import app.notesmcp.android.ui.feature.item.ItemActionsViewModel
+import app.notesmcp.android.ui.feature.map.TreeViewModel
 import app.notesmcp.android.ui.feature.projects.CatalogActionsViewModel
 import app.notesmcp.android.ui.feature.queue.QueueViewModel
 import app.notesmcp.android.ui.feature.quickadd.QuickAddViewModel
@@ -35,9 +38,14 @@ fun AppContainer.todayFactory(): ViewModelProvider.Factory = viewModelFactory {
 
 fun AppContainer.tasksFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer {
-        TasksViewModel(taskRepository, syncScheduler, clock, serverTimezone = {
-            sessionRepository.account.value?.serverTimezone
-        }, savedState = createSavedStateHandle())
+        TasksViewModel(
+            taskRepository,
+            syncScheduler,
+            clock,
+            serverTimezone = { sessionRepository.account.value?.serverTimezone },
+            savedState = createSavedStateHandle(),
+            myName = people.me().observe().map { it?.value.orEmpty() }
+        )
     }
 }
 
@@ -66,6 +74,16 @@ fun AppContainer.searchFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { SearchViewModel(searchRepository) }
 }
 
+/** Search as a screen: it also keeps recent searches on this phone. */
+fun AppContainer.searchScreenFactory(): ViewModelProvider.Factory = viewModelFactory {
+    initializer { SearchViewModel(searchRepository, settings.recentSearches, settings::setRecentSearches) }
+}
+
+/** The viewer for one attachment: cached copy or download, previews read on the default dispatcher. */
+fun AppContainer.attachmentFactory(attachment: ItemAttachment): ViewModelProvider.Factory = viewModelFactory {
+    initializer { AttachmentViewModel(attachment, attachmentFiles::get, dispatchers.default) }
+}
+
 fun AppContainer.queueFactory(): ViewModelProvider.Factory = viewModelFactory {
     initializer { QueueViewModel(outboxRepository) }
 }
@@ -76,7 +94,8 @@ fun AppContainer.quickAddFactory(): ViewModelProvider.Factory = viewModelFactory
             outbox = outboxRepository,
             today = { ServerDay.today(clock.now(), sessionRepository.account.value?.serverTimezone) },
             zone = { ZoneId.systemDefault() },
-            savedState = createSavedStateHandle()
+            savedState = createSavedStateHandle(),
+            online = connectivity.state.map { it == ConnectionState.ONLINE }
         )
     }
 }
@@ -137,4 +156,9 @@ fun AppContainer.localSettingsFactory(context: android.content.Context): ViewMod
             canAuthenticate = { BiometricGate.canAuthenticate(context) }
         )
     }
+}
+
+/** The Tree a level at a time, from `/tree`. */
+fun AppContainer.treeFactory(): ViewModelProvider.Factory = viewModelFactory {
+    initializer { TreeViewModel(trees) }
 }

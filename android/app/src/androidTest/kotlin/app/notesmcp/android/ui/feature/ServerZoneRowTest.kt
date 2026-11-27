@@ -36,7 +36,11 @@ class ServerZoneRowTest {
 
     private fun metaIn(zone: ZoneId?): List<String> {
         var meta = emptyList<String>()
-        rule.setContent { CompositionLocalProvider(LocalServerZone provides zone) { meta = task.toRowContent().meta } }
+        rule.setContent {
+            CompositionLocalProvider(LocalServerZone provides zone) {
+                meta = task.toRowContent().let { listOfNotNull(it.due) + it.meta }
+            }
+        }
         rule.waitForIdle()
         return meta
     }

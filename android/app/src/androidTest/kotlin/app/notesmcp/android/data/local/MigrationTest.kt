@@ -5,6 +5,7 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,6 +61,24 @@ class MigrationTest {
                 it.moveToFirst()
                 assertEquals("Kept", it.getString(0))
                 assertEquals(0, it.getInt(1))
+            }
+        }
+    }
+
+    @Test
+    fun migratingFromFourToFiveKeepsItemsAndLeavesNobodyAssigned() {
+        helper.createDatabase(TEST_DB, 4).use { db ->
+            db.execSQL(
+                "INSERT INTO items (id, title, isTask, done, source, updatedAt, pending, syncedAt, assignedToMe) " +
+                    "VALUES ('a', 'Kept', 1, 0, 'local', 'x', 0, 1, 1)"
+            )
+        }
+        helper.runMigrationsAndValidate(TEST_DB, 5, true, MIGRATION_4_5).use { db ->
+            db.query("SELECT title, assignedToMe, assignee FROM items WHERE id = 'a'").use {
+                it.moveToFirst()
+                assertEquals("Kept", it.getString(0))
+                assertEquals(1, it.getInt(1))
+                assertTrue(it.isNull(2))
             }
         }
     }

@@ -1,7 +1,14 @@
 package app.notesmcp.android.ui.feature
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,6 +59,25 @@ class ConnectScreenTest {
         show(ConnectUiState(address = "a", key = "b"))
         rule.onNodeWithText("Connect").performClick()
         assertEquals(listOf<ConnectUiEvent>(ConnectUiEvent.Submit), events)
+    }
+
+    @Test
+    fun theAddressFieldHasTheCursorOnArrival() {
+        show(ConnectUiState())
+        rule.onNode(hasSetTextAction() and hasContentDescription("Server address")).assertIsFocused()
+    }
+
+    @Test
+    fun theConnectButtonDoesNotMoveWhenTheChecklistAndErrorAppear() {
+        var state by mutableStateOf(ConnectUiState(address = "a", key = "b"))
+        rule.setContent {
+            AppTheme(dark = false, reduceMotion = true) { ConnectScreen(state, onEvent = { events += it }) }
+        }
+        val before = rule.onNodeWithText("Connect").getUnclippedBoundsInRoot().top
+        state = state.copy(steps = steps(StepStatus.DONE, StepStatus.FAILED), failure = ConnectFailure.KeyRejected)
+        rule.waitForIdle()
+        rule.onNodeWithText("Key accepted").assertIsDisplayed()
+        assertEquals(before, rule.onNodeWithText("Connect").getUnclippedBoundsInRoot().top)
     }
 
     @Test

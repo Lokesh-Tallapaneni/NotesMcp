@@ -232,6 +232,7 @@ class TodayResponse(BaseModel):
     due_today: list[ItemResponse]
     snoozed_waking_today: list[ItemResponse]
     recently_done: list[ItemResponse]
+    planned_today: list[ItemResponse] = []
     truncated: dict[str, bool]
     totals: dict[str, int] | None = None
 

@@ -50,6 +50,7 @@ private fun ItemAction.doneLabel(): Int = when (this) {
         R.string.notice_done_added
     is ItemAction.DeleteAttachment -> R.string.notice_done_removed
     is ItemAction.MoveToProject -> R.string.notice_done_saved
+    is ItemAction.SetAssignee -> if (name == null) R.string.notice_done_unassigned else R.string.notice_done_assigned
     is ItemAction.RemoveTag -> R.string.notice_done_removed
     is ItemAction.RemoveLink, is ItemAction.RemoveWaitsOn -> R.string.notice_done_removed
     is ItemAction.SetPriority, is ItemAction.SetRepeat, is ItemAction.SetPlan,

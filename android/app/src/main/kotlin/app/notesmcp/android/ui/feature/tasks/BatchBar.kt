@@ -1,8 +1,9 @@
 package app.notesmcp.android.ui.feature.tasks
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,17 +14,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.SnoozeChoice
 import app.notesmcp.android.domain.edit.SnoozeChoices
 import app.notesmcp.android.domain.edit.inverse
+import app.notesmcp.android.domain.format.dueDay
 import app.notesmcp.android.domain.model.Priority
+import app.notesmcp.android.ui.common.AssigneeDialog
 import app.notesmcp.android.ui.common.CompleteHaptic
 import app.notesmcp.android.ui.common.Guarded
+import app.notesmcp.android.ui.common.LocalServerZone
 import app.notesmcp.android.ui.common.buzzes
+import app.notesmcp.android.ui.common.dayText
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
@@ -48,9 +56,37 @@ fun ClearSelectionWhenRowsChange(key: Any?, onEvent: (BatchEvent) -> Unit) {
 }
 
 /** Which batch sheet is open; drawn by the screen, outside the scrolling list. */
-enum class BatchSheet { NONE, SNOOZE, PRIORITY }
+enum class BatchSheet { NONE, SNOOZE, PRIORITY, ASSIGN }
 
-/** Shown in place of the Tasks title while rows are selected: what is selected and what can be done to it. */
+/**
+ * The screen header while rows are selected: [header] keeps its place (drawn invisible, so the list does not move)
+ * and the selection bar is drawn over the same space.
+ */
+@Composable
+fun SelectionHeader(
+    state: BatchUiState,
+    onEvent: (BatchEvent) -> Unit,
+    onOpenSheet: (BatchSheet) -> Unit,
+    header: @Composable () -> Unit
+) {
+    Box(Modifier.fillMaxWidth()) {
+        val hidden = if (state.selecting) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier
+        Box(hidden) { header() }
+        // The bar takes the touches over the hidden header, so nothing under it can be tapped by accident.
+        if (state.selecting) {
+            BatchBar(
+                state,
+                onEvent,
+                onOpenSheet,
+                Modifier.matchParentSize().pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent() }
+                }
+            )
+        }
+    }
+}
+
+/** What is selected and what can be done to it, on one line so it fits over the header it replaces. */
 @Composable
 fun BatchBar(
     state: BatchUiState,
@@ -62,13 +98,18 @@ fun BatchBar(
     val queueAvailable = state.canWrite && !state.busy
     val explain = { onEvent(BatchEvent.TappedUnavailable) }
     val run = { action: ItemAction -> onEvent(BatchEvent.RunOnSelection(action)) }
-    Column(modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
+    Row(
+        modifier.fillMaxWidth().background(AppTheme.colors.bg).padding(horizontal = Spacing.lg),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         AppText(
             pluralStringResource(R.plurals.batch_selected, state.selected.size, state.selected.size),
-            style = AppTheme.type.bodyStrong
+            style = AppTheme.type.bodyStrong,
+            maxLines = 1
         )
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = Spacing.sm),
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -92,6 +133,11 @@ fun BatchBar(
             Guarded(available, explain) {
                 AppButton(stringResource(R.string.batch_priority), {
                     onOpenSheet(BatchSheet.PRIORITY)
+                }, enabled = available)
+            }
+            Guarded(available, explain) {
+                AppButton(stringResource(R.string.batch_assign), {
+                    onOpenSheet(BatchSheet.ASSIGN)
                 }, enabled = available)
             }
             AppButton(
@@ -122,6 +168,9 @@ fun BatchSheets(sheet: BatchSheet, clock: ClockContext, close: () -> Unit, onEve
             )
         }
     }
+    if (sheet == BatchSheet.ASSIGN) {
+        AssigneeDialog(stringResource(R.string.batch_assign_title), null, { run(ItemAction.SetAssignee(it)) }, close)
+    }
     BottomSheet(visible = sheet == BatchSheet.PRIORITY, onDismiss = close) {
         AppText(stringResource(R.string.batch_priority), style = AppTheme.type.dialogTitle)
         Priority.entries.forEach { level ->
@@ -145,12 +194,7 @@ fun BatchToast(notice: BatchNotice?, onEvent: (BatchEvent) -> Unit, modifier: Mo
     )
     val text = when (notice) {
         null -> ""
-        is BatchNotice.Done ->
-            if (notice.queued) {
-                pluralStringResource(R.plurals.batch_queued, notice.count, notice.count)
-            } else {
-                pluralStringResource(R.plurals.batch_done, notice.count, notice.count)
-            }
+        is BatchNotice.Done -> doneText(notice)
         is BatchNotice.Partial ->
             stringResource(R.string.batch_partial, notice.done, notice.failed, notice.firstError.message())
         is BatchNotice.Failed -> notice.error.message()
@@ -165,6 +209,26 @@ fun BatchToast(notice: BatchNotice?, onEvent: (BatchEvent) -> Unit, modifier: Mo
         onDismiss = { id -> onEvent(BatchEvent.DismissNotice(id)) },
         modifier = modifier
     )
+}
+
+/** One named item says what happened to it ("Completed: Call Sam"); several are counted. */
+@Composable
+private fun doneText(notice: BatchNotice.Done): String {
+    val title = notice.title
+    if (title == null || notice.count != 1) {
+        val plural = if (notice.queued) R.plurals.batch_queued else R.plurals.batch_done
+        return pluralStringResource(plural, notice.count, notice.count)
+    }
+    val done = when (val action = notice.action) {
+        is ItemAction.Complete -> stringResource(R.string.toast_completed, title)
+        is ItemAction.Snooze -> dueDay(action.until, LocalServerZone.current)
+            ?.let { stringResource(R.string.toast_snoozed_until, dayText(it), title) }
+            ?: stringResource(R.string.toast_snoozed, title)
+        ItemAction.Archive -> stringResource(R.string.toast_archived, title)
+        ItemAction.Restore -> stringResource(R.string.toast_restored, title)
+        else -> stringResource(R.string.toast_updated, title)
+    }
+    return if (notice.queued) stringResource(R.string.toast_not_sent_yet, done) else done
 }
 
 private fun SnoozeChoice.label(): Int = when (this) {

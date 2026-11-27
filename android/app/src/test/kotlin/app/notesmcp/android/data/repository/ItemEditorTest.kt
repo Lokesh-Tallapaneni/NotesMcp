@@ -8,6 +8,7 @@ import app.notesmcp.android.data.remote.ApiClient
 import app.notesmcp.android.data.remote.Connection
 import app.notesmcp.android.data.remote.Fixtures
 import app.notesmcp.android.data.remote.NotesApi
+import app.notesmcp.android.data.remote.PeopleApi
 import app.notesmcp.android.domain.edit.ItemAction
 import app.notesmcp.android.domain.edit.MAX_ATTACHMENT_BYTES
 import app.notesmcp.android.domain.model.Priority
@@ -45,8 +46,10 @@ class ItemEditorTest {
 
             override fun apiKey(): String? = "nmcp_abc.secret"
         }
+        val client = ApiClient(OkHttpClient(), connection, dispatchers)
         editor = DefaultItemEditor(
-            api = NotesApi(ApiClient(OkHttpClient(), connection, dispatchers)),
+            api = NotesApi(client),
+            people = PeopleApi(client),
             canWrite = { canWrite },
             isOnline = { online },
             afterWrite = { id, action -> refreshed += id to action },
@@ -342,5 +345,17 @@ class ItemEditorTest {
             editor.perform("me", ItemAction.AddAttachment(" ", ByteArray(1))).errorOrNull() is AppError.Validation
         )
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `an assignee is sent trimmed and a blank one clears`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+        editor.perform("i1", ItemAction.SetAssignee("  Sam  "))
+        val first = server.takeRequest()
+        assertEquals("/api/v1/items/i1/assignee", first.path)
+        assertEquals("""{"assignee":"Sam"}""", first.body.readUtf8())
+        editor.perform("i1", ItemAction.SetAssignee(" "))
+        assertEquals("{}", server.takeRequest().body.readUtf8())
     }
 }

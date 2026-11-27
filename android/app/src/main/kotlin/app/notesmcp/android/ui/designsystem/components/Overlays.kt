@@ -70,6 +70,9 @@ class SheetTracker {
 
 val LocalSheetTracker = compositionLocalOf<SheetTracker?> { null }
 
+/** True while the shell draws the + button over the content's bottom-right corner; toasts then sit above it. */
+val LocalAddButtonShown = compositionLocalOf { false }
+
 /** One message shown in the toast. [undo] adds an Undo button and the longer lifetime. */
 data class ToastMessage(val id: Long, val text: String, val undo: (() -> Unit)? = null)
 
@@ -77,7 +80,7 @@ data class ToastMessage(val id: Long, val text: String, val undo: (() -> Unit)? 
 object ToastTiming {
     const val PLAIN_MS = 4000L
     const val ACTION_MS = 8000L
-    const val MAX_SHOWN = 3
+    const val MAX_SHOWN = 1
 
     fun lifetimeMs(message: ToastMessage): Long = if (message.undo != null) ACTION_MS else PLAIN_MS
 }
@@ -99,9 +102,9 @@ class ToastQueue(private val max: Int = ToastTiming.MAX_SHOWN) {
 }
 
 /**
- * Toasts at the bottom: up to three stack, each with its own lifetime (4 s, 8 s with Undo), fading out when it
- * ends, paused while a finger is on it, and closable with the x. A new message joins the stack instead of replacing
- * the one before it, so an Undo is not lost (spec B3).
+ * The toast at the bottom: one at a time with its own lifetime (4 s, 8 s with Undo), fading out when it ends,
+ * paused while a finger is on it, and closable with the x. A new message replaces the one before it, so toasts
+ * never pile up over the list; the screen keeps only its latest notice, which is the one Undo can reverse.
  */
 @Composable
 fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modifier = Modifier) {
@@ -115,8 +118,10 @@ fun ToastHost(message: ToastMessage?, onDismiss: (Long) -> Unit, modifier: Modif
     }
     @Suppress("UNUSED_EXPRESSION")
     version
+    // Above the + button when it is there, so the button never covers the message or its Undo.
+    val bottom = if (LocalAddButtonShown.current) Sizes.fabClearance else Spacing.lg
     Box(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(Spacing.lg),
+        modifier.fillMaxWidth().navigationBarsPadding().padding(start = Spacing.lg, end = Spacing.lg, bottom = bottom),
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(

@@ -26,7 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.domain.edit.DEFAULT_LINK_TYPE
 import app.notesmcp.android.domain.edit.ItemAction
-import app.notesmcp.android.domain.edit.moveTargets
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.ChangeInfo
 import app.notesmcp.android.domain.model.ItemAttachment
 import app.notesmcp.android.domain.model.ItemComment
@@ -36,27 +36,34 @@ import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.ProjectSummary
 import app.notesmcp.android.domain.model.RelatedItem
 import app.notesmcp.android.domain.model.TaskStatus
+import app.notesmcp.android.domain.project.ProjectTree
+import app.notesmcp.android.ui.common.AssigneeDialog
 import app.notesmcp.android.ui.common.Checklist
 import app.notesmcp.android.ui.common.FieldRow
 import app.notesmcp.android.ui.common.Guarded
-import app.notesmcp.android.ui.common.MarkdownView
+import app.notesmcp.android.ui.common.LocalRecentProjects
+import app.notesmcp.android.ui.common.MarkdownBlockView
 import app.notesmcp.android.ui.common.MutedText
+import app.notesmcp.android.ui.common.ProjectPicker
 import app.notesmcp.android.ui.common.ResourceRoute
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.WhileVisible
+import app.notesmcp.android.ui.common.actorName
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.common.toItemStatus
 import app.notesmcp.android.ui.designsystem.components.AppButton
 import app.notesmcp.android.ui.designsystem.components.AppText
-import app.notesmcp.android.ui.designsystem.components.BottomSheet
 import app.notesmcp.android.ui.designsystem.components.ButtonStyle
+import app.notesmcp.android.ui.designsystem.components.Chip
 import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.LocalSourceCount
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.RowContent
 import app.notesmcp.android.ui.designsystem.components.SourceTag
+import app.notesmcp.android.ui.designsystem.components.showsSourceTag
 import app.notesmcp.android.ui.designsystem.icons.ItemStatus
 import app.notesmcp.android.ui.designsystem.icons.StatusIcon
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
@@ -79,6 +86,7 @@ fun ItemRoute(
     onBack: () -> Unit,
     onOpenItem: (String) -> Unit,
     onOpenProject: (String) -> Unit,
+    onOpenAttachment: (ItemAttachment) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val actionState by actions.state.collectAsStateWithLifecycle()
@@ -129,16 +137,21 @@ fun ItemRoute(
             removeTag = { actions.onEvent(ItemActionsEvent.Run(ItemAction.RemoveTag(it))) }
         ),
         onAddComment = { sheet = ItemSheet.COMMENT },
+        projectPath = ProjectTree.pathOf(detail?.projectId, projectList),
+        // Free text on local tasks, as on the web; a synced assignee is shown but changed in its source.
+        onAssign = { name: String? -> actions.onEvent(ItemActionsEvent.Run(ItemAction.SetAssignee(name))) }
+            .takeIf { detail != null && detail.isTask && detail.source == "local" && !detail.archived },
         files = AttachmentEdits(
             list = (attachmentState as? ResourceState.Content)?.value.orEmpty(),
             onAttach = { picker.launch("*/*") },
-            onDelete = { actions.onEvent(ItemActionsEvent.Run(ItemAction.DeleteAttachment(it))) }
+            onDelete = { actions.onEvent(ItemActionsEvent.Run(ItemAction.DeleteAttachment(it))) },
+            onOpen = onOpenAttachment
         )
     )
     Box(modifier) {
         ResourceRoute(
             viewModel = viewModel,
-            title = stringResource(R.string.item_title),
+            title = headerTitle(detail),
             onBack = onBack,
             subtitle = { null }
         ) { detail ->
@@ -165,14 +178,19 @@ fun LazyListScope.itemContent(
     item(key = "headline", contentType = "headline") { Headline(detail) }
     item(key = "actions", contentType = "actions") { actionBar() }
     if (detail.body.isNotBlank()) {
-        item(key = "body", contentType = "body") {
-            MarkdownView(detail.body, Modifier.padding(top = Spacing.md), extras.checklist)
+        // Block by block: a 500 KB body composed as one item froze the page for seconds.
+        items(detail.blocks.size, key = { "body:$it" }, contentType = { "block" }) { index ->
+            MarkdownBlockView(
+                detail.blocks[index],
+                extras.checklist,
+                Modifier.padding(top = if (index == 0) Spacing.md else Spacing.sm)
+            )
         }
         if (detail.bodyTruncated) item(key = "truncated") { MutedText(stringResource(R.string.item_body_truncated)) }
     }
     item(key = "details-title") { SectionHeader(stringResource(R.string.item_details)) }
-    item(key = "details", contentType = "details") { Details(detail, onOpenProject) }
-    tagRemovers(detail, extras)
+    item(key = "details", contentType = "details") { Details(detail, onOpenProject, extras.projectPath, extras) }
+    tagChips(detail, extras)
     progressRow(detail)
     related("children", R.string.item_subtasks, detail.children, onOpenItem)
     related("waits", R.string.item_waits_on, detail.waitsOn, onOpenItem, extras, extras.onRemoveWait)
@@ -184,7 +202,14 @@ fun LazyListScope.itemContent(
     historySection(extras.history)
     detail.lastChange?.let { change ->
         item(key = "last-change") {
-            MutedText(stringResource(R.string.item_last_change, change.actor, opLabel(change.op), dateTime(change.at)))
+            MutedText(
+                stringResource(
+                    R.string.item_last_change,
+                    actorName(change.actor, change.kind),
+                    opLabel(change.op),
+                    dateTime(change.at)
+                )
+            )
         }
     }
 }
@@ -222,9 +247,22 @@ private fun Headline(detail: ItemDetail) {
                 color = AppTheme.colors.ink3
             )
         }
-        SourceTag(detail.source)
+        if (showsSourceTag(LocalSourceCount.current)) SourceTag(detail.source)
     }
-    AppText(detail.title, modifier = Modifier.padding(horizontal = Spacing.lg), style = AppTheme.type.sectionTitle)
+    AppText(
+        Markdown.plainTitle(detail.title),
+        modifier = Modifier.padding(horizontal = Spacing.lg),
+        style = AppTheme.type.sectionTitle
+    )
+}
+
+/** The page title says what this is: its project, else "Task" or "Note"; "Item" only while loading. */
+@Composable
+private fun headerTitle(detail: ItemDetail?): String = when {
+    detail == null -> stringResource(R.string.item_title)
+    detail.projectName != null -> detail.projectName
+    detail.isTask -> stringResource(R.string.item_task)
+    else -> stringResource(R.string.item_note)
 }
 
 @Composable
@@ -238,15 +276,16 @@ private fun statusText(detail: ItemDetail): String = when {
 }
 
 @Composable
-private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit) {
+private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit, projectPath: String?, extras: ItemExtras) {
     Column {
+        if (detail.isTask) AssigneeRow(detail.assignee, extras)
         detail.projectName?.let { name ->
             val id = detail.projectId
             if (id != null) {
-                FieldRow(stringResource(R.string.item_project), name)
+                FieldRow(stringResource(R.string.item_project), projectPath ?: name)
                 AppButton(stringResource(R.string.item_open_project), {
                     onOpenProject(id)
-                }, Modifier.padding(horizontal = Spacing.sm), style = ButtonStyle.QUIET)
+                }, Modifier.padding(horizontal = Spacing.sm), style = ButtonStyle.LINK)
             } else {
                 FieldRow(stringResource(R.string.item_project), name)
             }
@@ -254,17 +293,32 @@ private fun Details(detail: ItemDetail, onOpenProject: (String) -> Unit) {
         detail.dueAt?.let { FieldRow(stringResource(R.string.item_due), dateTime(it)) }
         detail.snoozedUntil?.let { FieldRow(stringResource(R.string.item_snoozed_until), dateTime(it)) }
         detail.priority?.let { FieldRow(stringResource(R.string.item_priority), stringResource(it.labelRes())) }
-        if (detail.tags.isNotEmpty()) {
-            FieldRow(
-                stringResource(R.string.item_tags),
-                detail.tags.joinToString(" ") {
-                    "#$it"
-                }
-            )
-        }
         FieldRow(stringResource(R.string.item_created), dateTime(detail.createdAt))
         FieldRow(stringResource(R.string.item_updated), dateTime(detail.updatedAt))
         if (detail.externalUrl.isNotBlank()) FieldRow(stringResource(R.string.item_external), detail.externalUrl)
+    }
+}
+
+/** Who the task is assigned to; "Change" opens the free-text dialog where the item takes an assignee here. */
+@Composable
+private fun AssigneeRow(assignee: String?, extras: ItemExtras) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    FieldRow(stringResource(R.string.item_assignee), assignee ?: stringResource(R.string.item_assignee_nobody))
+    val assign = extras.onAssign ?: return
+    Guarded(extras.canEdit, extras.checklist.onExplain) {
+        AppButton(
+            stringResource(R.string.item_assignee_change),
+            { editing = true },
+            Modifier.padding(horizontal = Spacing.sm),
+            style = ButtonStyle.LINK,
+            enabled = extras.canEdit
+        )
+    }
+    if (editing) {
+        AssigneeDialog(stringResource(R.string.item_assignee_title), assignee, { name ->
+            editing = false
+            assign(name)
+        }, { editing = false })
     }
 }
 
@@ -373,26 +427,33 @@ private fun ItemPickers(
     }
 }
 
-private fun LazyListScope.tagRemovers(detail: ItemDetail, extras: ItemExtras) {
+/** Tags as chips; with a write key each chip carries an x and removing is a tap on it. */
+private fun LazyListScope.tagChips(detail: ItemDetail, extras: ItemExtras) {
     if (detail.tags.isEmpty()) return
-    item(key = "tag-remove", contentType = "actions") {
+    item(key = "tags", contentType = "tags") {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            AppText(stringResource(R.string.item_tags), style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
             detail.tags.forEach { tag ->
-                Guarded(extras.canEdit, extras.onExplain) {
-                    AppButton(
-                        stringResource(R.string.item_remove_tag, tag),
-                        { extras.onRemoveTag(tag) },
-                        style = ButtonStyle.QUIET,
-                        enabled = extras.canEdit
+                if (extras.canEdit) {
+                    Chip(
+                        "#$tag",
+                        onClick = { extras.onRemoveTag(tag) },
+                        trailing = REMOVE_MARK,
+                        description = stringResource(R.string.item_remove_tag, tag)
                     )
+                } else {
+                    Guarded(false, extras.onExplain) { Chip("#$tag") }
                 }
             }
         }
     }
 }
+
+private const val REMOVE_MARK = "×"
 
 /** Move to a project (or out of any) and add a tag: the two edits that need a choice or a word. */
 @Composable
@@ -408,27 +469,20 @@ private fun ProjectAndTagSheets(
         close()
         onEvent(ItemActionsEvent.Run(action))
     }
-    BottomSheet(visible = sheet == ItemSheet.MOVE, onDismiss = close) {
-        AppText(stringResource(R.string.item_move), style = AppTheme.type.dialogTitle)
-        if (detail.projectId != null) {
-            AppButton(
-                stringResource(R.string.item_no_project),
-                { run(ItemAction.MoveToProject(null)) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
-        }
-        moveTargets(projects, detail.projectId).forEach { project ->
-            AppButton(
-                project.name,
-                { run(ItemAction.MoveToProject(project.id)) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.QUIET,
-                fillWidth = true
-            )
-        }
-    }
+    val recent = LocalRecentProjects.current
+    // Full paths, search and recent first, as in every project picker.
+    ProjectPicker(
+        visible = sheet == ItemSheet.MOVE,
+        title = stringResource(R.string.item_move),
+        nodes = ProjectTree.ordered(projects).filter { it.project.id != detail.projectId },
+        recentIds = recent.ids,
+        onPick = { id ->
+            id?.let(recent.picked)
+            run(ItemAction.MoveToProject(id))
+        },
+        onDismiss = close,
+        noneLabel = if (detail.projectId != null) stringResource(R.string.item_no_project) else null
+    )
     if (sheet == ItemSheet.TAG) {
         NameDialog(
             title = stringResource(R.string.item_add_tag),

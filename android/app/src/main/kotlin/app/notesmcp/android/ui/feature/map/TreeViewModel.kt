@@ -1,0 +1,127 @@
+package app.notesmcp.android.ui.feature.map
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.notesmcp.android.core.result.AppError
+import app.notesmcp.android.core.result.AppResult
+import app.notesmcp.android.data.repository.TreeRepository
+import app.notesmcp.android.domain.model.TreeLevel
+import app.notesmcp.android.domain.model.TreeNode
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** The key of the "No parent" level (top-level items without children). */
+const val LOOSE = "<loose>"
+
+/** One line of the paged tree: an item, a "N more" row for a level, or the "No parent" row. */
+sealed interface TreeLine {
+    data class Node(val node: TreeNode, val depth: Int, val expanded: Boolean) : TreeLine
+
+    data class More(val parent: String?, val depth: Int, val left: Int) : TreeLine
+
+    data class Loose(val count: Int, val expanded: Boolean) : TreeLine
+}
+
+/** Paged when the server has `/tree`; [Fallback] shows the saved whole tree (offline, or an older server). */
+sealed interface TreeUiState {
+    data object Loading : TreeUiState
+
+    data object Fallback : TreeUiState
+
+    /** The first level could not be read (and no saved tree stands in): say why, and let the reader retry. */
+    data class Failed(val error: AppError) : TreeUiState
+
+    data class Paged(val lines: List<TreeLine>, val loading: Set<String>, val error: AppError?) : TreeUiState
+}
+
+/** Top-level items with children first; each opens on demand, a page at a time. */
+class TreeViewModel(private val repository: TreeRepository) : ViewModel() {
+    private val levels = MutableStateFlow<Map<String, TreeLevel>>(emptyMap())
+    private val expanded = MutableStateFlow<Set<String>>(emptySet())
+    private val loading = MutableStateFlow<Set<String>>(emptySet())
+    private val mode = MutableStateFlow<TreeUiState>(TreeUiState.Loading)
+
+    val state: StateFlow<TreeUiState> = mode
+
+    init {
+        viewModelScope.launch { load(ROOT, previous = null) }
+    }
+
+    /** Reads the first level again after it failed. */
+    fun retry() {
+        mode.value = TreeUiState.Loading
+        viewModelScope.launch { load(ROOT, previous = null) }
+    }
+
+    /** Opens or closes an item (or the "No parent" row), reading its first page the first time. */
+    fun toggle(key: String) {
+        val open = key !in expanded.value
+        expanded.update { if (open) it + key else it - key }
+        if (open && key !in levels.value) viewModelScope.launch { load(key, previous = null) }
+        publish()
+    }
+
+    /** Reads the next page of [key]'s level. */
+    fun more(key: String) {
+        val level = levels.value[key] ?: return
+        viewModelScope.launch { load(key, level) }
+    }
+
+    private suspend fun load(key: String, previous: TreeLevel?) {
+        loading.update { it + key }
+        publish()
+        val parent = key.takeUnless { it == ROOT || it == LOOSE }
+        val result = repository.level(parent, loose = key == LOOSE, previous = previous)
+        loading.update { it - key }
+        when (result) {
+            is AppResult.Success -> levels.update { it + (key to result.value) }
+            is AppResult.Failure -> if (key == ROOT && previous == null && fallsBack(result.error)) {
+                mode.value = TreeUiState.Fallback
+                return
+            } else if (key == ROOT && previous == null) {
+                mode.value = TreeUiState.Failed(result.error)
+                return
+            } else {
+                lastError = result.error
+            }
+        }
+        publish()
+    }
+
+    private var lastError: AppError? = null
+
+    /** An older server has no `/tree` (route missing); offline the saved whole tree still reads. */
+    private fun fallsBack(error: AppError) = error == AppError.RouteMissing || error == AppError.Offline
+
+    private fun publish() {
+        if (mode.value == TreeUiState.Fallback || mode.value is TreeUiState.Failed) return
+        val root = levels.value[ROOT] ?: return
+        val lines = mutableListOf<TreeLine>()
+        addLevel(lines, ROOT, root, depth = 0)
+        root.looseTotal?.takeIf { it > 0 }?.let { count ->
+            val open = LOOSE in expanded.value
+            lines += TreeLine.Loose(count, open)
+            levels.value[LOOSE]?.takeIf { open }?.let { addLevel(lines, LOOSE, it, depth = 1) }
+        }
+        mode.value = TreeUiState.Paged(lines, loading.value, lastError)
+    }
+
+    private fun addLevel(lines: MutableList<TreeLine>, key: String, level: TreeLevel, depth: Int) {
+        level.nodes.forEach { node ->
+            val open = node.id in expanded.value
+            lines += TreeLine.Node(node, depth, open)
+            val children = levels.value[node.id]
+            if (open && children != null) addLevel(lines, node.id, children, depth + 1)
+        }
+        if (level.nextOffset != null) {
+            lines +=
+                TreeLine.More(key.takeUnless { it == ROOT }, depth, (level.total - level.nodes.size).coerceAtLeast(0))
+        }
+    }
+
+    private companion object {
+        const val ROOT = "<root>"
+    }
+}

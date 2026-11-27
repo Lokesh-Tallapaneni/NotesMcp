@@ -42,6 +42,7 @@ fun AppError.message(): String = when (this) {
     is AppError.Forbidden -> stringResource(R.string.error_forbidden, neededScope)
     is AppError.RateLimited -> stringResource(R.string.error_rate_limited, retryAfterSeconds.toInt())
     is AppError.BadResponse -> stringResource(R.string.error_bad_response)
+    is AppError.TooLarge -> stringResource(R.string.error_too_large, (limitBytes / BYTES_PER_MIB).toInt())
     is AppError.Conflict -> stringResource(R.string.error_conflict)
     is AppError.Blocked -> pluralStringResource(R.plurals.error_blocked, blockerCount, blockerCount)
     AppError.Cycle -> stringResource(R.string.error_cycle)
@@ -55,7 +56,12 @@ fun AppError.message(): String = when (this) {
     AppError.NotFound -> stringResource(R.string.error_not_found)
     AppError.RouteMissing -> stringResource(R.string.error_route_missing)
     is AppError.Refused -> message.ifBlank { stringResource(R.string.error_refused) }
-    is AppError.Validation -> reason.ifBlank { stringResource(R.string.error_validation) }
+    is AppError.Validation -> when {
+        reason.isBlank() -> stringResource(R.string.error_validation)
+        field.isNullOrBlank() -> reason
+        // The server names the field ("title", "tags"), so the person knows which input to change.
+        else -> stringResource(R.string.error_validation_field, field, reason)
+    }
     is AppError.NotAllowed -> stringResource(
         when (reason) {
             AppError.NotAllowed.Reason.OFFLINE -> R.string.error_needs_connection
@@ -131,3 +137,5 @@ private const val LOADING_ROWS = 6
 private val SKELETON_ICON = Spacing.xl - Spacing.xs
 private val SKELETON_TITLE = Spacing.lg
 private val SKELETON_META = Spacing.md
+
+private const val BYTES_PER_MIB = 1024 * 1024

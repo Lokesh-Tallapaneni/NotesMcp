@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -77,6 +78,36 @@ fun Banner(
         if (actionLabel != null && onAction != null) AppButton(actionLabel, onAction, style = ButtonStyle.QUIET)
     }
 }
+
+/**
+ * A slim one-line status (offline, server trouble): a dot in the tone's colour and the words, about 28 dp tall,
+ * so it says what is going on without pushing the page down like a [Banner]. Announced to screen readers.
+ */
+@Composable
+fun StatusChip(message: String, modifier: Modifier = Modifier, tone: BannerTone = BannerTone.WARNING) {
+    val colors = AppTheme.colors
+    val accent = when (tone) {
+        BannerTone.INFO -> colors.ink3
+        BannerTone.WARNING -> colors.wait
+        BannerTone.ERROR -> colors.signal
+    }
+    Row(
+        modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .heightIn(min = Sizes.statusChip)
+            .clip(Radii.full)
+            .background(colors.surface)
+            .border(Sizes.hairline, colors.line, Radii.full)
+            .padding(horizontal = Spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Canvas(Modifier.size(STATUS_DOT)) { drawCircle(accent) }
+        AppText(message, style = AppTheme.type.caption, color = colors.ink2, maxLines = 1)
+    }
+}
+
+private val STATUS_DOT = 8.dp
 
 /** Centered message for a screen with nothing to show, with one optional action. */
 @Composable

@@ -12,6 +12,7 @@ import app.notesmcp.android.data.local.SyncedItem
 import app.notesmcp.android.data.remote.dto.NavCountsDto
 import app.notesmcp.android.data.remote.dto.SlimTaskDto
 import app.notesmcp.android.data.remote.dto.TaskRowDto
+import app.notesmcp.android.domain.format.Markdown
 import app.notesmcp.android.domain.model.NavCounts
 import app.notesmcp.android.domain.model.Priority
 import app.notesmcp.android.domain.model.TaskStatus
@@ -33,7 +34,8 @@ fun TaskRowDto.toSyncedItem(syncedAt: Long): AppResult<SyncedItem> {
         updatedAt = updatedAt,
         pending = false,
         syncedAt = syncedAt,
-        assignedToMe = assignedToMe
+        assignedToMe = assignedToMe,
+        assignee = assignee?.trim()?.ifBlank { null }
     )
     val statusRow = ItemStatusEntity(id, parsed.name, daysOverdue, waitingOn, holdsUp)
     return AppResult.Success(SyncedItem(item, statusRow, tags))
@@ -65,13 +67,16 @@ fun SlimTaskDto.toSyncedItem(syncedAt: Long): SyncedItem = SyncedItem(
  */
 fun ItemWithDetails.toTaskSummary(): TaskSummary = summary(item, status, tags)
 
+/** A row read straight from the server (a search), without going through the saved list. */
+fun SyncedItem.toTaskSummary(): TaskSummary = summary(item, status, tags.map { ItemTagEntity(item.id, it) })
+
 fun ScopedItem.toTaskSummary(): TaskSummary = summary(item, status, tags)
 
 private fun summary(item: ItemEntity, status: ItemStatusEntity?, tags: List<ItemTagEntity>): TaskSummary {
     val stored = status?.let { TaskStatus.parse(it.status) }
     return TaskSummary(
         id = item.id,
-        title = item.title,
+        title = Markdown.plainTitle(item.title),
         status = stored ?: if (item.done) TaskStatus.DONE else TaskStatus.OPEN,
         daysOverdue = status?.daysOverdue ?: 0,
         dueAt = item.dueAt,
@@ -83,7 +88,8 @@ private fun summary(item: ItemEntity, status: ItemStatusEntity?, tags: List<Item
         waitingOn = status?.waitingOn ?: 0,
         holdsUp = status?.holdsUp ?: 0,
         pending = item.pending,
-        assignedToMe = item.assignedToMe
+        assignedToMe = item.assignedToMe,
+        assignee = item.assignee
     )
 }
 

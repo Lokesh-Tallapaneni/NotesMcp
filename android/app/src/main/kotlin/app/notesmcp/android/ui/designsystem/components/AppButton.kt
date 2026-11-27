@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Motion
@@ -26,7 +27,8 @@ import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
 /** Look of a button. Primary is the one main action on a screen; quiet has no border. */
-enum class ButtonStyle { DEFAULT, PRIMARY, QUIET, DANGER }
+/** [LINK] reads as a link: no fill or border, underlined text ("Open project"). */
+enum class ButtonStyle { DEFAULT, PRIMARY, QUIET, DANGER, LINK }
 
 /** The design system button: 44 dp tall with a 48 dp tap target, weight 500, 1 dp press offset, 50% when disabled. */
 @Composable
@@ -49,7 +51,7 @@ fun AppButton(
             pressed && primary -> colors.ink2
             primary -> colors.ink
             pressed -> colors.selected
-            style == ButtonStyle.QUIET -> Color.Transparent
+            style == ButtonStyle.QUIET || style == ButtonStyle.LINK -> Color.Transparent
             else -> colors.surface
         },
         animationSpec = Motion.feedback(),
@@ -61,7 +63,7 @@ fun AppButton(
         else -> colors.ink
     }
     val border = when (style) {
-        ButtonStyle.QUIET -> Color.Transparent
+        ButtonStyle.QUIET, ButtonStyle.LINK -> Color.Transparent
         ButtonStyle.PRIMARY -> colors.ink
         ButtonStyle.DANGER -> colors.signal
         ButtonStyle.DEFAULT -> colors.lineCtl
@@ -87,7 +89,12 @@ fun AppButton(
             } else if (iconRes != null) {
                 AppIcon(iconRes, tint = content)
             }
-            AppText(label, style = AppTheme.type.button, color = content, maxLines = 1)
+            val text = if (style == ButtonStyle.LINK) {
+                AppTheme.type.button.copy(textDecoration = TextDecoration.Underline)
+            } else {
+                AppTheme.type.button
+            }
+            AppText(label, style = text, color = content, maxLines = 1)
         }
     }
 }

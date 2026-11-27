@@ -63,8 +63,10 @@ MAX_BATCH_IDS = 100
     "/today",
     expose_as_mcp_tool=True,
     mcp_description=(
-        "Daily triage view. Returns four buckets: overdue, due_today, "
-        "snoozed_waking_today, recently_done (last 24h). Each bucket is capped "
+        "Daily triage view. Returns five buckets: overdue, due_today, "
+        "snoozed_waking_today, recently_done (last 24h) and planned_today (open tasks "
+        "the person planned for today, or a day that slipped past, with no deadline "
+        "pulling them in). Each bucket is capped "
         "at 500 rows; the per-bucket `truncated` flags say when the cap hit. "
         "`totals` reports the pre-cap size of each bucket so the caller can "
         "render 'showing 500 of N'. If any bucket is truncated, use find_items "
@@ -81,17 +83,20 @@ async def today(svc: Annotated[WriteService, Depends(get_service)]) -> TodayResp
         due_today=[serialize_item(i) for i in buckets.due_today[:cap]],
         snoozed_waking_today=[serialize_item(i) for i in buckets.snoozed_waking_today[:cap]],
         recently_done=[serialize_item(i) for i in buckets.recently_done[:cap]],
+        planned_today=[serialize_item(i) for i in buckets.planned_today[:cap]],
         truncated={
             "overdue": len(buckets.overdue) > cap,
             "due_today": len(buckets.due_today) > cap,
             "snoozed_waking_today": len(buckets.snoozed_waking_today) > cap,
             "recently_done": len(buckets.recently_done) > cap,
+            "planned_today": len(buckets.planned_today) > cap,
         },
         totals={
             "overdue": len(buckets.overdue),
             "due_today": len(buckets.due_today),
             "snoozed_waking_today": len(buckets.snoozed_waking_today),
             "recently_done": len(buckets.recently_done),
+            "planned_today": len(buckets.planned_today),
         },
     )
 

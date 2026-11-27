@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.lock.AppLock
 import app.notesmcp.android.core.settings.AppSettings
 import app.notesmcp.android.core.settings.SwipeAction
-import app.notesmcp.android.ui.navigation.Destination
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -20,7 +19,6 @@ data class LocalSettingsUiState(
     val remindersEnabled: Boolean = false,
     val swipeStart: SwipeAction = SwipeAction.DEFAULT_START,
     val swipeEnd: SwipeAction = SwipeAction.DEFAULT_END,
-    val phoneThird: String = "UPCOMING",
     val wallpaperColors: Boolean = false,
     /** False before Android 12, which has no wallpaper colours to take. */
     val wallpaperAvailable: Boolean = true
@@ -35,9 +33,6 @@ sealed interface LocalSettingsEvent {
     data object CycleSwipeStart : LocalSettingsEvent
 
     data object CycleSwipeEnd : LocalSettingsEvent
-
-    /** Tapping the third phone tab setting moves to the next choice. */
-    data object CyclePhoneThirdTab : LocalSettingsEvent
 
     data class SetWallpaperColors(val on: Boolean) : LocalSettingsEvent
 
@@ -57,7 +52,6 @@ class LocalSettingsViewModel(
         settings.remindersEnabled,
         settings.swipeStart,
         settings.swipeEnd,
-        settings.phoneThirdTab,
         settings.wallpaperColors
     ) { values ->
         LocalSettingsUiState(
@@ -66,8 +60,7 @@ class LocalSettingsViewModel(
             remindersEnabled = values[1] as Boolean,
             swipeStart = values[2] as SwipeAction,
             swipeEnd = values[3] as SwipeAction,
-            phoneThird = values[4] as String,
-            wallpaperColors = values[5] as Boolean,
+            wallpaperColors = values[4] as Boolean,
             wallpaperAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LocalSettingsUiState())
@@ -78,8 +71,6 @@ class LocalSettingsViewModel(
             LocalSettingsEvent.CycleSwipeStart -> settings.setSwipeStart(settings.swipeStart.value.next())
             LocalSettingsEvent.AddWidget -> Unit
             is LocalSettingsEvent.SetWallpaperColors -> settings.setWallpaperColors(event.on)
-            LocalSettingsEvent.CyclePhoneThirdTab ->
-                settings.setPhoneThirdTab(nextThirdTab(settings.phoneThirdTab.value))
             LocalSettingsEvent.CycleSwipeEnd -> settings.setSwipeEnd(settings.swipeEnd.value.next())
             is LocalSettingsEvent.SetReminders -> {
                 settings.setRemindersEnabled(event.on)
@@ -94,11 +85,4 @@ class LocalSettingsViewModel(
         settings.setLockEnabled(on)
         appLock.onSettingChanged()
     }
-}
-
-/** The phone bar's third-place choice after [current], wrapping around the allowed screens. */
-internal fun nextThirdTab(current: String): String {
-    val choices = Destination.THIRD_TAB_CHOICES
-    val at = choices.indexOf(Destination.thirdTabOf(current))
-    return choices[(at + 1) % choices.size].name
 }

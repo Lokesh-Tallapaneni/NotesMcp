@@ -63,6 +63,20 @@ def local_addresses() -> list[str]:
     return unique
 
 
+def reachable_addresses(bind_host: str, candidates: list[str]) -> list[str]:
+    """The addresses of this computer a phone could use, given where the server listens.
+
+    A server bound to 127.0.0.1 answers only this computer, whatever other addresses it has; one
+    bound to every interface answers all of them; one bound to a single address answers just that.
+    """
+    host = bind_host.strip().strip("[]")
+    if host in ("", "0.0.0.0", "::"):
+        return candidates
+    if is_loopback_host(host):
+        return []
+    return [host]
+
+
 def with_host(base_url: str, host: str) -> str:
     """``base_url`` pointing at ``host`` instead (same scheme and port)."""
     parts = urlsplit(base_url)

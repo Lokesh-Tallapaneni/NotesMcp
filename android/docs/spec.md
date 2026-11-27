@@ -61,6 +61,7 @@ Notes: a body that fails validation is answered `422` **before** the scope check
   Too Many Requests
   ```
 - Tighter per-route limits a client could meet: `sources/sync-all` 10/min (admin only). [SC §5]
+- Static files (dashboard assets) no longer count toward the limit; the API limit is unchanged. Live-update (SSE) streams free their slot within 2 s of a disconnect; the app holds none open.
 
 ### 0.6 Body versus query parameters
 A route reads a JSON body only for parameters it declares as body fields; everything else is a **query parameter, even on POST**, and unknown body fields are **silently ignored**. [SC §1]
@@ -87,6 +88,8 @@ Three shapes exist; the client accepts all three (mapping in Appendix D). [R#13,
 {"code": "insufficient_scope", "message": "this key has scope 'write' but the operation needs 'admin'",
  "details": {"needed": "admin", "actual": "write"}}
 {"code": "validation", "message": "title: must not be empty", "details": {"field": "title", "reason": "must not be empty"}}
+// Input limits answered this way (422): titles and project names at most 200 characters, tag names at most 100,
+// at most 50 tags per write, and a wrong JSON type (a number for a title). The app shows "field: reason".
 // gate 401: code and message only, no details, no x-request-id
 {"code": "missing_api_key", "message": "Provide Authorization: Bearer nmcp_<prefix>.<secret> or X-NotesMCP-API-Key header."}
 {"code": "invalid_api_key", "message": "Token is invalid or revoked."}
@@ -194,6 +197,7 @@ Suggested packages: `ui/` (theme, components, screens), `data/local` (Room), `da
 ## 5. First launch and sign-in
 
 ### 5.1 Connect screen (first launch, and after "Sign out")
+- The address field has the cursor on arrival, and Connect sits above the four-step checklist and any error, so they appear below it and the button never moves (plan C7).
 Fields:
 1. **Server URL** — free text. Examples shown: `https://notes.example.com`, `http://100.64.0.5:8765`.
 2. **API key** — password-style field with a show/hide toggle. Placeholder `nmcp_…`.
@@ -258,6 +262,7 @@ How it is decided:
 
 Banner copy:
 - Offline: "You're offline. Showing what was saved at 14:32. You can still add new items."
+- Offline and server trouble are drawn as a slim one-line status chip (about 28 dp, `StatusChip`, plan B6) above the page, not a full-width bordered block; the "Updated ..." footers stay. A rejected key keeps the full banner because it carries Sign in.
 - Server error: "The server isn't responding. Showing saved data."
 - Stale-but-online: no banner; the screen shows "Updated just now" or "Updated 3 min ago" in its footer.
 
@@ -295,12 +300,14 @@ The server has one read endpoint per screen; the app uses them rather than many 
 | Screen / need | Call | Parameters | Notes |
 |---|---|---|---|
 | Counts, sources, sidebar | `GET /api/v1/nav/counts` | — | tiny; refreshed most often; will carry `timezone` (12.5) |
-| Today | `GET /api/v1/today/view` | — | act-now, holding-up chain, rest of week, by project, chart maps, recent, back from snooze, pinned notes |
-| Tasks | `GET /api/v1/tasks/view` | query `include_done=true|false` | capped at 2000 rows (`truncated: true`); rows carry status, project name, **tag names**, priority |
+| Today | `GET /api/v1/today/view` | — | act-now, holding-up chain, rest of week, by project, chart maps, recent, back from snooze, pinned notes. Newer servers cap act-now's overdue rows at the 100 oldest and add `overdue_total` and `overdue_hidden`: the Act now count includes the hidden ones and a "See N more in Tasks" row leads to them (both fields optional; absent means nothing hidden) |
+| Tasks | `GET /api/v1/tasks/view` | query `include_done=true|false` | capped at 2000 rows (`truncated: true`); rows carry status, project name, **tag names**, priority. Newer servers add `tab_counts` (`all`, `overdue`, `today`, `waiting`, `nodue`, counted over every row): when the list is cut, the tab counts and the header's open figure come from it and the banner says "the first N of M"; a whole list keeps its own live counts. Without it a cut list shows "N+ open" |
 | Status of specific ids | `GET /api/v1/tasks/statuses` | query `ids=a,b,c` (comma list, max 100) | tasks only; notes and unknown ids omitted; 101 ids → `422` |
 | Item page | `GET /api/v1/items/{id}/view` | — | item, `tag_names`, `project_name`, relationships, links, last change, priority; body is rendered natively from `item.body` (not `rendered_body`, which is HTML with web links) [R#19b] |
 | Item extras | `GET items/{id}/history`, `/comments`, `/attachments`, `/links` | query `limit` (history, comments: 50, max 500) | fetched when the tab opens; comments only for provider items (9.5) |
-| Notes list | `GET /api/v1/queries/find-items` | query `is_task=false&compact=true&order_by=updated&order=desc&limit=100`, then `cursor=<next_cursor>` | follow `has_more`/`next_cursor`; keep `order_by`/`order` identical across pages [SC §4] |
+| Notes list | `GET /api/v1/queries/find-items` | query `is_task=false&compact=true&order_by=updated&order=desc&limit=100`, then `cursor=<next_cursor>` | follow `has_more`/`next_cursor`; keep `order_by`/`order` identical across pages [SC §4]. Newer servers send a 280-character `body` preview in compact rows (the field stays a string; the note page reads the full body from `items/{id}/view`) |
+| Archive | `GET /api/v1/queries/find-items` | query `include_archived=true&archived_only=true&compact=true&order_by=updated&order=desc&limit=500`, then `cursor` | an older server ignores `archived_only` and sends every item, so the app still keeps only `archived` rows (up to 20 pages) |
+| Project open counts | `GET /api/v1/tasks/by-project` | — | `projects: {id: {open, overdue, waiting, dated, next_due, source}}`, projects without open tasks left out; shown as "N open" on Projects rows. A server without it (`404`) gives the list without counts |
 | Projects | `POST /api/v1/projects/list`; `GET /api/v1/projects/{id}/view`; `GET projects/{id}/updates` | body `{"limit":100,"offset":0,"include_archived":false}`; updates query `limit=50` | list has no counts or health; those come from the view (Appendix C) |
 | Tags | `POST /api/v1/tags/list` | body `{"offset":0}` (fixed page 200) | names and counts, no ids |
 | Map / Tree | `GET /api/v1/graph` | — | `nodes[]` and `blocks: [[blocker, blocked], …]`; archived excluded |
@@ -426,44 +433,58 @@ The server's `bulk/*` endpoints are **not used**. They select items by a `query`
 
 ## 9. Screens and features
 
-The web app's own structure is kept. On a phone, navigation is the same as the web phone layout: a **bottom bar** with Today, Inbox, Tasks, Notes, Map, a **Menu** button for everything else, and a floating **+** button for quick add. On larger screens see section 11.
+The web app's own structure is kept. On a phone, navigation is the same as the web phone layout (plan D11, decided by the user): a **bottom bar** with Today, Inbox, Tasks, Notes and a **Menu** button, and a floating **+** button for quick add. The bar is fixed; the old "Third tab" setting is gone (its stored preference is removed on first start). Count badges are read with their meaning ("4 need action", "1 unread", "23 open tasks"; plan B9). **Search** is an icon in the Today header and in every top-level page header. The **Menu** sheet lists Upcoming and Search, then the web sidebar's **Workspace** (Projects, Tree, Map, Insights, Tags) and **System** (Activity, Agents, Sources, Archive) groups; the list fades at the bottom while more is below, and **Settings** is pinned under it so it never needs scrolling. On larger screens see section 11.
 
 For each screen: what it shows, where the data comes from, offline behaviour, and states (loading skeleton, empty, error).
 
+**Rows on every list** (shared with the web, plan `ui-declutter-plan.md` D1, D2, D7, D9): titles are plain text (`[text](url)` shows `text`, and TalkBack reads the same); the source tag is drawn only when two or more sources are set up; the meta line starts with the due or overdue text, which is never cut (the line may wrap to two), then project, waiting counts, priority and at most two tags plus "+n". A change is told as a sentence ("Due changed to Fri 27 Nov", "Created", "Marked done", "Edited the note"), dated in the server's zone, never as a field name or raw timestamp. After a swipe the toast names the item ("Completed: Call Sam", "Snoozed until Thu 26 Nov: Call Sam"), and a new toast replaces the one before it. A toast sits above the + button when the button is shown (`LocalAddButtonShown`, plan T1), so the button never covers the message or its Undo. Lists leave room under the last row for the + button (`Sizes.fabClearance`). At large font (scale 1.3 and up) a row title may take two lines. The due or overdue text is its own field (`RowContent.due`): normally it leads the meta line, and at large font it gets a line of its own with no limit, so it is never the part that is cut (`LargeFontTest` checks rows and the bottom bar at font scale 2.0). Bottom-bar labels keep one weight and one line (the selected place gets a pill behind its icon), so a label never grows into its neighbour. Review rules on Agents, and Show done / Assigned to me, are whole-row 56 dp switches (`SwitchRow`). A project row has a folder glyph, not the open ring. A remote source's Sync now sits at the end of its own row. The + button is not drawn on the item page, Search, Map, Insights, Sources, Settings, Agents, Activity or Archive, where adding is not the natural action (`Destination.showsAddButton`).
+
 ### 9.1 Today
-- **Act now:** overdue and due-today tasks, each with status icon, source tag, project, "N days overdue", Complete and Snooze (online only).
+- **Act now:** overdue and due-today tasks, each with status icon, "N days overdue" or due day, project (no tags on Today), Complete and Snooze by swipe (online only).
 - **What's holding things up:** the longest waiting chain with the item and what it waits on.
-- **Rest of this week**, **Open work by project** (table: open, overdue, waiting, done, progress), **Created vs done** chart (14 days), **This week** numbers, **Recent changes**, **Back from snooze**.
+- A **See upcoming** row leads to Upcoming (the old "Rest of this week" list is not drawn; `rest_of_week` stays in the API and the saved data). A group with no rows is not drawn at all; when nothing at all is due Today shows one empty state.
+- **Open work by project** (table: open, overdue, waiting, done, progress), **Created vs done** chart (14 days), **This week** numbers, **Recent changes**, **Back from snooze**.
 - Capture field at the top: "Call Sam fri #payments" with live highlights (date, tag, priority) that can be tapped to undo (same as the web).
 - "Today", overdue and due-today are the **server's** day (`today/view.date`, row `status`, `days_overdue`); the app does not recompute them (decision 12.5). Times are formatted in the device zone.
 - Data: `today/view`. Offline: shows saved data; Complete and Snooze disabled; capture creates a queued item.
 
+**Capture sheet** (+ button, share, tile; plan D10): dates are read with the shared grammar (round 4 contract section 4: "fri", "next fri", "this thursday", "dec 4", "4th of december 2027", "in 2 weeks", ISO; a day without a year is the next such day, today included) and an optional time after the date with `!` ("dec 4 !3pm"); Pick a date takes the same phrases with the time as a word ("dec 4 3pm"). Numeric forms like "5/1", "this weekend" and "end of month" stay in the title; the project is one "Project" row showing the chosen path (or No project) that opens the searchable project picker; the field has the cursor and the keyboard as soon as the sheet opens; a recognised date chip shows the day it was read as ("Fri 27 Nov"), not the word typed; offline a line under the field says "You're offline. This will be sent when you're back."; after Add a toast confirms "Added to Inbox", or "Added. Not sent yet" when it was saved offline.
+
 ### 9.2 Inbox
-- One list that merges four kinds of entries, with filter tabs All / Agent changes / Sources / Due and a count on each:
-  agent changes awaiting review (who, what, field-by-field diff in words, Accept and Revert), sources that need attention (needs setup, failing, stale), overdue and due-today items, and items back from snooze.
+- One list that merges four kinds of entries, with filter tabs All / Changes / Sources / Due and a count on each:
+  changes awaiting review (who, what happened as a sentence, Keep and Undo). The tab says "Changes", not "Agent changes", because the server cannot yet tell this phone's own writes from an agent's (it needs `actor` data in `inbox/changes`; server follow-up), sources that need attention (needs setup, failing, stale), overdue and due-today items, and items back from snooze.
 - The tab-bar badge shows the same total the list shows: `nav/counts.inbox` = unreviewed changes + overdue and due-today tasks + snooze returns today + sources needing attention [SC §6].
 - Accept / Revert / Accept all need a write key and are never offered for changes this same key made (8.1). Until the key-kinds change lands, the phone's own creates and edits appear here as agent changes [R#2]; after it, a person key's changes do not enter the review queue.
 - Data: `inbox/changes`, `today/view`, `nav/counts`. Offline: read-only.
 
 ### 9.3 Tasks
+- **Filter text is matched on the server** (`tasks/view?q=`, after the 200 ms pause): it covers every task, not only the rows read so far; the tab counts follow the filter (contract decision) and Load more reads further matches. Offline, the filter narrows the saved rows instead. Search results are not saved.
+- Rows show a local assignee as "@Sam" after the project. **Assigned to me** matches what a source marks as mine or a local task assigned to *Your name* (Settings; trimmed, any case), as on the web; with no name and nothing marked mine it is disabled with "Set your name in Settings to filter your own tasks". Selection mode has **Assign** (one name for every selected task, or Unassign).
+- **Paging** (servers with `total`/`next_offset`): the list reads the first 2,000 open tasks; a "Load more (N left)" row at the end reads 1,000 more, and later refreshes in the same session keep everything loaded. The header and tabs always show the server's full counts.
 - Header with title, "N open · N done".
 - Tabs: All open, Overdue, Due today, Waiting, No due date, each with a count; plus **saved views** as extra tabs.
-- Filter box (title, #tag, project), "Assigned to me", "Show done".
-- **Group by** Project / Status / Due / None, and **Display** (order: default, due date, priority, title; source filter).
-- On a phone the filters live in a **Filter and display** bottom sheet, like the web phone layout.
-- Rows: status icon, title, tags, priority label, due date or "No date", source tag. Selecting rows enables actions on the selection (online only, write key), carried out as one call per item with per-row results (8.2); the server's bulk endpoints are not used.
+- The tabs sit on one line and scroll sideways (the selected tab is kept in view), so the first row starts in the top third of a phone screen.
+- Filter box (title, #tag, project) behind a search icon in the header; it stays open while it holds text.
+- A second header icon opens the **Filter and display** sheet: "Show done", "Assigned to me", **Group by** Project / Status / Due / None, **Display** order (default, due date, priority, title) and saved views.
+- Rows: status icon, title, due date first, project, priority label, at most two tags plus "+n", source tag only with two or more sources. Selecting rows enables actions on the selection (online only, write key), carried out as one call per item with per-row results (8.2); the server's bulk endpoints are not used.
+- Long-pressing a row starts selection: the selection bar (count, Complete, Snooze, Archive, Priority, Cancel on one scrolling line) is drawn over the header, which keeps its space, so the list does not move (plan A11; Today the same).
 - **Save as view** stores the current settings (online); saved views are cached for offline.
 - Pull to refresh. Tap opens the item.
 - Data: `tasks/view`, `saved-views`, `priorities`.
 
 ### 9.4 Notes
+- **Paging:** the list reads 1,000 notes (pages of 500, total from `with_total`) and ends with "Load more (N left)" (500 more each, kept for the session). The filter matches the notes listed, by title and the 280-character preview.
 - List grouped by recency ("Today", "This week", "Earlier"), a filter field, pinned notes on top.
 - Tapping a note opens a full-screen reader (the web phone behaviour) with a Back button; **Edit** opens a Markdown editor with the insert toolbar (`[[`, checkbox, `#`, `@`). Editing is online only.
 - New note works offline (queued). Wiki links `[[Title]]` resolve against cached notes.
-- Markdown rendered natively (headings, lists, task boxes, links, code), not as a WebView, to stay light and match the type scale.
+- Markdown rendered natively (headings, lists, task boxes, links, code, pipe tables as a sideways-scrolling grid with a shaded header row, footnotes listed under a rule at the end), not as a WebView, to stay light and match the type scale. Images (`![alt](url)`) are never loaded: they show as a link named by the alt text (or the address), the same decision as the web. `[[Title]]` and `[[Title|text]]` open the saved note of that title (exact case first, then any case); a title not on the phone opens Search for it. Wiki links never become URLs.
 - Data: `find-items?is_task=false&compact=true…` (7.2), `pins`, full body from `items/{id}/view`. **Gap:** list rows have `tag_ids` but no tag names (0.7), so tags show on a note row only after that note has been opened once (its `tag_names` are then cached). Proposed server fix in 12.4.
 
 ### 9.5 Item page
+- **Assignee** (tasks): shown as a field ("Nobody" when unset). Local tasks have **Change assignee**: free text up to 100 characters with recent names (`queries/assignees`) and Unassign; synced tasks show their source's assignee read-only. Needs a connection and a write key (the standard message otherwise).
+- **Attachments** (DECISIONS 64): tapping a file opens the viewer. Images can be pinched and panned (downsampled to 2,048 px, EXIF-rotated); PDFs show page by page with a "Page N of M" chip, drawn again at the new width after a rotation (the page read is kept); text, code, CSV and JSON show the first 256 KB; markdown renders safely; HTML and SVG are shown as text, never rendered; other files get a card. Every file has Open with and Share. Downloads show progress, failures offer Try again, files over 5 MB are refused with the limit named, and offline only cached copies open. Remove asks first and names the file.
+- The **More** sheet (plan C6) has left-aligned rows with icons in three groups: **Edit** (Edit, Add a link, Add a dependency), **Organise** (Move to a project, Add a tag, Pin, Priority) and **Schedule** (Change due date, Plan for today / this evening / tomorrow, Remove the plan, Repeat). The **Due** sheet keeps its presets and adds **Pick a date**: a field that takes the quick-add date words (fri, tomorrow, next week, an ISO date; `PickDate`), shows the day it means ("Due Fri 27 Nov") and says so when it does not understand. Month names ("dec 4") are not understood yet because the shared quick-add parser does not read them.
+- Header names what the item is: its project, else "Task" or "Note" (plan A12). "Open project" is drawn as a link. Tags are chips; with a write key each has an x and a tap removes the tag (TalkBack: "Remove tag #x"). History lines are 12 sp in the secondary ink.
 - Title with status icon, breadcrumb (project › parents), **key facts** (status, due date, type, priority, project, source), body (rendered Markdown with tickable task boxes online), **Waits on / Holds up** with their statuses, children with progress, links, tabs for **History**, **Comments**, **Attachments**, **Syncs** (for synced sources).
 - Action bar: Complete, Snooze, Archive, More (Duplicate, Pin, Move, Priority, Add dependency…). All online only.
 - Pending items show a "Waiting to send" banner and can be edited or discarded.
@@ -475,6 +496,8 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: the cached `tasks/view?include_done=true` rows (they carry `due_at` and `status`); `GET queries/find-items` with encoded `due_after`/`due_before` plus `tasks/statuses` only for ranges the Tasks set does not cover (7.2). Day columns follow the server's day (12.5).
 
 ### 9.7 Projects and Project page
+- **Archived** projects are listed in their own section at the end of Projects, each with **Restore** (`projects/unarchive`); the toast names the project ("Restored at the top level" when its parent is archived) and Undo archives it again. Create, rename, new sub-project and move refuse a name an active sibling already has (trimmed, any case, as the server does): checked on the phone first, and a server `409` is shown inside the dialog or picker in the server's words, never only as a toast.
+- Projects are a tree: the list indents sub-projects, and a project page shows its breadcrumb ("Payments / Ledger") above the title. **New project** first asks where it goes (Top level or inside a project), then its name; a project page also has **New sub-project** and **Move** (into any project except itself and its own sub-projects, or to the top level). Names are at most 200 characters (the dialog says so and Save is disabled beyond). Archive asks first and names the project. All of these need a connection and a write key (the standard message otherwise). Projects are shown by full path in every picker (capture sheet, Move to a project, item page), with search and recently picked projects first (`ProjectPicker`, `ProjectTree`).
 - Projects list: health (on track / at risk / off track from overdue and blocked work), progress bar, open / overdue / waiting counts, next due, Create project (works offline, queued), Rename and Archive (online).
 - Project page: status updates timeline, target date, blockers, next due, open tasks, notes, burn-up chart.
 - Data: `projects/list`, `projects/{id}/view`, `projects/{id}/updates`. `projects/list` has no counts or health [R#16]: list counts come from `today/view.by_project` (open, overdue, waiting, done, keyed by project **name**); health, progress and next due need `projects/{id}/view`, fetched for rows on screen and cached (Appendix C).
@@ -483,11 +506,14 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Tag list with counts and use bars, a "create tag" field (works offline), merge and delete (online).
 
 ### 9.9 Map and Tree
+- **Tree, a level at a time** (`GET /tree`): top-level items that have children first (200 per page, "N more"), each opened on demand with its own pages; progress "N of M done" below each item; top-level items without children sit behind **No parent (N)**. Pages are not saved; offline or on a server without `/tree` the saved whole tree from `graph` is shown as before.
+- **Map at scale** (servers with map views): Map asks `graph?clusters=1`. Above the server's threshold it lists projects (path, tasks, blocked, overdue; largest blocked first) and opens one project's map (`view=map&project_id=…`, "No project" included) as its own page; below it reads `view=map` (only tasks with a dependency). The Map stays a list (blockers with the tasks waiting on them), not a drawn board. Tree keeps the full `graph`. An older server ignores the parameters and sends the whole graph.
 - **Map:** on a phone defaults to the **List** (item, "waits on", blocker), with a note that the graph needs a wider screen, exactly like the web. On tablets the column graph (Can start now / Waiting / Waiting on waiting) with arrows is available. A "Longest wait" banner shows the chain.
 - **Tree:** expandable hierarchy with status and progress.
 - Data: `graph`.
 
 ### 9.10 Insights
+- "Created vs done" (here and on Today, one `ActivityChart`, plan B5): a one-line summary ("16 created, 0 done in 14 days"), then all 14 calendar days ending on the latest active day (quiet days drawn as zero, `ChartDays.fill`), created in ink and done in the positive colour, each non-zero bar with its value above it, and every other day labelled with its day of the month.
 - Open work table with a "rows" selector (project / assignee / source / tag / due), created-vs-done chart (4 weeks or a quarter), workload by source, who changed things this week, Export CSV (shares the file through Android's share sheet).
 - Data: `queries/summarize`, `queries/stats`, `activity/feed`.
 
@@ -504,10 +530,12 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Data: `sources`, `sources/sync-rules`. **Gap:** `sources` has `last_sync_at` but no separate last-attempt time; the app shows last good sync and `error` only (Appendix C).
 
 ### 9.14 Archive
+- Each row ends in a menu button (plan B2): Restore (the toast says "Restored: <title>" and has Undo) or Delete for good, which asks first. "Empty the archive" asks first and names the count ("All 12 archived items are removed from every device. This cannot be undone."). Deleting for good has no Undo because the server removes the item at once; a delayed delete would be a silent best-effort write.
 - Archived items with who archived them and "removed in N days"; Restore (online, write key), Delete for good and Empty archive with a typed confirmation (online, **admin key only**; others get "Open in browser") [0.4].
 - Data: there is no archive listing endpoint [R#16]. The app walks `find-items?include_archived=true&compact=true&limit=500` by cursor and keeps rows with `archived: true`. "Who archived" and when come from `activity/feed` events with `op: "archive_item"` (within `days`, max 365); "removed in N days" = `sources/sync-rules.archive_retention_days` minus days since that event. Without a feed event, who is "unknown" and the date falls back to `updated_at` (approximate).
 
 ### 9.15 Search
+- Opens with the cursor in the box and the keyboard up (plan A5). While empty it lists the last five searches (kept on the phone, newest first; pressing Search or opening a result keeps the text) and a short Jump to list: Upcoming, Projects, Map, Tags, Insights.
 - Query box with filters Everything / Tasks / Notes / Not synced, sort (best match, recently edited, due date), a top result card, grouped results with status icons, highlighted matches, plain-text snippets.
 - Offline: searches the local database and says so. "Not synced yet" (remote hits) needs the server.
 - Data: `POST queries/search?text=…&compact=true&limit=50&offset=…` with **no JSON body** [R#4]. Results have `snippet` with `[term]` marks and no status: statuses come from `tasks/statuses` (100 ids per call). Results have `tag_ids: []` even for tagged items [R#12, P], so result rows show tags only from the local cache. Sorting other than best match is done on the loaded page.
@@ -520,6 +548,9 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 - Floating + button opens a bottom sheet: title, optional notes, Task / Note switch, project, "Recognised 3 things" chips for dates, `#tags` and `!priority` that can be undone with a tap. **Works offline** (queued). Opened also by the share sheet and the app shortcut.
 
 ### 9.18 Settings
+- **Server time zone**: the zone the server's days follow, with how it was chosen (set on the server, the server computer's zone, or UTC as a fallback, from `nav/counts.timezone_source`), read again each time the app starts; a fallback shows a warning to set `NOTESMCP_TIMEZONE`. The phone-zone mismatch notice stays.
+- **Your name** (`settings/me`): the name local tasks are assigned to for Assigned to me; saved on the server (shared with the web), read once per session and kept for offline use.
+- Choices are left-aligned rows with the current value and a chevron ("Swipe right   Complete  >", "Waiting to send   2  >"), the whole row a 48 dp target (`ValueRow`, plan B3). Sign out is the last thing in the scrolling page, never pinned over it.
 - **Account:** server URL, key prefix and label, scope, kind (person / agent / "not reported"), server time zone, connection state, Sign out, Change server. Scope and kind come from 5.1 steps 3–4.
 - **Sync:** last sync times, "Waiting to send (N)" queue screen, Refresh now, Clear saved data.
 - **Appearance:** theme (System / Light / Dark), text size follows system.
@@ -537,7 +568,7 @@ For each screen: what it shows, where the data comes from, offline behaviour, an
 ## 10. Android-native features
 
 - **Share target:** share text or a link from any app → quick add sheet (Task or Note). Works offline.
-- **App shortcuts** (long-press the icon): New task, New note, Today.
+- **App shortcuts** (long-press the icon): New task, New note, Today. A `notesmcp://go/<screen>` link (shortcuts, widget) opens a read-only main screen (today, inbox, search, upcoming, tasks, notes, projects, tags, archive, activity, insights, tree, map) and closes any open item first; Settings and Sources cannot be opened by a link.
 - **Deep links:** `notesmcp://item/{id}` and `notesmcp://connect?url=…&key=…` (for QR setup).
 - **Local reminders:** due and overdue notifications scheduled from the cached data, so they work offline. A daily summary ("3 due today, 1 overdue") at a user-chosen time. Version 1.1 if time is short.
 - **Home-screen widget** (Today list): version 2.
@@ -609,6 +640,7 @@ Rules (from the web's own audit):
 - Shared-element transition list → item (title and status icon) on phones, kept to 240 ms.
 
 ### 11.6 Responsive behaviour
+- **Two panes (C8):** when the content area is at least 600 dp (EXPANDED windows, and MEDIUM ones wide enough), Tasks and Notes keep the list on the left and the open item on the right ("Select a task/note" when none); the open row is marked, another item replaces the open one, Back closes it, and a deeper page (the item's project) takes the full width as before. The rail or sidebar is unchanged; the open item survives rotation and folding (it is in the saved back stack). Phones are unchanged.
 Uses Android window size classes, mirroring the web's breakpoints (600, 860, 1100 px):
 
 | Window | Layout |
@@ -616,6 +648,8 @@ Uses Android window size classes, mirroring the web's breakpoints (600, 860, 110
 | **Compact** (phones, under 600dp wide) | Bottom bar + Menu, floating +, one pane at a time (Notes list → reader, Tasks list → item), sheets for filters |
 | **Medium** (600–839dp: small tablets, unfolded foldables, phone landscape) | Navigation rail on the left, list and detail side by side where it helps |
 | **Expanded** (840dp and up) | Persistent sidebar like the web (nav groups Workspace, System, Sources with live status), content area, optional peek panel for the selected task |
+
+A window shorter than 480 dp (a phone in landscape) gets the rail even when it is 840 dp or wider (`WindowSize.of`, plan B8), so the sidebar never eats the little height there is.
 
 Also: edge-to-edge with correct system-bar insets, keyboard (IME) insets so fields stay visible, landscape layouts, foldable posture changes without losing state, text scale up to 200% without clipping, right-to-left layouts, and the same "Map shows a list on narrow screens" behaviour.
 

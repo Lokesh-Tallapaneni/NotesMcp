@@ -84,6 +84,10 @@ body.v3 textarea.edit{width:100%;min-height:260px;font:400 14px/22px var(--font-
     <dl class="panel metacard" id="meta"></dl>
     <div id="body-view" class="body md"></div>
     <div id="body-edit" hidden>
+      <div id="conflict" class="panel" hidden style="padding:12px;margin:0 0 8px">
+        <p class="meta" style="margin:0 0 6px">Their saved version (copy anything you want to keep):</p>
+        <pre class="mono" id="conflict-theirs" style="white-space:pre-wrap;margin:0;max-height:240px;overflow:auto"></pre>
+      </div>
       <div id="body-tools"></div>
       <textarea class="edit" id="body-text" aria-label="Body (Markdown)"></textarea>
       <div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" id="save-body" type="button">Save</button><button class="btn" id="cancel-body" type="button">Cancel</button></div>

@@ -1,6 +1,14 @@
 package app.notesmcp.android.domain.model
 
+import app.notesmcp.android.domain.format.Markdown
+import app.notesmcp.android.domain.format.MarkdownBlock
 /** A note or task in a plain list: Notes, Archive, Search. [preview] is the first line of the body. */
+/** The Notes list as read so far: [total] notes on the server (when it says), [more] when another page exists. */
+data class NotesPage(val notes: List<NoteSummary>, val total: Int?, val more: Boolean) {
+    /** Notes not read yet, for "Load more (N left)"; 0 when none or unknown. */
+    val left: Int get() = if (more) ((total ?: 0) - notes.size).coerceAtLeast(0) else 0
+}
+
 data class NoteSummary(
     val id: String,
     val title: String,
@@ -18,10 +26,29 @@ data class NoteSummary(
     val tags: List<String> = emptyList()
 )
 
-data class ChangeInfo(val op: String, val actor: String, val at: String)
+/** Who made a change: a person (shown as "You"), an agent (by its key's label) or the server itself. */
+enum class ActorKind {
+    PERSON,
+    AGENT,
+    SYSTEM,
+
+    /** An older server did not say. */
+    UNKNOWN;
+
+    companion object {
+        fun parse(wire: String?): ActorKind = when (wire) {
+            "person" -> PERSON
+            "agent" -> AGENT
+            "system" -> SYSTEM
+            else -> UNKNOWN
+        }
+    }
+}
+
+data class ChangeInfo(val op: String, val actor: String, val at: String, val kind: ActorKind = ActorKind.UNKNOWN)
 
 /** A file attached to an item. */
-data class ItemAttachment(val id: String, val name: String, val sizeBytes: Long)
+data class ItemAttachment(val id: String, val name: String, val sizeBytes: Long, val mimeType: String = "")
 
 /** A comment on an item that comes from a connected source. */
 data class ItemComment(val author: String, val body: String, val at: String)
@@ -66,10 +93,24 @@ data class ItemDetail(
     val holdsUp: List<RelatedItem>,
     val progress: Progress?,
     val links: List<LinkInfo>,
-    val backlinks: List<LinkInfo>
+    val backlinks: List<LinkInfo>,
+    /**
+     * The body read into blocks once, where the detail is built (off the main thread), so the item page can draw a
+     * large body block by block instead of parsing and composing all of it in one frame.
+     */
+    val blocks: List<MarkdownBlock> = Markdown.blocks(body),
+    /** Local free text or the synced source's name; null when nobody. */
+    val assignee: String? = null
 )
 
-data class ProjectSummary(val id: String, val name: String, val archived: Boolean)
+data class ProjectSummary(
+    val id: String,
+    val name: String,
+    val archived: Boolean,
+    val parentId: String? = null,
+    /** Open tasks in the project; null when the server cannot say (no `tasks/by-project`). */
+    val openTasks: Int? = null
+)
 
 data class ProjectUpdate(
     val id: String,
@@ -109,8 +150,12 @@ data class SourceSummary(
     val lastSyncAgeSecs: Long?
 )
 
-/** One field of a change, as words: "title: A → B". */
-data class DiffLine(val field: String, val from: String?, val to: String?)
+/** One field of a change: its value before and after, as text. A list (tags) is joined with [LIST_SEPARATOR]. */
+data class DiffLine(val field: String, val from: String?, val to: String?) {
+    companion object {
+        const val LIST_SEPARATOR = ", "
+    }
+}
 
 data class ChangeEntry(
     val id: Long,
@@ -124,7 +169,8 @@ data class ChangeEntry(
     val isAgent: Boolean,
     val review: String?,
     val refused: Boolean,
-    val needed: String?
+    val needed: String?,
+    val kind: ActorKind = ActorKind.UNKNOWN
 )
 
 data class Inbox(val count: Int, val changes: List<ChangeEntry>)
@@ -156,11 +202,36 @@ data class GraphNode(
     val dueAt: String?,
     val daysOverdue: Int,
     val waitingOn: Int,
-    val source: String
+    val source: String,
+    val projectId: String? = null
 )
 
 /** The dependency map: tasks and which task blocks which. */
 data class Graph(val nodes: List<GraphNode>, val blocks: List<Pair<String, String>>)
+
+/** One item on a tree level: how many children it has and how much below it is done. */
+data class TreeNode(
+    val id: String,
+    val title: String,
+    val status: TaskStatus?,
+    val children: Int,
+    val doneBelow: Int,
+    val totalBelow: Int,
+    val source: String
+)
+
+/** A tree level read so far: its nodes, how many in all, and where the next page starts. */
+data class TreeLevel(val nodes: List<TreeNode>, val total: Int, val nextOffset: Int?, val looseTotal: Int? = null)
+
+/** One project's map items in summary, for a map too large to list; [projectId] null is "No project". */
+data class MapCluster(val projectId: String?, val path: String, val items: Int, val blocked: Int, val overdue: Int)
+
+/** The Map: one list when it is small enough, else project clusters to open one at a time. */
+sealed interface MapOverview {
+    data class Board(val graph: Graph) : MapOverview
+
+    data class Clusters(val total: Int, val clusters: List<MapCluster>) : MapOverview
+}
 
 data class ProjectStat(val projectName: String, val open: Int, val done: Int, val total: Int)
 

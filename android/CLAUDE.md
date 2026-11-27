@@ -1,4 +1,4 @@
-# NotesMCP for Android — engineering rules
+﻿# NotesMCP for Android — engineering rules
 
 These rules apply to every line of the Android app and to every agent or person working on it. They exist so the code stays readable, scalable, maintainable and reusable, and so each change is production grade. They sit beside `android-app-spec.md` (what to build); this file says **how**.
 
@@ -169,6 +169,25 @@ The design system is the only place visual decisions are made.
 - **Fonts** are bundled (Inter, JetBrains Mono); the app never fetches fonts.
 
 ---
+
+## 8a. UI consistency rules (shared with the web app)
+
+The same rules are in the NotesMCP web repo's `CLAUDE.md`. A change to one of these patterns lands on both surfaces in the same piece of work, or the report says why not. Evidence and decisions: the web repo's `claudedocs/design-intent.md` and `claudedocs/ui-declutter-plan.md`; Android decisions are in `docs/DECISIONS.md` (entry 62).
+
+- **Rows show only what differs from the default.** The source tag appears only with two or more sources (`LocalSourceCount`). A row shows at most two tags then "+n" (`TaskSummary.toRowContent`); Today rows show none. Due or overdue text comes first and is never what gets truncated.
+- **Nothing empty is drawn as a section.** A group with no content is not rendered; a screen with nothing shows one empty state. No header plus a muted "nothing here" line.
+- **Titles are plain text.** Row titles and their spoken text come from `Markdown.plainTitle()` (done in the mappers), never the raw title.
+- **Change history is sentences.** Use `ChangeSentences` (never field names, `__created__`, ISO timestamps or `old -> new`). A new field gets a sentence and a unit test.
+- **Toasts name the action and the item** ("Completed: <title>", "Added to Inbox") and keep Undo; a new toast replaces the previous one. No "1 item updated".
+- **One primary add per screen, and it never covers content.** The + button is hidden on item, search, map, insights, sources, settings, agents, activity and archive; lists pad by `Sizes.fabClearance`.
+- **First screen:** the first list row starts in the top third on a phone; tab strips are one line (scroll sideways, never wrap); a screen header carries at most search plus one filter control.
+- **Phone navigation** is Today, Inbox, Tasks, Notes + Menu (same as the web phone bar); Search is a header icon; Upcoming and Map live in Menu. Do not reintroduce a configurable third tab.
+- **Shell layout:** a bottom or side bar must not use `fillMaxHeight` inside a column that measures it first (it swallows the content area); give each item a minimum height and let the bar wrap its items.
+- **Large text:** titles may use two lines; labels in bars stay one line with a fixed weight; test at font scale 1.6.
+- **A filter or reload never moves the rows.** A notice that depends on the data (the cut-off note on Tasks) sits below the list next to Load more, never above it; a header keeps one position whatever its count text says (`ListScreensTest.theCutOffNoticeSitsBelowTheRowsSoFilteringNeverMovesThem`).
+- **A picture on its own line in a note is drawn, never fetched by the phone from a third party.** `MarkdownBlock.Image` loads through `AttachmentFiles.noteImage` (the server's `/api/v1/media` or `attachment:<id>`), sized by `decodeImage`; if it cannot load it shows as a link. Same behaviour as the web (`MarkdownImagesTest`). `[name](attachment:<id>)` in text opens the attachment viewer (`LocalAttachmentLinks`); the link text is the file name, and a file whose name says nothing is told apart by its first bytes (`AttachmentKinds.sniff`), never by guessing from content that could run.
+- **Same event, same words on both surfaces.** Change the Android string and the web helper together.
+- **Projects are shown by full path in every picker.** Choose a project with `ProjectPicker`; rows, paths and breadcrumbs are labelled by `ProjectTree.label` ("Payments / Ledger / Refunds"), never by the bare name. Enforced by `ProjectLabelRuleTest`.
 
 ## 9. Data layer rules
 

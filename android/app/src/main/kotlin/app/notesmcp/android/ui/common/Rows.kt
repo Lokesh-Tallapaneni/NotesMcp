@@ -106,15 +106,15 @@ fun NoteRow(note: NoteSummary, onClick: () -> Unit, modifier: Modifier = Modifie
                 ).joinToString(", ")
         ),
         onClick,
-        modifier.padding(horizontal = Spacing.md)
+        modifier.padding(horizontal = Spacing.md),
+        selected = note.id == LocalOpenItem.current
     )
 }
 
-/** What the change did, in plain words: "set due", "set body". */
-@Composable
-fun opLabel(op: String): String = op.replace('_', ' ')
-
-/** One entry of the Inbox or Activity list: who did what to which item, with the changed fields underneath. */
+/**
+ * One entry of the Inbox or Activity list: the item, what happened to it as a sentence, who did it and when.
+ * Further sentences (a change that touched several fields) follow underneath.
+ */
 @Composable
 fun ChangeRow(
     entry: ChangeEntry,
@@ -122,29 +122,19 @@ fun ChangeRow(
     modifier: Modifier = Modifier,
     actions: (@Composable () -> Unit)? = null
 ) {
+    val sentences = changeSentences(entry)
     Column(modifier.fillMaxWidth().padding(horizontal = Spacing.md)) {
         ListRow(
             RowContent(
                 title = entry.itemTitle,
                 status = ItemStatus.NOTE,
-                meta = listOf(entry.actor, opLabel(entry.op), shortDate(entry.at)).filter { it.isNotBlank() },
+                meta = listOf(sentences.first(), actorName(entry.actor, entry.kind), shortDate(entry.at))
+                    .filter { it.isNotBlank() },
                 source = entry.source
             ),
             onClick
         )
-        entry.diff.take(MAX_DIFF_LINES).forEach { line ->
-            val text = when {
-                line.from != null && line.to != null ->
-                    stringResource(
-                        R.string.diff_changed,
-                        line.field,
-                        line.from.take(DIFF_TEXT),
-                        line.to.take(DIFF_TEXT)
-                    )
-                else -> stringResource(R.string.diff_set, line.field, (line.to ?: "").take(DIFF_TEXT))
-            }
-            MutedText(text)
-        }
+        sentences.drop(1).take(MAX_EXTRA_SENTENCES).forEach { MutedText(it) }
         if (entry.refused) MutedText(stringResource(R.string.change_refused))
         actions?.invoke()
     }
@@ -167,7 +157,6 @@ fun FieldRow(label: String, value: String, modifier: Modifier = Modifier) {
     }
 }
 
-private const val MAX_DIFF_LINES = 4
-private const val DIFF_TEXT = 90
+private const val MAX_EXTRA_SENTENCES = 3
 private const val FIELD_LABEL_WEIGHT = 0.35f
 private const val FIELD_VALUE_WEIGHT = 0.65f

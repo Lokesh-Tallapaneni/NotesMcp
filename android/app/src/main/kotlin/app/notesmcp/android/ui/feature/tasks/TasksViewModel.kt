@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.notesmcp.android.core.result.errorOrNull
+import app.notesmcp.android.core.result.getOrNull
+import app.notesmcp.android.core.result.map
 import app.notesmcp.android.core.time.AppClock
 import app.notesmcp.android.data.repository.TaskRepository
 import app.notesmcp.android.data.sync.RefreshTarget
@@ -15,6 +17,8 @@ import app.notesmcp.android.domain.task.TaskGroup
 import app.notesmcp.android.domain.task.TaskListLimits
 import app.notesmcp.android.domain.task.TaskOrder
 import app.notesmcp.android.domain.task.TaskQuery
+import app.notesmcp.android.domain.task.TaskSearchMerge
+import app.notesmcp.android.domain.task.TaskSearchPage
 import app.notesmcp.android.domain.task.TaskSections
 import app.notesmcp.android.domain.task.TaskTab
 import app.notesmcp.android.domain.time.ServerDay
@@ -22,40 +26,96 @@ import app.notesmcp.android.ui.common.RefreshState
 import app.notesmcp.android.ui.common.inlineNoticeOrNull
 import app.notesmcp.android.ui.common.minuteTicker
 import java.time.Instant
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val STOP_TIMEOUT_MS = 5_000L
 
+/** The list follows the filter box once typing pauses this long, so each keystroke does not refilter it. */
+const val FILTER_DEBOUNCE_MS = 200L
+
+/** After the rows follow the text, the server is asked once typing has paused this much longer (about 375 ms). */
+const val SERVER_SETTLE_MS = 175L
+
+@OptIn(FlowPreview::class)
 class TasksViewModel(
-    repository: TaskRepository,
+    private val repository: TaskRepository,
     private val scheduler: SyncScheduler,
     private val clock: AppClock,
     private val serverTimezone: () -> String?,
-    private val savedState: SavedStateHandle = SavedStateHandle()
+    private val savedState: SavedStateHandle = SavedStateHandle(),
+    /** The name set in Settings: local tasks under it count as mine. */
+    myName: Flow<String> = flowOf("")
 ) : ViewModel() {
     private val refresh = MutableStateFlow(RefreshState())
 
     /** The tab, filter and switches survive the process being killed. */
     private val query = MutableStateFlow(savedQuery(savedState))
 
+    private val typed = MutableStateFlow(query.value.text)
+
+    /**
+     * The server's matches for the current filter text; null without text or when it could not be asked (offline).
+     * Declared before `init`: its collector runs at once on the app's immediate main dispatcher.
+     */
+    private val search = MutableStateFlow<TaskSearchPage?>(null)
+
+    private val searching = MutableStateFlow(false)
+
+    /** A server search is in flight; read by the search icon alone, so the rest of the screen is not recomposed. */
+    val searchingAll: StateFlow<Boolean> = searching
+
+    /** The filter text as typed, for the box itself; the rows follow it after [FILTER_DEBOUNCE_MS]. */
+    val filterText: StateFlow<String> = typed
+
     init {
         viewModelScope.launch { query.collect { saveQuery(savedState, it) } }
+        viewModelScope.launch {
+            typed.debounce(FILTER_DEBOUNCE_MS).collect { text ->
+                if (text != query.value.text) query.update { it.copy(text = text) }
+            }
+        }
+        // The rows follow the text at once (loaded rows); the server is asked once typing has settled, for matches
+        // among tasks not loaded. A newer text cancels the request in flight (latest query wins).
+        viewModelScope.launch {
+            query.map { it.text.trim() to it.showDone }.distinctUntilChanged().collectLatest { (text, done) ->
+                if (text.isBlank()) {
+                    search.value = null
+                    return@collectLatest
+                }
+                delay(SERVER_SETTLE_MS)
+                searching.value = true
+                // finally: a newer text cancels this block, and the icon must not stay dimmed.
+                try {
+                    search.value = repository.search(text, done).getOrNull()
+                } finally {
+                    searching.value = false
+                }
+            }
+        }
     }
 
     val state: StateFlow<TasksUiState> = combine(
-        combine(repository.observe(), repository.observeLimits(), ::TaskList),
+        combine(repository.observe(), repository.observeLimits(), myName, ::TaskList),
         repository.lastUpdated(),
         refresh,
-        query,
+        combine(query, search, ::Pair),
         minuteTicker()
-    ) { tasks, lastUpdated, refreshState, currentQuery, _ ->
-        toUiState(tasks, lastUpdated, refreshState, currentQuery)
+    ) { tasks, lastUpdated, refreshState, (currentQuery, found), _ ->
+        toUiState(tasks.copy(found = found), lastUpdated, refreshState, currentQuery)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), TasksUiState.Loading)
 
     fun onEvent(event: TasksUiEvent) {
@@ -65,13 +125,26 @@ class TasksViewModel(
                 val result = scheduler.refreshNow(RefreshTarget.TASKS)
                 refresh.value = RefreshState(refreshing = false, error = result.errorOrNull())
             }
+            TasksUiEvent.LoadMore -> viewModelScope.launch {
+                refresh.update { it.copy(refreshing = true) }
+                val found = search.value
+                val result = if (found != null && found.nextOffset != null) {
+                    repository.search(found.text, query.value.showDone, found).map { search.value = it }
+                } else {
+                    repository.loadMore()
+                }
+                refresh.value = RefreshState(refreshing = false, error = result.errorOrNull())
+            }
             is TasksUiEvent.SelectTab -> query.update { it.copy(tab = event.tab) }
-            is TasksUiEvent.FilterChanged -> query.update { it.copy(text = event.text) }
+            is TasksUiEvent.FilterChanged -> typed.value = event.text
             is TasksUiEvent.ShowDoneChanged -> query.update { it.copy(showDone = event.show) }
             is TasksUiEvent.MineChanged -> query.update { it.copy(mine = event.mine) }
             is TasksUiEvent.GroupChanged -> query.update { it.copy(group = event.group) }
             is TasksUiEvent.OrderChanged -> query.update { it.copy(order = event.order) }
-            is TasksUiEvent.ViewApplied -> query.value = event.query
+            is TasksUiEvent.ViewApplied -> {
+                query.value = event.query
+                typed.value = event.query.text
+            }
         }
     }
 
@@ -95,10 +168,21 @@ class TasksViewModel(
         val timezone = serverTimezone()
         val today = ServerDay.today(now, timezone)
         val zone = ServerDay.zoneOf(timezone)
-        val rows = TaskFilters.apply(tasks, currentQuery, today, zone)
+        // Rows the server already matched by text are only narrowed by tab, done and mine here.
+        val local = TaskFilters.apply(tasks, currentQuery, today, zone, list.myName)
+        val unfiltered = currentQuery.copy(text = "")
+        val merged = TaskSearchMerge.merge(local, tasks.mapTo(HashSet()) { it.id }, list.found, currentQuery.text) {
+            TaskFilters.apply(listOf(it), unfiltered, today, zone, list.myName).isNotEmpty()
+        }
+        val rows = merged.rows
+        // The server's answer for this very text gives the tab counts and how many matches remain to load.
+        val answer = list.found?.takeIf { currentQuery.text.isNotBlank() && it.text == currentQuery.text.trim() }
+        val tabCounts = answer?.tabCounts?.takeIf { it.isNotEmpty() }
+            ?.let { counts -> TaskTab.entries.associateWith { counts[it] ?: 0 } }
+            ?: TaskFilters.tabCounts(tasks, today, zone, list.limits)
         return TasksUiState.Content(
             totals = TaskFilters.totals(tasks, list.limits),
-            tabs = TaskFilters.tabCounts(tasks, today, zone).map { (tab, count) -> TabCount(tab, count) },
+            tabs = tabCounts.map { (tab, count) -> TabCount(tab, count) },
             query = currentQuery,
             rows = rows,
             sections = TaskSections.of(rows, currentQuery.group, today, zone),
@@ -106,12 +190,28 @@ class TasksViewModel(
             freshness = Freshness.of(lastUpdated, now),
             refreshing = refreshState.refreshing,
             refreshError = refreshState.error?.inlineNoticeOrNull(),
-            truncated = list.limits?.truncated == true
+            truncated = list.limits?.truncated == true,
+            moreLeft =
+            answer?.nextOffset?.let { (answer.total - rows.size).coerceAtLeast(0) } ?: moreLeft(tasks, list.limits),
+            mineAvailable = list.myName.isNotBlank() || tasks.any { it.assignedToMe }
         )
     }
 }
 
-private data class TaskList(val tasks: List<TaskSummary>, val limits: TaskListLimits?)
+/** Open tasks the server holds beyond the listed ones, when it pages and more can be read. */
+internal fun moreLeft(tasks: List<TaskSummary>, limits: TaskListLimits?): Int {
+    val total = limits?.openTotal ?: return 0
+    if (!limits.moreOpen) return 0
+    return (total - tasks.count { !it.done && !it.pending }).coerceAtLeast(0)
+}
+
+private data class TaskList(
+    val tasks: List<TaskSummary>,
+    val limits: TaskListLimits?,
+    val myName: String = "",
+    /** The server's answer for a filter text, merged into the phone's own matches ([TaskSearchMerge]). */
+    val found: TaskSearchPage? = null
+)
 
 private const val SAVED_TAB = "tasks.tab"
 private const val SAVED_TEXT = "tasks.text"

@@ -23,7 +23,9 @@ data class ItemDto(
     val archived: Boolean = false,
     val source: String = "local",
     @SerialName("parent_id") val parentId: String? = null,
-    @SerialName("body_truncated") val bodyTruncated: Boolean = false
+    @SerialName("body_truncated") val bodyTruncated: Boolean = false,
+    /** Local free text, or the synced source's assignee name; newer servers. */
+    val assignee: String? = null
 )
 
 /** One page of items. [nextCursor] drives paging; [hasMore] says whether to ask again. */
@@ -54,7 +56,9 @@ data class TaskRowDto(
     @SerialName("holds_up") val holdsUp: Int = 0,
     val tags: List<String> = emptyList(),
     val priority: String? = null,
-    @SerialName("updated_at") val updatedAt: String = ""
+    @SerialName("updated_at") val updatedAt: String = "",
+    /** The local assignee (synced rows say only [assignedToMe]); newer servers. */
+    val assignee: String? = null
 )
 
 @Serializable
@@ -62,7 +66,13 @@ data class TaskListDto(
     val tasks: List<TaskRowDto>,
     val counts: Map<String, Int> = emptyMap(),
     @SerialName("done_total") val doneTotal: Int = 0,
-    val truncated: Boolean = false
+    val truncated: Boolean = false,
+    /** Open tasks per tab ("all", "overdue", "today", "waiting", "nodue"), counted over every row; newer servers. */
+    @SerialName("tab_counts") val tabCounts: Map<String, Int>? = null,
+    /** Rows the query matches across all pages; newer servers. */
+    val total: Int? = null,
+    /** The `offset` of the next page, null on the last one (or from a server without paging). */
+    @SerialName("next_offset") val nextOffset: Int? = null
 )
 
 /** Minimal row used where the server only names a task (Today's "holding up" group). */
@@ -77,7 +87,11 @@ data class TodayDto(
     @SerialName("holding_up") val holdingUp: List<SlimTaskDto> = emptyList(),
     @SerialName("rest_of_week") val restOfWeek: List<TaskRowDto> = emptyList(),
     /** Rows here name only the task (id, title, source): the server sends no status or due date for them. */
-    @SerialName("back_from_snooze") val backFromSnooze: List<SlimTaskDto> = emptyList()
+    @SerialName("back_from_snooze") val backFromSnooze: List<SlimTaskDto> = emptyList(),
+    /** Newer servers cap the overdue rows in [actNow] at the oldest 100 and say how many there are in all. */
+    @SerialName("overdue_total") val overdueTotal: Int? = null,
+    /** Overdue tasks left out of [actNow]; they are on the Tasks screen. */
+    @SerialName("overdue_hidden") val overdueHidden: Int = 0
 )
 
 @Serializable
@@ -115,5 +129,7 @@ data class NavCountsDto(
     val notes: Int = 0,
     val today: Int = 0,
     @SerialName("sources_attention") val sourcesAttention: Int = 0,
-    val timezone: String? = null
+    val timezone: String? = null,
+    /** `setting`, `detected` or `fallback` (UTC because the server's zone could not be found); newer servers. */
+    @SerialName("timezone_source") val timezoneSource: String? = null
 )

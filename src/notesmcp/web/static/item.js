@@ -221,6 +221,7 @@
     $("err").textContent = "";
     body.expected_updated_at = base || v.item.updated_at;
     return NM.api("/api/v1/items/" + id, { method: "PATCH", body: body }).then(function () { return load(); }).then(function () { if (ok) NM.savedNote($("saved"), ok); }).then(NM.refreshNav).catch(function (e) {
+      if (e.status === 409 && body.body !== undefined) return conflict();
       $("err").textContent = e.status === 409 ? "Someone changed this item while you were editing. Reload to see their version." : e.message;
     });
   }
@@ -246,8 +247,21 @@
     $("body-text").value = draft ? draft.body : v.item.body;
     $("body-view").hidden = true; $("body-edit").hidden = false; $("edit-body").hidden = true;
     if (draft) $("saved").textContent = "Restored your unsaved draft from this tab.";
+    if (draft && draft.base !== v.item.updated_at && draft.body !== v.item.body) showConflict();
     $("body-text").focus();
   }
+  /* A conflict never costs the typed text. It stays in the box, the saved version is shown to compare or
+   * copy from, and nothing is saved on its own until Save is pressed: that Save replaces the saved version. */
+  var conflicted = false;
+  function showConflict() {
+    conflicted = true;
+    bodyBase = v.item.updated_at;
+    $("conflict-theirs").textContent = v.item.body;
+    $("conflict").hidden = false;
+    $("saved").textContent = "";
+    $("err").textContent = "Someone changed this note while you were editing. Your text is still in the box, and their saved version is below. Save replaces it with yours; Cancel keeps theirs.";
+  }
+  function conflict() { return load().then(showConflict); }
   var draftChecked = false;
   function restoreDraft() {
     if (draftChecked) return;
@@ -255,7 +269,7 @@
     var draft = NM.draft.get(id);
     if (draft && v.source === "local" && !v.item.archived) editBody(draft);
   }
-  function closeBody() { $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; }
+  function closeBody() { conflicted = false; $("conflict").hidden = true; $("body-edit").hidden = true; $("body-view").hidden = false; $("edit-body").hidden = false; }
   NM.unsaved = function () { return !!v && !$("body-edit").hidden && $("body-text").value !== v.item.body; };
   // The same insert toolbar and [[ picker as the Notes page.
   $("body-tools").innerHTML = NM.bodyEditor.toolsHtml("body-text");
@@ -265,7 +279,7 @@
   function autosave() {
     clearTimeout(autoTimer);
     autoInflight = autoInflight.then(function () {
-      if (!NM.unsaved()) return null;
+      if (!NM.unsaved() || conflicted) return null;
       var text = $("body-text").value;
       $("saved").textContent = "Saving…";
       return NM.api("/api/v1/items/" + id, { method: "PATCH", body: { body: text, expected_updated_at: bodyBase } }).then(function (r) {
@@ -276,7 +290,8 @@
         NM.savedNote($("saved"), "Saved");
       }).catch(function (e) {
         $("saved").textContent = "";
-        $("err").textContent = e.status === 409 ? "Someone changed this item while you were editing. Reload to see their version." : NM.errorText ? NM.errorText(e) : e.message;
+        if (e.status === 409) return conflict();
+        $("err").textContent = NM.errorText ? NM.errorText(e) : e.message;
       });
     });
     return autoInflight;
@@ -292,7 +307,17 @@
   $("cancel-body").addEventListener("click", function () { NM.draft.clear(id); closeBody(); });
   $("save-body").addEventListener("click", function () {
     clearTimeout(autoTimer);
-    autoInflight.then(function () { return save({ body: $("body-text").value }, "Saved", bodyBase); }).then(function () { if ($("err").textContent) return; NM.draft.clear(id); closeBody(); });
+    var alreadyShown = conflicted;
+    autoInflight.then(function () {
+      // The autosave this very click triggered (by blurring the box) may have just found a conflict:
+      // show it first, so a click the person has not seen the result of never replaces their version.
+      if (conflicted && !alreadyShown) return null;
+      return save({ body: $("body-text").value }, "Saved", bodyBase).then(function () {
+        if ($("err").textContent) return;
+        NM.draft.clear(id);
+        closeBody();
+      });
+    });
   });
   $("tag-form").addEventListener("submit", function (e) {
     e.preventDefault();

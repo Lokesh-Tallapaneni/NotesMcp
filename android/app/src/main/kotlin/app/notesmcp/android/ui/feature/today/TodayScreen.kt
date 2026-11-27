@@ -19,7 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
@@ -30,30 +32,33 @@ import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
 import app.notesmcp.android.ui.common.LoadingRows
 import app.notesmcp.android.ui.common.LocalQuickAdd
+import app.notesmcp.android.ui.common.SearchIcon
 import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.itemCountText
 import app.notesmcp.android.ui.common.message
 import app.notesmcp.android.ui.common.toRowContent
+import app.notesmcp.android.ui.designsystem.components.AppIcon
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.EmptyState
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
+import app.notesmcp.android.ui.designsystem.components.TouchTarget
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 import app.notesmcp.android.ui.designsystem.tokens.rowMotion
 import app.notesmcp.android.ui.feature.item.ClockContext
 import app.notesmcp.android.ui.feature.tasks.BatchActionsViewModel
-import app.notesmcp.android.ui.feature.tasks.BatchBar
 import app.notesmcp.android.ui.feature.tasks.BatchEvent
 import app.notesmcp.android.ui.feature.tasks.BatchSheet
 import app.notesmcp.android.ui.feature.tasks.BatchSheets
 import app.notesmcp.android.ui.feature.tasks.BatchToast
 import app.notesmcp.android.ui.feature.tasks.BatchUiState
 import app.notesmcp.android.ui.feature.tasks.ClearSelectionWhenRowsChange
+import app.notesmcp.android.ui.feature.tasks.SelectionHeader
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -67,13 +72,25 @@ fun TodayRoute(
     batch: BatchActionsViewModel,
     clock: () -> ClockContext,
     onOpenItem: (String) -> Unit,
-    modifier: Modifier = Modifier
+    onOpenUpcoming: () -> Unit,
+    modifier: Modifier = Modifier,
+    onOpenTasks: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val batchState by batch.state.collectAsStateWithLifecycle()
     ClearSelectionWhenRowsChange(Unit, batch::onEvent)
     WhileVisible(viewModel) { viewModel.keepFresh() }
-    TodayScreen(state, viewModel::onEvent, modifier, onOpenItem, batchState, batch::onEvent, clock)
+    TodayScreen(
+        state,
+        viewModel::onEvent,
+        modifier,
+        onOpenItem,
+        batchState,
+        batch::onEvent,
+        clock,
+        onOpenUpcoming,
+        onOpenTasks
+    )
 }
 
 @Composable
@@ -84,7 +101,9 @@ fun TodayScreen(
     onOpenItem: (String) -> Unit = {},
     batch: BatchUiState = BatchUiState(),
     onBatch: (BatchEvent) -> Unit = {},
-    clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) }
+    clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
+    onOpenUpcoming: () -> Unit = {},
+    onOpenTasks: () -> Unit = {}
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -112,7 +131,17 @@ fun TodayScreen(
                     item { FreshnessFooter(state.freshness) }
                 }
                 is TodayUiState.Content -> Refreshable(state.refreshing, onEvent) {
-                    contentItems(state, onEvent, onOpenItem, RowSelection(batch, onBatch) { sheet = it }, state.extras)
+                    contentItems(
+                        state,
+                        onEvent,
+                        onOpenItem,
+                        RowSelection(batch, onBatch) {
+                            sheet = it
+                        },
+                        state.extras,
+                        onOpenUpcoming,
+                        onOpenTasks
+                    )
                 }
             }
             BatchToast(batch.notice, onBatch, Modifier.align(Alignment.BottomCenter))
@@ -138,7 +167,11 @@ private fun Refreshable(
     content: LazyListScope.() -> Unit
 ) {
     PullToRefreshBox(refreshing = refreshing, onRefresh = { onEvent(TodayUiEvent.Refresh) }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl), content = content)
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = Sizes.fabClearance),
+            content = content
+        )
     }
 }
 
@@ -147,18 +180,12 @@ internal fun LazyListScope.contentItems(
     onEvent: (TodayUiEvent) -> Unit,
     onOpenItem: (String) -> Unit,
     selection: RowSelection,
-    extras: TodayExtras?
+    extras: TodayExtras?,
+    onOpenUpcoming: () -> Unit = {},
+    onOpenTasks: () -> Unit = {}
 ) {
     item(key = "header", contentType = "header") {
-        if (selection.state.selecting) {
-            BatchBar(
-                selection.state,
-                selection.onEvent,
-                selection.openSheet
-            )
-        } else {
-            Header(state.date)
-        }
+        SelectionHeader(selection.state, selection.onEvent, selection.openSheet) { Header(state.date) }
     }
     state.refreshError?.let { error ->
         item(key = "refresh-error", contentType = "banner") {
@@ -172,41 +199,29 @@ internal fun LazyListScope.contentItems(
         }
     }
     if (state.fromEarlierDay) item(key = "earlier-day", contentType = "banner") { EarlierDayNotice() }
-    sections(state, onOpenItem, selection)
+    sections(state, onOpenItem, selection, onOpenUpcoming, onOpenTasks)
     extras?.let { todayExtraSections(it, onOpenItem) }
     item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
 }
 
+/** Each group is drawn only when it has rows; "See upcoming" always leads on to the rest of the week. */
 private fun LazyListScope.sections(
     state: TodayUiState.Content,
     onOpenItem: (String) -> Unit,
-    selection: RowSelection
+    selection: RowSelection,
+    onOpenUpcoming: () -> Unit,
+    onOpenTasks: () -> Unit
 ) {
-    section("act", R.string.today_act_now, state.actNow, R.string.today_empty_act, onOpenItem, true, selection)
-    section(
-        "hold",
-        R.string.today_holding,
-        state.holdingUp,
-        R.string.today_empty_hold,
-        onOpenItem,
-        selection = selection
-    )
-    section(
-        "week",
-        R.string.today_rest_of_week,
-        state.restOfWeek,
-        R.string.today_empty_week,
-        onOpenItem,
-        selection = selection
-    )
-    if (state.backFromSnooze.isNotEmpty()) {
-        section(
-            "snooze",
-            R.string.today_back_from_snooze,
-            state.backFromSnooze,
-            null,
-            onOpenItem
-        )
+    section("act", R.string.today_act_now, state.actNow, onOpenItem, true, selection, state.actNowHidden)
+    if (state.actNowHidden > 0) {
+        item(key = "act-more", contentType = "link") {
+            LinkRow(pluralStringResource(R.plurals.today_see_more, state.actNowHidden, state.actNowHidden), onOpenTasks)
+        }
+    }
+    section("hold", R.string.today_holding, state.holdingUp, onOpenItem, selection = selection)
+    section("snooze", R.string.today_back_from_snooze, state.backFromSnooze, onOpenItem)
+    item(key = "see-upcoming", contentType = "link") {
+        LinkRow(stringResource(R.string.today_see_upcoming), onOpenUpcoming)
     }
 }
 
@@ -214,24 +229,42 @@ private fun LazyListScope.section(
     key: String,
     title: Int,
     tasks: List<TaskSummary>,
-    emptyText: Int?,
     onOpenItem: (String) -> Unit,
     showCount: Boolean = false,
-    selection: RowSelection? = null
+    selection: RowSelection? = null,
+    hidden: Int = 0
 ) {
-    item(key = "$key-title", contentType = "section") { SectionTitle(title, if (showCount) tasks.size else null) }
-    if (tasks.isEmpty() && emptyText != null) {
-        item(key = "$key-empty", contentType = "empty") {
-            AppText(
-                stringResource(emptyText),
-                modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                style = AppTheme.type.secondary,
-                color = AppTheme.colors.ink3
-            )
-        }
+    if (tasks.isEmpty()) return
+    // The count includes rows the server left out, so "Act now" never reads smaller than the work there is.
+    item(key = "$key-title", contentType = "section") {
+        SectionTitle(title, if (showCount) tasks.size + hidden else null)
     }
     items(tasks.size, key = { "$key:${tasks[it].id}" }, contentType = { "task" }) { index ->
         TodayTaskRow(tasks[index], selection, onOpenItem, rowMotion())
+    }
+}
+
+/** A row that leads to another screen: "See upcoming", "See 40 more in Tasks". */
+@Composable
+private fun LinkRow(label: String, onClick: () -> Unit) {
+    TouchTarget(
+        onClick = onClick,
+        role = Role.Button,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppText(
+                label,
+                modifier = Modifier.weight(1f),
+                style = AppTheme.type.bodyStrong,
+                color = AppTheme.colors.ink2
+            )
+            AppIcon(R.drawable.ic_chevron_right, tint = AppTheme.colors.ink3)
+        }
     }
 }
 
@@ -250,15 +283,21 @@ private fun SectionTitle(title: Int, count: Int?) {
 @Composable
 private fun Header(date: LocalDate?) {
     val locale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
-    Column(Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg)) {
-        if (date != null) {
-            AppText(
-                DateTimeFormatter.ofPattern("EEEE, d MMMM", locale).format(date),
-                style = AppTheme.type.secondary,
-                color = AppTheme.colors.ink3
-            )
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            if (date != null) {
+                AppText(
+                    DateTimeFormatter.ofPattern("EEEE, d MMMM", locale).format(date),
+                    style = AppTheme.type.secondary,
+                    color = AppTheme.colors.ink3
+                )
+            }
+            AppText(stringResource(R.string.today_title), style = AppTheme.type.pageTitleCompact)
         }
-        AppText(stringResource(R.string.today_title), style = AppTheme.type.pageTitleCompact)
+        SearchIcon()
     }
 }
 
@@ -276,10 +315,10 @@ private fun TodayTaskRow(
     val selectable = selection != null && selection.state.canWrite && !isLocalRef(id)
     SwipeableTaskRow(
         enabled = selectable && selection?.state?.selecting != true && selection?.state?.busy != true,
-        run = { selection?.onEvent(BatchEvent.RunOn(id, it)) }
+        run = { selection?.onEvent(BatchEvent.RunOn(id, it, task.title)) }
     ) {
         ListRow(
-            task.toRowContent(),
+            task.toRowContent(showTags = false),
             onClick = {
                 if (selectable &&
                     selection?.state?.selecting == true

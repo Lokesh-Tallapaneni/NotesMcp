@@ -35,6 +35,16 @@ import app.notesmcp.android.ui.designsystem.tokens.Motion
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
 
+/** A 48 dp icon button for a page header (search, filter); [description] is what TalkBack reads. */
+@Composable
+fun HeaderIconButton(iconRes: Int, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TouchTarget(onClick, modifier.semantics { contentDescription = description }) {
+        Box(Modifier.padding(Spacing.sm), contentAlignment = Alignment.Center) {
+            AppIcon(iconRes, tint = AppTheme.colors.ink2, size = Spacing.xl)
+        }
+    }
+}
+
 /** The title row of a screen; [onBack] adds a back arrow for screens opened from another screen. */
 @Composable
 fun PageHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, subtitle: String? = null) {
@@ -55,7 +65,16 @@ fun PageHeader(title: String, modifier: Modifier = Modifier, onBack: (() -> Unit
             if (subtitle != null) AppText(subtitle, style = AppTheme.type.secondary, color = AppTheme.colors.ink3)
             AppText(title, style = AppTheme.type.pageTitleCompact, maxLines = 2)
         }
+        // Search is a header icon on top-level pages (it left the bottom bar); a page opened from another has Back.
+        if (onBack == null) SearchIcon()
     }
+}
+
+/** The header's way into Search, drawn only where [LocalOpenSearch] is provided. */
+@Composable
+fun SearchIcon() {
+    val open = LocalOpenSearch.current ?: return
+    HeaderIconButton(R.drawable.ic_search, stringResource(R.string.nav_search), open)
 }
 
 /**
@@ -87,7 +106,10 @@ fun <D> ResourceScreen(
                     val heading = subtitle?.invoke(state.value)
                     val header: @Composable () -> Unit = { PageHeader(title, onBack = onBack, subtitle = heading) }
                     PullToRefreshBox(refreshing = state.refreshing, onRefresh = onRefresh) {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = Sizes.fabClearance)
+                        ) {
                             resourceRows(state, header, onRefresh, content)
                         }
                     }

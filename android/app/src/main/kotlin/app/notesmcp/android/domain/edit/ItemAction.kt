@@ -53,6 +53,9 @@ sealed interface ItemAction {
     /** Moves the item into [projectId]; null takes it out of any project. */
     data class MoveToProject(val projectId: String?) : ItemAction
 
+    /** Assigns a local task to a person by name (free text), or clears it with null. */
+    data class SetAssignee(val name: String?) : ItemAction
+
     data class AddTag(val name: String) : ItemAction
 
     /** Attaches a file (at most [MAX_ATTACHMENT_BYTES]). */

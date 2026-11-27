@@ -12,25 +12,34 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.notesmcp.android.R
 import app.notesmcp.android.data.outbox.isLocalRef
 import app.notesmcp.android.domain.edit.CatalogAction
+import app.notesmcp.android.domain.model.TaskSummary
 import app.notesmcp.android.domain.task.SavedView
 import app.notesmcp.android.domain.task.SectionKey
 import app.notesmcp.android.domain.task.TaskSection
 import app.notesmcp.android.domain.task.TaskTab
+import app.notesmcp.android.domain.task.TaskTotals
 import app.notesmcp.android.ui.common.ErrorState
 import app.notesmcp.android.ui.common.FreshnessFooter
+import app.notesmcp.android.ui.common.HeaderIconButton
+import app.notesmcp.android.ui.common.LoadMoreRow
 import app.notesmcp.android.ui.common.LoadingRows
+import app.notesmcp.android.ui.common.LocalOpenItem
 import app.notesmcp.android.ui.common.LocalQuickAdd
 import app.notesmcp.android.ui.common.ResourceState
 import app.notesmcp.android.ui.common.ResourceViewModel
@@ -38,18 +47,19 @@ import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.SwipeableTaskRow
 import app.notesmcp.android.ui.common.WhileVisible
 import app.notesmcp.android.ui.common.message
+import app.notesmcp.android.ui.common.progressiveRowLimit
 import app.notesmcp.android.ui.common.toRowContent
-import app.notesmcp.android.ui.designsystem.components.AppButton
-import app.notesmcp.android.ui.designsystem.components.AppSwitch
 import app.notesmcp.android.ui.designsystem.components.AppText
 import app.notesmcp.android.ui.designsystem.components.AppTextField
 import app.notesmcp.android.ui.designsystem.components.Banner
 import app.notesmcp.android.ui.designsystem.components.BannerTone
 import app.notesmcp.android.ui.designsystem.components.EmptyState
-import app.notesmcp.android.ui.designsystem.components.ListRow
+import app.notesmcp.android.ui.designsystem.components.FlatListRow
+import app.notesmcp.android.ui.designsystem.components.LocalRowTextCache
 import app.notesmcp.android.ui.designsystem.components.PullToRefreshBox
 import app.notesmcp.android.ui.designsystem.components.TabItem
 import app.notesmcp.android.ui.designsystem.components.TabStrip
+import app.notesmcp.android.ui.designsystem.components.rememberRowTextCache
 import app.notesmcp.android.ui.designsystem.theme.AppTheme
 import app.notesmcp.android.ui.designsystem.tokens.Sizes
 import app.notesmcp.android.ui.designsystem.tokens.Spacing
@@ -61,6 +71,7 @@ import app.notesmcp.android.ui.feature.projects.CatalogToast
 import app.notesmcp.android.ui.feature.projects.NameDialog
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CoroutineDispatcher
 
 @Composable
 fun TasksRoute(
@@ -72,9 +83,16 @@ fun TasksRoute(
     onOpenItem: (String) -> Unit,
     initialFilter: String?,
     onFilterApplied: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    work: CoroutineDispatcher? = null
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val latest by viewModel.state.collectAsStateWithLifecycle()
+    // One cache of row text for the list; a new result is measured into it off the main thread before it shows.
+    val rowCache = rememberRowTextCache()
+    val state = warmedState(latest, rowCache, work)
+    // Kept as a State and read only inside the filter box, so a keystroke recomposes the box, not the list.
+    val typed = viewModel.filterText.collectAsStateWithLifecycle()
+    val searching = viewModel.searchingAll.collectAsStateWithLifecycle()
     WhileVisible(viewModel) { viewModel.keepFresh() }
     LaunchedEffect(initialFilter) {
         if (initialFilter != null) {
@@ -88,18 +106,24 @@ fun TasksRoute(
     val catalogState by catalog.state.collectAsStateWithLifecycle()
     WhileVisible(views) { views.keepFresh() }
     val saved = (viewsState as? ResourceState.Content)?.value.orEmpty()
-    val sheet = (state as? TasksUiState.Content)?.let { TaskViewSheetState(it.query, saved, catalogState) }
-    TasksScreen(
-        state,
-        viewModel::onEvent,
-        modifier,
-        onOpenItem,
-        batchState,
-        batch::onEvent,
-        clock,
-        sheet,
-        catalog::onEvent
-    )
+    val sheet = (state as? TasksUiState.Content)?.let {
+        TaskViewSheetState(it.query, saved, catalogState, it.mineAvailable)
+    }
+    CompositionLocalProvider(LocalRowTextCache provides rowCache) {
+        TasksScreen(
+            state,
+            viewModel::onEvent,
+            modifier,
+            onOpenItem,
+            batchState,
+            batch::onEvent,
+            clock,
+            sheet,
+            catalog::onEvent,
+            { typed.value },
+            { searching.value }
+        )
+    }
 }
 
 @Composable
@@ -112,7 +136,9 @@ fun TasksScreen(
     onBatch: (BatchEvent) -> Unit = {},
     clock: () -> ClockContext = { ClockContext(Instant.now(), ZoneOffset.UTC) },
     viewSheet: TaskViewSheetState? = null,
-    onCatalog: (CatalogEvent) -> Unit = {}
+    onCatalog: (CatalogEvent) -> Unit = {},
+    filterText: (() -> String)? = null,
+    searchingAll: () -> Boolean = { false }
 ) {
     var sheet by rememberSaveable { mutableStateOf(BatchSheet.NONE) }
     var viewOpen by rememberSaveable { mutableStateOf(false) }
@@ -128,11 +154,17 @@ fun TasksScreen(
                     Title(null)
                     ErrorState(state.error, { onEvent(TasksUiEvent.Refresh) })
                 }
-                is TasksUiState.Content -> ContentBody(state, onEvent, onOpenItem, batch, onBatch, {
-                    sheet = it
-                }, viewSheet?.views.orEmpty()) {
-                    viewOpen = true
-                }
+                is TasksUiState.Content -> ContentBody(
+                    state,
+                    onEvent,
+                    onOpenItem,
+                    batch,
+                    onBatch,
+                    { sheet = it },
+                    viewSheet?.views.orEmpty(),
+                    filterText,
+                    searchingAll
+                ) { viewOpen = true }
             }
         }
         BatchSheets(sheet, clock(), { sheet = BatchSheet.NONE }, onBatch)
@@ -165,39 +197,66 @@ private fun ContentBody(
     onBatch: (BatchEvent) -> Unit,
     onOpenSheet: (BatchSheet) -> Unit,
     views: List<SavedView>,
+    filterText: (() -> String)?,
+    searchingAll: () -> Boolean,
     onOpenView: () -> Unit
 ) {
+    var filtering by rememberSaveable { mutableStateOf(false) }
+    // A new filter result is revealed a few rows per frame, so the frame that applies it stays short.
+    val rowLimit = progressiveRowLimit(state.query)
+    // A filter that arrives with text (a tag tapped elsewhere) keeps its field open while it is edited.
+    LaunchedEffect(state.query.text.isNotEmpty()) { if (state.query.text.isNotEmpty()) filtering = true }
     PullToRefreshBox(refreshing = state.refreshing, onRefresh = { onEvent(TasksUiEvent.Refresh) }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Spacing.xxl)) {
-            item(key = "title", contentType = "title") {
-                if (batch.selecting) BatchBar(batch, onBatch, onOpenSheet) else Title(state)
-            }
-            item(key = "controls", contentType = "controls") { Controls(state, onEvent, views, onOpenView) }
-            state.refreshError?.let { error ->
-                item(key = "refresh-error", contentType = "banner") {
-                    Banner(
-                        message = error.message(),
-                        tone = BannerTone.ERROR,
-                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
-                        actionLabel = stringResource(R.string.banner_action_retry),
-                        onAction = { onEvent(TasksUiEvent.Refresh) }
-                    )
+        // The route's cache when there is one (tests draw the screen alone), else one for this list.
+        val rowCache = LocalRowTextCache.current ?: rememberRowTextCache()
+        CompositionLocalProvider(LocalRowTextCache provides rowCache) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = Sizes.fabClearance)) {
+                item(key = "title", contentType = "title") {
+                    SelectionHeader(batch, onBatch, onOpenSheet) {
+                        Title(state) {
+                            HeaderActions(
+                                onToggleFilter = { filtering = !filtering },
+                                onOpenView = onOpenView,
+                                searching = searchingAll
+                            )
+                        }
+                    }
                 }
-            }
-            if (state.truncated) {
-                item(key = "truncated", contentType = "banner") {
-                    Banner(
-                        message = stringResource(R.string.tasks_truncated),
-                        tone = BannerTone.WARNING,
-                        modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
-                    )
+                item(key = "controls", contentType = "controls") {
+                    Controls(state, onEvent, views, filtering || state.query.text.isNotEmpty(), filterText)
                 }
+                state.refreshError?.let { error ->
+                    item(key = "refresh-error", contentType = "banner") {
+                        Banner(
+                            message = error.message(),
+                            tone = BannerTone.ERROR,
+                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+                            actionLabel = stringResource(R.string.banner_action_retry),
+                            onAction = { onEvent(TasksUiEvent.Refresh) }
+                        )
+                    }
+                }
+                if (state.rows.isEmpty()) {
+                    item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
+                }
+                taskSections(state.sections, batch, onBatch, onOpenItem, rowLimit)
+                if (state.moreLeft > 0 && rowLimit == Int.MAX_VALUE) {
+                    item(key = "load-more", contentType = "load-more") {
+                        LoadMoreRow(state.moreLeft, state.refreshing) { onEvent(TasksUiEvent.LoadMore) }
+                    }
+                }
+                // At the end of the list, not above it: a filter that ends the cut-off must not move the rows.
+                if (state.truncated) {
+                    item(key = "truncated", contentType = "banner") {
+                        Banner(
+                            message = truncatedText(state.totals),
+                            tone = BannerTone.WARNING,
+                            modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)
+                        )
+                    }
+                }
+                item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
             }
-            if (state.rows.isEmpty()) {
-                item(key = "empty", contentType = "empty") { EmptyRows(state.hasAnyTasks) }
-            }
-            taskSections(state.sections, batch, onBatch, onOpenItem)
-            item(key = "footer", contentType = "footer") { FreshnessFooter(state.freshness) }
         }
     }
 }
@@ -206,68 +265,112 @@ internal fun LazyListScope.taskSections(
     sections: List<TaskSection>,
     batch: BatchUiState,
     onBatch: (BatchEvent) -> Unit,
-    onOpenItem: (String) -> Unit
+    onOpenItem: (String) -> Unit,
+    limit: Int = Int.MAX_VALUE
 ) {
+    var left = limit
     sections.forEach { section ->
+        if (left <= 0) return
         val heading = section.key
+        val rows = if (section.rows.size > left) section.rows.take(left) else section.rows
+        left -= rows.size
         if (heading != SectionKey.Everything) {
             item(key = "section-$heading", contentType = "section") {
                 SectionHeader(heading.title(), count = section.rows.size.toString())
             }
         }
-        items(section.rows, key = { "$heading:${it.id}" }, contentType = { "task" }) { task ->
-            val selectable = batch.canWrite && !isLocalRef(task.id)
-            SwipeableTaskRow(
-                enabled = selectable && !batch.selecting && !batch.busy,
-                run = { onBatch(BatchEvent.RunOn(task.id, it)) }
-            ) {
-                ListRow(
-                    task.toRowContent(),
-                    onClick = {
-                        if (batch.selecting &&
-                            selectable
-                        ) {
-                            onBatch(BatchEvent.Toggle(task.id))
-                        } else {
-                            onOpenItem(task.id)
-                        }
-                    },
-                    modifier = rowMotion().padding(horizontal = Spacing.md),
-                    onLongClick = if (selectable) {
-                        { onBatch(BatchEvent.Toggle(task.id)) }
-                    } else {
-                        null
-                    },
-                    selected = task.id in batch.selected
-                )
-            }
+        items(rows, key = { "$heading:${it.id}" }, contentType = { "task" }) { task ->
+            TaskListRow(task, batch, onBatch, onOpenItem, rowMotion())
         }
+    }
+}
+
+/** One task in the list: tap opens (or toggles while selecting), long press selects, swipe runs the set action. */
+@Composable
+private fun TaskListRow(
+    task: TaskSummary,
+    batch: BatchUiState,
+    onBatch: (BatchEvent) -> Unit,
+    onOpenItem: (String) -> Unit,
+    motion: Modifier
+) {
+    val selectable = batch.canWrite && !isLocalRef(task.id)
+    SwipeableTaskRow(
+        enabled = selectable && !batch.selecting && !batch.busy,
+        run = { onBatch(BatchEvent.RunOn(task.id, it, task.title)) }
+    ) {
+        FlatListRow(
+            task.toRowContent(),
+            onClick = {
+                if (batch.selecting &&
+                    selectable
+                ) {
+                    onBatch(BatchEvent.Toggle(task.id))
+                } else {
+                    onOpenItem(task.id)
+                }
+            },
+            modifier = motion.padding(horizontal = Spacing.md),
+            onLongClick = if (selectable) {
+                { onBatch(BatchEvent.Toggle(task.id)) }
+            } else {
+                null
+            },
+            selected = task.id in batch.selected || task.id == LocalOpenItem.current
+        )
     }
 }
 
 @Composable
-private fun Title(state: TasksUiState.Content?) {
-    Column(Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.lg)) {
-        AppText(stringResource(R.string.tasks_title), style = AppTheme.type.pageTitleCompact)
-        if (state != null) {
-            AppText(
-                stringResource(R.string.tasks_totals, state.totals.open, state.totals.done),
-                style = AppTheme.type.secondary,
-                color = AppTheme.colors.ink3
-            )
+private fun Title(state: TasksUiState.Content?, actions: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.sm, top = Spacing.lg),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            AppText(stringResource(R.string.tasks_title), style = AppTheme.type.pageTitleCompact)
+            if (state != null) {
+                // A cut list without the server's count only knows its own rows: the figure is a lower bound.
+                val exact = !state.truncated || state.totals.open != state.totals.listed
+                val totals = if (exact) R.string.tasks_totals else R.string.tasks_totals_at_least
+                AppText(
+                    stringResource(totals, state.totals.open, state.totals.done),
+                    style = AppTheme.type.secondary,
+                    color = AppTheme.colors.ink3
+                )
+            }
         }
+        actions?.invoke()
     }
 }
+
+/** The filter field sits behind the search icon; Show done, Assigned to me, grouping and views are in the sheet. */
+@Composable
+private fun HeaderActions(onToggleFilter: () -> Unit, onOpenView: () -> Unit, searching: () -> Boolean = { false }) {
+    val busy = searching()
+    // While the server is searching every task the icon dims and says so; nothing else on screen moves.
+    HeaderIconButton(
+        R.drawable.ic_search,
+        stringResource(if (busy) R.string.tasks_searching_all else R.string.tasks_filter_open),
+        onToggleFilter,
+        Modifier.alpha(if (busy) SEARCHING_ALPHA else 1f)
+    )
+    HeaderIconButton(R.drawable.ic_tune, stringResource(R.string.tasks_view_title), onOpenView)
+}
+
+private const val SEARCHING_ALPHA = 0.4f
 
 /** Saved views sit beside the built-in tabs; their keys cannot clash with a tab's name. */
 private const val VIEW_PREFIX = "view:"
 
+/** One line of tabs, then the filter field only while it is open or holds text. */
 @Composable
 private fun Controls(
     state: TasksUiState.Content,
     onEvent: (TasksUiEvent) -> Unit,
     views: List<SavedView>,
-    onOpenView: () -> Unit
+    showFilter: Boolean,
+    filterText: (() -> String)?
 ) {
     Column(Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.sm)) {
         val viewTabs = views.map { TabItem(VIEW_PREFIX + it.id, it.name, null) }
@@ -277,50 +380,29 @@ private fun Controls(
             selectedKey = activeView?.let { VIEW_PREFIX + it.id } ?: state.query.tab.name,
             onSelect = { key ->
                 val view = views.firstOrNull { VIEW_PREFIX + it.id == key }
-                if (view !=
-                    null
-                ) {
+                if (view != null) {
                     onEvent(TasksUiEvent.ViewApplied(view.query))
                 } else {
                     onEvent(TasksUiEvent.SelectTab(TaskTab.valueOf(key)))
                 }
             }
         )
-        AppTextField(
-            value = state.query.text,
-            onValueChange = { onEvent(TasksUiEvent.FilterChanged(it)) },
-            modifier = Modifier.padding(top = Spacing.md),
-            placeholder = stringResource(R.string.tasks_filter_placeholder)
-        )
-        Row(
-            Modifier.fillMaxWidth().padding(top = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppText(stringResource(R.string.tasks_show_done), modifier = Modifier.weight(1f))
-            AppSwitch(
-                state.query.showDone,
-                { onEvent(TasksUiEvent.ShowDoneChanged(it)) },
-                label = stringResource(R.string.tasks_show_done)
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(top = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppText(stringResource(R.string.tasks_assigned_to_me), modifier = Modifier.weight(1f))
-            AppSwitch(
-                state.query.mine,
-                { onEvent(TasksUiEvent.MineChanged(it)) },
-                label = stringResource(R.string.tasks_assigned_to_me)
-            )
-        }
-        AppButton(
-            stringResource(R.string.tasks_view_title),
-            onOpenView,
-            Modifier.padding(top = Spacing.sm),
-            iconRes = null
-        )
+        if (showFilter) FilterField(filterText ?: { state.query.text }, onEvent)
     }
+}
+
+@Composable
+private fun FilterField(text: () -> String, onEvent: (TasksUiEvent) -> Unit) {
+    val focus = remember { FocusRequester() }
+    // Opened empty means the person tapped the search icon to type, so the cursor goes there.
+    LaunchedEffect(Unit) { if (text().isEmpty()) focus.requestFocus() }
+    AppTextField(
+        value = text(),
+        onValueChange = { onEvent(TasksUiEvent.FilterChanged(it)) },
+        modifier = Modifier.padding(top = Spacing.md),
+        placeholder = stringResource(R.string.tasks_filter_placeholder),
+        focusRequester = focus
+    )
 }
 
 @Composable
@@ -343,4 +425,12 @@ private fun TaskTab.label(): Int = when (this) {
     TaskTab.DUE_TODAY -> R.string.tasks_tab_due_today
     TaskTab.WAITING -> R.string.tasks_tab_waiting
     TaskTab.NO_DUE -> R.string.tasks_tab_no_due
+}
+
+/** With the server's count the banner says exactly how much is shown ("the first 2,000 of 2,612"). */
+@Composable
+private fun truncatedText(totals: TaskTotals): String = if (totals.open > totals.listed) {
+    stringResource(R.string.tasks_truncated_of, totals.listed, totals.open)
+} else {
+    stringResource(R.string.tasks_truncated)
 }

@@ -57,6 +57,8 @@ class TodayBuckets:
     due_today: tuple[Item, ...]
     snoozed_waking_today: tuple[Item, ...]
     recently_done: tuple[Item, ...]
+    # Open tasks planned for today (or a day that slipped past) with no deadline pulling them in.
+    planned_today: tuple[Item, ...] = ()
 
 
 @dataclass(slots=True, frozen=True)

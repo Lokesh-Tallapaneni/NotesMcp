@@ -195,7 +195,6 @@ class ListKeysTest {
             date = LocalDate.of(2026, 11, 23),
             actNow = tasks,
             holdingUp = tasks,
-            restOfWeek = tasks,
             backFromSnooze = tasks,
             freshness = Freshness.JustNow,
             refreshing = false,
@@ -210,7 +209,7 @@ class ListKeysTest {
         )
         val selection = RowSelection(BatchUiState(), {}, {})
         val keys = listed { contentItems(state, {}, ANY, selection, null) }
-        assertUnique(keys, 2 + 4 + TRICKY.size * 4)
+        assertUnique(keys, 2 + 3 + 1 + TRICKY.size * 3)
         val withExtras = listed { contentItems(state, {}, ANY, selection, extras) }
         assertEquals(withExtras.size, withExtras.toSet().size)
     }

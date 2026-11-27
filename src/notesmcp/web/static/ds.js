@@ -961,15 +961,35 @@
     NM.live.refreshers.forEach(function (fn) { fn(); });
   };
   NM.pendingChanges = function () { return pendingChanges; };
+  /* One live connection serves every tab. A browser allows only 6 open connections per server on HTTP/1.1, so a
+     stream per tab left the 7th tab hanging. The tab holding the "nm-live-leader" lock owns the single
+     EventSource and relays what it hears to the other tabs over a BroadcastChannel; when that tab closes, the
+     lock passes to the next tab, which catches up quietly. A browser without these two APIs keeps a stream per tab. */
   function wireChanges() {
     var el = document.getElementById("live-note");
     if (el) el.querySelector("[data-live-show]").addEventListener("click", NM.showChanges);
     if (typeof EventSource === "undefined") return;
-    var source = new EventSource("/api/v1/events"), dropped = false;
-    source.addEventListener("item_changed", NM.onServerChange);
-    source.onerror = function () { dropped = true; };
-    // Coming back after a gap: anything could have changed, so catch up quietly.
-    source.onopen = function () { if (dropped) { dropped = false; NM.live.refreshers.forEach(function (fn) { fn(); }); } };
+    function catchUp() { NM.live.refreshers.forEach(function (fn) { fn(); }); }
+    function stream(announce) {
+      var source = new EventSource("/api/v1/events"), dropped = false;
+      source.addEventListener("item_changed", function () { NM.onServerChange(); announce("item_changed"); });
+      source.onerror = function () { dropped = true; };
+      // Coming back after a gap: anything could have changed, so catch up quietly.
+      source.onopen = function () { if (dropped) { dropped = false; catchUp(); announce("catch_up"); } };
+    }
+    if (typeof BroadcastChannel === "undefined" || !navigator.locks) { stream(function () {}); return; }
+    var channel = new BroadcastChannel("nm-live");
+    channel.onmessage = function (e) {
+      if (e.data === "item_changed") NM.onServerChange();
+      else if (e.data === "catch_up") catchUp();
+    };
+    var askedAt = Date.now();
+    navigator.locks.request("nm-live-leader", function () {
+      // Leader: held until this page unloads. A wait means the previous leader left, so events may have been missed.
+      if (Date.now() - askedAt > 500) { catchUp(); channel.postMessage("catch_up"); }
+      stream(function (message) { channel.postMessage(message); });
+      return new Promise(function () {});
+    });
   }
 
   /* --- snooze menu: one place that decides when "later" is ----------------------------------- */

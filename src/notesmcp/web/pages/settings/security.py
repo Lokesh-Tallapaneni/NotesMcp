@@ -38,6 +38,7 @@ from notesmcp.security.session import (
     REMEMBER_MAX_AGE,
     csrf_token,
     issue,
+    verify,
     verify_csrf,
 )
 from notesmcp.security.trust import LOOPBACK_HOSTS, TrustPolicy
@@ -316,6 +317,8 @@ async def login_post(request: Request) -> Any:
     next_path = _safe_next_path(form.get("next"))
     ip = await _login_client_ip(request)
     throttled_client = not _login_is_loopback(request)
+    store = app_state.settings_store(request)
+    password_hash = await store.password_hash() if store is not None else None
     if throttled_client:
         remaining = _login_retry_after(ip, _time.monotonic())
         if remaining > 0:
@@ -326,15 +329,13 @@ async def login_post(request: Request) -> Any:
                     "request": request,
                     "next_path": next_path,
                     "error": "Too many attempts — try again shortly.",
-                    "password_set": False,
+                    "password_set": password_hash is not None,
                     "key_file": "",
                 },
                 status_code=429,
                 headers={"Retry-After": str(int(remaining) + 1)},
             )
     mk = _current_master_key(request)
-    store = app_state.settings_store(request)
-    password_hash = await store.password_hash() if store is not None else None
     # With a sign-in password set, that is the only secret the page takes; until then, the master
     # key. Both checks are constant-time so the field leaks nothing per character.
     if password_hash is not None:
@@ -368,8 +369,23 @@ async def login_post(request: Request) -> Any:
 
 @router.post("/settings/logout")
 async def logout_post(request: Request) -> Any:
-    """Sign out this browser only. Other browsers stay signed in; "Sign out everywhere" is the
-    separate emergency action (``POST /api/v1/settings/sessions/revoke``)."""
+    """Sign out this browser only: its session stops working, even as a copied cookie.
+
+    Other browsers stay signed in; "Sign out everywhere" is the separate emergency action
+    (``POST /api/v1/settings/sessions/revoke``)."""
+    cookie = request.cookies.get(COOKIE_NAME)
+    store = app_state.settings_store(request)
+    if cookie and store is not None:
+        snap = await store.snapshot()
+        # Only a cookie this server signed is recorded: anything else is not a session, and storing
+        # it would let a visitor fill the settings table with rows that never expire.
+        if verify(
+            cookie,
+            master_key=_current_master_key(request),
+            epoch=snap.session_epoch,
+            signed_out=snap.signed_out_sessions,
+        ):
+            await store.sign_out_session(cookie)  # a copy of this cookie stops working too
     resp = RedirectResponse(url="/settings/login?signed_out=1", status_code=303)
     resp.delete_cookie(COOKIE_NAME)
     resp.delete_cookie(SIGNED_IN_HINT)

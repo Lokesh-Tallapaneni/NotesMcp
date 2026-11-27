@@ -210,6 +210,7 @@
     if (ph) {
       ph.disabled = true;
       NM.api("/api/v1/settings/connect-phone", { body: {} }).then(function (r) {
+        if (!r.reachable) { $("phone-out").innerHTML = '<p class="due-over" role="alert">' + NM.esc(r.note) + "</p>"; return; }
         var warn = r.reachable ? "" : '<p class="due-over" role="alert">This address (' + NM.esc(r.address) + ") only works on this computer. Open Settings from an address your phone can reach, such as this computer's network or Tailscale address, and try again.</p>";
         var others = r.other_addresses.length ? '<p class="meta">Other addresses of this computer: ' + r.other_addresses.map(function (a) { return '<span class="mono">' + NM.esc(a) + "</span>"; }).join(", ") + "</p>" : "";
         $("phone-out").innerHTML = warn + '<div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap"><div id="phone-qr" style="background:#fff;padding:8px;border-radius:var(--r-panel);line-height:0">' + r.qr_svg + '</div><div><p style="margin:0 0 6px">The phone will connect to <span class="mono">' + NM.esc(r.address) + "</span>.</p>" + others + '<p class="meta">' + NM.esc(r.note) + '</p><button type="button" class="btn" data-phone-copy data-link="' + NM.esc(r.link) + '">Copy link</button></div></div>';

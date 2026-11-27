@@ -5,7 +5,7 @@ from __future__ import annotations
 import calendar
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Literal
 
 from notesmcp.core.errors import ValidationError
@@ -105,26 +105,31 @@ def _add_months(moment: datetime, months: int) -> datetime:
     return moment.replace(year=year, month=month + 1, day=day)
 
 
-def next_due(rule: Rule, due: datetime, *, after: datetime) -> datetime:
+def next_due(rule: Rule, due: datetime, *, after: datetime, zone: tzinfo = UTC) -> datetime:
     """The first occurrence of the rule later than ``after``, stepping from ``due``.
 
     Stepping from the old due date keeps "the 1st of every month" on the 1st even when the task
     was finished late; a task finished many periods late jumps to the next future occurrence.
+    Steps are taken on the wall clock of ``zone`` (the person's day), so "every week" stays on the
+    same weekday and hour across a daylight-saving change, and "every weekday" skips the local
+    Saturday and Sunday. The result is an aware UTC instant.
     """
+    wall = due.astimezone(zone).replace(tzinfo=None)
     step = 0
     while True:
         step += 1
         if rule.unit == "days":
-            nxt = due + timedelta(days=rule.interval * step)
+            nxt = wall + timedelta(days=rule.interval * step)
         elif rule.unit == "weeks":
-            nxt = due + timedelta(weeks=rule.interval * step)
+            nxt = wall + timedelta(weeks=rule.interval * step)
         elif rule.unit == "months":
-            nxt = _add_months(due, rule.interval * step)
+            nxt = _add_months(wall, rule.interval * step)
         elif rule.unit == "years":
-            nxt = _add_months(due, 12 * rule.interval * step)
+            nxt = _add_months(wall, 12 * rule.interval * step)
         else:
-            nxt = due + timedelta(days=step)
+            nxt = wall + timedelta(days=step)
             while nxt.weekday() >= 5:
                 nxt += timedelta(days=1)
-        if nxt > after:
-            return nxt
+        instant = nxt.replace(tzinfo=zone).astimezone(UTC)
+        if instant > after:
+            return instant

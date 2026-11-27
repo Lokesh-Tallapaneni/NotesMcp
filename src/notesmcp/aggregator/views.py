@@ -399,12 +399,38 @@ class ViewsCollaborator:
             ItemQuery(is_task=True, done=True, done_after=yesterday, limit=NO_LIMIT),
             source=source,
         )
+        planned_today = await self._planned_today(
+            today.isoformat(),
+            skip={str(i.id) for i in (*overdue, *due_today)},
+            source=source,
+        )
         return TodayBuckets(
             overdue=tuple(overdue),
             due_today=tuple(due_today),
             snoozed_waking_today=tuple(snoozed_waking_today),
             recently_done=tuple(recently_done),
+            planned_today=tuple(planned_today),
         )
+
+    async def _planned_today(
+        self, today_iso: str, *, skip: set[str], source: str | None
+    ) -> list[Item]:
+        """Open, awake tasks planned for today or an earlier day, not already due or overdue."""
+        plans = await self._cache.get_plans(up_to=today_iso)
+        ids = [item_id for item_id in plans if item_id not in skip]
+        if not ids:
+            return []
+        now = self._clock().isoformat()
+        rows = await self._cache.get_item_rows_by_ids(ids)
+        return [
+            row_to_item(r)
+            for r in rows
+            if r["is_task"]
+            and not r["done"]
+            and not r["archived"]
+            and (source is None or r["source"] == source)
+            and not (r["snoozed_until"] and str(r["snoozed_until"]) > now)
+        ]
 
     async def inbox(self, *, limit: int = 500, source: str | None = None) -> list[Item]:
         return await self.find_items(ItemQuery(no_project=True, limit=limit), source=source)

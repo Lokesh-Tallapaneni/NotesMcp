@@ -14,12 +14,11 @@ import app.notesmcp.android.R
 import app.notesmcp.android.domain.model.ProjectLoad
 import app.notesmcp.android.domain.model.TodayExtras
 import app.notesmcp.android.domain.model.WeekNumbers
+import app.notesmcp.android.ui.common.ActivityChart
 import app.notesmcp.android.ui.common.SectionHeader
 import app.notesmcp.android.ui.common.dateTime
 import app.notesmcp.android.ui.common.opLabel
 import app.notesmcp.android.ui.designsystem.components.AppText
-import app.notesmcp.android.ui.designsystem.components.BarChart
-import app.notesmcp.android.ui.designsystem.components.BarPair
 import app.notesmcp.android.ui.designsystem.components.ListRow
 import app.notesmcp.android.ui.designsystem.components.ProgressBar
 import app.notesmcp.android.ui.designsystem.components.RowContent
@@ -53,7 +52,7 @@ private fun LazyListScope.loadSection(extras: TodayExtras) {
 private fun LazyListScope.chartSection(extras: TodayExtras) {
     if (extras.days.isEmpty()) return
     item(key = "extras-chart-title", contentType = "section") { SectionHeader(stringResource(R.string.insights_chart)) }
-    item(key = "extras-chart", contentType = "chart") { ActivityChart(extras) }
+    item(key = "extras-chart", contentType = "chart") { ActivityChart(extras.days) }
 }
 
 private fun LazyListScope.pinnedSection(extras: TodayExtras, onOpenItem: (String) -> Unit) {
@@ -102,19 +101,6 @@ private fun ProjectLoadRow(load: ProjectLoad) {
         }
         ProgressBar(load.progress)
     }
-}
-
-@Composable
-private fun ActivityChart(extras: TodayExtras) {
-    val created = extras.days.sumOf { it.created }
-    val done = extras.days.sumOf { it.done }
-    BarChart(
-        data = extras.days.map { BarPair(it.day, it.created, it.done) },
-        firstLabel = stringResource(R.string.insights_created),
-        secondLabel = stringResource(R.string.insights_done),
-        description = stringResource(R.string.insights_chart_description, created, done),
-        modifier = Modifier.padding(horizontal = Spacing.lg)
-    )
 }
 
 @Composable

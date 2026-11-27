@@ -75,6 +75,23 @@ class BatchActionsViewModelTest {
     }
 
     @Test
+    fun `a swipe on one item names it in the notice`() = runTest {
+        val model = model()
+        model.onEvent(BatchEvent.RunOn("a", ItemAction.Complete(), title = "Call Sam"))
+        val notice = model.state.value.notice as BatchNotice.Done
+        assertEquals("Call Sam", notice.title)
+        assertEquals(1, notice.count)
+    }
+
+    @Test
+    fun `a selection is counted and not named`() = runTest {
+        val model = model()
+        model.onEvent(BatchEvent.Toggle("a"))
+        model.onEvent(BatchEvent.RunOnSelection(ItemAction.Complete()))
+        assertEquals(null, (model.state.value.notice as BatchNotice.Done).title)
+    }
+
+    @Test
     fun `items that failed stay selected so they can be retried`() = runTest {
         batch.failures = mapOf("b" to AppError.Blocked(1))
         val model = model()
