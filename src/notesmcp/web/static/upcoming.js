@@ -59,6 +59,7 @@
     ]).then(function (res) {
       state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = res[1].has_more;
       state.undated = res[2].items.length + (res[2].has_more ? "+" : "");
+      NM.seedStatuses(res[1].statuses);
       return withStatuses(res[0].items.concat(res[1].items));
     }).catch(function (e) {
       $("cal").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';

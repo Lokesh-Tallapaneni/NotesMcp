@@ -26,6 +26,10 @@ async def _seed(seeded: Seeded) -> None:
     await seeded.svc.add_item(
         title="Late one", is_task=True, due_at=datetime.now(UTC) - timedelta(days=3)
     )
+    # Overdue for months: outside the calendar window, so only the overdue list carries its status.
+    await seeded.svc.add_item(
+        title="Very late one", is_task=True, due_at=datetime.now(UTC) - timedelta(days=100)
+    )
 
 
 def _requests(seeded: Seeded) -> dict[str, Any]:
