@@ -32,6 +32,12 @@
   var pager = null, pagerRange = "";
   NM.wireLoadMore({ more: function () { return pager.more(); } }, function () { state.tasks = pager.items; return withStatuses(state.tasks); });
   function withStatuses(list) {
+    var known = NM.statusesNow(list.map(function (i) { return i.id; }));
+    if (known) {
+      list.forEach(function (i) { i.status = known[i.id].status; i.days_overdue = known[i.id].days_overdue; });
+      render();
+      return Promise.resolve();
+    }
     render();
     return NM.statuses(list.map(function (i) { return i.id; })).then(function (infos) {
       list.forEach(function (i) { if (infos[i.id]) { i.status = infos[i.id].status; i.days_overdue = infos[i.id].days_overdue; } });
@@ -43,8 +49,8 @@
   }
   function fetchRange() {
     var r = range();
-    var q = "&limit=500&order_by=due&order=asc&compact=true";
-    var rangeQuery = "is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(r[0], "00:00")) + "&due_before=" + encodeURIComponent(serverTime(r[1], "00:00")) + "&order_by=due&order=asc&compact=true";
+    var q = "&limit=500&order_by=due&order=asc&compact=true&with_status=true";
+    var rangeQuery = "is_task=true&done=false&has_due=true&due_after=" + encodeURIComponent(serverTime(r[0], "00:00")) + "&due_before=" + encodeURIComponent(serverTime(r[1], "00:00")) + "&order_by=due&order=asc&compact=true&with_status=true";
     if (rangeQuery !== pagerRange) { pager = NM.findItemsPager(rangeQuery, 500); pagerRange = rangeQuery; }
     return Promise.all([
       pager.load(),
@@ -53,6 +59,7 @@
     ]).then(function (res) {
       state.tasks = res[0].items; state.overdue = res[1].items; state.overdueMore = res[1].has_more;
       state.undated = res[2].items.length + (res[2].has_more ? "+" : "");
+      NM.seedStatuses(res[1].statuses);
       return withStatuses(res[0].items.concat(res[1].items));
     }).catch(function (e) {
       $("cal").innerHTML = '<div class="empty due-over" role="alert">Could not load: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';

@@ -178,6 +178,7 @@
     function read(cursor, got) {
       var url = "/api/v1/queries/find-items?" + query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
       return NM.api(url).then(function (d) {
+        if (d.statuses) NM.seedStatuses(d.statuses);
         var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.has_more ? d.next_cursor : null;
         return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };
       });
@@ -198,7 +199,11 @@
      "today" and a task's due day are the server's, so every page and the phone agree on them. */
   var zone = null;
   NM.serverZone = function () {
-    if (!zone) zone = NM.api("/api/v1/nav/counts").then(function (d) { return d.timezone || "UTC"; }, function (e) { zone = null; throw e; });
+    if (zone) return zone;
+    var meta = document.querySelector('meta[name="server-zone"]');
+    // The shell renders it, so a page starts its own requests at once; only a page without the shell asks.
+    if (meta && meta.content) { zone = Promise.resolve(meta.content); return zone; }
+    zone = NM.api("/api/v1/nav/counts").then(function (d) { return d.timezone || "UTC"; }, function (e) { zone = null; throw e; });
     return zone;
   };
   /* "YYYY-MM-DD" of the instant ``date`` on the calendar of ``tz``. */
@@ -427,6 +432,21 @@
     return NM.status(info ? info.status : item.done ? "done" : "open");
   };
   var statusCache = {}, STATUS_TTL = 20000, STATUS_BATCH = 100;
+  /* find-items?with_status=true returns the statuses with the items: keep them where NM.statuses looks. */
+  NM.seedStatuses = function (found) {
+    var at = Date.now();
+    Object.keys(found).forEach(function (id) { statusCache[id] = { at: at, value: found[id] }; });
+  };
+  /* The statuses of ``ids`` when every one is already known and fresh, else null (then ask with NM.statuses). */
+  NM.statusesNow = function (ids) {
+    var now = Date.now(), out = {};
+    for (var i = 0; i < ids.length; i++) {
+      var c = statusCache[ids[i]];
+      if (!c || !c.value || now - c.at > STATUS_TTL) return null;
+      out[ids[i]] = c.value;
+    }
+    return out;
+  };
   NM.statuses = function (ids) {
     var now = Date.now(), need = ids.filter(function (id) { var c = statusCache[id]; return !c || now - c.at > STATUS_TTL; });
     var batches = [];
@@ -970,26 +990,42 @@
     if (el) el.querySelector("[data-live-show]").addEventListener("click", NM.showChanges);
     if (typeof EventSource === "undefined") return;
     function catchUp() { NM.live.refreshers.forEach(function (fn) { fn(); }); }
+    var source = null, release = null, channel = null, gone = false;
     function stream(announce) {
-      var source = new EventSource("/api/v1/events"), dropped = false;
-      source.addEventListener("item_changed", function () { NM.onServerChange(); announce("item_changed"); });
-      source.onerror = function () { dropped = true; };
+      var s = new EventSource("/api/v1/events"), dropped = false;
+      source = s;
+      s.addEventListener("item_changed", function () { NM.onServerChange(); announce("item_changed"); });
+      s.onerror = function () { dropped = true; };
       // Coming back after a gap: anything could have changed, so catch up quietly.
-      source.onopen = function () { if (dropped) { dropped = false; catchUp(); announce("catch_up"); } };
+      s.onopen = function () { if (dropped) { dropped = false; catchUp(); announce("catch_up"); } };
     }
-    if (typeof BroadcastChannel === "undefined" || !navigator.locks) { stream(function () {}); return; }
-    var channel = new BroadcastChannel("nm-live");
-    channel.onmessage = function (e) {
-      if (e.data === "item_changed") NM.onServerChange();
-      else if (e.data === "catch_up") catchUp();
-    };
-    var askedAt = Date.now();
-    navigator.locks.request("nm-live-leader", function () {
-      // Leader: held until this page unloads. A wait means the previous leader left, so events may have been missed.
-      if (Date.now() - askedAt > 500) { catchUp(); channel.postMessage("catch_up"); }
-      stream(function (message) { channel.postMessage(message); });
-      return new Promise(function () {});
-    });
+    function start() {
+      gone = false;
+      if (typeof BroadcastChannel === "undefined" || !navigator.locks) { stream(function () {}); return; }
+      channel = channel || new BroadcastChannel("nm-live");
+      channel.onmessage = function (e) {
+        if (e.data === "item_changed") NM.onServerChange();
+        else if (e.data === "catch_up") catchUp();
+      };
+      var askedAt = Date.now();
+      navigator.locks.request("nm-live-leader", function () {
+        if (gone) return undefined; // left the page while waiting for the lock
+        // Leader: held until this page is left. A wait means the previous leader left, so events may have been missed.
+        if (Date.now() - askedAt > 500) { catchUp(); channel.postMessage("catch_up"); }
+        stream(function (message) { channel.postMessage(message); });
+        return new Promise(function (resolve) { release = resolve; });
+      });
+    }
+    /* Leaving the page must free its stream at once: a page the browser keeps frozen (back/forward cache) would
+       otherwise hold a socket for a minute, and six of them left every new page waiting behind the 6-connection limit. */
+    function stop() {
+      gone = true;
+      if (source) { source.close(); source = null; }
+      if (release) { release(); release = null; }
+    }
+    window.addEventListener("pagehide", stop);
+    window.addEventListener("pageshow", function (e) { if (e.persisted) { start(); catchUp(); } });
+    start();
   }
 
   /* --- snooze menu: one place that decides when "later" is ----------------------------------- */

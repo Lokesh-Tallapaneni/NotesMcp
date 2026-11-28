@@ -1,0 +1,114 @@
+# ruff: noqa: E501, F811
+"""Switching to Upcoming costs as few round trips as it can: the server's zone is in the page, the tasks
+arrive with their statuses, and nothing waits on nav/counts."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
+
+from tests.e2e.test_ui_smoke import Seeded, _in_browser_thread, _launch, seeded  # noqa: E402, F401
+
+pytestmark = pytest.mark.e2e
+
+
+async def _seed(seeded: Seeded) -> None:
+    soon = datetime.now(UTC) + timedelta(days=3)
+    await seeded.svc.add_item(title="Soon one", is_task=True, due_at=soon)
+    await seeded.svc.add_item(title="Soon two", is_task=True, due_at=soon + timedelta(days=1))
+    await seeded.svc.add_item(
+        title="Late one", is_task=True, due_at=datetime.now(UTC) - timedelta(days=3)
+    )
+    # Overdue for months: outside the calendar window, so only the overdue list carries its status.
+    await seeded.svc.add_item(
+        title="Very late one", is_task=True, due_at=datetime.now(UTC) - timedelta(days=100)
+    )
+
+
+def _requests(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        calls: list[str] = []
+        page.on(
+            "request",
+            lambda r: (
+                calls.append(r.url.split("/api/v1")[-1].split("?")[0])
+                if "/api/v1/" in r.url
+                else None
+            ),
+        )
+        page.goto(f"{seeded.base_url}/upcoming")
+        page.wait_for_selector(".cal-chip")
+        page.wait_for_timeout(500)
+        out = {
+            "calls": calls,
+            "chips": page.locator(".cal-chip").count(),
+            "overdue_marked": page.evaluate("() => document.body.innerText.includes('Late one')"),
+        }
+        browser.close()
+    return out
+
+
+async def test_upcoming_asks_for_the_counts_once_and_never_for_statuses(seeded: Seeded) -> None:
+    await _seed(seeded)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _requests(seeded))
+    assert out["calls"].count("/nav/counts") == 1, out["calls"]
+    assert "/tasks/statuses" not in out["calls"], out["calls"]
+    assert out["calls"].count("/queries/find-items") == 3, out["calls"]
+    assert out["chips"] >= 2 and out["overdue_marked"], out
+
+
+def _does_not_wait_for_counts(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        held = {"seconds": 1.5}
+
+        def slow_counts(route: Any) -> None:
+            page.wait_for_timeout(int(held["seconds"] * 1000))
+            route.continue_()
+
+        page.route("**/api/v1/nav/counts", slow_counts)
+        started = time.perf_counter()
+        page.goto(f"{seeded.base_url}/upcoming")
+        page.wait_for_selector(".cal-chip", timeout=10000)
+        shown_after = time.perf_counter() - started
+        browser.close()
+    return {"shown_after": shown_after, "counts_held": held["seconds"]}
+
+
+async def test_the_task_list_does_not_wait_for_a_slow_nav_counts(seeded: Seeded) -> None:
+    await _seed(seeded)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _does_not_wait_for_counts(seeded))
+    assert out["shown_after"] < out["counts_held"], out
+
+
+def _statuses_shown(seeded: Seeded) -> dict[str, Any]:
+    with sync_api.sync_playwright() as pw:
+        browser = _launch(pw)
+        page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        page.goto(f"{seeded.base_url}/upcoming")
+        page.wait_for_selector(".cal-chip")
+        # read at once: with the statuses in the list there is no second render to wait for
+        out = {
+            "overdue_count": page.locator(".cal-chip.over").count(),
+            "late_text": page.evaluate("() => document.body.innerText.includes('Late one')"),
+        }
+        browser.close()
+    return out
+
+
+async def test_the_overdue_task_is_marked_from_the_statuses_that_came_with_the_list(
+    seeded: Seeded,
+) -> None:
+    await _seed(seeded)
+    out = await asyncio.to_thread(_in_browser_thread, lambda: _statuses_shown(seeded))
+    assert out["late_text"] is True and out["overdue_count"] >= 1, out
