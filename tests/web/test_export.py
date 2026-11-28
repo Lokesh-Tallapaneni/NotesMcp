@@ -137,3 +137,35 @@ def test_settings_says_exactly_what_the_export_holds() -> None:
     words = {"pinned": "pins", "priorities": "priorities", "items": "items"}
     for section in export_service.SECTIONS:
         assert words.get(section, section.replace("_", " ")) in js, section
+
+
+def test_a_failure_before_the_first_piece_is_an_error_not_a_truncated_download(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def busy(*args: object, **kwargs: object) -> list[object]:
+        raise RuntimeError("database is busy")
+
+    client.post("/api/v1/items", json={"title": "kept"})
+    monkeypatch.setattr(client.app.state.service.cache, "list_saved_views", busy)
+    response = client.get("/api/v1/export")
+    assert response.status_code == 500
+    assert "attachment" not in response.headers.get("content-disposition", "")
+
+
+def test_the_export_is_complete_json_across_several_pages(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from notesmcp.services import export as service
+
+    monkeypatch.setattr(service, "EXPORT_PAGE", 2)
+    for i in range(5):
+        client.post("/api/v1/items", json={"title": f"item {i}"})
+    document = json.loads(client.get("/api/v1/export").body)
+    assert sorted(i["title"] for i in document["items"]) == [f"item {i}" for i in range(5)]
+
+
+def test_an_empty_workspace_still_exports_valid_json(client: TestClient) -> None:  # noqa: F811
+    document = json.loads(client.get("/api/v1/export").body)
+    assert document["items"] == [] and "saved_views" in document
