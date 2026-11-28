@@ -20,6 +20,7 @@ from notesmcp.security.scope import KINDS, require_scope
 from notesmcp.security.settings_store import AppSettings
 from notesmcp.services import api_keys as key_service
 from notesmcp.services import connect, connect_phone
+from notesmcp.services import items as item_service
 from notesmcp.services import sources as source_service
 from notesmcp.services.settings import (
     ENV_ROTATION_MESSAGE,
@@ -30,7 +31,7 @@ from notesmcp.services.settings import (
     rotate_master_key,
 )
 from notesmcp.web import state as app_state
-from notesmcp.web.deps import get_aggregator
+from notesmcp.web.deps import get_aggregator, needs_scope
 from notesmcp.web.pages.settings.security import _current_master_key
 from notesmcp.web.pages.settings.sources import _schema_for
 
@@ -327,6 +328,19 @@ async def settings_security_put(
     )
     await _store(request).save(cfg)
     return _security_payload(cfg)
+
+
+# --- my name: what "assigned to me" matches on local items -------------------------------------
+
+
+@router.get("/me")
+async def settings_me_get(svc: _Agg) -> dict[str, str]:
+    return await item_service.my_name(svc)
+
+
+@router.put("/me", dependencies=[needs_scope("write")])
+async def settings_me_put(svc: _Agg, name: Annotated[str, Body(embed=True)]) -> dict[str, str]:
+    return await item_service.set_my_name(svc, name)
 
 
 # --- API keys ---------------------------------------------------------------------------------

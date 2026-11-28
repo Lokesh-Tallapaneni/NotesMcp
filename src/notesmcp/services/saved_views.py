@@ -6,6 +6,7 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.core.errors import ConflictError, NotFoundError, ValidationError
+from notesmcp.core.models import require_text
 
 MAX_VIEWS = 30
 MAX_NAME = 60
@@ -46,7 +47,7 @@ async def list_views(agg: AggregatorService) -> list[dict[str, Any]]:
 
 async def create_view(agg: AggregatorService, name: str, state: dict[str, Any]) -> dict[str, Any]:
     """Validate and store a view."""
-    clean = name.strip()
+    clean = require_text(name, "name").strip()
     if not clean:
         raise ValidationError(field="name", reason="a view needs a name")
     if len(clean) > MAX_NAME:

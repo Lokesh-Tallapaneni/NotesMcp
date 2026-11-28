@@ -13,11 +13,19 @@
     if (p[0] !== "refused") return OPS[op] || op.replace(/_/g, " ");
     return "tried to " + (NM.TRIED[p[1]] || "change") + " this (refused: needs " + (p[2] || "write") + " access)";
   }
-  function who(c) { return c.is_agent ? '<span class="who agent" aria-hidden="true">AI</span>' : '<span class="who" aria-hidden="true">YO</span>'; }
+  function who(c) { return NM.actorBadge(c); }
   function rel(n, pill, sub) {
-    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div><a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.esc(n.title) + "</a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>" + (pill ? '<span class="pill">' + pill + "</span>" : "") + "</div>";
+    return '<div class="rel">' + NM.status(n.status || (n.done ? "done" : "open")) + '<div><a class="link" href="/item/' + encodeURIComponent(n.id) + '">' + NM.title(n.title) + "</a>" + (sub ? '<div class="meta">' + sub + "</div>" : "") + "</div>" + (pill ? '<span class="pill">' + pill + "</span>" : "") + "</div>";
   }
   function group(idBase, nodes) { $("sg-" + idBase).hidden = !nodes.length; }
+  /* A side list shows its first eight rows; the rest wait behind "Show all n" so the rail stays short. */
+  var RAIL_MAX = 8, railOpen = {}, railRows = {};
+  function capped(hostId, rows) {
+    var host = $(hostId);
+    railRows[hostId] = rows;
+    if (rows.length <= RAIL_MAX || railOpen[hostId]) { host.innerHTML = rows.join(""); return; }
+    host.innerHTML = rows.slice(0, RAIL_MAX).join("") + '<button type="button" class="link meta" data-rail-more="' + hostId + '">Show all ' + rows.length + "</button>";
+  }
 
   var SRC_TITLE = { azure: "Azure DevOps", github: "GitHub", todoist: "Todoist", notion: "Notion", dropbox: "Dropbox", s3: "Amazon S3", gdrive: "Google Drive" };
   var SRC_WHY = { failing: "sync is failing", stale: "has not synced recently", setup: "is not connected" };
@@ -28,7 +36,7 @@
     if (!on) return;
     var name = SRC_TITLE[view.source] || view.source;
     var rels = view.relationships || {}, linked = (rels.children || []).length + (rels.waits_on || []).length + (rels.holds_up || []).length;
-    box.innerHTML = '<h2 class="h2" id="na-h">' + NM.esc(view.item.title) + ' <span class="meta">not synced</span></h2><p style="margin:8px 0 12px">This item belongs to something you do not sync from ' + NM.esc(name) + ', or you do not have access to it. ' + (linked ? "You can see the " + linked + " linked item" + (linked === 1 ? "" : "s") + " below." : "Nothing linked to it is visible here.") + "</p>" +
+    box.innerHTML = '<h2 class="h2" id="na-h">' + NM.title(view.item.title) + ' <span class="meta">not synced</span></h2><p style="margin:8px 0 12px">This item belongs to something you do not sync from ' + NM.esc(name) + ', or you do not have access to it. ' + (linked ? "You can see the " + linked + " linked item" + (linked === 1 ? "" : "s") + " below." : "Nothing linked to it is visible here.") + "</p>" +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + (NM.safeUrl(view.external_url) ? '<a class="btn" href="' + NM.esc(NM.safeUrl(view.external_url)) + '" target="_blank" rel="noopener noreferrer">Open in ' + NM.esc(name) + '</a>' : "") + '<button type="button" class="btn quiet" data-copy-request>Copy access request</button></div>';
     box.setAttribute("data-request", "Please give me access to " + view.item.title + " (" + name + (view.external_id ? " " + view.external_id : "") + ").");
   }
@@ -66,9 +74,15 @@
     }).catch(function () { box.hidden = true; });
   }
 
+  function shown() {
+    var wait = $("page-loading");
+    if (wait) wait.remove();
+    $("page").hidden = false;
+  }
   function render() {
     var it = v.item, r = v.relationships, local = v.source === "local";
-    document.title = it.title + " · NotesMCP";
+    document.title = NM.plainTitle(it.title) + " · NotesMCP";
+    NM.recentItems(window.localStorage).add(it);
     $("title").value = it.title; $("title").disabled = !local; fitTitle();
     $("title-h").textContent = it.title;
     syncNote(v);
@@ -84,17 +98,23 @@
       if (it.is_task) { notesLink.removeAttribute("aria-current"); tasksLink.setAttribute("aria-current", "page"); }
       else { tasksLink.removeAttribute("aria-current"); notesLink.setAttribute("aria-current", "page"); }
     }
-    $("crumbs").innerHTML = (v.project_name ? NM.esc(v.project_name) + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.esc(a.title) + "</a> › "; }).join("") + "<b>" + NM.esc(it.title) + "</b>";
+    // The project is a link back to its page, like the ancestors after it.
+    var project = v.project_name ? (it.project_id ? '<a class="link" href="/projects/' + encodeURIComponent(it.project_id) + '">' + NM.esc(v.project_name) + "</a>" : NM.esc(v.project_name)) : "";
+    $("crumbs").innerHTML = (project ? project + " › " : "") + r.ancestors.map(function (a) { return '<a class="link" href="/item/' + encodeURIComponent(a.id) + '">' + NM.title(a.title) + "</a> › "; }).join("") + "<b>" + NM.title(it.title) + "</b>";
     var statusText = { overdue: v.days_overdue + " days overdue", waiting: "Waiting on " + r.waits_on.length, done: "Done", open: "Open" }[v.status];
     $("meta").innerHTML = (it.is_task ? "<div><dt>Status</dt><dd>" + NM.status(v.status) + " " + NM.esc(statusText) + "</dd></div>" : "") +
       (it.is_task ? "<div><dt>Due</dt><dd>" + (local ? '<button type="button" class="btn" id="due-btn" aria-haspopup="dialog" style="height:28px">' + (it.due_at ? NM.esc(NM.day(it.due_at)) : "Set date") + "</button>" : NM.esc(it.due_at ? NM.day(it.due_at) : "—")) + "</dd></div>" : "") +
       "<div><dt>Type</dt><dd>" + (it.is_task ? "Task" : "Note" + (local && !it.archived ? ' <button type="button" class="btn" data-do="mktask" style="height:28px">Make it a task</button>' : "")) + "</dd></div>" +
-      (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field" id="plan-sel" style="height:28px;width:auto">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
-      (it.is_task && (v.source === "local" || v.source === "todoist") ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field" id="repeat-sel" style="height:28px;width:auto"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(Todoist repeats it)</span>' : "")) + "</dd></div>" : "") +
-      (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="height:28px;width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
-      (v.project_name ? "<div><dt>Project</dt><dd>" + NM.esc(v.project_name) + "</dd></div>" : "") +
-      "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>";
-    $("saved").textContent = v.last_changed ? "Last changed by " + (v.last_changed.actor === "local" || v.last_changed.actor === "system" ? "you" : v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
+      (it.is_task && !it.done ? '<div><dt><label for="plan-sel">Plan for</label></dt><dd>' + (it.archived ? "—" : '<select class="field" id="plan-sel" style="width:auto">' + NM.PLANS.map(function (p) { return '<option value="' + p[0] + '"' + (planChoice() === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + (planChoice() === "later" ? '<option value="later" selected>' + NM.esc(NM.day(v.plan.day)) + "</option>" : "") + "</select>") + "</dd></div>" : "") +
+      (it.is_task && (v.source === "local" || v.source === "todoist") ? '<div><dt><label for="repeat-sel">Repeat</label></dt><dd>' + (it.archived ? NM.esc(v.repeat ? v.repeat.label : "—") : '<select class="field" id="repeat-sel" style="width:auto"><option value="none">Does not repeat</option>' + NM.REPEATS.map(function (r) { return '<option value="' + r[0] + '"' + (v.repeat && v.repeat.rule === r[0] ? " selected" : "") + ">" + r[1] + "</option>"; }).join("") + (v.repeat && !NM.REPEATS.some(function (r) { return r[0] === v.repeat.rule; }) ? '<option value="' + NM.esc(v.repeat.rule || "__keep") + '" selected>' + NM.esc(v.repeat.label) + "</option>" : "") + "</select>" + (v.repeat && v.repeat.managed_by ? ' <span class="meta">(Todoist repeats it)</span>' : "")) + "</dd></div>" : "") +
+      (it.is_task ? "<div><dt><label for=\"prio-sel\">Priority</label></dt><dd>" + (it.archived ? NM.esc(v.priority || "—") : '<select class="field" id="prio-sel" style="width:auto"><option value="none">None</option>' + NM.PRIORITIES.map(function (p) { return '<option value="' + p[0] + '"' + (v.priority === p[0] ? " selected" : "") + ">" + p[1] + "</option>"; }).join("") + "</select>") + "</dd></div>" : "") +
+      // Local items take any name (suggestions are names used lately); a synced item shows its source's.
+      (it.is_task && local && !it.archived ? '<div><dt><label for="assignee-in">Assignee</label></dt><dd><input class="field" id="assignee-in" list="assignee-list" maxlength="100" autocomplete="off" placeholder="Nobody" value="' + NM.esc(it.assignee || "") + '" style="width:min(220px,100%)"><datalist id="assignee-list"></datalist></dd></div>'
+        : it.assignee ? "<div><dt>Assignee</dt><dd>" + NM.esc(it.assignee) + "</dd></div>" : "") +
+      // Project is set here, in the open; Source only shows when there is more than one.
+      (local || v.project_name ? "<div><dt>Project</dt><dd>" + (project || '<span class="meta">None</span>') + (local && !it.archived ? ' <button type="button" class="btn quiet" data-pal="move" style="height:28px">' + (v.project_name ? "Change" : "Set") + "</button>" : "") + "</dd></div>" : "") +
+      (NM.srcTag(v.source, v.external_id) ? "<div><dt>Source</dt><dd>" + NM.srcTag(v.source, v.external_id) + "</dd></div>" : "");
+    $("saved").textContent = v.last_changed ? "Last changed by " + ({ person: "you", system: "NotesMCP" }[v.last_changed.actor_kind] || v.last_changed.actor) + " " + NM.ago(v.last_changed.at) : "";
     $("body-view").innerHTML = v.rendered_body || '<p class="muted">No notes yet.</p>';
     $("edit-body").hidden = !local;
 
@@ -113,21 +133,24 @@
 
     group("parent", r.ancestors); $("parent").innerHTML = r.ancestors.length ? rel(r.ancestors[r.ancestors.length - 1]) : "";
     group("children", r.children); $("child-prog").textContent = r.progress_done + " of " + r.progress_total + " done";
-    $("children").innerHTML = r.children.map(function (n) { return rel(n); }).join("");
+    capped("children", r.children.map(function (n) { return rel(n); }));
     group("waits", r.waits_on);
     var overdue = r.root_blockers.filter(function (n) { return n.status === "overdue"; }).length;
     $("waits-od").innerHTML = overdue ? '<span class="due-over">' + overdue + " overdue</span>" : "";
     $("waits").innerHTML = r.waits_on.map(function (n) { return rel(n, "depends on"); }).join("");
-    group("holds", r.holds_up); $("holds").innerHTML = r.holds_up.map(function (n) { return rel(n, "blocks"); }).join("");
+    group("holds", r.holds_up); capped("holds", r.holds_up.map(function (n) { return rel(n, "blocks"); }));
+    $("sg-place").hidden = !local || it.archived;
+    $("place-blocker").hidden = !it.is_task;
+    $("place-parent").textContent = r.ancestors.length ? "Change parent" : "Put under another item";
     var out = v.links.outgoing || [], inc = v.links.incoming || [];
     group("in", inc); group("out", out);
     $("sg-ment").hidden = !(v.mentioned_in && v.mentioned_in.length);
-    $("mentioned").innerHTML = (v.mentioned_in || []).map(function (m) {
-      return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(m.id) + '">' + NM.esc(m.title) + '</a></div><button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
-    }).join("");
+    capped("mentioned", (v.mentioned_in || []).map(function (m) {
+      return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(m.id) + '">' + NM.title(m.title) + '</a></div><button type="button" class="btn quiet" data-link-mention="' + NM.esc(m.id) + '">Link</button></div>';
+    }));
     $("author-chip").innerHTML = NM.authorChip(v.created_by);
-    $("linked-in").innerHTML = inc.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.esc(l.item_title || l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }).join("");
-    $("linked-out").innerHTML = out.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.esc(l.item_title || l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }).join("");
+    capped("linked-in", inc.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }));
+    capped("linked-out", out.map(function (l) { return '<div class="rel"><div><a class="link" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a></div>" + (l.link_type ? '<span class="pill">' + NM.esc(l.link_type) + "</span>" : "") + "</div>"; }));
 
     $("why").hidden = !r.waits_on.length;
     $("why-list").innerHTML = r.waits_on.map(function (n) { return rel(n, "", n.status === "overdue" ? '<span class="due-over">overdue</span>' : ""); }).join("");
@@ -160,8 +183,10 @@
   });
 
   function load() {
-    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; render(); restoreDraft(); loadComments(); NM.api("/api/v1/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) {
-      if (e.status !== 404) { $("err").textContent = "Could not load: " + e.message; return; }
+    return NM.api("/api/v1/items/" + id + "/view").then(function (d) { v = d; $("err").textContent = ""; shown(); render(); restoreDraft(); loadComments(); NM.api("/api/v1/items/" + id + "/history?limit=20").then(function (h) { changes = h.changes; paintHistory(); }).catch(function () {}); }).catch(function (e) {
+      if (e.status !== 404) { shown(); $("err").textContent = "Could not load: " + e.message; return; }
+      var wait = $("page-loading");
+      if (wait) wait.remove();
       $("page").hidden = true;
       if (!$("gone")) $("page").insertAdjacentHTML("afterend", '<div class="empty" id="gone" role="alert"><b style="display:block;font-size:16px;color:var(--ink)">This item no longer exists</b><p style="margin:8px 0 12px">It may have been deleted for good, or removed at its source.</p><a class="btn primary" href="/tasks">Back to Tasks</a> <a class="btn" href="/notes">Notes</a></div>');
     });
@@ -176,11 +201,15 @@
   }
   function snoozeItem(until) {
     NM.itemActions.snooze([{ id: id, snoozed_until: v.item.snoozed_until }], until).then(function (res) {
-      NM.itemActions.reportSnooze(res, until, load, false, function () { snoozeItem(until); });
+      NM.itemActions.reportSnooze(res, until, load, false, function () { snoozeItem(until); }, v.item.title);
       load(); NM.refreshNav();
     });
   }
   document.addEventListener("click", function (e) {
+    var pal = e.target.closest("[data-pal]");
+    if (pal && NM.runPaletteAction) { NM.runPaletteAction(pal.getAttribute("data-pal")); return; }
+    var more = e.target.closest("[data-rail-more]");
+    if (more) { var hostId = more.getAttribute("data-rail-more"); railOpen[hostId] = true; capped(hostId, railRows[hostId]); return; }
     var t = e.target.closest("[data-hist]");
     if (!t) return;
     histFilter = t.getAttribute("data-hist");
@@ -343,6 +372,26 @@
     }
     put(rule, true).catch(function (err) { NM.reportError(err, function () { put(rule, true); }); selectEl.value = v.repeat ? v.repeat.rule : "none"; });
   });
+  document.addEventListener("focusin", function (e) {
+    if (e.target.id !== "assignee-in" || e.target.getAttribute("data-filled")) return;
+    e.target.setAttribute("data-filled", "1");
+    NM.api("/api/v1/queries/assignees").then(function (r) {
+      var list = document.getElementById("assignee-list");
+      if (list) list.innerHTML = r.assignees.map(function (n) { return '<option value="' + NM.esc(n) + '">'; }).join("");
+    }).catch(function () { /* suggestions are a convenience */ });
+  });
+  document.addEventListener("change", function (e) {
+    if (e.target.id !== "assignee-in") return;
+    var input = e.target, previous = v.item.assignee || null;
+    function put(next, undoable) {
+      return NM.api("/api/v1/items/" + v.item.id + "/assignee", { body: { assignee: next } }).then(function (r) {
+        v.item.assignee = r.assignee;
+        input.value = r.assignee || "";
+        NM.toast(r.assignee ? "Assigned to " + r.assignee + ": " + NM.plainTitle(v.item.title) : "Unassigned: " + NM.plainTitle(v.item.title), undoable ? function () { put(previous, false).catch(function (err) { NM.toast(err.message); }); } : null);
+      });
+    }
+    put(input.value.trim() || null, true).catch(function (err) { NM.reportError(err, function () { put(input.value.trim() || null, true); }); input.value = previous || ""; });
+  });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "prio-sel") return;
     var level = e.target.value, selectEl = e.target, previous = v.priority || "none";
@@ -371,7 +420,7 @@
       }
       if (NM.itemActions.KINDS[kind]) {
         NM.itemActions.run(kind, [id], a).then(function (res) {
-          NM.itemActions.report(res, load, { retry: function () { a.click(); } });
+          NM.itemActions.report(res, load, { title: v.item.title, retry: function () { a.click(); } });
           load(); NM.refreshNav();
         });
       }

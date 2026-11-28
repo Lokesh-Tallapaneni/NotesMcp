@@ -22,10 +22,29 @@ async def api_task_statuses(agg: _Agg, ids: str = "") -> dict[str, dict[str, Any
     return await tasks_service.task_statuses(agg, wanted)
 
 
+@router.get("/by-project")
+async def api_tasks_by_project(agg: _Agg) -> dict[str, Any]:
+    """Open, overdue, waiting and dated task counts and the next due task, per project."""
+    return await tasks_service.tasks_by_project(agg)
+
+
 @router.get("/view")
-async def api_tasks_view(agg: _Agg, include_done: bool = False) -> dict[str, Any]:
-    """Every open task with status, project, dependency counts and tags."""
-    return await tasks_service.tasks_view(agg, include_done=include_done)
+async def api_tasks_view(
+    agg: _Agg,
+    include_done: bool = False,
+    offset: int = 0,
+    limit: int = tasks_service.TASKS_PAGE_MAX,
+    assignee: str | None = None,
+    q: str | None = None,
+) -> dict[str, Any]:
+    """A page of tasks with status, project, dependency counts and tags (total, next_offset).
+
+    ``assignee=me`` keeps tasks assigned to me; any other text matches part of the assignee.
+    ``q`` searches the title, tag names, project name and assignee.
+    """
+    return await tasks_service.tasks_view(
+        agg, include_done=include_done, offset=offset, limit=limit, assignee=assignee, q=q
+    )
 
 
 __all__ = ["router"]

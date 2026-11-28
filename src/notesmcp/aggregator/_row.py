@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -45,7 +46,27 @@ def row_to_item(row: dict[str, Any]) -> Item:
         source=str(row["source"]),
         parent_id=ItemId(str(row["parent_item_id"])) if row.get("parent_item_id") else None,
         is_placeholder=bool(row.get("is_placeholder", 0)),
+        assignee=row_assignee(row),
     )
+
+
+def row_assignee(row: dict[str, Any]) -> str | None:
+    """The local assignee, else the synced item's assignee name from its source payload."""
+    if row.get("local_assignee"):
+        return str(row["local_assignee"])
+    raw = row.get("raw_payload")
+    if not raw:
+        return None
+    try:
+        who = json.loads(raw).get("assignee")
+    except (ValueError, AttributeError):
+        return None
+    if isinstance(who, dict):
+        name = (
+            who.get("displayName") or who.get("login") or who.get("uniqueName") or who.get("name")
+        )
+        return str(name) if name else None
+    return str(who) if isinstance(who, str) and who else None
 
 
 def row_to_project(row: dict[str, Any]) -> Project:

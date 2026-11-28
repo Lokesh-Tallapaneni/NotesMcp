@@ -11,7 +11,7 @@
     return '<div style="padding:14px 18px;border-right:1px solid var(--line)"><div class="meta">' + label + '</div><div class="nums ' + (cls || "") + '" style="font-size:28px;line-height:36px;font-weight:600">' + value + (sub ? ' <span class="meta" style="font-size:13px;font-weight:400">' + sub + "</span>" : "") + "</div></div>";
   }
   function line(t, detail) {
-    return '<div class="row" style="min-height:48px">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
+    return '<div class="row" style="min-height:48px">' + NM.status(t.status) + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><div class="meta">' + detail + "</div></div></div>";
   }
   function burnup(points, width) {
     // Drawn at the real width, so text keeps the type scale instead of scaling with the SVG; the right pad keeps the last date inside.
@@ -42,11 +42,28 @@
       var due = t.status === "overdue" ? '<span class="due-over">' + t.days_overdue + " days overdue</span>" : t.due_at ? "Due " + NM.esc(NM.day(t.due_at)) : "No date";
       return line(t, due + (t.waiting_on ? " · waits on " + t.waiting_on : ""));
     }).join("") : '<div class="empty">Nothing open in this project.</div>';
-    $("blocking").innerHTML = d.blocking.length ? d.blocking.map(function (t) { return line(t, "holds up " + t.holds_up); }).join("") : '<div class="empty">Nothing is blocking anything here.</div>';
-    $("next").innerHTML = d.next_due.length ? d.next_due.map(function (t) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><span class="meta">' + NM.esc(NM.day(t.due_at)) + "</span></div>"; }).join("") : '<div class="empty">No dated tasks.</div>';
-    $("notes").innerHTML = d.notes.length ? d.notes.map(function (n) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/notes?note=' + n.id + '">' + NM.esc(n.title || "(untitled)") + "</a></div>"; }).join("") : '<div class="empty">No notes in this project.</div>';
+    // The side sections are drawn only when they have something in them.
+    $("blocking-sec").hidden = !d.blocking.length;
+    $("next-sec").hidden = !d.next_due.length;
+    $("notes-sec").hidden = !d.notes.length;
+    $("blocking").innerHTML = d.blocking.map(function (t) { return line(t, "holds up " + t.holds_up); }).join("");
+    $("next").innerHTML = d.next_due.map(function (t) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title) + '</a><span class="meta">' + NM.esc(NM.day(t.due_at)) + "</span></div>"; }).join("");
+    $("notes").innerHTML = d.notes.map(function (n) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/notes?note=' + n.id + '">' + NM.title(n.title, "(untitled)") + "</a></div>"; }).join("");
+  }
+  /* Where the project sits: its parents as a path above the title, its sub-projects at the side. */
+  function place(projects) {
+    var tree = NM.projectTree(projects), byId = {};
+    tree.forEach(function (e) { byId[e.project.id] = e.project; });
+    var chain = [];
+    for (var at = byId[pid] && byId[byId[pid].parent_id]; at && chain.length < 20; at = byId[at.parent_id]) chain.unshift(at);
+    $("crumbs").innerHTML = '<a class="link" href="/projects">Projects</a>' + chain.map(function (p) { return ' › <a class="link" href="/projects/' + encodeURIComponent(p.id) + '">' + NM.esc(p.name) + "</a>"; }).join("");
+    var kids = tree.filter(function (e) { return e.project.parent_id === pid; });
+    $("sub-sec").hidden = !kids.length;
+    $("sub-n").textContent = kids.length ? String(kids.length) : "";
+    $("subprojects").innerHTML = kids.map(function (e) { return '<div class="row" style="min-height:36px"><a class="title grow" href="/projects/' + encodeURIComponent(e.project.id) + '">' + NM.esc(e.project.name) + "</a></div>"; }).join("");
   }
   function load() {
+    NM.api("/api/v1/projects/list", { body: { include_archived: true, limit: 500 } }).then(function (r) { place(r.projects); }).catch(function () {});
     return NM.api("/api/v1/projects/" + encodeURIComponent(pid + "/view")).then(function (d) { $("error").hidden = true; render(d); }).catch(function (e) {
       $("error").hidden = false; $("error").textContent = e.message; $("sub").textContent = "";
     });
@@ -81,7 +98,7 @@
     NM.quickAdd.busyUi(form, input, true);
     capture.submit(input.value, { projectId: pid, isTask: true }).then(function (item) {
       input.value = "";
-      NM.toast('Added "' + item.title + '"', function () { return NM.itemActions.run("archive", [item.id]).then(function () { return load(); }); });
+      NM.toast("Added: " + NM.plainTitle(item.title), function () { return NM.itemActions.run("archive", [item.id]).then(function () { return load(); }); });
       return load();
     }).catch(function (err) { $("add-task-err").textContent = err.message; }).then(function () { NM.quickAdd.busyUi(form, input, false); input.focus(); });
   });

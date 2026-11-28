@@ -256,11 +256,31 @@ class RelationshipsMixin:
                         origin=origin,
                     )
 
+    async def list_all_links(self) -> list[dict[str, Any]]:
+        """Every cross-link with its type, origin and time (for the export)."""
+        conn = self._require_conn()
+        async with conn.execute(
+            "SELECT from_item_id, to_item_id, link_type, origin, created_at FROM item_links "
+            "ORDER BY created_at, from_item_id, to_item_id"
+        ) as cur:
+            return [dict(r) async for r in cur]
+
     async def load_link_pairs(self) -> list[tuple[str, str]]:
         """Every ``(from_item_id, to_item_id)`` cross-link, any type."""
         conn = self._require_conn()
         async with conn.execute("SELECT from_item_id, to_item_id FROM item_links") as cur:
             return [(str(r["from_item_id"]), str(r["to_item_id"])) async for r in cur]
+
+    async def change_stamp(self) -> tuple[int, int]:
+        """A value that changes whenever the database does, from this process or another.
+
+        ``total_changes`` counts every row this connection wrote (trigger writes and rolled-back
+        ones too); ``PRAGMA data_version`` moves when another connection commits to the file.
+        """
+        conn = self._require_conn()
+        async with conn.execute("PRAGMA data_version") as cur:
+            row = await cur.fetchone()
+        return conn.total_changes, int(row[0]) if row else 0
 
     async def load_relationship_rows(
         self,

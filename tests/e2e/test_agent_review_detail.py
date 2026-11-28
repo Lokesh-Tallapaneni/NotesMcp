@@ -32,7 +32,7 @@ def _review(seeded: Seeded) -> dict[str, Any]:
         card = page.locator(".preview-card")
         out["card"] = card.inner_text()
         out["no_mono_box"] = page.locator("#list .mono").count() == 0
-        out["move_line"] = page.locator(".diff-lines li", has_text="Project").first.inner_text()
+        out["move_line"] = page.locator(".diff-lines li", has_text="Moved").first.inner_text()
         # keep the whole run
         head.get_by_role("button", name="Keep 3").click()
         expect(page.locator(".toast.show", has_text="Kept 3 changes")).to_be_visible()
@@ -61,7 +61,7 @@ async def test_s01_a_run_is_grouped_with_a_preview_and_plain_diffs(seeded: Seede
         and "in Home" in out["card"]
         and "Agreed on the new price." in out["card"]
     )
-    assert out["no_mono_box"] is True and out["move_line"] == "Project: none → Home"
+    assert out["no_mono_box"] is True and out["move_line"] == "Moved to Home"
 
 
 def _agents(seeded: Seeded, busy_token: str) -> dict[str, Any]:

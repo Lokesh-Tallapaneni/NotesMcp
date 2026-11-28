@@ -95,10 +95,7 @@ async def sync_tags(cache: UnifiedCache, item_id: str, names: Iterable[str]) -> 
         name = raw.strip()
         if not name:
             continue
-        existing = await cache.get_tag_by_name(name)
-        tag_id = str(existing["id"]) if existing else str(new_tag_id())
-        await cache.upsert_tag(id=tag_id, name=name)
-        tag_ids.add(tag_id)
+        tag_ids.add(await cache.upsert_tag(id=str(new_tag_id()), name=name))
     await cache.reconcile_provider_tags(item_id=item_id, tag_ids=tag_ids)
 
 

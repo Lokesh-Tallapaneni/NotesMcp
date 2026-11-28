@@ -10,11 +10,13 @@ class El {
   removeChild(c) { this.children = this.children.filter((x) => x !== c); c.parentNode = null; return c; }
   get firstChild() { return this.children[0]; }
   setAttribute(k, v) { this.attrs[k] = v; }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   addEventListener(name, fn) { this["on_" + name] = fn; }
 }
 const store = new Map();
 const document = { addEventListener: on, querySelector: () => null, querySelectorAll: () => [],
   getElementById: () => null, hidden: false, createElement: (t) => new El(t), body: new El("body") };
+Object.assign(document.body.attrs, JSON.parse(process.env.DS_BODY_ATTRS || "{}"));
 const window = { addEventListener: on, assigned: [],
   location: { pathname: "/notes", search: "?x=1", assign(u) { window.assigned.push(u); } } };
 const ctx = { window, document, console, setTimeout, clearTimeout, setInterval, Promise, Date,

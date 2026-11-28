@@ -2,19 +2,38 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 import aiosqlite
 
-from notesmcp.cache._types import instant, search_filters_sql, utc_iso
+from notesmcp.cache._types import fold_function, instant, search_filters_sql, utc_iso
 from notesmcp.core.models import ORDER_BY_COLUMN, ORDER_DIRECTION, ItemQuery, Order, OrderBy
 
-Projection = Literal["row", "title", "count"]
-_PROJECTIONS: dict[Projection, str] = {"row": "*", "title": "title", "count": "COUNT(*) AS n"}
+Projection = Literal["row", "summary", "title", "count"]
+# "summary" is every column but body and raw_payload: list read models never show them, and
+# loading thousands of bodies is most of a list's cost.
+# A local item's free-text assignee lives beside it (item_assignees); one primary-key lookup a row.
+LOCAL_ASSIGNEE = (
+    "(SELECT assignee FROM item_assignees a WHERE a.item_id = items.id) AS local_assignee"
+)
+SUMMARY_COLUMNS = (
+    "id, source, external_id, external_url, title, is_task, done, done_at, due_at, "
+    "snoozed_until, project_id, assigned_to_me, archived, created_at, updated_at, "
+    "parent_item_id, is_placeholder, " + LOCAL_ASSIGNEE
+)
+_PROJECTIONS: dict[Projection, str] = {
+    "row": "*, " + LOCAL_ASSIGNEE,
+    "summary": SUMMARY_COLUMNS,
+    "title": "title",
+    "count": "COUNT(*) AS n",
+}
 
 
 MIN_MENTION_LENGTH = 4
+# Word runs as the search index's tokenizer sees them (no quotes, so safe inside an FTS phrase).
+_WORD = re.compile(r"[^\W_]+", flags=re.UNICODE)
 
 
 class ItemRowsMixin:
@@ -40,6 +59,7 @@ class ItemRowsMixin:
         no_project: bool = False,
         snoozed_between: tuple[datetime, datetime] | None = None,
         has_due: bool | None = None,
+        archived_only: bool = False,
         after: tuple[str, str] | None = None,
         created_after: datetime | None = None,
         done_after: datetime | None = None,
@@ -49,6 +69,7 @@ class ItemRowsMixin:
         tags: tuple[str, ...] = (),
         blocked: bool = False,
         assignee: str | None = None,
+        mine_name: str | None = None,
         item_type: str | None = None,
         state: str | None = None,
         overdue_before: datetime | None = None,
@@ -56,6 +77,7 @@ class ItemRowsMixin:
         due_until: datetime | None = None,
         no_due: bool = False,
         snoozed_after: datetime | None = None,
+        text_match: str | None = None,
         order_by: OrderBy = "updated",
         order: Order = "desc",
         limit: int = 100,
@@ -72,7 +94,9 @@ class ItemRowsMixin:
         if assigned_to_me is not None:
             wheres.append("assigned_to_me = ?")
             params.append(int(assigned_to_me))
-        if not include_archived:
+        if archived_only:
+            wheres.append("archived = 1")
+        elif not include_archived:
             wheres.append("archived = 0")
             wheres.append(
                 "(project_id IS NULL OR project_id NOT IN "
@@ -133,6 +157,7 @@ class ItemRowsMixin:
             tags=tags,
             blocked=blocked,
             assignee=assignee,
+            mine_name=mine_name,
             item_type=item_type,
             state=state,
             overdue_before=overdue_before,
@@ -141,10 +166,29 @@ class ItemRowsMixin:
             no_due=no_due,
             snoozed_after=snoozed_after,
         )
+        if text_match:
+            # The Tasks search: part of the title, a tag, the project name or a local assignee.
+            # "!" escapes LIKE's own wildcards, so "50%" or "a_b" match literally.
+            escaped = text_match.lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            like = f"%{escaped}%"
+            # ASCII text keeps the indexed lower(); other scripts need the Unicode-aware ulower().
+            fold = fold_function(text_match)
+            # Tags, projects and assignees are matched once (IN lists), not per item row.
+            wheres.append(
+                f"({fold}(title) LIKE ? ESCAPE '!' "
+                f"OR project_id IN (SELECT id FROM projects WHERE {fold}(name) LIKE ? ESCAPE '!') "
+                "OR id IN (SELECT it.item_id FROM item_tags it WHERE it.tag_id IN "
+                f"(SELECT id FROM tags WHERE {fold}(name) LIKE ? ESCAPE '!')) "
+                "OR id IN (SELECT item_id FROM item_assignees "
+                f"WHERE {fold}(assignee) LIKE ? ESCAPE '!'))"
+            )
+            params.extend([like] * 4)
         named_clauses, named_params = search_filters_sql(named)
         wheres.extend(named_clauses)
         params.extend(named_params)
-        sort_expr = f"COALESCE({ORDER_BY_COLUMN[order_by]}, '')"
+        # Only due_at can be NULL; wrapping a NOT NULL column would stop the index serving the sort.
+        column = ORDER_BY_COLUMN[order_by]
+        sort_expr = f"COALESCE({column}, '')" if column == "due_at" else column
         direction = ORDER_DIRECTION[order]
         if after is not None:
             # Keyset paging: continue strictly after the last row seen, in sort order.
@@ -164,16 +208,23 @@ class ItemRowsMixin:
     async def find_unlinked_mentions(
         self, item_id: str, title: str, *, limit: int = 10
     ) -> list[dict[str, Any]]:
-        """Other open items whose text names ``title`` but has no ``[[title]]`` link to it."""
+        """Other open items whose text names ``title`` but has no ``[[title]]`` link to it.
+
+        The full-text index narrows the candidates to bodies holding the title's words as a
+        phrase; the exact text check then runs on those few rows instead of on every body.
+        """
         wanted = title.strip().lower()
-        if len(wanted) < MIN_MENTION_LENGTH:
+        words = _WORD.findall(wanted)
+        if len(wanted) < MIN_MENTION_LENGTH or not words:
             return []
+        phrase = 'body : "' + " ".join(words) + '"'
         conn = self._require_conn()
         async with conn.execute(
-            "SELECT id, title, is_task FROM items WHERE archived = 0 AND id != ? "
-            "AND instr(lower(body), ?) > 0 AND instr(lower(body), '[[' || ?) = 0 "
-            "ORDER BY updated_at DESC LIMIT ?",
-            (item_id, wanted, wanted, limit),
+            "SELECT i.id, i.title, i.is_task FROM items_search s JOIN items i ON i.rowid = s.rowid "
+            "WHERE items_search MATCH ? AND i.archived = 0 AND i.id != ? "
+            "AND instr(lower(i.body), ?) > 0 AND instr(lower(i.body), '[[' || ?) = 0 "
+            "ORDER BY i.updated_at DESC LIMIT ?",
+            (phrase, item_id, wanted, wanted, limit),
         ) as cur:
             return [dict(r) async for r in cur]
 

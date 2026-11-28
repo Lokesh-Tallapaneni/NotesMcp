@@ -62,7 +62,7 @@
       closePicker(); area.focus();
     };
     if (!o.create) { done(); return Promise.resolve(); }
-    return NM.api("/api/v1/items", { body: { title: o.insert, is_task: false } }).then(function () { NM.toast("Created note “" + o.insert + "”"); done(); if (opts && opts.onCreated) opts.onCreated(); }).catch(function (e) { $("note-err").textContent = e.message; closePicker(); });
+    return NM.api("/api/v1/items", { body: { title: o.insert, is_task: false } }).then(function () { NM.toast(NM.addedText({ title: o.insert, is_task: false })); done(); if (opts && opts.onCreated) opts.onCreated(); }).catch(function (e) { $("note-err").textContent = e.message; closePicker(); });
   }
   function attachPicker(area, opts) {
     area.addEventListener("input", function () {

@@ -1,4 +1,7 @@
 import re
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -37,6 +40,12 @@ def test_task_checkboxes_are_clickable_and_carry_source_line() -> None:
     assert 'data-task-line="2"' in html
     assert 'data-task-line="3"' in html
     assert "disabled" not in html
+
+
+def test_a_task_checkbox_is_named_by_its_line() -> None:
+    html = render_markdown('- [ ] ship **the** `fix` <now> "q"\n- [x]')
+    assert 'aria-label="ship the fix &lt;now&gt; &quot;q&quot;"' in html
+    assert 'name="task-0"' in html
 
 
 def test_code_block_task_syntax_gets_no_checkbox() -> None:
@@ -89,3 +98,166 @@ def test_every_checkbox_the_page_offers_can_be_ticked() -> None:
     assert offered == task_lines(body)
     for line in offered:
         toggle_task_line(body, line, True)
+
+
+def test_a_bare_web_address_becomes_a_link() -> None:
+    out = render_markdown("See https://example.com/runbooks/api and www.example.org today.")
+    assert '<a href="https://example.com/runbooks/api"' in out
+    assert 'href="http://www.example.org"' in out
+
+
+def test_an_off_site_link_opens_in_a_new_tab_without_our_window() -> None:
+    out = render_markdown("[dashboard](https://grafana.example.com/d/1) and //cdn.example.com/x")
+    assert 'href="https://grafana.example.com/d/1" target="_blank" rel="noopener noreferrer"' in out
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["[item](/item/01ABCDEFGHIJKLMNOPQRSTUVWX)", "[mail](mailto:a@example.com)", "[x](#top)"],
+)
+def test_in_app_and_mail_links_stay_in_the_same_tab(body: str) -> None:
+    assert "target=" not in render_markdown(body)
+
+
+def test_an_off_site_image_is_shown_through_the_servers_guarded_proxy() -> None:
+    out = render_markdown("![architecture diagram](https://placehold.co/600x200.png?a=1&b=2)")
+    assert 'src="/api/v1/media?url=https%3A%2F%2Fplacehold.co%2F600x200.png%3Fa%3D1%26b%3D2"' in out
+    assert 'alt="architecture diagram"' in out and 'referrerpolicy="no-referrer"' in out
+    # the picture links to the original, which opens in a new tab with no referrer
+    assert '<a class="remote-image" href="https://placehold.co/600x200.png?a=1&amp;b=2"' in out
+    assert 'rel="noopener noreferrer"' in out
+
+
+def test_a_protocol_relative_image_stays_a_link() -> None:
+    out = render_markdown("![y](//cdn.example.test/b.png)")
+    assert "<img" not in out and 'class="ext-image"' in out and "Image: y</a>" in out
+
+
+def test_an_inline_image_still_shows_and_loads_lazily() -> None:
+    out = render_markdown("![dot](data:image/png;base64,iVBORw0KGgo=)")
+    assert '<img src="data:image/png;base64,iVBORw0KGgo=" alt="dot" loading="lazy"' in out
+
+
+def test_footnotes_render_as_footnotes_not_as_a_link_to_their_text() -> None:
+    out = render_markdown("Claim[^1].\n\n[^1]: The source.")
+    assert 'class="footnote-ref"' in out and 'class="footnotes"' in out
+    assert 'href="The' not in out
+
+
+def test_strikethrough_renders() -> None:
+    assert "<s>gone</s>" in render_markdown("~~gone~~")
+
+
+# Every probe from the sanitiser audit; none may produce markup that runs script.
+_HOSTILE = [
+    "<script>window.x=1</script>",
+    '<img src=x onerror="window.x=2">',
+    '<iframe src="https://example.com"></iframe>',
+    "<style>body{display:none}</style>",
+    "<svg><script>window.x=3</script></svg>",
+    "<svg onload=alert(1)>",
+    '<a href="javascript:alert(1)">x</a>',
+    "[x](javascript:alert(1))",
+    "[x](JaVaScRiPt:alert(1))",
+    "[x](  javascript:alert(1))",
+    "[x](java\tscript:alert(1))",
+    "[x](data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==)",
+    "[x](vbscript:msgbox(1))",
+    "[x](file:///etc/passwd)",
+    "![x](javascript:alert(1))",
+    "![x](data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+)",
+    "<javascript:alert(1)>",
+    'javascript:alert(1) and https://ok.example.com/"onmouseover="alert(1)',
+    '[x](https://ok.example.com "t\\" onmouseover=alert(1)")',
+    "[[<img src=x onerror=alert(1)>]]",
+    '[[a" onclick="alert(1)]]',
+    '```js" onload="alert(1)\ncode\n```',
+    "```<img src=x onerror=alert(1)>\ncode\n```",
+    "x[^1]\n\n[^1]: <img src=x onerror=alert(1)>",
+    "[x]: javascript:alert(1)\n\n[link][x]",
+]
+_BAD_TAGS = {"script", "iframe", "style", "svg", "object", "embed", "link", "meta", "base", "form"}
+_BAD_URL = re.compile(r"^\s*(javascript|vbscript|data:text|data:image/svg|file):", re.I)
+
+
+class _Markup(HTMLParser):
+    """Collects what a browser would treat as real elements and attributes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.problems: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _BAD_TAGS:
+            self.problems.append(tag)
+        for name, value in attrs:
+            if name.startswith("on"):
+                self.problems.append(f"{tag}[{name}]")
+            if name in {"href", "src"} and _BAD_URL.match(unquote(value or "")):
+                self.problems.append(f"{tag}[{name}={value}]")
+
+
+@pytest.mark.parametrize("body", _HOSTILE)
+def test_hostile_markup_never_reaches_the_page_as_markup(body: str) -> None:
+    for wikilinks in (None, {}):
+        parser = _Markup()
+        parser.feed(render_markdown(body, wikilinks))
+        assert parser.problems == []
+
+
+_WEB = Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web"
+
+
+def test_every_rendered_body_uses_the_one_prose_style() -> None:
+    assert 'id="body-view" class="body md"' in (_WEB / "templates" / "itempage.html").read_text(
+        encoding="utf-8"
+    )
+    notes = (_WEB / "static" / "notes.js").read_text(encoding="utf-8")
+    line = next(text for text in notes.splitlines() if "rendered_body" in text)
+    assert 'class="body md"' in line
+
+
+def test_the_prose_style_keeps_long_words_and_wide_tables_inside_the_column() -> None:
+    css = (_WEB / "static" / "ds.css").read_text(encoding="utf-8")
+    md = re.search(r"\n\.md \{([^}]*)\}", css)
+    table = re.search(r"\n\.md table \{([^}]*)\}", css)
+    assert md and "overflow-wrap: anywhere" in md.group(1)
+    assert table and "overflow-x: auto" in table.group(1)
+
+
+def test_an_unmatched_wiki_link_is_styled_as_the_element_the_renderer_draws() -> None:
+    out = render_markdown("see [[No such page]]", {})
+    assert '<span class="wikilink unresolved"' in out
+    css = (_WEB / "static" / "ds.css").read_text(encoding="utf-8")
+    rule = re.search(r"\n\.md \.wikilink\.unresolved \{([^}]*)\}", css)
+    assert rule and "dashed" in rule.group(1) and "var(--wait)" in rule.group(1)
+
+
+def test_the_page_policy_still_loads_images_only_from_this_server() -> None:
+    """Remote pictures reach the page through /api/v1/media, so the policy needs no third party."""
+    from pathlib import Path
+
+    app = (Path(__file__).resolve().parents[2] / "src" / "notesmcp" / "web" / "app.py").read_text(
+        encoding="utf-8"
+    )
+    assert "\"img-src 'self' data:\"" in app
+
+
+def test_an_attachment_can_be_embedded_and_linked_by_id() -> None:
+    out = render_markdown(
+        "![shot](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12) "
+        "[spec](attachment:01ABCDEFGHJKMNPQRSTVWXYZ12)"
+    )
+    assert 'src="/api/v1/attachments/01ABCDEFGHJKMNPQRSTVWXYZ12/file"' in out
+    assert (
+        'class="file-link"' in out
+        and 'href="/api/v1/attachments/01ABCDEFGHJKMNPQRSTVWXYZ12/file"' in out
+    )
+
+
+@pytest.mark.parametrize(
+    "ref", ["attachment:../../etc/passwd", "attachment:a b", "attachment:x", "attachment:%2e%2e"]
+)
+def test_a_malformed_attachment_reference_is_never_rewritten(ref: str) -> None:
+    out = render_markdown(f"![x]({ref}) [y]({ref})")
+    assert "/api/v1/attachments/" not in out

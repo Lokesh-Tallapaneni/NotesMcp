@@ -7,10 +7,9 @@
   var state = { items: [], q: "", picked: {} };
 
   var QUERY = {
-    archive: "include_archived=true&compact=true&order_by=updated",
+    archive: "archived_only=true&compact=true&order_by=updated",
   };
-  // find-items has no archived-only filter: rows that are not archived are skipped while paging.
-  var pager = NM.findItemsPager(QUERY[kind], 200, function (i) { return kind !== "archive" || i.archived; });
+  var pager = NM.findItemsPager(QUERY[kind], 200);
   NM.wireLoadMore(pager, function () { state.items = pager.items; render(); });
   var EMPTY = {
     archive: "Nothing archived.",
@@ -26,7 +25,7 @@
     if (kind === "archive") right = '<button class="btn" data-restore="' + i.id + '">Restore</button>';
     else right = '<span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span>";
     var lead = NM.status(i.done ? "done" : "open");
-    return '<div class="row" style="padding:8px 14px">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.esc(i.title || "(untitled)") + "</a>" + '<div class="meta">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
+    return '<div class="row" style="padding:8px 14px">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + "</a>" + '<div class="meta">' + NM.srcTag(i.source, "") + "</div></div>" + right + "</div>";
   }
 
   function render() {
@@ -47,12 +46,13 @@
   function renderBar() {
     var bar = document.getElementById("bulk"), n = pickedIds().length;
     if (!bar) return;
-    bar.hidden = !n; bar.style.display = n ? "flex" : "none";
-    bar.innerHTML = n ? '<b>' + n + ' selected</b><button class="btn" data-restore-picked style="color:var(--ink)">Restore</button><button class="btn" data-delete-picked style="color:var(--signal)">Delete for good…</button><button class="btn quiet" data-clear-picked style="margin-left:auto;color:var(--surface)">Clear</button>' : "";
+    // The bar lies over the top of the page like the Tasks one, so selecting never moves the list.
+    bar.hidden = !n;
+    bar.innerHTML = n ? "<b>" + n + ' selected</b><button class="btn" data-restore-picked>Restore</button><button class="btn" data-delete-picked>Delete for good…</button><button class="btn" data-clear-picked style="margin-left:auto">Clear</button>' : "";
   }
   function renderArchive(list) {
     host.innerHTML = '<table class="grid"><thead><tr><th style="width:36px"></th><th>Item</th><th>Archived by</th><th>When</th><th>Source</th><th>Removed in</th><th></th></tr></thead><tbody>' + list.map(function (i) {
-      return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.esc(i.title || "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.esc(i.title || "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + removedIn(i) + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
+      return '<tr><td><input type="checkbox" data-pick="' + i.id + '" aria-label="Select ' + NM.title(i.title, "item") + '"' + (state.picked[i.id] ? " checked" : "") + '></td><td>' + NM.status(i.done ? "done" : "open") + ' <a class="title" href="/item/' + encodeURIComponent(i.id) + '">' + NM.title(i.title, "(untitled)") + '</a></td><td>' + who(i.id) + '</td><td class="meta">' + NM.esc(NM.ago(i.updated_at)) + '</td><td>' + NM.srcTag(i.source, "") + '</td><td>' + removedIn(i) + '</td><td style="text-align:right"><button class="btn quiet" data-restore="' + i.id + '">Restore</button></td></tr>';
     }).join("") + "</tbody></table>" + pager.footer();
     renderBar();
   }
@@ -67,7 +67,10 @@
   function askPurge(ids, emptyAll) {
     purge = { ids: ids, emptyAll: emptyAll };
     var d = document.getElementById("purge-dialog");
-    document.getElementById("pg-h").textContent = emptyAll ? "Empty the archive?" : "Delete " + ids.length + (ids.length === 1 ? " item" : " items") + " for good?";
+    // The question names how many go, so nobody empties an archive by accident.
+    var local = state.items.filter(function (i) { return i.archived && i.source === "local"; }).length;
+    var n = emptyAll ? local + (pager.next ? "+" : "") : String(ids.length);
+    document.getElementById("pg-h").textContent = (emptyAll ? "Empty the archive: delete " : "Delete ") + n + (n === "1" ? " item" : " items") + " for good?";
     document.getElementById("pg-body").textContent = emptyAll ? "Every archived local item is deleted with its attachments. Archived items synced from a source are kept; remove those at the source. This cannot be undone." : "They are deleted with their attachments and cannot be restored. Synced items are skipped; remove those at the source.";
     document.getElementById("pg-label").textContent = emptyAll ? "Type EMPTY ARCHIVE to confirm" : "Type DELETE to confirm";
     document.getElementById("pg-confirm").value = "";
@@ -78,7 +81,7 @@
   function who(id) {
     var a = archivedBy[id];
     if (!a) return '<span class="meta">—</span>';
-    return '<span style="display:inline-flex;gap:8px;align-items:center"><span class="who' + (a.is_agent ? " agent" : "") + '" aria-hidden="true">' + (a.is_agent ? "AI" : "YO") + "</span>" + NM.esc(a.is_agent ? a.actor : "You") + "</span>";
+    return '<span style="display:inline-flex;gap:8px;align-items:center">' + NM.actorBadge(a) + NM.esc(NM.actorName(a)) + "</span>";
   }
 
   function load() {
@@ -132,9 +135,10 @@
     var b = e.target.closest("[data-restore]");
     if (!b) return;
     b.disabled = true;
-    NM.itemActions.run("restore", [b.getAttribute("data-restore")]).then(function (res) {
+    var rid = b.getAttribute("data-restore"), was = state.items.filter(function (i) { return i.id === rid; })[0];
+    NM.itemActions.run("restore", [rid]).then(function (res) {
       if (!res.ok.length) b.disabled = false;
-      NM.itemActions.report(res, load);
+      NM.itemActions.report(res, load, { title: was ? was.title : "" });
       load(); NM.refreshNav();
     });
   });

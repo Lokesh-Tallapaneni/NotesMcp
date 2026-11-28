@@ -176,6 +176,7 @@ def maybe_start_stdio_sync(service: Any, settings: Settings) -> None:
 async def _stdio_async() -> None:
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format)
+    settings.log_timezone()
     service, master_key = await build_service(settings)
     maybe_start_stdio_sync(service, settings)
     # Same create_app() the web mode uses — the ONLY difference between the
@@ -249,6 +250,7 @@ def _run_web() -> None:
 
     settings = Settings()
     configure_logging(level=settings.log_level, fmt=settings.log_format, background=True)
+    settings.log_timezone()
 
     async def _serve() -> None:
         # Build adapter + service inside the running event loop so

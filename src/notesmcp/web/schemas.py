@@ -74,6 +74,8 @@ class ItemResponse(BaseModel):
     body_truncated: bool = False
     # Tag names, sorted. Present on list and search results; null where only tag_ids are given.
     tag_names: list[str] | None = None
+    # Local items: free text; synced items: the source's assignee name; null when unassigned.
+    assignee: str | None = None
 
 
 class ProjectResponse(BaseModel):
@@ -85,6 +87,12 @@ class ProjectResponse(BaseModel):
     archived: bool
     created_at: IsoDatetime
     updated_at: IsoDatetime
+
+
+class ProjectRestoreResponse(ProjectResponse):
+    """A restored project; ``moved_to_root`` is true when its parent was archived or gone."""
+
+    moved_to_root: bool
 
 
 class SkippedItemResponse(BaseModel):
@@ -379,6 +387,9 @@ class ItemChangeResponse(BaseModel):
     diff: dict[str, Any] | None = None
     # From the key's kind when the change was made: agent keys true, people and the dashboard false.
     is_agent: bool = False
+    # "person", "agent" or "system" (the server itself), and the key's label.
+    actor_kind: str = "person"
+    actor_label: str = ""
 
 
 class ItemHistoryResponse(BaseModel):
@@ -480,6 +491,7 @@ class LastChangeResponse(BaseModel):
     """Who last changed an item, how, and when (from the change log)."""
 
     actor: str
+    actor_kind: str = "person"
     op: str
     at: str
 

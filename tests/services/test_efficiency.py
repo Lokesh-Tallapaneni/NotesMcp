@@ -16,6 +16,8 @@ from notesmcp.security import api_keys as ak
 from notesmcp.services import graph as graph_service
 from notesmcp.services import items as items_service
 from notesmcp.services import nav, search, today
+from notesmcp.services import projects as projects_service
+from notesmcp.services import tasks as tasks_service
 from tests.web.conftest import _build_aggregator, client  # noqa: F401
 
 H = {"X-Requested-With": "NotesMCP"}
@@ -188,11 +190,161 @@ async def test_the_item_page_reads_the_items_once_and_still_reports_who_it_waits
     assert view["status"] == "waiting" and len(view["relationships"]["waits_on"]) == 1
 
 
+async def test_views_reuse_the_graph_until_the_database_changes(agg: AggregatorService) -> None:
+    await _seed(agg)
+    assert await _count_graph_reads(agg, lambda: tasks_service.tasks_view(agg)) == 1
+    assert await _count_graph_reads(agg, lambda: today.today_view(agg)) == 0
+    assert await _count_graph_reads(agg, lambda: graph_service.graph_view(agg)) == 0
+
+
+@pytest.mark.parametrize("write", ["add", "done", "dependency", "archive"])
+async def test_any_write_rebuilds_the_graph(agg: AggregatorService, write: str) -> None:
+    blocker = await agg.add_item(title="blocker", is_task=True)
+    blocked = await agg.add_item(title="blocked", is_task=True)
+    await graph_service.graph_view(agg)
+    if write == "add":
+        await agg.add_item(title="new", is_task=True)
+    elif write == "done":
+        await agg.mark_done(blocker.id)
+    elif write == "dependency":
+        await agg.add_dependency(blocker.id, blocked.id)
+    else:
+        await agg.archive_item(blocker.id)
+    assert await _count_graph_reads(agg, lambda: graph_service.graph_view(agg)) == 1
+    view = await graph_service.graph_view(agg)
+    by_id = {n["id"]: n for n in view["nodes"]}
+    expected = {
+        "add": lambda: len(by_id) == 3,
+        "done": lambda: by_id[str(blocker.id)]["status"] == "done",
+        "dependency": lambda: by_id[str(blocked.id)]["status"] == "waiting",
+        "archive": lambda: str(blocker.id) not in by_id,
+    }
+    assert expected[write]()
+
+
+async def test_a_write_from_another_process_rebuilds_the_graph(tmp_path: Any) -> None:
+    import sqlite3
+
+    from notesmcp.aggregator.registry import build_sources
+    from notesmcp.cache.unified import UnifiedCache
+    from notesmcp.config import Settings
+    from notesmcp.credentials.store import CredentialStore
+
+    path = tmp_path / "shared.db"
+    cache = UnifiedCache(path=str(path))
+    await cache.open()
+    await cache.migrate()
+    settings = Settings()
+    store = CredentialStore(cache=cache, master_key=None)
+    sources = await build_sources(
+        names=["local"], cache=cache, settings=settings, credential_store=store
+    )
+    file_agg = AggregatorService(
+        cache=cache, sources=sources, settings=settings, credential_store=store
+    )
+    try:
+        item = await file_agg.add_item(title="shared", is_task=True)
+        await graph_service.graph_view(file_agg)
+        other = sqlite3.connect(path)
+        other.execute("UPDATE items SET done = 1 WHERE id = ?", (str(item.id),))
+        other.commit()
+        other.close()
+        view = await graph_service.graph_view(file_agg)
+    finally:
+        await cache.close()
+    assert [n["status"] for n in view["nodes"]] == ["done"]
+
+
 async def test_the_item_page_of_an_archived_item_still_works(agg: AggregatorService) -> None:
     item = await agg.add_item(title="gone", is_task=True)
     await agg.archive_item(item.id)
     view = await items_service.item_view(agg, str(item.id))
     assert view["relationships"]["waits_on"] == []
+
+
+# ---------------------------------------------------------------- today shapes only listed rows
+
+
+async def test_today_shapes_listed_tasks_and_still_counts_every_open_one(
+    agg: AggregatorService,
+) -> None:
+    now = datetime.now(UTC)
+    project = await agg.create_project("P")
+    due = await agg.add_item(title="due now", is_task=True, due_at=now + timedelta(seconds=30))
+    await agg.add_tags(due.id, ["urgent-ish"])
+    await agg.cache.set_priority(str(due.id), "high")
+    blocker = await agg.add_item(title="blocker", is_task=True, project_id=project.id)
+    waiting = await agg.add_item(title="later", is_task=True, project_id=project.id)
+    await agg.add_dependency(blocker.id, waiting.id)
+    asked: list[str] = []
+    original = today.tag_names
+
+    async def recording(agg: AggregatorService, ids: list[str]) -> Any:
+        asked.extend(ids)
+        return await original(agg, ids)
+
+    today.tag_names = recording  # type: ignore[assignment]
+    try:
+        view = await today.today_view(agg)
+    finally:
+        today.tag_names = original
+    [row] = [r for r in view["act_now"] if r["id"] == str(due.id)]
+    assert row["tags"] == ["urgent-ish"] and row["priority"] == "high"
+    assert set(asked) == {str(due.id)}
+    assert view["week"]["open"] == 3
+    [p] = [b for b in view["by_project"] if b["project"] == "P"]
+    assert p["open"] == 2 and p["waiting"] == 1
+
+
+# ---------------------------------------------------------------- list views skip bodies
+
+
+async def _item_selects(agg: AggregatorService, run: Any) -> list[str]:
+    """The SELECTs over ``items`` that ``run`` issues, except short pages (at most 100 rows)."""
+    conn = agg.cache._require_conn()
+    seen: list[str] = []
+    original = conn.execute
+
+    def recording(sql: str, parameters: Any = None) -> Any:
+        short = sql.endswith("LIMIT ? OFFSET ?") and 0 <= int(parameters[-2]) <= 100
+        if sql.lstrip().upper().startswith("SELECT") and " FROM items" in sql and not short:
+            seen.append(sql)
+        return original(sql, parameters)
+
+    conn.execute = recording  # type: ignore[method-assign]
+    try:
+        await run()
+    finally:
+        conn.execute = original  # type: ignore[method-assign]
+    return seen
+
+
+@pytest.mark.parametrize(
+    "view",
+    [
+        lambda agg: today.today_view(agg),
+        lambda agg: today.close_the_day(agg),
+        lambda agg: tasks_service.tasks_view(agg),
+        lambda agg: nav.nav_counts(agg),
+    ],
+    ids=["today", "close-the-day", "tasks", "nav-counts"],
+)
+async def test_list_views_never_load_item_bodies(agg: AggregatorService, view: Any) -> None:
+    await _seed(agg)
+    selects = await _item_selects(agg, lambda: view(agg))
+    assert selects
+    assert not [s for s in selects if s.startswith("SELECT * FROM items")], selects
+
+
+async def test_the_project_view_loads_no_bodies_and_still_lists_its_notes(
+    agg: AggregatorService,
+) -> None:
+    project = await agg.create_project("P")
+    await agg.add_item(title="plan", body="long " * 500, is_task=False, project_id=project.id)
+    selects = await _item_selects(agg, lambda: projects_service.project_view(agg, str(project.id)))
+    assert not [s for s in selects if s.startswith("SELECT * FROM items")], selects
+    view = await projects_service.project_view(agg, str(project.id))
+    assert [n["title"] for n in view["notes"]] == ["plan"]
 
 
 # ---------------------------------------------------------------- source cards

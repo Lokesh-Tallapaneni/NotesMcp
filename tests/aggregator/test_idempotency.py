@@ -130,8 +130,9 @@ async def test_project_key_replayed_returns_the_same_project(svc: AggregatorServ
 
 
 async def test_projects_with_different_keys_are_both_created(svc: AggregatorService) -> None:
+    # Different names: two same-named siblings are refused whatever the key.
     a = await svc.create_project("Q3", idempotency_key="p1")
-    b = await svc.create_project("Q3", idempotency_key="p2")
+    b = await svc.create_project("Q4", idempotency_key="p2")
     assert a.id != b.id
     assert await _count_projects(svc) == 2
 
@@ -153,7 +154,10 @@ async def test_project_key_past_the_window_creates_a_new_project(
 ) -> None:
     first = await svc.create_project("Q3", idempotency_key="p")
     clock.now = START + timedelta(days=31)
-    assert (await svc.create_project("Q3", idempotency_key="p")).id != first.id
+    # The same name again would be a same-named sibling, so the expired key makes a new project
+    # under another parent.
+    parent = await svc.create_project("Later")
+    assert (await svc.create_project("Q3", parent.id, idempotency_key="p")).id != first.id
 
 
 async def test_item_and_project_keys_with_the_same_string_do_not_collide(

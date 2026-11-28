@@ -17,6 +17,7 @@ from veloce import (
     APIRouter,
     Depends,
     JSONResponse,
+    Request,
     Response,
     StreamingResponse,
     Veloce,
@@ -32,6 +33,8 @@ logger = logging.getLogger(__name__)
 
 # SSE heartbeat cadence — keepalives below typical proxy idle timeouts.
 SSE_HEARTBEAT_SECS = 30.0
+# How often an idle stream checks that its client is still there.
+SSE_DISCONNECT_POLL_SECS = 2.0
 
 # Concurrency cap on background tasks fanned out by _spawn_bg (sync-all,
 # webhook-triggered syncs, dashboard on-access kicks). A burst of provider
@@ -91,7 +94,9 @@ router = APIRouter(prefix="/events", tags=["events"])
         503: {"model": ErrorResponse, "description": "SSE subscriber cap reached"},
     },
 )
-async def api_events(agg: Annotated[AggregatorService, Depends(get_aggregator)]) -> Response:
+async def api_events(
+    request: Request, agg: Annotated[AggregatorService, Depends(get_aggregator)]
+) -> Response:
     """Server-Sent Events stream for dashboard push notifications."""
     # Gate at the route boundary so an over-cap client sees a clean 503
     # rather than a 200 followed by a broken stream. The matching check
@@ -108,18 +113,24 @@ async def api_events(agg: Annotated[AggregatorService, Depends(get_aggregator)])
         )
 
     async def _stream() -> Any:
-        # `request.is_disconnected()` is dead code in this Veloce build
-        # (always returns False). Disconnect is detected by the ASGI
-        # server raising on the next yield; the `async with` cleanup then
-        # removes the subscriber.
+        # uvicorn drops writes to a closed connection silently, so a yield never fails for a client
+        # that left: the stream must ask. Without this every page load left a subscriber behind
+        # until the cap refused new ones.
+        loop = asyncio.get_running_loop()
         async with agg.subscribe_events() as queue:
             yield b"event: connected\ndata: {}\n\n"
+            last_write = loop.time()
             while True:
+                if await request.is_disconnected():
+                    return
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout=SSE_HEARTBEAT_SECS)
+                    event = await asyncio.wait_for(queue.get(), timeout=SSE_DISCONNECT_POLL_SECS)
                 except TimeoutError:
-                    yield b": keepalive\n\n"
+                    if loop.time() - last_write >= SSE_HEARTBEAT_SECS:
+                        last_write = loop.time()
+                        yield b": keepalive\n\n"
                 else:
+                    last_write = loop.time()
                     if event.get("type") == SHUTDOWN_EVENT:
                         return
                     event_type = str(event.get("type") or "message")

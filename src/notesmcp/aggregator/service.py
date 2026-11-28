@@ -544,6 +544,8 @@ class AggregatorService:
     async def archive_project(self, project_id: ProjectId) -> None:
         await self._writes.archive_project(project_id)
 
+    unarchive_project = Delegate("_writes", WritesCollaborator.unarchive_project)
+
     get_project = Delegate("_writes", WritesCollaborator.get_project)
 
     check_parent = Delegate("_writes", WritesCollaborator.check_parent)

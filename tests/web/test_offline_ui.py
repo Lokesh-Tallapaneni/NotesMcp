@@ -309,18 +309,18 @@ return NM.groupRuns(changes).map(function (r) { return [r.actor, r.changes.map(f
     assert out == [["claude", [1, 2, 3]], ["claude", [4]], ["cursor", [5, 6]]]
 
 
-def test_d2_a_change_line_names_the_values() -> None:
+def test_d2_a_change_reads_as_sentences_that_name_the_values() -> None:
     out = run("""
 var names = { p1: "Home" };
-return [NM.changeLine("project_id", null, "p1", names), NM.changeLine("project_id", "p1", null, names),
-        NM.changeLine("project_id", null, "p9", names), NM.changeLine("is_task", false, true), NM.changeLine("tags", ["a"], ["a", "b"])];
+return [NM.diff({ project_id: [null, "p1"] }, names), NM.diff({ project_id: ["p1", null] }, names),
+        NM.diff({ project_id: [null, "p9"] }, names), NM.diff({ is_task: [false, true] }), NM.diff({ tags: [["a"], ["a", "b"]] })];
 """)
     assert out == [
-        "Project: none → Home",
-        "Project: Home → none",
-        "Project: none → set",
-        "Type: Note → Task",
-        "Tags: #a → #a #b",
+        ["Moved to Home"],
+        ["Removed from its project"],
+        ["Moved to a project"],
+        ["Turned into a task"],
+        ["Tagged #b"],
     ]
 
 

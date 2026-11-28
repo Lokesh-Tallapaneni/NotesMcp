@@ -7,7 +7,7 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfoNotFoundError
 
 from platformdirs import user_data_dir
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, PrivateAttr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from notesmcp.core.clock import load_zone
@@ -39,6 +39,22 @@ def _default_timezone() -> str:
     except (ZoneInfoNotFoundError, LookupError, ValueError) as e:  # pragma: no cover
         logger.warning("tzlocal detection failed: %s; falling back to UTC", e)
         return "UTC"
+
+
+def detect_local_zone() -> str | None:
+    """This computer's IANA time zone, or None when it cannot be found or loaded."""
+    try:
+        from tzlocal import get_localzone_name
+
+        name = get_localzone_name()
+    except (ZoneInfoNotFoundError, LookupError, ValueError):
+        return None
+    if not name:
+        return None
+    try:
+        return load_zone(name).key
+    except Exception:  # an unknown or unloadable name: treated as "not found"
+        return None
 
 
 def _credential_value(env_var: str, loaded: Any) -> Any:
@@ -86,13 +102,18 @@ class Settings(BaseSettings):
     sqlite_path: Path = Field(default_factory=_default_sqlite_path)
     # Where uploaded attachments are stored; defaults to a folder beside the database.
     attachments_path: Path | None = None
+    # Show images that notes link to on other sites: this server fetches them (never the browser or
+    # the phone) with a strict guard; off turns them back into plain links.
+    remote_images: bool = True
     postgres_url: str | None = None
     postgres_pool_min: int = 1
     postgres_pool_max: int = 10
     display_timezone: str = Field(default_factory=_default_timezone)
     # IANA zone that decides the server's calendar day: today, overdue, due today, week starts,
     # per-day counts and what a plain date such as 2026-11-20 means. Timestamps stay UTC.
+    # Unset: this computer's own zone; UTC (with a warning) only when that cannot be found.
     timezone: str = "UTC"
+    _timezone_source: Literal["setting", "detected", "fallback"] = PrivateAttr(default="setting")
     web_host: str = "127.0.0.1"
     web_port: int = 8765
     # Secure flag on the sign-in cookie: "auto" sets it when the browser used https (directly or
@@ -220,9 +241,43 @@ class Settings(BaseSettings):
         return v
 
     @model_validator(mode="after")
+    def _server_timezone_from_this_computer(self) -> Settings:
+        if "timezone" in self.model_fields_set:
+            self._timezone_source = "setting"
+            return self
+        detected = detect_local_zone()
+        if detected is None:
+            self.timezone = "UTC"
+            self._timezone_source = "fallback"
+        else:
+            self.timezone = detected
+            self._timezone_source = "detected"
+        return self
+
+    @property
+    def timezone_source(self) -> Literal["setting", "detected", "fallback"]:
+        """Where ``timezone`` came from: NOTESMCP_TIMEZONE, this computer, or the UTC fallback."""
+        return self._timezone_source
+
+    def log_timezone(self) -> None:
+        """Say once, at startup, which zone decides the calendar day and why."""
+        if self._timezone_source == "fallback":
+            logger.warning(
+                "server_timezone: NOTESMCP_TIMEZONE is not set and this computer's time zone "
+                "could not be found; using UTC. Set NOTESMCP_TIMEZONE to choose the zone."
+            )
+        else:
+            logger.info(
+                "server_timezone: %s (%s)",
+                self.timezone,
+                "from NOTESMCP_TIMEZONE" if self._timezone_source == "setting" else "this computer",
+            )
+
+    @model_validator(mode="after")
     def _display_follows_server_timezone(self) -> Settings:
-        # Dates are shown in the zone that decides the calendar day unless a display zone is set.
-        if "display_timezone" not in self.model_fields_set and "timezone" in self.model_fields_set:
+        # Dates are shown in the zone that decides the calendar day unless a display zone is set
+        # (set, or detected from this computer: both are the server's day).
+        if "display_timezone" not in self.model_fields_set:
             self.display_timezone = self.timezone
         return self
 

@@ -10,7 +10,7 @@ unaffected.
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 import dateparser
 
@@ -37,6 +37,11 @@ def parse_when(
     """
     if value is None or isinstance(value, datetime):
         return value
+    if not isinstance(value, str):
+        reason = f"must be a date or time as text, not {type(value).__name__}"
+        if field is not None:
+            raise ValidationError(field=field, reason=reason)
+        raise ValueError(reason)
     try:
         return _read_when(value, day)
     except ValueError as error:
@@ -48,6 +53,85 @@ def parse_when(
 DATE_HELP = (
     'Use a date such as 2026-12-01, or words such as "tomorrow 9am", "in 3 days" or "next friday".'
 )
+
+# --- The date phrases people type -----------------------------------------------------------
+# One grammar for every place a date is typed (the capture box, date fields, the Android app):
+# claudedocs/round4-contract.md section 4 lists the same table, and the web capture parser
+# (NM.parseCapture in static/ds.js) uses the same pattern. Tests hold all three together.
+#
+#   today | tomorrow                         weekday ("fri", "friday")
+#   next|this + weekday ("next fri")          in N days | in N weeks
+#   month day [year]   ("dec 4", "december 4th", "dec 4 2027", "december 4th, 2027")
+#   day month [year]   ("4 dec", "4th of december", "4 dec 2027")
+#   an ISO date        ("2026-12-01")
+#
+# A month and day without a year is the next such day, today included. Numeric forms such as
+# "5/1" are ambiguous between countries and are not read.
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+    r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+)
+_DAY_NUMBER = r"(?:[12]\d|3[01]|0?[1-9])(?:st|nd|rd|th)?"
+_WEEKDAY = (
+    r"(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|"
+    r"fri(?:day)?|sat(?:urday)?|sun(?:day)?)"
+)
+# The phrase alone (anchored): what the capture box lifts out of a title and sends here.
+CAPTURE_DATE_PHRASE = re.compile(
+    r"^(?:today|tomorrow|(?:next|this)\s+" + _WEEKDAY + r"|" + _WEEKDAY + r"|in\s+\d{1,3}\s+"
+    r"(?:days?|weeks?)|"
+    + _MONTH
+    + r"\s+"
+    + _DAY_NUMBER
+    + r"(?:,?\s+\d{4})?|"
+    + _DAY_NUMBER
+    + r"\s+(?:of\s+)?"
+    + _MONTH
+    + r"(?:,?\s+\d{4})?)$",
+    re.IGNORECASE,
+)
+_MONTH_FIRST = re.compile(
+    r"^(?:on\s+)?(?P<month>"
+    + _MONTH
+    + r")\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(?P<year>\d{4}))?$",
+    re.IGNORECASE,
+)
+_DAY_FIRST = re.compile(
+    r"^(?:on\s+)?(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month>"
+    + _MONTH
+    + r")(?:,?\s+(?P<year>\d{4}))?$",
+    re.IGNORECASE,
+)
+_MONTH_NUMBER = {
+    name: n
+    for n, name in enumerate(
+        ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"),
+        start=1,
+    )
+}
+
+
+def _month_day(value: str, day: LocalDay) -> datetime | None:
+    """A month and day ("dec 4", "4th of december 2027") as local midnight, else None.
+
+    Without a year it is the next such day, today included (dateparser would skip to next year
+    once today's midnight has passed).
+    """
+    m = _MONTH_FIRST.match(value) or _DAY_FIRST.match(value)
+    if m is None:
+        return None
+    month = _MONTH_NUMBER[m.group("month")[:3].lower()]
+    number = int(m.group("day"))
+    today = day.today()
+    year = int(m.group("year")) if m.group("year") else today.year
+    try:
+        when = date(year, month, number)
+        if not m.group("year") and when < today:
+            when = date(year + 1, month, number)
+    except ValueError as error:  # 31 feb, 30 feb in a leap year's neighbour...
+        raise ValueError(f"no such day: {value!r}") from error
+    return datetime(when.year, when.month, when.day, tzinfo=day.zone)
+
 
 # dateparser reads a bare weekday ("friday") but not "next friday" or "this friday".
 _NEXT_WEEKDAY = re.compile(
@@ -81,6 +165,10 @@ def _read_when(value: str, day: LocalDay) -> datetime:
     if _LOOSE_OFFSET.search(value):
         raise ValueError(f"a UTC offset needs an ISO 8601 date and time: {value!r}")
     keeps_time = bool(_HAS_TIME.search(value))
+    if not keeps_time:
+        exact = _month_day(value.strip(), day)
+        if exact is not None:
+            return exact
     value = _NEXT_WEEKDAY.sub(r"\1", value.strip())  # the upcoming such day, as a bare name reads
     settings: dict[str, object] = {
         "RETURN_AS_TIMEZONE_AWARE": True,

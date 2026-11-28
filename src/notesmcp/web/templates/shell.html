@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
 <title>{% block title %}{{ view_title }} · NotesMCP{% endblock %}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="preload" href="/static/fonts/inter-latin-v20.woff2" as="font" type="font/woff2" crossorigin>
 <script nonce="{{ csp_nonce }}">
 (function(){
   var saved = null;
@@ -31,10 +29,11 @@
 </style>
 <style>
 .note-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--sidebar)}
-.offline{background:var(--selected);border-color:var(--wait);color:var(--ink)}
 </style>
 </head>
-<body class="v3">
+{#- The + button only where adding is the natural action; a page without a nav is a settings result. #}
+{%- set show_fab = (fab is not defined or fab) and nav and nav not in ('map', 'insights', 'sources', 'settings', 'welcome', 'search', 'agents', 'activity', 'archive') %}
+<body class="v3{% if show_fab %} has-fab{% endif %}" data-sources="{{ (source_names or [])|join(',') }}">
 {% macro icon(name) -%}
 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == 'inbox' %}<path d="M2 9.5 4 3h8l2 6.5V13H2zM2 9.5h3.5l1 1.5h3l1-1.5H14"/>
@@ -54,6 +53,7 @@
 {%- elif name == 'archive' %}<rect x="2" y="2.5" width="12" height="3.5" rx="1"/><path d="M3 6v6.5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V6M6.5 9h3"/>
 {%- elif name == 'settings' %}<path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.5"/><circle cx="5.5" cy="11.5" r="1.5"/>
 {%- elif name == 'plus' %}<path d="M8 3v10M3 8h10"/>
+{%- elif name == 'menu' %}<path d="M2.5 4h11M2.5 8h11M2.5 12h11"/>
 {%- elif name == 'search' %}<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/>
 {%- endif -%}
 </svg>
@@ -62,7 +62,7 @@
 {% macro link(href, key, label, count_key=none) -%}
 <a class="nav-link" href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}>
   {{ icon(key) }}<span>{{ label }}</span>
-  {%- if count_key %}<span class="count" data-count="{{ count_key }}"></span>{% endif %}
+  {%- if count_key %}<span class="count" data-count="{{ count_key }}" aria-hidden="true"></span><span class="sr-only" data-count-label="{{ count_key }}"></span>{% endif %}
   {%- if key == 'sources' %}<span class="nav-dot" id="src-dot" hidden title="Sources need attention"></span>{% endif %}
 </a>
 {%- endmacro %}
@@ -103,20 +103,20 @@
   <div class="scrim" id="scrim"></div>
   <nav class="tabbar" aria-label="Quick navigation">
     {%- macro tab(href, key, label, count_key=none) %}
-    <a href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if count_key %}<span class="count" data-count="{{ count_key }}"></span>{% endif %}</a>
+    <a href="{{ href }}"{% if nav == key %} aria-current="page"{% endif %}>{{ icon(key) }}<span>{{ label }}</span>{% if count_key %}<span class="count" data-count="{{ count_key }}" aria-hidden="true"></span><span class="sr-only" data-count-label="{{ count_key }}"></span>{% endif %}</a>
     {%- endmacro %}
     {{ tab('/today', 'today', 'Today') }}
     {{ tab('/inbox', 'inbox', 'Inbox', 'unsorted') }}
-    <span class="tab-slot" id="tab-pin" style="display:contents">{{ tab('/upcoming', 'upcoming', 'Upcoming') }}</span>
-    {{ tab('/search', 'search', 'Search') }}
-    <button type="button" class="tab-menu" id="tab-menu" aria-label="Menu" aria-expanded="false" aria-controls="side">{{ icon('review') }}<span>Menu</span><span class="count" data-count="review"></span></button>
+    {{ tab('/tasks', 'tasks', 'Tasks') }}
+    {{ tab('/notes', 'notes', 'Notes') }}
+    <button type="button" class="tab-menu" id="tab-menu" aria-expanded="false" aria-controls="side">{{ icon('menu') }}<span>Menu</span><span class="count" data-count="review" aria-hidden="true"></span><span class="sr-only" data-count-label="review"></span></button>
   </nav>
-  <button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>
+  {% block fab %}{% if show_fab %}<button type="button" class="fab" data-new-item aria-label="New item">{{ icon('plus') }}</button>{% endif %}{% endblock %}
   <main class="main" id="main" tabindex="-1">
-    <button type="button" class="btn menu-btn" id="menu-btn" aria-label="Menu" aria-expanded="false" aria-controls="side" style="margin-bottom:12px" hidden>Menu</button>
+    <a class="phone-search" href="/search" aria-label="Search">{{ icon('search') }}</a>
     <div id="whats-new" class="note-banner" role="status" hidden><span><b>Updated.</b> <span data-whats-release></span> <button type="button" class="link" data-whats-toggle aria-expanded="false">What's new</button><ul data-whats-list hidden style="margin:8px 0 0;padding-left:18px"></ul></span><button type="button" class="btn" data-whats-dismiss>Got it</button></div>
     <div id="live-note" class="note-banner" role="status" hidden><span data-live-text></span><button type="button" class="btn" data-live-show>Show</button></div>
-    <div id="offline" class="note-banner offline" role="status" hidden><span><b>You're offline.</b> <span id="offline-since"></span>Editing is paused until you are back.</span><button type="button" class="btn" id="offline-retry">Retry</button></div>
+    <div id="offline" class="status-chip" role="status" hidden><span><b>You're offline.</b> <span id="offline-since"></span>Editing is paused.</span><button type="button" class="btn quiet" id="offline-retry">Retry</button></div>
     {% include "_auto_key_banner.html" %}
     {% block content %}{% endblock %}
   </main>
@@ -131,6 +131,7 @@
       <label><input type="radio" name="kind" value="task" checked> Task</label>
       <label><input type="radio" name="kind" value="note"> Note</label>
     </fieldset>
+    <label>Project<select class="field" name="project" style="width:100%;max-width:none"><option value="">No project</option></select></label>
     <div id="ni-chips" class="chips" aria-live="polite"></div>
     <div data-err class="due-over" role="alert"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end">

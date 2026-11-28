@@ -95,7 +95,7 @@ def _upload(seeded: Seeded, item_id: str) -> dict[str, Any]:
         page.set_input_files(
             "#att-file", files=[{"name": "fine.txt", "mimeType": "text/plain", "buffer": b"hello"}]
         )
-        expect(page.locator(".toast.show", has_text="Attached fine.txt")).to_be_visible()
+        expect(page.locator(".toast.show", has_text="Attached: fine.txt")).to_be_visible()
         expect(page.locator("#att-list")).to_contain_text("fine.txt")
         out["listed"] = page.locator("#att-list").inner_text()
         browser.close()

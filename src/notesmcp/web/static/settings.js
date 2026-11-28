@@ -20,14 +20,15 @@
       mcpData = d;
       var cards = [["full", "Full", "Everything, including sync and admin."], ["core", "Core · " + d.core_tools + " tools", "Read, search, create and edit items and notes."], ["search", "Search · 3 tools", "Agents look tools up on demand. Smallest footprint."]].map(function (c) {
         var on = d.toolset === c[0];
-        return '<div class="panel" style="padding:14px;border:' + (on ? "2px solid var(--ink)" : "1px solid var(--line)") + '"' + (on ? ' aria-current="true"' : "") + '><b>' + (c[0] === "full" ? "Full" : c[1]) + (on ? ' <span class="pill">Active</span>' : "") + '</b><div class="meta" style="margin-top:4px">' + c[2] + "</div></div>";
+        // Fixed at server start, so these read as facts: no border or pressed look that invites a click.
+        return '<div class="info-card"><dt><b>' + (c[0] === "full" ? "Full" : c[1]) + "</b>" + (on ? ' <span class="meta">· in use</span>' : "") + '</dt><dd class="meta" style="margin:4px 0 0">' + c[2] + "</dd></div>";
       }).join("");
       var json = JSON.stringify(mcpMode === "http" ? d.http_config : d.stdio_config, null, 2);
       pane.innerHTML = '<section class="panel" id="connect-ai" style="padding:16px;margin-bottom:20px" aria-labelledby="h-connect"><h2 class="h2" id="h-connect" style="margin-bottom:4px">Connect an AI tool</h2><p class="meta" style="margin:0 0 12px">Pick your tool. NotesMCP makes a key for it and shows the exact text to paste, with the key already in it.</p><div style="display:flex;gap:8px;flex-wrap:wrap" role="group" aria-label="AI tool">' +
         [["claude-code", "Claude Code"], ["claude-desktop", "Claude Desktop"], ["cursor", "Cursor"], ["other", "Another client"]].map(function (c) { return '<button type="button" class="btn" data-connect="' + c[0] + '">' + c[1] + "</button>"; }).join("") +
         '</div><div id="connect-out" aria-live="polite" style="margin-top:12px"></div></section>' +
         '<section class="panel" id="connect-phone" style="padding:16px;margin-bottom:20px" aria-labelledby="h-phone"><h2 class="h2" id="h-phone" style="margin-bottom:4px">Connect a phone</h2><p class="meta" style="margin:0 0 12px">Makes a key for the NotesMCP app and a QR code. In the app, open Connect and tap Scan, or point your camera at the code.</p><button type="button" class="btn" data-connect-phone>Show QR code</button><div id="phone-out" aria-live="polite" style="margin-top:12px"></div></section>' +
-        '<h2 class="h2" style="margin-bottom:8px">Tools agents can see</h2><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px">' + cards + '</div><p class="meta" style="margin:8px 0 20px">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each key can narrow it further on the Agents page.</p>' +
+        '<h2 class="h2" style="margin-bottom:8px">Tools agents can see</h2><dl style="margin:0">' + cards + '</dl><p class="meta" style="margin:8px 0 20px">The tool set is fixed when the server starts. Change it with NOTESMCP_MCP_TOOLSET and restart. Each key can narrow it further on the Agents page.</p>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>Add to Claude Desktop or Claude Code</b><div class="seg" role="group" aria-label="Transport"><button type="button" data-mcp-mode="http" aria-pressed="' + (mcpMode === "http") + '">HTTP</button><button type="button" data-mcp-mode="stdio" aria-pressed="' + (mcpMode === "stdio") + '">Local (stdio)</button></div></div>' +
         '<pre class="panel mono" id="mcp-json" style="padding:14px;overflow:auto;font-size:13px;line-height:20px">' + NM.esc(json) + '</pre><div style="display:flex;gap:12px;align-items:center;margin-top:8px"><button class="btn" type="button" data-mcp-copy>Copy</button><a class="link" href="/settings?tab=keys">Create a key</a></div>';
     }).catch(fail);
@@ -124,14 +125,18 @@
   /* ---------------- appearance ---------------- */
   function appearance() {
     var cur = document.documentElement.getAttribute("data-theme");
-    var pinned = NM.phoneTab()[0];
-    pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>' + '<div class="panel" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:4px">Phone tab bar</h2><p class="meta" style="margin:0 0 12px">On a phone the bar is Today, Inbox, a third tab, Search and Menu. Pick the third tab.</p><label for="phone-tab" class="sr-only">Third tab</label><select class="field" id="phone-tab" style="width:auto">' + NM.PHONE_TABS.map(function (t) { return '<option value="' + t[0] + '"' + (t[0] === pinned ? " selected" : "") + ">" + t[1] + "</option>"; }).join("") + "</select></div>";
+    pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Theme</h2><div class="seg" id="theme-seg" role="group" aria-label="Theme"><button type="button" data-theme-set="light" aria-pressed="' + (cur === "light") + '">Light</button><button type="button" data-theme-set="dark" aria-pressed="' + (cur === "dark") + '">Dark</button></div></div>' +
+      '<form class="panel" id="me-form" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:4px"><label for="me-name">Your name</label></h2><p class="meta" style="margin:0 0 12px">Local tasks assigned to this name count as yours in "Assigned to me". Synced tasks follow their source.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input class="field" id="me-name" maxlength="100" autocomplete="name" style="width:min(280px,100%)"><button class="btn primary" type="submit">Save</button></div><p class="meta" id="me-note" role="status"></p></form>';
+    NM.api("/api/v1/settings/me").then(function (r) { var f = document.getElementById("me-name"); if (f) f.value = r.name; }).catch(function () { /* the field stays empty */ });
   }
 
+  var ZONE_SOURCE = { setting: "set with NOTESMCP_TIMEZONE", detected: "this computer's zone (set NOTESMCP_TIMEZONE to change it)", fallback: "UTC, because this computer's zone could not be found (set NOTESMCP_TIMEZONE)" };
   function data() {
-    return NM.api("/api/v1/sources/sync-rules").then(function (r) {
+    return Promise.all([NM.api("/api/v1/sources/sync-rules"), NM.api("/api/v1/nav/counts")]).then(function (both) {
+      var r = both[0], nav = both[1];
       var keep = r.archive_retention_days ? "Archived local items are deleted for good after " + r.archive_retention_days + " days." : "Archived items are kept until you delete them.";
-      pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Export</h2><p class="muted" style="margin:0 0 12px">Everything in one JSON file: items, projects, tags, dependencies and pins. Source payloads are left out.</p><a class="btn primary" id="export-link" href="/api/v1/export" download>Download JSON</a></div>' +
+      pane.innerHTML = '<div class="panel" style="padding:16px"><h2 class="h2" style="margin-bottom:8px">Export</h2><p class="muted" style="margin:0 0 12px">One JSON file with your items (archived ones too), projects, tags, dependencies, links, pins, priorities, assignees, project updates and saved views. Attached files, change history and stored source payloads are not in it; for a complete copy run <span class="mono">notesmcp --backup FILE</span> on the server.</p><a class="btn primary" id="export-link" href="/api/v1/export" download>Download JSON</a></div>' +
+        '<div class="panel" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:8px">Time zone</h2><p class="muted" id="zone-note" style="margin:0">Days (today, overdue, due today) follow <b>' + NM.esc(nav.timezone) + "</b>: " + NM.esc(ZONE_SOURCE[nav.timezone_source] || "") + ". Restart to apply a change.</p></div>" +
         '<div class="panel" style="padding:16px;margin-top:16px"><h2 class="h2" style="margin-bottom:8px">Retention</h2><p class="muted" style="margin:0">' + NM.esc(keep) + ' Set with <span class="mono">NOTESMCP_ARCHIVE_RETENTION_DAYS</span>; restart to apply.</p></div>';
     });
   }
@@ -169,9 +174,14 @@
     show(tabs[next].getAttribute("data-tab"));
   });
 
-  document.addEventListener("change", function (e) {
-    if (e.target.id !== "phone-tab") return;
-    try { localStorage.setItem("nm_phone_tab", e.target.value); say("Saved."); } catch (err) { $("err").textContent = "Could not save this choice in the browser."; }
+  document.addEventListener("submit", function (e) {
+    if (e.target.id !== "me-form") return;
+    e.preventDefault();
+    var note = document.getElementById("me-note");
+    NM.api("/api/v1/settings/me", { method: "PUT", body: { name: document.getElementById("me-name").value } }).then(function (r) {
+      document.getElementById("me-name").value = r.name;
+      NM.savedNote(note, r.name ? "Saved" : "Cleared");
+    }).catch(function (err) { note.textContent = err.message; });
   });
   document.addEventListener("change", function (e) {
     if (e.target.id !== "rem-lead") return;

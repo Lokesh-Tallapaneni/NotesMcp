@@ -9,7 +9,7 @@ from notesmcp.core.clock import LocalDay
 from notesmcp.core.dates import DATE_HELP, parse_when
 from notesmcp.core.errors import ValidationError
 from notesmcp.core.ids import ItemId, as_item_id, as_project_id
-from notesmcp.core.models import Item, normalize_tag_name
+from notesmcp.core.models import Item, normalize_tag_names, require_text
 from notesmcp.services.guards import require_aggregator
 from notesmcp.services.types import WriteService
 
@@ -18,8 +18,9 @@ def parse_expected(value: str | None) -> datetime | None:
     """Parse the caller's ``expected_updated_at`` (ISO 8601); bad input is a validation error."""
     if value is None or value == "":
         return None
+    text = require_text(value, "expected_updated_at")
     try:
-        parsed = datetime.fromisoformat(value)
+        parsed = datetime.fromisoformat(text)
     except ValueError as exc:
         raise ValidationError(field="expected_updated_at", reason="must be ISO 8601") from exc
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
@@ -52,8 +53,7 @@ async def _check_before_applying(
     tags: list[str],
 ) -> None:
     """Refuse an edit whose tags, project or parent are invalid before any field is applied."""
-    for tag in tags:
-        normalize_tag_name(tag)
+    normalize_tag_names(tags)
     if project_id and (project := as_project_id(project_id)) is not None:
         await svc.get_project(project)
     if parent_id:

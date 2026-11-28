@@ -13,6 +13,19 @@ MAX_REVIEW_ROWS = 500
 MAX_FEED_ROWS = 200
 
 
+# The server's own housekeeping; any other unkeyed in-process write is the owner's.
+HOUSEKEEPING_OPS = frozenset({"purge_item", "import_remote"})
+
+
+def actor_kind(r: dict[str, Any]) -> str:
+    """Who made a logged change: "agent" (an agent key), "system" (housekeeping), else "person"."""
+    if r.get("by_agent"):
+        return "agent"
+    if r.get("actor_prefix") == "system" and r.get("op") in HOUSEKEEPING_OPS:
+        return "system"
+    return "person"
+
+
 def _change_row(r: dict[str, Any]) -> dict[str, Any]:
     """The fields every change-log entry shows, whichever list it appears in."""
     return {
@@ -22,6 +35,8 @@ def _change_row(r: dict[str, Any]) -> dict[str, Any]:
         "source": r["item_source"],
         "op": r["op"],
         "actor": r["actor_label"],
+        "actor_label": r["actor_label"],
+        "actor_kind": actor_kind(r),
         "at": r["at"],
     }
 

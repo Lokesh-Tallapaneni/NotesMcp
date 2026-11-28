@@ -1,4 +1,4 @@
-"""Rate-limit buckets are keyed per verified API key, else per client address."""
+"""Rate-limit buckets: a verified API key, else a session, else the client (pages apart)."""
 
 from __future__ import annotations
 
@@ -76,3 +76,19 @@ def test_invalid_tokens_neither_spend_nor_refill_the_address_bucket(
     assert [_register(client, None) for _ in range(_LIMIT)] == [200] * _LIMIT
     assert _register(client, None) == 429
     assert _register(client, _random_token()) == 401
+
+
+def test_a_browser_page_does_not_share_a_bucket_with_a_local_script(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _first, _second = _client(monkeypatch)
+    page = {"Sec-Fetch-Site": "same-origin"}
+
+    def page_call() -> int:
+        r = client.post(_ROUTE, json={"display_name": "agent"}, headers=page)
+        return r.status_code
+
+    assert [_register(client, None) for _ in range(_LIMIT)] == [200] * _LIMIT
+    assert _register(client, None) == 429  # the script spent its budget
+    assert [page_call() for _ in range(_LIMIT)] == [200] * _LIMIT  # the page still works
+    assert page_call() == 429  # and has a budget of its own

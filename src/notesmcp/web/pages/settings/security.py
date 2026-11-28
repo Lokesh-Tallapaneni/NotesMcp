@@ -195,6 +195,10 @@ class SettingsAuthMiddleware(Middleware):
     no session yet (login) or must always work (logout).
     """
 
+    # "/api/v1/settings/me" is the owner's own name (a preference, not an admin setting): any key
+    # with the right scope may read or change it, like every other API route. A browser session
+    # still needs the CSRF token there (``_csrf_for_cookie``), as on every other settings route.
+    _OWNER_NAME_PATH = "/api/v1/settings/me"
     _EXEMPT_PATHS: ClassVar[frozenset[str]] = frozenset({"/settings/login", "/settings/logout"})
     _STATE_CHANGING: ClassVar[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -202,6 +206,8 @@ class SettingsAuthMiddleware(Middleware):
         path = request.url.path
         if not path.startswith(("/settings", "/api/v1/settings")):
             return None
+        if path == self._OWNER_NAME_PATH:
+            return await self._csrf_for_cookie(request)
         if path in self._EXEMPT_PATHS:
             return None
         if getattr(request.state, "api_key_prefix", None):
@@ -232,6 +238,22 @@ class SettingsAuthMiddleware(Middleware):
                     status_code=403,
                 )
         return None
+
+    async def _csrf_for_cookie(self, request: Request) -> Response | None:
+        """Ask for the CSRF token when a browser session cookie, not a key, makes the change."""
+        if request.method not in self._STATE_CHANGING:
+            return None
+        if getattr(request.state, "api_key_prefix", None):
+            return None  # a key header cannot be sent by a cross-site page
+        cookie = request.cookies.get(COOKIE_NAME)
+        if not cookie:
+            return None  # nothing for a forged request to ride on; the API gate decides
+        presented = await _presented_csrf_token(request)
+        if verify_csrf(presented, cookie, master_key=_current_master_key(request)):
+            return None
+        return JSONResponse(
+            {"code": "csrf_failed", "message": "missing or invalid CSRF token"}, status_code=403
+        )
 
 
 SIGNED_IN_HINT = "nm_signed_in"

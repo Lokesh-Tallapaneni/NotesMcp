@@ -96,5 +96,6 @@ def task_row(
         "holds_up": holds_up,
         "tags": tags.get(item_id, []),
         "priority": priorities.get(item_id),
+        "assignee": row.get("local_assignee") or None,
         "updated_at": row["updated_at"],
     }

@@ -16,7 +16,11 @@
     var q = state.q.toLowerCase();
     var list = state.items.filter(function (i) { return !q || (i.title + " " + i.body).toLowerCase().indexOf(q) !== -1; });
     $("sub").textContent = state.items.length + (pager.next ? "+" : "") + (state.items.length === 1 ? " Markdown note" : " Markdown notes") + " stored on this server";
-    if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + pager.footer(); return; }
+    // A filter only reads the loaded notes; when more exist it says so and offers the full search.
+    var widen = q && pager.next
+      ? '<div class="more-bar" role="status"><span class="meta">Searched the ' + state.items.length + ' loaded notes.</span><a class="btn quiet" href="/search?q=' + encodeURIComponent(state.q) + '">Search all notes</a></div>'
+      : "";
+    if (!list.length) { $("note-list").innerHTML = '<div class="empty">' + (q ? "No matches." : "No notes yet. Press C to write one.") + "</div>" + widen + pager.footer(); return; }
     var rank = function (i) { var k = state.pinned.indexOf(i.id); return k === -1 ? Infinity : k; };
     var pinned = list.filter(function (i) { return rank(i) !== Infinity; }).sort(function (a, b) { return rank(a) - rank(b); });
     list = pinned.concat(list.filter(function (i) { return rank(i) === Infinity; }));
@@ -24,12 +28,12 @@
     $("note-list").innerHTML = list.map(function (i) {
       var b = rank(i) !== Infinity ? "Pinned" : bucket(i.updated_at), head = "";
       if (b !== last) { last = b; head = '<div class="group-head"><span>' + b + "</span></div>"; }
-      return head + '<button type="button" class="note-row" data-note="' + i.id + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.esc(i.title || "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
-    }).join("") + pager.footer();
+      return head + '<button type="button" class="note-row" data-note="' + i.id + '" aria-current="' + (i.id === state.sel) + '"><b>' + NM.title(i.title, "(untitled)") + "</b>" + NM.authorChip(state.authors[i.id]) + '<span class="meta clamp">' + NM.esc(snippet(i.body)) + '</span><span class="meta">' + NM.esc(NM.ago(i.updated_at)) + "</span></button>";
+    }).join("") + widen + pager.footer();
   }
 
   function links(label, arr) {
-    return arr.length ? '<h3 class="meta" style="margin:16px 0 6px">' + label + " · " + arr.length + "</h3>" + arr.map(function (l) { return '<a class="pill" style="margin:0 6px 6px 0" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.esc(l.item_title || l.item_id) + "</a>"; }).join("") : "";
+    return arr.length ? '<h3 class="meta" style="margin:16px 0 6px">' + label + " · " + arr.length + "</h3>" + arr.map(function (l) { return '<a class="pill" style="margin:0 6px 6px 0" href="/item/' + encodeURIComponent(l.item_id) + '">' + NM.title(l.item_title, l.item_id) + "</a>"; }).join("") : "";
   }
 
   function bar(v, id) {
@@ -86,7 +90,7 @@
   function conflict(v, mineTitle, mineBody) {
     return NM.api("/api/v1/items/" + v.item.id + "/view").then(function (theirs) {
       var t = theirs.item;
-      $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2" style="font-size:18px">' + NM.esc(t.title) + " changed while you were editing.</h2>" +
+      $("note-pane").innerHTML = '<div class="doc" id="conflict"><h2 class="h2" style="font-size:18px">' + NM.title(t.title) + " changed while you were editing.</h2>" +
         '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:12px 0"><div class="panel" style="padding:12px;border-color:var(--ink)"><div class="meta">Yours · unsaved</div><pre class="conf-text">' + NM.esc(mineBody) + '</pre></div><div class="panel" style="padding:12px"><div class="meta">Theirs · saved ' + NM.esc(NM.ago(t.updated_at)) + '</div><pre class="conf-text">' + NM.esc(t.body || "") + "</pre></div></div>" +
         '<div id="note-err" class="due-over" role="alert"></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn primary" data-keep="both">Keep both</button><button type="button" class="btn" data-keep="mine">Keep mine</button><button type="button" class="btn quiet" data-keep="theirs">Keep theirs</button></div></div>';
       state.conflict = { id: t.id, updated_at: t.updated_at, theirBody: t.body || "", mineTitle: mineTitle, mineBody: mineBody };
@@ -119,14 +123,15 @@
       var i = v.item;
       state.view = v;
       if (v.source === "local" && NM.draft.get(id)) { state.editing = true; editor(v); return; }
-      $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p style="margin:8px 0 0">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc"><h2 class="note-title">'  + NM.esc(i.title) + '</h2><div class="body">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
+      $("note-pane").innerHTML = bar(v, id) + (v.created_by && v.created_by.is_agent ? '<p style="margin:8px 0 0">' + NM.authorChip(v.created_by) + "</p>" : "") + '<article class="doc"><h2 class="note-title">'  + NM.title(i.title) + '</h2><div class="body md">' + (v.rendered_body || '<p class="muted">Empty note.</p>') + "</div>" + links("Linked from", v.links.incoming || []) + links("Links to", v.links.outgoing || []) + "</article>";
       $("note-pane").scrollTop = 0;
     }).catch(function (e) {
       $("note-pane").innerHTML = '<div class="empty due-over" role="alert">Could not open this note: ' + NM.esc(e.message) + "</div>";
     });
   }
 
-  var pager = NM.findItemsPager("is_task=false&order_by=updated", 200);
+  // Rows show a snippet and the filter reads title and preview; the full note loads when opened.
+  var pager = NM.findItemsPager("is_task=false&compact=true&order_by=updated&with_total=true", 200);
   NM.wireLoadMore(pager, function () { state.items = pager.items; renderList(); });
   /* Who made each note, so an AI-written one is marked in the list. One request per page of notes. */
   function fetchAuthors(items) {

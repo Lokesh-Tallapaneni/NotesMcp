@@ -92,6 +92,8 @@ async def test_upgrade_from_schema_9_keeps_data_and_adds_the_new_features(tmp_pa
     await restored.open()
     try:
         assert await restored.schema_versions() == list(range(1, 10))
-        assert (await restored.get_item_row("i1")) is not None
+        # Raw SQL: the current read paths expect tables a schema-9 backup does not have.
+        async with restored._require_conn().execute("SELECT id FROM items") as cur:
+            assert [r["id"] async for r in cur] == ["i1"]
     finally:
         await restored.close()

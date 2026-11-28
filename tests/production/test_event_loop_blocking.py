@@ -68,6 +68,26 @@ def test_an_upload_decodes_its_base64_off_the_loop(
     assert loop_thread not in big_calls, "the base64 decode ran on the event loop"
 
 
+def test_the_export_is_encoded_off_the_loop(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from notesmcp.services import export as export_service
+
+    loop_thread = threading.get_ident()
+    seen: list[int] = []
+    real = export_service.export_bytes
+
+    def spy(payload: dict[str, Any]) -> bytes:
+        seen.append(threading.get_ident())
+        return real(payload)
+
+    monkeypatch.setattr(export_service, "export_bytes", spy)
+    client.post("/api/v1/items", json={"title": "Exported"}, headers=HEADERS)
+    response = client.get("/api/v1/export")
+    assert response.status_code == 200 and "Exported" in response.text
+    assert seen and loop_thread not in seen, "the export was encoded on the event loop"
+
+
 def test_the_watchdog_is_off_unless_asked_for() -> None:
     svc = asyncio.run(_build_aggregator())
     assert create_app(service=svc).config.get("EVENT_LOOP_WATCHDOG") in (None, False)

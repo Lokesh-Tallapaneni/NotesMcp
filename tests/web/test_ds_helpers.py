@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -19,11 +20,19 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is no
 HARNESS = Path(__file__).with_name("ds_harness.js")
 
 
-def run_ds(expression: str) -> Any:
-    """Evaluate ``expression`` with ``NM`` in scope after loading ds.js; returns its JSON."""
+def run_ds(expression: str, body: dict[str, str] | None = None) -> Any:
+    """Evaluate ``expression`` with ``NM`` in scope after loading ds.js; returns its JSON.
+
+    ``body`` sets attributes on <body> before ds.js loads (as the server renders them).
+    """
     done = subprocess.run(
         ["node", str(HARNESS)],
-        env={**os.environ, "DS_PATH": str(DS), "DS_EXPR": expression},
+        env={
+            **os.environ,
+            "DS_PATH": str(DS),
+            "DS_EXPR": expression,
+            "DS_BODY_ATTRS": json.dumps(body or {}),
+        },
         capture_output=True,
         text=True,
         timeout=30,
@@ -108,6 +117,19 @@ def test_the_item_page_puts_external_links_through_the_shared_helper() -> None:
     item = (DS.parent / "item.js").read_text(encoding="utf-8")
     assert "NM.esc(view.external_url)" not in item and "NM.esc(v.external_url)" not in item
     assert item.count("NM.safeUrl(") >= 2
+
+
+def test_linked_item_titles_are_plain_text_on_every_page() -> None:
+    for script in sorted(DS.parent.glob("*.js")):
+        source = script.read_text(encoding="utf-8")
+        assert not re.search(r"NM\.esc\([^)]*item_title", source), script.name
+
+
+def test_long_side_lists_on_the_item_page_are_capped() -> None:
+    item = (DS.parent / "item.js").read_text(encoding="utf-8")
+    for host in ("linked-in", "linked-out", "mentioned", "children", "holds"):
+        assert f'capped("{host}"' in item, host
+    assert "Show all " in item
 
 
 _PAGES = """(function () {
@@ -366,3 +388,324 @@ def test_bulk_actions_go_through_the_shared_limited_runner(name: str) -> None:
 def test_bulk_undo_replays_only_the_ids_that_changed() -> None:
     actions = (DS.parent / "itemactions.js").read_text(encoding="utf-8")
     assert "NM.eachLimited(res.ok," in actions and "Promise.all(ids.map" not in actions
+
+
+# --- row declutter: source chips, tags, titles, change sentences --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("body", "shown"),
+    [({"data-sources": "local"}, False), ({"data-sources": "local,github"}, True), ({}, False)],
+)
+def test_a_source_chip_shows_only_with_two_or_more_sources(
+    body: dict[str, str], shown: bool
+) -> None:
+    out = run_ds('NM.srcTag("github", "#12")', body)
+    assert ("src-tag" in out) is shown
+
+
+def test_the_source_list_comes_from_the_page_before_any_request() -> None:
+    assert run_ds("NM.sourceNames", {"data-sources": "local,todoist"}) == ["local", "todoist"]
+
+
+@pytest.mark.parametrize(
+    ("tags", "text"),
+    [([], ""), (["a"], "#a"), (["a", "b"], "#a #b"), (["a", "b", "c", "d"], "#a #b +2")],
+)
+def test_a_tag_line_shows_two_tags_then_a_count(tags: list[str], text: str) -> None:
+    html = run_ds(f"NM.tagLine({json.dumps(tags)}, 2)")
+    assert " ".join(part for part in re.sub(r"<[^>]+>", " ", html).split()) == text
+
+
+def test_a_tag_line_escapes_tag_names() -> None:
+    assert "<b>" not in run_ds('NM.tagLine(["<b>"], 2)')
+
+
+@pytest.mark.parametrize(
+    ("title", "shown"),
+    [
+        ("Todoist on mobile ([Watch](https://youtu.be/3VVTwfjs))", "Todoist on mobile (Watch)"),
+        ("Read **this** `now`", "Read this now"),
+        ("See [[Plan|the plan]]", "See the plan"),
+        ("#1 priority: 2. draft", "#1 priority: 2. draft"),
+        ("a <script> & b", "a &lt;script&gt; &amp; b"),
+        ("  spaced\n out  ", "spaced out"),
+    ],
+)
+def test_a_row_title_is_plain_escaped_text(title: str, shown: str) -> None:
+    assert run_ds(f"NM.title({json.dumps(title)})") == shown
+
+
+def test_an_empty_title_uses_the_fallback() -> None:
+    assert run_ds('[NM.title(null, "(untitled)"), NM.title("", "x")]') == ["(untitled)", "x"]
+
+
+DUE = "2026-11-27T17:00:00+05:30"
+
+
+@pytest.mark.parametrize(
+    ("diff", "sentences"),
+    [
+        ({"__created__": [None, "Call Sam"]}, ["Created"]),
+        ({"done": [False, True], "done_at": [None, DUE]}, ["Marked done"]),
+        ({"done": [True, False]}, ["Reopened"]),
+        ({"body": ["old", "new text"]}, ["Edited the note"]),
+        ({"priority": [None, "high"]}, ["Priority set to High"]),
+        ({"priority": ["high", None]}, ["Priority removed"]),
+        ({"tags": [["a"], ["a", "b"]]}, ["Tagged #b"]),
+        ({"tags": [["a", "b"], ["b"]]}, ["Untagged #a"]),
+        ({"due_at": [DUE, None]}, ["Due date removed"]),
+        ({"snoozed_until": [DUE, None]}, ["Woken from snooze"]),
+        ({"title": ["Old", "New [x](http://y)"]}, ["Renamed to “New x”"]),
+        ({"archived": [False, True]}, ["Archived"]),
+    ],
+)
+def test_a_change_reads_as_sentences(diff: dict[str, Any], sentences: list[str]) -> None:
+    assert run_ds(f"NM.diff({json.dumps(diff)}, {{}})") == sentences
+
+
+def test_a_date_change_is_a_day_never_a_timestamp() -> None:
+    out = run_ds(
+        f'NM.diff({{"due_at": [null, "{DUE}"], "snoozed_until": [null, "{DUE}"], "due": ["{DUE}", "{DUE}"]}})'
+    )
+    assert out[0].startswith("Due set to ") and out[1].startswith("Snoozed until ")
+    assert out[2].startswith("Due changed to ")
+    for line in out:
+        assert not re.search(r"\d{4}-\d{2}-\d{2}|T\d{2}:|_", line), line
+
+
+def test_an_unknown_field_is_named_in_words_not_as_a_key() -> None:
+    out = run_ds('NM.diff({"story_points": [1, 3]})')
+    assert out == ["Story points changed to 3"]
+
+
+def test_one_verb_list_names_every_operation() -> None:
+    assert run_ds('[NM.verb("mark_done"), NM.verb("set_due"), NM.verb("brand_new_op")]') == [
+        "completed",
+        "changed the due date of",
+        "brand new op",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("item", "text"),
+    [
+        ({"title": "Call [Sam](http://x)", "is_task": True}, "Added to Inbox: Call Sam"),
+        ({"title": "Pay rent", "is_task": True, "due_at": DUE}, "Added: Pay rent"),
+        ({"title": "Trip ideas", "is_task": False}, "Added to Notes: Trip ideas"),
+    ],
+)
+def test_a_capture_confirms_where_the_item_went(item: dict[str, Any], text: str) -> None:
+    assert run_ds(f"NM.addedText({json.dumps(item)})") == text
+
+
+def test_a_capture_into_a_project_names_the_project() -> None:
+    item = {"title": "Fix retry", "is_task": True, "project_id": "p1"}
+    assert (
+        run_ds(f'NM.addedText({json.dumps(item)}, "Data › API")')
+        == "Added to Data › API: Fix retry"
+    )
+
+
+def test_the_new_item_dialog_can_file_into_a_project_and_starts_in_the_current_one() -> None:
+    shell = (DS.parents[1] / "templates" / "shell.html").read_text(encoding="utf-8")
+    assert '<select class="field" name="project"' in shell
+    assert "projectId: projectId || null" in DS.read_text(encoding="utf-8")
+
+
+def test_the_activity_and_review_pages_share_the_one_formatter() -> None:
+    static = DS.parent
+    for name in ("admin.js", "misc.js"):
+        text = (static / name).read_text(encoding="utf-8")
+        assert "NM.diff(" in text and "var VERB" not in text and "fieldLabel" not in text, name
+
+
+# --- round 2: badge words, grouped repeats, recent items ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("key", "n", "label"),
+    [
+        ("unsorted", 3, "3 to sort"),
+        ("review", 1, "1 change to review"),
+        ("review", 6, "6 changes to review"),
+        ("today", 2, "2 due today"),
+        ("notes", 0, ""),
+    ],
+)
+def test_a_nav_badge_has_words_for_screen_readers(key: str, n: int, label: str) -> None:
+    assert run_ds(f"NM.countLabel({json.dumps(key)}, {n})") == label
+
+
+def test_more_than_three_repeats_in_a_row_become_one_group() -> None:
+    out = run_ds(
+        'NM.groupRepeats(["a","a","a","a","a","b","c","c","c"], function (x) { return x; })'
+        ".map(function (g) { return [g.key, g.items.length]; })"
+    )
+    assert out == [["a", 5], ["b", 1], ["c", 1], ["c", 1], ["c", 1]]
+
+
+def test_recent_items_are_newest_first_unique_and_at_most_six() -> None:
+    out = run_ds(
+        "(() => { const m = new Map(); const st = { getItem: (k) => m.has(k) ? m.get(k) : null,"
+        " setItem: (k, v) => m.set(k, v) }; const r = NM.recentItems(st);"
+        " for (let i = 0; i < 8; i++) r.add({ id: 'i' + i, title: '[T' + i + '](http://x)', is_task: true });"
+        " r.add({ id: 'i3', title: 'again', is_task: false });"
+        " return r.list().map((x) => x.id + ':' + x.title); })()"
+    )
+    assert out == ["i3:again", "i7:T7", "i6:T6", "i5:T5", "i4:T4", "i2:T2"]
+
+
+@pytest.mark.parametrize(
+    ("name", "mime", "kind"),
+    [
+        ("spec.pdf", "application/pdf", "PDF"),
+        ("shot.png", "image/png", "PNG image"),
+        ("export.csv", "application/octet-stream", "CSV"),
+        ("config.JSON", "application/octet-stream", "JSON"),
+        ("bundle.zip", "application/octet-stream", "ZIP"),
+        ("Makefile", "application/octet-stream", "File"),
+    ],
+)
+def test_a_file_is_named_by_what_it_is(name: str, mime: str, kind: str) -> None:
+    assert run_ds(f"NM.fileKind({json.dumps(name)}, {json.dumps(mime)})") == kind
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("notes.txt", True),
+        ("README.md", True),
+        ("page.html", True),
+        ("icon.svg", True),
+        ("a.csv", True),
+        ("report.docx", False),
+        ("bundle.zip", False),
+        ("noext", False),
+    ],
+)
+def test_text_files_are_the_ones_the_viewer_shows_as_text(name: str, text: bool) -> None:
+    assert run_ds(f"NM.isTextFile({json.dumps(name)})") is text
+
+
+def test_the_attachment_picker_is_a_button_and_files_can_be_dropped_or_pasted() -> None:
+    page = (DS.parents[1] / "templates" / "itempage.html").read_text(encoding="utf-8")
+    script = (DS.parent / "attachments.js").read_text(encoding="utf-8")
+    assert '<button type="button" class="btn" id="att-add">Add file</button>' in page
+    assert '<label class="btn" for="att-file"' not in page
+    for event in ('"drop"', '"paste"', '"dragover"'):
+        assert event in script, event
+
+
+def test_removing_an_attachment_asks_first_and_names_the_file() -> None:
+    script = (DS.parent / "attachments.js").read_text(encoding="utf-8")
+    assert "data-att-ask" in script and "Delete for good" in script
+    assert 'NM.toast("Removed: "' in script
+
+
+PROJECTS = [
+    {"id": "m1", "name": "Milestone 1", "parent_id": "e1"},
+    {"id": "p", "name": "Payments", "parent_id": None},
+    {"id": "e1", "name": "API Q1", "parent_id": "p"},
+    {"id": "a", "name": "Auth", "parent_id": None},
+    {"id": "e2", "name": "API Q1", "parent_id": "a"},
+    {"id": "o", "name": "Orphan", "parent_id": "gone"},
+]
+
+
+def test_projects_come_in_tree_order_with_their_full_path() -> None:
+    rows = run_ds(
+        f"NM.projectTree({json.dumps(PROJECTS)}).map(function (e) {{ return [e.path, e.depth]; }})"
+    )
+    assert rows == [
+        ["Auth", 0],
+        ["Auth › API Q1", 1],
+        ["Orphan", 0],
+        ["Payments", 0],
+        ["Payments › API Q1", 1],
+        ["Payments › API Q1 › Milestone 1", 2],
+    ]
+
+
+def test_a_project_picker_labels_each_option_by_path_and_escapes_names() -> None:
+    html = run_ds(
+        'NM.projectOptions([{id: "x", name: "<b>", parent_id: null}, {id: "y", name: "Q1", parent_id: "x"}], "y")'
+    )
+    assert html == (
+        '<option value="x">&lt;b&gt;</option><option value="y" selected>&lt;b&gt; › Q1</option>'
+    )
+
+
+@pytest.mark.parametrize("name", ["admin.js", "misc.js", "graph.js"])
+def test_every_project_picker_names_projects_by_path(name: str) -> None:
+    source = (DS.parent / name).read_text(encoding="utf-8")
+    assert "NM.projectOptions(" in source
+    assert not re.search(r"<option value=\"' \+ [\w.()]*id[^;]*NM\.esc\(p\.name\)", source)
+
+
+def test_the_projects_page_creates_sub_projects_moves_and_asks_before_archiving() -> None:
+    page = (DS.parents[1] / "templates" / "adminpage.html").read_text(encoding="utf-8")
+    admin = (DS.parent / "admin.js").read_text(encoding="utf-8")
+    assert '<select class="field" name="parent" aria-label="Inside project"' in page
+    # On a phone the name, the picker and Create wrap instead of pushing Create off screen.
+    assert '<form id="create" style="display:flex;gap:8px;flex-wrap:wrap">' in page
+    assert "parent_id: parent || null" in admin and "/api/v1/projects/move" in admin
+    assert "data-archive-ask" in admin and '"Archived: " + projectName(a)' in admin
+    assert "NM.esc(dated[0].title)" not in admin
+
+
+def test_the_map_draws_a_bounded_number_of_cards_that_screen_readers_can_reach() -> None:
+    graph = (DS.parent / "graph.js").read_text(encoding="utf-8")
+    assert "var MAX_CARDS = 120;" in graph and "related.length > MAX_CARDS" in graph
+    assert (
+        'aria-label="Dependency map"' in graph
+        and 'role="img" aria-label="Dependency map"' not in graph
+    )
+
+
+def test_a_project_page_shows_its_path_sub_projects_and_add_above_the_list() -> None:
+    page = (DS.parents[1] / "templates" / "projectpage.html").read_text(encoding="utf-8")
+    script = (DS.parent / "project.js").read_text(encoding="utf-8")
+    assert page.index('id="add-task"') < page.index('<div id="tasks">')
+    assert 'id="crumbs"' in page and 'id="sub-sec" hidden' in page
+    assert "NM.projectTree(" in script and '$("sub-sec").hidden = !kids.length' in script
+
+
+def test_search_snippets_drop_link_targets_and_table_rules() -> None:
+    script = (DS.parent / "misc.js").read_text(encoding="utf-8")
+    body = script[script.index("function unlinked(s)") :]
+    body = body[: body.index("\n  }")]
+    out = subprocess.run(
+        ["node", "-e", body + "}; process.stdout.write(unlinked(process.argv[1]))", SNIPPET],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout
+    assert out == "[PLA-1] fix Step Cmd 1 [kubectl] get"
+
+
+SNIPPET = "[PLA-1](https://tracker.example.com/PLA-1) **fix** | Step | Cmd | |---|---| | 1 | `[kubectl]` get"
+
+
+def test_the_tasks_bulk_bar_offers_move_due_and_tag_on_the_selection() -> None:
+    page = (DS.parents[1] / "templates" / "tasks.html").read_text(encoding="utf-8")
+    tasks = (DS.parent / "tasks.js").read_text(encoding="utf-8")
+    for action in ("move", "due", "tag"):
+        assert f'data-pal="{action}"' in page, action
+    assert "NM.runPaletteAction(pal.getAttribute" in tasks
+
+
+@pytest.mark.parametrize(
+    ("change", "name", "badge"),
+    [
+        ({"actor_kind": "person", "actor_label": "my phone", "actor": "my phone"}, "You", "YO"),
+        ({"actor_kind": "agent", "actor_label": "claude", "actor": "claude"}, "claude", "AI"),
+        ({"actor_kind": "system", "actor_label": "system", "actor": "system"}, "NotesMCP", "NM"),
+    ],
+)
+def test_a_change_is_labelled_by_the_kind_of_actor(
+    change: dict[str, str], name: str, badge: str
+) -> None:
+    out = run_ds(f"[NM.actorName({json.dumps(change)}), NM.actorBadge({json.dumps(change)})]")
+    assert out[0] == name and f">{badge}</span>" in out[1]

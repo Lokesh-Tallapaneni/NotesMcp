@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import mimetypes
 import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
@@ -91,6 +92,22 @@ def request_id(request: Request) -> str:
 # SSE stream at /api/v1/events — long-lived monitoring or streaming, where a
 # 429 would break the observed contract).
 _RATE_LIMIT_DEFAULT: SlidingWindow = SlidingWindow(limit=600, window=60)
+
+
+class _ApiRateLimit(RateLimitMiddleware):
+    """The per-client limit, minus static files.
+
+    A page is one or two dozen requests, most of them static assets; counting those spent the
+    API budget, and a refused stylesheet left the page unstyled. ``mount_static`` routes cannot
+    take ``exclude_middleware``, so the prefix is skipped here.
+    """
+
+    async def process_request(self, request: Request) -> Response | None:
+        if request.path.startswith(_STATIC_PREFIX):
+            return None
+        return await super().process_request(request)
+
+
 _RATE_LIMIT_OVERRIDES: dict[str, Any] = {
     # Auth surface — brute-force protection. TokenBucket lets a legitimate
     # user retry a mistyped password without paying the full window; the
@@ -139,8 +156,8 @@ _CSP_POLICY = "; ".join(
     (
         "default-src 'self'",
         "script-src 'self' {nonce}",
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src 'self' https://fonts.gstatic.com",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
         "img-src 'self' data:",
         "connect-src 'self'",
         "frame-ancestors 'none'",
@@ -151,6 +168,7 @@ _CSP_POLICY = "; ".join(
 
 _TEMPLATES_DIR = Path(__file__).parent / "templates"
 _STATIC_DIR = Path(__file__).parent / "static"
+_STATIC_PREFIX = "/static/"
 
 
 def _may_see_key_details(request: Any) -> bool:
@@ -159,6 +177,12 @@ def _may_see_key_details(request: Any) -> bool:
     if is_loopback_peer(request.client, request.headers):
         return True
     return bool(getattr(request.state, "signed_in", False))
+
+
+def _source_names(app: Veloce) -> list[str]:
+    """The enabled sources, rendered into the shell so source chips are decided on first paint."""
+    svc = app.state.get("service")
+    return list(svc.sources) if isinstance(svc, AggregatorService) else []
 
 
 class _AppStateTemplates(Jinja2Templates):
@@ -193,6 +217,7 @@ class _AppStateTemplates(Jinja2Templates):
         mk = self._app.state.get("master_key") if _may_see_key_details(request) else None
         context.setdefault("master_key_source", getattr(mk, "source", None))
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
+        context.setdefault("source_names", _source_names(self._app))
         if request is not None and "csrf_token" not in context:
             from notesmcp.web.pages.settings import current_csrf_token
 
@@ -220,6 +245,27 @@ async def _strict_transport_security(
     return response
 
 
+_IMMUTABLE = "public, max-age=31536000, immutable"
+# Not every platform's MIME table knows woff2 (Windows often does not).
+mimetypes.add_type("font/woff2", ".woff2")
+
+
+async def _static_cache_headers(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """Versioned assets never change under their URL, so a browser keeps them for a year.
+
+    Pages ask for ``/static/x.css?v=<asset version>`` and fonts carry their version in the file
+    name; anything else under ``/static`` keeps the server's default (an hour, revalidated).
+    """
+    response = await call_next(request)
+    path = request.url.path
+    versioned = "v" in request.query_params or path.startswith(_STATIC_PREFIX + "fonts/")
+    if response.status_code == 200 and path.startswith(_STATIC_PREFIX) and versioned:
+        response.headers["Cache-Control"] = _IMMUTABLE
+    return response
+
+
 def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     """Install the request-side middleware chain onto ``app``.
 
@@ -236,6 +282,7 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     app.add_middleware(RequestIDMiddleware, header_name="X-Request-ID")
     app.add_middleware(SecurityHeadersMiddleware, referrer_policy="same-origin")
     app.add_http_middleware(_strict_transport_security)
+    app.add_http_middleware(_static_cache_headers)
     app.add_middleware(CSPMiddleware, policy=_CSP_POLICY)
     # gzip skips small payloads and text/event-stream (SSE would buffer).
     app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -249,7 +296,7 @@ def _build_middleware_stack(app: Veloce, service: WriteService) -> None:
     # matching overrides to a warning in single-backend mode instead of
     # failing startup, so both deployments share one static override map.
     app.add_middleware(
-        RateLimitMiddleware,
+        _ApiRateLimit,
         strategy=_RATE_LIMIT_DEFAULT,
         overrides=_RATE_LIMIT_OVERRIDES,
         strict_overrides=False,
@@ -424,7 +471,9 @@ def _install_observability(app: Veloce) -> CollectorRegistry:
             content_type=CONTENT_TYPE_LATEST,
         )
 
-    instrument_access_log(app, json=True)
+    # Named explicitly so Veloce does not attach its own stderr handler: that one wrote a second,
+    # unfiltered copy of every line on the event loop, past redaction and the background writer.
+    instrument_access_log(app, json=True, logger=logging.getLogger("veloce.access"))
     instrument_with_prometheus(
         app,
         registry=metrics_registry,
@@ -546,7 +595,7 @@ def create_app(
     # Strong refs to fire-and-forget source sync tasks; prevents GC mid-flight.
     app.state.bg_tasks = set()
     app.state.bg_semaphore = asyncio.Semaphore(BG_CONCURRENCY)
-    app.mount_static(prefix="/static", directory=str(_STATIC_DIR))
+    app.mount_static(prefix=_STATIC_PREFIX.rstrip("/"), directory=str(_STATIC_DIR))
 
     _build_middleware_stack(app, service)
     _install_observability(app)

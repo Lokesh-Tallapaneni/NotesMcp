@@ -27,13 +27,13 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
     <h1 class="page-title">Tasks</h1>
     <p class="page-sub" id="sub">Loading…</p>
   </div>
-  <div style="display:flex;gap:8px"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn" id="save-view">Save view</button><button type="button" class="btn primary" data-new-item>New task</button></div>
+  <div style="display:flex;gap:8px"><button type="button" class="btn filter-btn" id="open-sheet" aria-haspopup="dialog">Filter and display</button><button type="button" class="btn" id="save-view">Save view</button></div>
 </header>
 
 <div class="tabs" role="tablist" aria-label="Task views" id="tabs" style="min-height:44px"></div>
 
 <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:14px 0">
-  <input class="field" id="filter" type="search" placeholder="Filter by title, #tag or project" style="width:min(320px,100%)" aria-label="Filter tasks">
+  <input class="field" id="filter" type="search" placeholder="Search title, #tag, project or assignee" style="width:min(320px,100%)" aria-label="Search tasks">
   <label class="muted filter-row" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="assigned-me"> Assigned to me</label>
   <label class="muted filter-row" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="show-done"> Show done</label>
   <span class="muted group-ctl" style="margin-left:auto">Group by</span>
@@ -50,13 +50,17 @@ dialog.sheet::backdrop{background:rgba(0,0,0,.4)}
   <strong id="bulk-n">0 selected</strong>
   <button type="button" class="btn" data-bulk="done">Complete</button>
   <button type="button" class="btn" data-bulk="snooze">Snooze…</button>
+  <button type="button" class="btn" data-pal="move">Move…</button>
+  <button type="button" class="btn" data-pal="due">Due…</button>
+  <button type="button" class="btn" data-pal="tag">Tag…</button>
+  <button type="button" class="btn" data-pal="assign">Assign…</button>
   <button type="button" class="btn" data-bulk="archive">Archive</button>
   <button type="button" class="btn" data-bulk="clear" style="margin-left:auto">Clear</button>
 </div>
 
-<div class="cols">
-  <section class="panel" aria-label="Task list" style="overflow:hidden">
-    <div class="task" style="cursor:default;min-height:34px;color:var(--ink-2);font-size:12px;font-weight:500" aria-hidden="true">
+<div class="cols no-peek" id="task-cols">
+  <section class="panel task-list no-proj{% if (source_names or [])|length < 2 %} no-src{% endif %}" aria-label="Task list" style="overflow:hidden">
+    <div class="task task-head" style="cursor:default;min-height:34px;color:var(--ink-2);font-size:12px;font-weight:500" aria-hidden="true">
       <span class="t-chk"></span><span></span><span>Task</span><span class="t-proj">Project</span><span>Due</span><span class="t-src">Source</span>
     </div>
     <div id="list" aria-live="polite"><div style="padding:16px"><div class="skeleton" style="width:60%"></div></div></div>

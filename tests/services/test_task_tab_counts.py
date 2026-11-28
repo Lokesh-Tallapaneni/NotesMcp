@@ -1,0 +1,81 @@
+"""The Tasks tab counts are counted in SQL, agree with the rows, and hold past the row cap."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from notesmcp.aggregator.service import AggregatorService
+from notesmcp.services import tasks as tasks_service
+from notesmcp.services._shared import TASK_ROW_CAP, parse_time
+from tests.web.conftest import _build_aggregator
+
+
+@pytest.fixture
+async def agg() -> AsyncIterator[AggregatorService]:
+    svc = await _build_aggregator()
+    yield svc
+    await svc.cache.close()
+
+
+def _client_counts(view: dict[str, object], now: datetime) -> dict[str, int]:
+    """What tasks.js counts from the loaded rows (the tab predicates)."""
+    rows = view["tasks"]
+    assert isinstance(rows, list)
+
+    def today(t: dict[str, object]) -> bool:
+        due = parse_time(t["due_at"])
+        return due is not None and due.astimezone(now.tzinfo).date() == now.date()
+
+    return {
+        "all": len(rows),
+        "overdue": sum(1 for t in rows if t["status"] == "overdue"),
+        "today": sum(1 for t in rows if not t["done"] and today(t)),
+        "waiting": sum(1 for t in rows if t["status"] == "waiting"),
+        "nodue": sum(1 for t in rows if not t["done"] and not t["due_at"]),
+    }
+
+
+async def test_sql_counts_match_the_rows(agg: AggregatorService) -> None:
+    now = datetime.now(UTC)
+    blocker = await agg.add_item(title="blocker", is_task=True)
+    waiting = await agg.add_item(title="waits", is_task=True)
+    await agg.add_dependency(blocker.id, waiting.id)
+    late_and_blocked = await agg.add_item(title="late, blocked", is_task=True)
+    await agg.add_dependency(blocker.id, late_and_blocked.id)
+    await agg.add_item(title="due now", is_task=True, due_at=now + timedelta(seconds=40))
+    await agg.add_item(title="next week", is_task=True, due_at=now + timedelta(days=7))
+    snoozed = await agg.add_item(title="snoozed", is_task=True)
+    await agg.snooze(snoozed.id, now + timedelta(days=2))
+    done = await agg.add_item(title="done", is_task=True)
+    await agg.mark_done(done.id)
+    conn = agg.cache._require_conn()
+    await conn.execute(
+        "UPDATE items SET due_at = ? WHERE id = ?",
+        ((now - timedelta(days=2)).isoformat(), str(late_and_blocked.id)),
+    )
+    view = await tasks_service.tasks_view(agg)
+    assert view["tab_counts"] == _client_counts(view, agg.local_day.now())
+    assert view["tab_counts"]["overdue"] == 1 and view["tab_counts"]["waiting"] == 1
+
+
+async def test_counts_cover_every_open_task_past_the_row_cap(agg: AggregatorService) -> None:
+    conn = agg.cache._require_conn()
+    stamp = datetime.now(UTC).isoformat()
+    late = (datetime.now(UTC) - timedelta(days=3)).isoformat()
+    total = TASK_ROW_CAP + 50
+    await conn.executemany(
+        "INSERT INTO items (id, source, external_id, title, is_task, due_at, created_at, "
+        "updated_at) VALUES (?, 'local', ?, ?, 1, ?, ?, ?)",
+        [
+            (f"T{n:05d}", f"T{n:05d}", f"task {n}", late if n % 10 == 0 else None, stamp, stamp)
+            for n in range(total)
+        ],
+    )
+    view = await tasks_service.tasks_view(agg)
+    assert view["truncated"] and len(view["tasks"]) == TASK_ROW_CAP
+    assert view["tab_counts"]["all"] == total
+    assert view["tab_counts"]["overdue"] == total // 10
+    assert view["tab_counts"]["nodue"] == total - total // 10

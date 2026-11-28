@@ -12,16 +12,21 @@
     if (t.project) meta.push(NM.esc(t.project));
     if (t.status === "waiting") meta.push('<span class="due-wait">waits on ' + t.waiting_on + "</span>");
     if (t.holds_up) meta.push("holds up " + t.holds_up);
-    t.tags.forEach(function (x) { meta.push('<span class="tag">#' + NM.esc(x) + "</span>"); });
+    // No tags on Today: the due text and the project are what order the day.
     // The circle completes the task; Snooze shows on hover or focus (always on touch screens).
     var btns = actions ? '<div class="row-actions"><button class="btn quiet" data-act="snooze" data-id="' + t.id + '">Snooze</button></div>' : "";
-    var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + t.id + '" aria-label="Complete: ' + NM.esc(t.title) + '">' + NM.status(t.status) + "</button>" : NM.status(t.status);
+    var lead = actions ? '<button type="button" class="status-btn" data-act="done" data-id="' + t.id + '" aria-label="Complete: ' + NM.title(t.title) + '">' + NM.status(t.status) + "</button>" : NM.status(t.status);
     return (
-      '<div class="row" data-key="' + t.id + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + '</a><div class="meta">' + meta.join(" · ") + "</div></div>" + btns + "</div>"
+      '<div class="row" data-key="' + t.id + '">' + lead + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + '</a><div class="meta">' + meta.filter(Boolean).join(" · ") + "</div></div>" + btns + "</div>"
     );
   }
 
   function empty(msg) { return '<div class="empty">' + msg + "</div>"; }
+
+  /* The count above a bar, when the bar is wide enough to label and not zero. */
+  function value(cx, top, n, bw) {
+    return n && bw / 2 - 4 >= 12 ? '<text x="' + cx + '" y="' + (top - 4) + '" font-size="12" fill="var(--ink-2)" text-anchor="middle">' + n + "</text>" : "";
+  }
 
   function chart(created, done, W) {
     var days = [];
@@ -32,6 +37,7 @@
       var x = pad + idx * bw, c = (created[k] || 0) / max * (H - 40), dn = (done[k] || 0) / max * (H - 40);
       return '<rect x="' + (x + 3) + '" y="' + (H - 24 - c) + '" width="' + (bw / 2 - 4) + '" height="' + c + '" fill="var(--line-strong)"><title>' + k + " created " + (created[k] || 0) + "</title></rect>" +
         '<rect x="' + (x + bw / 2) + '" y="' + (H - 24 - dn) + '" width="' + (bw / 2 - 4) + '" height="' + dn + '" fill="var(--ink)"><title>' + k + " done " + (done[k] || 0) + "</title></rect>" +
+        value(x + 3 + (bw / 2 - 4) / 2, H - 24 - c, created[k] || 0, bw) + value(x + bw / 2 + (bw / 2 - 4) / 2, H - 24 - dn, done[k] || 0, bw) +
         (idx % step === 0 ? '<text x="' + (x + bw / 2) + '" y="' + (H - 8) + '" font-size="12" fill="var(--ink-3)" text-anchor="middle">' + Number(k.slice(8)) + "</text>" : "");
     }).join("");
     return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Created versus done per day">' +
@@ -40,11 +46,17 @@
   }
 
   /* The blocks keep the height they had last time (this tab), so a populated Today does not jump while it loads. */
-  var HEIGHT_KEY = "nm-today-heights", BLOCKS = ["act", "hold", "week", "proj", "chart", "stats", "recent", "snz", "pin"];
+  /* A section that may be empty ("hold-sec" around "hold") starts shown again if it had rows last time. */
+  var HEIGHT_KEY = "nm-today-heights", BLOCKS = ["act", "proj", "chart", "stats", "hold", "recent", "snz", "pin"];
+  var OPTIONAL = { hold: 1, recent: 1, snz: 1, pin: 1 };
   function reserveHeights() {
     try {
       var saved = JSON.parse(sessionStorage.getItem(HEIGHT_KEY) || "{}");
-      BLOCKS.forEach(function (id) { if (saved[id]) $(id).style.minHeight = saved[id] + "px"; });
+      BLOCKS.forEach(function (id) {
+        if (!saved[id]) return;
+        $(id).style.minHeight = saved[id] + "px";
+        if (OPTIONAL[id]) $(id + "-sec").hidden = false;
+      });
     } catch (_) { /* no storage: the template's own minimum heights apply */ }
   }
   function rememberHeights() {
@@ -63,9 +75,11 @@
     $("getstarted").hidden = !fresh;
     $("today-cols").hidden = fresh;
     $("eyebrow").textContent = new Date(d.date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-    $("act-n").textContent = d.act_now.length + " item" + (d.act_now.length === 1 ? "" : "s");
+    // The server lists at most 100 overdue tasks and says how many it left out; the count covers all.
+    var hiddenOverdue = d.overdue_hidden || 0, actTotal = d.act_now.length + hiddenOverdue;
+    $("act-n").textContent = actTotal + " item" + (actTotal === 1 ? "" : "s");
     var actRows = d.act_now.slice(0, actShown);
-    NM.reconcile($("act"), d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.'));
+    NM.reconcile($("act"), d.act_now.length ? actRows.map(function (t) { return taskRow(t, true); }).join("") + (d.act_now.length > actRows.length ? '<div class="load-more"><button type="button" class="btn" id="act-more">Show ' + (d.act_now.length - actRows.length) + " more</button></div>" : hiddenOverdue ? '<div class="load-more"><a class="link" href="/tasks">' + hiddenOverdue + " more overdue on Tasks</a></div>" : "") : empty(d.week.open ? "Nothing due. Enjoy the quiet." : 'A fresh workspace. <a class="link" href="/welcome">Start here</a>.'));
 
     [["planned", d.planned], ["evening", d.planned_evening]].forEach(function (g) {
       $(g[0] + "-sec").hidden = !g[1].length;
@@ -73,16 +87,15 @@
       NM.reconcile($(g[0]), g[1].map(function (t) { return taskRow(t, true); }).join(""));
     });
 
+    // A section with nothing in it is not drawn; the rest of the week lives on Upcoming.
     var chain = d.holding_up.slice().reverse();
-    if (chain.length > 1) {
-      $("hold").innerHTML = '<div class="chain">' + chain.map(function (n, i) {
-        return (i ? '<span class="muted">waits on</span>' : "") + '<a class="chip" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(i === chain.length - 1 ? "overdue" : "waiting") + NM.esc(n.title) + "</a>";
-      }).join("") + "</div><p class=\"muted\">" + (chain.length - 1) + " item" + (chain.length === 2 ? " is" : "s are") + " queued behind <b>" + NM.esc(chain[chain.length - 1].title) + "</b>.</p>";
-    } else $("hold").innerHTML = empty("Nothing is waiting on anything else.");
-
-    NM.reconcile($("week"), d.rest_of_week.length ? d.rest_of_week.map(function (t) { return taskRow(t, false); }).join("") : empty("Nothing else due this week."));
+    $("hold-sec").hidden = chain.length < 2;
+    $("hold").innerHTML = chain.length < 2 ? "" : '<div class="chain">' + chain.map(function (n, i) {
+      return (i ? '<span class="muted">waits on</span>' : "") + '<a class="chip" href="/item/' + encodeURIComponent(n.id) + '">' + NM.status(i === chain.length - 1 ? "overdue" : "waiting") + NM.title(n.title) + "</a>";
+    }).join("") + "</div><p class=\"muted\">" + (chain.length - 1) + " item" + (chain.length === 2 ? " is" : "s are") + " queued behind <b>" + NM.title(chain[chain.length - 1].title) + "</b>.</p>";
 
     var rows = d.by_project;
+    $("proj-sec").hidden = !rows.length;
     $("proj-n").textContent = d.week.open + " open";
     $("proj").innerHTML = rows.length
       ? '<table class="grid"><thead><tr><th>Project</th><th class="num">Open</th><th class="num">Overdue</th><th class="num">Waiting</th><th class="num">Done</th><th class="num">Progress</th><th style="width:26%">Share of open work</th></tr></thead><tbody>' +
@@ -90,7 +103,7 @@
           var total = r.open + r.done, pct = total ? Math.round(r.done / total * 100) : 0, share = d.week.open ? r.open / d.week.open : 0;
           return "<tr><td>" + NM.esc(r.project) + '</td><td class="num">' + r.open + '</td><td class="num ' + (r.overdue ? "due-over" : "muted") + '">' + r.overdue + '</td><td class="num ' + (r.waiting ? "due-wait" : "muted") + '">' + r.waiting + '</td><td class="num">' + r.done + '</td><td class="num"><b>' + pct + '%</b></td><td><div class="bar" role="img" aria-label="' + Math.round(share * 100) + '% of open work"><i style="width:' + Math.round(share * 100) + '%"></i></div></td></tr>';
         }).join("") + "</tbody></table>"
-      : empty("No projects yet.");
+      : "";
 
     var cs = 0, ds = 0;
     Object.keys(d.created_per_day).forEach(function (k) { cs += d.created_per_day[k]; });
@@ -104,19 +117,29 @@
       '<div><div class="meta">Open</div><div class="n">' + d.week.open + '</div><div class="meta">tasks</div></div>' +
       '<div><div class="meta">Overdue</div><div class="n ' + (d.week.overdue ? "due-over" : "") + '">' + d.week.overdue + '</div><div class="meta">need you</div></div>';
 
-    $("recent").innerHTML = d.recent.length ? d.recent.map(function (e) {
-      return '<div class="row" style="min-height:48px"><span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓" }[e.kind] || "·") + '</span><div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.esc(e.title) + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
-    }).join("") : empty("No changes yet.");
+    $("recent-sec").hidden = !d.recent.length;
+    // More than three of the same kind in a row ("created" six times) read as one line.
+    $("recent").innerHTML = NM.groupRepeats(d.recent, function (e) { return e.kind; }).map(function (g) {
+      var e = g.items[0], icon = '<span class="who" aria-hidden="true">' + ({ created: "+", edited: "~", done: "✓", completed: "✓" }[e.kind] || "·") + "</span>";
+      if (g.items.length > 1) {
+        var names = g.items.slice(0, 3).map(function (x) { return NM.title(x.title, "(untitled)"); }).join(", ");
+        return '<div class="row" style="min-height:48px">' + icon + '<div class="grow"><b>' + g.items.length + " items " + NM.esc(e.kind) + '</b><div class="meta">' + names + (g.items.length > 3 ? " and " + (g.items.length - 3) + " more" : "") + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
+      }
+      return '<div class="row" style="min-height:48px">' + icon + '<div class="grow"><a class="title" href="/item/' + encodeURIComponent(e.item_id) + '">' + NM.title(e.title, "(untitled)") + '</a><div class="meta">' + NM.esc(e.kind) + " · " + NM.esc(NM.ago(e.at)) + "</div></div></div>";
+    }).join("");
 
-    $("snz").innerHTML = d.back_from_snooze.length ? d.back_from_snooze.map(function (t) {
-      return '<div class="row" style="min-height:44px">' + NM.status("open") + '<a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.esc(t.title) + "</a></div>";
-    }).join("") : empty("Nothing woke up today.");
+    $("snz-sec").hidden = !d.back_from_snooze.length;
+    $("snz").innerHTML = d.back_from_snooze.map(function (t) {
+      return '<div class="row" style="min-height:44px">' + NM.status("open") + '<a class="title grow" href="/item/' + encodeURIComponent(t.id) + '">' + NM.title(t.title, "(untitled)") + "</a></div>";
+    }).join("");
 
-    $("pin").innerHTML = d.pinned_notes.length ? d.pinned_notes.map(function (n) {
-      return '<div class="row" style="min-height:44px"><div class="grow"><a class="title" href="/notes?note=' + n.id + '">' + NM.esc(n.title || "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
-    }).join("") : empty("Pin a note to keep it here.");
+    $("pin-sec").hidden = !d.pinned_notes.length;
+    $("pin").innerHTML = d.pinned_notes.map(function (n) {
+      return '<div class="row" style="min-height:44px"><div class="grow"><a class="title" href="/notes?note=' + n.id + '">' + NM.title(n.title, "(untitled)") + '</a><div class="meta">edited ' + NM.esc(NM.ago(n.updated_at)) + "</div></div></div>";
+    }).join("");
     BLOCKS.forEach(function (id) { $(id).style.minHeight = ""; });
     rememberHeights();
+    revealBelowAct();
   }
 
   document.addEventListener("click", function (e) {
@@ -128,7 +151,7 @@
   /* --- close the day: what got done, what slipped, what is set for tomorrow --- */
   var closeData = null;
   function listOf(title, rows, empty) {
-    return '<h3 class="h3" style="margin:12px 0 4px">' + NM.esc(title) + " <span class=\"meta\">" + rows.length + "</span></h3>" + (rows.length ? '<ul class="plain" style="margin:0;padding-left:18px">' + rows.map(function (r) { return '<li><a class="link" href="/item/' + encodeURIComponent(r.id) + '">' + NM.esc(r.title) + "</a></li>"; }).join("") + "</ul>" : '<p class="meta" style="margin:0">' + NM.esc(empty) + "</p>");
+    return '<h3 class="h3" style="margin:12px 0 4px">' + NM.esc(title) + " <span class=\"meta\">" + rows.length + "</span></h3>" + (rows.length ? '<ul class="plain" style="margin:0;padding-left:18px">' + rows.map(function (r) { return '<li><a class="link" href="/item/' + encodeURIComponent(r.id) + '">' + NM.title(r.title, "(untitled)") + "</a></li>"; }).join("") + "</ul>" : '<p class="meta" style="margin:0">' + NM.esc(empty) + "</p>");
   }
   function openCloseDay() {
     var dlg = $("close-dialog");
@@ -160,8 +183,13 @@
   });
   document.addEventListener("toggle", function (e) { if (e.target.id === "more-today" && e.target.open && lastData) render(lastData); }, true);
 
+  /* What sits below or beside "Act now" stays invisible (but laid out) until the first answer, so the list growing
+     into its real height moves nothing anyone can see: no layout shift, even on a first visit. */
+  function revealBelowAct() { $("today-cols").classList.remove("awaiting"); }
+
   function load() {
     return NM.api("/api/v1/today/view").then(render).catch(function (e) {
+      revealBelowAct();
       $("act").innerHTML = '<div class="empty due-over" role="alert">Could not load Today: ' + NM.esc(e.message) + ' <button class="btn" id="retry">Retry</button></div>';
       var r = $("retry"); if (r) r.addEventListener("click", load);
     });
@@ -182,18 +210,27 @@
     complete(id, b);
   });
 
+  /* The title of a task on the page, so its toast can name it. */
+  function titleOf(id) {
+    if (!lastData) return "";
+    var hit = lastData.act_now.concat(lastData.planned, lastData.planned_evening).filter(function (t) { return t.id === id; })[0];
+    return hit ? hit.title : "";
+  }
+
   function snoozeTask(id, until) {
+    var title = titleOf(id);
     NM.itemActions.snooze([id], until).then(function (res) {
-      NM.itemActions.reportSnooze(res, until, load, false, function () { snoozeTask(id, until); });
+      NM.itemActions.reportSnooze(res, until, load, false, function () { snoozeTask(id, until); }, title);
       load(); NM.refreshNav();
     });
   }
 
   function complete(id, b) {
+    var title = titleOf(id);
     b.disabled = true;
     NM.itemActions.run("done", [id], b).then(function (res) {
       if (!res.ok.length) b.disabled = false;
-      NM.itemActions.report(res, load, { retry: function () { complete(id, b); } });
+      NM.itemActions.report(res, load, { title: title, retry: function () { complete(id, b); } });
       load(); NM.refreshNav();
     });
   }
@@ -210,7 +247,7 @@
       if (!it) return;
       input.value = "";
       captureChips.reset();
-      NM.toast('Captured "' + it.title + '"', function () { NM.itemActions.run("archive", [it.id]).then(load); });
+      NM.toast(NM.addedText(it), function () { NM.itemActions.run("archive", [it.id]).then(load); });
       load(); NM.refreshNav();
     }).catch(function (err) { NM.reportError(err, function () { form.requestSubmit(); }); })
       .then(function () { NM.quickAdd.busyUi(form, input, false); });

@@ -27,7 +27,7 @@ def _flow(seeded: Seeded) -> dict[str, Any]:
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["chips"] = page.locator(".task .src-tag").count()
-        btn = page.get_by_role("button", name="New task").first
+        btn = page.get_by_role("button", name="Save view").first
         out["btn_nowrap"] = btn.evaluate("e => getComputedStyle(e).whiteSpace")
         browser.close()
     return out

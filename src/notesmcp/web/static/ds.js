@@ -125,6 +125,8 @@
       guard.done();
       if (init.method !== "GET" && r.ok) NM.noteOwnWrite();
       return r.text().then(function (t) {
+        // opts.text: the body as it is (an attachment shown as text), not parsed as JSON.
+        if (opts.text && r.ok) return t;
         var data = null;
         try { data = t ? JSON.parse(t) : null; } catch (_) { data = undefined; }
         if (!r.ok || data === undefined) {
@@ -177,7 +179,7 @@
       var url = "/api/v1/queries/find-items?" + query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
       return NM.api(url).then(function (d) {
         var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.has_more ? d.next_cursor : null;
-        return next && rows.length < size ? read(next, rows) : { items: rows, next: next };
+        return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };
       });
     }
     return NM.pager(function (cursor) { return read(cursor, []); });
@@ -446,6 +448,53 @@
     return max ? NM.clip(text, max) : text;
   };
 
+  /* Projects in tree order: parents before children, siblings by name. Each entry has its depth
+     and its full path ("Payments › API › Q1"), so projects with the same name can be told apart.
+     A project whose parent is missing from the list is a root. */
+  NM.projectTree = function (projects) {
+    var byId = {}, kids = {}, out = [];
+    projects.forEach(function (p) { byId[p.id] = p; });
+    projects.forEach(function (p) {
+      var parent = p.parent_id && byId[p.parent_id] && p.parent_id !== p.id ? p.parent_id : "";
+      (kids[parent] = kids[parent] || []).push(p);
+    });
+    var byName = function (a, b) { return a.name.localeCompare(b.name); };
+    var seen = {};
+    (function walk(parentId, depth, path) {
+      (kids[parentId] || []).sort(byName).forEach(function (p) {
+        if (seen[p.id]) return;
+        seen[p.id] = true;
+        var full = path ? path + " › " + p.name : p.name;
+        out.push({ project: p, depth: depth, path: full, parentPath: path });
+        walk(p.id, depth + 1, full);
+      });
+    })("", 0, "");
+    projects.forEach(function (p) { if (!seen[p.id]) out.push({ project: p, depth: 0, path: p.name, parentPath: "" }); });
+    return out;
+  };
+  /* <option>s for a project picker, labelled by full path. */
+  NM.projectOptions = function (projects, selected) {
+    return NM.projectTree(projects).map(function (e) {
+      return '<option value="' + NM.esc(e.project.id) + '"' + (e.project.id === selected ? " selected" : "") + ">" + NM.esc(e.path) + "</option>";
+    }).join("");
+  };
+
+  /* What a file is, in a word a person reads ("PNG image", "PDF", "CSV"); unknown is "File". */
+  function extension(name) {
+    var m = /\.([A-Za-z0-9]{1,8})$/.exec(String(name || ""));
+    return m ? m[1].toLowerCase() : "";
+  }
+  NM.fileKind = function (name, mime) {
+    mime = String(mime || "");
+    if (mime === "application/pdf") return "PDF";
+    if (mime.indexOf("image/") === 0) return mime.slice(6).toUpperCase() + " image";
+    var ext = extension(name);
+    return ext ? ext.toUpperCase() : "File";
+  };
+  var TEXT_FILES = ["txt", "md", "markdown", "csv", "tsv", "json", "log", "xml", "html", "htm", "svg", "yml", "yaml", "toml", "ini", "cfg", "conf", "js", "ts", "py", "rb", "go", "rs", "java", "kt", "c", "h", "cpp", "cs", "css", "sh", "ps1", "sql", "env", "diff", "patch"];
+  /* Files the attachment viewer shows as plain text (never as markup). */
+  NM.isTextFile = function (name) { return TEXT_FILES.indexOf(extension(name)) !== -1; };
+
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   NM.day = function (iso) {
@@ -515,10 +564,6 @@
     var d = Math.floor(s / 86400);
     return "in " + d + (d === 1 ? " day" : " days");
   };
-  /* "Due date: none -> Fri 27 Nov" for one changed field; values are named (projects, dates, tags). */
-  NM.changeLine = function (key, before, after, names) {
-    return NM.fieldLabel(key) + ": " + NM.fieldValue(key, before, names) + " → " + NM.fieldValue(key, after, names);
-  };
   /* Changes by one agent close together (within two minutes) form one run, newest first. */
   NM.RUN_GAP_MS = 120000;
   NM.groupRuns = function (changes) {
@@ -549,8 +594,16 @@
    * "NotesMCP" is kept for the server's own housekeeping (purging, importing). */
   var HOUSEKEEPING = { purge_item: 1, import_remote: 1 };
   NM.actorName = function (c) {
-    if (c.is_agent) return c.actor;
+    // actor_kind comes from the key or session that made the change (person, agent or system).
+    if (c.actor_kind === "agent" || (!c.actor_kind && c.is_agent)) return c.actor_label || c.actor;
+    if (c.actor_kind === "system") return "NotesMCP";
+    if (c.actor_kind === "person") return "You";
     return c.actor === "system" && HOUSEKEEPING[c.op] ? "NotesMCP" : "You";
+  };
+  /* The two-letter badge beside a change: AI for an agent, NM for the server, YO for you. */
+  NM.actorBadge = function (c) {
+    var name = NM.actorName(c), agent = c.actor_kind === "agent" || (!c.actor_kind && c.is_agent);
+    return '<span class="who' + (agent ? " agent" : "") + '" aria-hidden="true">' + (agent ? "AI" : name === "NotesMCP" ? "NM" : "YO") + "</span>";
   };
   NM.authorChip = function (a) {
     return a && a.is_agent ? '<span class="pill author-chip" title="Created by an AI tool">AI · ' + NM.esc(a.actor) + "</span>" : "";
@@ -558,8 +611,12 @@
   NM.srcCode = function (name) {
     return { azure: "AZ", github: "GH", todoist: "TD", notion: "NT", local: "MD" }[name] || String(name || "").slice(0, 2).toUpperCase();
   };
-  /* Which sources exist; set by refreshNav. With only one, a chip says nothing, so it is left out. */
-  NM.sourceNames = (function () { try { return JSON.parse(localStorage.getItem("nm_sources")); } catch (e) { return null; } })();
+  /* Which sources exist: rendered into <body data-sources> by the server, so the first paint already
+     knows; refreshNav keeps it current. With only one, a chip says nothing, so it is left out. */
+  NM.sourceNames = (function () {
+    var raw = document.body && document.body.getAttribute ? document.body.getAttribute("data-sources") : null;
+    return raw == null ? null : raw.split(",").filter(Boolean);
+  })();
   /* Todoist and Notion ids are internal numbers or uuids, not references a person uses. */
   var HIDE_REF = { todoist: 1, notion: 1 };
   NM.srcTag = function (name, ref) {
@@ -568,6 +625,124 @@
     if (HIDE_REF[name]) ref = "";
     var short = ref && String(ref).length <= 12 ? " " + NM.esc(ref) : "";
     return '<span class="src-tag" role="img" aria-label="' + NM.esc(name) + '" data-tip="' + NM.esc(name) + '">' + NM.esc(NM.srcName(name)) + "</span>" + (short ? '<span class="mono muted">' + short + "</span>" : "");
+  };
+
+  /* A title as it reads in a row: link and emphasis markup dropped, the words kept, escaped. Unlike
+     plainText it keeps a leading "#" or "1." because those are part of a title, not block markup. */
+  NM.plainTitle = function (title) {
+    return String(title == null ? "" : title)
+      .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, function (_m, a, b) { return b || a; })
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\*\*|__|~~|`/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
+  NM.title = function (title, fallback) {
+    return NM.esc(NM.plainTitle(title) || fallback || "");
+  };
+
+  /* At most ``max`` tags, then "+n" for the rest; "" when there are none. */
+  NM.tagLine = function (tags, max) {
+    tags = tags || [];
+    var limit = max == null ? 2 : max;
+    var shown = tags.slice(0, limit).map(function (x) { return '<span class="tag">#' + NM.esc(x) + "</span>"; });
+    if (tags.length > limit) shown.push('<span class="tag" aria-label="' + (tags.length - limit) + ' more tags">+' + (tags.length - limit) + "</span>");
+    return shown.join(" ");
+  };
+
+  /* What a change did to an item, as a verb ("edited", "completed"), for every op the log records. */
+  NM.VERBS = { add_item: "created", update_item: "edited", set_body: "rewrote the notes of", mark_done: "completed", mark_undone: "reopened", archive_item: "archived", snooze: "snoozed", set_due: "changed the due date of", set_project: "moved", add_tags: "tagged", remove_tags: "untagged", add_dependency: "added a dependency to", add_comment: "commented on", restore_item: "restored", unsnooze: "unsnoozed", rename_tag: "renamed a tag", merge_tag: "merged a tag", delete_tag: "deleted a tag", remove_dependency: "removed a dependency from" };
+  NM.verb = function (op) { return NM.VERBS[op] || String(op || "").replace(/_/g, " "); };
+
+  /* A recorded change ({field: [before, after]}) as sentences: "Due changed to Fri 27 Nov", "Marked done".
+     Never a field name or a raw timestamp. ``names`` maps project and parent ids to their names. */
+  function dayWords(iso) {
+    var d = NM.day(iso);
+    return /^(Today|Tomorrow|Yesterday)$/.test(d) ? d.toLowerCase() : d;
+  }
+  function listOf(v) { return Array.isArray(v) ? v : v ? [v] : []; }
+  function empty(v) { return v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length); }
+  var DIFF = {
+    __created__: function () { return ["Created"]; },
+    due_at: function (b, a) { return [empty(a) ? "Due date removed" : (empty(b) ? "Due set to " : "Due changed to ") + dayWords(a)]; },
+    snoozed_until: function (b, a) { return [empty(a) ? "Woken from snooze" : "Snoozed until " + dayWords(a)]; },
+    done: function (b, a) { return [a ? "Marked done" : "Reopened"]; },
+    done_at: function (b, a) { return [empty(a) ? "Reopened" : "Marked done"]; },
+    archived: function (b, a) { return [a ? "Archived" : "Restored"]; },
+    body: function () { return ["Edited the note"]; },
+    title: function (b, a) { return ["Renamed to “" + NM.clip(NM.plainTitle(a), 80) + "”"]; },
+    priority: function (b, a) { return [empty(a) ? "Priority removed" : "Priority set to " + String(a).charAt(0).toUpperCase() + String(a).slice(1)]; },
+    is_task: function (b, a) { return [a ? "Turned into a task" : "Turned into a note"]; },
+    assignee: function (b, a) { return [empty(a) ? "Unassigned" : "Assigned to " + a]; },
+    tags: function (b, a) {
+      var before = listOf(b), after = listOf(a), out = [];
+      var added = after.filter(function (t) { return before.indexOf(t) === -1; }), gone = before.filter(function (t) { return after.indexOf(t) === -1; });
+      if (added.length) out.push("Tagged " + added.map(function (t) { return "#" + t; }).join(" "));
+      if (gone.length) out.push("Untagged " + gone.map(function (t) { return "#" + t; }).join(" "));
+      return out.length ? out : ["Tags changed"];
+    },
+  };
+  DIFF.due = DIFF.due_at;
+  NM.diff = function (diff, names) {
+    if (!diff) return [];
+    if (diff.__created__) return DIFF.__created__();
+    var keys = Object.keys(diff);
+    // "done" and "done_at" change together: one sentence for both.
+    if (diff.done && diff.done_at) keys = keys.filter(function (k) { return k !== "done_at"; });
+    var out = [];
+    keys.forEach(function (k) {
+      var pair = Array.isArray(diff[k]) ? diff[k] : [null, diff[k]], b = pair[0], a = pair[1];
+      if (DIFF[k]) { out = out.concat(DIFF[k](b, a)); return; }
+      if (k === "project_id") { out.push(empty(a) ? "Removed from its project" : "Moved to " + ((names && names[a]) || "a project")); return; }
+      if (k === "parent_id") { out.push(empty(a) ? "No longer under another item" : "Moved under " + ((names && names[a]) || "another item")); return; }
+      out.push(empty(a) ? NM.fieldLabel(k) + " cleared" : NM.fieldLabel(k) + " changed to " + NM.fieldValue(k, a, names));
+    });
+    return out;
+  };
+
+  /* What a nav badge means, for a screen reader ("3 to sort"); "" when there is nothing. */
+  var COUNT_WORDS = { unsorted: ["to sort", "to sort"], review: ["change to review", "changes to review"], today: ["due today", "due today"], tasks: ["open task", "open tasks"], notes: ["note", "notes"] };
+  NM.countLabel = function (key, n) {
+    if (!(n > 0)) return "";
+    var w = COUNT_WORDS[key] || ["", ""];
+    return (n + " " + (n === 1 ? w[0] : w[1])).trim();
+  };
+
+  /* Runs of more than ``limit`` (default 3) neighbours with the same key collapse into one group, so
+     six "created" lines read as one; shorter runs stay as single entries. Returns [{key, items}]. */
+  NM.groupRepeats = function (list, keyOf, limit) {
+    var max = limit == null ? 3 : limit, out = [], run = [];
+    function flush() {
+      if (run.length > max) out.push({ key: keyOf(run[0]), items: run });
+      else run.forEach(function (x) { out.push({ key: keyOf(x), items: [x] }); });
+      run = [];
+    }
+    list.forEach(function (x) {
+      if (run.length && keyOf(run[0]) !== keyOf(x)) flush();
+      run.push(x);
+    });
+    flush();
+    return out;
+  };
+
+  /* Items opened lately, newest first, kept in this browser (at most 6): the palette shows them before typing. */
+  NM.RECENT_KEY = "nm-recent-items";
+  NM.recentItems = function (storage) {
+    function read() { try { return JSON.parse(storage.getItem(NM.RECENT_KEY) || "[]"); } catch (_) { return []; } }
+    return {
+      list: read,
+      add: function (item) {
+        if (!item || !item.id) return;
+        var next = [{ id: item.id, title: NM.plainTitle(item.title), is_task: !!item.is_task }].concat(read().filter(function (x) { return x.id !== item.id; })).slice(0, 6);
+        try { storage.setItem(NM.RECENT_KEY, JSON.stringify(next)); } catch (_) { /* nothing to keep it in */ }
+      },
+    };
+  };
+
+  /* The toast after a capture: where the item went and its title. */
+  NM.addedText = function (item, projectName) {
+    var where = item.project_id && projectName ? projectName : !item.is_task ? "Notes" : !item.due_at && !item.project_id ? "Inbox" : "";
+    return (where ? "Added to " + where : "Added") + ": " + NM.plainTitle(item.title);
   };
 
   /* Toasts stack, so a second message never takes away the first one's Undo. ``label`` names the
@@ -675,6 +850,14 @@
      scroll stay), new rows fade in, rows that are gone fade out, the rest are moved into place. The first
      paint of a list, and lists without keys, are plain replacements. */
   NM.ROW_EXIT_MS = 120;
+  NM.ROW_ANIM_MAX = 8;
+  /* A picture the server could not fetch (off, unreachable, not an image) becomes a link to the original. */
+  document.addEventListener("error", function (e) {
+    var img = e.target, link = img && img.tagName === "IMG" && img.closest ? img.closest("a.remote-image") : null;
+    if (!link) return;
+    link.className = "ext-image";
+    link.textContent = "Image: " + (img.getAttribute("alt") || link.getAttribute("href"));
+  }, true);
   function rowKey(node) {
     var own = node.getAttribute("data-key") || node.getAttribute("data-id");
     if (own) return own;
@@ -689,7 +872,12 @@
     var byKey = {};
     current.forEach(function (n) { var k = rowKey(n); if (k) byKey[k] = n; });
     var animate = Object.keys(byKey).length > 0 && fresh.some(function (n) { return rowKey(n); });
-    if (!animate) { host.innerHTML = html; return; }
+    // A change that replaces a screenful (a new search, filter or grouping) swaps in one pass: fading the
+    // old rows out while the new ones are inserted would leave both in the page and make it jump.
+    var freshKeys = {};
+    fresh.forEach(function (n) { var k = rowKey(n); if (k) freshKeys[k] = true; });
+    var leaving = Object.keys(byKey).filter(function (k) { return !freshKeys[k]; }).length;
+    if (!animate || leaving > NM.ROW_ANIM_MAX) { host.innerHTML = html; return; }
     var kept = {}, cursor = null;
     fresh.forEach(function (next) {
       var k = rowKey(next), existing = k ? byKey[k] : null, node = next;
@@ -934,6 +1122,9 @@
     document.querySelectorAll('[data-count="' + key + '"]').forEach(function (el) {
       el.textContent = n > 0 ? n : "";
     });
+    document.querySelectorAll('[data-count-label="' + key + '"]').forEach(function (el) {
+      el.textContent = NM.countLabel(key, n);
+    });
   }
   var SRC_NOTE = { ok: "", stale: "stale", failing: "sync failing", setup: "needs setup" };
   function renderSources(list) {
@@ -961,7 +1152,6 @@
         var dot = document.getElementById("src-dot");
         if (dot) dot.hidden = !d.sources_attention;
         NM.sourceNames = d.sources.map(function (s) { return s.name; });
-        try { localStorage.setItem("nm_sources", JSON.stringify(NM.sourceNames)); } catch (e) { /* private mode: chips follow the next load */ }
         renderSources(d.sources);
       })
       .catch(function () {
@@ -971,7 +1161,15 @@
   };
 
   /* --- quick add: read dates and #tags as you type; click a highlight to undo it ---------------- */
-  var DATE_WORD = /(?:^|\s)(today|tomorrow|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)(?=\s|$)/i;
+  /* The date phrases a capture box lifts out of a title: the same table as the server's
+     CAPTURE_DATE_PHRASE (core/dates.py) and claudedocs/round4-contract.md section 4. The phrase
+     is sent to /api/v1/dates/parse, which decides the day. Longer forms come first. */
+  var MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+  var DAY_NUMBER = "(?:[12]\\d|3[01]|0?[1-9])(?:st|nd|rd|th)?";
+  var WEEKDAY = "(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)";
+  NM.DATE_PHRASE = "(?:today|tomorrow|(?:next|this)\\s+" + WEEKDAY + "|in\\s+\\d{1,3}\\s+(?:days?|weeks?)|" +
+    MONTH + "\\s+" + DAY_NUMBER + "(?:,?\\s+\\d{4})?|" + DAY_NUMBER + "\\s+(?:of\\s+)?" + MONTH + "(?:,?\\s+\\d{4})?|" + WEEKDAY + ")";
+  var DATE_WORD = new RegExp("(?:^|\\s)(" + NM.DATE_PHRASE + ")(?=\\s|$)", "i");
   var PRIORITY_WORD = /(?:^|\s)!(urgent|high|medium|low)(?=\s|$)/i;
   NM.REPEATS = [["days:1", "Daily"], ["weekdays:1", "Every weekday"], ["weeks:1", "Weekly"], ["weeks:2", "Every other week"], ["months:1", "Monthly"], ["years:1", "Yearly"]];
   NM.PLANS = [["none", "Not planned"], ["today", "Today"], ["evening", "This evening"], ["tomorrow", "Tomorrow"]];
@@ -1059,12 +1257,24 @@
     var chips = NM.captureChips(form.elements.title, chipsEl);
     // One shared session per opening: a double click or a retry after a lost answer returns the first item.
     var qa = NM.quickAdd.session();
+    // On a project's page a new item starts in that project; anywhere else in none.
+    var here = (/^\/projects\/([0-9A-Z]{26})/.exec(location.pathname) || [])[1] || "";
+    var projectsLoaded = null;
+    function fillProjects() {
+      var pick = form.elements.project;
+      if (!pick) return;
+      projectsLoaded = projectsLoaded || NM.api("/api/v1/projects/list", { body: { limit: 500 } }).then(function (r) { return r.projects; });
+      projectsLoaded.then(function (list) {
+        pick.innerHTML = '<option value="">No project</option>' + NM.projectOptions(list, here);
+      }).catch(function () { projectsLoaded = null; });
+    }
     function open() {
       err.textContent = "";
       form.reset();
       chips.reset();
       qa = NM.quickAdd.session();
       NM.quickAdd.busyUi(form, form.elements.title, false);
+      fillProjects();
       dlg.showModal();
       form.elements.title.focus();
     }
@@ -1086,10 +1296,12 @@
       }
       err.textContent = "";
       NM.quickAdd.busyUi(form, form.elements.title, true);
-      qa.submit(title, { ignored: chips.ignored(), body: form.elements.body.value, isTask: form.elements.kind.value === "task" })
+      var pick = form.elements.project, projectId = pick ? pick.value : "";
+      var projectName = projectId ? pick.options[pick.selectedIndex].textContent : "";
+      qa.submit(title, { ignored: chips.ignored(), body: form.elements.body.value, isTask: form.elements.kind.value === "task", projectId: projectId || null })
         .then(function (item) {
           dlg.close();
-          NM.toast('Created "' + item.title + '"', function () {
+          NM.toast(NM.addedText(item, projectName), function () {
             NM.itemActions.run("archive", [item.id]).then(NM.refreshNav);
           });
           NM.refreshNav();
@@ -1140,9 +1352,9 @@
     var preview = document.getElementById("palette-preview");
     var items = [], active = 0, timer = null, seq = 0, views = {}, infos = {};
     var ctx = { ids: [] }, ctxView = null, mode = null;
-    var GROUPS = { more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
+    var GROUPS = { recent: "Recent", more: "More", action: "Actions", choice: "Choose", top: "Top result", item: "Items", note: "Notes", run: "Search", scope: "Go to", project: "Projects", tag: "Tags", source: "Sources", command: "Commands", person: "People" };
     function ordered(list) {
-      var order = ["action", "choice", "run", "top", "item", "note", "more", "scope", "project", "tag", "source", "person", "command"];
+      var order = ["action", "choice", "recent", "run", "top", "item", "note", "more", "scope", "project", "tag", "source", "person", "command"];
       return list.slice().sort(function (a, b) { return order.indexOf(a.group || a.kind) - order.indexOf(b.group || b.kind); });
     }
     function showPreview(it) {
@@ -1161,7 +1373,7 @@
       }
       var due = v.status === "overdue" ? '<span class="pill due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : v.item.due_at ? '<span class="pill">Due ' + NM.esc(NM.day(v.item.due_at)) + "</span>" : "";
       var body = NM.plainText(v.item.body, 180);
-      preview.innerHTML = '<div class="meta">Preview</div><div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + (v.item.is_task ? NM.status(v.status) : "") + '<b style="font-size:16px">' + NM.esc(v.item.title) + "</b></div>" + due + (body ? '<p style="margin:10px 0">' + NM.esc(body) + "</p>" : "") +
+      preview.innerHTML = '<div class="meta">Preview</div><div style="display:flex;gap:8px;align-items:center;margin:6px 0">' + (v.item.is_task ? NM.status(v.status) : "") + '<b style="font-size:16px">' + NM.title(v.item.title) + "</b></div>" + due + (body ? '<p style="margin:10px 0">' + NM.esc(body) + "</p>" : "") +
         '<dl class="meta" style="display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:10px 0 0"><dt>Source</dt><dd style="margin:0;text-align:right">' + NM.esc(NM.srcName(v.source)) + "</dd>" + (v.project_name ? "<dt>Project</dt><dd style=\"margin:0;text-align:right\">" + NM.esc(v.project_name) + "</dd>" : "") + (v.tag_names.length ? "<dt>Tags</dt><dd style=\"margin:0;text-align:right\">" + v.tag_names.map(function (t) { return "#" + NM.esc(t); }).join(" ") + "</dd>" : "") + "</dl>";
     }
     function paint() {
@@ -1173,7 +1385,7 @@
         if (grp !== last) { last = grp; head = '<li role="presentation" class="pal-group">' + (GROUPS[grp] || grp) + "</li>"; }
         var icon = it.kind === "item" ? NM.status(infos[it.id] ? infos[it.id].status : "open") : it.kind === "note" ? NM.noteIcon() : "";
         var sub = it.kind === "item" || it.kind === "note" ? NM.srcName(it.sub || "") : it.sub || "";
-        return head + '<li role="option" class="pal-row" id="pal-opt-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '">' + icon + '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + NM.esc(it.label) + '</span><span class="meta">' + NM.esc(sub) + "</span></li>";
+        return head + '<li role="option" class="pal-row" id="pal-opt-' + i + '" data-i="' + i + '" aria-selected="' + (i === active) + '">' + icon + '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (it.kind === "item" || it.kind === "note" ? NM.title(it.label) : NM.esc(it.label)) + '</span><span class="meta">' + NM.esc(sub) + "</span></li>";
       }).join("");
       var cur = list.querySelector('[aria-selected="true"]');
       if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
@@ -1199,6 +1411,8 @@
           if (firstHit !== -1) found[firstHit] = Object.assign({}, found[firstHit], { top: true });
         }
         var acts = NM.paletteActions ? NM.paletteActions.entries(ctx, ctxView, input.value) : [];
+        // Before anything is typed: the items opened lately, then the screens the server lists.
+        if (!input.value.trim()) acts = acts.concat(NM.recentItems(window.localStorage).list().map(function (r) { return { kind: r.is_task ? "item" : "note", group: "recent", id: r.id, label: r.title, sub: "", href: "/item/" + encodeURIComponent(r.id) }; }));
         items = ordered(acts.concat(found.map(function (x) { return x.top ? Object.assign({}, x, { kind: x.kind, group: "top" }) : x; }))); active = 0; paint();
         var ids = items.filter(function (x) { return x.kind === "item" && x.id; }).map(function (x) { return x.id; });
         if (ids.length) NM.statuses(ids).then(function (found2) { if (mine === seq) { infos = found2; paint(); } });
@@ -1213,12 +1427,15 @@
         Promise.all([NM.api("/api/v1/items/" + asked + "/view"), NM.api("/api/v1/pins")]).then(function (r) {
           if (ctx.ids[0] !== asked) return;
           ctxView = Object.assign({}, r[0], { pinned: r[1].ids.indexOf(asked) !== -1 });
+          ctx.title = r[0].item.title;
           if (!mode) query();
         }).catch(function () { /* the actions still show, without the state-specific wording */ });
       }
       dlg.showModal(); query(); input.focus();
     }
     var ui = { close: function () { dlg.close(); }, mode: function (spec) { mode = spec; input.value = ""; input.placeholder = spec.placeholder; input.focus(); query(); } };
+    /* Opens the palette straight into one action (the item page's "Set" buttons use it). */
+    NM.runPaletteAction = function (id) { open(); NM.paletteActions.run(id, ctx, ui); };
     function runCommand(id) {
       dlg.close();
       if (id === "new-item") { var b = document.querySelector("[data-new-item]"); if (b) b.click(); }
@@ -1262,9 +1479,9 @@
       if (v.project_name) bits.push(NM.esc(v.project_name));
       bits.push(NM.srcTag(v.source, v.external_id || ""));
       var due = v.status === "overdue" ? '<span class="due-over">' + NM.overdueLabel(v.days_overdue) + "</span>" : i.due_at ? "Due " + NM.esc(NM.day(i.due_at)) : "";
-      var waits = (r.waits_on || []).length ? '<div style="color:var(--wait)">Waits on ' + r.waits_on.slice(0, 3).map(function (n) { return NM.esc(n.title); }).join(", ") + "</div>" : "";
+      var waits = (r.waits_on || []).length ? '<div style="color:var(--wait)">Waits on ' + r.waits_on.slice(0, 3).map(function (n) { return NM.title(n.title); }).join(", ") + "</div>" : "";
       if (!card) { card = document.createElement("div"); card.className = "menu hover-card"; card.setAttribute("role", "tooltip"); card.id = "hover-card"; document.body.appendChild(card); card.addEventListener("mouseenter", function () { over = true; }); card.addEventListener("mouseleave", function () { over = false; hide(); }); }
-      card.innerHTML = '<div style="display:flex;gap:8px;align-items:center">' + (i.is_task ? NM.status(v.status) : "") + "<b>" + NM.esc(i.title) + '</b></div><div class="meta" style="margin:4px 0">' + bits.join(" · ") + "</div>" + waits + (due ? '<div class="meta">' + due + "</div>" : "");
+      card.innerHTML = '<div style="display:flex;gap:8px;align-items:center">' + (i.is_task ? NM.status(v.status) : "") + "<b>" + NM.title(i.title) + '</b></div><div class="meta" style="margin:4px 0">' + bits.join(" · ") + "</div>" + waits + (due ? '<div class="meta">' + due + "</div>" : "");
       var rect = a.getBoundingClientRect();
       card.style.left = Math.max(8, Math.min(window.innerWidth - card.offsetWidth - 8, rect.left)) + "px";
       card.style.top = Math.min(window.innerHeight - card.offsetHeight - 8, rect.bottom + 6) + "px";
@@ -1362,26 +1579,11 @@
     if (!navigator.onLine) { show(true); NM.setWritesPaused(true); }
   }
 
-  /* The third phone tab is Upcoming unless the person pinned Tasks, Notes or Map (Settings > Appearance). */
-  NM.PHONE_TABS = [["/upcoming", "Upcoming", "upcoming"], ["/tasks", "Tasks", "tasks"], ["/notes", "Notes", "notes"], ["/map", "Map", "map"]];
-  NM.phoneTab = function () {
-    try { var href = localStorage.getItem("nm_phone_tab"); return NM.PHONE_TABS.filter(function (t) { return t[0] === href; })[0] || NM.PHONE_TABS[0]; } catch (e) { return NM.PHONE_TABS[0]; }
-  };
-  function applyPhoneTab() {
-    var slot = document.getElementById("tab-pin"), choice = NM.phoneTab();
-    if (!slot || choice[0] === "/upcoming") return;
-    var link = slot.querySelector("a"), icon = document.querySelector('.nav-link[href="' + choice[0] + '"] svg');
-    if (!link) return;
-    link.setAttribute("href", choice[0]);
-    link.querySelector("span").textContent = choice[1];
-    if (icon) link.querySelector("svg").outerHTML = icon.outerHTML;
-    if (window.location.pathname.indexOf(choice[0]) === 0) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
-  }
   /* --- theme + mobile menu ---------------------------------------------------------------- */
   function wireChrome() {
     var side = document.getElementById("side");
     var scrim = document.getElementById("scrim");
-    var menu = document.getElementById("tab-menu") || document.getElementById("menu-btn");
+    var menu = document.getElementById("tab-menu");
     var narrow = window.matchMedia ? window.matchMedia("(max-width: 860px)") : { matches: false };
     // A closed off-canvas menu is not reachable: it would otherwise add many invisible Tab stops.
     function syncInert() {
@@ -1400,7 +1602,6 @@
       }
     }
     syncInert();
-    applyPhoneTab();
     if (narrow.addEventListener) narrow.addEventListener("change", syncInert);
     if (menu) {
       menu.addEventListener("click", function () {

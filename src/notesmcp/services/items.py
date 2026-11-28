@@ -12,6 +12,7 @@ from notesmcp.services._shared import (
     task_status,
 )
 from notesmcp.services.changes import latest_changes
+from notesmcp.services.inbox import actor_kind
 from notesmcp.services.types import WriteService
 
 
@@ -102,6 +103,7 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
         if latest:
             out["last_changed"] = {
                 "actor": latest["actor_label"],
+                "actor_kind": actor_kind(latest),
                 "op": latest["op"],
                 "at": latest["at"],
             }
@@ -133,3 +135,22 @@ async def item_view(svc: WriteService, item_id: str) -> dict[str, Any]:
     out["rendered_body"] = render_markdown(item.body, wikilinks)
     out["status"] = "placeholder" if out["placeholder"] else task_status(row, waiting, now)
     return out
+
+
+async def my_name(agg: AggregatorService) -> dict[str, str]:
+    """The owner's name that "assigned to me" matches on local items ("" when not set)."""
+    return {"name": await agg.cache.get_my_name()}
+
+
+async def set_my_name(agg: AggregatorService, name: object) -> dict[str, str]:
+    """Store the owner's name (trimmed, at most 100 characters; empty clears it)."""
+    from notesmcp.core.models import validate_assignee
+
+    clean = validate_assignee(name, "name") or ""
+    await agg.cache.set_my_name(clean)
+    return {"name": clean}
+
+
+async def recent_assignees(agg: AggregatorService) -> dict[str, list[str]]:
+    """Names given to local items lately, newest first, for the assignee field's suggestions."""
+    return {"assignees": await agg.cache.recent_assignees(limit=20)}

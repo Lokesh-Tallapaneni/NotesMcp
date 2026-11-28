@@ -20,7 +20,12 @@ async def project_view(agg: AggregatorService, project_id: str) -> dict[str, Any
     project = await require_project(agg, project_id)
     now = agg.local_day.now()
     rows = await agg.cache.find_item_rows(
-        project_id=project_id, include_snoozed=True, limit=TASK_ROW_CAP, order_by="due", order="asc"
+        project_id=project_id,
+        include_snoozed=True,
+        limit=TASK_ROW_CAP,
+        projection="summary",
+        order_by="due",
+        order="asc",
     )
     graph = await agg.relationship_graph()
     names = {project_id: str(project["name"])}

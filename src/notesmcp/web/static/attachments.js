@@ -5,18 +5,23 @@
   var $ = function (id) { return document.getElementById(id); };
   var itemId = $("page").getAttribute("data-item");
   var MAX = 5 * 1024 * 1024;
-  var list = [], view = null, opener = null;
+  var list = [], view = null, opener = null, confirming = null;
+  var TEXT_LIMIT = 512 * 1024;
 
   function size(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B"; }
   function isImage(a) { return a.mime_type.indexOf("image/") === 0; }
-  function kind(a) { return a.mime_type === "application/pdf" ? "PDF" : isImage(a) ? a.mime_type.slice(6).toUpperCase() + " image" : "File"; }
+  function kind(a) { return NM.fileKind(a.file_name, a.mime_type); }
 
   function render() {
     $("att-count").textContent = list.length ? list.length + (list.length === 1 ? " file" : " files") : "";
     $("att-list").innerHTML = list.length ? '<div class="att-grid">' + list.map(function (a, i) {
       var thumb = isImage(a) ? '<img src="' + a.url + '" alt="" loading="lazy">' : '<span class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</span>";
-      return '<div class="att"><button type="button" class="att-open" data-att-open="' + i + '" aria-label="Open ' + NM.esc(a.file_name) + '">' + thumb + '</button><div class="att-name" title="' + NM.esc(a.file_name) + '">' + NM.esc(a.file_name) + '</div><div class="meta">' + size(a.size_bytes) + ' · <button type="button" class="link" data-att-del="' + a.id + '">Remove</button></div></div>';
-    }).join("") + "</div>" : '<p class="muted">No files attached. Add a screenshot, a PDF or any file up to 5 MB.</p>';
+      // Removing deletes the stored file, so it takes a second, named confirmation.
+      var del = confirming === a.id
+        ? '<button type="button" class="link due-over" data-att-del="' + a.id + '">Delete for good</button> · <button type="button" class="link" data-att-keep>Keep</button>'
+        : '<button type="button" class="link" data-att-ask="' + a.id + '" aria-label="Remove ' + NM.esc(a.file_name) + '">Remove</button>';
+      return '<div class="att"><button type="button" class="att-open" data-att-open="' + i + '" aria-label="Open ' + NM.esc(a.file_name) + '">' + thumb + '</button><div class="att-name" title="' + NM.esc(a.file_name) + '">' + NM.esc(a.file_name) + '</div><div class="meta">' + size(a.size_bytes) + " · " + del + "</div></div>";
+    }).join("") + "</div>" : '<p class="muted">No files attached. Drop, paste or add a screenshot, a PDF or any file up to 5 MB.</p>';
   }
 
   function load() {
@@ -47,7 +52,7 @@
       box.hidden = false; bar.value = 0; label.textContent = "Uploading " + file.name + " · 0%";
       $("att-cancel").onclick = job.cancel;
       return job.promise.finally(function () { box.hidden = true; });
-    }).then(function () { NM.toast("Attached " + file.name); return load(); }).catch(function (e) {
+    }).then(function () { NM.toast("Attached: " + file.name); return load(); }).catch(function (e) {
       if (e.code === "cancelled") { NM.toast("Upload of " + file.name + " cancelled"); return; }
       NM.reportError(e, function () { upload(file); });
     });
@@ -73,9 +78,11 @@
   }
   function paint() {
     var a = list[view.i], el = $("viewer");
+    var textual = !isImage(a) && NM.isTextFile(a.file_name) && a.size_bytes <= TEXT_LIMIT;
     var stage = isImage(a)
       ? '<img id="v-img" src="' + a.url + '" alt="' + NM.esc(a.file_name) + '" style="transform:scale(' + view.zoom + ')">'
-      : '<div class="v-file"><div class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + '</div><p>No preview for this type.</p><a class="vbtn" href="' + a.url + '" target="_blank" rel="noopener">' + (a.inline ? "Open" : "Download") + "</a></div>";
+      : textual ? '<pre class="v-text" id="v-text" tabindex="0" aria-label="Contents of ' + NM.esc(a.file_name) + '">Loading…</pre>'
+      : '<div class="v-file"><div class="att-kind">' + NM.esc(kind(a).split(" ")[0]) + "</div><p>" + (a.inline ? "Opens in a new tab." : "No preview for this type. Download it to open it.") + '</p><a class="vbtn" href="' + a.url + '" ' + (a.inline ? 'target="_blank" rel="noopener">Open' : 'download="' + NM.esc(a.file_name) + '">Download') + "</a></div>";
     var strip = list.map(function (x, k) { return '<button type="button" class="v-thumb" data-v-go="' + k + '" aria-current="' + (k === view.i) + '">' + NM.esc(kind(x).split(" ")[0]) + "</button>"; }).join("");
     var zoomBtns = isImage(a) ? '<button type="button" class="vbtn" data-v-zoom="-1" aria-label="Zoom out">−</button><span class="v-dim" aria-live="polite">' + Math.round(view.zoom * 100) + '%</span><button type="button" class="vbtn" data-v-zoom="1" aria-label="Zoom in">+</button>' : "";
     var nav = list.length > 1 ? '<button type="button" class="v-nav prev" data-v-step="-1" aria-label="Previous file">‹</button><button type="button" class="v-nav next" data-v-step="1" aria-label="Next file">›</button>' : "";
@@ -84,6 +91,17 @@
       '<div class="v-body"><div class="v-stage">' + nav + stage + '</div><aside class="v-side"><dl><dt>Type</dt><dd>' + NM.esc(kind(a)) + "</dd><dt>Size</dt><dd>" + size(a.size_bytes) + "</dd><dt>From</dt><dd>" + NM.esc(a.source === "local" ? "Uploaded to NotesMCP" : a.source) + "</dd><dt>Added</dt><dd>" + NM.esc(a.added_by === "local" ? "You" : a.added_by) + " · " + NM.esc(NM.day(a.created_at)) + '</dd></dl><p class="v-dim"><kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>+</kbd> <kbd>-</kbd> zoom · <kbd>Esc</kbd> close</p></aside></div><footer class="v-strip">' + strip + "</footer>";
     var c = $("v-close");
     if (c && document.activeElement === document.body) c.focus();
+    if (textual) showText(a);
+  }
+  /* Text files are shown as text, never as markup, so HTML and SVG appear as their source. */
+  function showText(a) {
+    NM.api(a.url, { text: true }).then(function (text) {
+      var pre = $("v-text");
+      if (pre && view && list[view.i] === a) pre.textContent = text;
+    }).catch(function (e) {
+      var pre = $("v-text");
+      if (pre) pre.textContent = e.message;
+    });
   }
   function step(n) { view.i = (view.i + n + list.length) % list.length; view.zoom = 1; paint(); }
   function zoom(n) { view.zoom = Math.min(4, Math.max(0.25, view.zoom + n * 0.25)); paint(); }
@@ -92,10 +110,14 @@
     var t = e.target;
     var o = t.closest("[data-att-open]");
     if (o) { open(parseInt(o.getAttribute("data-att-open"), 10)); return; }
+    var ask = t.closest("[data-att-ask]");
+    if (ask) { confirming = ask.getAttribute("data-att-ask"); render(); var go = document.querySelector("[data-att-del]"); if (go) go.focus(); return; }
+    if (t.closest("[data-att-keep]")) { confirming = null; render(); return; }
     var d = t.closest("[data-att-del]");
     if (d) {
+      var id = d.getAttribute("data-att-del"), gone = list.filter(function (x) { return x.id === id; })[0];
       d.disabled = true;
-      NM.api("/api/v1/attachments/" + d.getAttribute("data-att-del"), { method: "DELETE" }).then(function () { NM.toast("Removed"); return load(); }).catch(function (err) { d.disabled = false; NM.toast(err.message); });
+      NM.api("/api/v1/attachments/" + id, { method: "DELETE" }).then(function () { confirming = null; NM.toast("Removed: " + (gone ? gone.file_name : "file")); return load(); }).catch(function (err) { d.disabled = false; NM.toast(err.message); });
       return;
     }
     if (!view) return;
@@ -128,10 +150,33 @@
     }
   });
 
+  function uploadAll(files) {
+    return Array.prototype.slice.call(files).reduce(function (p, f) { return p.then(function () { return upload(f); }); }, Promise.resolve());
+  }
+  // A real button opens the picker: a label for a hidden input cannot be reached with the keyboard.
+  $("att-add").addEventListener("click", function () { $("att-file").click(); });
   $("att-file").addEventListener("change", function () {
     var files = Array.prototype.slice.call(this.files);
     this.value = "";
-    files.reduce(function (p, f) { return p.then(function () { return upload(f); }); }, Promise.resolve());
+    uploadAll(files);
+  });
+  /* Drop files on the section, or paste them anywhere on the page outside a text field. */
+  var zone = $("attachments");
+  zone.addEventListener("dragover", function (e) {
+    if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, "Files") !== -1) { e.preventDefault(); zone.classList.add("att-drop"); }
+  });
+  zone.addEventListener("dragleave", function (e) { if (!zone.contains(e.relatedTarget)) zone.classList.remove("att-drop"); });
+  zone.addEventListener("drop", function (e) {
+    zone.classList.remove("att-drop");
+    if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    uploadAll(e.dataTransfer.files);
+  });
+  document.addEventListener("paste", function (e) {
+    var target = e.target, typing = target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+    if (typing || view || !e.clipboardData || !e.clipboardData.files.length) return;
+    e.preventDefault();
+    uploadAll(e.clipboardData.files);
   });
   load();
 })();

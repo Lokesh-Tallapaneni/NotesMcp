@@ -124,8 +124,8 @@ async def test_activity_shows_readable_field_changes_not_raw_values(seeded: Seed
     text = await asyncio.to_thread(
         _in_browser_thread, lambda: _activity_text(seeded.base_url, str(item.id))
     )
-    assert "Due date" in text and "Tue 6 May" in text
-    assert "Archived" in text and "no" in text and "yes" in text
+    assert "Due set to Tue 6 May" in text
+    assert "You archived Readable history" in text
     assert "T00:00:00" not in text and "+00:00" not in text and "archived false" not in text
 
 

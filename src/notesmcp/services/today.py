@@ -8,13 +8,17 @@ from typing import Any
 
 from notesmcp.aggregator import AggregatorService
 from notesmcp.cache.unified import NO_LIMIT
-from notesmcp.core.relationships import longest_waiting_chain
+from notesmcp.core.relationships import longest_waiting_chain, open_blockers
 from notesmcp.services._shared import (
     BACK_FROM_SNOOZE_SHOWN,
     parse_time,
     tag_names,
     task_row,
+    task_status,
 )
+
+# Today lists at most this many overdue tasks; the response says how many there are in all.
+ACT_NOW_OVERDUE_SHOWN = 100
 
 
 async def close_the_day(agg: AggregatorService) -> dict[str, Any]:
@@ -25,10 +29,16 @@ async def close_the_day(agg: AggregatorService) -> dict[str, Any]:
     tomorrow_start = day.start_of(today + timedelta(days=1))
     after_tomorrow = day.start_of(today + timedelta(days=2))
     finished = await agg.cache.find_item_rows(
-        is_task=True, done=True, done_after=start, limit=NO_LIMIT, order_by="updated", order="desc"
+        is_task=True,
+        done=True,
+        done_after=start,
+        limit=NO_LIMIT,
+        projection="summary",
+        order_by="updated",
+        order="desc",
     )
     open_rows = await agg.cache.find_item_rows(
-        is_task=True, done=False, limit=NO_LIMIT, order_by="due", order="asc"
+        is_task=True, done=False, limit=NO_LIMIT, projection="summary", order_by="due", order="asc"
     )
     plans = await agg.cache.get_plans()
 
@@ -76,33 +86,46 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
     projects = {str(p["id"]): str(p["name"]) for p in await agg.cache.list_project_rows()}
 
     open_rows = await agg.cache.find_item_rows(
-        is_task=True, done=False, limit=NO_LIMIT, order_by="due", order="asc"
+        is_task=True, done=False, limit=NO_LIMIT, projection="summary", order_by="due", order="asc"
     )
-    tags = await tag_names(agg, [str(r["id"]) for r in open_rows])
-    priorities = await agg.cache.get_priorities([str(r["id"]) for r in open_rows])
-    rows = [
-        task_row(r, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities)
+    # Every open task counts towards the totals; only the listed ones are shaped into rows.
+    status = {
+        str(r["id"]): task_status(r, len(open_blockers(graph, str(r["id"]))), now)
         for r in open_rows
-    ]
+    }
 
     def due_between(row: dict[str, Any], lo: datetime, hi: datetime) -> bool:
         due = parse_time(row["due_at"])
         return due is not None and lo <= due < hi
 
-    act_now = [r for r in rows if r["status"] == "overdue" or due_between(r, start, tomorrow)]
-    plans = await agg.cache.get_plans(up_to=today.isoformat())
-    in_act = {str(r["id"]) for r in act_now}
-    planned = [
-        {**r, "plan": plans[str(r["id"])]}
-        for r in rows
-        if str(r["id"]) in plans and str(r["id"]) not in in_act
+    act_all = [
+        r for r in open_rows if status[str(r["id"])] == "overdue" or due_between(r, start, tomorrow)
     ]
+    # The oldest overdue tasks are listed up to a cap; the rest are counted and live on Tasks.
+    overdue_ids = [str(r["id"]) for r in act_all if status[str(r["id"])] == "overdue"]
+    hidden = set(overdue_ids[ACT_NOW_OVERDUE_SHOWN:])
+    act_raw = [r for r in act_all if str(r["id"]) not in hidden]
+    plans = await agg.cache.get_plans(up_to=today.isoformat())
+    in_act = {str(r["id"]) for r in act_all}
+    planned_raw = [r for r in open_rows if str(r["id"]) in plans and str(r["id"]) not in in_act]
+    week_raw = [r for r in open_rows if due_between(r, tomorrow, week_end)]
+    listed_ids = list(dict.fromkeys(str(r["id"]) for r in act_raw + planned_raw + week_raw))
+    tags = await tag_names(agg, listed_ids)
+    priorities = await agg.cache.get_priorities(listed_ids)
+
+    def shape(row: dict[str, Any]) -> dict[str, Any]:
+        return task_row(
+            row, graph=graph, projects=projects, tags=tags, now=now, priorities=priorities
+        )
+
+    act_now = [shape(r) for r in act_raw]
+    planned = [{**shape(r), "plan": plans[str(r["id"])]} for r in planned_raw]
     # A plan that slipped to a later day rolls over as an ordinary planned task, never as late.
     planned_evening = [
         r for r in planned if r["plan"]["evening"] and r["plan"]["day"] == today.isoformat()
     ]
     planned_today = [r for r in planned if r not in planned_evening]
-    rest_of_week = [r for r in rows if due_between(r, tomorrow, week_end)]
+    rest_of_week = [shape(r) for r in week_raw]
 
     chain = longest_waiting_chain(graph)
     holding_up = [{"id": n.id, "title": n.title, "done": n.done} for n in chain]
@@ -124,11 +147,11 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
     by_project: dict[str, dict[str, int]] = defaultdict(
         lambda: {"open": 0, "overdue": 0, "waiting": 0, "done": 0}
     )
-    for r in rows:
-        key = r["project"] or "No project"
+    for r in open_rows:
+        key = (projects.get(str(r["project_id"])) if r["project_id"] else None) or "No project"
         by_project[key]["open"] += 1
-        if r["status"] in ("overdue", "waiting"):
-            by_project[key][r["status"]] += 1
+        if status[str(r["id"])] in ("overdue", "waiting"):
+            by_project[key][status[str(r["id"])]] += 1
     for pid, tally in (await agg.cache.tally_by("project_id")).items():
         name = projects.get(pid, "No project")
         by_project[name]["done"] += tally.done
@@ -136,13 +159,18 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
     recent = await agg.recent_activity(limit=6)
     listed = {str(r["id"]) for r in act_now}
     woken = await agg.cache.find_item_rows(
-        snoozed_between=(start, tomorrow), include_snoozed=True, limit=NO_LIMIT
+        snoozed_between=(start, tomorrow),
+        include_snoozed=True,
+        limit=NO_LIMIT,
+        projection="summary",
     )
     # A task already under "act now" is not listed a second time as a snooze return.
     snoozed_back = [r for r in woken if str(r["id"]) not in listed][:BACK_FROM_SNOOZE_SHOWN]
     return {
         "date": today.isoformat(),
         "act_now": act_now,
+        "overdue_total": len(overdue_ids),
+        "overdue_hidden": len(hidden),
         "planned": planned_today,
         "planned_evening": planned_evening,
         "holding_up": holding_up,
@@ -151,8 +179,8 @@ async def today_view(agg: AggregatorService) -> dict[str, Any]:
             "done": await completed_between(week_start, now + timedelta(days=1)),
             "done_last_week": await completed_between(last_week_start, week_start),
             "done_unreviewed": await agg.cache.count_unreviewed_completions(week_start),
-            "overdue": sum(1 for r in rows if r["status"] == "overdue"),
-            "open": len(rows),
+            "overdue": sum(1 for s in status.values() if s == "overdue"),
+            "open": len(open_rows),
         },
         "by_project": [{"project": k, **v} for k, v in sorted(by_project.items())],
         "created_per_day": stats["created_per_day"],

@@ -49,7 +49,12 @@ from notesmcp.core.models import (
     Tag,
     first_line,
     normalize_tag_name,
+    normalize_tag_names,
+    require_text,
+    require_unique_sibling_name,
+    validate_assignee,
     validate_body,
+    validate_project_name,
     validate_title,
 )
 from notesmcp.core.recurrence import next_due, parse_rule
@@ -88,7 +93,7 @@ def validate_idempotency_key(key: str) -> str:
     The caller's key prefix is part of the stored key, so two API keys reusing the same string
     never see each other's results.
     """
-    cleaned = key.strip()
+    cleaned = require_text(key, "idempotency_key").strip()
     if not cleaned or len(cleaned) > 200:
         raise ValidationError(field="idempotency_key", reason="must be 1-200 characters")
     actor = current_actor()
@@ -335,6 +340,8 @@ class WritesCollaborator:
         self._locks = locks
         self._sync = sync
         self._idempotency_ttl = idempotency_ttl
+        # Checking a project name and writing it must not interleave with another such pair.
+        self._project_names = asyncio.Lock()
         self._review_lock = asyncio.Lock()
 
     # --- row-write helpers ---------------------------------------------
@@ -590,7 +597,7 @@ class WritesCollaborator:
         due_at: datetime | None,
         snoozed_until: datetime | None,
     ) -> Item:
-        body = body or ""
+        body = validate_body(body)
         effective_title = validate_title(title or first_line(body))
         if project_id is not None:
             proj = await self._cache.get_project_row(str(project_id))
@@ -600,8 +607,8 @@ class WritesCollaborator:
             raise ValidationError(field="snoozed_until", reason="must be in the future")
 
         tag_ids_list: list[TagId] = []
-        for t in tags:
-            tag = await self._get_or_create_tag(normalize_tag_name(t))
+        for t in normalize_tag_names(tags):
+            tag = await self._get_or_create_tag(t)
             tag_ids_list.append(tag.id)
         tag_ids = frozenset(tag_ids_list)
 
@@ -1055,6 +1062,8 @@ class WritesCollaborator:
         case-sensitive equality.
         """
         row = await self._require_item(str(item_id))
+        if is_local(str(row["source"])):
+            return await self._set_local_assignee(item_id, assignee)
         self._require_provider_item(row, "set_assignee")
         now = self._clock()
         source = self._sources.get(str(row["source"]))
@@ -1074,6 +1083,17 @@ class WritesCollaborator:
                 "updated_at": now.isoformat(),
             },
             remote_kwargs={"assignee": assignee},
+        )
+
+    async def _set_local_assignee(self, item_id: ItemId, assignee: str | None) -> Item:
+        """A local item's assignee is free text kept beside it; empty clears it."""
+        name = validate_assignee(assignee)
+        await self._cache.set_assignee(str(item_id), name)
+        return await self._apply_mutation(
+            item_id,
+            op="set_assignee",
+            field_updates={"updated_at": self._clock().isoformat()},
+            remote_kwargs={},
         )
 
     async def set_remote_status(self, item_id: ItemId, status: str) -> None:
@@ -1217,8 +1237,8 @@ class WritesCollaborator:
         async with self._expected_lock(expected_updated_at):
             row = await self._require_local(str(item_id))
             self._check_expected(row, expected_updated_at)
-            for n in names:
-                tag = await self._get_or_create_tag(normalize_tag_name(n))
+            for n in normalize_tag_names(names):
+                tag = await self._get_or_create_tag(n)
                 await self._cache.add_item_tag(item_id=str(item_id), tag_id=str(tag.id))
             now = self._clock()
             merged = {**row, "updated_at": now.isoformat()}
@@ -1444,6 +1464,7 @@ class WritesCollaborator:
     ) -> Project:
         if idempotency_key is None:
             return await self._create_project(name, parent_id)
+        name = validate_project_name(name)  # before the fingerprint reads it
         key = validate_idempotency_key(idempotency_key)
         request_hash = _project_request_hash(name=name, parent_id=parent_id)
         async with self._lock(LOCAL_SOURCE):
@@ -1456,13 +1477,25 @@ class WritesCollaborator:
             await self._remember_key("project", key, str(project.id), request_hash)
             return project
 
+    async def _require_free_name(
+        self, name: str, parent_id: str | None, *, exclude_id: str | None = None
+    ) -> None:
+        """Two active projects under one parent never share a name (ConflictError, 409)."""
+        require_unique_sibling_name(
+            name, parent_id, await self._cache.list_project_rows(), exclude_id=exclude_id
+        )
+
     async def _create_project(self, name: str, parent_id: ProjectId | None) -> Project:
-        if not name.strip():
-            raise ValidationError(field="name", reason="must not be empty")
+        async with self._project_names:
+            return await self._create_project_locked(name, parent_id)
+
+    async def _create_project_locked(self, name: str, parent_id: ProjectId | None) -> Project:
+        name = validate_project_name(name)
         if parent_id is not None:
             parent = await self._cache.get_project_row(str(parent_id))
             if parent is None:
                 raise NotFoundError(f"project not found: {parent_id}")
+        await self._require_free_name(name, str(parent_id) if parent_id is not None else None)
         now = self._clock()
         pid = new_project_id()
         await self._cache.upsert_project(
@@ -1484,9 +1517,15 @@ class WritesCollaborator:
         return row_to_project(row)
 
     async def rename_project(self, project_id: ProjectId, name: str) -> Project:
-        if not name.strip():
-            raise ValidationError(field="name", reason="must not be empty")
+        async with self._project_names:
+            return await self._rename_project_locked(project_id, name)
+
+    async def _rename_project_locked(self, project_id: ProjectId, name: str) -> Project:
+        name = validate_project_name(name)
         row = await self._require_local_project(str(project_id))
+        await self._require_free_name(
+            name, str(row["parent_id"]) if row["parent_id"] else None, exclude_id=str(row["id"])
+        )
         now = self._clock()
         await self._cache.upsert_project(
             id=str(row["id"]),
@@ -1523,9 +1562,21 @@ class WritesCollaborator:
             cursor = str(row["parent_id"]) if row["parent_id"] else None
 
     async def move_project(self, project_id: ProjectId, new_parent_id: ProjectId | None) -> Project:
+        async with self._project_names:
+            return await self._move_project_locked(project_id, new_parent_id)
+
+    async def _move_project_locked(
+        self, project_id: ProjectId, new_parent_id: ProjectId | None
+    ) -> Project:
         row = await self._require_local_project(str(project_id))
         if new_parent_id is not None:
             await self._require_acyclic_parent(str(project_id), str(new_parent_id))
+        if not row["archived"]:
+            await self._require_free_name(
+                str(row["name"]),
+                str(new_parent_id) if new_parent_id is not None else None,
+                exclude_id=str(row["id"]),
+            )
         now = self._clock()
         await self._cache.upsert_project(
             id=str(row["id"]),
@@ -1565,6 +1616,43 @@ class WritesCollaborator:
             created_at=iso_to_dt(row["created_at"]),
             updated_at=now,
         )
+
+    async def unarchive_project(self, project_id: ProjectId) -> tuple[Project, bool]:
+        """Restore one archived project (not its archived sub-projects).
+
+        Under an archived or missing parent it comes back at the top level; the flag says so.
+        """
+        async with self._project_names:
+            return await self._unarchive_project_locked(project_id)
+
+    async def _unarchive_project_locked(self, project_id: ProjectId) -> tuple[Project, bool]:
+        row = await self._require_local_project(str(project_id))
+        if not row["archived"]:
+            return row_to_project(row), False
+        parent_id = str(row["parent_id"]) if row["parent_id"] else None
+        moved_to_root = False
+        if parent_id is not None:
+            parent = await self._cache.get_project_row(parent_id)
+            if parent is None or parent["archived"]:
+                parent_id, moved_to_root = None, True
+        await self._require_free_name(str(row["name"]), parent_id, exclude_id=str(row["id"]))
+        await self._cache.upsert_project(
+            id=str(row["id"]),
+            source=LOCAL_SOURCE,
+            external_id=None,
+            name=str(row["name"]),
+            parent_id=parent_id,
+            archived=False,
+            created_at=iso_to_dt(row["created_at"]),
+            updated_at=self._clock(),
+        )
+        restored = await self._cache.get_project_row(str(project_id))
+        if restored is None:
+            raise AdapterError(
+                backend=LOCAL_SOURCE,
+                message=f"project {project_id} vanished between write and read-back",
+            )
+        return row_to_project(restored), moved_to_root
 
     async def get_project(self, project_id: ProjectId) -> Project:
         row = await self._cache.get_project_row(str(project_id))
@@ -1647,16 +1735,9 @@ class WritesCollaborator:
         existing = await self._cache.get_tag_by_name(name)
         if existing is not None:
             return row_to_tag(existing)
-        tid = new_tag_id()
-        await self._cache.upsert_tag(id=str(tid), name=name)
-        # The upsert may have collapsed onto an existing row with a different id.
-        actual = await self._cache.get_tag_by_name(name)
-        if actual is None:
-            raise AdapterError(
-                backend=LOCAL_SOURCE,
-                message=f"tag {name!r} not visible after upsert",
-            )
-        return row_to_tag(actual)
+        # A concurrent writer may have created it first; the id that is stored wins.
+        tag_id = await self._cache.upsert_tag(id=str(new_tag_id()), name=name)
+        return row_to_tag({"id": tag_id, "name": name})
 
     async def _enrich(self, item: Item) -> Item:
         """Attach tag_ids from item_tags to the freshly-loaded item."""

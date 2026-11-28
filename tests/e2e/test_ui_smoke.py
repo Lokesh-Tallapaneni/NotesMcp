@@ -200,7 +200,10 @@ def _inspect_graph(seeded: Seeded) -> dict[str, object]:
         page.locator("#collapse").click()
         out["collapsed_rows"] = page.locator("#view tbody tr").count()
         page.locator("#expand").click()
-        page.get_by_role("button", name="Needs attention").click()
+        # The Tree reads each open level again from the server with the filter.
+        with page.expect_response(lambda r: "attention=true&parent_id" in r.url):
+            page.get_by_role("button", name="Needs attention").click()
+        page.wait_for_timeout(150)
         out["attention_rows"] = page.locator("#view tbody tr").count()
         out["attention_titles"] = page.locator("#view tbody a.title").all_inner_texts()
         browser.close()
@@ -211,7 +214,7 @@ async def test_map_and_tree_draw_hierarchy_and_dependencies(seeded: Seeded) -> N
     seen = await asyncio.to_thread(_in_browser_thread, lambda: _inspect_graph(seeded))
     assert seen["boxes"] == 2 and seen["arrows"] == 1 and seen["hot_arrows"] == 1
     assert str(seen["banner"]).startswith("Longest wait") and seen["headings"] >= 1
-    assert seen["headers"] == ["Work item", "Progress", "Due", "Waits on · holds up", "Source"]
+    assert seen["headers"] == ["Work item", "Progress", "Due", "Waits on · holds up"]
     assert seen["expanded_rows"] == 3 and seen["collapsed_rows"] == 1
     assert "0 / 2" in str(seen["progress"])
     assert seen["attention_rows"] == 2
@@ -419,12 +422,16 @@ def _attachment_flow(seeded: Seeded) -> dict[str, object]:
         out["zoom"] = page.locator(".v-actions .v-dim").inner_text()
         page.keyboard.press("ArrowRight")
         out["second"] = page.locator(".v-bar b").inner_text()
-        out["no_preview"] = page.locator(".v-file p").inner_text()
+        page.locator("#v-text", has_text="hello").wait_for()
+        out["text_preview"] = page.locator("#v-text").inner_text()
         page.keyboard.press("Escape")
         out["closed"] = page.get_by_role("dialog").count()
         out["focus_back"] = page.evaluate("document.activeElement.getAttribute('data-att-open')")
-        page.locator("[data-att-del]").first.click()
+        page.get_by_role("button", name="Remove shot.png").click()
+        out["asks_first"] = page.locator(".att-name").count()
+        page.locator("[data-att-del]").click()
         page.locator(".att").nth(1).wait_for(state="detached")
+        out["toast"] = page.locator(".toast.show").last.inner_text()
         out["after_remove"] = page.locator(".att-name").all_inner_texts()
         browser.close()
     return out
@@ -436,9 +443,10 @@ async def test_item_attachments_upload_view_navigate_and_remove(seeded: Seeded) 
     assert out["names"] == ["shot.png", "notes.txt"] and out["thumb_is_image"] == 1
     assert out["viewer_title"] == "shot.png" and out["counter"] == "1 of 2"
     assert out["zoom"] == "125%"
-    assert out["second"] == "notes.txt" and "No preview" in str(out["no_preview"])
+    assert out["second"] == "notes.txt" and out["text_preview"] == "hello"
     assert out["closed"] == 0 and out["focus_back"] == "0"
-    assert out["after_remove"] == ["notes.txt"]
+    assert out["asks_first"] == 2
+    assert out["after_remove"] == ["notes.txt"] and "Removed: shot.png" in str(out["toast"])
 
 
 def _search_and_palette(seeded: Seeded) -> dict[str, object]:
@@ -498,9 +506,9 @@ def _mobile_chrome(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         phone = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
-        phone.goto(f"{seeded.base_url}/upcoming")
+        phone.goto(f"{seeded.base_url}/tasks")
         phone.locator(".tabbar").wait_for()
-        out["tabs"] = phone.locator(".tabbar a span:not(.count)").all_inner_texts()
+        out["tabs"] = phone.locator(".tabbar a span:not(.count):not(.sr-only)").all_inner_texts()
         out["current"] = phone.locator(".tabbar a[aria-current=page]").inner_text().split("\n")[0]
         out["fab"] = phone.locator(".fab").is_visible()
         phone.locator(".fab").click()
@@ -530,8 +538,8 @@ async def test_phones_get_a_tab_bar_and_add_button_desktops_do_not(seeded: Seede
     with acting_as(Actor(prefix="nmk_t", label="tab-agent", scope="write")):
         await seeded.svc.add_item(title="Agent made this", is_task=True)
     out = await asyncio.to_thread(_in_browser_thread, lambda: _mobile_chrome(seeded))
-    assert out["tabs"] == ["Today", "Inbox", "Upcoming", "Search"]
-    assert out["current"] == "Upcoming" and out["fab"] is True and out["quick_add"] is True
+    assert out["tabs"] == ["Today", "Inbox", "Tasks", "Notes"]
+    assert out["current"] == "Tasks" and out["fab"] is True and out["quick_add"] is True
     assert out["menu_opens"] is True and out["menu_review_badge"] == "1"
     assert out["after_nav"] == "inbox"
     assert out["desktop_tabbar"] is False and out["desktop_fab"] is False
@@ -861,7 +869,7 @@ def _snooze(seeded: Seeded) -> dict[str, object]:
         page.locator("[data-bulk=snooze]").click()
         menu.wait_for()
         menu.get_by_role("menuitem", name="Tomorrow").click()
-        page.locator(".toast.show", has_text="Snoozed 1 task until").wait_for()
+        page.locator(".toast.show", has_text="Snoozed until").wait_for()
         out["toast"] = page.locator(".toast.show").inner_text()
         snoozed = page.request.get(f"{base}/api/v1/items/{ids[0]}", headers=hdr).json()["item"][
             "snoozed_until"
@@ -1070,7 +1078,7 @@ def _link_picker(seeded: Seeded) -> dict[str, object]:
         area.press_sequentially(" and [[Wallet copy deck")
         menu.wait_for()
         menu.locator("button").last.click()
-        page.locator(".toast.show", has_text="Created note").wait_for()
+        page.locator(".toast.show", has_text="Added to Notes").wait_for()
         out["with_created"] = area.input_value()
         titles = [
             i["title"]
@@ -1392,9 +1400,19 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
     with sync_api.sync_playwright() as pw:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+        hdr = {"X-Requested-With": "NotesMCP"}
+        # Local tasks count as mine once my name is set and a task carries it.
+        page.request.put(f"{base}/api/v1/settings/me", data={"name": "Sam Lee"}, headers=hdr)
+        tasks = page.request.get(f"{base}/api/v1/tasks/view", headers=hdr).json()["tasks"]
+        page.request.post(
+            f"{base}/api/v1/items/{tasks[0]['id']}/assignee",
+            data={"assignee": "sam lee"},
+            headers=hdr,
+        )
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
         out["all"] = page.locator(".task[data-id]").count()
+        expect(page.get_by_label("Assigned to me")).to_be_enabled()
         page.get_by_label("Assigned to me").check()
         out["mine"] = page.locator(".task[data-id]").count()
         page.get_by_label("Assigned to me").uncheck()
@@ -1405,7 +1423,7 @@ def _assigned_filter(seeded: Seeded) -> dict[str, object]:
 
 async def test_assigned_to_me_narrows_the_task_list(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _assigned_filter(seeded))
-    assert int(out["all"]) > int(out["mine"])  # type: ignore[call-overload]
+    assert int(out["all"]) > int(out["mine"]) >= 1  # type: ignore[call-overload]
     assert out["back"] == out["all"]
 
 
@@ -1417,8 +1435,12 @@ def _today_pinned(seeded: Seeded) -> dict[str, object]:
         browser = _launch(pw)
         page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
         page.goto(f"{base}/today")
-        page.locator("#pin .empty").wait_for()
-        out["empty"] = page.locator("#pin").inner_text()
+        page.locator("#act").wait_for()
+        page.wait_for_function(
+            "!document.getElementById('getstarted').hidden"
+            " || !!document.querySelector('#act .row, #act .empty')"
+        )
+        out["empty_hidden"] = page.locator("#pin-sec").is_hidden()
         made = page.request.post(
             f"{base}/api/v1/items", data={"title": "Kickoff notes"}, headers=hdr
         ).json()["id"]
@@ -1432,9 +1454,9 @@ def _today_pinned(seeded: Seeded) -> dict[str, object]:
     return out
 
 
-async def test_today_shows_pinned_notes_and_an_empty_hint(seeded: Seeded) -> None:
+async def test_today_shows_pinned_notes_and_hides_the_section_when_empty(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _today_pinned(seeded))
-    assert "Pin a note" in str(out["empty"])
+    assert out["empty_hidden"] is True
     assert out["href"] == f"/notes?note={out['id']}"
 
 
@@ -1666,11 +1688,11 @@ def _map_controls(seeded: Seeded) -> dict[str, object]:
             )
         page.goto(f"{base}/map")
         page.locator("svg[aria-label='Dependency map']").wait_for()
-        page.get_by_label("Project").select_option(label="Alpha")
+        page.get_by_label("Project", exact=True).select_option(label="Alpha")
         page.wait_for_timeout(200)
         svg = page.locator("svg[aria-label='Dependency map']").text_content() or ""
         out["alpha_only"] = "Alpha one" in svg and "Beta one" not in svg
-        page.get_by_label("Project").select_option(value="")
+        page.get_by_label("Project", exact=True).select_option(value="")
         page.get_by_role("button", name="List").click()
         page.locator("#view table.grid").wait_for()
         rows = page.locator("#view table.grid tbody tr").all_inner_texts()
@@ -1881,7 +1903,7 @@ def _archive_delete_ui(seeded: Seeded) -> dict[str, object]:
         page.locator("tbody tr", has_text="Purge me").wait_for(state="detached")
         out["purged"] = not exists("Purge me") and exists("Keep me")
         page.get_by_role("button", name="Empty archive…").click()
-        empty = page.get_by_role("dialog", name="Empty the archive?")
+        empty = page.get_by_role("dialog", name="Empty the archive")
         empty.wait_for()
         empty.get_by_label("Type EMPTY ARCHIVE to confirm").fill("empty archive")
         empty.get_by_role("button", name="Delete for good").click()
@@ -2178,7 +2200,10 @@ def _dialog_backdrop(seeded: Seeded) -> dict[str, object]:
 
 async def test_the_palette_is_a_centred_modal_with_a_dimmed_backdrop(seeded: Seeded) -> None:
     out = await asyncio.to_thread(_in_browser_thread, lambda: _dialog_backdrop(seeded))
-    assert str(out["backdrop"]).startswith("rgba(24, 22, 18") and out["scope"] == "Everything"
+    assert (
+        str(out["backdrop"]).startswith(("rgba(12, 11, 9", "rgba(0, 0, 0"))
+        and out["scope"] == "Everything"
+    )
     assert out["centred"] is True
 
 
@@ -2389,13 +2414,13 @@ def _filter_empty(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{seeded.base_url}/tasks")
         page.wait_for_selector(".task[data-id]")
         total = page.locator(".task[data-id]").count()
-        page.get_by_label("Filter tasks").fill("zzzqqq")
+        page.get_by_label("Search tasks").fill("zzzqqq")
         page.locator("#list .empty", has_text="Nothing matches").wait_for()
         out["text"] = page.locator("#list .empty").inner_text()
         page.get_by_role("button", name="Clear filters").click()
         page.wait_for_selector(".task[data-id]")
         out["restored"] = page.locator(".task[data-id]").count() == total
-        out["input_cleared"] = page.get_by_label("Filter tasks").input_value() == ""
+        out["input_cleared"] = page.get_by_label("Search tasks").input_value() == ""
         browser.close()
     return out
 
@@ -2434,7 +2459,7 @@ def _quick_add(seeded: Seeded) -> dict[str, object]:
         dialog.get_by_label("Title").fill("Call Sam fri #payments")
         dialog.locator("#ni-chips .chip", has_text="Tag").wait_for()
         dialog.get_by_role("button", name="Create").click()
-        page.locator(".toast.show", has_text="Created").wait_for()
+        page.locator(".toast.show", has_text="Added").wait_for()
         found = page.request.post(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]
@@ -2467,7 +2492,7 @@ def _today_capture(seeded: Seeded) -> dict[str, object]:
         page.goto(f"{base}/today")
         page.get_by_label("Quick capture").locator("input").fill("Pay rent tomorrow #home")
         page.keyboard.press("Enter")
-        page.locator(".toast.show", has_text="Captured").wait_for()
+        page.locator(".toast.show", has_text="Added: Pay rent").wait_for()
         items = page.request.post(
             f"{base}/api/v1/queries/find-items?limit=200", data={}, headers=hdr
         ).json()["items"]
@@ -2538,7 +2563,7 @@ def _saved_view_ui(seeded: Seeded) -> dict[str, object]:
             )
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
-        page.get_by_label("Filter tasks").fill("alpha")
+        page.get_by_label("Search tasks").fill("alpha")
         page.get_by_role("button", name="Save view", exact=True).first.click()
         dialog = page.get_by_role("dialog", name="Save this view")
         dialog.wait_for()
@@ -2556,12 +2581,17 @@ def _saved_view_ui(seeded: Seeded) -> dict[str, object]:
         out["dialog_stayed_open"] = dialog.is_visible()
         page.keyboard.press("Escape")
         dialog.wait_for(state="hidden")
-        page.get_by_label("Filter tasks").fill("")
+        # The search runs on the server.
+        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+            page.get_by_label("Search tasks").fill("")
         page.get_by_role("tab", name="All open").click()
+        page.wait_for_timeout(150)
         out["all_rows"] = page.locator(".task[data-id]").count()
-        page.get_by_role("tab", name="Alpha only").click()
+        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+            page.get_by_role("tab", name="Alpha only").click()
+        page.wait_for_timeout(150)
         out["view_rows"] = page.locator(".task[data-id]").count()
-        out["filter_restored"] = page.get_by_label("Filter tasks").input_value()
+        out["filter_restored"] = page.get_by_label("Search tasks").input_value()
         page.reload()
         page.get_by_role("tab", name="Alpha only").wait_for()
         out["persisted"] = True
@@ -2599,7 +2629,9 @@ def _display_popover(seeded: Seeded) -> dict[str, object]:
             )
         page.goto(f"{base}/tasks")
         page.wait_for_selector(".task[data-id]")
-        page.get_by_label("Filter tasks").fill("display")
+        # The search runs on the server.
+        with page.expect_response(lambda r: "/api/v1/tasks/view" in r.url):
+            page.get_by_label("Search tasks").fill("display")
         page.get_by_role("button", name="None", exact=True).click()
         pop = page.locator("#display-pop")
         out["closed_first"] = pop.is_hidden()

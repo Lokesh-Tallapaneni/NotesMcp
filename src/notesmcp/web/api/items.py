@@ -26,7 +26,7 @@ from notesmcp.operations.serialization import serialize_item, serialize_relation
 from notesmcp.security.scope import require_scope
 from notesmcp.services.changes import latest_changes
 from notesmcp.services.guards import require_aggregator
-from notesmcp.services.inbox import review_status
+from notesmcp.services.inbox import actor_kind, review_status
 from notesmcp.services.item_updates import parse_expected, update_item_fields, with_expected
 from notesmcp.services.items import item_authors, item_view
 from notesmcp.services.pagination import clip_limit
@@ -89,7 +89,10 @@ async def get_item(
     latest = (await latest_changes(svc, [str(view.item.id)])).get(str(view.item.id))
     if latest is not None:
         last_changed = LastChangeResponse(
-            actor=str(latest["actor_label"]), op=str(latest["op"]), at=str(latest["at"])
+            actor=str(latest["actor_label"]),
+            actor_kind=actor_kind(latest),
+            op=str(latest["op"]),
+            at=str(latest["at"]),
         )
     return ItemDetailResponse(
         last_changed=last_changed,
@@ -132,6 +135,8 @@ async def item_history(
                 review=review_status(r),
                 diff=json.loads(r["diff"]) if r["diff"] else None,
                 is_agent=bool(r.get("by_agent")),
+                actor_kind=actor_kind(r),
+                actor_label=str(r["actor_label"]),
             )
             for r in rows
         ],

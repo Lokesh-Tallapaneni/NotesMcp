@@ -33,6 +33,16 @@ async def register_time_functions(conn: aiosqlite.Connection) -> None:
     await conn.create_function("local_strftime", 3, _local_strftime, deterministic=True)
 
 
+def _unicode_lower(value: str | None) -> str | None:
+    """SQL ``ulower(text)``: lower-cased in every script (SQLite's ``lower`` is ASCII only)."""
+    return None if value is None else value.lower()
+
+
+async def register_text_functions(conn: aiosqlite.Connection) -> None:
+    """Make ``ulower`` available to queries on ``conn``."""
+    await conn.create_function("ulower", 1, _unicode_lower, deterministic=True)
+
+
 class AggregatesMixin:
     """Exact counts, tallies and group-by summaries computed in SQL."""
 
@@ -121,9 +131,11 @@ class AggregatesMixin:
             params.append(source)
         if not include_archived:
             wheres.append("i.archived = 0")
+        # Pinned: a wider index covering these columns would be scanned instead, twice as slow.
         sql = (
             "SELECT it.tag_id AS tag_id, COUNT(*) AS n FROM item_tags it "
-            f"JOIN items i ON i.id = it.item_id WHERE {' AND '.join(wheres)} GROUP BY it.tag_id"
+            "JOIN items i INDEXED BY idx_items_id_state ON i.id = it.item_id "
+            f"WHERE {' AND '.join(wheres)} GROUP BY it.tag_id"
         )
         async with conn.execute(sql, params) as cur:
             return {str(r["tag_id"]): int(r["n"]) async for r in cur}

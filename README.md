@@ -29,7 +29,7 @@ Settings load (later wins): defaults → `~/.config/notesmcp/config.toml` (or `%
 Common values:
 
 - `NOTESMCP_SQLITE_PATH` (default: platform user-data dir).
-- `NOTESMCP_TIMEZONE` (IANA name such as `Asia/Kolkata`; default `UTC`). The server's calendar day: what Today, overdue, due today, week starts and per-day counts mean, and what a date without an offset (`2026-11-20`, `tomorrow 9am`) refers to. Stored timestamps stay UTC or keep the offset a client sent. An unknown name stops startup; on Windows the `tzdata` package (a declared dependency) supplies the zone data. `GET /api/v1/nav/counts` reports it as `timezone`.
+- `NOTESMCP_TIMEZONE` (IANA name such as `Asia/Kolkata`; default: this computer's zone, or `UTC` when it cannot be found). The server's calendar day: what Today, overdue, due today, week starts and per-day counts mean, and what a date without an offset (`2026-11-20`, `tomorrow 9am`) refers to. Stored timestamps stay UTC or keep the offset a client sent. An unknown name stops startup; on Windows the `tzdata` package (a declared dependency) supplies the zone data. `GET /api/v1/nav/counts` reports it as `timezone`.
 - `NOTESMCP_DISPLAY_TIMEZONE` (default: `NOTESMCP_TIMEZONE` when that is set, otherwise auto-detect via `tzlocal`, falling back to UTC). Only formats dates in server-rendered pages; it does not change which day the server calls today.
 - `NOTESMCP_WEB_HOST` / `NOTESMCP_WEB_PORT` (defaults: `127.0.0.1` / `8765`).
 - `NOTESMCP_TRUSTED_PROXIES` / `NOTESMCP_COOKIE_SECURE` (`auto`, `on`, `off`): reverse-proxy settings, see `deploy/README.md`.

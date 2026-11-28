@@ -1,4 +1,4 @@
-# CLAUDE.md
+﻿# CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
@@ -48,7 +48,7 @@ Veloce framework app (`veloceframework`, FastAPI-style: `APIRouter`, `Depends`, 
 
 Source selection: `NOTESMCP_SOURCES` (comma list) wins; legacy `NOTESMCP_STORAGE_BACKEND` is mapped (`sqlite`/`postgres` → `local`, blob → concrete store) and setting both raises `ConfigError`. Config precedence: defaults → `config.toml` → `.env` → `NOTESMCP_*` env.
 
-Calendar days (today, overdue, due today, week starts, per-day counts, dates without an offset) are decided in `NOTESMCP_TIMEZONE` (default UTC) through `LocalDay` (`core/clock.py`; `agg.local_day` / `ItemService.local_day`, on the injectable clock). Don't compute days from `datetime.now(UTC)`: read models take `now = local_day.now()`, SQL gets UTC boundaries from `local_day.start_of(date)`, and `parse_when` / `require_when` need `day=`.
+Calendar days (today, overdue, due today, week starts, per-day counts, dates without an offset) are decided in `NOTESMCP_TIMEZONE` (default: this computer's zone, UTC when it cannot be found) through `LocalDay` (`core/clock.py`; `agg.local_day` / `ItemService.local_day`, on the injectable clock). Don't compute days from `datetime.now(UTC)`: read models take `now = local_day.now()`, SQL gets UTC boundaries from `local_day.start_of(date)`, and `parse_when` / `require_when` need `day=`.
 
 Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s and `WakeRegistry`).
 
@@ -58,7 +58,38 @@ Single process, single worker by design (SQLite WAL + in-process `asyncio.Lock`s
 
 `docs/` is gitignored (local design/review notes); `claudedocs/` is tracked.
 
-UI pages follow `claudedocs/typography.md` (Inter + JetBrains Mono, type-scale and ink tokens in `web/static/app.css`); use tokens, not literal fonts, sizes or colours.
+UI pages follow `claudedocs/typography.md` (Inter + JetBrains Mono); use tokens, not literal fonts, sizes or colours. The live design system is `web/static/ds.css` (used by `shell.html`); `app.css` is legacy and only loaded by `base.html` and the settings templates, so do not add tokens or rules there.
+
+## UI Rules (web and Android)
+
+These apply to every page and screen and to the Android app (`D:\dev\notesmcp-android`, which has the same rules in its own CLAUDE.md). Background and evidence: `claudedocs/design-intent.md`; the shared decisions: `claudedocs/ui-declutter-plan.md`. A change to one of these patterns lands on both surfaces in the same piece of work, or the plan records why not.
+
+- **Rows show only what differs from the default.** The source tag appears only with two or more enabled sources (`NM.srcTag`). A row shows at most two tags then "+n" (`NM.tagLine`); Today rows show none. Due or overdue text comes first and is never the part that gets truncated.
+- **Nothing empty is drawn as a section.** A section with no content is hidden; a page with nothing at all shows one empty state. No heading plus "Nothing here" sentence.
+- **Titles are plain text.** Use `NM.title()` for every item title in a row, list, palette or card, so `[text](url)` shows `text`. Never `NM.esc(title)` alone.
+- **Change history is sentences.** Use `NM.diff` (never field names, `__created__`, ISO timestamps or raw `old -> new`). New fields get a sentence in the formatter, with a test.
+- **Toasts name the action and the item** ("Completed: Pay rent", "Added to Inbox: Buy milk") and keep Undo. Do not write "1 item updated".
+- **One primary add per screen, and it never covers content.** The floating + is hidden where adding is not the main action (item, map, insights, sources, settings, welcome, agents, activity, archive); lists reserve space for it.
+- **Phone first screen:** the first list row starts in the top third; tabs stay on one line (scroll sideways, never wrap); no table header on phones.
+- **Phone navigation** is Today, Inbox, Tasks, Notes + Menu on both surfaces; Search is a header icon, Upcoming and Map live in Menu.
+- **Highlight must be visible.** Hover and selection tint at least 1.3:1 against the surface; the J/K cursor row has a visible bar; every `:hover` rule sits inside `@media (hover: hover)`.
+- **Targets and sizes:** at least 24x24 CSS px (48 dp on Android) including checkboxes, toggles and remove buttons (enlarge the hit area, not the drawn size); selects share one height token; motion uses `--t-*` tokens, never `transition: all`.
+- **Repeated events collapse.** More than three identical events in a row are one line ("6 items created", `NM.groupRepeats`); never group changes that can still be undone.
+- **Destructive actions confirm and name the count** ("delete 5 items for good?"). A permanent delete is never one tap.
+- **A lasting status is a slim one-line chip** (offline, syncing), not a full-width block, and it must not push the page title.
+- **Read-only settings look like information**, never like a selectable control.
+- **Toasts:** web toasts stack up to three because each Undo targets its own item; Android shows one at a time, so the + button must never sit over a toast.
+- **Long content never widens the page.** Rendered markdown uses the shared `.md` class; titles in table cells wrap; `select.field` is capped at 320 px (a percentage does not cap a select).
+- **Projects are named by path** ("Data › API") in every picker (`NM.projectOptions`), since sibling names repeat.
+- **Fonts are self-hosted.** No template or page policy names a third-party font host (`tests/web/test_self_hosted_fonts.py`).
+- **Archiving a project asks first and restore offers Undo; two active sibling projects never share a name** (the server answers 409; `tests/web/test_project_names_and_restore.py`).
+- **Every write route rejects a wrong JSON type with a 4xx, never a 500** (`tests/web/test_every_write_route_validates.py` walks the OpenAPI schema; a new route is covered automatically).
+- **The Tree reads `/api/v1/tree` one level at a time, never the whole graph** (`tests/web/test_render_budgets.py`); **Tasks search runs on the server** with `tasks/view?q=` (`tests/services/test_tasks_search.py`).
+- **A search, filter or reload never moves the page.** A list change that replaces a screenful swaps in one pass (no fading rows left beside the new ones, NM.ROW_ANIM_MAX), the old list dims in place while the server answers, notices that depend on the data (such as a cut-off note) sit below the list, never above it, and a phone header keeps its actions on their own row so the length of a count line cannot wrap them (	ests/e2e/test_rows_by_id.py, 	ests/web/test_interaction_rules.py, 	ests/web/test_render_budgets.py).
+- **Pictures in notes show on both surfaces, and only this server touches other sites.** A web image in a note loads through `/api/v1/media?url=` (public addresses only, redirects re-checked, PNG/JPEG/GIF/WebP by magic bytes, 5 MB; `NOTESMCP_REMOTE_IMAGES=0` turns it off) and `attachment:<id>` embeds or links an attachment; the browser and the phone never contact a third party, and a picture that cannot load becomes a link. Never fetch a user-supplied URL without that guard (`tests/services/test_remote_media.py`, `tests/web/test_media_route.py`, `tests/web/test_markdown.py`; Android `MarkdownImagesTest`).
+- **Same event, same words on both surfaces.** When you add or change user-visible wording, change the web helper and the Android string in the same piece of work.
+
+These are enforced by `tests/web/test_interaction_rules.py`, `tests/web/test_shell_declutter.py`, `tests/web/test_markdown.py` and `tests/web/test_ds_helpers.py` (Node harness); extend those tests when adding a rule, do not just edit this list.
 
 ## Implementation Approach
 

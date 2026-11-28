@@ -2,7 +2,7 @@
 {% block content %}
 <header class="page-head">
   <div>
-    <div class="eyebrow"><a class="link" href="/projects">Projects</a></div>
+    <nav class="eyebrow" id="crumbs" aria-label="Project path"><a class="link" href="/projects">Projects</a></nav>
     <h1 class="page-title" id="title">Project</h1>
     <p class="page-sub" id="sub">Loading…</p>
   </div>
@@ -29,12 +29,12 @@
     </section>
     <section class="section" aria-labelledby="h-tasks">
       <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-tasks">Open tasks</h2><span class="meta" id="tasks-n"></span></div>
-      <div id="tasks"></div>
-      <form id="add-task" style="display:flex;gap:8px;margin-top:8px" aria-label="Add a task to this project">
+      <form id="add-task" style="display:flex;gap:8px;margin:8px 0" aria-label="Add a task to this project">
         <input class="field" id="add-task-input" style="flex:1" placeholder="+ Add task  (Call Sam fri #payments)" autocomplete="off" aria-label="Add task to this project">
         <button type="submit" class="btn">Add</button>
       </form>
       <p class="due-over" id="add-task-err" role="alert"></p>
+      <div id="tasks"></div>
     </section>
     <section class="section" aria-labelledby="h-updates">
       <div class="section-head"><h2 class="h2" id="h-updates">Updates</h2></div>
@@ -42,15 +42,19 @@
     </section>
   </div>
   <aside>
-    <section aria-labelledby="h-block">
+    <section aria-labelledby="h-sub" id="sub-sec" hidden>
+      <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-sub">Sub-projects</h2><span class="meta" id="sub-n"></span></div>
+      <div id="subprojects"></div>
+    </section>
+    <section aria-labelledby="h-block" id="blocking-sec" hidden>
       <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-block">Blocking the most</h2></div>
       <div id="blocking"></div>
     </section>
-    <section class="section" aria-labelledby="h-next">
+    <section class="section" aria-labelledby="h-next" id="next-sec" hidden>
       <div class="section-head"><h2 class="h2" id="h-next">Next due</h2></div>
       <div id="next"></div>
     </section>
-    <section class="section" aria-labelledby="h-notes">
+    <section class="section" aria-labelledby="h-notes" id="notes-sec" hidden>
       <div class="section-head"><h2 class="h2" id="h-notes">Notes</h2></div>
       <div id="notes"></div>
     </section>

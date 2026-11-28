@@ -22,7 +22,10 @@ from notesmcp.core.models import (
     first_line,
     is_local,
     normalize_tag_name,
+    normalize_tag_names,
+    require_unique_sibling_name,
     validate_body,
+    validate_project_name,
     validate_title,
 )
 from notesmcp.core.ports import BackendInfo, RemoteAdapter, StorageAdapter
@@ -106,8 +109,8 @@ class ItemService:
             raise ValidationError(field="snoozed_until", reason="must be in the future")
 
         tag_ids_list: list[TagId] = []
-        for t in tags:
-            tag = await self._adapter.get_or_create_tag(normalize_tag_name(t))
+        for t in normalize_tag_names(tags):
+            tag = await self._adapter.get_or_create_tag(t)
             tag_ids_list.append(tag.id)
         tag_ids = frozenset(tag_ids_list)
 
@@ -246,8 +249,8 @@ class ItemService:
     async def add_tags(self, item_id: ItemId, names: Iterable[str]) -> Item:
         current = await self._adapter.get_item(item_id)
         new_ids_list: list[TagId] = []
-        for n in names:
-            tag = await self._adapter.get_or_create_tag(normalize_tag_name(n))
+        for n in normalize_tag_names(names):
+            tag = await self._adapter.get_or_create_tag(n)
             new_ids_list.append(tag.id)
         new_ids = frozenset(new_ids_list)
         updated = replace(current, tag_ids=current.tag_ids | new_ids, updated_at=self._clock())
@@ -269,11 +272,26 @@ class ItemService:
         await self._adapter.remove_dependency(blocker=blocker_id, blocked=blocked_id)
 
     # projects -----------------------------------------------------------
+    async def _require_free_name(
+        self, name: str, parent_id: ProjectId | None, *, exclude_id: ProjectId | None = None
+    ) -> None:
+        """Two active projects under one parent never share a name (ConflictError, 409)."""
+        siblings = [
+            {"id": p.id, "name": p.name, "parent_id": p.parent_id, "archived": p.archived}
+            for p in await self._adapter.list_projects(include_archived=False)
+        ]
+        require_unique_sibling_name(
+            name,
+            str(parent_id) if parent_id is not None else None,
+            siblings,
+            exclude_id=str(exclude_id) if exclude_id is not None else None,
+        )
+
     async def create_project(self, name: str, parent_id: ProjectId | None = None) -> Project:
-        if not name.strip():
-            raise ValidationError(field="name", reason="must not be empty")
+        name = validate_project_name(name)
         if parent_id is not None:
             await self._adapter.get_project(parent_id)
+        await self._require_free_name(name, parent_id)
         now = self._clock()
         project = Project(
             id=new_project_id(),
@@ -287,9 +305,9 @@ class ItemService:
         return project
 
     async def rename_project(self, project_id: ProjectId, name: str) -> Project:
-        if not name.strip():
-            raise ValidationError(field="name", reason="must not be empty")
+        name = validate_project_name(name)
         current = await self._adapter.get_project(project_id)
+        await self._require_free_name(name, current.parent_id, exclude_id=project_id)
         updated = replace(current, name=name.strip(), updated_at=self._clock())
         await self._adapter.update_project(updated)
         return updated
@@ -298,6 +316,8 @@ class ItemService:
         current = await self._adapter.get_project(project_id)
         if new_parent_id is not None:
             await self._adapter.get_project(new_parent_id)
+        if not current.archived:
+            await self._require_free_name(current.name, new_parent_id, exclude_id=project_id)
         updated = replace(current, parent_id=new_parent_id, updated_at=self._clock())
         await self._adapter.update_project(updated)
         return updated

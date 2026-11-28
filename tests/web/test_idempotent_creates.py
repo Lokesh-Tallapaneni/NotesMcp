@@ -44,8 +44,16 @@ def test_project_create_retry_returns_the_first_project(client: TestClient) -> N
 
 def test_project_create_without_a_key_still_creates_each_time(client: TestClient) -> None:  # noqa: F811
     _post(client, "/api/v1/projects/create", {"name": "Q3"})
-    _post(client, "/api/v1/projects/create", {"name": "Q3"})
+    _post(client, "/api/v1/projects/create", {"name": "Q4"})
     assert _project_count(client) == 2
+
+
+def test_a_repeat_without_a_key_is_refused_as_a_same_name_sibling(client: TestClient) -> None:  # noqa: F811
+    _post(client, "/api/v1/projects/create", {"name": "Q3"})
+    r = client.post(
+        "/api/v1/projects/create", json={"name": "Q3"}, headers={"X-Requested-With": "NotesMCP"}
+    )
+    assert r.status_code == 409 and _project_count(client) == 1
 
 
 def test_project_key_reused_for_another_name_is_409(client: TestClient) -> None:  # noqa: F811

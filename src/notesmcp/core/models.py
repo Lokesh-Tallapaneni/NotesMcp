@@ -1,22 +1,42 @@
 """Frozen domain value objects and query parameter container."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Final, Literal
 
-from notesmcp.core.errors import ValidationError
+from notesmcp.core.errors import ConflictError, ValidationError
 from notesmcp.core.ids import ItemId, ProjectId, TagId
 
 MAX_TITLE_LEN: Final[int] = 200
+# Tag names and how many one write may add: a tag is a short label, and each one is a row and a
+# search-index rewrite.
+MAX_TAG_LEN: Final[int] = 100
+MAX_TAGS_PER_CALL: Final[int] = 50
 # Item body length ceiling — bounds a single POST /api/v1/items or set_body call
 # so an unbounded string can't be pushed into a SQLite TEXT field. 256 KiB
 # is generous (fits a longer note, pasted stack trace, or a small screenshot
 # data-URI); ceiling exists to close the "one POST per MAX_CONTENT_LENGTH"
 # amplification path. Callers wanting to store more should attach a file.
 MAX_BODY_LEN: Final[int] = 256 * 1024
+
+
+def require_text(value: object, field: str) -> str:
+    """``value`` when it is a string, else a ``ValidationError`` naming ``field``.
+
+    The web framework passes a JSON number or list straight through to a parameter typed ``str``,
+    so the validators below check the type themselves: a wrong type is a 422, never a crash.
+    """
+    if not isinstance(value, str):
+        raise ValidationError(field=field, reason=f"must be text, not {type(value).__name__}")
+    return value
+
+
+def optional_text(value: object, field: str) -> str | None:
+    """``require_text`` that lets None through (an optional text field)."""
+    return None if value is None else require_text(value, field)
 
 
 def validate_body(body: str | None) -> str:
@@ -29,7 +49,7 @@ def validate_body(body: str | None) -> str:
     """
     if body is None:
         return ""
-    size = len(body.encode("utf-8"))
+    size = len(require_text(body, "body").encode("utf-8"))
     if size > MAX_BODY_LEN:
         raise ValidationError(
             field="body",
@@ -60,6 +80,8 @@ class Item:
     parent_id: ItemId | None = None
     # Stand-in for a referenced upstream item that has not synced yet.
     is_placeholder: bool = False
+    # Free text on local items; on synced items the source's assignee name (read-only here).
+    assignee: str | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -83,11 +105,21 @@ class Tag:
 
 
 def normalize_tag_name(name: str) -> str:
-    """Lowercase, trim, and hyphenate a tag name; raise ValidationError if empty."""
-    cleaned = name.strip().lower().replace(" ", "-")
+    """Lowercase, trim, and hyphenate a tag name; raise ValidationError if empty or too long."""
+    cleaned = require_text(name, "tags").strip().lower().replace(" ", "-")
     if not cleaned:
         raise ValidationError(field="tags", reason="tag name must not be empty")
+    if len(cleaned) > MAX_TAG_LEN:
+        raise ValidationError(field="tags", reason=f"tag name must be <= {MAX_TAG_LEN} chars")
     return cleaned
+
+
+def normalize_tag_names(names: Iterable[str]) -> list[str]:
+    """``normalize_tag_name`` for each of at most ``MAX_TAGS_PER_CALL`` names, order kept."""
+    listed = list(names)
+    if len(listed) > MAX_TAGS_PER_CALL:
+        raise ValidationError(field="tags", reason=f"at most {MAX_TAGS_PER_CALL} tags per call")
+    return [normalize_tag_name(n) for n in listed]
 
 
 def first_line(body: str) -> str:
@@ -99,9 +131,54 @@ def first_line(body: str) -> str:
     return ""
 
 
+def validate_project_name(name: str) -> str:
+    """Strip, non-empty-check, and length-cap a project name (same limit as an item title)."""
+    stripped = require_text(name, "name").strip()
+    if not stripped:
+        raise ValidationError(field="name", reason="must not be empty")
+    if len(stripped) > MAX_TITLE_LEN:
+        raise ValidationError(field="name", reason=f"must be <= {MAX_TITLE_LEN} chars")
+    return stripped
+
+
+MAX_ASSIGNEE_LEN: Final = 100
+
+
+def validate_assignee(value: object, field: str = "assignee") -> str | None:
+    """Trim a free-text assignee or name; empty means none; at most 100 characters."""
+    if value is None:
+        return None
+    text = require_text(value, field).strip()
+    if len(text) > MAX_ASSIGNEE_LEN:
+        raise ValidationError(field=field, reason=f"must be <= {MAX_ASSIGNEE_LEN} chars")
+    return text or None
+
+
+def require_unique_sibling_name(
+    name: str,
+    parent_id: str | None,
+    projects: Iterable[Mapping[str, Any]],
+    *,
+    exclude_id: str | None = None,
+) -> None:
+    """Refuse a name an active sibling already has (trimmed, case-insensitive).
+
+    ``projects`` are mappings with ``id``, ``name``, ``parent_id`` and ``archived``; archived
+    projects and the project itself (``exclude_id``) never block.
+    """
+    wanted = name.strip().casefold()
+    for p in projects:
+        if p["archived"] or str(p["id"]) == exclude_id:
+            continue
+        if (str(p["parent_id"]) if p["parent_id"] else None) != parent_id:
+            continue
+        if str(p["name"]).strip().casefold() == wanted:
+            raise ConflictError(f"A project named {str(p['name']).strip()} already exists here")
+
+
 def validate_title(title: str) -> str:
     """Strip, non-empty-check, and length-cap a title; raise ValidationError on failure."""
-    stripped = title.strip()
+    stripped = require_text(title, "title").strip()
     if not stripped:
         raise ValidationError(field="title", reason="must not be empty")
     if len(stripped) > MAX_TITLE_LEN:
@@ -205,6 +282,7 @@ _FILTER_FIELDS = (
     "tags",
     "blocked",
     "assignee",
+    "mine_name",
     "item_type",
     "state",
     "overdue_before",
@@ -238,11 +316,16 @@ class ItemQuery:
     updated_before: datetime | None = None
     created_after: datetime | None = None
     has_due: bool | None = None
+    # Only archived items (the Archive page), filtered in SQL.
+    archived_only: bool = False
     # Search-language filters (named, not id-based); only the unified cache evaluates them.
     project_name: str | None = None
     tags: tuple[str, ...] = ()
     blocked: bool = False
     assignee: str | None = None
+    # "Assigned to me": synced items the source marks as mine, or local items with this assignee
+    # (compared trimmed and case-insensitively). "" matches only the synced ones.
+    mine_name: str | None = None
     item_type: str | None = None
     state: str | None = None
     overdue_before: datetime | None = None
@@ -291,10 +374,12 @@ class ItemQuery:
             "updated_before": self.updated_before,
             "created_after": self.created_after,
             "has_due": self.has_due,
+            "archived_only": self.archived_only,
             "project_name": self.project_name,
             "tags": self.tags,
             "blocked": self.blocked,
             "assignee": self.assignee,
+            "mine_name": self.mine_name,
             "item_type": self.item_type,
             "state": self.state,
             "overdue_before": self.overdue_before,

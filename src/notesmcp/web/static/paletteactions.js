@@ -26,7 +26,12 @@
     if (!isNote) out.push(done ? ["undone", "Reopen", ""] : ["done", "Complete", ""]);
     if (!isNote) out.push(["snooze", "Snooze…", ""]);
     out.push(["move", "Move to project…", ""]);
+    if (ctx.ids.length === 1) {
+      out.push(["parent", "Put under another item…", ""]);
+      if (!isNote) out.push(["blocker", "Waits on another item…", ""]);
+    }
     if (!isNote) out.push(["due", "Set due date…", ""]);
+    if (!isNote) out.push(["assign", "Assign to…", ""]);
     out.push(["tag", "Add tag…", ""]);
     out.push(["pin", one && one.pinned ? "Unpin" : "Pin", ""]);
     out.push(["archive", "Archive", ""]);
@@ -45,13 +50,20 @@
 
   function reload() { document.dispatchEvent(new CustomEvent("nm:changed")); NM.refreshNav(); }
   function each(ids, call) { return NM.eachLimited(ids, call); }
+  /* Items matching what is typed, as palette choices; the item itself is never offered. */
+  function itemChoices(typed, self, first) {
+    return NM.api("/api/v1/palette?q=" + encodeURIComponent(typed.trim())).then(function (d) {
+      var found = (d.items || []).filter(function (x) { return (x.kind === "item" || x.kind === "note") && x.id && x.id !== self; });
+      return (first || []).concat(found.slice(0, 12).map(function (x) { return { label: NM.plainTitle(x.label), sub: "", value: { id: x.id, title: NM.plainTitle(x.label) } }; }));
+    });
+  }
 
   /* ui: { close(), mode(spec) }. A mode is { placeholder, choices(typed) -> Promise<[{label, sub, value}]>, apply(value) }. */
   pa.run = function (id, ctx, ui) {
     var ids = ctx.ids, plural = function (n) { return n + (n === 1 ? " item" : " items"); };
     if (id === "done" || id === "undone" || id === "archive") {
       ui.close();
-      return NM.itemActions.run(id, ids).then(function (res) { NM.itemActions.report(res, reload, { retry: function () { pa.run(id, ctx, ui); } }); reload(); });
+      return NM.itemActions.run(id, ids).then(function (res) { NM.itemActions.report(res, reload, { title: ctx.title, retry: function () { pa.run(id, ctx, ui); } }); reload(); });
     }
     if (id === "link") {
       ui.close();
@@ -72,7 +84,7 @@
       ui.close();
       return NM.pickSnooze(document.body).then(function (c) {
         if (!c) return;
-        return NM.itemActions.snooze(ids, c.until).then(function (res) { NM.itemActions.reportSnooze(res, c.until, reload, ids.length > 1); reload(); });
+        return NM.itemActions.snooze(ids, c.until).then(function (res) { NM.itemActions.reportSnooze(res, c.until, reload, ids.length > 1, null, ctx.title); reload(); });
       });
     }
     if (id === "move") {
@@ -81,18 +93,85 @@
         choices: function (typed) {
           var q = typed.trim().toLowerCase();
           return NM.api("/api/v1/projects/list", { body: { include_archived: false, limit: 200 } }).then(function (r) {
-            return r.projects.filter(function (p) { return !q || p.name.toLowerCase().indexOf(q) !== -1; }).map(function (p) { return { label: p.name, sub: "", value: p.id }; });
+            return NM.projectTree(r.projects).filter(function (e) { return !q || e.path.toLowerCase().indexOf(q) !== -1; }).map(function (e) { return { label: e.path, sub: "", value: { id: e.project.id, path: e.path } }; });
           });
         },
-        apply: function (projectId) {
+        apply: function (target) {
+          var projectId = target.id;
           ui.close();
           var before = {};
           return each(ids, function (itemId) { return NM.api("/api/v1/items/" + itemId).then(function (d) { before[itemId] = d.item.project_id || null; return d; }); }).then(function () {
             return each(ids, function (itemId) { return NM.api("/api/v1/items/" + itemId, { method: "PATCH", body: { project_id: projectId } }); });
           }).then(function (res) {
             if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
-            NM.toast("Moved " + plural(res.ok.length), function () {
+            NM.toast(res.ok.length === 1 && ctx.title ? "Moved to " + target.path + ": " + NM.plainTitle(ctx.title) : "Moved " + plural(res.ok.length) + " to " + target.path, function () {
               return each(res.ok, function (itemId) { return NM.api("/api/v1/items/" + itemId, { method: "PATCH", body: before[itemId] ? { project_id: before[itemId] } : { clear_project: true } }); }).then(reload);
+            });
+            reload();
+          });
+        },
+      });
+      return Promise.resolve();
+    }
+    if (id === "parent") {
+      var self = ids[0];
+      ui.mode({
+        placeholder: "Put under which item? Type to search",
+        choices: function (typed) { return itemChoices(typed, self, typed.trim() ? [] : [{ label: "No parent", sub: "Take it out from under its parent", value: { id: "", title: "" } }]); },
+        apply: function (to) {
+          ui.close();
+          return NM.api("/api/v1/items/" + self).then(function (d) {
+            var before = d.item.parent_id || "", title = NM.plainTitle(d.item.title);
+            return NM.api("/api/v1/items/" + self, { method: "PATCH", body: { parent_id: to.id } }).then(function () {
+              NM.toast(to.id ? "Put under " + to.title + ": " + title : "No longer under another item: " + title, function () {
+                return NM.api("/api/v1/items/" + self, { method: "PATCH", body: { parent_id: before } }).then(reload);
+              });
+              reload();
+            });
+          }).catch(function (err) { NM.reportError(err, null); });
+        },
+      });
+      return Promise.resolve();
+    }
+    if (id === "blocker") {
+      var blocked = ids[0];
+      ui.mode({
+        placeholder: "Waits on which item? Type to search",
+        choices: function (typed) { return itemChoices(typed, blocked); },
+        apply: function (blocker) {
+          ui.close();
+          return NM.api("/api/v1/dependencies/add", { body: { blocker_id: blocker.id, blocked_id: blocked } }).then(function () {
+            NM.toast(NM.plainTitle(ctx.title || "This item") + " now waits on " + blocker.title, function () {
+              return NM.api("/api/v1/dependencies/remove", { body: { blocker_id: blocker.id, blocked_id: blocked } }).then(reload);
+            });
+            reload();
+          }).catch(function (err) { NM.reportError(err, null); });
+        },
+      });
+      return Promise.resolve();
+    }
+    if (id === "assign") {
+      // Any name works for a local task; names used lately come first, "Nobody" clears it.
+      ui.mode({
+        placeholder: "Assign to whom? Type a name",
+        choices: function (typed) {
+          var t = typed.trim();
+          return NM.api("/api/v1/queries/assignees").then(function (r) {
+            var names = r.assignees.filter(function (n) { return !t || n.toLowerCase().indexOf(t.toLowerCase()) !== -1; });
+            var out = t && !names.some(function (n) { return n.toLowerCase() === t.toLowerCase(); }) ? [{ label: t, sub: "New name", value: t }] : [];
+            return out.concat(names.map(function (n) { return { label: n, sub: "", value: n }; })).concat([{ label: "Nobody", sub: "Clears it", value: "" }]);
+          });
+        },
+        apply: function (name) {
+          ui.close();
+          var before = {};
+          return each(ids, function (itemId) { return NM.api("/api/v1/items/" + itemId).then(function (d) { before[itemId] = d.item.assignee || null; }); }).then(function () {
+            return each(ids, function (itemId) { return NM.api("/api/v1/items/" + itemId + "/assignee", { body: { assignee: name || null } }); });
+          }).then(function (res) {
+            if (!res.ok.length) { if (res.failed.length) NM.reportError(res.failed[0].error, null); return; }
+            var what = res.ok.length === 1 && ctx.title ? NM.plainTitle(ctx.title) : plural(res.ok.length);
+            NM.toast((name ? "Assigned to " + name + ": " : "Unassigned: ") + what + (res.failed.length ? "; " + res.failed.length + " failed (" + res.failed[0].error.message + ")" : ""), function () {
+              return each(res.ok, function (itemId) { return NM.api("/api/v1/items/" + itemId + "/assignee", { body: { assignee: before[itemId] } }); }).then(reload);
             });
             reload();
           });

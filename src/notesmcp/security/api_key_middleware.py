@@ -325,7 +325,10 @@ def build_api_key_gate(cache: UnifiedCache) -> Gate:
 
 
 async def rate_limit_key(request: Request) -> str | None:
-    """Name the rate-limit bucket: verified API key, else signed-in session, else client.
+    """Name the rate-limit bucket: verified API key, else signed-in session, else the client.
+
+    The client bucket is split in two: requests the browser marks as coming from this app's own
+    pages (``Sec-Fetch-Site: same-origin``) and everything else.
 
     The key prefix is read from what the gate stamped after a successful ``verify()``, so an
     unverified token never names a bucket. A session bucket is named by a digest of a cookie that
@@ -344,7 +347,14 @@ async def rate_limit_key(request: Request) -> str | None:
     if session_id:
         return session_id
     address = client_address(request)
-    return f"ip:{address}" if address else None
+    if not address:
+        return None
+    # A browser marks requests from this app's own pages (scripts cannot be made to send it from a
+    # page on another site), so a tab here and a script on the same computer get separate buckets.
+    # A script that sends the header on purpose only moves itself to the other, equal-sized bucket.
+    if request.headers.get("sec-fetch-site") == "same-origin":
+        return f"page:{address}"
+    return f"ip:{address}"
 
 
 async def _session_bucket(request: Request) -> str | None:

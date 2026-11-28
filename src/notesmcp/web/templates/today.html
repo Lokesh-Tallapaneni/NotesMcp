@@ -21,11 +21,11 @@
   </ol>
 </section>
 
-<div class="cols" id="today-cols">
+<div class="cols awaiting" id="today-cols">
   <div>
     <section aria-labelledby="h-act">
       <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-act">Act now</h2><span style="display:flex;gap:12px;align-items:center"><span class="meta" id="act-n"></span><button type="button" class="btn quiet" id="close-day">Close the day</button></span></div>
-      <div id="act" style="min-height:220px"><div class="skeleton" style="margin:16px 0;width:70%"></div></div>
+      <div id="act" style="min-height:220px;display:flow-root"><div class="skeleton" style="margin:16px 0;width:70%"></div></div>
     </section>
 
     <section class="section" aria-labelledby="h-planned" id="planned-sec" hidden>
@@ -37,19 +37,16 @@
       <div id="evening"></div>
     </section>
 
-    <section class="section" aria-labelledby="h-hold">
+    <section class="section" aria-labelledby="h-hold" id="hold-sec" hidden>
       <div class="section-head"><h2 class="h2" id="h-hold">What's holding things up</h2><a class="link meta" href="/map">Open map</a></div>
       <div id="hold"></div>
     </section>
 
-    <section class="section" aria-labelledby="h-week">
-      <div class="section-head"><h2 class="h2" id="h-week">Rest of this week</h2><a class="link meta" href="/console?scope=upcoming">See calendar</a></div>
-      <div id="week" style="min-height:96px"></div>
-    </section>
+    <p class="see-upcoming"><a class="link" href="/upcoming" id="see-upcoming">See upcoming</a></p>
 
     <details class="fold" id="more-today" style="margin-top:24px">
     <summary class="h2" style="cursor:pointer">Projects and the 14-day chart</summary>
-    <section class="section" aria-labelledby="h-proj">
+    <section class="section" aria-labelledby="h-proj" id="proj-sec">
       <div class="section-head"><h2 class="h2" id="h-proj">Open work by project</h2><span class="meta" id="proj-n"></span></div>
       <div id="proj" style="overflow-x:auto;min-height:150px"></div>
       <p class="meta" style="margin-top:8px">Progress = done ÷ (done + open) in each project.</p>
@@ -68,15 +65,15 @@
       <div class="section-head" style="margin-top:0"><h2 class="h2" id="h-this">This week</h2></div>
       <div class="stat-grid" id="stats" style="min-height:130px"></div>
     </section>
-    <section class="section" aria-labelledby="h-recent">
+    <section class="section" aria-labelledby="h-recent" id="recent-sec" hidden>
       <div class="section-head"><h2 class="h2" id="h-recent">Recent changes</h2><a class="link meta" href="/activity">All</a></div>
-      <div id="recent" style="min-height:150px"></div>
+      <div id="recent"></div>
     </section>
-    <section class="section" aria-labelledby="h-snz">
+    <section class="section" aria-labelledby="h-snz" id="snz-sec" hidden>
       <div class="section-head"><h2 class="h2" id="h-snz">Back from snooze</h2></div>
       <div id="snz"></div>
     </section>
-    <section class="section" aria-labelledby="h-pin">
+    <section class="section" aria-labelledby="h-pin" id="pin-sec" hidden>
       <div class="section-head"><h2 class="h2" id="h-pin">Pinned notes</h2><a class="link meta" href="/notes">Notes</a></div>
       <div id="pin"></div>
     </section>
