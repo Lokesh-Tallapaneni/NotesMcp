@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+from jinja2 import TemplateError
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Gauge, generate_latest
 from veloce import (
     CSPMiddleware,
@@ -189,6 +190,23 @@ def _server_zone(app: Veloce) -> str:
     """The zone whose "today" it is, rendered into the shell so a page need not ask for it."""
     svc = app.state.get("service")
     return svc.local_day.zone_name if isinstance(svc, AggregatorService) else "UTC"
+
+
+def warm_templates(templates: Jinja2Templates) -> int:
+    """Compile every template once, so the first request for a page does not read it from disk.
+
+    Jinja loads a template lazily; the first render after a restart used to hold the event loop for
+    about 100 ms while the file was read (the loop watchdog logged it). A template that does not
+    compile is logged here and skipped; the page that uses it reports the real error when opened.
+    """
+    compiled = 0
+    for name in templates.env.list_templates(extensions=["html"]):
+        try:
+            templates.get_template(name)
+            compiled += 1
+        except TemplateError:
+            logger.exception("template did not compile", extra={"template": name})
+    return compiled
 
 
 class _AppStateTemplates(Jinja2Templates):
@@ -539,6 +557,9 @@ def create_app(
 
     @asynccontextmanager
     async def _lifespan(app: Veloce):  # type: ignore[no-untyped-def]
+        templates = app.state.get("templates")
+        if templates is not None:
+            await asyncio.to_thread(warm_templates, templates)
         try:
             yield
         finally:

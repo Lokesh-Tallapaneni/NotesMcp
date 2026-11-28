@@ -1663,6 +1663,131 @@
     wirePalette();
   }
 
+  /* --- motion (claudedocs/motion-audit.md): tokens live in CSS; this file only decides when ---------- */
+  NM.reduceMotion = function () {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  };
+
+  /* A tab strip or segmented control gets one persistent element that slides to the chosen button:
+     an underline for ".tabs", a thumb for ".seg". The strip may be rebuilt with innerHTML (Tasks does),
+     so the last geometry is kept on the host and a new element starts from it. Only transform moves
+     (the thumb also eases its width, out of flow, so nothing around it reflows). */
+  NM.ink = (function () {
+    function geometry(host, on) {
+      var seg = host.classList.contains("seg");
+      return seg
+        ? { x: on.offsetLeft, y: on.offsetTop, w: on.offsetWidth, h: on.offsetHeight }
+        : { x: on.offsetLeft + 8, y: on.offsetTop + on.offsetHeight - 1, w: Math.max(on.offsetWidth - 16, 1), h: 2 };
+    }
+    function apply(el, seg, g) {
+      el.style.transform = "translate(" + g.x + "px," + g.y + "px)" + (seg ? "" : " scaleX(" + g.w + ")");
+      if (seg) { el.style.width = g.w + "px"; el.style.height = g.h + "px"; }
+    }
+    function place(host, instant) {
+      var seg = host.classList.contains("seg");
+      var cls = seg ? "seg-thumb" : "tab-ink";
+      var on = host.querySelector(seg ? '[aria-pressed="true"]' : '[aria-selected="true"]');
+      var el = host.querySelector(":scope > ." + cls);
+      if (!on || !on.offsetWidth) { if (el) el.remove(); host.classList.remove("has-ink"); host.__ink = null; return; }
+      var target = geometry(host, on), prev = host.__ink;
+      if (!el) {
+        el = document.createElement("span");
+        el.className = cls;
+        el.setAttribute("aria-hidden", "true");
+        host.insertBefore(el, host.firstChild);
+        el.style.transition = "none";
+        apply(el, seg, prev || target);
+        host.classList.add("has-ink");
+        void el.offsetWidth;
+      }
+      var animate = !instant && prev && !NM.reduceMotion();
+      el.style.transition = animate ? "" : "none";
+      apply(el, seg, target);
+      host.__ink = target;
+    }
+    function sync(root, instant) {
+      var hosts = [];
+      if (root.matches && root.matches(".tabs.ink, .seg")) hosts.push(root);
+      Array.prototype.push.apply(hosts, root.querySelectorAll(".tabs.ink, .seg"));
+      hosts.forEach(function (h) { place(h, instant); });
+    }
+    var queued = new Set();
+    function later(host) {
+      if (!queued.size) requestAnimationFrame(function () { queued.forEach(function (h) { place(h, false); }); queued.clear(); });
+      queued.add(host);
+    }
+    document.addEventListener("DOMContentLoaded", function () {
+      sync(document, true);
+      new MutationObserver(function (records) {
+        records.forEach(function (r) {
+          var host = r.target.closest && r.target.closest(".tabs.ink, .seg");
+          if (host) later(host);
+        });
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["aria-selected", "aria-pressed"] });
+      var settle;
+      window.addEventListener("resize", function () { clearTimeout(settle); settle = setTimeout(function () { sync(document, true); }, 100); });
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { sync(document, true); });
+    });
+    return { sync: sync };
+  })();
+
+  /* A list that changes because the user picked another tab enters from that tab's side. Never used
+     for reloads or typing in a filter: those must not move the page. */
+  NM.swapIn = function (el, direction) {
+    if (!el || NM.reduceMotion()) return;
+    el.classList.remove("swap-l", "swap-r");
+    void el.offsetWidth;
+    el.classList.add(direction < 0 ? "swap-l" : "swap-r");
+    clearTimeout(el.__swap);
+    el.__swap = setTimeout(function () { el.classList.remove("swap-l", "swap-r"); }, 260);
+  };
+
+  /* Every <dialog> leaves with a short exit instead of vanishing, through the one place they all call:
+     close(). Escape takes the same path. A dialog marked data-instant (the command palette, used many
+     times a day) opens and closes at once. A timer finishes the close if the animation event never fires,
+     and showModal() during an exit simply cancels it. */
+  (function dialogExit() {
+    var proto = window.HTMLDialogElement && window.HTMLDialogElement.prototype;
+    if (!proto || proto.__nmExit) return;
+    proto.__nmExit = true;
+    var nativeClose = proto.close, nativeShow = proto.showModal;
+    function finish(dlg, value) {
+      clearTimeout(dlg.__exit);
+      dlg.__exit = null;
+      dlg.classList.remove("closing");
+      if (dlg.open) nativeClose.call(dlg, value);
+    }
+    proto.close = function (value) {
+      var dlg = this;
+      if (!dlg.open || dlg.hasAttribute("data-instant") || NM.reduceMotion()) { dlg.classList.remove("closing"); return nativeClose.call(dlg, value); }
+      if (dlg.__exit) return;
+      dlg.classList.add("closing");
+      dlg.__exit = setTimeout(function () { finish(dlg, value); }, 160);
+      dlg.addEventListener("animationend", function done(e) {
+        if (e.target !== dlg) return;
+        dlg.removeEventListener("animationend", done);
+        if (dlg.__exit) finish(dlg, value);
+      });
+    };
+    proto.showModal = function () {
+      if (this.open && this.classList.contains("closing")) {
+        clearTimeout(this.__exit);
+        this.__exit = null;
+        this.classList.remove("closing");
+        return undefined;
+      }
+      return nativeShow.apply(this, arguments);
+    };
+    document.addEventListener("cancel", function (e) {
+      if (e.target instanceof window.HTMLDialogElement && !e.target.hasAttribute("data-instant") && !NM.reduceMotion()) { e.preventDefault(); e.target.close(); }
+    }, true);
+  })();
+
+  /* A page restored from the back/forward cache shows what it showed when it was left: refresh it. */
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted && NM.live && NM.live.refreshers) NM.live.refreshers.forEach(function (fn) { fn(); });
+  });
+
   document.addEventListener("DOMContentLoaded", function () {
     wireChrome();
     wireOffline();

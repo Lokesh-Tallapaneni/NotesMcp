@@ -60,7 +60,9 @@
 
   /* ---------------- viewer ---------------- */
   function open(i) {
-    view = { i: i, zoom: 1 };
+    var stale = $("viewer");
+    if (stale) { clearTimeout(stale.__leave); stale.remove(); }
+    view = { i: i, zoom: 1, anim: "open" };
     opener = document.activeElement;
     var el = document.createElement("div");
     el.id = "viewer"; el.className = "viewer"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Attachment viewer");
@@ -69,15 +71,27 @@
     paint();
     $("v-close").focus();
   }
+  /* The viewer fades out before it is removed; the timer finishes the job if no animation event comes. */
   function close() {
     var el = $("viewer");
-    if (el) el.remove();
-    document.body.style.overflow = "";
     view = null;
+    function done() {
+      if (el) { clearTimeout(el.__leave); el.remove(); }
+      if (!$("viewer")) document.body.style.overflow = "";
+    }
+    if (el && !NM.reduceMotion() && !el.classList.contains("closing")) {
+      el.classList.add("closing");
+      el.__leave = setTimeout(done, 200);
+      el.addEventListener("animationend", function (e) { if (e.target === el) done(); });
+    } else {
+      done();
+    }
     if (opener && opener.focus) opener.focus();
   }
   function paint() {
     var a = list[view.i], el = $("viewer");
+    var anim = view.anim;
+    view.anim = null;
     var textual = !isImage(a) && NM.isTextFile(a.file_name) && a.size_bytes <= TEXT_LIMIT;
     var stage = isImage(a)
       ? '<img id="v-img" src="' + a.url + '" alt="' + NM.esc(a.file_name) + '" style="transform:scale(' + view.zoom + ')">'
@@ -88,7 +102,7 @@
     var nav = list.length > 1 ? '<button type="button" class="v-nav prev" data-v-step="-1" aria-label="Previous file">‹</button><button type="button" class="v-nav next" data-v-step="1" aria-label="Next file">›</button>' : "";
     el.innerHTML = '<header class="v-bar"><div><b>' + NM.esc(a.file_name) + '</b> <span class="v-dim">' + (view.i + 1) + " of " + list.length + '</span></div><div class="v-actions">' + zoomBtns +
       '<a class="vbtn" href="' + a.url + '" download="' + NM.esc(a.file_name) + '">Download</a><button type="button" class="vbtn" data-v-copy>Copy link</button><button type="button" class="vbtn" id="v-close" aria-label="Close viewer">✕</button></div></header>' +
-      '<div class="v-body"><div class="v-stage">' + nav + stage + '</div><aside class="v-side"><dl><dt>Type</dt><dd>' + NM.esc(kind(a)) + "</dd><dt>Size</dt><dd>" + size(a.size_bytes) + "</dd><dt>From</dt><dd>" + NM.esc(a.source === "local" ? "Uploaded to NotesMCP" : a.source) + "</dd><dt>Added</dt><dd>" + NM.esc(a.added_by === "local" ? "You" : a.added_by) + " · " + NM.esc(NM.day(a.created_at)) + '</dd></dl><p class="v-dim"><kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>+</kbd> <kbd>-</kbd> zoom · <kbd>Esc</kbd> close</p></aside></div><footer class="v-strip">' + strip + "</footer>";
+      '<div class="v-body"><div class="v-stage"' + (anim ? ' data-anim="' + anim + '"' : "") + '>' + nav + stage + '</div><aside class="v-side"><dl><dt>Type</dt><dd>' + NM.esc(kind(a)) + "</dd><dt>Size</dt><dd>" + size(a.size_bytes) + "</dd><dt>From</dt><dd>" + NM.esc(a.source === "local" ? "Uploaded to NotesMCP" : a.source) + "</dd><dt>Added</dt><dd>" + NM.esc(a.added_by === "local" ? "You" : a.added_by) + " · " + NM.esc(NM.day(a.created_at)) + '</dd></dl><p class="v-dim"><kbd>←</kbd> <kbd>→</kbd> previous / next · <kbd>+</kbd> <kbd>-</kbd> zoom · <kbd>Esc</kbd> close</p></aside></div><footer class="v-strip">' + strip + "</footer>";
     var c = $("v-close");
     if (c && document.activeElement === document.body) c.focus();
     if (textual) showText(a);
@@ -103,7 +117,7 @@
       if (pre) pre.textContent = e.message;
     });
   }
-  function step(n) { view.i = (view.i + n + list.length) % list.length; view.zoom = 1; paint(); }
+  function step(n) { view.i = (view.i + n + list.length) % list.length; view.zoom = 1; view.anim = n < 0 ? "prev" : "next"; paint(); }
   function zoom(n) { view.zoom = Math.min(4, Math.max(0.25, view.zoom + n * 0.25)); paint(); }
 
   document.addEventListener("click", function (e) {
@@ -127,7 +141,7 @@
     var z = t.closest("[data-v-zoom]");
     if (z) { zoom(parseInt(z.getAttribute("data-v-zoom"), 10)); return; }
     var g = t.closest("[data-v-go]");
-    if (g) { view.i = parseInt(g.getAttribute("data-v-go"), 10); view.zoom = 1; paint(); return; }
+    if (g) { var to = parseInt(g.getAttribute("data-v-go"), 10); view.anim = to < view.i ? "prev" : "next"; view.i = to; view.zoom = 1; paint(); return; }
     if (t.closest("[data-v-copy]")) {
       var url = location.origin + list[view.i].url;
       NM.copyText(url, "Link copied");
