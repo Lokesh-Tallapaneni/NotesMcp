@@ -425,6 +425,7 @@ def _attachment_flow(seeded: Seeded) -> dict[str, object]:
         page.locator("#v-text", has_text="hello").wait_for()
         out["text_preview"] = page.locator("#v-text").inner_text()
         page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog")).to_have_count(0)  # the viewer fades out first
         out["closed"] = page.get_by_role("dialog").count()
         out["focus_back"] = page.evaluate("document.activeElement.getAttribute('data-att-open')")
         page.get_by_role("button", name="Remove shot.png").click()
