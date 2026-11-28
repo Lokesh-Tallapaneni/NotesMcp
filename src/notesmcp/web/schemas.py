@@ -422,6 +422,8 @@ class ItemsListResponse(BaseModel):
     # Keyset paging: pass next_cursor back as `cursor`; has_more is exact (no guessing at limit).
     next_cursor: str | None = None
     has_more: bool = False
+    # With with_status=true: status, days_overdue, waiting_on per task id (as tasks/statuses).
+    statuses: dict[str, dict[str, Any]] | None = None
 
 
 class ProjectsListResponse(BaseModel):

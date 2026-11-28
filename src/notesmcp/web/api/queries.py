@@ -19,8 +19,9 @@ from notesmcp.operations.serialization import (
 from notesmcp.security.scope import require_scope
 from notesmcp.services import items as item_service
 from notesmcp.services import search as search_service
+from notesmcp.services import tasks as tasks_service
 from notesmcp.services.changes import latest_changes
-from notesmcp.services.guards import require_source
+from notesmcp.services.guards import NotAggregatorError, require_source
 from notesmcp.services.item_queries import find_items_page
 from notesmcp.services.pagination import (
     DEFAULT_LIMIT,
@@ -245,7 +246,8 @@ async def recent_activity(
         "long lists; fetch the full item with get_item. Keep order_by/order identical "
         "between calls. Loop until has_more=false. offset still works but can "
         "skip or repeat rows when the data changes between pages. with_total=true adds `total`, "
-        "the number of matching items across all pages."
+        "the number of matching items across all pages. with_status=true adds `statuses`: "
+        "status, days_overdue and waiting_on for each task listed, so a list needs no second call."
     ),
 )
 @router.post("/find-items")
@@ -276,6 +278,7 @@ async def find_items(
     tags: list[str] | None = None,
     archived_only: bool | None = None,
     with_total: bool = False,
+    with_status: bool = False,
 ) -> ItemsListResponse:
     """Filter items by the provided dimensions."""
     require_source(svc, source)
@@ -307,6 +310,14 @@ async def find_items(
         with_total=with_total,
     )
     names = await _tag_names(svc)
+    statuses = None
+    if with_status:
+        # Statuses need the relationship graph: only the aggregator can answer (as tasks/statuses).
+        if not isinstance(svc, AggregatorService):
+            raise NotAggregatorError("endpoint requires multi-source aggregator")
+        statuses = await tasks_service.statuses_for(
+            svc, [str(i.id) for i in page.items if i.is_task]
+        )
     return ItemsListResponse(
         items=[serialize_item(i, compact=compact, tag_names=names) for i in page.items],
         truncated=page.has_more,
@@ -314,6 +325,7 @@ async def find_items(
         next_cursor=page.next_cursor,
         has_more=page.has_more,
         total=page.total,
+        statuses=statuses,
     )
 
 

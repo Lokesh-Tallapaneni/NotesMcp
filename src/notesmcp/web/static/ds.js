@@ -178,6 +178,7 @@
     function read(cursor, got) {
       var url = "/api/v1/queries/find-items?" + query + "&limit=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
       return NM.api(url).then(function (d) {
+        if (d.statuses) NM.seedStatuses(d.statuses);
         var rows = got.concat(keep ? d.items.filter(keep) : d.items), next = d.has_more ? d.next_cursor : null;
         return next && rows.length < size ? read(next, rows) : { items: rows, next: next, total: d.total == null ? null : d.total };
       });
@@ -198,7 +199,11 @@
      "today" and a task's due day are the server's, so every page and the phone agree on them. */
   var zone = null;
   NM.serverZone = function () {
-    if (!zone) zone = NM.api("/api/v1/nav/counts").then(function (d) { return d.timezone || "UTC"; }, function (e) { zone = null; throw e; });
+    if (zone) return zone;
+    var meta = document.querySelector('meta[name="server-zone"]');
+    // The shell renders it, so a page starts its own requests at once; only a page without the shell asks.
+    if (meta && meta.content) { zone = Promise.resolve(meta.content); return zone; }
+    zone = NM.api("/api/v1/nav/counts").then(function (d) { return d.timezone || "UTC"; }, function (e) { zone = null; throw e; });
     return zone;
   };
   /* "YYYY-MM-DD" of the instant ``date`` on the calendar of ``tz``. */
@@ -427,6 +432,21 @@
     return NM.status(info ? info.status : item.done ? "done" : "open");
   };
   var statusCache = {}, STATUS_TTL = 20000, STATUS_BATCH = 100;
+  /* find-items?with_status=true returns the statuses with the items: keep them where NM.statuses looks. */
+  NM.seedStatuses = function (found) {
+    var at = Date.now();
+    Object.keys(found).forEach(function (id) { statusCache[id] = { at: at, value: found[id] }; });
+  };
+  /* The statuses of ``ids`` when every one is already known and fresh, else null (then ask with NM.statuses). */
+  NM.statusesNow = function (ids) {
+    var now = Date.now(), out = {};
+    for (var i = 0; i < ids.length; i++) {
+      var c = statusCache[ids[i]];
+      if (!c || !c.value || now - c.at > STATUS_TTL) return null;
+      out[ids[i]] = c.value;
+    }
+    return out;
+  };
   NM.statuses = function (ids) {
     var now = Date.now(), need = ids.filter(function (id) { var c = statusCache[id]; return !c || now - c.at > STATUS_TTL; });
     var batches = [];

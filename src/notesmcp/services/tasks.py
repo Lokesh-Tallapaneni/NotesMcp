@@ -170,6 +170,11 @@ async def task_statuses(agg: AggregatorService, ids: list[str]) -> dict[str, dic
     """Status, days overdue and open blockers per task id; notes and unknown ids are left out."""
     if len(ids) > MAX_STATUS_IDS:
         raise ValidationError(field="ids", reason=f"at most {MAX_STATUS_IDS} ids per request")
+    return await statuses_for(agg, ids)
+
+
+async def statuses_for(agg: AggregatorService, ids: list[str]) -> dict[str, dict[str, Any]]:
+    """`task_statuses` without the request-size cap, for ids the server has just listed itself."""
     rows = [r for r in await agg.cache.get_item_rows_by_ids(ids) if r["is_task"]]
     if not rows:
         return {}

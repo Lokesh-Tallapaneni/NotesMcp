@@ -185,6 +185,12 @@ def _source_names(app: Veloce) -> list[str]:
     return list(svc.sources) if isinstance(svc, AggregatorService) else []
 
 
+def _server_zone(app: Veloce) -> str:
+    """The zone whose "today" it is, rendered into the shell so a page need not ask for it."""
+    svc = app.state.get("service")
+    return svc.local_day.zone_name if isinstance(svc, AggregatorService) else "UTC"
+
+
 class _AppStateTemplates(Jinja2Templates):
     """Jinja2Templates that auto-injects master_key context from ``app.state``.
 
@@ -218,6 +224,7 @@ class _AppStateTemplates(Jinja2Templates):
         context.setdefault("master_key_source", getattr(mk, "source", None))
         context.setdefault("master_key_path", str(getattr(mk, "path", "") or ""))
         context.setdefault("source_names", _source_names(self._app))
+        context.setdefault("server_zone", _server_zone(self._app))
         if request is not None and "csrf_token" not in context:
             from notesmcp.web.pages.settings import current_csrf_token
 
