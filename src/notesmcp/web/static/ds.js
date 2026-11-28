@@ -990,26 +990,42 @@
     if (el) el.querySelector("[data-live-show]").addEventListener("click", NM.showChanges);
     if (typeof EventSource === "undefined") return;
     function catchUp() { NM.live.refreshers.forEach(function (fn) { fn(); }); }
+    var source = null, release = null, channel = null, gone = false;
     function stream(announce) {
-      var source = new EventSource("/api/v1/events"), dropped = false;
-      source.addEventListener("item_changed", function () { NM.onServerChange(); announce("item_changed"); });
-      source.onerror = function () { dropped = true; };
+      var s = new EventSource("/api/v1/events"), dropped = false;
+      source = s;
+      s.addEventListener("item_changed", function () { NM.onServerChange(); announce("item_changed"); });
+      s.onerror = function () { dropped = true; };
       // Coming back after a gap: anything could have changed, so catch up quietly.
-      source.onopen = function () { if (dropped) { dropped = false; catchUp(); announce("catch_up"); } };
+      s.onopen = function () { if (dropped) { dropped = false; catchUp(); announce("catch_up"); } };
     }
-    if (typeof BroadcastChannel === "undefined" || !navigator.locks) { stream(function () {}); return; }
-    var channel = new BroadcastChannel("nm-live");
-    channel.onmessage = function (e) {
-      if (e.data === "item_changed") NM.onServerChange();
-      else if (e.data === "catch_up") catchUp();
-    };
-    var askedAt = Date.now();
-    navigator.locks.request("nm-live-leader", function () {
-      // Leader: held until this page unloads. A wait means the previous leader left, so events may have been missed.
-      if (Date.now() - askedAt > 500) { catchUp(); channel.postMessage("catch_up"); }
-      stream(function (message) { channel.postMessage(message); });
-      return new Promise(function () {});
-    });
+    function start() {
+      gone = false;
+      if (typeof BroadcastChannel === "undefined" || !navigator.locks) { stream(function () {}); return; }
+      channel = channel || new BroadcastChannel("nm-live");
+      channel.onmessage = function (e) {
+        if (e.data === "item_changed") NM.onServerChange();
+        else if (e.data === "catch_up") catchUp();
+      };
+      var askedAt = Date.now();
+      navigator.locks.request("nm-live-leader", function () {
+        if (gone) return undefined; // left the page while waiting for the lock
+        // Leader: held until this page is left. A wait means the previous leader left, so events may have been missed.
+        if (Date.now() - askedAt > 500) { catchUp(); channel.postMessage("catch_up"); }
+        stream(function (message) { channel.postMessage(message); });
+        return new Promise(function (resolve) { release = resolve; });
+      });
+    }
+    /* Leaving the page must free its stream at once: a page the browser keeps frozen (back/forward cache) would
+       otherwise hold a socket for a minute, and six of them left every new page waiting behind the 6-connection limit. */
+    function stop() {
+      gone = true;
+      if (source) { source.close(); source = null; }
+      if (release) { release(); release = null; }
+    }
+    window.addEventListener("pagehide", stop);
+    window.addEventListener("pageshow", function (e) { if (e.persisted) { start(); catchUp(); } });
+    start();
   }
 
   /* --- snooze menu: one place that decides when "later" is ----------------------------------- */
